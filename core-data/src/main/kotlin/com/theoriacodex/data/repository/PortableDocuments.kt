@@ -28,20 +28,31 @@ fun decodeDocumentUtf8(bytes: ByteArray): String = Charsets.UTF_8.newDecoder()
     .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
     .decode(ByteBuffer.wrap(bytes)).toString()
 
-fun checkDocumentDepth(raw: String, maximumDepth: Int = 64) {
+fun checkDocumentDepth(raw: String, maximumDepth: Int = 64, maximumValues: Int = MAX_DOCUMENT_VALUES) {
     var depth = 0
+    var values = 0
     var inString = false
     var escaped = false
     raw.forEach { char ->
         when {
             escaped -> escaped = false
-            inString && char == '\\' -> escaped = true
-            char == '"' -> inString = !inString
-            !inString && (char == '{' || char == '[') -> {
-                depth += 1
-                require(depth <= maximumDepth) { "Document nesting is too deep" }
+            inString -> {
+                escaped = char == '\\'
+                inString = char != '"'
             }
-            !inString && (char == '}' || char == ']') -> depth -= 1
+            else -> when (char) {
+                '"' -> inString = true
+                '}', ']' -> depth -= 1
+                '{', '[' -> {
+                    depth += 1
+                    values += 1
+                }
+                ',', ':' -> values += 1
+            }
         }
+        require(depth <= maximumDepth) { "Document nesting is too deep" }
+        require(values <= maximumValues) { "Document holds too many values" }
     }
 }
+
+internal const val MAX_DOCUMENT_VALUES = 4_000_000

@@ -5,12 +5,12 @@ readonly repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$repo/scripts/device_validation_common.sh"
 cd "$repo"
 readonly owner="${1:-all}"
-if [[ $# -gt 1 || ( "$owner" != app && "$owner" != data && "$owner" != media && "$owner" != all ) ]]; then
+if [[ $# -gt 1 || ! "$owner" =~ ^(app|data|media|viewer|all)$ ]]; then
   echo 'Usage: scripts/verify_debug_device.sh [app|data|media|viewer|all]' >&2
   exit 2
 fi
 if [[ "$owner" == all && -n "${DEVICE_TEST_CLASS:-}" ]]; then
-  echo 'A class filter requires selecting its app, data or media owner.' >&2
+  echo 'A class filter requires selecting its app, data, media or viewer owner.' >&2
   exit 2
 fi
 # DEVICE_TEST_SHARD=k/n runs the k-th of n disjoint slices of every selected owner, so separate
@@ -23,7 +23,7 @@ if [[ -n "$shard" ]]; then
   fi
   readonly shard_index=$((BASH_REMATCH[1] - 1)) shard_count="${BASH_REMATCH[2]}"
 fi
-serial="$(selected_device)"
+serial="$(emulator_target)"
 readonly serial
 export ANDROID_SERIAL="$serial"
 readonly evidence="build/reports/device-preflight/$(date -u +%Y%m%dT%H%M%S)-$$"
@@ -56,21 +56,11 @@ if [[ "$owner" == viewer || "$owner" == all ]]; then
 fi
 ./gradlew "${connected[@]}" "${test_options[@]}" --dry-run --no-parallel --console=plain > "$evidence/task-graph.txt" 2>&1
 ./gradlew "${assemblies[@]}" --console=plain > "$evidence/build.log" 2>&1
-if [[ "$owner" == app || "$owner" == all ]]; then
-  python3 scripts/verify_device_apk.py app/build/outputs/apk/debug/app-debug.apk --package com.theoriacodex.debug
-  python3 scripts/verify_device_apk.py app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk --package com.theoriacodex.debug.test
-fi
-if [[ "$owner" == data || "$owner" == all ]]; then
-  python3 scripts/verify_device_apk.py core-data-android/build/outputs/apk/androidTest/debug/core-data-android-debug-androidTest.apk --package com.theoriacodex.data.android.test
-fi
-if [[ "$owner" == media || "$owner" == all ]]; then
-  python3 scripts/verify_device_apk.py media-kit/build/outputs/apk/androidTest/debug/media-kit-debug-androidTest.apk --package com.theoriacodex.mediakit.test
-fi
-if [[ "$owner" == viewer || "$owner" == all ]]; then
-  python3 scripts/verify_device_apk.py feature-viewer/build/outputs/apk/androidTest/debug/feature-viewer-debug-androidTest.apk --package com.theoriacodex.feature.viewer.test
-fi
-current_device="$(selected_device)"
-[[ "$current_device" == "$serial" ]]
+for name in app data media viewer; do
+  if [[ "$owner" == "$name" || "$owner" == all ]]; then verify_owner_apks "$name"; fi
+done
+# The build can outlive the emulator; ANDROID_SERIAL now names it, so this only accepts the same one.
+emulator_target > /dev/null
 # The CI wrapper already did this through bounded adb calls before its readiness verdict.
 if [[ "${EMULATOR_DIALOGS_PREPARED:-}" != 1 ]]; then
   prepare_emulator_dialogs "$serial" "$evidence/closed-error-dialogs.txt"
@@ -79,7 +69,6 @@ test_status=0
 ./gradlew "${connected[@]}" "${test_options[@]}" --continue --no-parallel --console=plain || test_status=$?
 if [[ "$owner" == app || "$owner" == all ]]; then
   # Read-only collection also runs after test failures; never hide the instrumentation exit status.
-  "${ADB:-adb}" -s "$serial" pull /sdcard/Android/data/com.theoriacodex.debug/files/journey-diagnostics \
-    "$evidence/" > "$evidence/journey-diagnostics-pull.log" 2>&1 || true
+  pull_journey_diagnostics "$serial" "$evidence"
 fi
 exit "$test_status"

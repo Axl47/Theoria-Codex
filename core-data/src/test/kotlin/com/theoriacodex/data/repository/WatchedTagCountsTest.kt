@@ -71,6 +71,50 @@ class WatchedTagCountsTest {
     }
 
     @Test
+    fun `two spellings of one tag on a source share one row and one view counts once (ADR 0279)`() {
+        val pixiv = SourceKey.PIXIV
+
+        val first = LifetimeStatistics().recordWatchedTags(pixiv, setOf("vocaloid"))
+        val respelled = first.recordWatchedTags(pixiv, setOf("VOCALOID"))
+        val both = respelled.recordWatchedTags(pixiv, linkedSetOf("Vocaloid", "VOCALOID", "sky"))
+        val fresh = LifetimeStatistics().recordWatchedTags(gelbooru, linkedSetOf("Cat Ears", "cat_ears"))
+
+        assertEquals(counts(pixiv, "vocaloid" to 3L, "sky" to 1L), both.watchedByTag)
+        assertEquals(counts(gelbooru, "Cat Ears" to 1L), fresh.watchedByTag)
+    }
+
+    @Test
+    fun `rows that already split one tag's spellings merge the next time that source is watched (ADR 0279)`() {
+        val pixiv = SourceKey.PIXIV
+        val untouched = counts(gelbooru, "cat_ears" to 2L, "Cat_Ears" to 1L)
+        val legacy = LifetimeStatistics(
+            watchedByTag = counts(pixiv, "vocaloid" to 3L, "Vocaloid" to 5L, "VOCALOID" to 5L, "sea" to Long.MAX_VALUE, "Sea" to 1L) + untouched,
+        )
+
+        val merged = legacy.recordWatchedTags(pixiv, setOf("sky"))
+        val again = merged.recordWatchedTags(pixiv, setOf("vocaloid"))
+
+        assertEquals(counts(pixiv, "VOCALOID" to 13L, "sea" to Long.MAX_VALUE, "sky" to 1L) + untouched, merged.watchedByTag)
+        assertEquals(14L, again.watchedByTag[StatisticsTagKey(pixiv, "VOCALOID")])
+        assertEquals(merged.watchedByTag.size, again.watchedByTag.size)
+    }
+
+    @Test
+    fun `restoring a legacy split backup after live rows merged keeps one row and never double counts (ADR 0279)`() {
+        val pixiv = SourceKey.PIXIV
+        val backup = LifetimeStatistics(watchedByTag = counts(pixiv, "cat" to 3L, "Cat" to 5L))
+        val live = backup.recordWatchedTags(pixiv, setOf("sky"))
+
+        val restoredOnce = StatisticsPolicies.mergeRestored(live, backup).recordWatchedTags(pixiv, setOf("sea"))
+        val restoredTwice = StatisticsPolicies.mergeRestored(restoredOnce, backup).recordWatchedTags(pixiv, setOf("fog"))
+
+        assertEquals(8L, restoredOnce.watchedByTag[StatisticsTagKey(pixiv, "Cat")])
+        assertNull(restoredOnce.watchedByTag[StatisticsTagKey(pixiv, "cat")])
+        assertEquals(8L, restoredTwice.watchedByTag[StatisticsTagKey(pixiv, "Cat")])
+        assertNull(restoredTwice.watchedByTag[StatisticsTagKey(pixiv, "cat")])
+    }
+
+    @Test
     fun `an uncapped table keeps its top counts and floors at the largest count that did not fit (ADR 0030)`() {
         val uncapped = LifetimeStatistics(
             watchedByTag = counts(gelbooru, "a" to 9L, "b" to 7L, "c" to 4L, "d" to 4L, "e" to 1L) + counts(SourceKey.PIXIV, "sky" to 1L),

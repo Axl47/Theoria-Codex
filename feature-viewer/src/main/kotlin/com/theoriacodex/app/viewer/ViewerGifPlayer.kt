@@ -200,7 +200,11 @@ private fun ViewerGifFallbackImage(
             settled = true
             drawable = it.result.drawable as? android.graphics.drawable.Animatable
             state.display?.fallbackShown(it.result.dataSource)
-            if (!state.failed && state.fallbackLocations.getOrNull(state.fallbackIndex) == location) { state.paintedBy = owner; state.readyBy = owner }
+            if (!state.failed && state.fallbackLocations.getOrNull(state.fallbackIndex) == location) {
+                state.paintedBy = owner
+                state.readyBy = owner
+                if (drawable == null) events.onDecodedStill()
+            }
         },
         onError = {
             settled = true

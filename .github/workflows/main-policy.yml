@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
 
       # Checks the new tip against the commit main pointed at before this push, so a multi-commit push
-      # cannot hide a raised baseline, then names the violations that the old tip did not already have.
+      # cannot hide growth in docs/adr/unguarded.txt, then names the violations that the old tip did not already have.
       - name: Policy checks against main before this push
         env:
           BEFORE: ${{ github.event.before }}

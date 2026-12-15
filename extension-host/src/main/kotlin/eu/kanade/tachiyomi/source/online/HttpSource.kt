@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
 import okhttp3.Call
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -98,7 +99,7 @@ abstract class HttpSource : CatalogueSource {
 
     internal fun imageCall(page: Page): Call = client.newCall(imageRequest(page))
 
-    internal fun imageCall(url: String): Call = client.newCall(GET(url, headers))
+    internal fun imageCall(url: HttpUrl): Call = client.newCall(GET(url, headers))
 
     fun SChapter.setUrlWithoutDomain(url: String) {
         this.url = withoutDomain(url)

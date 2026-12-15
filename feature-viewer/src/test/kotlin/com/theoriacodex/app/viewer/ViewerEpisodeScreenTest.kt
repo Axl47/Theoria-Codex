@@ -53,7 +53,7 @@ class ViewerEpisodeScreenTest {
         compose.setContent {
             val uiState by owner.state.collectAsState()
             MaterialTheme {
-                ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction, onPlaybackProgress = { post, at, _ -> progress += post.id.sourcePostId to at }))
+                ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction, onPlaybackProgress = { post, at, _ -> progress += post.id.sourcePostId to at }))
             }
         }
 
@@ -83,7 +83,7 @@ class ViewerEpisodeScreenTest {
         owner.replaceSession(session("late", listOf(episode)).copy(series = ViewerSeries.Watching()))
         compose.setContent {
             val uiState by owner.state.collectAsState()
-            MaterialTheme { ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction)) }
+            MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
         }
         compose.waitUntilSettled(10_000) { (player()?.currentPosition ?: 0L) >= 500L }
         val playing = requireNotNull(player())
@@ -110,7 +110,7 @@ class ViewerEpisodeScreenTest {
         owner.replaceSession(session("resumed", episodes).copy(series = ViewerSeries.Watching(startPositionsMs = mapOf(episodes[1].id to 2_000L))))
         compose.setContent {
             val uiState by owner.state.collectAsState()
-            MaterialTheme { ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction)) }
+            MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
         }
         compose.waitUntilSettled(10_000) { player()?.isPlaying == true }
         val first = requireNotNull(player())

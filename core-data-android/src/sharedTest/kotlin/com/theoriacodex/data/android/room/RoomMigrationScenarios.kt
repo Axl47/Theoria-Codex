@@ -36,6 +36,7 @@ object RoomMigrationScenarios {
         26 to ::seasonsArriveEmpty,
         27 to ::smartRulesArriveEmpty,
         28 to ::descriptionVectorsArriveEmpty,
+        29 to ::attemptTimesArriveEmpty,
     )
 
     fun verdictsAndSignaturesArrive(helper: MigrationTestHelper) {
@@ -197,6 +198,10 @@ object RoomMigrationScenarios {
             database.execSQL("DELETE FROM posts WHERE source='PIXIV' AND source_post_id='1'")
             assertEquals(listOf("0"), database.strings("SELECT COUNT(*) FROM post_description_vectors"))
         }
+    }
+
+    fun attemptTimesArriveEmpty(helper: MigrationTestHelper) = step(helper, 29, SERIES_TABLES, { seedSeries() }) { table, row ->
+        if (table == "series") row + ("attempted_at_epoch_ms" to null) else row
     }
 
     private fun step(

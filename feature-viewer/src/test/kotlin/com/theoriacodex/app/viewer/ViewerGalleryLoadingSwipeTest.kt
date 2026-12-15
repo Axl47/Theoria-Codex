@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
@@ -45,7 +44,7 @@ class ViewerGalleryLoadingSwipeTest {
         val next = first.copy(id = PostId(SourceKey.GELBOORU, "next"))
         val watched = if (sparse) gallery().copy(mediaCount = 3) else resolved
         val recorded = mutableListOf<Int>()
-        val state = mutableStateOf(createViewerUiState(
+        val state = ViewerTestState(createViewerUiState(
             session, listOf(first, watched, next), requiresResolution = { sparse && it.id == watched.id },
             initialMediaIndices = mapOf(watched.id to 2),
         ))
@@ -53,8 +52,9 @@ class ViewerGalleryLoadingSwipeTest {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
+                    chrome = state.chrome,
                     host = ViewerScreenHost(
-                        onAction = { state.value = reduceViewerState(state.value, it).state },
+                        onAction = state::onAction,
                         onVisiblePostChanged = { post, number -> if (post.id == watched.id) recorded += number },
                         onVisibleMediaChanged = { post, number, _ -> if (post.id == watched.id) recorded += number },
                     ),
@@ -65,7 +65,7 @@ class ViewerGalleryLoadingSwipeTest {
         if (sparse) compose.runOnIdle {
             assertEquals(2, state.value.currentPage?.pendingMediaIndex)
             assertTrue(recorded.isEmpty())
-            state.value = reduceViewerState(state.value, ViewerAction.ResolutionCompleted(session, resolved)).state
+            state.onAction(ViewerAction.ResolutionCompleted(session, resolved))
         }
         compose.waitForIdle()
         compose.runOnIdle {
@@ -88,12 +88,13 @@ class ViewerGalleryLoadingSwipeTest {
         val session = ViewerSessionIdentity("loading-gallery")
         val gallery = gallery()
         val next = gallery.copy(id = PostId(SourceKey.GELBOORU, "next"))
-        val state = mutableStateOf(createViewerUiState(session, listOf(gallery, next), requiresResolution = { it == gallery }))
+        val state = ViewerTestState(createViewerUiState(session, listOf(gallery, next), requiresResolution = { it == gallery }))
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
-                    host = ViewerScreenHost(onAction = { state.value = reduceViewerState(state.value, it).state }),
+                    chrome = state.chrome,
+                    host = ViewerScreenHost(onAction = state::onAction),
                 )
             }
         }
@@ -101,9 +102,9 @@ class ViewerGalleryLoadingSwipeTest {
         compose.runOnIdle {
             assertEquals(0, state.value.currentPageIndex)
             assertEquals(0, state.value.currentPage?.selectedMediaIndex)
-            state.value = reduceViewerState(state.value, ViewerAction.ResolutionCompleted(
+            state.onAction(ViewerAction.ResolutionCompleted(
                 session, gallery.copy(media = listOf(image(1), image(2)), mediaCount = 2),
-            )).state
+            ))
         }
         swipeNext()
         compose.runOnIdle {

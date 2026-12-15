@@ -20,7 +20,7 @@ A new one-job owner uses `SoleJob` (or `launchRecorded` for keyed work) instead 
 ## Applies to
 
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/coroutines/SoleJob.kt`: `SoleJob`, `launchIfIdle`, `launchReplacing`, `launchRecorded`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `launchSessionJob`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSessionJobs.kt`: `launchSessionJob`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailForks.kt`: `open`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/PagedListing.kt`: `launch`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchViewModel.kt`: `restoring`

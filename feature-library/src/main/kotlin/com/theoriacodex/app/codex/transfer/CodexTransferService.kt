@@ -166,7 +166,7 @@ class CodexTransferService constructor(
             imported = committed.acceptedPosts,
             skipped = entries.size - resolvedPosts.size,
             missingSiteHosts = entries.map { (_, postId) -> postId.source }.distinct()
-                .filter { it.isCustom && sourceRegistry.adapterFor(it) == null }
+                .filter { it.isCustomSite && sourceRegistry.adapterFor(it) == null }
                 .map { CustomSourceIds.hostLabel(it.id) },
         )
     }

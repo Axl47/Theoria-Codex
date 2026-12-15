@@ -19,6 +19,7 @@ import com.theoriacodex.app.ui.navigation.TrailOpener
 import com.theoriacodex.app.ui.navigation.TrailOutcome
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -50,17 +51,17 @@ class ViewerTrailTagActionsTest {
         ViewerCrumb("aurora", "tag:DANBOORU:aurora", CrumbTag("aurora", SourceKey.DANBOORU)),
     )
 
-    private fun showRow() = compose.setContent {
+    private fun showRow(saved: Set<Pair<SourceKey, String>> = emptySet()) = compose.setContent {
         PostTagContextProvider(
             state = null,
-            savedTags = PostTagSavedTags(flowOf(emptySet()), add = { _, tag -> saves += tag }),
+            savedTags = PostTagSavedTags(flowOf(saved), add = { _, tag -> saves += tag }),
             tagSuggestions = { _, input -> listOf(TagSuggestion("${input}ry_sky", null, 48_000)) },
         ) {
             CompositionLocalProvider(LocalTrailOpener provides TrailOpener { request -> opened += request; TrailOutcome.Opened }) {
                 val trail = ViewerTrail(crumbs, levelQuery, { crumbTaps += it }, { removed += it })
                 Column {
                     ViewerTrailPath(trail, "Danbooru", "2 / 3", forks, {})
-                    ViewerTrailRow(shown, emptyList(), trail, emptySet(), forks, {})
+                    ViewerTrailRow(shown, emptyList(), trail, CreatorBrowsing.Empty, forks, {})
                 }
             }
         }
@@ -108,6 +109,14 @@ class ViewerTrailTagActionsTest {
 
         assertEquals(emptyList<TrailRequest>(), opened)
         assertEquals(listOf("mountain"), saves)
+    }
+
+    @Test
+    fun `a suggested tag saved under another spelling offers Remove from saved tags (ADR 0279)`() {
+        showRow(saved = setOf(SourceKey.DANBOORU to "Mountain"))
+        compose.onNodeWithTag("viewer-trail-chip-tag:mountain").performTouchInput { longClick() }
+
+        compose.onNodeWithText("Remove from saved tags").assertExists()
     }
 
     @Test

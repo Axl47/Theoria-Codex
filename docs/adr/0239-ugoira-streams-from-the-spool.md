@@ -28,7 +28,8 @@ Frame 1 of a freshly downloaded animation shows after its own bytes arrive inste
 
 ## Applies to
 
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraClient.kt`: `PixivUgoiraClient.withArchive`, `PixivUgoiraClient.decodeArchive`, `PixivUgoiraClient.followingRoles`, `PixivUgoiraClient.persistMetadata`, `ParsedMetadata.record`, `CachedArchiveInvalid`, `PixivUgoiraClient.clearDisposableCache`, `PixivUgoiraClient.sampledSpoolArchive`, `PixivUgoiraClient.isArchiveCached`, `PixivUgoiraClient.openArchives`, `ugoiraRole`, `ugoiraArchiveRequest`, `UGOIRA_COMPLETE_TIMEOUT_MS`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraClient.kt`: `PixivUgoiraClient.withArchive`, `PixivUgoiraClient.decodeArchive`, `PixivUgoiraClient.followingRoles`, `CachedArchiveInvalid`, `PixivUgoiraClient.clearDisposableCache`, `PixivUgoiraClient.sampledSpoolArchive`, `PixivUgoiraClient.isArchiveCached`, `PixivUgoiraClient.openArchives`, `ugoiraRole`, `ugoiraArchiveRequest`, `UGOIRA_COMPLETE_TIMEOUT_MS`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraMetadataStore.kt`: `PixivUgoiraMetadataStore.persistMetadata`, `ParsedMetadata.record`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/UgoiraZipStream.kt`: `UgoiraZipIndex`, `UgoiraZipEntry`, `readFrame`, `UgoiraArchiveDamaged`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraStreamedFrames.kt`: `StreamedUgoiraFrames`, `StreamedUgoiraFrames.finish`, `GrowingUgoiraArchive`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraFrames.kt`: `UgoiraFrameSource`, `CompleteUgoiraFrames`, `ZipFileUgoiraFrames`, `decodeUgoiraFrames`
@@ -37,7 +38,7 @@ Frame 1 of a freshly downloaded animation shows after its own bytes arrive inste
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/MediaSpool.kt`: `MediaSpool.accepts`, `MediaSpool.openIfComplete`, `MediaSpool.knownKeys`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolEntry.kt`: `SpoolRequest.key`, `SpoolEntry`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraPlayerUi.kt`: `PixivUgoiraPlayer`, `UgoiraFrameStamp`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `launchPrefetch`, `spoolRoles`, `runSpoolPrefetch`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchCoordinator.kt`: `launchPrefetch`, `spoolRoles`, `runSpoolPrefetch`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPlatformPrefetcher.kt`: `prefetchViewerMedia`
 - `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `retiredArchiveDirectory`
 

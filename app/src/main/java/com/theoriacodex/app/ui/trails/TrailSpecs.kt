@@ -133,8 +133,9 @@ internal fun librarySimilarTrailPager(
     val found = likeness.similar(seed, scope, LIBRARY_CANDIDATES, analyse = true, mirrors.copiesOf(seed)) as? LikenessSearch.Found ?: error("Library likeness unavailable")
     val shown = ArrayList<Post>(LIBRARY_LEVEL_SIZE)
     for (match in found.matches) {
-        val post = saved(match.postId)?.takeUnless { mirrors.isCopy(it, seed) } ?: continue
-        if (filterSearchResults(listOf(post), filters, emptySet(), emptySet()).isNotEmpty()) shown += post
+        shown += (listOf(match.postId) + match.copies).firstNotNullOfOrNull { id ->
+            saved(id)?.takeUnless { mirrors.isCopy(it, seed) }?.takeIf { filterSearchResults(listOf(it), filters, emptySet(), emptySet()).isNotEmpty() }
+        } ?: continue
         if (shown.size == LIBRARY_LEVEL_SIZE) break
     }
     TrailPage(shown, canLoadMore = false)

@@ -29,9 +29,11 @@ data class ViewerMediaState(
     val ready: Boolean = false,
     val durationMs: Long? = null,
     val decodedStill: Boolean = false,
+    val failure: ViewerMediaError? = null,
 ) {
     init {
         require(loadGeneration >= 0L) { "Viewer media load generation must not be negative" }
+        require(failure == null || !ready) { "Viewer media that failed must not be ready" }
     }
 }
 
@@ -76,6 +78,7 @@ data class ViewerPlaybackControlsState(
     val playbackRate: Float = 1f,
     val restartRequest: Long = 0L,
     val completed: Boolean = false,
+    val pausedByUser: Boolean = false,
 ) {
     init {
         require(playbackRate > 0f) { "Viewer playback rate must be positive" }
@@ -102,11 +105,10 @@ enum class ViewerPanel(
 
 data class ViewerControlsState(
     val playbackMode: ViewerPlaybackMode = ViewerPlaybackMode.LOOP,
-    val chromeVisible: Boolean = true,
     val panel: ViewerPanel? = null,
     val playback: ViewerPlaybackControlsState = ViewerPlaybackControlsState(),
     val slideshow: Boolean = false,
-    val dwell: ViewerDwell = ViewerDwell(),
+    val playNextHeld: Boolean = false,
     val locked: Boolean = false,
     val fillScreen: Boolean = false,
     val episode: ViewerEpisodeChoice = ViewerEpisodeChoice(),
@@ -136,7 +138,7 @@ sealed interface ViewerMediaError {
     ) : ViewerMediaError
 }
 
-data class ViewerRelatedNavigation(val anchor: PostId, val postIds: List<PostId>)
+data class ViewerRelatedNavigation(val anchor: PostId, val postIds: List<PostId>, val openedOn: PostId = anchor)
 
 data class ViewerRelatedBranch(
     val navigation: ViewerRelatedNavigation? = null,
@@ -147,6 +149,7 @@ data class ViewerUiState(
     val session: ViewerSessionIdentity? = null,
     val series: ViewerSeries? = null,
     val pages: List<ViewerPageState> = emptyList(),
+    val stream: List<PostId> = emptyList(),
     val currentPageIndex: Int = 0,
     val controls: ViewerControlsState = ViewerControlsState(),
     val overview: ViewerOverviewState = ViewerOverviewState(),
@@ -157,6 +160,7 @@ data class ViewerUiState(
     val channel: ViewerChannel = ViewerChannel(),
     val source: ViewerSourceFacts = ViewerSourceFacts(),
     val queue: ViewerQueueState = ViewerQueueState(),
+    val closing: Boolean = false,
 ) {
     val currentPage: ViewerPageState?
         get() = pages.getOrNull(currentPageIndex)

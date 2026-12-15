@@ -8,7 +8,7 @@ A restore can be interrupted by a crash or repeated by the user, and it touches 
 
 ## Decision
 
-- Restore merges by the backup's own identities through a durable journal, so repeating it or retrying after a crash adds nothing twice. Startup finishes `recoverPendingRestore` before exposing repository-backed routes. Nothing on the device is deleted: existing profiles, Codices, items, Likes, posts, sites and follows stay, and settings merge adds what is missing with existing values winning. The merge does change some things:
+- Restore merges by the backup's own identities through a durable journal, so repeating it or retrying after a crash adds nothing twice. The journal is an intent written with `AtomicJsonFileStore.writeIntent`, so the file and its directory are synced before the first merge starts. Startup finishes `recoverPendingRestore` before exposing repository-backed routes; it first deletes the temporary journal files an interrupted write left, `<journal>.<n>.tmp` and the `restore-<n>.tmp` that builds before #785 wrote. Nothing on the device is deleted: existing profiles, Codices, items, Likes, posts, sites and follows stay, and settings merge adds what is missing with existing values winning. The merge does change some things:
   - Imported preferences (search bar, Codex sort, runtime, cache, content filters, Viewer) replace the device's only when the caller asks (`applyPreferences`).
   - `selectImportedProfile` makes the imported profile the active one.
   - An imported pinned search replaces an ordinary local pin with the same id.
@@ -28,7 +28,7 @@ Any new restore step must be idempotent and safe to run during startup recovery.
 
 ## Applies to
 
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupService.kt`: `restore`, `importSeries`, `preflightSites`, `newRepos`, `readJournal`, `mergeRestoredSettings`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupService.kt`: `restore`, `recoverPendingRestore`, `importSeries`, `preflightSites`, `newRepos`, `writeJournal`, `readJournal`, `mergeRestoredSettings`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupSettingsValidation.kt`: `validateBackupSettings`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileBackupModels.kt`: `ProfileBackupStore.merge`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ReadOnlyProfileBackupFiles.kt`: `ReadOnlyProfileBackupFiles`
@@ -40,6 +40,7 @@ Any new restore step must be idempotent and safe to run during startup recovery.
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/ReadingPositionRepositoryTest.kt`: `bounded merge is idempotent preserves newer local positions and unrelated entries (ADR 0025)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomRecentsRepositoryTest.kt`: `restore preserves exact rows and keeps newer activity (ADR 0025)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomProfileBackupStoreTest.kt`: `a restore that trims Recents deletes posts only the trimmed rows held (ADR 0025)`, `a restore onto a series the device already opened merges progress and lists nothing the device lacks (ADR 0014, 0025)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/ProfileBackupDurabilityTest.kt`: `recovery deletes the temporary journal files an interrupted restore left and nothing else (ADR 0025)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/ProfileBackupSiteProfilesTest.kt`: `a restore that would pass the site limit fails before any journal is written (ADR 0025)`, `journal recovery finishes even if sites filled the device after preflight (ADR 0025, 0031)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/TachiyomiBackupTest.kt`: `repos that cannot be read leave the series import standing (ADR 0025)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/ReadOnlyProfileBackupFilesTest.kt`: `read-only snapshot preserves settings bytes and detects later atomic replacements (ADR 0025)`, `corrupt future and pending stores fail without quarantine or recovery writes (ADR 0025)`, `files a Gson build wrote decode without being rewritten (ADR 0025)`

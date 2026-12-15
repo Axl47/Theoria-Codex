@@ -1,5 +1,6 @@
 package com.theoriacodex.domain.series
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,5 +33,22 @@ class ExtensionsTest {
         assertFalse(choices.trusts("b", "key-1"))
         assertFalse(choices.trusts("a", null))
         assertFalse(choices.trusts("unsigned", ""))
+    }
+
+    @Test
+    fun `default extension repo health hooks report no updates and no failures`() = runBlocking {
+        val repos = object : ExtensionRepos {
+            override suspend fun repos(): List<ExtensionRepo> = emptyList()
+            override suspend fun add(repos: List<NewExtensionRepo>): Map<String, String> = emptyMap()
+            override suspend fun restore(repos: List<ExtensionRepo>): Map<String, String> = emptyMap()
+            override suspend fun remove(url: String) = Unit
+            override suspend fun available(refresh: Boolean): RepoListing = RepoListing(emptyList())
+            override suspend fun install(repo: String, packageName: String): String? = null
+            override suspend fun uninstall(id: String) = Unit
+        }
+
+        assertEquals(0, repos.updateCount())
+        assertFalse(repos.tracksUpdates())
+        assertEquals(emptyMap<String, String>(), repos.refreshIfStale(metered = true))
     }
 }

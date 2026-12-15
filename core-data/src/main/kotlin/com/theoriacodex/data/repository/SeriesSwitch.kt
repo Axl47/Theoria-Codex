@@ -8,8 +8,10 @@ import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.seriesKind
 import java.io.IOException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class NoChaptersToMoveToException : Exception("The series switched to lists no chapters")
 
@@ -19,14 +21,23 @@ suspend fun SeriesRepository.switchSource(
     from: SeriesId,
     source: SeriesSource,
     to: Series,
+    promiseRemoval: suspend (SeriesId) -> Unit = {},
+    withdrawRemoval: suspend (SeriesId) -> Unit = {},
     removeDownloads: suspend (SeriesId) -> Unit = {},
 ): Boolean {
-    if (from == to.id) return false
+    if (from == to.id || series(from) == null) return false
     val moved = refreshLocks.getOrPut(source.key, ::Mutex).withLock {
         val details = source.details(to)
         val listed = fetchEntries(source, details)
         if (listed.partial) throw PartlyListedException()
-        moveSeries(from, listed.memoOn(details), listed.entries)
+        promiseRemoval(from)
+        try {
+            moveSeries(from, listed.memoOn(details), listed.entries)
+        } finally {
+            withContext(NonCancellable) {
+                runCatchingExceptionsPreservingCancellation { if (series(from) != null) withdrawRemoval(from) }
+            }
+        }
     }
     if (!moved) return false
     runCatchingExceptionsPreservingCancellation {
