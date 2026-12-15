@@ -30,7 +30,7 @@ class CreatorChecksTest {
     private val settings = StoredSettings()
     private val repository = CreatorFollowsRepository(settings)
     private val sources = GatedSources()
-    private val checks = CreatorChecks(repository, sources)
+    private val checks = CreatorChecks(repository, sources, clock = { AT })
     private val errors = mutableListOf<String>()
 
     @Test fun `checks stay within one per source and two overall`() = runTest {
@@ -109,7 +109,7 @@ class CreatorChecksTest {
         repository.claimCheck(id, at = 20) { true }
         val claimed = follows().single()
 
-        repository.recordChecks(mapOf(id to listOf(post("new"))), at = 10)
+        repository.recordChecks(mapOf(id to CheckResult(listOf(post("new")), arrivedAtEpochMs = 10)), at = 10)
 
         assertEquals(claimed, follows().single())
     }
