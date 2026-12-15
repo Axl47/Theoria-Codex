@@ -25,3 +25,8 @@ A rename or an R8 rule change that breaks a stored format fails on a device befo
 - `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/BackupAcceptance.kt`: `writeBackups`, `verifyBackups`, `SHIPPED_BACKUP`, `SHIPPED_PINS`
 - `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/DataStoreAcceptance.kt`: `writeDataStores`
 - `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/RecordFileAcceptance.kt`: `verifyRecordFiles`
+
+## Guarded by
+
+- `scripts/tests/test_release_acceptance_preflight.py`: `test_data_phases_write_then_read_in_fresh_processes_under_one_new_token_adr_0200`
+- Left to prose: what each phase checks runs only in the minified acceptance APK in the emulator lane, because R8's renaming and stripping are what it catches and host tests run unminified code; that the `SHIPPED_*` and `LEGACY_*` values change only together with a file a Gson build wrote is a rule for whoever edits them, which a test could only restate.
