@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -240,11 +241,16 @@ private fun BoxScope.ViewerTopBarOverlay(
     val selection = frame.selection
     ViewerChromeVisibility(frame.chromeStage.value >= VIEWER_CHROME_STAGE_TOP_BAR, Modifier.align(Alignment.TopCenter).then(fadesWhileScrubbing)) {
         val (title, subtitle) = frame.uiState.series.topBarTitles(selection.post)
+        val indexLabel = if (selection.mediaItems.size > 1) "${selection.mediaIndex + 1} / ${selection.mediaItems.size}" else null
+        val shownTrail = trail.takeUnless { frame.mediaOverviewVisible }
         ViewerChrome(
             source = title,
             subtitle = subtitle,
-            indexLabel = if (selection.mediaItems.size > 1) "${selection.mediaIndex + 1} / ${selection.mediaItems.size}" else null,
+            indexLabel = indexLabel,
             onBack = controls::back,
+            title = shownTrail?.takeIf { it.crumbs.size > 1 }?.let { path ->
+                { modifier -> ViewerTrailPath(path, title, indexLabel, screen.trailForks, controls::markInteraction, modifier) }
+            },
             trailing = {
                 if (watching) {
                     ViewerEpisodeTopActions(
@@ -257,6 +263,7 @@ private fun BoxScope.ViewerTopBarOverlay(
                         onClip = { onAction(ViewerAction.StartClip) },
                     )
                 }
+                if (shownTrail != null) ViewerTrailSearchButtons(shownTrail, controls::markInteraction)
             },
         ) { ViewerTopBarTrail(frame, trail, config, screen, controls) }
     }
@@ -368,8 +375,12 @@ private fun ViewerBottomStack(
     val selection = frame.selection
     val navigation = frame.navigation
     val mirrored = config.readingModeOf(navigation.pages.getOrNull(navigation.currentIndex), frame.uiState.series).reversed
-    val stripIndex = navigation.originalPosts.indexOfFirst { it.id == frame.posts.getOrNull(postPagerState.currentPage)?.id }
-        .takeIf { it >= 0 } ?: navigation.stripAnchorIndex
+    val strip = remember(navigation) { navigation.stripPosts(frame.uiState, frame.posts) }
+    val selected = frame.posts.getOrNull(postPagerState.currentPage)?.id
+    val stripIndex = if (navigation.branchAnchor == null) postPagerState.currentPage.coerceIn(strip.indices) else {
+        strip.indexOfFirst { it.id == selected }.takeIf { it >= 0 }
+            ?: strip.indexOfFirst { it.id == navigation.stripPostId }.coerceAtLeast(0)
+    }
     ViewerBottomChrome(
         timelinePresent = selection.reservesTimeline,
         fadesWhileScrubbing = fadesWhileScrubbing,
@@ -393,8 +404,8 @@ private fun ViewerBottomStack(
         if (frame.uiState.series is ViewerSeries.Watching) {
             episodeControls()
         } else {
-            ViewerPostStrip(navigation.originalPosts, stripIndex, { index ->
-                pendingPostId.value = navigation.originalPosts[index].id
+            ViewerPostStrip(strip, stripIndex, { index ->
+                pendingPostId.value = strip[index].id
             }, Modifier.viewerStripRowPadding(frame.isLandscape).testTag("viewer-post-navigation-strip"),
                 onLoadMore = loadMoreFromStrip, onInteraction = { controls.markInteraction() },
                 openPages = ViewerStripPages(selection.post.id, selection.overviewItems, selection.mediaIndex, mirrored) {

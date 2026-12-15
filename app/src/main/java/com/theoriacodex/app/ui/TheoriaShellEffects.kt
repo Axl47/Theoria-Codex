@@ -10,7 +10,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,9 +58,6 @@ internal fun ShellOwnerHosts(shell: TheoriaShell) {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shell.flushPendingWrites() }
     LaunchedEffect(shell.container) { shell.container.observeAppBackground(ProcessLifecycleOwner.get().lifecycle) }
-    DisposableEffect(shell.routes) {
-        onDispose { shell.routes.close() }
-    }
     CodexCommandHost(owners.codexCommands, snackbarHostState) { deletedId ->
         if (shell.navController.currentBackStackEntry?.arguments?.getString("codexId") == deletedId) {
             shell.goToLibrary(LibrarySection.Codices)

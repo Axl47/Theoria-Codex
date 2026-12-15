@@ -38,7 +38,7 @@ class CodexLaneLauncherTest {
     )
 
     private fun request(codexId: String, displayed: List<Post>? = null) =
-        CodexLaneRequest("profile", codexId, codexId, displayed, selectedSourceId = null)
+        CodexLaneRequest("profile", codexId, codexId, displayed, selectedSourceIds = emptySet())
 
     private fun post(id: String, tag: String) = Post(
         id = PostId(SourceKey.GELBOORU, id), preview = ImageRef(null, null, null), full = null, pageUrl = null, width = null, height = null,

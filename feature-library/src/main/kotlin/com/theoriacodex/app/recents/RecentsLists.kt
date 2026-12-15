@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.theoriacodex.app.ui.ScrollToTopOnTabReselect
 import com.theoriacodex.app.ui.TopLevelDestination
@@ -46,6 +47,7 @@ import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.app.search.rememberPostWatchEntry
+import com.theoriacodex.app.resume.InProgressItem
 import com.theoriacodex.app.search.relativeTimeLabel
 import com.theoriacodex.app.ui.undo.UndoRow
 
@@ -69,6 +71,8 @@ internal fun RecentsTab(
     openCodexPost: (Int) -> Unit,
     onOpenSearch: (RecentSearchEntry) -> Unit,
     rows: RecentsRowActions,
+    shownInProgress: List<InProgressItem>,
+    inProgress: RecentsInProgress,
 ) {
     when (filter) {
         RecentsFilter.WATCHED -> RecentPostsGrid(
@@ -95,6 +99,8 @@ internal fun RecentsTab(
             onOpenCodexPost = openCodexPost,
             onOpenSearch = onOpenSearch,
             rows = rows,
+            shownInProgress = shownInProgress,
+            inProgress = inProgress,
         )
     }
 }
@@ -180,7 +186,7 @@ private fun WatchedGrid(
 }
 
 @Composable
-private fun RecentsDayHeading(label: String) {
+internal fun RecentsDayHeading(label: String) {
     Text(
         label,
         style = MaterialTheme.typography.titleSmall,
@@ -260,6 +266,15 @@ private fun SearchHistoryList(
 }
 
 @Composable
+private fun rememberTimelineList(hasProgress: Boolean): LazyListState {
+    val list = rememberLazyListState()
+    LaunchedEffect(hasProgress) {
+        if (hasProgress && list.firstVisibleItemIndex <= 1 && list.firstVisibleItemScrollOffset == 0) list.scrollToItem(0)
+    }
+    return list
+}
+
+@Composable
 private fun ActivityList(
     visible: VisibleRecents,
     cards: RecentsPostCards,
@@ -270,15 +285,20 @@ private fun ActivityList(
     onOpenCodexPost: (Int) -> Unit,
     onOpenSearch: (RecentSearchEntry) -> Unit,
     rows: RecentsRowActions,
+    shownInProgress: List<InProgressItem>,
+    inProgress: RecentsInProgress,
 ) {
     val removed = rows.removedSearch?.takeIf(visible::shows)
     val activity = remember(visible, removed) { visible.activity.withRemovedInPlace(removed) }
-    if (activity.isEmpty()) {
+    if (activity.isEmpty() && shownInProgress.isEmpty()) {
         EmptyRecentState("No history")
         return
     }
-    val timeline = remember(activity, now, related?.request) { recentsTimeline(activity, now).withRelatedShelf(related?.request) }
-    val list = rememberLazyListState()
+    val timeline = remember(activity, shownInProgress, now, related?.request) {
+        val lead = listOfNotNull(shownInProgress.takeIf { it.isNotEmpty() }?.let(RecentsTimelineItem::InProgress))
+        (lead + recentsTimeline(activity.withoutInProgress(shownInProgress), now)).withRelatedShelf(related?.request)
+    }
+    val list = rememberTimelineList(shownInProgress.isNotEmpty())
     ScrollToTopOnTabReselect(TopLevelDestination.Library, list)
     val shelfSeed = related?.request?.seed?.id
     ViewerReturnColumn(list, timeline, { request -> timeline.indexOfFirst { it.holdsReturn(request, shelfSeed) } }) {
@@ -291,6 +311,7 @@ private fun ActivityList(
             when (item) {
                 is RecentsTimelineItem.Day -> RecentsDayHeading(item.label)
                 RecentsTimelineItem.RelatedShelf -> related?.content?.invoke()
+                is RecentsTimelineItem.InProgress -> InProgressSection(item.items, inProgress.onResume, inProgress.onHide, onLongPress)
                 is RecentsTimelineItem.Posts -> RecentPostsRow(
                     item.entries, now, cards, onLongPress, rows.onRemovePost,
                     onOpen = { entry -> openRecentPost(entry, visible.watchedPosts, visible.codexPosts, onOpenWatchedPost, onOpenCodexPost) },
@@ -355,7 +376,8 @@ private fun RecentPostsRow(
 
 private fun RecentsTimelineItem.holdsReturn(request: ViewerReturnRequest, shelfSeed: PostId?): Boolean = when (this) {
     RecentsTimelineItem.RelatedShelf -> shelfSeed != null && request.shelfId == ViewerReturnShelfId.Related(shelfSeed)
-    is RecentsTimelineItem.Posts -> request.shelfId !is ViewerReturnShelfId.Related && entries.any { it.post.id == request.postId }
+    is RecentsTimelineItem.Posts, is RecentsTimelineItem.InProgress ->
+        request.shelfId !is ViewerReturnShelfId.Related && request.postId in postIds()
     else -> false
 }
 
@@ -364,6 +386,7 @@ private fun timelineKey(index: Int, item: RecentsTimelineItem): String = when (i
     is RecentsTimelineItem.Searches -> "searches:${item.date}"
     is RecentsTimelineItem.Posts -> "posts:${item.date}"
     RecentsTimelineItem.RelatedShelf -> "related-shelf"
+    is RecentsTimelineItem.InProgress -> "in-progress"
 }
 
 private fun openRecentPost(

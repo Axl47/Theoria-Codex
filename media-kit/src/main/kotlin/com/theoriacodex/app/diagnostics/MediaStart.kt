@@ -98,7 +98,7 @@ class MediaStart(
     fun transferStarted(path: MediaStartPath?, protocol: MediaProtocol?, atMs: Long = clock()) {
         if (finished) return
         if (protocol != null && (this.protocol == null || this.protocol == MediaProtocol.HTTP)) this.protocol = protocol
-        if (this.path == MediaStartPath.QUEUED || firstByteAt != null) return
+        if (firstByteAt != null) return
         firstByteAt = atMs
         if (this.path == null) this.path = path
     }

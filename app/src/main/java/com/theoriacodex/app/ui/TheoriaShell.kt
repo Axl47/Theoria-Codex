@@ -28,6 +28,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavBackStackEntry
+import androidx.lifecycle.ViewModel
 import androidx.navigation.compose.rememberNavController
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
@@ -85,7 +87,6 @@ import com.theoriacodex.app.source.ExternalPostDeepLink
 import com.theoriacodex.app.ui.components.FeedFabRestoreRegistry
 import com.theoriacodex.app.ui.components.rememberFeedFabRestoreRegistry
 import com.theoriacodex.app.ui.routes.CreatorProfileStateSaver
-import com.theoriacodex.app.ui.routes.PendingRouteActions
 import com.theoriacodex.app.ui.routes.RouteOwnerSlot
 import com.theoriacodex.app.series.SeriesReader
 import com.theoriacodex.app.series.openShareLink
@@ -106,7 +107,6 @@ import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.CreatorProfile
-import com.theoriacodex.app.tags.PostTagSearchActions
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -121,45 +121,30 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Stable
-internal class RouteOwners {
-    val search = RouteOwnerSlot<SearchViewModel>()
+internal class RouteOwners : ViewModel() {
+    val home = SearchScope()
+    private val branches = mutableMapOf<String, SearchScope>()
     val forYou = RouteOwnerSlot<ForYouDeckViewModel>()
     val creator = RouteOwnerSlot<CreatorProfileViewModel>()
     val viewer = RouteOwnerSlot<ViewerViewModel>()
-    private val pendingSearchActions = PendingRouteActions<SearchAction>()
 
-    val feeds: List<ViewerFeedOwner>
-        get() = listOfNotNull(search.current, forYou.current, creator.current)
-
-    fun feed(source: ViewerStreamSource): ViewerFeedOwner? = feeds.firstOrNull { feed -> feed.streamSource == source }
-
-    fun close() {
-        search.clear()
-        forYou.clear()
-        creator.clear()
-        viewer.clear()
+    fun searchFor(entry: NavBackStackEntry?): SearchScope {
+        val id = entry?.searchOrigin ?: return home
+        return branches.getOrPut(id) { SearchScope(id) }
     }
 
-    fun publishSearch(owner: SearchViewModel) {
-        search.publish(owner)
-        pendingSearchActions.flush { action -> owner.onAction(action); true }
+    fun publishSearch(scope: SearchScope, owner: SearchViewModel) {
+        if (scope.current === owner) return
+        scope.publish(owner)
+        scope.id?.let { id -> owner.addCloseable(java.io.Closeable { branches.remove(id, scope) }) }
     }
+
+    fun feeds(scope: SearchScope): List<ViewerFeedOwner> = listOfNotNull(scope.current, forYou.current, creator.current)
+
+    fun feed(source: ViewerStreamSource, scope: SearchScope = home): ViewerFeedOwner? =
+        feeds(scope).firstOrNull { it.streamSource == source }
 
     fun publishForYou(owner: ForYouDeckViewModel) = forYou.publish(owner)
-
-    fun dispatchOrQueue(action: SearchAction): Boolean =
-        pendingSearchActions.dispatchOrEnqueue(action) { queued -> search.current?.onAction(queued) != null }
-
-    val postTagSearchActions = PostTagSearchActions(
-        addInclude = { post, term -> dispatchOrQueue(SearchAction.AddPostIncludeTerm(post, term)) },
-        addExclude = { post, term -> dispatchOrQueue(SearchAction.AddPostExcludeTerm(post, term)) },
-        removeInclude = { _, term -> dispatchOrQueue(SearchAction.RemoveIncludeTerm(term)) },
-        removeExclude = { _, term -> dispatchOrQueue(SearchAction.RemoveExcludeTerm(term)) },
-        addAlternative = { post, groupIndex, term ->
-            dispatchOrQueue(SearchAction.AddPostIncludeAlternative(post, groupIndex, term))
-        },
-        applyDraft = { dispatchOrQueue(SearchAction.ApplyDraft) },
-    )
 }
 
 @Stable
@@ -347,6 +332,7 @@ internal class TheoriaShell(
     val updates = container.updates
     val workflows = container.workflows
     val navController get() = navigation.navController
+    val currentSearch get() = routes.searchFor(navController.currentBackStackEntry)
     suspend fun awaitNavGraph() { navController.currentBackStackEntryFlow.first() }
     val viewerReturn = ViewerReturnTransition()
 
@@ -372,10 +358,14 @@ internal class TheoriaShell(
         data = data,
         cacheScope = scope,
         sources = sources,
-        feedOwner = routes::feed,
+        feedOwner = { routes.feed(it) },
         offlineMedia = features.offlineMedia,
         series = seriesReader,
     )
+    fun viewerWorkflowFor(search: SearchScope): ViewerRouteWorkflow =
+        if (search === routes.home) viewerRouteWorkflow
+        else viewerRouteWorkflow.withFeedOwner { source -> routes.feed(source, search) }
+
     val addFavoriteTags: (SourceKey, List<String>, String?) -> Unit = { source, tags, name ->
         owners.postMutations.favorite(owners.settings.state.value.activeProfile.profileId, source, tags, true, name)
     }
@@ -415,18 +405,20 @@ internal class TheoriaShell(
     }
 
     suspend fun openCreatorProfile(creator: CreatorProfile) {
+        val origin = navController.currentBackStackEntry
         val shown = routes.creator.current?.state?.value
         val shownKeys = shown?.members.orEmpty().ifEmpty { listOfNotNull(shown?.creator) }.map { it.followKey() }
         if (navigation.currentRoute == AppRoute.CreatorProfile && creator.followKey() in shownKeys) return
-        pendingCreatorProfile = data.settingsRepository.observeSettings().first().creatorAliases.membersOf(creator)
-            .firstOrNull { it.followKey() == creator.followKey() } ?: creator
+        val aliases = data.settingsRepository.observeSettings().first().creatorAliases
+        if (navController.currentBackStackEntry !== origin) return
+        pendingCreatorProfile = aliases.membersOf(creator).firstOrNull { it.followKey() == creator.followKey() } ?: creator
         val viewerSession = routes.viewer.current?.session?.value
         val viewerUsesCreatorFeed = viewerSession != null && ViewerStreamSource.CREATOR_PROFILE in
             listOf(viewerSession.context.streamSource, viewerSession.relatedBinding?.source)
         if (navigation.currentRoute == AppRoute.Viewer && viewerUsesCreatorFeed) {
             routes.viewer.current?.clearSession(retainPresentation = true)
             viewerSessions.clear()
-            features.search.setViewerLaunchContext(null)
+            if (currentSearch === routes.home) features.search.setViewerLaunchContext(null)
             navController.popBackStack(AppRoute.Viewer, inclusive = true)
         }
         navController.navigate(AppRoute.CreatorProfile) {
@@ -435,8 +427,10 @@ internal class TheoriaShell(
     }
 
     suspend fun openCreatorProfile(post: Post) {
+        val origin = navController.currentBackStackEntry
         val outcome = creatorOpening.fromPost(post, sources.availableSources.value)
-        outcome.resolvedPost?.let { routes.dispatchOrQueue(SearchAction.RememberResolvedPost(it)) }
+        if (navController.currentBackStackEntry !== origin) return
+        outcome.resolvedPost?.let { currentSearch.dispatchOrQueue(SearchAction.RememberResolvedPost(it)) }
         val creator = outcome.creator
         if (creator == null) {
             toast("Creator profile unavailable")
@@ -467,12 +461,12 @@ internal class TheoriaShell(
         }
     }
 
-    fun feedLikeAction(source: ViewerStreamSource): (Post) -> Unit {
-        val owner = routes.feed(source)
+    fun feedLikeAction(source: ViewerStreamSource, search: SearchScope = currentSearch): (Post) -> Unit {
+        val owner = routes.feed(source, search)
         val queryHash = owner?.viewerFeed?.queryHash
         return { post ->
             toggleLikeAndSyncCodex(post) { outcome ->
-                if (owner != null && routes.feed(source) === owner && owner.viewerFeed.queryHash == queryHash) {
+                if (owner != null && routes.feed(source, search) === owner && owner.viewerFeed.queryHash == queryHash) {
                     owner.related.onLikeCommitted(post, outcome)
                 }
             }
@@ -491,8 +485,8 @@ internal class TheoriaShell(
     }
 
     fun searchTags(includeTermGroups: List<SearchTermGroup>, excludeTerms: List<SearchTerm>, mode: QueryMode) {
-        routes.dispatchOrQueue(SearchAction.ApplyTagSearch(includeTermGroups, excludeTerms, mode))
-        navigation.goToTab(TopLevelDestination.Search)
+        currentSearch.dispatchOrQueue(SearchAction.ApplyTagSearch(includeTermGroups, excludeTerms, mode))
+        showSearch()
     }
 
     suspend fun downloadCodex(codexId: String) {
@@ -672,25 +666,26 @@ internal class TheoriaShell(
         launchViewer(session, saveContext = true, singleTop = true)
     }
 
-    fun findArt(title: String) {
-        routes.dispatchOrQueue(SearchAction.StartTitleSearch(title))
-        navigation.goToTab(TopLevelDestination.Search)
+    fun showSearch(search: SearchScope = currentSearch) {
+        if (currentSearch !== search) return
+        if (search.id == null) navigation.goToTab(TopLevelDestination.Search)
+        else if (navigation.currentRoute != AppRoute.BranchSearch) navController.popBackStack(AppRoute.BranchSearch, inclusive = false)
     }
 
     fun editSavedSearch(entry: SavedSearchEntry) {
         overlays.showSavedSearchManagement = false
-        routes.dispatchOrQueue(SearchAction.EditSavedSearch(entry.id, entry.search.query, entry.search.replayScope()))
-        navigation.goToTab(TopLevelDestination.Search)
+        currentSearch.dispatchOrQueue(SearchAction.EditSavedSearch(entry.id, entry.search.query, entry.search.replayScope()))
+        showSearch()
     }
 
-    fun openHistoricalSearch(entry: RecentSearchEntry, play: Boolean = false) {
-        routes.dispatchOrQueue(SearchAction.ApplyHistoricalQuery(query = entry.query, sourceScope = entry.replayScope(), play = play))
-        navigation.goToTab(TopLevelDestination.Search)
+    fun openHistoricalSearch(entry: RecentSearchEntry, play: Boolean = false, scope: SearchScope = currentSearch) {
+        scope.dispatchOrQueue(SearchAction.ApplyHistoricalQuery(query = entry.query, sourceScope = entry.replayScope(), play = play))
+        showSearch(scope)
     }
 
     private fun playSavedSearch(entry: SavedSearchEntry) {
         overlays.showSavedSearchManagement = false
-        openHistoricalSearch(entry.search, play = true)
+        openSearch(entry.search, play = true)
     }
 
     private fun RecentSearchEntry.replayScope(): SearchSourceScope = when (kind) {
@@ -763,7 +758,7 @@ internal fun rememberTheoriaShell(
     val homeTabRoute = rememberSaveable { mutableStateOf(restoredHomeTab(container.data.homeTabs.lastTab).route) }
     val pendingCreatorProfile = rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf<CreatorProfile?>(null) }
     val pagerState = rememberPagerState(initialPage = restoredHomeTab(homeTabRoute.value).ordinal) { TopLevelDestination.entries.size }
-    val routes = remember { RouteOwners() }
+    val routes = viewModel<RouteOwners>()
     val pendingSave = remember { PendingCodexSave() }
     val overlays = remember { ShellOverlays() }
     val navigation = remember(navController, pagerState) { HomeNavigation(navController, homeTabRoute, pagerState, scope) }

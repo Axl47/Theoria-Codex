@@ -15,9 +15,18 @@ data class ViewerPostNavigation(
     val sourceIndices: List<Int>,
     val currentIndex: Int,
     val stripAnchorIndex: Int,
+    val stripPostId: PostId?,
     val branchAnchor: PostId?,
     val history: List<PostId>,
 ) {
+    fun stripPosts(state: ViewerUiState, displayed: List<Post>): List<Post> {
+        if (branchAnchor == null) return displayed
+        if (state.queue.shown.isEmpty() && state.queue.entries.isEmpty()) return originalPosts
+        val anchor = stripPostId ?: branchAnchor
+        val byId = state.pages.associate { it.post.id to it.post }
+        return originalPosts.map { it.id }.inShownOrder(state, anchor).withQueue(state, anchor).mapNotNull(byId::get)
+    }
+
     val neighbours: List<ViewerPageState>
         get() = listOfNotNull(pages.getOrNull(currentIndex + 1), pages.getOrNull(currentIndex - 1))
 }
@@ -32,6 +41,7 @@ fun viewerPostNavigation(state: ViewerUiState, pendingPostId: PostId? = null): V
     val ids = history.withQueue(state, currentId)
     val indices = ids.mapNotNull(indicesById::get)
     val pages = indices.map(state.pages::get)
+    val currentIndex = pages.indexOfFirst { it.post.id == currentId }.coerceAtLeast(0)
     val anchor = when (currentId) {
         in state.queue.extraPostIds -> currentId?.let(state::queueAnchor)
         in state.related.extraPostIds -> state.related.navigation?.anchor
@@ -39,8 +49,9 @@ fun viewerPostNavigation(state: ViewerUiState, pendingPostId: PostId? = null): V
     }
     return ViewerPostNavigation(
         originalPosts = originalPosts, pages = pages, sourceIndices = indices,
-        currentIndex = pages.indexOfFirst { it.post.id == currentId }.coerceAtLeast(0),
+        currentIndex = currentIndex,
         stripAnchorIndex = originalPosts.indexOfFirst { it.id == anchor }.coerceAtLeast(0),
+        stripPostId = pages.subList(0, minOf(currentIndex + 1, pages.size)).lastOrNull { it.post.id !in state.related.extraPostIds }?.post?.id,
         branchAnchor = branch?.anchor,
         history = history,
     )

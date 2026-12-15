@@ -74,6 +74,7 @@ class MediaBufferingBenchmarkTest {
         warmUpVideo()
         resetServer()
         val surfaces = List(FEED_CARDS + 1) { BenchSurface() }
+        val window = infrastructure.feedWindow().apply { show() }
         val feed = onMain {
             clips.mapIndexed { index, clip ->
                 val lease = infrastructure.feedPreviewPlayerPool.acquire(clip, headers)
@@ -123,6 +124,7 @@ class MediaBufferingBenchmarkTest {
         }
         val cached = clips.map { infrastructure.cachedBytes(it, headers) }
         val returned = returnToFeed(clips, surfaces)
+        window.hide()
         surfaces.forEach(BenchSurface::close)
         val clip = end.path("/clip_1.mp4")
         val otherClipsAfterOpen = (2..FEED_CARDS).sumOf { index ->
@@ -150,6 +152,43 @@ class MediaBufferingBenchmarkTest {
                         .put("cachedBytes", JSONArray(cached)),
                 ),
         )
+    }
+
+    @Test
+    fun viewerHttpSeek() = runBlocking {
+        warmUpVideo()
+        val infrastructure = context.videoPlaybackInfrastructure()
+        val metrics = JSONObject()
+        val diagnostics = JSONObject()
+        val root = File(context.cacheDir, "media-bench")
+        for (host in listOf(VideoHost.IGNORED, VideoHost.SHIFTED)) {
+            server.close()
+            server = BenchMediaServer.fromArguments(root, arguments, videoHost = host)
+            val location = url("long_1.mp4")
+            val key = host.name.lowercase()
+            BenchSurface().use { surface ->
+                val (probe, lease) = onMain { viewerProbe(location, surface, play = true) }
+                try {
+                    probe.awaitFirstFrame()
+                    probe.awaitPlaying()
+                    val started = SystemClock.elapsedRealtime()
+                    val ms = withTimeoutOrNull(PLAYER_TIMEOUT_MS) { probe.seekAndAwaitPlaying(HTTP_SEEK_MS) }
+                    val responses = server.timeline("/long_1.mp4", started)
+                    delay(500)
+                    val playing = onMain { probe.player.isPlaying && probe.player.currentPosition >= HTTP_SEEK_MS + 250 }
+                    metrics.put("viewer_http_${key}_seek_ms", ms ?: -1)
+                    metrics.put("viewer_http_${key}_playing", if (playing) 1 else 0)
+                    diagnostics.put(key, JSONObject().put("responses", responses).put("affected", server.affectedCards))
+                } finally {
+                    onMain {
+                        probe.detach()
+                        infrastructure.viewerVideoPlayerPool.recycle(lease)
+                    }
+                    infrastructure.removeCached(location, headers)
+                }
+            }
+        }
+        report("viewerHttpSeek", metrics.put("diagnostics", diagnostics))
     }
 
     @Test
@@ -364,8 +403,9 @@ class MediaBufferingBenchmarkTest {
         val clips = (1..FEED_SCROLL_CLIPS).map { url(clipPath(it)) }
         val ahead = FEED_LOOKAHEAD_ONLY.map { url(clipPath(it)) }
         val infrastructure = context.videoPlaybackInfrastructure()
-        val lookahead = infrastructure.feedVideoLookahead.takeIf { arguments.getString("mediaBenchFeedLookahead") != "false" }
-        val feed = Any()
+        val feed = infrastructure.feedWindow()
+        val lookahead = feed.takeIf { arguments.getString("mediaBenchFeedLookahead") != "false" }
+        feed.show()
         fun window(cards: List<String>) = cards.map { VideoPlaybackRequest(it, headers) }
         warmUpVideo()
         resetServer()
@@ -374,7 +414,7 @@ class MediaBufferingBenchmarkTest {
         val openedAt = SystemClock.elapsedRealtime()
         val shown = onMain {
             (0 until FEED_CARDS).associateWith { feedCard(clips[it], surfaces[it]) }.toMutableMap()
-                .also { lookahead?.update(feed, window(SCROLLED_ON.map(clips::get) + ahead)) }
+                .also { lookahead?.adjacent(window(SCROLLED_ON.map(clips::get) + ahead)) }
         }
         val visibleFirstFrames = shown.values.map { it.first.awaitFirstFrameAt() - openedAt }
         shown.values.forEach { it.first.awaitPlaying() }
@@ -386,7 +426,7 @@ class MediaBufferingBenchmarkTest {
         onMain { SCROLLED_OFF.forEach { shown.getValue(it).first.player.playWhenReady = false } }
         delay(FEED_SCROLL_OFF_MS)
         val (enteredAt, entered) = onMain {
-            lookahead?.update(feed, window(ahead))
+            lookahead?.adjacent(window(ahead))
             SCROLLED_OFF.forEach { index -> shown.remove(index)?.let { (probe, lease) -> returnFeedCard(probe, lease) } }
             val activeAt = SystemClock.elapsedRealtime()
             activeAt to SCROLLED_ON.associateWith { feedCard(clips[it], surfaces[it]) }.also(shown::putAll)
@@ -415,7 +455,7 @@ class MediaBufferingBenchmarkTest {
         val backPlaying = SystemClock.elapsedRealtime() - backAt
         withTimeoutOrNull(PLAYER_TIMEOUT_MS) { while (!onMain { shown.values.all { it.first.player.isPlaying } }) delay(AUTOPLAY_POLL_MS) }
             ?: error("Every visible card must autoplay")
-        lookahead?.stop(feed)
+        feed.hide()
         onMain {
             shown.values.forEach { (probe, lease) -> returnFeedCard(probe, lease) }
             infrastructure.feedPreviewPlayerPool.stopForViewer()
@@ -434,6 +474,8 @@ class MediaBufferingBenchmarkTest {
                 .put("${prefix}_all_playing_ms", allPlaying)
                 .put("${prefix.replace("scroll", "scrolled")}_past_mb", megabytes(scrolledPast))
                 .put("${prefix}_back_playing_ms", backPlaying)
+                .put("${prefix}_connections", server.connectionCount())
+                .put("diagnostics", server.timelines(openedAt).put("scroll", scrolledAt - openedAt).put("entry", enteredAt - openedAt))
                 .put("${prefix}_session_mb", megabytes((clips + ahead).sumOf { end.path(it.toPath()).optLong("bytes") }))
                 .put("${prefix}_entered_prefetch_starts", enteredStarts.count { it.path == MediaStartPath.PREFETCH })
                 .put("${prefix}_entered_active_ttff_ms", median(enteredActiveFirstFrames))
@@ -631,6 +673,7 @@ class MediaBufferingBenchmarkTest {
 private const val FEED_CARDS = 4
 private const val FEED_WATCH_MS = 5_000L
 private const val CLIP_WATCH_MS = 31_000L
+private const val HTTP_SEEK_MS = 30_000L
 private const val SEEK_SETTLE_MS = 1_500L
 private val SEEK_FRACTIONS = listOf(0.50, 0.85, 0.25, 0.65)
 private val SCRUB_FRACTIONS = listOf(0.40, 0.72, 0.93)

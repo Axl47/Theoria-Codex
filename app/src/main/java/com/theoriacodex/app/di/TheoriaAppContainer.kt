@@ -9,6 +9,7 @@ import com.theoriacodex.app.backup.AndroidAutoBackupFolder
 import com.theoriacodex.app.backup.AutoBackupWorkflow
 import com.theoriacodex.app.backup.SharedPreferencesAutoBackupStore
 import com.theoriacodex.app.BuildConfig
+import com.theoriacodex.app.TheoriaApplication
 import com.theoriacodex.app.creator.CreatorProfileCoordinator
 import com.theoriacodex.app.customsites.CustomSitesController
 import com.theoriacodex.app.extensions.ExtensionSites
@@ -139,7 +140,9 @@ import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import com.theoriacodex.app.library.LibrarySectionStore
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -351,7 +354,8 @@ internal class DefaultTheoriaAppContainer(
         scope = durableStoreScope,
         publishMediaKeys = cookieBridge::updateMediaKeys,
     )
-    private val sourceReadiness = SourceReadiness(accountStore::refreshAvailability) { customSourceRuntime.awaitFirstBuild() }
+    private val accountsRefreshed = AtomicBoolean(false)
+    private val sourceReadiness = SourceReadiness(::refreshAccountAvailability) { customSourceRuntime.awaitFirstBuild() }
     private val fileMirrors = FileMirrorIndex()
     private val listingPictures = ListingPictures(appContext, durableStoreScope, fileMirrors, limited = hostOutages::isRateLimited)
     private val sourceRegistry = CompositeSourceAdapterRegistry(
@@ -401,6 +405,7 @@ internal class DefaultTheoriaAppContainer(
         recoveryRegistry = fileStoreRecoveryRegistry,
         profileWriteGuard = profileWriteGuard,
     )
+    private val searchFirstPage = FirstPageStore(File(appContext.cacheDir, FirstPageStore.SEARCH_FILE_NAME))
     private val forYouDeck = FirstPageStore(
         File(appContext.cacheDir, FirstPageStore.FOR_YOU_FILE_NAME), maxAgeMs = FirstPageStore.FOR_YOU_MAX_AGE_MS,
     )
@@ -578,7 +583,7 @@ internal class DefaultTheoriaAppContainer(
             recentsRepository = recentsRepository,
             statisticsRepository = statisticsRepository,
             tagSuggestionStore = tagSuggestionStore,
-            firstPageStore = FirstPageStore(File(appContext.cacheDir, FirstPageStore.SEARCH_FILE_NAME)),
+            firstPageStore = searchFirstPage,
             postResolutions = postResolutions,
             fileMirrors = data.fileMirrors,
         ),
@@ -675,6 +680,8 @@ internal class DefaultTheoriaAppContainer(
         val uiRestoreReady = async { uiRestoreRepository.awaitReady() }
         val contentReady = async { openProfileLibrary(contentDatabase) }
         val imageKeyReady = async { extensionHost?.warmImageKey() }
+        val accountsReady = async { runCatchingPreservingCancellation { refreshAccountAvailability() } }
+        scheduleStartupFeedPrefetch(settingsReady, uiRestoreReady, imageKeyReady, accountsReady)
         settingsReady.await()
         statisticsReady.await()
         activeProfileUsage = activeProfileUsage
@@ -682,6 +689,7 @@ internal class DefaultTheoriaAppContainer(
         uiRestoreReady.await()
         contentReady.await()
         imageKeyReady.await()
+        accountsReady.await()
         data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
@@ -690,28 +698,11 @@ internal class DefaultTheoriaAppContainer(
         sourceReadiness.open()
         if (series != null) {
             durableStoreScope.launch {
-                File(appContext.noBackupFilesDir, "series_downloads").deleteRecursively()
                 runCatchingPreservingCancellation { ExtensionHost.deleteLegacyPreferences(appContext) }
                     .onFailure { Diagnostics.report("extensions", "Old extension data could not be removed", it) }
             }
         }
-        if (seriesScheduling == null) {
-            seriesScheduling = series?.let { series ->
-                durableStoreScope.launch {
-                    runCatchingPreservingCancellation { series.downloads.resume() }
-                        .onFailure { Diagnostics.report("series", "Chapter downloads could not resume", it) }
-                }
-                durableStoreScope.launch {
-                    val network = settingsRepository.observeSettings().map { it.cache.downloadsOverMetered to it.cache.downloadsOverRoaming }
-                    runCatchingPreservingCancellation { series.downloads.rescheduleOnChanges(series.extensions.revision, network) }
-                        .onFailure { Diagnostics.report("series", "Chapter downloads stopped following source and network changes", it) }
-                }
-                durableStoreScope.launch {
-                    runCatchingPreservingCancellation { series.downloads.queuedLanes().collect { clearIdleWaitingNotices(appContext, it) } }
-                        .onFailure { Diagnostics.report("series", "Waiting download notices stopped following the queue", it) }
-                }
-            }
-        }
+        startSeriesScheduling()
         startBackgroundChecks()
         durableStoreScope.launch {
             runCatchingPreservingCancellation { keepLibraryPicturesScheduled(appContext, pictures) }
@@ -720,6 +711,25 @@ internal class DefaultTheoriaAppContainer(
         durableStoreScope.launch {
             runCatchingPreservingCancellation { pictures.tags.writeThrough() }
                 .onFailure { Diagnostics.report("vision", "This session's picture tags could not be stored", it) }
+        }
+    }
+
+    private fun startSeriesScheduling() {
+        if (seriesScheduling != null) return
+        seriesScheduling = series?.let { series ->
+            durableStoreScope.launch {
+                runCatchingPreservingCancellation { series.downloads.resume() }
+                    .onFailure { Diagnostics.report("series", "Chapter downloads could not resume", it) }
+            }
+            durableStoreScope.launch {
+                val network = settingsRepository.observeSettings().map { it.cache.downloadsOverMetered to it.cache.downloadsOverRoaming }
+                runCatchingPreservingCancellation { series.downloads.rescheduleOnChanges(series.extensions.revision, network) }
+                    .onFailure { Diagnostics.report("series", "Chapter downloads stopped following source and network changes", it) }
+            }
+            durableStoreScope.launch {
+                runCatchingPreservingCancellation { series.downloads.queuedLanes().collect { clearIdleWaitingNotices(appContext, it) } }
+                    .onFailure { Diagnostics.report("series", "Waiting download notices stopped following the queue", it) }
+            }
         }
     }
 
@@ -737,6 +747,39 @@ internal class DefaultTheoriaAppContainer(
             runCatchingPreservingCancellation {
                 observeUnitIds().collect { data.unitAlerts.sync(System.currentTimeMillis()) { currentUnitIds() } }
             }.onFailure { Diagnostics.report("checks", "Unit alerts stopped following the followed items", it) }
+        }
+    }
+
+    private suspend fun refreshAccountAvailability() {
+        if (accountsRefreshed.get()) return
+        accountStore.refreshAvailability()
+        accountsRefreshed.set(true)
+    }
+
+    private fun scheduleStartupFeedPrefetch(
+        settingsReady: Deferred<Unit>,
+        uiRestoreReady: Deferred<Unit>,
+        imageKeyReady: Deferred<Unit?>,
+        accountsReady: Deferred<Result<Unit>>,
+    ) {
+        val app = appContext as? TheoriaApplication ?: return
+        app.startupFeedPrefetch.schedule(durableStoreScope) {
+            uiRestoreReady.await()
+            prefetchStartupFeedVideos(
+                appContext = appContext,
+                queryRepository = queryRepository,
+                uiRestoreRepository = uiRestoreRepository,
+                settingsRepository = settingsRepository,
+                searchFirstPage = searchFirstPage,
+                availableSources = {
+                    settingsReady.await()
+                    imageKeyReady.await()
+                    if (accountsReady.await().isFailure) sourceReadiness.await() else customSourceRuntime.awaitFirstBuild()
+                    sourceRegistry.availableSources()
+                },
+                readingPositions = readingPositions,
+                recents = recentsRepository,
+            )
         }
     }
 

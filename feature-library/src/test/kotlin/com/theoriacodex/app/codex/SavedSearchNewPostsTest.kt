@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SavedSearchNewPostsTest {
@@ -27,7 +28,8 @@ class SavedSearchNewPostsTest {
     private var hang = false
     private val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
     private var stored = listOf<SavedSearchEntry>()
-    private val checker = SavedSearchNewPostsChecker(store, { stored }) { entry ->
+    private var arrivedAt = 0L
+    private val checker = SavedSearchNewPostsChecker(store, { stored }, clock = { arrivedAt }) { entry ->
         checked += entry.id
         checkedSorts += entry.search.query.sort
         if (hang) awaitCancellation()
@@ -145,6 +147,26 @@ class SavedSearchNewPostsTest {
         pages = mapOf("a" to listOf("9", "3"))
         checker.checkIfStale(1L)
         assertEquals(mapOf("a" to 0, "b" to 0, "c" to 0), counts())
+    }
+
+    @Test fun `a result that lands after a refresh began is stamped when it arrived, so the feed reloads for it (ADR 0152)`() = runTest {
+        val searches = listOf(entry("a", 1))
+        pages = mapOf("a" to listOf("1"))
+        check(searches, 0L)
+        val started = 3 * hour + 100
+        val answer = CompletableDeferred<Unit>().also { gates["a"] = it }
+        pages = mapOf("a" to listOf("2", "1"))
+        val running = launch { check(searches, started) }
+        runCurrent()
+        val feed = LiveCodexFeedState(loadedAtEpochMs = started + 10)
+        arrivedAt = started + 20
+        answer.complete(Unit)
+        running.join()
+
+        val state = store.observeSavedSearchNewPosts().first()
+        assertEquals(started + 20, state.marks.getValue("a").checkedAtEpochMs)
+        assertEquals(started, state.attempts["a"])
+        assertTrue(feed.predates(state.marks.values))
     }
 
     private suspend fun savedSearchWithTwoNew(): SavedSearchEntry {

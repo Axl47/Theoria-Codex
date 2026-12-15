@@ -18,7 +18,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -27,7 +26,13 @@ data class SeriesUpdate(val series: Series, val newEntries: List<SeriesEntry>)
 
 data class CheckFailure(val series: Series, val reason: SourceFailureReason)
 
-data class FollowedCheck(val updates: List<SeriesUpdate>, val checked: Int, val failures: List<CheckFailure> = emptyList(), val notDue: Int = 0) {
+data class FollowedCheck(
+    val updates: List<SeriesUpdate>,
+    val checked: Int,
+    val failures: List<CheckFailure> = emptyList(),
+    val notDue: Int = 0,
+    val heldBack: Int = 0,
+) {
     val failed: Int get() = failures.size
 }
 
@@ -55,24 +60,30 @@ suspend fun SeriesRepository.checkFollowed(
     runEvery: Duration? = null,
     now: Long = System.currentTimeMillis(),
     only: Set<SeriesId>? = null,
+    skipped: Set<SeriesId> = emptySet(),
     onProgress: (CheckProgress) -> Unit = {},
     onUpdate: suspend (SeriesUpdate) -> Unit = {},
 ): FollowedCheck = coroutineScope {
-    val followed = observeFollowed().first().map(FollowedSeries::series).filter { only == null || it.id in only }
-    val due = if (runEvery == null) {
-        followed
-    } else {
-        followed.filter { isCheckDue(series(it.id)?.checkedAtEpochMs, runEvery, now) { entries(it.id) } }
+    val followed = checkFacts().filter { only == null || it.id in only }
+    val verdicts = followed.groupBy { item ->
+        checkVerdict(item.checkedAtEpochMs, item.checkedAtEpochMs, item.id in skipped, runEvery, now) { item.releaseHistory() }
     }
+    val due = verdicts[CheckVerdict.DUE].orEmpty().sortedBy { it.checkedAtEpochMs ?: Long.MIN_VALUE }
     val progress = CheckCounter(due.size, onProgress)
     val checks = due.groupBy { it.id.source }.values.map { sameSource ->
-        async { sameSource.map { series -> check(source, series, onUpdate).also(progress::finished) } }
+        async {
+            sameSource.map { item ->
+                val stored = series(item.id)?.series
+                (if (stored == null) Checked.Skipped else check(source, stored, onUpdate)).also(progress::finished)
+            }
+        }
     }.awaitAll().flatten()
     FollowedCheck(
         updates = checks.filterIsInstance<Checked.Updated>().map(Checked.Updated::update),
         checked = checks.count { it != Checked.Skipped },
         failures = checks.filterIsInstance<Checked.Failed>().map(Checked.Failed::failure),
-        notDue = followed.size - due.size,
+        notDue = verdicts[CheckVerdict.NOT_DUE].orEmpty().size,
+        heldBack = verdicts[CheckVerdict.HELD_BACK].orEmpty().size,
     )
 }
 

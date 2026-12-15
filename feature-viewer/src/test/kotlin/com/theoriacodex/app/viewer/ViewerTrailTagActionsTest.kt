@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -56,17 +57,41 @@ class ViewerTrailTagActionsTest {
             tagSuggestions = { _, input -> listOf(TagSuggestion("${input}ry_sky", null, 48_000)) },
         ) {
             CompositionLocalProvider(LocalTrailOpener provides TrailOpener { request -> opened += request; TrailOutcome.Opened }) {
-                ViewerTrailRow(
-                    shown, emptyList(), ViewerTrail(crumbs, levelQuery, { crumbTaps += it }, { removed += it }),
-                    emptySet(), forks, {},
-                )
+                val trail = ViewerTrail(crumbs, levelQuery, { crumbTaps += it }, { removed += it })
+                Column {
+                    ViewerTrailPath(trail, "Danbooru", "2 / 3", forks, {})
+                    ViewerTrailRow(shown, emptyList(), trail, emptySet(), forks, {})
+                }
             }
         }
+    }
+
+    private fun openTrail() = compose.onNodeWithTag(VIEWER_TRAIL_PATH_TAG).performClick()
+
+    @Test
+    fun `the collapsed path names the last two steps and the source`() {
+        showRow()
+        compose.onNodeWithText("night sky › aurora").assertExists()
+        compose.onNodeWithText("Danbooru  2 / 3").assertExists()
+        compose.onNodeWithTag("viewer-trail-crumb-0").assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping an earlier step in the sheet goes back to it and closes the sheet`() {
+        showRow()
+        openTrail()
+        compose.onNodeWithTag("viewer-trail-crumb-0").performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(0), crumbTaps)
+        compose.onNodeWithTag("viewer-trail-crumb-0").assertDoesNotExist()
+        assertEquals(0, forks.chromeHolds)
     }
 
     @Test
     fun `holding a step opens its menu without going back to it, and Remove removes that step (ADR 0217)`() {
         showRow()
+        openTrail()
         compose.onNodeWithTag("viewer-trail-crumb-1").performTouchInput { longClick() }
         compose.onNodeWithText("Save").assertExists()
         compose.onNodeWithText("Remove from trail").performClick()
@@ -98,15 +123,16 @@ class ViewerTrailTagActionsTest {
     }
 
     @Test
-    fun `an open step menu keeps the chrome from hiding until it closes (ADR 0217)`() {
+    fun `the trail sheet and a step menu each keep the chrome from hiding while open (ADR 0217)`() {
         showRow()
+        openTrail()
         compose.onNodeWithTag("viewer-trail-crumb-1").performTouchInput { longClick() }
         compose.waitForIdle()
-        assertEquals(1, forks.chromeHolds)
+        assertEquals(2, forks.chromeHolds)
 
         compose.onNodeWithText("Save").performClick()
         compose.waitForIdle()
-        assertEquals(0, forks.chromeHolds)
+        assertEquals(1, forks.chromeHolds)
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagCount(tag: String) =

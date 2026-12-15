@@ -3,6 +3,7 @@ package com.theoriacodex.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -69,6 +70,7 @@ fun ActionMenuHeader(
     image: @Composable (Modifier) -> Unit,
     details: @Composable () -> Unit,
     titleLink: HeaderLink? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.padding(bottom = 12.dp),
@@ -79,7 +81,7 @@ fun ActionMenuHeader(
             Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         )
-        Column {
+        Column(if (trailing == null) Modifier else Modifier.weight(1f)) {
             if (titleLink != null) {
                 HeaderLinkText(titleLink, MaterialTheme.typography.titleMedium)
             } else {
@@ -90,6 +92,7 @@ fun ActionMenuHeader(
             }
             details()
         }
+        trailing?.let { Box(Modifier.align(Alignment.Top)) { it() } }
     }
 }
 
@@ -134,6 +137,7 @@ fun ActionMenuRow(
     label: String,
     enabled: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.onSurface,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val color = if (enabled) tint else tint.copy(alpha = 0.38f)
@@ -142,15 +146,21 @@ fun ActionMenuRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 13.dp),
+            .padding(
+                start = 12.dp,
+                end = if (trailing == null) 12.dp else 0.dp,
+                top = if (trailing == null) 13.dp else 1.dp,
+                bottom = if (trailing == null) 13.dp else 1.dp,
+            ),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = color)
         Text(
-            label, style = MaterialTheme.typography.bodyLarge, color = color,
+            label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = color,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        trailing?.invoke()
     }
 }
 

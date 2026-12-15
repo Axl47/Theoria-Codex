@@ -1,5 +1,7 @@
 package com.theoriacodex.sources.rule34
 
+import com.theoriacodex.domain.adapter.SourceAdapterException
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -36,6 +38,26 @@ class Rule34VideoSourceAdapterTest {
     }
 
     @Test
+    fun `a page token is requested on rule34video over https and an off-site token is refused before any request (ADR 0276)`() = runTest {
+        val pager = "/search/genshin/?mode=async&function=get_block&block_id=videos&from_videos=2"
+        suspend fun requestedFor(token: String): Pair<Throwable?, String?> {
+            val httpClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = 200, body = SAMPLE_RULE34VIDEO_SEARCH_HTML) }
+            val failure = runCatching {
+                KvsVideoSourceAdapter(KvsVideoSite.RULE34VIDEO, httpClient = httpClient).search(sampleQuery(), pageToken = token)
+            }.exceptionOrNull()
+            return failure to httpClient.lastGet?.url
+        }
+
+        assertEquals(null to "https://rule34video.com$pager", requestedFor(pager))
+        assertEquals(null to "https://rule34video.com$pager", requestedFor("http://rule34video.com$pager"))
+        for (offSite in listOf("https://evil.example$pager", "https://rule34video.com.evil.example$pager", "//evil.example$pager", "javascript:alert(1)")) {
+            val (failure, requested) = requestedFor(offSite)
+            assertEquals(offSite, SourceFailureReason.PARSE, (failure as? SourceAdapterException)?.reason)
+            assertEquals(offSite, null, requested)
+        }
+    }
+
+    @Test
     fun `resolve extracts best mp4 preview tags and canonical url`() = runTest {
         val httpClient = FakeHttpClient().apply {
             nextGetResponse = SourceHttpResponse(statusCode = 200, body = SAMPLE_RULE34VIDEO_POST_HTML)
@@ -52,6 +74,30 @@ class Rule34VideoSourceAdapterTest {
         assertEquals(92_000L, post?.durationMs)
         assertTrue(post?.canonicalTags?.contains("genshin impact") == true)
         assertTrue(post?.canonicalTags?.contains("HorizontalSlope") == true)
+    }
+
+    @Test
+    fun `resolve and search preserve adaptive manifest MIME on HLS and DASH URLs (ADR 0268)`() = runTest {
+        val adaptivePostHtml = SAMPLE_RULE34VIDEO_POST_HTML
+            .replace("3089604_1080p.mp4/", "3089604_1080p.m3u8")
+            .replace("3089604_360.mp4/", "3089604_360.mpd")
+        val adaptiveSearchHtml = SAMPLE_RULE34VIDEO_SEARCH_HTML
+            .replace(
+                "<img class=\"thumb\"",
+                "<div data-preview=\"https://rule34video.com/get_file/47/preview.m3u8\"></div><img class=\"thumb\"",
+            )
+        val httpClient = QueueHttpClient(
+            SourceHttpResponse(statusCode = 200, body = adaptivePostHtml),
+            SourceHttpResponse(statusCode = 200, body = adaptiveSearchHtml),
+        )
+        val adapter = KvsVideoSourceAdapter(KvsVideoSite.RULE34VIDEO, httpClient = httpClient)
+
+        val resolved = adapter.resolvePost(PostId(source = SourceKey.RULE34VIDEO, sourcePostId = "3089604"))
+        assertEquals("application/x-mpegURL", resolved?.full?.mime)
+        assertEquals("application/dash+xml", resolved?.full?.videoVariants?.first { it.height == 360 }?.mime)
+
+        val page = adapter.search(sampleQuery(), pageToken = null)
+        assertEquals("application/x-mpegURL", page.items.first().media.first().mime)
     }
 
     @Test

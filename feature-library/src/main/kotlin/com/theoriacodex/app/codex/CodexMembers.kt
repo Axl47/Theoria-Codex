@@ -111,9 +111,9 @@ class CodexMembers(
         return combine(
             repository.observeLibrary(smart.scope),
             aliases.distinctUntilChanged(),
-            pictureTags.library.throttleLatest(PREDICTIONS_PERIOD),
+            combine(pictureTags.library, likeness.revision, ::Pair).throttleLatest(PREDICTIONS_PERIOD),
             likeness.ready,
-        ) { rows, links, predicted, _ -> Triple(libraryPosts(rows, CodexSortMode.NEWEST_SAVED), links, predicted) }
+        ) { rows, links, (predicted, _), _ -> Triple(libraryPosts(rows, CodexSortMode.NEWEST_SAVED), links, predicted) }
             .mapLatest { (library, links, predicted) ->
                 val index = if (needsIndex) indexOf(library, links, predicted, previous).also { previous = it.source } else null
                 smart.rules.mapValues { (_, rule) -> summarize(library, rule, index, smart.scope, predicted) }

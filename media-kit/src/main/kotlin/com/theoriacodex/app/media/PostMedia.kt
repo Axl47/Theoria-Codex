@@ -104,7 +104,7 @@ sealed interface PostMotion {
 fun postMotion(post: Post): PostMotion? {
     if (isPixivUgoiraPost(post)) return PostMotion.Ugoira(post.id)
     val video = postPlaybackMediaCandidate(post) ?: return null
-    val location = video.ref.feedPreviewLocation(metered = true)?.takeIf(String::isNotBlank) ?: return null
+    val location = video.ref.feedPreviewLocation(metered = true) ?: return null
     return PostMotion.Video(normalizeMediaUrl(post.id.source, location) ?: location, video.requestHeaders)
 }
 

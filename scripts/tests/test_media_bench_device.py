@@ -126,7 +126,7 @@ class ScenarioTest(unittest.TestCase):
                          bench.conditions(network))
 
     def test_a_result_is_refused_unless_it_ran_under_the_requested_conditions_adr_0227(self) -> None:
-        args = argparse.Namespace(rate_mbps=16.0, ttfb_ms=100, connect_ms=150, connection_mbps=8.0)
+        args = argparse.Namespace(rate_mbps=16.0, ttfb_ms=100, body_hold_ms=0, connect_ms=150, connection_mbps=8.0)
         bench.check_conditions("mp4Faststart", {"conditions": {"rateMbps": 16, "ttfbMs": 100, "connectMs": 150, "connectionMbps": 8}}, args, ranges=True)
         bench.check_conditions("mp4Faststart", {"conditions": {"rateMbps": 16, "ttfbMs": 100, "connectMs": 150, "connectionMbps": 8, "ranges": False}}, args, ranges=False)
         with self.assertRaises(RuntimeError):
@@ -135,10 +135,14 @@ class ScenarioTest(unittest.TestCase):
             bench.check_conditions("mp4Faststart", {"conditions": {"rateMbps": 16, "ttfbMs": 100, "connectMs": 150, "connectionMbps": 8, "ranges": True}}, args, ranges=False)
         with self.assertRaises(RuntimeError):
             bench.check_conditions("mp4Faststart", {"metrics": {}}, args, ranges=True)
-        defaults = argparse.Namespace(rate_mbps=16.0, ttfb_ms=100, connect_ms=0, connection_mbps=0.0)
+        defaults = argparse.Namespace(rate_mbps=16.0, ttfb_ms=100, body_hold_ms=0, connect_ms=0, connection_mbps=0.0)
         bench.check_conditions("feedToViewer", {"metrics": {}}, defaults, ranges=True)
         with self.assertRaises(RuntimeError):
             bench.check_conditions("feedToViewer", {"metrics": {}}, defaults, ranges=False)
+
+        defaults.body_hold_ms = 300
+        with self.assertRaises(RuntimeError):
+            bench.check_conditions("feedColdStart", {"metrics": {}}, defaults, ranges=True)
 
     def test_a_gif_result_is_refused_unless_it_played_the_requested_motion_start_adr_0227(self) -> None:
         played = {"metrics": {"diagnostics": {"motionStart": "INSTANT"}}}

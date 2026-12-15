@@ -13,14 +13,13 @@ checked against the code it describes.
 
 Settings:
 
-- The Settings home shows each setting's current value on its row, where it has one. A short choice opens a sheet over the home; a larger
-  task opens its own page.
-- Settings can be opened at any page (`closesFrom`). Back on that page closes Settings; Back on any other page returns
-  to the Settings home. When Settings was opened at Compare, closing the comparison closes Settings too.
-- Delete when finished, which only applies to Series, sits in its own Series group right after Sources. The Series
-  group appears only in a build with extensions, where the app has a series container. Extensions sits above every
-  group instead (ADR 0221). How often updates are checked, titled Check for updates, sits in Sources because one
-  background job checks followed series, creators and saved searches (ADR 0250), so it shows in every build.
+- Settings shows current values beside their names. Controls and Downloads open pages. A short choice opens a
+  sheet over the page that owns it. Local search shares the global setting definitions, keywords and actions.
+- Back from the entry page (`closesFrom`) closes Settings. Sharing and comparing from Stats return there, including
+  the open Wrapped recap if present. Direct links from Search return to Search. Other child pages return home.
+- The updates section follows Viewing. Check for updates remains available on every build because it checks followed
+  series, creators and saved searches (ADR 0250). Only builds with extensions offer automatic removal of finished chapter and episode downloads
+  and show Extensions under Sources (ADR 0221).
 - The Check for updates sheet holds a single choice, so choosing an interval closes it. Its Notification settings button
   leaves the sheet open.
 - While a check is scheduled but the app may not post notifications, the Check for updates row reads
@@ -28,8 +27,8 @@ Settings:
   settings, whatever the interval: once the permission is refused repeatedly, Android stops showing its prompt, and
   the system settings are the only way back. Whether the app may notify is read again every time Settings resumes, so
   returning from the system settings updates the row.
-- Compare opens the system file picker once each time the Compare page is entered without a file, with the Settings
-  home kept behind the picker. A readable stats file opens the comparison; a cancelled pick or an unreadable file goes
+- Compare opens the system file picker once each time the Compare page is entered without a file, with the originating
+  page kept behind the picker. A readable stats file opens the comparison; a cancelled pick or an unreadable file goes
   back as Back would.
 - The Storage page shows its own cache controls only when the library transfer tools, which include cache controls,
   are absent.
@@ -45,23 +44,23 @@ Post tag chips:
 
 ## Consequences
 
-Builds without extensions show no Series or Extensions rows and need no series dependencies in feature-settings.
+Builds without extensions omit automatic removal and Extensions and need no series dependencies in feature-settings.
 Adding a second choice to the Check for updates sheet means it should stop closing on choice. Changing the tag-term
 normalization means changing it for both the chips and the supplied counts.
 
 ## Applies to
 
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SettingsScreen.kt`: `SettingsScreen`,
-  `SettingsSourcesGroup`, `StatsFilePicker`, `FallbackCacheControls`
+  `SettingsHomeGroups`, `StatsFilePicker`, `FallbackCacheControls`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SeriesSettingsGroup.kt`: `SeriesSettingsGroup`,
-  `UpdateChecksRow`, `notificationSettingsOpener`
-- `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/DownloadPreferencesSection.kt`: `SeriesUpdatesSection`
+  `notificationSettingsOpener`
+- `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/DownloadPreferencesSection.kt`: `SettingsChoiceSheet`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/DestinationStateBoundaries.kt`: `showSeries`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/PostTagActionTerms.kt`: `postTagFacetOrder`, `tagTranslations`,
   `postTagChipLabel`, `postActionSuppliedCounts`
 
 ## Guarded by
 
-- `feature-settings/src/test/kotlin/com/theoriacodex/app/settings/SeriesSettingsGroupTest.kt`: `series settings sit in their own group after sources (ADR 0212)`
-- `feature-settings/src/test/kotlin/com/theoriacodex/app/settings/SeriesSettingsGroupTest.kt`: `without series the group and its rows are absent (ADR 0212)`
-- Left to prose: the notification-permission row text, sheet closing, Compare picker and tag-chip rules have no test yet.
+- `feature-settings/src/test/kotlin/com/theoriacodex/app/settings/SeriesSettingsGroupTest.kt`: `series update interval and cleanup sit together below viewing (ADR 0212)`
+- `feature-settings/src/test/kotlin/com/theoriacodex/app/settings/SeriesSettingsGroupTest.kt`: `without extensions update checks remain available (ADR 0212)`
+- Left to prose: the notification-permission row text, sheet closing and tag-chip rules have no test yet.

@@ -64,6 +64,25 @@ class ViewerQueueOrderTest {
         assertEquals("a", state.forOriginalNavigation().currentPage?.post?.id?.sourcePostId)
     }
 
+    @Test fun `More like this on a queued post from outside the stream follows that post and hangs from the stream post it followed (ADR 0260)`() {
+        var state = opened().queued(entry(1, "x")).select("x").queued().related("x").select("r1")
+        assertEquals(listOf("a", "x", "r1", "r2", "b"), state.order())
+        val navigation = viewerPostNavigation(state)
+        assertEquals("a", navigation.branchAnchor?.sourcePostId)
+        assertEquals(0, navigation.stripAnchorIndex)
+        state = state.act(ViewerAction.SelectPage(navigation.sourceIndices[navigation.currentIndex - 1]))
+        assertEquals("x", state.currentPage?.post?.id?.sourcePostId)
+        assertEquals(listOf("a", "x", "r1", "r2", "b"), state.order())
+        val fromB = opened(on = 1).queued(entry(1, "x")).select("x").queued().related("x").select("r1")
+        assertEquals(listOf("b", "x", "r1", "r2", "c"), fromB.order())
+        assertEquals(1, viewerPostNavigation(fromB).stripAnchorIndex)
+    }
+
+    @Test fun `a related branch opened on a queued post saves the stream post it followed as the place to come back to (ADR 0260)`() {
+        val state = opened(on = 1).queued(entry(1, "x")).select("x").queued().related("x").select("r1")
+        assertEquals("b", state.forOriginalNavigation().currentPage?.post?.id?.sourcePostId)
+    }
+
     @Test fun `a queued post whose lookup failed is played and skipped in its place, and the Channel goes on with the stream (ADR 0260)`() {
         var state = createViewerUiState(identity, stream.take(2)).act(ViewerAction.SetSlideshow(true)).queued(entry(1, "x"))
         state = state.act(ViewerAction.ResolutionFailed(identity, PostId(SourceKey.PIXIV, "x"), "gone", recoverable = false))
@@ -87,9 +106,13 @@ class ViewerQueueOrderTest {
         assertTrue("$LONG_FEED_ORDERS orders took $elapsedMs ms", elapsedMs < LONG_FEED_BUDGET_MS)
     }
 
-    private fun opened() = createViewerUiState(identity, stream)
+    private fun opened(on: Int = 0) = createViewerUiState(identity, stream, initialPageIndex = on)
 
     private fun ViewerUiState.select(post: String) = act(ViewerAction.SelectPage(pages.indexOfFirst { it.post.id.sourcePostId == post }))
+
+    private fun ViewerUiState.related(seed: String) = act(
+        ViewerAction.IncludeRelatedPosts(identity, pages.first { it.post.id.sourcePostId == seed }.post.id, listOf(post("r1"), post("r2"))),
+    )
 
     private fun ViewerUiState.queued(vararg entries: ViewerQueueEntry) = act(ViewerAction.QueueChanged(entries.toList()))
 

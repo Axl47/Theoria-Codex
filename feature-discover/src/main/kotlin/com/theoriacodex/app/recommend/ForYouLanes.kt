@@ -33,8 +33,7 @@ internal class ForYouLanesLoader(
     private val counts = TagCountCoordinator(registry, store, { _, tag -> tag })
 
     suspend fun load(request: ForYouFeedRequest): List<ForYouLane> = withContext(computation) {
-        val sources = request.availableSources.filter { request.selectedSource == null || it == request.selectedSource }
-            .inPresentationOrder()
+        val sources = request.plannedSources.inPresentationOrder()
         val profile = request.settings.activeProfileId
         val blocked = request.blocked()
         val codex = codexLanes(request.codex, sources, blocked, request)

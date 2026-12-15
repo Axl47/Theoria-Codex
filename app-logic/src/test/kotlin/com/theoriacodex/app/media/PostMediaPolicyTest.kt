@@ -14,7 +14,12 @@ class PostMediaPolicyTest {
     @Test
     fun `media kind detects videos images ugoira and unknown locations`() {
         assertEquals(PostMediaKind.VIDEO, mediaKind("video/mp4", null))
+        assertEquals(PostMediaKind.VIDEO, mediaKind("application/x-mpegURL", null))
+        assertEquals(PostMediaKind.VIDEO, mediaKind("application/dash+xml", null))
         assertEquals(PostMediaKind.VIDEO, mediaKind(null, "https://x/file.webm?z=1"))
+        assertEquals(PostMediaKind.VIDEO, mediaKind(null, "https://x/master.m3u8?token=1"))
+        assertEquals(PostMediaKind.VIDEO, mediaKind(null, "https://x/manifest.mpd/"))
+        assertEquals(PostMediaKind.VIDEO, mediaKind(null, "https://x/video.mp4/"))
         assertEquals(PostMediaKind.IMAGE, mediaKind(null, "https://x/file.jpg"))
         assertEquals(PostMediaKind.UGOIRA, mediaKind("image/ugoira", null))
         assertEquals(PostMediaKind.UNKNOWN, mediaKind(null, "https://x/file"))

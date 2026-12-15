@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.onFirst
@@ -34,6 +35,7 @@ import com.theoriacodex.app.recommend.FOR_YOU_ORIGIN_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_SAVE_SEARCH_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_REFRESH_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_UNDO_TAG
+import com.theoriacodex.app.recommend.FOR_YOU_VIEW_OPTIONS_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_VIEW_TOGGLE_TAG
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.data.repository.ForYouVerdictKind
@@ -60,6 +62,25 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         if (index != ANIMATED_INDEX) return drawn
         val animation = solidAnimation(File(checkNotNull(post.preview.localPath)).resolveSibling("pulse-${source.id}.gif"))
         return drawn.copy(preview = animation, full = animation)
+    }
+
+    @Test
+    fun forYouRestoresSeveralSourcesAndCanReturnToUnified() {
+        openDeck()
+        val unified = compose.onNodeWithContentDescription("For You source: Unified")
+        activate(unified)
+        activate(compose.onNodeWithContentDescription("Pixiv"))
+        activate(compose.onNodeWithContentDescription("For You source: Pixiv"))
+        activate(compose.onNodeWithText("Select several"))
+        activate(compose.onNodeWithContentDescription("Gelbooru"))
+        activate(compose.onNodeWithText("Use 2 sources"))
+        val selected = compose.onNodeWithContentDescription("For You source: 2 sources")
+        waitFor("both sources are selected") { selected.isDisplayed() }
+        coldGraphRelaunch()
+        tab("For You")
+        activate(selected)
+        activate(compose.onNodeWithContentDescription("Unified"))
+        waitFor("For You follows all available sources") { unified.isDisplayed() }
     }
 
     @Test
@@ -130,7 +151,7 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
     fun theGridShowsTheDeckPostsAndSurvivesARecreatedActivity() {
         openDeck()
         val card = currentCard()
-        activate(compose.onNodeWithTag(FOR_YOU_VIEW_TOGGLE_TAG))
+        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
         waitFor("grid view is displayed") { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
         compose.onNodeWithTag(card).assertIsDisplayed()
 
@@ -159,7 +180,7 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
     fun aTrailKeepsItsGridPlaceUnderADeeperTrail() {
         openDeck()
         forkByTag()
-        activate(compose.onNodeWithTag(FOR_YOU_VIEW_TOGGLE_TAG))
+        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
         waitFor("grid view is displayed") { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
         val first = topGridCard()
         repeat(3) { compose.onNodeWithTag(FOR_YOU_GRID_TAG).performTouchInput { swipeUp() }; compose.waitForIdle() }
@@ -168,12 +189,12 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         val scrolled = topGridCard()
         assertNotEquals(first, scrolled)
 
-        activate(compose.onNodeWithTag(FOR_YOU_VIEW_TOGGLE_TAG))
+        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
         waitFor("deck shows a card") { currentCardOrNull() != null }
         waitFor("creator fork is offered") { compose.onAllNodesWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator").fetchSemanticsNodes().isNotEmpty() }
         activate(compose.onNodeWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator"))
         waitFor("creator crumb 2 is displayed") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}2").fetchSemanticsNodes().isNotEmpty() }
-        activate(compose.onNodeWithTag(FOR_YOU_VIEW_TOGGLE_TAG))
+        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
         waitFor("grid view is displayed") { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
 
         activate(compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1"))
@@ -214,7 +235,7 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         tab("For You")
         compose.waitUntil(15_000) { currentCardOrNull() != null }
         assertNotEquals(skipped, currentCard())
-        activate(compose.onNodeWithTag(FOR_YOU_REFRESH_TAG))
+        viewOption(FOR_YOU_REFRESH_TAG)
         compose.waitUntil(15_000) { currentCardOrNull() != null }
         assertNotEquals(skipped, currentCard())
     }
@@ -263,6 +284,11 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         val action = compose.onNode(offers).fetchSemanticsNode().config[SemanticsActions.CustomActions].first { label(it.label) }
         compose.runOnUiThread { action.action() }
         waitFor("deck advanced to a new card after the decision") { currentCardOrNull().let { it != null && it != before } }
+    }
+
+    private fun viewOption(tag: String) {
+        activate(compose.onNodeWithTag(FOR_YOU_VIEW_OPTIONS_TAG))
+        activate(compose.onNodeWithTag(tag))
     }
 
     private fun forkByTag(): String {

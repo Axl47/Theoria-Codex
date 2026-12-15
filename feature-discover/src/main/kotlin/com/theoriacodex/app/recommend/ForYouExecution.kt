@@ -14,11 +14,13 @@ import kotlinx.coroutines.flow.StateFlow
 data class ForYouFeedRequest(
     val settings: AppSettings,
     val availableSources: List<SourceKey>,
-    val selectedSource: SourceKey?,
+    val selectedSources: Set<SourceKey>,
     val sortMode: SortMode,
     val media: ForYouMedia = ForYouMedia.Any,
     val codex: CodexLaneSeed? = null,
-)
+) {
+    internal val plannedSources = availableSources.filter { selectedSources.isEmpty() || it in selectedSources }
+}
 
 enum class ForYouMedia(internal val key: String) {
     Any("false"),
@@ -73,6 +75,6 @@ interface ForYouRouteEngine {
 internal fun ForYouFeedRequest.blocked() = settings.forYouBlacklistByProfile[settings.activeProfileId].orEmpty()
 
 internal fun ForYouFeedRequest.deckKey(): String =
-    listOf(settings.activeProfileId, selectedSource?.id.orEmpty(), sortMode.name, media.key).joinToString("|")
+    listOf(settings.activeProfileId, selectedSources.map { it.id }.sorted().joinToString(","), sortMode.name, media.key).joinToString("|")
 
 private val NO_CODEX_SEEDS = MutableStateFlow<CodexLaneSeed?>(null)

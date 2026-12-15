@@ -4,6 +4,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.sources.http.await
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.Dispatcher
@@ -21,7 +22,7 @@ internal class VideoConnectionWarmer(
     private val inFlight = Semaphore(MAX_WARM_UPS_IN_FLIGHT)
     private val warmedAt = ConcurrentHashMap<String, Long>()
 
-    suspend fun warm(location: String, headers: Map<String, String>): Boolean {
+    suspend fun warm(location: String, headers: Map<String, String>, transfer: VideoTransfers.Transfer? = null): Boolean {
         val url = location.toHttpUrlOrNull() ?: return false
         val origin = url.origin()
         val at = now()
@@ -37,16 +38,20 @@ internal class VideoConnectionWarmer(
         }
         var finished = false
         return try {
-            runCatchingPreservingCancellation { exchange(url, headers) }.isSuccess.also { finished = true }
+            val result = runCatchingPreservingCancellation { exchange(url, headers, transfer) }
+            finished = result.exceptionOrNull() !is RevokedVideoTransfer
+            result.isSuccess
         } finally {
             if (!finished) warmedAt.remove(origin, at)
             inFlight.release()
         }
     }
 
-    private suspend fun exchange(url: HttpUrl, headers: Map<String, String>) {
-        val request = Request.Builder().url(url).headers(headers.toHeaders()).header("Range", "bytes=0-0").build()
+    private suspend fun exchange(url: HttpUrl, headers: Map<String, String>, transfer: VideoTransfers.Transfer?) {
+        val request = Request.Builder().url(url).headers(headers.toHeaders()).header("Range", "bytes=0-0")
+            .tag(VideoTransfers.Transfer::class.java, transfer).build()
         val call = client.newCall(request)
+        if (transfer?.attach(call) == false) throw CancellationException("Video warm-up revoked")
         call.await { response ->
             val body = response.body
             val length = body.contentLength()

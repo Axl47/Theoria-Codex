@@ -19,6 +19,7 @@ import com.theoriacodex.app.recommend.ForYouLevel
 import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.search.state.SearchEffect
+import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.source.creatorBrowsingSources
 import com.theoriacodex.app.ui.components.FOR_YOU_FEED_FAB_CONTEXT
@@ -77,39 +78,41 @@ internal fun HomePager(shell: TheoriaShell) {
 }
 
 @Composable
-private fun SearchDestination(shell: TheoriaShell) {
+internal fun SearchDestination(shell: TheoriaShell, search: SearchScope = shell.routes.home, initial: SearchAction? = null) {
     val routes = shell.routes
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
         val fabRestoreState = shell.feedFabRestoreRegistry.state(SEARCH_FEED_FAB_CONTEXT) ?: return@BrowsingDestinationStateBoundary
         SearchRoute(
+            initial = initial,
             coordinator = shell.features.search,
             relatedPostsLoader = shell.features.relatedPosts,
             mediaDurationCoordinator = shell.features.mediaDurationCoordinator,
             pixivUgoiraClient = shell.sources.pixivUgoiraClient,
             config = searchRouteConfig(shell, state).copy(
-                omnibox = { rememberSearchOmniboxEntries(shell, state) },
+                omnibox = { rememberSearchOmniboxEntries(shell, state, search) },
                 newPosts = rememberNewPostsSeen(shell.data),
             ),
             fabRestoreState = fabRestoreState,
             onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(SEARCH_FEED_FAB_CONTEXT, updated) },
             callbacks = SearchRouteCallbacks(
-                onOpenSavedSearch = shell::openSavedSearch,
+                onBack = if (initial != null) ({ shell.navController.popBackStack() }) else null,
+                onOpenSavedSearch = { shell.openSearch(it.search, scope = search) },
                 onSaveSearch = shell.owners.savedSearches::save,
                 onUpdateSavedSearch = { saved, search -> shell.owners.savedSearches.update(saved.id, search) },
                 onManageSavedSearches = { shell.overlays.showSavedSearchManagement = true },
                 onOpenSourceAccounts = { shell.owners.settings.onAction(SettingsAction.OpenCustomSites) },
                 onSetSourceWeights = { sources, weights -> shell.owners.settings.onAction(SettingsAction.SetSourceWeights(sources, weights)) },
-                onOpenViewer = { effect -> shell.openSearchViewer(effect) },
+                onOpenViewer = { effect -> shell.openSearchViewer(effect, search) },
                 onShowMessage = { message -> Toast.makeText(shell.appContext, message, Toast.LENGTH_SHORT).show() },
-                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.SEARCH)(post) },
+                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.SEARCH, search)(post) },
                 onRequestSaveToCodex = { post ->
-                    shell.requestSaveToCodex(post, searchQuery = routes.search.current?.state?.value?.query?.applied)
+                    shell.requestSaveToCodex(post, searchQuery = search.current?.state?.value?.query?.applied)
                 },
                 onAddFavoriteTag = shell.addFavoriteTags,
                 onRemoveFavoriteTag = shell.removeFavoriteTags,
                 onRenameFavoriteTag = shell.renameFavoriteTags,
             ),
-            onOwnerAvailable = routes::publishSearch,
+            onOwnerAvailable = { owner -> routes.publishSearch(search, owner) },
         )
     }
 }
@@ -123,8 +126,8 @@ private fun searchRouteConfig(shell: TheoriaShell, state: BrowsingDestinationSta
     resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
 )
 
-private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewer) {
-    val query = routes.search.current?.state?.value?.query?.applied
+private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewer, search: SearchScope) {
+    val query = search.current?.state?.value?.query?.applied
     val launch = suspend { channel: ViewerChannelStart? ->
         openFeedViewer(
             ViewerStreamSource.SEARCH,
@@ -132,11 +135,12 @@ private suspend fun TheoriaShell.openSearchViewer(effect: SearchEffect.OpenViewe
             saveContext = false,
             singleTop = !effect.liveSearchBinding,
             saveQuery = query?.takeUnless { effect.fromTypedId },
+            search = search,
             channel = channel,
         )
     }
     if (!effect.startsChannel) return launch(null)
-    val owns = channelOriginOn(TopLevelDestination.Search) ?: return
+    val owns = if (navigation.currentRoute == AppRoute.BranchSearch) channelOrigin() else channelOriginOn(TopLevelDestination.Search) ?: return
     channelStart.launchReplacing { launch(ViewerChannelStart(owns)) }
 }
 

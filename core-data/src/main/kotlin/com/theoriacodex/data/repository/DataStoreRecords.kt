@@ -141,8 +141,10 @@ internal fun normalizeUiRestoreState(state: PersistedUiRestoreState): PersistedU
         ),
         switchSourceSkipped = state.switchSourceSkipped.take(MAX_SWITCH_SOURCE_SKIPPED).toSet(),
         unitAlerts = state.unitAlerts,
+        inProgressHidden = state.inProgressHidden.entries.toList().takeLast(MAX_IN_PROGRESS_HIDDEN).associate { it.key to it.value },
     )
 }
 
 private const val MAX_PERSISTED_FEED_FAB_STATES = 128
 private const val MAX_SWITCH_SOURCE_SKIPPED = 1024
+private const val MAX_IN_PROGRESS_HIDDEN = 512
