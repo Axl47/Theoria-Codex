@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer.state
 
+import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
@@ -8,6 +9,10 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SourceKey
+import java.lang.reflect.GenericArrayType
+import java.lang.reflect.ParameterizedType
+import java.lang.reflect.Type
+import java.lang.reflect.WildcardType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -86,13 +91,13 @@ class ViewerStateReducerTest {
         assertTrue(videoState.controls.playback.available)
         assertEquals(ViewerMediaKind.ANIMATED_WEBP, webPState.currentMedia?.kind)
         assertTrue(webPState.controls.playback.available)
-        assertTrue(
-            ViewerUiState::class.java.declaredFields.none { field ->
-                field.type.name.contains("android.") ||
-                    field.type.name.contains("ExoPlayer") ||
-                    field.type.name.contains("Drawable")
-            },
+        val reached = typesReachableFrom(ViewerUiState::class.java)
+        val nested = listOf(
+            ImageRef::class.java, ViewerSeries.Watching::class.java, ViewerMediaError.Fatal::class.java,
+            ViewerEpisodeStream::class.java, ViewerQueueEntry::class.java, ViewerBlocker::class.java,
         )
+        assertEquals("the walk misses nested state", emptyList<Class<*>>(), nested - reached)
+        assertEquals("not plain data", emptyList<String>(), reached.map { it.name }.filterNot(::isPlainData))
     }
 
     @Test
@@ -388,6 +393,26 @@ class ViewerStateReducerTest {
         )
     }
 
+    private fun typesReachableFrom(root: Type): Set<Class<*>> {
+        val reached = linkedSetOf<Class<*>>()
+        fun walk(type: Type) {
+            when (type) {
+                is ParameterizedType -> (type.actualTypeArguments + type.rawType).forEach(::walk)
+                is WildcardType -> (type.upperBounds + type.lowerBounds).forEach(::walk)
+                is GenericArrayType -> walk(type.genericComponentType)
+                is Class<*> -> if (type.isArray) walk(type.componentType) else if (reached.add(type) && type.name.startsWith(OWN_TYPES)) {
+                    type.declaredFields.forEach { walk(it.genericType) }
+                    (listOfNotNull(type.superclass) + type.permittedSubclasses.orEmpty()).forEach(::walk)
+                }
+            }
+        }
+        walk(root)
+        return reached
+    }
+
+    private fun isPlainData(type: String) = !type.startsWith("kotlin.jvm.functions.") &&
+        ('.' !in type || listOf(OWN_TYPES, "java.lang.", "java.util.", "kotlin.").any(type::startsWith))
+
     private fun session(value: String) = ViewerSessionIdentity(value = value, queryHash = "query-$value")
 
     private fun media(mime: String, location: String, animated: Boolean = false) = ImageRef(
@@ -418,4 +443,8 @@ class ViewerStateReducerTest {
         creatorProfile = creators.firstOrNull(),
         creatorProfiles = creators,
     )
+
+    private companion object {
+        const val OWN_TYPES = "com.theoriacodex."
+    }
 }

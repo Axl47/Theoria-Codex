@@ -57,7 +57,6 @@ internal class SeriesDownloadScheduler(
 internal class SeriesDownloadPolicy(
     private val automatic: Boolean,
     private val hideProgress: () -> Unit,
-    private val clearWaiting: () -> Unit,
 ) : AppJobPolicy<Boolean> {
     override val area = "series"
 
@@ -69,10 +68,7 @@ internal class SeriesDownloadPolicy(
 
     override fun afterSuccess(result: Boolean) = result
 
-    override fun afterFailure(error: Throwable): Boolean {
-        clearWaiting()
-        return error is IOException
-    }
+    override fun afterFailure(error: Throwable) = error is IOException
 
     override fun afterStop(stopReason: Int) = stopReason != JobParameters.STOP_REASON_USER
 }
@@ -84,11 +80,7 @@ class SeriesDownloadJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         active.add(this)
         showProgress(params, downloadStartingNotification(this))
-        val policy = SeriesDownloadPolicy(
-            automatic = params.automatic,
-            hideProgress = { hideOrdinaryProgress(params) },
-            clearWaiting = { clearDownloadsWaiting(this, params.automatic) },
-        )
+        val policy = SeriesDownloadPolicy(params.automatic, hideProgress = { hideOrdinaryProgress(params) })
         runner.start(params, policy) {
             try {
                 policy.drain(metered = { getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered }) { drain(params) }
@@ -100,16 +92,12 @@ class SeriesDownloadJobService : JobService() {
     }
 
     private suspend fun drain(params: JobParameters): Boolean {
-        val automatic = params.automatic
         val series = (application as TheoriaAppContainerOwner).awaitAppContainer().series ?: return false
-        val result = series.downloads.drain(automatic) { progress -> showProgress(params, progress) }
+        val result = series.downloads.drain(params.automatic) { progress -> showProgress(params, progress) }
         if (result.failed.isNotEmpty()) {
             postPrivately(this, null, DOWNLOADS_FAILED_NOTIFICATION_ID) { notifyDownloadsFailed(this, result.failed, result.noSpace, it) }
         }
-        val shared = result.waiting.map { it.series }.distinct().singleOrNull()?.let { series.repository.series(it)?.series }
-        postPrivately(this, laneTag(automatic), DOWNLOADS_WAITING_NOTIFICATION_ID) {
-            showDownloadsWaiting(this, automatic, result.waiting.size, shared, it)
-        }
+        result.stopped?.let { throw it }
         return result.retry
     }
 

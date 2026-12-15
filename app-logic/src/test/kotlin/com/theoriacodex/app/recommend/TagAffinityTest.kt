@@ -41,13 +41,32 @@ class TagAffinityTest {
     fun `saved tags, saved searches and repeated searches outrank incidental Likes (ADR 0087)`() {
         val likes = listOf(like(listOf("sky")), like(listOf("sky")))
         val wolf = SearchedTagKey(source, SearchTerm("Wolf"))
-        val stats = LifetimeStatistics(searchesByTag = mapOf(wolf to 2L), searchedOn = mapOf(wolf to LocalDate.EPOCH))
+        val river = SearchedTagKey(source, SearchTerm("river"))
+        val stats = LifetimeStatistics(searchesByTag = mapOf(wolf to 2L, river to 1L), searchedOn = mapOf(wolf to LocalDate.EPOCH, river to LocalDate.EPOCH))
         val saved = SavedSearchEntry("s", "Rivers", RecentSearchEntry(query("river"), "h", 0L), 0L)
         val inputs = tagAffinityInputs(likes, emptyList(), listOf("cat"), listOf(saved), stats, nowEpochMs = 0L)
 
         val order = tagAffinities(post("sky", "cat", "river", "wolf", "tree"), inputs).map { it.tag }
 
         assertEquals(listOf("cat", "river", "wolf", "sky", "tree"), order)
+    }
+
+    @Test
+    fun `a saved search is an explicit interest only for a profile that has searched or kept its tag (ADR 0297)`() {
+        val saved = SavedSearchEntry("s", "Rivers", RecentSearchEntry(query("River"), "h", 0L), 0L)
+        fun explicit(
+            likes: List<LikedPost> = emptyList(),
+            codex: List<Post> = emptyList(),
+            savedTags: List<String> = emptyList(),
+            statistics: LifetimeStatistics = LifetimeStatistics(),
+        ) = tagAffinityInputs(likes, codex, savedTags, listOf(saved), statistics, nowEpochMs = 0L).explicit
+
+        assertEquals(emptySet<String>(), explicit())
+        assertEquals(emptySet<String>(), explicit(statistics = statistics(watched = 100, "river" to 10)))
+        assertEquals(setOf("cat"), explicit(likes = listOf(like(listOf("sky"))), savedTags = listOf("cat")))
+        assertEquals(setOf("river"), explicit(statistics = LifetimeStatistics(searchesByTag = mapOf(SearchedTagKey(source, SearchTerm("river")) to 1L))))
+        assertEquals(setOf("river"), explicit(likes = listOf(like(listOf("river")))))
+        assertEquals(setOf("river"), explicit(codex = listOf(post("river"))))
     }
 
     @Test

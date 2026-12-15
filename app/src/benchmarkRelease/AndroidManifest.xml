@@ -9,9 +9,7 @@
         tools:node="remove" />
 
     <application>
-        <profileable
-            android:shell="true"
-            tools:targetApi="q" />
+        <profileable android:shell="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

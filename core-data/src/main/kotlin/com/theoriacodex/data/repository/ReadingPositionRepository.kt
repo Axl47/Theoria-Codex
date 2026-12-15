@@ -37,7 +37,6 @@ interface ReadingPositionRepository {
     suspend fun snapshot(): List<ReadingPosition>
     suspend fun replace(positions: List<ReadingPosition>)
     suspend fun merge(positions: List<ReadingPosition>)
-    suspend fun flush()
 }
 
 const val READING_POSITIONS_FILE_NAME = "reading_positions.json"
@@ -96,15 +95,14 @@ internal class CellReadingPositionRepository(
 
     override suspend fun replace(positions: List<ReadingPosition>) {
         cell.update { normalizeReadingPositions(positions, entryLimit) }
-        flush()
+        cell.flush()
     }
 
     override suspend fun merge(positions: List<ReadingPosition>) {
         cell.update { current -> normalizeReadingPositions(current + positions, entryLimit) }
-        flush()
+        cell.flush()
     }
 
-    override suspend fun flush() = cell.flush()
 
 }
 

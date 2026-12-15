@@ -1,6 +1,7 @@
 package com.theoriacodex.app.series
 
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.job.JobParameters
 import android.app.job.JobService
@@ -19,17 +20,22 @@ import com.theoriacodex.data.repository.FakeSeriesTransport
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.storage.ApplicationDataState
+import com.theoriacodex.domain.diagnostics.DiagnosticSink
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesCovers
 import com.theoriacodex.domain.series.SeriesId
+import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -48,20 +54,28 @@ import org.robolectric.shadows.ShadowJobService
 @Config(application = DrainApplication::class, shadows = [FinishRecordingJobService::class])
 class SeriesDownloadJobServiceTest {
     private val application = ApplicationProvider.getApplicationContext<DrainApplication>()
-    private val repository = StoredOnly(StoredSeries(Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/series/a"), "Series")), emptyList())
+    private val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/series/a")
+    private val repository = object : SeriesRepository by StoredOnly(StoredSeries(Series(id, "Series")), emptyList()) {
+        override suspend fun storedEntry(id: SeriesId, address: String) = if (address == "/c/2") throw IOException("Disk error") else null
+    }
 
     @get:Rule val folder = TemporaryFolder()
 
     @Test
-    fun `a queue that cannot be read retries later, taking down its lane's waiting notice and leaving the other lane's (ADR 0191)`() {
-        application.container = { seriesContainer(unreadableQueue()) }
-        showDownloadsWaiting(application, automatic = false, waiting = 2, series = null, locked = false)
-        showDownloadsWaiting(application, automatic = true, waiting = 1, series = null, locked = false)
+    fun `a run stopped by a storage failure says which chapter it found unavailable, reports the failure and retries later (ADR 0191, 0292)`() {
+        val reports = mutableListOf<String>()
+        val previous = Diagnostics.install { area, message, _ -> reports += "$area: $message" }
+        val downloads = downloads()
+        application.container = { seriesContainer(downloads) }
+        runBlocking { downloads.download(id, listOf("/c/1", "/c/2")) }
 
         assertTrue(runUserLane())
+        Diagnostics.install(previous ?: DiagnosticSink { _, _, _ -> })
 
-        val posted = application.getSystemService(NotificationManager::class.java).activeNotifications.map { it.tag }
-        assertEquals(listOf("automatic"), posted)
+        val posted = application.getSystemService(NotificationManager::class.java).activeNotifications.single()
+        assertEquals(DOWNLOADS_FAILED_NOTIFICATION_ID, posted.id)
+        assertEquals("1 download failed", posted.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals(listOf("series: Chapter downloads paused"), reports)
     }
 
     private fun runUserLane(): Boolean {
@@ -72,10 +86,10 @@ class SeriesDownloadJobServiceTest {
         return Shadow.extract<FinishRecordingJobService>(service).finished.get(10, TimeUnit.SECONDS)
     }
 
-    private fun unreadableQueue(): SeriesDownloads {
+    private fun downloads(): SeriesDownloads {
         return SeriesDownloads(
             store = OfflineMediaStore(folder.newFolder("downloads")),
-            queueFile = folder.newFolder("queue.json"),
+            queueFile = folder.root.resolve("queue.json"),
             repository = repository,
             source = { null },
             covers = SeriesCovers { null },

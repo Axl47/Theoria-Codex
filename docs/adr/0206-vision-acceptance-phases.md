@@ -15,6 +15,7 @@ The tagger's jobs only run while the device charges, and frames only while it is
 - The Library's predicted tags reach the For You profile, and lead a Danbooru lane with no provider tags at all. An untagged post is caught by a hidden tag only through what the tagger sees in its picture; the same picture on a post its provider tagged richly is left to its own tags.
 - Deleting the model empties the index, which the tagger sees a moment after the delete returns.
 - The `likeness` phase needs no model. It seeds its own throwaway database with `LIKENESS_POSTS` analysed signatures and times Similar in Library on a freshly opened database and on repeat calls. It reports p50 and p90 rather than asserting a budget, because emulator timings do not stand in for a phone ([0245](0245-library-likeness.md)).
+- The `library-snapshot` phase needs no model either. It seeds its own throwaway database with `SNAPSHOT_POSTS` posts across eight Codices and the likes Codex, predicted tags for a third of them, and three Smart Codices: a tag rule, a source-and-animated rule and a look-alike rule. It times Smart Codex counts on a freshly opened database (`cold`), counts corrected after five watched posts and a like (`reopen`), the like itself, and the first Save suggestion for an unsaved post and a second one, split into the Library load and the scoring, plus the heap the first open retains. Like `likeness`, it reports and asserts no budget ([0257](0257-smart-codices-as-live-library-views.md)).
 
 ## Consequences
 
@@ -23,3 +24,10 @@ The acceptance run needs a device whose charging state the script can change. Ch
 ## Applies to
 
 - `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/VisionAcceptanceActivity.kt`: `VisionAcceptanceActivity`, `FIXTURES`, `MIN_DISTINCT_FRAMES`, `idle`, `stills`, `sample`, `forYou`, `hidden`
+- `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/LibrarySnapshotAcceptance.kt`: `LibrarySnapshotPhase`, `SNAPSHOT_POSTS`, `reopen`, `save`
+
+## Guarded by
+
+- `scripts/tests/test_vision_fixtures.py`: `test_line_drawings_fill_three_quarters_of_the_library_and_the_untagged_candidate_adr_0206`
+- `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/VisionAcceptanceActivity.kt`: `internal const val FIXTURES = 24`, `private const val MIN_DISTINCT_FRAMES = 4`
+- Left to prose: the phases' outcomes show only on an emulator whose charging and idleness `scripts/verify_vision_acceptance_device.sh` switches between launches, with videos it makes with ffmpeg and the model it serves from the host.

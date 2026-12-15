@@ -54,13 +54,13 @@ class AppJobRunnerTest {
     }
 
     @Test
-    fun `a download run that cannot read or save pauses and runs again, any other failure stops it, and both take down its waiting notice (ADR 0191)`() {
+    fun `a download run that cannot read or save pauses and runs again, and any other failure stops it (ADR 0191)`() {
         assertEquals(
-            "series: Chapter downloads paused, progress hidden, notice cleared, again=true",
+            "series: Chapter downloads paused, progress hidden, again=true",
             eventsOf(downloads()) { throw IOException("No space left") },
         )
         assertEquals(
-            "series: Chapter downloads stopped, progress hidden, notice cleared, again=false",
+            "series: Chapter downloads stopped, progress hidden, again=false",
             eventsOf(downloads()) { error("Broken container") },
         )
     }
@@ -129,7 +129,7 @@ class AppJobRunnerTest {
     }
 
     private fun downloads(automatic: Boolean = false) =
-        SeriesDownloadPolicy(automatic, hideProgress = { events += "progress hidden" }, clearWaiting = { events += "notice cleared" })
+        SeriesDownloadPolicy(automatic, hideProgress = { events += "progress hidden" })
 
     private fun <T> eventsOf(policy: AppJobPolicy<T>, work: suspend () -> T): String {
         events.clear()
