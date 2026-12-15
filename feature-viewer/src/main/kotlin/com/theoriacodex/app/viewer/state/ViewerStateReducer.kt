@@ -247,7 +247,12 @@ private fun ViewerUiState.chooseStream(label: String): ViewerUiState {
     val failedHere = mediaError != null && mediaError.mediaKey.let { it == null || it == currentMedia?.key }
     return chosen.withoutCurrentFailure().copy(
         mediaError = mediaError.takeUnless { failedHere },
-        controls = chosen.controls.copy(playback = chosen.controls.playback.copy(playing = chosen.controls.playback.available)),
+        controls = chosen.controls.copy(
+            playback = chosen.controls.playback.copy(
+                playing = chosen.controls.playback.available,
+                pausedByUser = false,
+            ),
+        ),
     )
 }
 
@@ -532,7 +537,7 @@ internal fun ViewerUiState.setPlaying(playing: Boolean): ViewerUiState {
     if (playing && controls.playback.completed) return restartPlayback()
     return copy(
         controls = controls.copy(
-            playback = controls.playback.copy(playing = playing),
+            playback = controls.playback.copy(playing = playing, pausedByUser = !playing),
         ),
     )
 }
@@ -546,6 +551,7 @@ internal fun ViewerUiState.restartPlayback(): ViewerUiState {
                 playing = true,
                 restartRequest = playback.restartRequest + 1L,
                 completed = false,
+                pausedByUser = false,
             ),
         ),
     ).resumeAdvance()

@@ -49,7 +49,7 @@ internal fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady, now
     }
 
 private fun ViewerUiState.resumingAfterError(hadError: Boolean): ViewerUiState {
-    if (!hadError || !controls.playback.available || controls.playback.playing || channel.paused) return this
+    if (!hadError || !controls.playback.available || controls.playback.playing || controls.playback.pausedByUser) return this
     return copy(controls = controls.copy(playback = controls.playback.copy(playing = true)))
 }
 
@@ -113,7 +113,9 @@ internal fun ViewerUiState.retryMedia(session: ViewerSessionIdentity): ViewerRed
     val retried = copy(
         pages = updatedPages,
         mediaError = null,
-        controls = controls.copy(playback = controls.playback.copy(playing = controls.playback.available)),
+        controls = controls.copy(
+            playback = controls.playback.copy(playing = controls.playback.available, pausedByUser = false),
+        ),
     ).resumeAdvance()
     if (page.resolution.status == ViewerResolutionStatus.FAILED && page.resolution.recoverable) {
         return retried.requestResolution(session, page.post.id)

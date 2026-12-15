@@ -134,6 +134,12 @@ class ViewerPageOutcomeTest {
         val pausedRecovered = pausedBeforeFailure.act(ViewerAction.MediaReady(identity, key, 0L))
         assertNull(pausedRecovered.mediaError)
         assertFalse(pausedRecovered.controls.playback.playing)
+
+        val channelPausedBeforeFailure = opened().act(ViewerAction.SelectPage(1))
+            .act(ViewerAction.SetSlideshow(true)).act(ViewerAction.Pause).failed()
+        val channelPausedRecovered = channelPausedBeforeFailure.act(ViewerAction.MediaReady(identity, key, 0L))
+        assertNull(channelPausedRecovered.mediaError)
+        assertFalse(channelPausedRecovered.controls.playback.playing)
     }
 
     private fun opened(other: Post = second): ViewerUiState =

@@ -78,6 +78,7 @@ data class ViewerPlaybackControlsState(
     val playbackRate: Float = 1f,
     val restartRequest: Long = 0L,
     val completed: Boolean = false,
+    val pausedByUser: Boolean = false,
 ) {
     init {
         require(playbackRate > 0f) { "Viewer playback rate must be positive" }
