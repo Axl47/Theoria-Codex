@@ -20,7 +20,7 @@ interface SeriesTransport {
 
     fun recognise(file: File): MediaFile?
 
-    fun segment(file: File, init: ByteArray?): MediaFile?
+    fun segment(file: File, preceding: ByteArray?): MediaFile?
 
     fun subtitle(bytes: ByteArray, vararg locations: String): String?
 

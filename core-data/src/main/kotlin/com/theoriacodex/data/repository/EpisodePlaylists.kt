@@ -59,7 +59,7 @@ internal sealed interface HlsFile {
         override val sequence: Long get() = 0L
     }
 
-    data class Segment(val segment: HlsSegment) : HlsFile {
+    data class Segment(val segment: HlsSegment, val opening: HlsSegment?) : HlsFile {
         override val mime: String get() = segmentMime(segment)
         override val url: String get() = segment.url
         override val range: LongRange? get() = segment.range
@@ -96,9 +96,12 @@ private fun mediaFiles(media: HlsMedia, base: Int, files: MutableList<HlsFile>):
         files += file
         return "${base + files.lastIndex}.${mediaFileExtension(file.mime, null)}"
     }
+    var opening: HlsSegment? = null
     val segments = media.segments.map { segment ->
         segment.init?.let { init -> inits.getOrPut(init) { add(HlsFile.Init(init)) } }
-        add(HlsFile.Segment(segment))
+        val earlier = opening?.takeIf { it.init == segment.init && it.discontinuity == segment.discontinuity }
+        if (earlier == null) opening = segment
+        add(HlsFile.Segment(segment, earlier))
     }
     return MediaNames(segments, inits)
 }

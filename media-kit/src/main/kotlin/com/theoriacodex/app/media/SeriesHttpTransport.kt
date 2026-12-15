@@ -128,7 +128,7 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
 
     override fun recognise(file: File): MediaFile? = probe.recognise(file)
 
-    override fun segment(file: File, init: ByteArray?): MediaFile? = probe.segment(file, init)
+    override fun segment(file: File, preceding: ByteArray?): MediaFile? = probe.segment(file, preceding)
 
     override fun subtitle(bytes: ByteArray, vararg locations: String): String? = probe.subtitle(bytes, locations)
 

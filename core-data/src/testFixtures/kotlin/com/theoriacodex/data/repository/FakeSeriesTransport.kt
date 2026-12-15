@@ -57,7 +57,7 @@ open class FakeSeriesTransport(
 
     override fun recognise(file: File): MediaFile? = recognise.invoke(file)
 
-    override fun segment(file: File, init: ByteArray?): MediaFile? = segment.invoke(file, init)
+    override fun segment(file: File, preceding: ByteArray?): MediaFile? = segment.invoke(file, preceding)
 
     override fun subtitle(bytes: ByteArray, vararg locations: String): String? =
         if (bytes.isEmpty()) null else sniffedSubtitleMimeType(bytes) ?: locations.firstNotNullOfOrNull(::subtitleMimeType)

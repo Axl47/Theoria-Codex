@@ -37,6 +37,7 @@ class Media3FileProbeTest {
     private val clip = File("src/androidTest/assets/looping-clip.mp4").readBytes()
     private val fragments = File("src/androidTest/assets/fmp4-fixture")
     private val stream = File("src/sharedTest/assets/stream-fixture")
+    private val packedAac = (byteArrayOf(-1, 0xf1.toByte(), 0x50, 0x80.toByte(), 0x08, 0x1f, 0xfc.toByte()) + ByteArray(57)).let { frame -> List(REPEATS) { frame }.reduce(ByteArray::plus) }
 
     @After fun forgetDecoders() = MediaCodecUtil.clearDecoderInfoCache()
 
@@ -84,6 +85,21 @@ class Media3FileProbeTest {
         assertNull(probe.segment(File(stream, "video0.ts"), null))
     }
 
+    @Test fun `a segment that leaves its tables to the first one of its run is read after it, as the player reads it, and an error page or garbage there is not (ADR 0290)`() {
+        val opening = decrypted(File(stream, "video0.ts"))
+        val noParameterSets = withoutParameterSets(decrypted(File(stream, "video1.ts")))
+        val dependent = file(withoutTables(noParameterSets))
+        val page = "<html>403 Forbidden</html>"
+
+        assertEquals(MediaFile("video/mp2t", video = true, audio = false), probe.segment(file(noParameterSets), null))
+        assertNull(probe.segment(dependent, null))
+        assertEquals(MediaFile("video/mp2t", video = true, audio = false), probe.segment(dependent, opening))
+        listOf(page, page.repeat(REPEATS), "[{\"error\":\"expired\"}]").forEach { assertNull(it, probe.segment(file(it.encodeToByteArray()), opening)) }
+        assertNull(probe.segment(File(stream, "video1.ts"), opening))
+        assertNull(probe.segment(file(opening.copyOf(TABLE_PACKETS * TS_PACKET_BYTES)), opening))
+        assertNull(probe.segment(file(page.repeat(REPEATS).encodeToByteArray()), packedAac.copyOf(packedAac.size - 1)))
+    }
+
     @Test fun `a JSON array at a subtitle address and a comment-led error page are dropped, and real WebVTT, SubRip, ASS and TTML are kept (ADR 0290)`() {
         val ttml = """<?xml version="1.0"?><tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:00:00.000" end="00:00:01.000">Hi</p></div></body></tt>"""
 
@@ -120,6 +136,15 @@ class Media3FileProbeTest {
 
     private fun file(bytes: ByteArray) = folder.newFile().apply { writeBytes(bytes) }
 
+    private fun withoutParameterSets(segment: ByteArray): ByteArray = segment.copyOf().also { bytes ->
+        for (header in START_CODE.size until bytes.size) {
+            if (bytes[header] in PARAMETER_SETS && START_CODE.indices.all { bytes[header - START_CODE.size + it] == START_CODE[it] }) bytes[header] = FILLER
+        }
+    }
+
+    private fun withoutTables(segment: ByteArray): ByteArray =
+        segment.asList().chunked(TS_PACKET_BYTES).filter { it[1].toInt() and 0x1f == VIDEO_PID shr 8 && it[2] == VIDEO_PID.toByte() }.flatten().toByteArray()
+
     private fun decrypted(file: File): ByteArray {
         val key = File(stream, "key.bin").readBytes()
         return Cipher.getInstance("AES/CBC/PKCS5Padding").apply { init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(ByteArray(key.size))) }.doFinal(file.readBytes())
@@ -129,6 +154,12 @@ class Media3FileProbeTest {
         const val REPEATS = 40
         const val CUT_OFF_BYTES = 2_000
         const val DISGUISE_BYTES = 60
+        const val TS_PACKET_BYTES = 188
+        const val TABLE_PACKETS = 3
+        const val VIDEO_PID = 0x100
+        const val FILLER: Byte = 0x0c
+        val PARAMETER_SETS = setOf<Byte>(0x67, 0x68)
+        val START_CODE = byteArrayOf(0, 0, 1)
         val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
     }
 }

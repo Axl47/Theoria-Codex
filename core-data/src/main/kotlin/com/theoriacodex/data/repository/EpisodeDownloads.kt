@@ -147,18 +147,17 @@ internal class EpisodeDownloads(
                 layout.audioStart?.let { put(layout.firstSegment(it), Tracks(video = false, audio = true)) }
             }
             val keys = Keys(stream)
-            val inits = Inits(stream, keys)
+            val preceding = Preceding(stream, keys)
             val done = AtomicInteger()
             progress.report(0f)
             files.forEachIndexed { index, ref ->
                 val part = layout.files[index]
                 tasks[ref] = { file ->
                     when (part) {
-                        is HlsFile.Init -> file.writeBytes(inits.bytes(part.init, file))
+                        is HlsFile.Init -> file.writeBytes(preceding.init(part.init, file))
                         is HlsFile.Segment -> {
                             fetch(stream, part, file, keys)
-                            val found = transport.segment(file, part.segment.init?.let { inits.bytes(it, file) })
-                            found.meets(checks[index] ?: Tracks(video = false, audio = false))
+                            judged(part, file, preceding).meets(checks[index] ?: Tracks(video = false, audio = false))
                         }
                     }
                     progress.report(done.incrementAndGet().toFloat() / files.size)
@@ -166,6 +165,12 @@ internal class EpisodeDownloads(
                 }
             }
             save(playlists + files, subtitles, tasks, parallel = PARALLEL_SEGMENTS)
+        }
+
+        private suspend fun judged(part: HlsFile.Segment, file: File, preceding: Preceding): MediaFile? {
+            val init = part.segment.init?.let { preceding.init(it, file) }
+            return transport.segment(file, init)
+                ?: part.opening?.let { transport.segment(file, (init ?: ByteArray(0)) + preceding.opening(it, file)) }
         }
 
         private suspend fun media(stream: MediaStream, url: String, parent: FetchedText): HlsMedia {
@@ -240,17 +245,25 @@ internal class EpisodeDownloads(
 
         private suspend fun <T> retried(block: suspend () -> T): T = downloadAttempts(retryDelay, ::retryableDownloadFailure) { spaceChecked(transport, block) }
 
-        private inner class Inits(private val stream: MediaStream, private val keys: Keys) {
+        private inner class Preceding(private val stream: MediaStream, private val keys: Keys) {
             private val lock = Mutex()
-            private val inits = HashMap<HlsInit, ByteArray>()
+            private val parts = HashMap<HlsFile, ByteArray>()
 
-            suspend fun bytes(init: HlsInit, beside: File): ByteArray = lock.withLock {
-                inits.getOrPut(init) {
-                    val scratch = File(beside.parentFile, "${beside.name}.init")
+            suspend fun init(init: HlsInit, beside: File): ByteArray = bytes(HlsFile.Init(init), beside) { fetched ->
+                if (fetched.length() > INIT_MAX_BYTES) throw NotDownloadable()
+                fetched.readBytes()
+            }
+
+            suspend fun opening(segment: HlsSegment, beside: File): ByteArray = bytes(HlsFile.Segment(segment, null), beside) { fetched ->
+                fetched.inputStream().use { it.readNBytes(OPENING_BYTES) }
+            }
+
+            private suspend fun bytes(part: HlsFile, beside: File, kept: (File) -> ByteArray): ByteArray = lock.withLock {
+                parts.getOrPut(part) {
+                    val scratch = File(beside.parentFile, "${beside.name}.preceding")
                     try {
-                        fetch(stream, HlsFile.Init(init), scratch, keys)
-                        if (scratch.length() > INIT_MAX_BYTES) throw NotDownloadable()
-                        scratch.readBytes()
+                        fetch(stream, part, scratch, keys)
+                        kept(scratch)
                     } finally {
                         scratch.delete()
                     }
@@ -303,6 +316,8 @@ internal class EpisodeDownloads(
         private const val KEY_MAX_BYTES = 64
         private const val AES_KEY_BYTES = 16
         private const val INIT_MAX_BYTES = 1024 * 1024
+        private const val TS_PACKET_BYTES = 188
+        private const val OPENING_BYTES = 5_000 * TS_PACKET_BYTES
         private const val PARALLEL_SEGMENTS = 3
         private const val PROGRESS_STEP = 0.01f
     }

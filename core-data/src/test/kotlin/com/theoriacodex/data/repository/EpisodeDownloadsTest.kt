@@ -238,6 +238,23 @@ class EpisodeDownloadsTest {
         }
     }
 
+    @Test fun `a later segment that reads only after the first one of its run is judged after it and saved (ADR 0290)`() = runTest {
+        val harness = Harness(this)
+        val run = listOf(segment("a.ts"), segment("b.ts", sequence = 1), segment("c.ts", sequence = 2))
+        val next = listOf(segment("d.ts", sequence = 3), segment("e.ts", sequence = 4)).map { it.copy(discontinuity = 1) }
+        val segments = run + next
+        segments.forEach { harness.transport.bodies[it.url] = it.url.encodeToByteArray() }
+        harness.transport.serve("$HOST/index.m3u8", media(*segments.toTypedArray()))
+        val firsts = run.drop(1).associate { it.url to run.first().url } + next.drop(1).associate { it.url to next.first().url }
+        harness.transport.segment = { file, preceding -> SEGMENT.takeIf { firsts[file.readText()] == preceding?.decodeToString() } }
+        harness.streams = { listOf(hlsStream("$HOST/index.m3u8")) }
+
+        assertEquals(DrainResult(downloaded = 1), harness.drain())
+
+        assertEquals(segments.map { it.url }, harness.saved().media.drop(1).map { it.file().readText() })
+        assertEquals(segments.associate { it.url to if (it.url in firsts.values) 2 else 1 }, harness.transport.requests.filter { it.endsWith(".ts") }.groupingBy { it }.eachCount())
+    }
+
     @Test fun `a network failure or refusal is never mistaken for a full disk, but a write failure under the margin is (ADR 0255)`() = runTest {
         val transport = FakeSeriesTransport()
         suspend fun failure(error: IOException) = runCatching {

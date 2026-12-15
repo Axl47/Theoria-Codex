@@ -109,7 +109,7 @@ private class FixturePages(private val write: suspend (String, File) -> String) 
 
     override fun recognise(file: File): MediaFile? = MediaFile("video/mp4", video = true, audio = true)
 
-    override fun segment(file: File, init: ByteArray?): MediaFile? = MediaFile("video/mp2t", video = true, audio = true)
+    override fun segment(file: File, preceding: ByteArray?): MediaFile? = MediaFile("video/mp2t", video = true, audio = true)
 
     override fun subtitle(bytes: ByteArray, vararg locations: String): String? = null
 

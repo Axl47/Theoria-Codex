@@ -11,6 +11,7 @@ import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.TimestampAdjuster
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsMediaChunkExtractor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.extractor.DefaultExtractorInput
@@ -34,7 +35,7 @@ import java.io.RandomAccessFile
 
 internal class Media3FileProbe {
     fun recognise(file: File): MediaFile? = judged {
-        Joined(ByteArray(0), file).use { reader ->
+        Contents(file).use { reader ->
             val extractors = DefaultExtractorsFactory().createExtractors()
             val extractor = extractors.firstOrNull { reader.sniffs(it) } ?: return@use null
             val tracks = Tracks(sampled = false)
@@ -55,23 +56,33 @@ internal class Media3FileProbe {
         }
     }
 
-    fun segment(file: File, init: ByteArray?): MediaFile? = judged {
-        Joined(init ?: ByteArray(0), file).use { reader ->
+    fun segment(file: File, preceding: ByteArray?): MediaFile? = judged {
+        Contents(file).use { reader ->
             val extractor = DefaultHlsExtractorFactory().createExtractor(
                 Uri.EMPTY,
                 Format.Builder().build(),
                 emptyList(),
                 TimestampAdjuster(TimestampAdjuster.MODE_NO_OFFSET),
                 emptyMap(),
-                reader.input(0L),
+                preceding?.let(::input) ?: reader.input(0L),
                 PlayerId.UNSET,
             )
-            val tracks = Tracks(sampled = init != null)
+            val tracks = Tracks(sampled = preceding != null)
             extractor.init(tracks)
+            if (preceding != null) {
+                if (!extractor.isReusable) return@use null
+                carry(extractor, preceding, tracks)
+            }
             val input = reader.input(0L)
             while (!tracks.known() && reader.consumed < PROBE_MAX_BYTES && extractor.read(input)) Unit
             tracks.file()
         }
+    }
+
+    private fun carry(extractor: HlsMediaChunkExtractor, preceding: ByteArray, tracks: Tracks) {
+        val input = input(preceding)
+        while (extractor.read(input)) Unit
+        tracks.forgetSamples()
     }
 
     fun subtitle(bytes: ByteArray, locations: Array<out String>): String? =
@@ -105,17 +116,19 @@ internal class Media3FileProbe {
         null
     }
 
-    private class Joined(private val prefix: ByteArray, file: File) : DataReader, Closeable {
+    private fun input(bytes: ByteArray): ExtractorInput {
+        val data = bytes.inputStream()
+        return DefaultExtractorInput({ buffer, offset, length -> data.read(buffer, offset, length) }, 0L, bytes.size.toLong())
+    }
+
+    private class Contents(file: File) : DataReader, Closeable {
         private val data = RandomAccessFile(file, "r")
-        private val length = prefix.size + data.length()
-        private var position = 0L
         var consumed = 0L
             private set
 
         fun input(at: Long): ExtractorInput {
-            position = at
-            data.seek(maxOf(0L, at - prefix.size))
-            return DefaultExtractorInput(this, at, length)
+            data.seek(at)
+            return DefaultExtractorInput(this, at, data.length())
         }
 
         fun sniffs(extractor: Extractor): Boolean = try {
@@ -125,14 +138,8 @@ internal class Media3FileProbe {
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            if (length == 0) return 0
-            val count = if (position < prefix.size) {
-                minOf(length.toLong(), prefix.size - position).toInt().also { System.arraycopy(prefix, position.toInt(), buffer, offset, it) }
-            } else {
-                data.read(buffer, offset, length)
-            }
+            val count = data.read(buffer, offset, length)
             if (count < 0) return C.RESULT_END_OF_INPUT
-            position += count
             consumed += count
             return count
         }
@@ -154,6 +161,10 @@ internal class Media3FileProbe {
             val video = types.filterValues { it == C.TRACK_TYPE_VIDEO }.keys.firstNotNullOfOrNull(formats::get)
             val mime = (video ?: formats.values.first()).containerMimeType ?: return null
             return MediaFile(mime, video = C.TRACK_TYPE_VIDEO in types.values, audio = C.TRACK_TYPE_AUDIO in types.values)
+        }
+
+        fun forgetSamples() {
+            samples = 0
         }
 
         override fun track(id: Int, type: Int): TrackOutput {
