@@ -1,13 +1,14 @@
 package com.theoriacodex.data.android.room
 
 import androidx.room.withTransaction
-import com.theoriacodex.data.checks.SeriesArrival
 import com.theoriacodex.data.checks.SeriesCheckInput
+import com.theoriacodex.data.repository.EntryFacts
 import com.theoriacodex.data.repository.EntryProgressRestore
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.NoChaptersToMoveToException
 import com.theoriacodex.data.repository.PageFraction
 import com.theoriacodex.data.repository.ResumableSeries
+import com.theoriacodex.data.repository.SeriesCheckFacts
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SeriesYearActivity
 import com.theoriacodex.data.repository.StoredSeries
@@ -15,6 +16,7 @@ import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.carryProgress
 import com.theoriacodex.data.repository.continueChapter
 import com.theoriacodex.data.repository.groupLabel
+import com.theoriacodex.data.repository.unitInput
 import com.theoriacodex.data.repository.withProgress
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
@@ -74,16 +76,11 @@ class RoomSeriesRepository(
         .map { rows -> rows.map { SeriesId(SourceKey.parseOrThrow(it.source), it.address) } }
         .distinctUntilChanged().flowOn(Dispatchers.Default)
 
-    override fun observeCheckInputs(): Flow<List<SeriesCheckInput>> = dao.observeArrivals()
-        .map { rows ->
-            rows.groupBy { it.source to it.address }.map { (key, group) ->
-                val arrivals = group.mapNotNull { row ->
-                    row.firstSeenAtEpochMs?.let { SeriesArrival(it, row.read == true || (row.sourceOrder ?: 0) < 0) }
-                }
-                SeriesCheckInput(SeriesId(SourceKey.parseOrThrow(key.first), key.second), group.first().title, group.count { it.read == true }, arrivals)
-            }
-        }
+    override fun observeCheckInputs(): Flow<List<SeriesCheckInput>> = dao.observeCheckRows()
+        .map { rows -> rows.toFacts().map(SeriesCheckFacts::unitInput) }
         .distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    override suspend fun checkFacts(): List<SeriesCheckFacts> = withContext(Dispatchers.IO) { dao.checkRows() }.toFacts()
 
     override fun observeSeries(id: SeriesId): Flow<StoredSeries?> = dao.observeSeries(id.source.id, id.address)
         .map<SeriesEntity?, StoredSeries?> { it?.toStored() }
@@ -333,6 +330,7 @@ internal fun SeriesEntity.toStored() = StoredSeries(
     checkedAtEpochMs = checkedAtEpochMs,
     preferredGroup = preferredGroup,
     pageLayout = pageLayout?.let { name -> PageLayout.entries.firstOrNull { it.name == name } },
+    attemptedAtEpochMs = attemptedAtEpochMs,
 )
 
 internal fun StoredSeries.toEntity() = SeriesEntity(
@@ -355,7 +353,21 @@ internal fun StoredSeries.toEntity() = SeriesEntity(
     checkedAtEpochMs,
     preferredGroup,
     pageLayout?.name,
+    attemptedAtEpochMs,
 )
+
+private fun List<SeriesCheckRow>.toFacts(): List<SeriesCheckFacts> = groupBy { it.source to it.address }.map { (key, rows) ->
+    SeriesCheckFacts(
+        SeriesId(SourceKey.parseOrThrow(key.first), key.second),
+        rows.first().title,
+        rows.first().checkedAtEpochMs,
+        rows.first().attemptedAtEpochMs,
+        rows.mapNotNull { row ->
+            val firstSeen = row.firstSeenAtEpochMs ?: return@mapNotNull null
+            EntryFacts(row.number, row.translatorGroup, row.uploadedAtEpochMs, firstSeen, row.read == true, (row.sourceOrder ?: 0) >= 0)
+        },
+    )
+}
 
 private fun Series.keeping(stored: Series): Series = copy(
     description = description ?: stored.description,

@@ -9,6 +9,7 @@ import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.SavedSearchRepository
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
+import com.theoriacodex.data.repository.searchedTagTotals
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -242,10 +243,11 @@ private fun keptTagEvidence(
 }
 
 private fun KeptTagEvidence.withStatistics(statistics: LifetimeStatistics, predicted: PredictedTagIndex, nowEpochMs: Long): TagAffinityInputs {
-    val searchDays = statistics.searchesByTag.entries.mapNotNull { (key, count) ->
-        val day = statistics.searchedOn[key]?.takeIf { count >= MIN_SEARCHES_FOR_INTEREST } ?: return@mapNotNull null
-        normalizeMatchToken(key.term.value) to day.startEpochMs()
-    }.filter { it.first.isNotBlank() }.groupBy({ it.first }, { it.second }).mapValues { (_, days) -> days.max() }
+    val searchDays = searchedTagTotals(statistics.searchesByTag, statistics.searchedOn)
+        .filter { it.count >= MIN_SEARCHES_FOR_INTEREST }
+        .mapNotNull { total -> total.lastSearchedOn?.let { total.token to it.startEpochMs() } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, days) -> days.max() }
     val watchedByTag = statistics.watchedByTag.entries.groupBy({ it.key.source }) { it }
         .mapValues { (_, entries) ->
             entries.groupingBy { normalizeMatchToken(it.key.tag) }.fold(0L) { total, entry -> total + entry.value }

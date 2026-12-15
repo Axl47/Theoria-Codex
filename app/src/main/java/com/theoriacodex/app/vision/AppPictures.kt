@@ -100,7 +100,8 @@ fun <S> appPictures(
     val power = app.getSystemService(PowerManager::class.java)
     val hot = { power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE }
     val tags = LibraryVisionBackfill(tagger, signatures, hot)
-    val likeness = LibraryLikeness(signatures, tagger.ready, { tagger.modelId }, tagger::remembered, { tagger.analyze(it) }, libraryScope)
+    val revision = signatureRevision(signatures.observeVisionChanges(), scope)
+    val likeness = LibraryLikeness(signatures, tagger.ready, revision, { tagger.modelId }, tagger::remembered, { tagger.analyze(it) }, libraryScope)
     lateinit var descriptions: DescriptionIndex
     lateinit var descriptionSearch: LibraryDescriptionSearch
     val descriptionModel = VisualModelStore(

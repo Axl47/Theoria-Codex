@@ -116,8 +116,8 @@ fun observeCodexCleaningCopies(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ): Flow<Map<String, Set<PostId>>> {
     if (comparisonIds.isEmpty()) return flowOf(emptyMap())
-    return combine((listOf(targetId) + comparisonIds).map(repository::observeCodexItems)) { Unit }
-        .combine(likeness.ready) { _, ready -> ready }
+    val items = combine((listOf(targetId) + comparisonIds).map(repository::observeCodexItems)) { }
+    return combine(items, likeness.ready, likeness.revision) { _, _, _ -> }
         .mapLatest { codexCleaningCopies(likeness, targetId, comparisonIds) }
         .flowOn(dispatcher)
         .catch { emit(emptyMap()) }
