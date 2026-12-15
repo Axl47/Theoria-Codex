@@ -122,7 +122,7 @@ class JourneyAppContainer(
     private val statistics = DataStoreStatisticsRepository(
         storageDirectory, storeScope, writeBehind = writeBehind, writeGuard = profileWriteGuard,
     )
-    private val usageTracker = AppUsageTracker(statistics, ownerScope)
+    private val usageTracker = AppUsageTracker(statistics, ownerScope, flushPendingWrites = writeBehind::flushAll)
     private val durations = RoomMediaDurationRepository(database)
     private val accounts = JourneyAccounts(registry.availableSources())
     private val siteProfiles = InMemorySiteProfileRepository()
@@ -202,13 +202,14 @@ class JourneyAppContainer(
                 data.forYouLaneDials.deleteProfile(it)
             }),
         profileBackup = ProfileBackupService(settings, RoomProfileBackupStore(database), data.savedSearches,
-            data.readingPositions, storageDirectory.resolve("pending_profile_restore.json"), siteProfiles = siteProfiles),
+            data.readingPositions, storageDirectory.resolve("pending_profile_restore.json"), siteProfiles = siteProfiles,
+            flushPendingWrites = writeBehind::flushAll),
     )
     override val customSites: CustomSitesController = CustomSitesControllerImpl(
         profiles = siteProfiles,
         credentials = siteKeys,
         prober = SiteProber(SiteFamilyRegistry.default(), httpClient),
-        runtime = CustomSourceRuntime(siteProfiles, siteKeys, SiteFamilyRegistry.default(), httpClient, ownerScope).snapshot,
+        runtime = CustomSourceRuntime(siteProfiles.observeProfiles(), siteKeys, SiteFamilyRegistry.default(), httpClient, ownerScope).snapshot,
         settings = settings,
         library = content,
         scope = ownerScope,
