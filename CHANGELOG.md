@@ -45,6 +45,7 @@
 
 ### Changed
 
+- Hitomi searches that narrow results with several tags or excluded tags load each page in about half the time.
 - Clearing History while a source filter is active now asks for confirmation before clearing all sources.
 
 - The Viewer's controls and playback menu hide five seconds after your last touch, key press or mouse movement, so they no longer disappear while you use a keyboard or mouse.
