@@ -36,7 +36,9 @@ fun viewerPostNavigation(state: ViewerUiState, pendingPostId: PostId? = null): V
     val originalPosts = state.stream.mapNotNull { id -> indicesById[id]?.let { state.pages[it].post } }
     val currentId = state.currentPage?.post?.id
     val branch = state.related.navigation?.takeIf { currentId in it.postIds || pendingPostId in it.postIds }
-    val history = (branch?.let { branchDisplayOrder(originalPosts, it, pendingPostId) } ?: originalPosts.map { it.id }).inShownOrder(state, currentId)
+    val originalIds = originalPosts.map { it.id }
+    val history = (branch?.let { branchDisplayOrder(originalIds.inShownOrder(state, null) - state.queue.extraPostIds, it, pendingPostId) } ?: originalIds)
+        .inShownOrder(state, currentId)
     val ids = history.withQueue(state, currentId)
     val indices = ids.mapNotNull(indicesById::get)
     val pages = indices.map(state.pages::get)
@@ -59,12 +61,12 @@ fun ViewerUiState.streamAnchor(): PostId? {
         ?: related.navigation?.anchor
 }
 
-private fun branchDisplayOrder(originals: List<Post>, branch: ViewerRelatedNavigation, pendingPostId: PostId?): List<PostId> {
-    val anchorIndex = originals.indexOfFirst { it.id == branch.anchor }
+private fun branchDisplayOrder(originals: List<PostId>, branch: ViewerRelatedNavigation, pendingPostId: PostId?): List<PostId> {
+    val anchorIndex = originals.indexOf(branch.anchor)
     return buildList {
         add(branch.anchor)
         addAll(branch.postIds)
-        originals.getOrNull(anchorIndex + 1)?.let { add(it.id) }
+        originals.getOrNull(anchorIndex + 1)?.let(::add)
         pendingPostId?.let(::add)
     }.distinct()
 }

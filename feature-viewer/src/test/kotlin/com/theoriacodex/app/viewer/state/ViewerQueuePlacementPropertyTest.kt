@@ -38,7 +38,6 @@ class ViewerQueuePlacementPropertyTest {
         private var before = emptyList<PostId>()
         private var pendingBefore = emptySet<PostId>()
         private var hiddenBefore = false
-        private var playedFromBranch = false
         private val log = mutableListOf<String>()
         private var shared = listOf<ViewerQueueEntry>()
         private var nextEntry = 1L
@@ -54,7 +53,6 @@ class ViewerQueuePlacementPropertyTest {
             step()
             state.currentPage?.post?.id?.takeIf { it in pendingBefore && state.series == null }?.let { id ->
                 played += id
-                playedFromBranch = playedFromBranch || shown.branchAnchor != null
                 val pendingNow = state.queue.entries.mapTo(mutableSetOf()) { it.post.id }
                 playedAt[id] = turn to viewerPostNavigation(state).pages.map { it.post.id }.filterNot { it in pendingNow }
             }
@@ -87,7 +85,7 @@ class ViewerQueuePlacementPropertyTest {
 
         private fun related() {
             val seed = state.currentPage?.post ?: return
-            val posts = similar.shuffled(random).take(RELATED_SHELF)
+            val posts = (similar + stream).filterNot { it.id == seed.id }.shuffled(random).take(RELATED_SHELF)
             log += "related ${posts.map { it.id.sourcePostId }} of ${seed.id.sourcePostId}"
             act(ViewerAction.IncludeRelatedPosts(identity, seed.id, posts))
             if (random.nextBoolean()) select(posts.random(random).id, "open related")
@@ -153,7 +151,6 @@ class ViewerQueuePlacementPropertyTest {
             act(ViewerAction.QueueChanged(shared))
             played.clear()
             playedAt.clear()
-            playedFromBranch = false
             before = emptyList()
             queuedEver.retainAll(shared.mapTo(mutableSetOf()) { it.post.id })
         }
@@ -185,7 +182,7 @@ class ViewerQueuePlacementPropertyTest {
             if (state.series != null) assertTrue("a series plays the queue, $where", state.pendingQueue.isEmpty())
             required.forEach { id -> assertTrue("${id.sourcePostId} is missing, $where", id in ids) }
             assertEquals("the queue is not next, $where", pending, ids.drop(navigation.currentIndex + 1).take(pending.size))
-            if (branched || playedFromBranch) return
+            if (branched) return
             assertEquals("never-queued posts left stream order, $where", untouched, ids.filter { it in untouched })
             removed?.takeUnless { it in state.queue.entries.map { entry -> entry.post.id } }?.let { checkRemoved(it, ids, untouched, where) }
             val pendingNow = state.queue.entries.mapTo(mutableSetOf()) { it.post.id }

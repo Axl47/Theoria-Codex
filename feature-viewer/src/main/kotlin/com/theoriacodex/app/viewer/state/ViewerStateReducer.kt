@@ -328,6 +328,7 @@ private fun ViewerUiState.includeRelatedPosts(action: ViewerAction.IncludeRelate
             navigation = ViewerRelatedNavigation(anchor, branchIds),
             extraPostIds = related.extraPostIds + added.map { it.id },
         ),
+        queue = queue.copy(shown = queue.shown - related.extraPostIds),
     )
 }
 

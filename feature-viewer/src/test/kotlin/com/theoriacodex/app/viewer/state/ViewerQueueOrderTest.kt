@@ -83,6 +83,26 @@ class ViewerQueueOrderTest {
         assertEquals("b", state.forOriginalNavigation().currentPage?.post?.id?.sourcePostId)
     }
 
+    @Test fun `a queued post played from a related branch follows the post the branch was opened on, and the feed goes on from there in its own order (ADR 0260)`() {
+        val state = longer(on = 4).related("s4").select("r1").queued(entry(1, "s1")).select("s1").queued()
+        assertEquals(listOf("s0", "s2", "s3", "s4", "s1", "s5"), state.order())
+        assertEquals(4, viewerPostNavigation(state).currentIndex)
+        val shelfWithFeedPost = longer(on = 2).related("s2", "s5", "r1").select("r1").queued(entry(1, "x")).select("x").queued()
+        assertEquals(listOf("s0", "s1", "s2", "x", "s3", "s4", "s5"), shelfWithFeedPost.order())
+        val openedOnQueued = longer(on = 4).queued(entry(1, "x")).select("x").queued().related("x").select("r1").queued(entry(2, "y")).select("y").queued()
+        assertEquals(listOf("s0", "s1", "s2", "s3", "s4", "x", "y", "s5"), openedOnQueued.order())
+    }
+
+    @Test fun `More like this on a played stream post goes on with the post shown after it (ADR 0260)`() {
+        val state = longer(on = 4).queued(entry(1, "s1")).select("s1").queued().related("s1").select("r1")
+        assertEquals(listOf("s1", "r1", "r2", "s5"), state.order())
+    }
+
+    @Test fun `a new related branch does not keep the places of an earlier branch's posts (ADR 0260)`() {
+        val played = longer(on = 4).related("s4").select("r1").queued(entry(1, "x")).select("x").queued()
+        assertEquals(listOf("s2", "r1", "r3", "s3", "x"), played.select("s2").related("s2", "r1", "r3").select("r1").order())
+    }
+
     @Test fun `a queued post that a later page of the stream contains joins the stream there and stays when it leaves the queue (ADR 0282)`() {
         val state = opened().queued(entry(1, "x")).act(ViewerAction.AppendPosts(identity, listOf(post("e"), post("x"), post("f")))).queued()
         assertEquals(listOf("a", "b", "c", "d", "e", "x", "f"), state.order())
@@ -126,10 +146,12 @@ class ViewerQueueOrderTest {
 
     private fun opened(on: Int = 0) = createViewerUiState(identity, stream, initialPageIndex = on)
 
+    private fun longer(on: Int) = createViewerUiState(identity, List(6) { post("s$it") }, initialPageIndex = on)
+
     private fun ViewerUiState.select(post: String) = act(ViewerAction.SelectPage(pages.indexOfFirst { it.post.id.sourcePostId == post }))
 
-    private fun ViewerUiState.related(seed: String) = act(
-        ViewerAction.IncludeRelatedPosts(identity, pages.first { it.post.id.sourcePostId == seed }.post.id, listOf(post("r1"), post("r2"))),
+    private fun ViewerUiState.related(seed: String, vararg shelf: String = arrayOf("r1", "r2")) = act(
+        ViewerAction.IncludeRelatedPosts(identity, pages.first { it.post.id.sourcePostId == seed }.post.id, shelf.map(::post)),
     )
 
     private fun ViewerUiState.queued(vararg entries: ViewerQueueEntry) = act(ViewerAction.QueueChanged(entries.toList()))
