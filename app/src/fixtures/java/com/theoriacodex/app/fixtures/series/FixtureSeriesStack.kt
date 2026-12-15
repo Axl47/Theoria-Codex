@@ -38,7 +38,8 @@ internal class FixtureSeriesStack(
     storageDirectory: File,
     episodeVideo: File,
 ) {
-    private val sources = listOf(fixtureMangaSource(), fixtureAnimeSource(episodeVideo.absolutePath))
+    private val episodeSubtitles = writeSubtitles(episodeVideo.resolveSibling("series-episode.vtt"))
+    private val sources = listOf(fixtureMangaSource(), fixtureAnimeSource(episodeVideo.absolutePath, episodeSubtitles.absolutePath))
     private val repository = RoomSeriesRepository(database)
     private val downloads = SeriesDownloads(
         store = offlineStore,
@@ -73,6 +74,10 @@ internal class FixtureSeriesStack(
         downloads.download(FixtureSeries.manga.id, FixtureSeries.chapters.map { it.address })
         val result = downloads.drain(automatic = false)
         check(result.failed.isEmpty()) { "Fixture chapters did not download: $result" }
+    }
+
+    private fun writeSubtitles(file: File): File = file.apply {
+        writeText("WEBVTT\n\n00:01.000 --> 00:05.000\nFirst fixture cue\n\n00:10.000 --> 00:15.000\nSecond fixture cue\n")
     }
 
     private fun writeSolidPng(file: File, color: Int): String {
