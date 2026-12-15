@@ -26,4 +26,4 @@ Users cannot build a mixed-type group or a group the source would reject, and Un
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposer.kt`: `SearchComposer`, `ComposerRemovalUndoEffect`, `ComposerSavedSection`, `SavedTagChips`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposerModel.kt`: `ComposerAddTarget`, `composerSuggestions`, `withSearchedTags`, `withSavedTags`, `composerHiddenSuggestionsNote`, `composerTypedAction`, `trimTagSeparators`, `canTap`, `tapActions`, `ComposerSavedTags.canSave`, `ComposerRemovalUndo`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposerQuery.kt`: `ComposerQuery`, `SaveGroupNameDialog`
-- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchScreen.kt`: `composerSavedSearches`, `savedTagSource`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSavedEntries.kt`: `composerSavedSearches`, `savedTagSource`
