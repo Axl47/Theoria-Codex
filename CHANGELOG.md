@@ -97,6 +97,8 @@
 - Restored Codex source and language filters are no longer cleared while a Codex is still loading.
 - A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
 - A download asked for while that series or chapter was being deleted is no longer lost.
+- A new profile's For You starts from trending tags again, instead of from searches saved in another profile. A saved search shapes a profile's For You once that profile has run it, or has liked or saved a post with its tag.
+- One saved post with a missing save date no longer keeps For You from learning from the rest of your Library.
 - Videos whose file leaves their length unknown or damaged no longer show a made-up duration, such as 49 days.
 - Some WebM videos that showed no duration now show it.
 - The notification for downloads waiting on an extension now appears as soon as that extension is off and goes away as soon as it is back on. Before, it changed only when a download ran, and could stay after the extension was on again.

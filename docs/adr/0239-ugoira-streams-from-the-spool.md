@@ -38,7 +38,7 @@ Frame 1 of a freshly downloaded animation shows after its own bytes arrive inste
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/MediaSpool.kt`: `MediaSpool.accepts`, `MediaSpool.openIfComplete`, `MediaSpool.knownKeys`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolEntry.kt`: `SpoolRequest.key`, `SpoolEntry`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraPlayerUi.kt`: `PixivUgoiraPlayer`, `UgoiraFrameStamp`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `launchPrefetch`, `spoolRoles`, `runSpoolPrefetch`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchCoordinator.kt`: `launchPrefetch`, `spoolRoles`, `runSpoolPrefetch`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPlatformPrefetcher.kt`: `prefetchViewerMedia`
 - `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `retiredArchiveDirectory`
 
