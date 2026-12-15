@@ -2,6 +2,7 @@ package com.theoriacodex.app.media
 
 import android.app.DownloadManager
 import android.content.Context
+import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.app.viewer.requiresLazyMediaResolution
 import com.theoriacodex.app.ui.state.MutationFeedback
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -32,6 +33,7 @@ class PostDownloads(
     jobFile: File,
     parentScope: CoroutineScope,
     readSettings: suspend () -> CacheSettings,
+    mediaLookup: () -> MediaLookupSources,
     resolvePost: suspend (Post) -> Post?,
     exportAnimation: suspend (Post, String) -> Result<Unit>,
     sourcesReady: suspend () -> Unit,
@@ -40,7 +42,7 @@ class PostDownloads(
     private val queueDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val queueScope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]) + queueDispatcher)
     val feedback = MutationFeedback()
-    private val backend = AndroidPostDownloadBackend(context.applicationContext, readSettings, resolvePost, exportAnimation)
+    private val backend = AndroidPostDownloadBackend(context.applicationContext, readSettings, mediaLookup, resolvePost, exportAnimation)
     private val queue = PostDownloadQueue(scope = queueScope, backend = backend, jobStore = FileBackedPostDownloadJobStore(jobFile),
         startGate = sourcesReady)
     val batches = queue.batches
@@ -89,6 +91,7 @@ class PostDownloads(
 internal class AndroidPostDownloadBackend(
     private val context: Context,
     private val readSettings: suspend () -> CacheSettings,
+    private val mediaLookup: () -> MediaLookupSources,
     private val resolvePost: suspend (Post) -> Post?,
     private val exportAnimation: suspend (Post, String) -> Result<Unit>,
 ) : PostDownloadBackend {
@@ -96,7 +99,7 @@ internal class AndroidPostDownloadBackend(
         request.clip?.let { clip -> return prepareClip(request, clip) }
         if (request.restored && AnimationExportDestination(context).findCompleted(request.marker) != null) return PreparedPostDownload.Saved
         val settings = readSettings()
-        val post = if (request.restored || request.selectedMedia == null && requiresLazyMediaResolution(request.post)) {
+        val post = if (request.restored || request.selectedMedia == null && requiresLazyMediaResolution(request.post, mediaLookup())) {
             resolvePost(request.post) ?: throw DownloadPreparationException("The provider could not load this post's media.")
         } else request.post
         if (isPixivUgoiraPost(post)) {

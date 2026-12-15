@@ -19,6 +19,8 @@ class MediaTermsTest {
         supportsSortTop = true,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = false,
+        listingOmitsPages = false,
         searchTermLimit = SearchTermLimit(maxTerms = 2, rankedSortUsesTerm = true),
         animatedTerm = AnimatedSearchTerm(
             SearchTerm("animated"),

@@ -230,6 +230,8 @@ internal class ViewModelSearchAdapter(
         supportsSortTop = true,
         supportsSortRandom = true,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = false,
+        listingOmitsPages = false,
     )
 
     val slowSearchStarted = CompletableDeferred<Unit>()

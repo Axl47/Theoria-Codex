@@ -16,6 +16,7 @@ import android.os.CancellationSignal
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.PostId
@@ -172,7 +173,7 @@ class AnimationExportDestinationTest {
     @Test fun `completed exports reconcile before settings provider lookup or another export`() = runTest {
         AnimationExportDestination(context).save("complete.mp4", marker) { write(it, "complete") }
         val backend = AndroidPostDownloadBackend(context,
-            readSettings = { error("Must reconcile locally first") }, resolvePost = { error("No provider request") },
+            readSettings = { error("Must reconcile locally first") }, mediaLookup = { error("No source lookup") }, resolvePost = { error("No provider request") },
             exportAnimation = { _, _ -> error("No second encode") })
         val post = testPost().copy(id = PostId(SourceKey.PIXIV, "123"))
         assertEquals(PreparedPostDownload.Saved, backend.prepare(PostDownloadRequest(post, marker = marker, restored = true)))
@@ -182,7 +183,7 @@ class AnimationExportDestinationTest {
         val media = ImageRef(null, null, PIXIV_UGOIRA_MIME)
         val post = testPost().copy(id = PostId(SourceKey.PIXIV, "123"), full = media, media = listOf(media))
         val backend = AndroidPostDownloadBackend(context, readSettings = { com.theoriacodex.data.repository.CacheSettings() },
-            resolvePost = { post }, exportAnimation = { _, _ -> error("Untracked legacy export must not repeat") })
+            mediaLookup = { MediaLookupSources.None }, resolvePost = { post }, exportAnimation = { _, _ -> error("Untracked legacy export must not repeat") })
         assertTrue(runCatching { backend.prepare(PostDownloadRequest(post, restored = true, untrackedPreparation = true)) }
             .exceptionOrNull() is DownloadPreparationException)
     }

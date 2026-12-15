@@ -27,6 +27,7 @@ data class ViewerSession(
     val series: ViewerSeries? = null,
     val stripMarks: Map<com.theoriacodex.domain.model.PostId, ViewerStripMark> = emptyMap(),
     val startsChannel: Boolean = false,
+    val mediaLookup: MediaLookupSources = MediaLookupSources.None,
 )
 
 data class ViewerPageFraction(val page: Int, val fraction: Float)
@@ -41,14 +42,14 @@ sealed interface ViewerSeries {
     ) : ViewerSeries
 }
 
-internal fun requiresViewerPostResolution(post: Post, streamSource: ViewerStreamSource): Boolean {
+internal fun ViewerSession.requiresViewerPostResolution(post: Post, streamSource: ViewerStreamSource): Boolean {
     if (!hasUsableViewerMedia(post)) return true
-    if (requiresLazyMediaResolution(post)) return true
+    if (requiresLazyMediaResolution(post, mediaLookup)) return true
     if (
         streamSource == ViewerStreamSource.CODEX ||
         streamSource == ViewerStreamSource.RECENTS
     ) {
-        return post.id.source.hasRefreshableRemoteMedia() &&
+        return post.id.source.hasRefreshableRemoteMedia(mediaLookup) &&
             hasRemoteViewerMedia(post)
     }
     return false

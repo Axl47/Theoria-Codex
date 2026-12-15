@@ -234,6 +234,45 @@ def delivery_plans_ignore_source_names() -> list[str]:
     return [message for passed, message in expectations if not passed]
 
 
+SOURCE_NAME = re.compile(r"\bSourceKey\s*\.\s*[A-Z][A-Z0-9_]*\b|\bisCustomSite\b|\bisExtensionSource\b")
+SOURCE_NAME_MODULES = {
+    "app-logic", "feature-discover", "feature-library", "feature-search", "feature-series", "feature-viewer", "feed-kit", "media-kit",
+}
+SOURCE_NAME_INVENTORY = "config/quality/source-name-inventory.json"
+SOURCE_NAME_ADR = "(docs/adr/0294-shared-modules-source-name-inventory.md)"
+
+
+def in_source_name_scope(relative: str) -> bool:
+    module, _, source_set = relative.split("/")[:3]
+    return module in SOURCE_NAME_MODULES and source_set == "main"
+
+
+@rule
+def shared_code_names_only_inventoried_sources() -> list[str]:
+    inventory: dict[str, dict] = json.loads(read(SOURCE_NAME_INVENTORY))
+    records = {path.name[:4] for path in (ROOT / "docs/adr").glob("[0-9][0-9][0-9][0-9]-*.md")}
+    found = {relative: len(SOURCE_NAME.findall(text)) for relative, text in shipped_sources() if in_source_name_scope(relative)}
+    failures = []
+    for relative, entry in inventory.items():
+        if relative not in found:
+            failures.append(f"{SOURCE_NAME_INVENTORY} lists {relative}, which is not a shared source file; remove or rename its entry {SOURCE_NAME_ADR}")
+        if entry["adr"] not in records:
+            failures.append(f"{SOURCE_NAME_INVENTORY} explains {relative} with ADR {entry['adr']}, which docs/adr does not hold {SOURCE_NAME_ADR}")
+    for relative, count in found.items():
+        allowed = inventory.get(relative, {"count": 0})["count"]
+        if count > allowed:
+            failures.append(
+                f"{relative} names sources {count} times where {SOURCE_NAME_INVENTORY} allows {allowed}; decide from what the post, "
+                f"its media or its adapter offers, or list the name with the ADR that explains it {SOURCE_NAME_ADR}"
+            )
+        elif count < allowed:
+            failures.append(
+                f"{relative} names sources {count} times where {SOURCE_NAME_INVENTORY} allows {allowed}; lower its count, "
+                f"or remove the entry at zero {SOURCE_NAME_ADR}"
+            )
+    return failures
+
+
 WAIT_HELPERS = "ui-kit/src/testFixtures/kotlin/com/theoriacodex/app/testing/ComposeWaitTestSupport.kt"
 DEVICE_WAITS = "app/src/androidTest/java/com/theoriacodex/app/DeviceWaits.kt"
 NON_IDLING_WAIT_FILES = {

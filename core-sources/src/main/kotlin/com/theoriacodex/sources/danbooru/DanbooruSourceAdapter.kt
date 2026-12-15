@@ -92,6 +92,8 @@ class DanbooruSourceAdapter(
         supportsSortTop = true,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = true,
+        listingOmitsPages = false,
         searchTermLimit = site.searchTermLimit,
         animatedTerm = AnimatedSearchTerm(SearchTerm("animated"), overLimit = SearchTerm("filetype:gif,mp4,webm,zip")),
     )

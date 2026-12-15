@@ -138,6 +138,22 @@ class ViewerRestorationWorkflowTest {
     }
 
     @Test
+    fun `a restored Viewer still knows which sources' saved links expire (ADR 0105)`() = runTest {
+        val post = testPost(SourceKey.GELBOORU, "saved")
+        withGraph(listOf(post)) { graph, workflow ->
+            graph.content.ensureCodex("collection", "Collection")
+            graph.content.addItems("collection", listOf(post))
+
+            val restored = requireNotNull(workflow.restoreSession(ViewerRestorationRequest(
+                ViewerSessionIdentity("cold", "codex:collection", ViewerStreamSource.CODEX.name),
+                post.id, listOf(post.id), 0, null,
+            )))
+
+            assertEquals(setOf(SourceKey.GELBOORU), restored.mediaLookup.expiringLinks)
+        }
+    }
+
+    @Test
     fun `missing neighbors never substitute unrelated posts and selected provider post can recover cold search`() = runTest {
         val selected = testPost(SourceKey.PIXIV, "selected")
         val missing = testPost(SourceKey.PIXIV, "missing")

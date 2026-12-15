@@ -1,4 +1,4 @@
-# 0105. Feed cards load the preview first, step up only to a downscaled rendition, and lazy media links are refreshed for booru families
+# 0105. Feed cards load the preview first, step up only to a downscaled rendition, and expiring media links are refreshed
 
 Status: Accepted
 
@@ -12,7 +12,10 @@ Feed cards render at most half the screen wide, many cards autoplay at once, and
 - `animatedImageLocations` offers only the animated URL and its animated mirrors: a static sample must never replace a playing animation.
 - Sources can opt out of the step-up with `cardsStayOnPreview` (a sample on every card would download far more than the previews the feed was tuned around). The Viewer still steps up. Media requests use the source's own User-Agent (Danbooru's CDN challenges generic browser agents).
 - `postMotion` offers the picture tagger a post's video at the lightest listed rendition (the model reads 448 px squares, as metered feeds pick), or its Pixiv animation. Animated GIF, WebP, APNG and AVIF images give null and keep their still: they are short loops whose first frame the preview shows, and the platform cannot step through WebP, APNG or AVIF frames.
-- `requiresLazyMediaResolution` refreshes media links for built-in boorus and for custom sources. An episode's streams are fetched as it opens; their expiring links come back through the Viewer's media recovery. A gallery whose listing named no pages gets them from its lookup, whatever its source, and so does a post its source declared a video (`Post.isVideo`) whose listing named no file.
+- `requiresLazyMediaResolution` asks a post's source for its media again in three cases: the post names no media address at all, whatever its source; it holds a remote video link that may have expired; or it names fewer pages than its page count. A copy saved on the phone counts as an address, so it plays without the network. An episode's streams are fetched as it opens; their expiring links come back through the Viewer's media recovery.
+- Each adapter says whether the last two cases apply to it, through two `SourceCapabilities` fields with no default, so a new source does not compile until it answers. Custom Sites answer through the adapter of their family, and an extension's links always count as expiring. `mediaLookupSources` collects the answers of the available adapters into the `MediaLookupSources` the Viewer and downloads are given; a source whose adapter is gone, such as a removed Custom Site, is in neither set, because there is nobody to ask.
+- `mediaLinksExpire` is true for every built-in but Pixiv and nhentai, which keep their earlier behavior. Whether their saved video links fail in practice has not been measured.
+- `listingOmitsPages` is true for nhentai and Hitomi. A Hitomi listing names only its cover on purpose, since naming the pages means working out an address for each page of every gallery listed. A short page list alone does not trigger a lookup, because a source whose lookup returns the same short list would be asked again on every open.
 
 ## Consequences
 
@@ -22,12 +25,15 @@ Cards stay light and deterministic across sources; changing a source's rendition
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/PostMedia.kt`: `previewMediaDeliveryPlan`, `FEED_SMALL_ORIGINAL_MAX_EDGE_PX`, `feedOriginalLocations`, `animatedImageLocations`, `postMotion`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/source/SourceMetadata.kt`: `SourcePresentation.cardsStayOnPreview`, `SourcePresentation.userAgent`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/LazyMediaResolution.kt`: `requiresLazyMediaResolution`, `hasRefreshableRemoteMedia`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/LazyMediaResolution.kt`: `requiresLazyMediaResolution`, `hasRefreshableRemoteMedia`, `MediaLookupSources`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/source/SourceOperationalCapabilities.kt`: `mediaLookupSources`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/adapter/SourceAdapter.kt`: `SourceCapabilities.mediaLinksExpire`, `SourceCapabilities.listingOmitsPages`
 
 ## Guarded by
 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/PostMediaTest.kt`: `gelbooru preview upgrades to its sample but leaves the original to the Viewer (ADR 0105)`, `pixiv preview uses saved aspect preserving progressive image (ADR 0105)`, `every source treats a first page's original as a card fallback and steps a small original up (ADR 0105)`, `remote gif paints its poster first and never upgrades to a static sample (ADR 0105)`, `animated gif with blank preview never upgrades to a static sample jpeg (ADR 0105)`, `animated mirrors are alternatives for a single upgrade (ADR 0105)`, `media requests carry the source's own agent (ADR 0105)`, `motion reads the lightest video rendition with the source's headers, or the local copy (ADR 0105)`, `a Pixiv animation plays from its archive, while stills and animated images keep their still (ADR 0105)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/DeliveryPlanSourceParityTest.kt`: `the Viewer plan for the same media is the same for every source (ADR 0074, 0105)`, `the card plan for the same media is the same for every source but Pixiv and rule34xxx (ADR 0074, 0105)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/LazyMediaResolutionTest.kt`: `each source decides whether its remote video refreshes its link, and a saved copy never does (ADR 0105)`, `each source decides whether a post whose listing named no media address is resolved when opened (ADR 0105)`, `an episode is not resolved lazily (ADR 0105)`, `a gallery whose listing named no pages resolves whatever its source (ADR 0105)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/LazyMediaResolutionTest.kt`: `saved links are refreshed for every source but Pixiv and nhentai, and a saved copy never is (ADR 0105)`, `a post whose listing named no media address resolves whatever its source (ADR 0105)`, `fewer pages than the post's count resolves only a source that says its listing omits pages (ADR 0105)`, `a chapter or episode resolves until its pages or streams are named (ADR 0105)`
+- `app/src/test/java/com/theoriacodex/app/ui/routes/ViewerRestorationWorkflowTest.kt`: `a restored Viewer still knows which sources' saved links expire (ADR 0105)`
 - `scripts/tests/test_check_architecture.py`: `test_reports_a_delivery_plan_that_decides_from_a_source_adr_0074_adr_0105`
-- Left to prose: `requiresLazyMediaResolution` decides from lists of sources rather than from what a post's media offers; its test makes every built-in source and a custom site take a decision, so a new source fails it until one is made. That an episode's streams are fetched as it opens and its expiring links come back through the Viewer's media recovery is not yet guarded, testable in feature-viewer; whether the poster-then-animation swap looks right is judged on a device.
+- Left to prose: that an episode's streams are fetched as it opens and its expiring links come back through the Viewer's media recovery is not yet guarded, testable in feature-viewer; whether the poster-then-animation swap looks right is judged on a device.

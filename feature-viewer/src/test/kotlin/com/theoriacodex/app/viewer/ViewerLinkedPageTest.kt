@@ -36,6 +36,7 @@ class ViewerLinkedPageTest {
             posts = listOf(post),
             context = ViewerLaunchContext("deeplink", 0, ViewerStreamSource.SEARCH, 0),
             initialMediaIndices = mapOf(post.id to 2),
+            mediaLookup = ViewerOwnerTestData.mediaLookup,
         ))
         compose.setContent {
             MaterialTheme {

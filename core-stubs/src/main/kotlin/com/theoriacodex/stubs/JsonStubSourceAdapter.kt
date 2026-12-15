@@ -107,6 +107,8 @@ class JsonStubSourceAdapter(
                 supportsSortTop = true,
                 supportsSortRandom = true,
                 supportsExcludeTagsServerSide = true,
+                mediaLinksExpire = false,
+                listingOmitsPages = false,
             )
         }
     }

@@ -65,6 +65,8 @@ class HitomiSourceAdapter(
         supportsSortTop = true,
         supportsSortRandom = true,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = true,
+        listingOmitsPages = true,
         animatedTerm = AnimatedSearchTerm(SearchTerm("anime", SearchFacet.TYPE, HITOMI_TYPE_NAMESPACE)),
     )
 

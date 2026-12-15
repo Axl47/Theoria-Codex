@@ -241,6 +241,8 @@ class CreatorProfileCoordinatorTest {
             supportsSortTop = true,
             supportsSortRandom = true,
             supportsExcludeTagsServerSide = true,
+            mediaLinksExpire = false,
+            listingOmitsPages = false,
         )
     }
 }
@@ -263,6 +265,8 @@ private class FakeCreatorAdapter(
         supportsSortTop = true,
         supportsSortRandom = true,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = false,
+        listingOmitsPages = false,
     )
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> = Page(emptyList(), null)

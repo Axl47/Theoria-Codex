@@ -7,6 +7,7 @@ import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.ViewerStripMark
 import com.theoriacodex.app.viewer.decodeViewerPostId
 import com.theoriacodex.app.viewer.encodeViewerPostId
+import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.app.viewer.requiresLazyMediaResolution
 import com.theoriacodex.data.repository.HLS_MIME
 import com.theoriacodex.data.repository.OfflineMediaStore
@@ -220,7 +221,7 @@ class SeriesReaderTest {
         assertEquals(ViewerSeries.Watching(starts, seriesTitle = "Title"), session.series)
         assertEquals(emptyMap<PostId, Int>(), session.initialMediaIndices)
         assertEquals(emptyMap<PostId, ViewerStripMark>(), session.stripMarks)
-        assertTrue(session.posts.all { it.mediaCount == 1 && it.media.isEmpty() && requiresLazyMediaResolution(it) })
+        assertTrue(session.posts.all { it.mediaCount == 1 && it.media.isEmpty() && requiresLazyMediaResolution(it, MediaLookupSources.None) })
     }
 
     @Test
@@ -232,7 +233,7 @@ class SeriesReaderTest {
 
         assertEquals(1, episodes.asked)
         assertEquals(listOf("1080p", "720p"), opened.media.single().streams.map { it.label })
-        assertFalse(requiresLazyMediaResolution(opened))
+        assertFalse(requiresLazyMediaResolution(opened, MediaLookupSources.None))
     }
 
     @Test

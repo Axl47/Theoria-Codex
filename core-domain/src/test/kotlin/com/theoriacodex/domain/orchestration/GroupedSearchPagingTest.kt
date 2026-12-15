@@ -199,6 +199,7 @@ class GroupedSearchPagingTest {
     private val capabilities = SourceCapabilities(
         supportsSortNewest = true, supportsSortPopular = true, supportsSortTop = true,
         supportsSortRandom = true, supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = false, listingOmitsPages = false,
     )
 
     private fun adapter(

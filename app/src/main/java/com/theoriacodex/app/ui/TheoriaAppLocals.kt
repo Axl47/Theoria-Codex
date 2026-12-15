@@ -29,6 +29,7 @@ import com.theoriacodex.app.search.rememberPostWatchPresentation
 import com.theoriacodex.app.TheoriaApplication
 import com.theoriacodex.app.source.LocalSourceHealth
 import com.theoriacodex.app.source.SiteCheckOverlay
+import com.theoriacodex.app.source.mediaLookupSources
 import com.theoriacodex.app.ui.components.LocalPostMenuActions
 import com.theoriacodex.app.ui.navigation.LocalHiddenTagsOpener
 import com.theoriacodex.app.ui.navigation.LocalLiftController
@@ -112,6 +113,7 @@ private fun rememberCodexPostIds(shell: TheoriaShell): State<Set<PostId>> {
 @Composable
 private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remember(shell) {
     ViewerOpenWarmup(
+        mediaLookup = shell.sources.registry::mediaLookupSources,
         quality = { shell.data.settingsRepository.observeSettings().first().viewer.videoQuality },
         capture = { shell.appContext.videoPlaybackInfrastructureOrNull()?.captureFeedPress() },
         scope = shell.scope,

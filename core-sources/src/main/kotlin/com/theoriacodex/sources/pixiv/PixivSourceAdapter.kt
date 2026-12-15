@@ -76,6 +76,8 @@ class PixivSourceAdapter(
         supportsSortTop = true,
         supportsSortRandom = true,
         supportsExcludeTagsServerSide = false,
+        mediaLinksExpire = false,
+        listingOmitsPages = false,
         animatedTerm = AnimatedSearchTerm(SearchTerm("うごイラ")),
     )
 

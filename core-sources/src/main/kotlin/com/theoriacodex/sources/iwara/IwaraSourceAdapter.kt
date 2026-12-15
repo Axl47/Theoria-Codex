@@ -56,6 +56,8 @@ class IwaraSourceAdapter(
         supportsSortTop = true,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = false,
+        mediaLinksExpire = true,
+        listingOmitsPages = false,
     )
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> = sourceCall {
