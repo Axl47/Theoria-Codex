@@ -150,7 +150,8 @@ class RoomSeriesRepository(
             else -> emptyList()
         }
         val heldBack = (newEntries - announced.toSet()).mapTo(HashSet()) { it.address }
-        val heldBackAt = minOf(now, if (known.isEmpty()) stored.followedAtEpochMs ?: now else known.values.minOf { it.firstSeenAtEpochMs })
+        val earliest = if (known.isEmpty()) stored.followedAtEpochMs ?: now else known.values.minOf { it.firstSeenAtEpochMs }
+        val heldBackAt = minOf(now, earliest, stored.followedAtEpochMs?.takeIf { stored.followed } ?: now)
         val rows = current.mapIndexed { order, entry ->
             val kept = known[entry.address]
             val before = kept ?: moved[entry.address]
@@ -161,7 +162,8 @@ class RoomSeriesRepository(
         val dropped = known.values.filter { it.entry.address !in listed && it.sourceOrder != NOT_LISTED }.map { it.copy(sourceOrder = NOT_LISTED) }
         val reopened = moved.entries.firstOrNull { it.value.entry.address == stored.lastOpenedEntry }?.key
         dao.upsertSeries(stored.copy(lastOpenedEntry = reopened ?: stored.lastOpenedEntry, checkedAtEpochMs = now).toEntity())
-        dao.upsertEntries((rows + dropped).map { it.toEntity(id) })
+        val changed = (rows + dropped).filter { it != known[it.entry.address] }
+        if (changed.isNotEmpty()) dao.upsertEntries(changed.map { it.toEntity(id) })
         return announced
     }
 
