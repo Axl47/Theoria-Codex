@@ -17,7 +17,6 @@ internal class ExtensionWork(internal val fatal: (Throwable) -> Unit, private va
         block: suspend () -> T,
     ): T? = abandonAfter(runMs, waitMs, lane, clock) { guarded(ends) { block() } }
 
-    @Suppress("TooGenericExceptionCaught")
     inline fun <T> guarded(noinline ends: (Throwable) -> Boolean = Throwable::endsTheProcess, block: () -> T): T = try {
         block()
     } catch (error: Throwable) {

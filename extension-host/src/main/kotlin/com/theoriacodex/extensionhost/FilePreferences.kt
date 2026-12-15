@@ -109,7 +109,6 @@ internal class FilePreferences(
         private fun put(key: String, value: Any?) = apply { synchronized(lock) { changes[key] = value } }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun announce(notified: List<SharedPreferences.OnSharedPreferenceChangeListener>, changed: List<String>) {
         notified.forEach { listener ->
             try {

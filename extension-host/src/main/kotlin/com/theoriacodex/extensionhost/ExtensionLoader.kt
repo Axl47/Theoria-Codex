@@ -42,7 +42,6 @@ class ExtensionLoader private constructor(private val context: Context, private 
         return target
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun createSources(classLoader: ClassLoader, className: String, extension: ExtensionPackage, host: HostServices): List<HostedSource> = try {
         val instance = Class.forName(className, false, classLoader).getDeclaredConstructor().newInstance()
         extension.kind.adapt(instance, host)
