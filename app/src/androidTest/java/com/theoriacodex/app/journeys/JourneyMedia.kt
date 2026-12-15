@@ -4,6 +4,16 @@ import android.util.Base64
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 
+internal const val LITERAL_GIF_FRAME_MS = 100L
+private const val MS_PER_CENTISECOND = 10L
+private const val PALETTE_SIZE = 256
+private const val LZW_MIN_CODE_SIZE = 8
+private const val CLEAR_CODE = 256
+private const val END_CODE = 257
+private const val CODE_BITS = 9
+private const val LITERAL_RUN = 250
+private const val MAX_SUB_BLOCK = 255
+
 internal fun twoFrameWebp(): ByteArray = InstrumentationRegistry.getInstrumentation().context.assets
     .open("animated/two-frame.webp.b64").bufferedReader().use { it.readText() }.trim().let { Base64.decode(it, Base64.DEFAULT) }
 
@@ -52,5 +62,61 @@ internal fun twoFrameGif(): ByteArray {
         out.write(0)
     }
     out.write(0x3B)
+    return out.toByteArray()
+}
+
+internal fun literalGif(width: Int, height: Int, frames: Int): ByteArray = ByteArrayOutputStream().apply {
+    write("GIF89a".toByteArray())
+    writeShort(width)
+    writeShort(height)
+    write(byteArrayOf(0xF7.toByte(), 0, 0))
+    repeat(PALETTE_SIZE) { i -> write(byteArrayOf((i * 37).toByte(), (i * 91).toByte(), (i * 151).toByte())) }
+    write(byteArrayOf(0x21, 0xFF.toByte(), 0x0B) + "NETSCAPE2.0".toByteArray() + byteArrayOf(3, 1, 0, 0, 0))
+    repeat(frames) { frame ->
+        write(byteArrayOf(0x21, 0xF9.toByte(), 4, 4))
+        writeShort((LITERAL_GIF_FRAME_MS / MS_PER_CENTISECOND).toInt())
+        write(byteArrayOf(0, 0, 0x2C))
+        writeShort(0)
+        writeShort(0)
+        writeShort(width)
+        writeShort(height)
+        write(byteArrayOf(0, LZW_MIN_CODE_SIZE.toByte()))
+        val data = literalLzw(frame % PALETTE_SIZE, width * height)
+        for (start in data.indices step MAX_SUB_BLOCK) {
+            val length = minOf(MAX_SUB_BLOCK, data.size - start)
+            write(length)
+            write(data, start, length)
+        }
+        write(0)
+    }
+    write(0x3B)
+}.toByteArray()
+
+private fun ByteArrayOutputStream.writeShort(value: Int) {
+    write(value and 0xFF)
+    write(value shr 8 and 0xFF)
+}
+
+private fun literalLzw(index: Int, pixels: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    var bits = 0L
+    var count = 0
+    fun code(value: Int) {
+        bits = bits or (value.toLong() shl count)
+        count += CODE_BITS
+        while (count >= Byte.SIZE_BITS) {
+            out.write((bits and 0xFF).toInt())
+            bits = bits ushr Byte.SIZE_BITS
+            count -= Byte.SIZE_BITS
+        }
+    }
+    var remaining = pixels
+    while (remaining > 0) {
+        code(CLEAR_CODE)
+        repeat(minOf(LITERAL_RUN, remaining)) { code(index) }
+        remaining -= LITERAL_RUN
+    }
+    code(END_CODE)
+    if (count > 0) out.write((bits and 0xFF).toInt())
     return out.toByteArray()
 }

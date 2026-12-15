@@ -321,6 +321,7 @@ internal class BenchMediaServer(
             "mp4" -> "video/mp4"
             "jpg", "jpeg" -> "image/jpeg"
             "gif" -> "image/gif"
+            "webp" -> "image/webp"
             "m3u8" -> "application/vnd.apple.mpegurl"
             "ts" -> "video/mp2t"
             else -> "application/octet-stream"
