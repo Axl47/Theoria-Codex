@@ -33,7 +33,7 @@ class AniyomiSeriesSource internal constructor(
     private val http = source as? AnimeHttpSource
     internal val streams = AniyomiStreams(source, host, calls, limits)
 
-    internal val sourceImages: SourceImages? = http?.let { SourceImages { _, url, _, caller -> it.imageCall(url.toString()).executeFor(caller) } }
+    internal val sourceImages: SourceImages? = http?.let { SourceImages { _, url, _, caller -> it.imageCall(url).executeFor(caller) } }
     override val name: String get() = source.name
     override val language: String get() = source.lang
 
@@ -128,7 +128,7 @@ class AniyomiSeriesSource internal constructor(
     private fun anime(series: Series): SAnime = listedAnime[series.id.address] ?: SAnime.create().apply {
         url = series.id.address
         title = series.title
-        thumbnail_url = series.coverUrl?.substringBefore(ExtensionImages.FRAGMENT)
+        thumbnail_url = series.coverUrl?.withoutLegacyTag()
         author = series.author
         genre = series.genres.joinToString().takeIf(String::isNotBlank)
     }
