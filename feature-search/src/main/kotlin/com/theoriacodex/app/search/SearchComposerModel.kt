@@ -77,6 +77,7 @@ internal class ComposerSavedSearches(
     val onOpen: (SavedSearchEntry) -> Unit = {},
     val action: ComposerSavedSearchAction? = null,
     val onManage: () -> Unit = {},
+    val onPlay: ((SavedSearchEntry) -> Unit)? = null,
 ) {
 
     fun isCurrent(entry: SavedSearchEntry): Boolean = currentQueryHash != null && entry.search.queryHash == currentQueryHash
