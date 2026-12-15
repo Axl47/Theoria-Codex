@@ -30,6 +30,8 @@ interface PictureTags {
 
     val library: StateFlow<PredictedTagIndex>
 
+    suspend fun loadedLibrary(): PredictedTagIndex = library.value
+
     fun known(id: PostId): List<PredictedTag>?
 
     suspend fun prepare() = Unit

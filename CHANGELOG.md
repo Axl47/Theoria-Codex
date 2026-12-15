@@ -87,6 +87,8 @@
 - Restored Codex source and language filters are no longer cleared while a Codex is still loading.
 - A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
 - A download asked for while that series or chapter was being deleted is no longer lost.
+- Play and More like this Codex on a Smart Codex use all of its posts right after the app starts. Before, posts matched by a Picture Tag or as look-alikes could be missing.
+- A Smart Codex of look-alikes now says when picture matching failed, instead of saying it isn't ready yet.
 
 ## [2.3.0] - 2026-12-05
 
