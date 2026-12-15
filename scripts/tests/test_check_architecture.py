@@ -571,6 +571,24 @@ class SingleOwnerBuilderTest(unittest.TestCase):
 
 
 class FeedComputationContextRuleTest(unittest.TestCase):
+    def test_reports_post_rows_written_outside_shared_posts_adr_0296(self) -> None:
+        self.assertIn(check_architecture.post_rows_are_written_through_shared_posts, check_architecture.RULES)
+        room = "core-data-android/src/main/kotlin/com/theoriacodex/data/android/room"
+        shared = "dao.insertPost(row)\ndao.updatePostPayload(source, id, json)\ndao.deleteOrphanPost(source, id)\n"
+        files = {
+            f"{room}/SharedPosts.kt": shared,
+            f"{room}/RoomRecentsRepository.kt": "contentDao\n    .updatePostPayload(source, id, json)\n",
+            "core-data-android/src/main/java/com/theoriacodex/data/android/room/CodexLikesDao.java":
+                "long insertPost(PostEntity entity);\nint updatePostPayload(String source);\nint deleteOrphanPost(String source);\n",
+            "app/src/main/java/com/theoriacodex/app/ui/routes/ViewerRouteWorkflow.kt": "codexRepository.updatePost(post)\n",
+            "app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/ReleaseDataAcceptanceActivity.kt":
+                "database.codexLikesDao().insertPost(row)\n",
+        }
+        with main_sources(files):
+            self.assertEqual([f"{room}/RoomRecentsRepository.kt"], flagged(check_architecture.post_rows_are_written_through_shared_posts()))
+            rewrite(f"{room}/SharedPosts.kt", shared + "dao.insertPost(other)\n")
+            self.assertIn(f"{room}/SharedPosts.kt", flagged(check_architecture.post_rows_are_written_through_shared_posts()))
+
     def test_reports_production_code_providing_the_feed_computation_context_adr_0106(self) -> None:
         self.assertIn(check_architecture.only_tests_replace_the_feed_computation_context, check_architecture.RULES)
         with main_sources({

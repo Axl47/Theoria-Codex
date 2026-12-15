@@ -47,8 +47,6 @@ internal val SEARCH_SCOPE_COMPARATOR = compareBy<FacetedSearchScope> {
     SEARCH_SCOPE_ORDER.indexOf(it.facet)
 }.thenBy(FacetedSearchScope::scopeOrder).thenBy { it.sourceNamespace.orEmpty() }
 const val LAST_ACTIVE_QUERY_KEY = "last_active"
-internal const val PIXIV_UNKNOWN_RETRY_MESSAGE =
-    "Pixiv returned a temporary unknown error. Search was reset. Please retry."
 internal const val FACETED_AUTOCOMPLETE_LIMIT = 20
 internal const val FACETED_AUTOCOMPLETE_CACHE_LIMIT = 120
 internal const val AUTOCOMPLETE_CACHE_MATCH_LIMIT = 120

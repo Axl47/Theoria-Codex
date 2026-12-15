@@ -34,48 +34,67 @@ class CodexCollectionFiltersTest {
     }
 
     @Test
-    fun `language matches typed taxonomy and legacy canonical tags only for supported sources`() {
+    fun `language matches typed taxonomy and canonical tags from any source`() {
         val typedEnglish = post(
             SourceKey.HITOMI,
             "typed",
             taxonomy = listOf(PostTaxonomyTerm("english", SearchFacet.LANGUAGE, "language")),
         )
         val legacyEnglish = post(SourceKey.NHENTAI, "legacy", tags = listOf("english"))
-        val unsupportedEnglish = post(SourceKey.GELBOORU, "unsupported", tags = listOf("english"))
+        val booruEnglish = post(SourceKey.GELBOORU, "booru", tags = listOf("english"))
         val japanese = post(SourceKey.NHENTAI, "japanese", tags = listOf("japanese"))
 
         val visible = filterCodexCollectionPosts(
-            posts = listOf(typedEnglish, legacyEnglish, unsupportedEnglish, japanese),
+            posts = listOf(typedEnglish, legacyEnglish, booruEnglish, japanese),
             filters = CodexCollectionFilters(language = CodexLanguageFilter.ENGLISH),
         )
 
-        assertEquals(listOf(typedEnglish, legacyEnglish), visible)
+        assertEquals(listOf(typedEnglish, legacyEnglish, booruEnglish), visible)
     }
 
     @Test
-    fun `full color accepts source normalized tags and rejects unsupported sources`() {
+    fun `full color accepts source normalized tags from any source`() {
         val nhentai = post(SourceKey.NHENTAI, "nh", tags = listOf("full_color"))
         val hitomi = post(
             SourceKey.HITOMI,
             "hitomi",
             taxonomy = listOf(PostTaxonomyTerm("Full Color")),
         )
-        val unsupported = post(SourceKey.PIXIV, "pixiv", tags = listOf("full color"))
+        val pixiv = post(SourceKey.PIXIV, "pixiv", tags = listOf("full color"))
+        val monochrome = post(SourceKey.PIXIV, "mono", tags = listOf("monochrome"))
 
         val visible = filterCodexCollectionPosts(
-            posts = listOf(nhentai, hitomi, unsupported),
+            posts = listOf(nhentai, hitomi, pixiv, monochrome),
             filters = CodexCollectionFilters(fullColorOnly = true),
         )
 
-        assertEquals(listOf(nhentai, hitomi), visible)
+        assertEquals(listOf(nhentai, hitomi, pixiv), visible)
     }
 
     @Test
-    fun `capability controls require represented nhentai or hitomi sources`() {
-        assertFalse(supportsCodexLanguageFilter(setOf(SourceKey.PIXIV, SourceKey.GELBOORU)))
-        assertFalse(supportsCodexFullColorFilter(setOf(SourceKey.PIXIV)))
-        assertTrue(supportsCodexLanguageFilter(setOf(SourceKey.HITOMI)))
-        assertTrue(supportsCodexFullColorFilter(setOf(SourceKey.NHENTAI)))
+    fun `language chips are offered when a post carries a language`() {
+        val typed = post(
+            requireNotNull(SourceKey.parse("custom_booru_example")),
+            "typed",
+            taxonomy = listOf(PostTaxonomyTerm("english", SearchFacet.LANGUAGE, "language")),
+        )
+        val savedBeforeTaxonomy = post(SourceKey.NHENTAI, "old", tags = listOf("japanese"))
+        val booru = post(SourceKey.GELBOORU, "booru", tags = listOf("English"))
+        val untagged = post(SourceKey.PIXIV, "untagged", tags = listOf("landscape", "english_text"))
+
+        assertTrue(supportsCodexLanguageFilter(listOf(untagged, typed)))
+        assertTrue(supportsCodexLanguageFilter(listOf(savedBeforeTaxonomy)))
+        assertTrue(supportsCodexLanguageFilter(listOf(booru)))
+        assertFalse(supportsCodexLanguageFilter(listOf(untagged)))
+    }
+
+    @Test
+    fun `full color chip is offered when a post carries the full color tag`() {
+        val gelbooru = post(SourceKey.GELBOORU, "color", tags = listOf("full_color"), taxonomy = emptyList())
+        val pixiv = post(SourceKey.PIXIV, "mono", tags = listOf("monochrome"))
+
+        assertTrue(supportsCodexFullColorFilter(listOf(pixiv, gelbooru)))
+        assertFalse(supportsCodexFullColorFilter(listOf(pixiv)))
     }
 
     private fun post(

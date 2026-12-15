@@ -33,6 +33,7 @@ import com.theoriacodex.app.ui.components.withSourceIds
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.FeedFabRestoreState
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -43,7 +44,7 @@ import com.theoriacodex.domain.model.SourceKey
 internal data class ForYouRouteConfig(
     val settings: AppSettings,
     val availableSources: Set<SourceKey>,
-    val creatorBrowsingSources: Set<SourceKey>,
+    val creatorBrowsing: CreatorBrowsing,
     val marks: FeedMarks,
     val resolveUnknownAnimatedDurations: Boolean,
     val isSearchSaved: (Query) -> Boolean,
@@ -121,8 +122,8 @@ internal fun ForYouRoute(
         viewerFeed.relatedPosts.requestOrNull?.let { request -> callbacks.onOpenRelated(request.seed, posts, index) }
     }
     val grid = fabRestoreState.grid
-    val screenConfig = remember(sortMode, media, grid, config.creatorBrowsingSources, durations, support, config.isSearchSaved) {
-        ForYouScreenConfig(sortMode, media, grid, config.creatorBrowsingSources, durations, support, config.isSearchSaved)
+    val screenConfig = remember(sortMode, media, grid, config.creatorBrowsing, durations, support, config.isSearchSaved) {
+        ForYouScreenConfig(sortMode, media, grid, config.creatorBrowsing, durations, support, config.isSearchSaved)
     }
     ForYouDeckScreen(
         owner = owner,
@@ -148,7 +149,7 @@ private fun FollowForYouEnvironment(
     LaunchedEffect(owner, config.shown, config.settings, config.availableSources, selectedSources, sortMode, media, restore.grid, kept) {
         if (!config.shown) return@LaunchedEffect
         owner.synchronize(
-            ForYouEnvironment(config.settings, selectedSources, sortMode, media, restore.grid, kept, config.creatorBrowsingSources),
+            ForYouEnvironment(config.settings, selectedSources, sortMode, media, restore.grid, kept, config.creatorBrowsing),
         )
     }
 }

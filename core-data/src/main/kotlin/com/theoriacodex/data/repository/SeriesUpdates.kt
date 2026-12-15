@@ -44,13 +44,21 @@ suspend fun SeriesRepository.refresh(
     source: SeriesSource,
     series: Series,
     onNew: suspend (List<SeriesEntry>) -> Unit = {},
-): List<SeriesEntry> = refreshLocks.getOrPut(source.key, ::Mutex).withLock {
-    val details = source.details(series)
-    val listed = fetchEntries(source, details)
-    withContext(NonCancellable) {
-        store(listed.memoOn(details), listed.entries).also { if (it.isNotEmpty()) onNew(it) }
-    }
+): List<SeriesEntry> = fetchThenStore(
+    source.key,
+    fetch = {
+        val details = source.details(series)
+        details to fetchEntries(source, details)
+    },
+) { (details, listed) ->
+    store(listed.memoOn(details), listed.entries).also { if (it.isNotEmpty()) onNew(it) }
 }
+
+private suspend fun <F, T> fetchThenStore(source: SourceKey, fetch: suspend () -> F, store: suspend (F) -> T): T =
+    refreshLocks.getOrPut(source, ::Mutex).withLock {
+        val fetched = fetch()
+        withContext(NonCancellable) { store(fetched) }
+    }
 
 internal suspend fun SeriesRepository.fetchEntries(source: SeriesSource, series: Series): SeriesEntries =
     source.entries(series, entries(series.id).map(StoredSeriesEntry::entry))
@@ -122,12 +130,12 @@ private suspend fun SeriesRepository.check(
     now: Long,
     onUpdate: suspend (SeriesUpdate) -> Unit,
 ): Checked = runCatchingExceptionsPreservingCancellation {
-    refreshLocks.getOrPut(series.id.source, ::Mutex).withLock {
-        val found = source(series.id.source) ?: return@withLock Checked.Skipped
-        val listed = fetchEntries(found, series)
-        withContext(NonCancellable) {
-            val added = storeEntries(series.id, listed.entries, listed.seriesMemo)
-            if (added.isEmpty()) Checked.Unchanged else SeriesUpdate(series, added).also { onUpdate(it) }.let(Checked::Updated)
+    fetchThenStore(series.id.source, fetch = { source(series.id.source)?.let { fetchEntries(it, series) } }) { listed ->
+        val added = listed?.let { storeEntries(series.id, it.entries, it.seriesMemo) }
+        when {
+            added == null -> Checked.Skipped
+            added.isEmpty() -> Checked.Unchanged
+            else -> SeriesUpdate(series, added).also { onUpdate(it) }.let(Checked::Updated)
         }
     }
 }.getOrElse { error ->

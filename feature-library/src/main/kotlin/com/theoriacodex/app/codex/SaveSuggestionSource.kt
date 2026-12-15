@@ -1,9 +1,10 @@
 package com.theoriacodex.app.codex
 
 import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.LibrarySnapshot
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.domain.model.Codex
-import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import kotlinx.coroutines.CoroutineScope
@@ -38,9 +39,9 @@ class SaveSuggestionSource(
 
     fun observe(post: Post, query: Query?, limit: Int): Flow<SaveSuggestions> =
         combine(library, relevance.observe(listOf(post), query), searchSaves.observeSaves(query)) { library, scores, _ ->
-            val containing = library.items.filterValues { items -> items.any { it.postId == post.id } }.keys
             val ranked = rankSaveTargets(
-                library.codices, library.profileId, containing, scores, searchSaves, query, library.lastSavedAt,
+                library.codices, library.profileId, library.saved.codicesHolding(post.id), scores, searchSaves, query,
+                library.saved.lastSavedAtByCodex,
             )
             val suggestion = { codex: Codex -> SaveSuggestion(codex.codexId, codex.name, library.covers[codex.codexId].orEmpty()) }
             SaveSuggestions(targets = ranked.suggestions.take(limit).map(suggestion), savedIn = ranked.savedIn?.let(suggestion))
@@ -52,23 +53,19 @@ class SaveSuggestionSource(
         profileId: String,
         profileCodices: List<Codex>,
     ): Flow<SuggestionLibrary> {
-        if (profileCodices.isEmpty()) return flowOf(SuggestionLibrary(profileId, emptyList(), emptyMap(), emptyMap()))
+        if (profileCodices.isEmpty()) return flowOf(SuggestionLibrary(profileId, emptyList(), LibrarySnapshot.Empty, emptyMap()))
         val ids = profileCodices.mapTo(linkedSetOf(), Codex::codexId)
-        val items = combine(ids.map { id ->
-            codices.observeCodexItems(id).map { id to it }.catch { emit(id to emptyList()) }
-        }) { pairs -> pairs.toMap() }
+        val saved = codices.observeLibrarySnapshot(ProfileLibraryIds.libraryScope(profileId, ids)).catch { emit(LibrarySnapshot.Empty) }
         val covers = collection.observe(ids).map { it.coverCandidates }.catch { emit(emptyMap()) }
-        return combine(items, covers) { byCodex, coverCandidates ->
-            SuggestionLibrary(profileId, profileCodices, byCodex, coverCandidates)
+        return combine(saved, covers) { snapshot, coverCandidates ->
+            SuggestionLibrary(profileId, profileCodices, snapshot, coverCandidates)
         }
     }
 
     private class SuggestionLibrary(
         val profileId: String,
         val codices: List<Codex>,
-        val items: Map<String, List<CodexItem>>,
+        val saved: LibrarySnapshot,
         val covers: Map<String, List<CodexCoverCandidate>>,
-    ) {
-        val lastSavedAt: Map<String, Long> = latestSaveTimes(items)
-    }
+    )
 }

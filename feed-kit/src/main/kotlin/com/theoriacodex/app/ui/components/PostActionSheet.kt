@@ -76,7 +76,7 @@ fun PostActionSheet(
         onDismiss()
         action()
     }
-    val creatorActions = creatorProfileActions(post, actions.creatorBrowsingSources.value)
+    val creatorActions = creatorProfileActions(post, actions.creatorBrowsing.value)
         .filterNot { action -> shownCreators.any { it.followKey() == action.profile?.followKey() } }
 
     fun openCreator(action: CreatorProfileAction) =
