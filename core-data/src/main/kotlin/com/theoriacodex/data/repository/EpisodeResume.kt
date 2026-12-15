@@ -18,8 +18,9 @@ internal fun hlsIdentity(label: String, choice: HlsChoice?, playlists: List<HlsM
     fun key(key: HlsKey?, sequence: Long?) = key?.let { listOf(address(it.url), it.iv ?: sequence) }
     val variant = choice?.variant?.let { listOf(it.bandwidth, it.resolution, it.codecs) }
     val segments = playlists.map { playlist ->
+        val inits = HashMap<HlsInit, Int>()
         playlist.segments.map { segment ->
-            val init = segment.init?.let { listOf(address(it.url), it.range, key(it.key, null)) }
+            val init = segment.init?.let { listOf(inits.getOrPut(it) { inits.size }, address(it.url), it.range, key(it.key, null)) }
             listOf(address(segment.url), segment.range, segment.durationUs, segment.discontinuity, init, key(segment.key, segment.sequence))
         }
     }

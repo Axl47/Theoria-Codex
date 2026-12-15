@@ -97,6 +97,24 @@ class EpisodeResumeTest {
         assertEquals(emptyList<File>(), partials())
     }
 
+    @Test fun `refreshed init addresses keep the finished segments only while the same segments share an init, because that numbers the files (ADR 0298)`() = runTest {
+        fun inits(vararg tokens: String) = tokens.map { HlsInit("$HOST/init.mp4?t=$it", null, null) }
+        for ((refreshed, fetched, played) in listOf(
+            Triple(inits("c", "c", "c"), listOf(1, 2, 3), listOf("init", "segment 1", "segment 2", "segment 3")),
+            Triple(inits("c", "d", "d"), listOf(3), listOf("init", "segment 1", "init", "segment 2", "segment 3")),
+        )) {
+            stop(this, hls(), at = serveSegments("old", inits = inits("a", "b", "b")).drop(2))
+            serveSegments("new", inits = refreshed)
+            val harness = run(hls())
+
+            assertEquals(DrainResult(downloaded = 1), harness.drain())
+
+            assertEquals(played, video().let { playlist -> PLAYED.findAll(playlist.readText()).map { playlist.resolveSibling(it.value).readText() }.toList() })
+            assertEquals(fetched.map { "s$it.ts?token=new" }, transport.requests.filter { ".ts" in it }.map { it.substringAfterLast('/') })
+            harness.downloads.deleteSeries(EpisodeDownloadHarness.SERIES)
+        }
+    }
+
     @Test fun `subtitles are written as the episode lists them now, whatever the last run saved (ADR 0298)`() = runTest {
         val tracks = listOf("English", "German", "French").associateWith { MediaTrack("$HOST/$it.vtt", it) }
         tracks.values.forEach { transport.bodies[it.url] = "WEBVTT\n\n00:00.000 --> 00:01.000\n${it.label}\n".encodeToByteArray() }
@@ -195,10 +213,12 @@ class EpisodeResumeTest {
         if (validator == null) validators.remove(url) else validators[url] = validator
     }
 
-    private fun serveSegments(token: String, durationUs: Long = 4_000_000): List<String> {
-        val urls = (1..6).map { "$HOST/s$it.ts?token=$token" }
+    private fun serveSegments(token: String, durationUs: Long = 4_000_000, inits: List<HlsInit?> = List(6) { null }): List<String> {
+        val urls = inits.indices.map { "$HOST/s${it + 1}.ts?token=$token" }
         urls.forEachIndexed { index, url -> transport.bodies[url] = "segment ${index + 1}".encodeToByteArray() }
-        transport.serve("$HOST/index.m3u8", HlsMedia(urls.map { HlsSegment(it, null, durationUs, 0, 0, null, null) }, ended = true, protected = false))
+        inits.filterNotNull().forEach { transport.bodies[it.url] = "init".encodeToByteArray() }
+        val segments = urls.zip(inits) { url, init -> HlsSegment(url, null, durationUs, 0, 0, init, null) }
+        transport.serve("$HOST/index.m3u8", HlsMedia(segments, ended = true, protected = false))
         return urls
     }
 
@@ -216,6 +236,7 @@ class EpisodeResumeTest {
         const val HOST = "https://video.test"
         const val VIDEO = "$HOST/1.mp4"
         const val CUT = 700
+        val PLAYED = Regex("""\d+\.(mp4|m4s)""")
         val BODY = ByteArray(2_000) { (it % 251).toByte() }
     }
 }
