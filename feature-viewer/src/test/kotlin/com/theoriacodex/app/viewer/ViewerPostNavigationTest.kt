@@ -87,6 +87,14 @@ class ViewerPostNavigationTest {
         }
     }
 
+    @Test fun `the stream anchor is the post itself, the post a queued post followed, or a branch's anchor (ADR 0282)`() {
+        val queued = ViewerQueueEntry(1, testPost(sourcePostId = "queued"))
+        val opened = launched(ViewerSession(originals, launch.context.copy(startIndex = 2))).queueing(queued)
+        assertEquals(originals[2].id, opened.streamAnchor())
+        assertEquals(originals[2].id, state(opened, queued.post).streamAnchor())
+        assertEquals(originals[1].id, state(session, recommendations.last()).streamAnchor())
+    }
+
     private fun launched(session: ViewerSession) = reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state
 
     private fun ViewerUiState.including(seed: Post, posts: List<Post>) =

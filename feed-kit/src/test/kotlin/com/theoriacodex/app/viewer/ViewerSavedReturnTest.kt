@@ -26,6 +26,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,13 +42,23 @@ class ViewerSavedReturnTest {
     @Test fun `visible Saved card supplies its own return bounds (ADR 0216)`() = checkSavedReturn(shelfIndex = 0, postIndex = 0)
     @Test fun `Saved scrolls vertically and horizontally to an offscreen exited post`() = checkSavedReturn(shelfIndex = 2, postIndex = 15)
 
-    private fun checkSavedReturn(shelfIndex: Int, postIndex: Int) {
-        val transition = ViewerReturnTransition()
-        val shelves = listOf("likes", "followed", "searches").map(ViewerReturnShelfId::Saved)
-        val posts = (0..20).map { post(it.toString()) }
-        val rows = mutableMapOf<ViewerReturnShelfId, LazyListState>()
+    @Test fun `a Saved shelf that does not hold the returning post scrolls to the post it followed (ADR 0131)`() {
+        closeSavedOnto(shelfIndex = 2, returnTo = post("queued").id, fallback = posts[15].id)
+        compose.runOnIdle {
+            val visible = requireNotNull(rows[shelves[2]]).layoutInfo.visibleItemsInfo.map { it.index }
+            assertTrue("The shelf should show post 15, not $visible", 15 in visible)
+            assertNull(transition.targetBounds)
+        }
+    }
+
+    private val transition = ViewerReturnTransition()
+    private val shelves = listOf("likes", "followed", "searches").map(ViewerReturnShelfId::Saved)
+    private val posts = (0..20).map { post(it.toString()) }
+    private val rows = mutableMapOf<ViewerReturnShelfId, LazyListState>()
+    private var viewport = Rect.Zero
+
+    private fun closeSavedOnto(shelfIndex: Int, returnTo: PostId, fallback: PostId? = null) {
         var origin: String? = null
-        var viewport = Rect.Zero
         val feed = ViewerReturnTestFeed()
         compose.setContent {
             CompositionLocalProvider(LocalViewerReturnTransition provides transition) {
@@ -80,7 +91,11 @@ class ViewerSavedReturnTest {
             }
         }
         compose.runOnIdle { transition.openedFrom(origin, shelfId = shelves[shelfIndex], post = posts[0].id) }
-        feed.closeViewerOnto(compose, transition, posts[postIndex].id)
+        feed.closeViewerOnto(compose, transition, returnTo, fallback)
+    }
+
+    private fun checkSavedReturn(shelfIndex: Int, postIndex: Int) {
+        closeSavedOnto(shelfIndex, posts[postIndex].id)
         compose.runOnIdle {
             val target = requireNotNull(transition.targetBounds) { "Saved should resolve a real card, not use the fallback" }
             assertTrue("The card must be fully visible: $target in $viewport",

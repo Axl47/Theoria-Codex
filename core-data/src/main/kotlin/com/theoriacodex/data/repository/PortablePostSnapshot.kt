@@ -3,25 +3,19 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.SourceKey
 import java.net.URI
 
 fun portablePostSnapshot(post: Post): Post = post.copy(
     preview = portableBackupImage(post.preview),
     full = post.full?.let(::portableBackupImage)?.takeIf { it.url != null },
     media = post.media.map(::portableBackupImage),
-    pageUrl = portableBackupPageUrl(post),
+    pageUrl = portablePageUrl(post.pageUrl),
     creatorProfile = post.creatorProfile?.let(::portableBackupCreator),
     creatorProfiles = post.creatorProfiles.map(::portableBackupCreator),
 )
 
-internal fun portableBackupCreator(creator: CreatorProfile): CreatorProfile {
-    val numericId = creator.profileId?.takeIf { it.matches(Regex("[0-9]+")) }
-    val profileUrl = if (creator.source == SourceKey.GELBOORU && numericId != null) {
-        "https://gelbooru.com/index.php?page=account&s=profile&id=$numericId"
-    } else portableMediaUrl(creator.profileUrl)
-    return creator.copy(profileUrl = profileUrl)
-}
+internal fun portableBackupCreator(creator: CreatorProfile): CreatorProfile =
+    creator.copy(profileUrl = portablePageUrl(creator.profileUrl))
 
 private fun portableBackupImage(image: ImageRef): ImageRef = image.copy(
     url = portableMediaUrl(image.url),
@@ -41,21 +35,22 @@ fun isPortableSourcePostId(value: String): Boolean =
 private const val MAX_PORTABLE_POST_ID_LENGTH = 512
 private val PORTABLE_POST_ID = Regex("[A-Za-z0-9_-][A-Za-z0-9._~-]*")
 
-fun portableMediaUrl(value: String?): String? = value?.takeIf { raw ->
-    runCatching { URI(raw) }.getOrNull()?.let {
-        it.scheme in setOf("https", "http") && !it.host.isNullOrBlank() &&
-            it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null
-    } == true
+fun portableMediaUrl(value: String?): String? = value?.takeIf { raw -> portableAddress(raw)?.let { it.rawQuery == null } == true }
+
+private fun portablePageUrl(value: String?): String? = value?.let(::portablePageQueryUrl) ?: portableMediaUrl(value)
+
+private fun portablePageQueryUrl(value: String): String? {
+    val query = portableAddress(value)?.rawQuery ?: return null
+    val kept = query.split('&').filter { it.substringBefore('=') in PAGE_QUERY_KEYS }
+    val complete = kept.map { it.substringBefore('=') }.sorted() == PAGE_QUERY_KEYS.sorted() &&
+        kept.all { PAGE_QUERY_VALUE.matches(it.substringAfter('=', "")) }
+    return if (complete) "${value.substringBefore('?')}?${kept.joinToString("&")}" else null
 }
 
-private fun portableBackupPageUrl(post: Post): String? {
-    val host = when (post.id.source) {
-        SourceKey.GELBOORU -> "gelbooru.com"
-        SourceKey.RULE34XXX -> "rule34.xxx"
-        else -> null
-    }
-    return if (host != null && post.id.sourcePostId.matches(Regex("[0-9]+"))) {
-        "https://$host/index.php?page=post&s=view&id=${post.id.sourcePostId}"
-    } else portableMediaUrl(post.pageUrl)
+private fun portableAddress(value: String): URI? = runCatching { URI(value) }.getOrNull()?.takeIf {
+    it.scheme in setOf("https", "http") && !it.host.isNullOrBlank() && it.rawUserInfo == null && it.rawFragment == null
 }
+
+private val PAGE_QUERY_KEYS = listOf("page", "s", "id")
+private val PAGE_QUERY_VALUE = Regex("[A-Za-z0-9_]+")
 

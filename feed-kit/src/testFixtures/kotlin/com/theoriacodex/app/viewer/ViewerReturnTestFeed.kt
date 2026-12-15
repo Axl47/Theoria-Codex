@@ -15,10 +15,10 @@ class ViewerReturnTestFeed {
         if (shown.value) holder.SaveableStateProvider("feed", content)
     }
 
-    fun closeViewerOnto(compose: ComposeTestRule, transition: ViewerReturnTransition, returnTo: PostId) {
+    fun closeViewerOnto(compose: ComposeTestRule, transition: ViewerReturnTransition, returnTo: PostId, fallback: PostId? = null) {
         compose.runOnIdle { shown.value = false }
         compose.runOnIdle {
-            transition.begin(returnTo)
+            transition.begin(returnTo, fallback = fallback)
             shown.value = true
         }
         compose.waitForIdle()

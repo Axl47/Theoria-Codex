@@ -262,9 +262,10 @@ class PixivSourceAdapter(
             response = authorizedAttempt(url, query, tokens, failureLabel = "Pixiv retry")
         }
         if (!response.isSuccessful()) {
+            val reason = mapHttpFailure(response.statusCode)
             throw SourceAdapterException(
-                reason = mapHttpFailure(response.statusCode),
-                message = "Pixiv request failed (${response.statusCode})",
+                reason = reason,
+                message = if (reason == SourceFailureReason.UNKNOWN) TEMPORARY_FAILURE_MESSAGE else "Pixiv request failed (${response.statusCode})",
             )
         }
         return response.body
@@ -328,6 +329,8 @@ private fun parseNextOffset(nextUrl: String?): String? {
     val match = Regex("[?&]offset=(\\d+)").find(nextUrl) ?: return null
     return match.groupValues.getOrNull(1)
 }
+
+private const val TEMPORARY_FAILURE_MESSAGE = "Temporary error. Try again."
 
 private fun mapHttpFailure(statusCode: Int): SourceFailureReason {
     return classifyHttpFailure(
