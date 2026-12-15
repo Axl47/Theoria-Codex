@@ -335,12 +335,6 @@ abstract class AppJourneyFixture {
 
     protected fun <T> io(block: suspend () -> T): T = runBlocking(Dispatchers.IO) { block() }
 
-    protected fun skippingTheEmulatorDecoder(
-        surface: VideoSurface = VideoSurface.VIEWER,
-        since: Int = playbackErrors.recorded(),
-        journey: () -> Unit,
-    ) = playbackErrors.skippingTheEmulatorDecoder(surface, since, journey)
-
     @After
     fun closeFixture() {
         if (::scenario.isInitialized) scenario.close()

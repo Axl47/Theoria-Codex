@@ -1,6 +1,5 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesKind
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -15,21 +14,14 @@ class SeriesCheckScheduleTest {
     private val day = 1.days.inWholeMilliseconds
     private val firstListed = now - 800 * day
 
-    private fun entry(uploadedDaysAgo: Long?, firstSeen: Long = firstListed) = StoredSeriesEntry(
-        SeriesEntry("/c/$uploadedDaysAgo/$firstSeen", "c", uploadedAtEpochMs = uploadedDaysAgo?.let { now - it * day }),
-        0,
-        firstSeenAtEpochMs = firstSeen,
-    )
+    private fun entry(uploadedDaysAgo: Long?, firstSeen: Long = firstListed) =
+        EntryFacts(null, null, uploadedDaysAgo?.let { now - it * day }, firstSeen, read = false, listed = true)
 
     private fun dated(vararg daysAgo: Long) = daysAgo.map { entry(it) }
 
-    private fun wait(rows: List<StoredSeriesEntry>, now: Long) = rows.releaseHistory(SeriesKind.MANGA)?.let { checkWait(it, now) }
+    private fun wait(rows: List<EntryFacts>, now: Long) = rows.releaseHistory(SeriesKind.MANGA)?.let { checkWait(it, now) }
 
-    private fun copy(number: Float, group: String?, uploadedAt: Long) = StoredSeriesEntry(
-        SeriesEntry("/c/$number/$group/$uploadedAt", "c", number = number, translatorGroup = group, uploadedAtEpochMs = uploadedAt),
-        0,
-        firstSeenAtEpochMs = firstListed,
-    )
+    private fun copy(number: Float, group: String?, uploadedAt: Long) = EntryFacts(number, group, uploadedAt, firstListed, read = false, listed = true)
 
     @Test
     fun `two groups' copies of each chapter pace a series by its chapters, each at its earliest upload (ADR 0015)`() {
@@ -49,6 +41,15 @@ class SeriesCheckScheduleTest {
         assertEquals(4, (repeated + unnamed).releaseHistory(SeriesKind.MANGA)?.uploads?.size)
         assertEquals(listOf(now - 6 * day, now - 7 * day), copies.releaseHistory(SeriesKind.MANGA)?.uploads)
         assertEquals(3, copies.releaseHistory(SeriesKind.ANIME)?.uploads?.size)
+    }
+
+    @Test
+    fun `a chapter the source stopped listing does not pace the series (ADR 0287)`() {
+        val listed = dated(7, 14, 21)
+        val gone = entry(0).copy(listed = false)
+
+        assertEquals(wait(listed, now), wait(listed + gone, now))
+        assertNull(listOf(gone).releaseHistory(SeriesKind.MANGA))
     }
 
     @Test

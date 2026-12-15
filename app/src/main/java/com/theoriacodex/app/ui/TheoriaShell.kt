@@ -685,7 +685,7 @@ internal class TheoriaShell(
 
     private fun playSavedSearch(entry: SavedSearchEntry) {
         overlays.showSavedSearchManagement = false
-        openHistoricalSearch(entry.search, play = true)
+        openSearch(entry.search, play = true)
     }
 
     private fun RecentSearchEntry.replayScope(): SearchSourceScope = when (kind) {

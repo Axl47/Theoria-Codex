@@ -96,6 +96,8 @@ while (( SECONDS < readiness_deadline )); do
 done
 [[ "$ready" == true ]] || { echo 'Emulator services are not ready or an error dialog stayed open.' >&2; exit 2; }
 finite_adb shell cat /proc/meminfo > "$evidence/memory-before.txt"
+# Its hwcodec properties show whether the emulator offered its host video decoders (ADR 0286).
+finite_adb shell getprop > "$evidence/getprop.txt"
 if (( sdk_level >= 37 )); then
   # A 4 GiB VM reports slightly less usable RAM after kernel reservations.
   awk '/^MemTotal:/ { found=1; if ($2 < 3500000) exit 1 } END { if (!found) exit 1 }' "$evidence/memory-before.txt" || {

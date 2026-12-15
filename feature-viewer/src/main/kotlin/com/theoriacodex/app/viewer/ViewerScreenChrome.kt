@@ -379,7 +379,7 @@ private fun ViewerBottomStack(
     val selected = frame.posts.getOrNull(postPagerState.currentPage)?.id
     val stripIndex = if (navigation.branchAnchor == null) postPagerState.currentPage.coerceIn(strip.indices) else {
         strip.indexOfFirst { it.id == selected }.takeIf { it >= 0 }
-            ?: strip.indexOfFirst { it.id == navigation.branchAnchor }.coerceAtLeast(0)
+            ?: strip.indexOfFirst { it.id == navigation.stripPostId }.coerceAtLeast(0)
     }
     ViewerBottomChrome(
         timelinePresent = selection.reservesTimeline,

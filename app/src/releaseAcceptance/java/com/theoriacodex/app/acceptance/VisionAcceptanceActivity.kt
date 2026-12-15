@@ -216,7 +216,7 @@ private class VisionPhases(
         repeat(LIKENESS_OPENS) {
             TheoriaRoomDatabase.create(context, LIKENESS_DATABASE).closing { database ->
                 val engine = LibraryLikeness(
-                    RoomVisualSignatureRepository(database), MutableStateFlow(true), { LIKENESS_MODEL }, { null }, { PictureResult.Unreachable },
+                    RoomVisualSignatureRepository(database), MutableStateFlow(true), MutableStateFlow(0L), { LIKENESS_MODEL }, { null }, { PictureResult.Unreachable },
                     { LibraryScope("likeness", setOf(LIKENESS_CODEX)) },
                 )
                 repeat(LIKENESS_WARM_RUNS + 1) { run ->

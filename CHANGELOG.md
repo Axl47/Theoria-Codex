@@ -65,6 +65,11 @@
 
 ### Fixed
 
+- More like this on a queued post from another feed shows the related posts right after that post, and the Viewer then goes on with your feed from where you were. Before, the rest of your feed could no longer be reached by swiping.
+- While you browse More like this from a queued post, the Viewer thumbnails show the posts still waiting in your queue right after that post, instead of after the first post of your feed.
+- A queued post from another feed that your feed later loads now takes its place in your feed and stays there. Before, it could disappear from the Viewer once it left the queue.
+- In a Channel, a GIF that can't play but whose preview picture loads now moves on after five seconds like any picture, instead of waiting two minutes.
+- Play Next skips a clip that can't play instead of stopping on it, waits while a panel is open, and stops the last clip at its first frame.
 - A feed video could get stuck starting if its background download stalled.
 - The feed could keep downloading videos after you opened the Viewer or switched to a metered network.
 - Feed videos could stop loading on sites that send a video in smaller pieces than requested.

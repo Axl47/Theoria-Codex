@@ -52,6 +52,7 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
             elif args==['shell','getprop','ro.kernel.qemu']:print('1')
             elif args==['shell','settings','put','global','hide_error_dialogs','1']:pathlib.Path('dialogs-hidden').touch()
             elif args==['shell','getprop','ro.build.version.sdk']:print('37')
+            elif args==['shell','getprop']:print('[ro.boot.qemu.hwcodec.avcdec]: [2]')
             elif args==['shell','am','get-current-user']:print('0')
             elif args==['shell','am','get-started-user-state','0']:print('RUNNING_UNLOCKED')
             elif args==['shell','pm','path','android']:print('package:/system/framework/framework-res.apk')
@@ -86,8 +87,8 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
         self.assertEqual("all", (self.root / "delegated").read_text())
         self.assertTrue((self.root / "dialogs-hidden").exists())
         evidence = self.root / "build/reports/ci-emulator/debug"
-        for name in ("avd.ini", "avd-config.ini", "logcat.txt", "memory-before.txt", "memory-after.txt", "system-server-crash.txt",
-                     "host-after.txt"):
+        for name in ("avd.ini", "avd-config.ini", "getprop.txt", "logcat.txt", "memory-before.txt", "memory-after.txt",
+                     "system-server-crash.txt", "host-after.txt"):
             self.assertTrue((evidence / name).is_file(), name)
         self.assertEqual("23", (evidence / "verdict").read_text().strip())
         self.assertFalse((self.root / "dialogs-closed").exists())
