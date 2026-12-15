@@ -86,7 +86,7 @@ class TheoriaApplication :
 
     val challengeBrowsers = ChallengeBrowsers(AndroidBrowserCookieStore, WebViewChallengeBrowser(this))
 
-    private val extensionHost = ExtensionSourceHost().also { it.attach(this, challengeBrowsers) { hostOutages } }
+    private val extensionHost: ExtensionSourceHost = ExtensionSourceHost().also { it.attach(this, challengeBrowsers, { hostOutages }) { httpClients.extensions } }
 
     override val httpClients = AppHttpClients(
         siteCookieBridge.cookieJar,
