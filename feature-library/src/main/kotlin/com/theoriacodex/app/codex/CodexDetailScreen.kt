@@ -52,6 +52,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -87,7 +88,9 @@ import com.theoriacodex.domain.model.SmartRuleEdit
 import androidx.compose.material.icons.filled.ImageSearch
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTagIndex
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun CodexUnavailable(loading: Boolean, onBack: () -> Unit) {
@@ -160,7 +163,7 @@ fun CodexDetailScreen(
         phraseSearch?.shown,
     )
     val applyFilters = { updated: CodexCollectionFilters -> onFabRestoreStateChange(fabRestoreState.withCollectionFilters(updated)) }
-    if (!loading && smart == null) CodexFilterReconciliationEffect(filters, options, applyFilters)
+    if (!loading && smart == null && options.settled) CodexFilterReconciliationEffect(filters, options, applyFilters)
     CodexFeedEffects(feed, sortMode, durations, gridState, phraseSearch?.revision ?: 0, feedPosts != null)
     if (codexName == null) return CodexUnavailable(loading, onBack)
     val filterScroll = rememberFeedScrollSignal()
@@ -196,7 +199,7 @@ fun CodexDetailScreen(
         )
     }
     overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
-    CodexTagSheets(tagFilter, codexName, posts, availableSources, onSearchSites, phraseSearch?.takeIf { it.ready })
+    CodexTagSheets(tagFilter, codexName, availableSources, onSearchSites, phraseSearch?.takeIf { it.ready }, posts.takeUnless { loading && it.isEmpty() })
     val sheetActions = CodexPostSheetActions(
         onGoToSearch, onToggleLike, onSavePostToDevice, { onAddPostsToAnotherCodex(listOf(it)) },
         { post: Post -> onRemovePosts(listOf(post)) }.takeIf { canRemove }, related?.let { shelf -> shelf.controller::show },
@@ -222,16 +225,24 @@ private fun CodexFeedEffects(
 private fun CodexSmartMode?.viewReset(resetAll: () -> Unit, resetDurations: () -> Unit): () -> Unit =
     if (this == null) resetAll else resetDurations
 
-private class CodexFilterOptions(val sources: List<SourceKey>, val language: Boolean, val fullColor: Boolean)
+private class CodexFilterOptions(val sources: List<SourceKey>, val language: Boolean, val fullColor: Boolean, val settled: Boolean)
+
+private class CodexTagFilterSupport(val posts: List<Post>, val language: Boolean, val fullColor: Boolean)
 
 @Composable
 private fun rememberCodexFilterOptions(posts: List<Post>, availableSources: Set<SourceKey>, rule: SmartCodexRule?): CodexFilterOptions {
     val offered = remember(posts, availableSources) { codexSearchSourceOptions(posts, availableSources).map(CodexSearchSourceOption::source) }
-    return remember(offered, rule) {
+    val support by produceState<CodexTagFilterSupport?>(null, posts) {
+        value = withContext(Dispatchers.Default) {
+            CodexTagFilterSupport(posts, supportsCodexLanguageFilter(posts), supportsCodexFullColorFilter(posts))
+        }
+    }
+    return remember(offered, rule, support, posts) {
         CodexFilterOptions(
             (offered + listOfNotNull(rule?.source)).distinct(),
-            supportsCodexLanguageFilter(offered.toSet()) || (rule != null && rule.language != CodexLanguageFilter.ANY),
-            supportsCodexFullColorFilter(offered.toSet()) || rule?.fullColorOnly == true,
+            support?.language == true || (rule != null && rule.language != CodexLanguageFilter.ANY),
+            support?.fullColor == true || rule?.fullColorOnly == true,
+            settled = support?.posts == posts,
         )
     }
 }

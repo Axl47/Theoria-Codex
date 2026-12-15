@@ -45,12 +45,12 @@ class ExtensionImagesTest {
 
     @Test
     fun `a page gets the address the source builds for it, tagged with the source`() {
-        assertTrue(Regex("https://cdn\\.test/data/chapter-hash/data/1\\.jpg#mihon=custom_mihon_1\\.[0-9a-f]{32}").matches(serverImages.pageAddress(chapter, page)!!))
+        assertTrue(Regex("https://cdn\\.test/data/chapter-hash/data/1\\.jpg#mihon=custom_mihon_1\\.[0-9a-f]{32}/0").matches(serverImages.pageAddress(chapter, page)!!))
     }
 
     @Test
     fun `a page is fetched by the source's client with the request the source builds (ADR 0059)`() {
-        val address = serverImages.pageAddress(chapter, page)!!
+        val address = serverImages.remembered(chapter, page)
 
         assertEquals("source-token page-request", fetch(address))
     }
@@ -158,7 +158,7 @@ class ExtensionImagesTest {
 
     @Test
     fun `an extension failure that is not an IOException still reaches the caller as one`() {
-        val address = serverImages.pageAddress(chapter, page)!!
+        val address = serverImages.remembered(chapter, page)
         val missingHostClass = NoClassDefFoundError("androidx/preference/PreferenceScreen")
         source.failure = missingHostClass
 
@@ -326,7 +326,7 @@ class ExtensionImagesTest {
     fun `pages missing together list their chapter once, and a failed listing is not kept (ADR 0059)`() {
         val waiting = 4
         val reader = GatedPagesSource()
-        val pages = MihonImages(reader, MihonKind.sourceKey(reader.id), images, chapter = { reader.arrived.countDown(); null })
+        val pages = MihonImages(reader, MihonKind.sourceKey(reader.id), HostServices(images), chapter = { reader.arrived.countDown(); null })
         val pageUrl = "https://reader.test/p/x".toHttpUrl()
         val callers = Executors.newFixedThreadPool(waiting)
         fun loadAll() = (0 until waiting).also { reader.arrived = CountDownLatch(waiting) }.map { index ->
@@ -356,7 +356,7 @@ class ExtensionImagesTest {
         val pages = hosted.images as MihonImages
         val chapter = SChapter.create().apply { url = "/c/1" }
         val calls = (0 until 4).map { index ->
-            val address = checkNotNull(pages.pageAddress(chapter, Page(index, imageUrl = "https://img.test/$index.jpg")))
+            val address = pages.remembered(chapter, Page(index, imageUrl = "https://img.test/$index.jpg"))
             appClient(images).newCall(Request.Builder().url(address).build()).also { it.enqueue(ignoringReplies) }
         }
         try {
@@ -378,8 +378,8 @@ class ExtensionImagesTest {
         val pages = hosted.images as MihonImages
         val chapter = SChapter.create().apply { url = "/c/1" }
         val addresses = listOf(
-            checkNotNull(pages.pageAddress(chapter, Page(0, "${reader.baseUrl}/p/1"))),
-            checkNotNull(pages.pageAddress(chapter, Page(1, imageUrl = "https://img.test/2.jpg"))),
+            pages.remembered(chapter, Page(0, "${reader.baseUrl}/p/1")),
+            pages.remembered(chapter, Page(1, imageUrl = "https://img.test/2.jpg")),
             images.tag(hosted.series.key, "${reader.baseUrl}/p/9", "9//c/1"),
         )
 
@@ -402,9 +402,9 @@ class ExtensionImagesTest {
     @Test(timeout = 10_000)
     fun `an image address the source never names fails at the call limit instead of holding the request (ADR 0059)`() {
         val reader = PagePerImageSource()
-        val pages = MihonImages(reader, MihonKind.sourceKey(reader.id), images, limitMs = 200)
+        val pages = MihonImages(reader, MihonKind.sourceKey(reader.id), HostServices(images), limitMs = 200)
         val chapter = SChapter.create().apply { url = "/c/1" }
-        val address = checkNotNull(pages.pageAddress(chapter, Page(0, "${reader.baseUrl}/p/1")))
+        val address = pages.remembered(chapter, Page(0, "${reader.baseUrl}/p/1"))
         val url = address.toHttpUrl().newBuilder().fragment(null).build()
         val data = address.toHttpUrl().fragment!!.substringAfter('/')
         val gate = CountDownLatch(1).also { reader.urlGate = it }
@@ -418,9 +418,9 @@ class ExtensionImagesTest {
     @Test
     fun `a page cancelled while it loads keeps the image address its source named (ADR 0059)`() {
         val reader = PagePerImageSource()
-        val pages = MihonImages(reader, MihonKind.sourceKey(reader.id), images)
+        val pages = MihonImages(reader, MihonKind.sourceKey(reader.id), HostServices(images))
         val chapter = SChapter.create().apply { url = "/c/1" }
-        val address = checkNotNull(pages.pageAddress(chapter, Page(0, "${reader.baseUrl}/p/1")))
+        val address = pages.remembered(chapter, Page(0, "${reader.baseUrl}/p/1"))
         val url = address.toHttpUrl().newBuilder().fragment(null).build()
         val data = address.toHttpUrl().fragment!!.substringAfter('/')
         reader.hangImages = true
@@ -447,7 +447,7 @@ class ExtensionImagesTest {
         val source = FragmentSource()
         val key = MihonKind.sourceKey(source.id)
         images.publish(listOf(server, mihon(source)))
-        val forgotten = MihonImages(source, key, images)
+        val forgotten = MihonImages(source, key, HostServices(images))
         listOf("""{"tiles":[3,0,2,1],"tileCols":2,"n":"a%b#c/d"}""", "tile%20").forEachIndexed { index, tiles ->
             val own = "https://img.test/#$tiles".toHttpUrl().encodedFragment
             val page = checkNotNull(forgotten.pageAddress(chapter, Page(index, imageUrl = "https://img.test/$index.webp#$tiles")))
@@ -461,6 +461,8 @@ class ExtensionImagesTest {
     }
 
     private fun mihon(source: HttpSource, images: ExtensionImages = this.images) = MihonKind.hosted(source, HostServices(images))
+
+    private fun MihonImages.remembered(chapter: SChapter, page: Page): String = checkNotNull(pageAddress(chapter, page)).also { remember(it, page) }
 
     private fun ExtensionImages.cover(source: SourceKey, url: String): String =
         checkNotNull(address(Series(SeriesId(source, "/s"), "Series", coverUrl = url)))

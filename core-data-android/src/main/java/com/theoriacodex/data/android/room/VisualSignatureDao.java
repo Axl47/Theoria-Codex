@@ -48,6 +48,9 @@ interface VisualSignatureDao {
             + "WHERE model_id = :modelId AND predicted_tags IS NOT NULL")
     List<PredictedTagsRow> predictedTags(String modelId);
 
+    @Query("SELECT source, source_post_id FROM post_visual_signatures WHERE model_id = :modelId AND predicted_tags IS NOT NULL")
+    List<KeyRow> predictedTagKeys(String modelId);
+
     @Query("SELECT posts.* FROM posts WHERE NOT EXISTS (SELECT 1 FROM post_visual_signatures AS signature "
             + "WHERE signature.source = posts.source AND signature.source_post_id = posts.source_post_id "
             + "AND (signature.phash_checked = 1 OR signature.preview_failed_at_epoch_ms > :failedSinceEpochMs)) "
@@ -185,6 +188,16 @@ interface VisualSignatureDao {
             this.phash = phash;
             this.analysed = analysed;
             this.embedding = embedding;
+        }
+    }
+
+    final class KeyRow {
+        @NonNull public final String source;
+        @NonNull @ColumnInfo(name = "source_post_id") public final String sourcePostId;
+
+        public KeyRow(@NonNull String source, @NonNull String sourcePostId) {
+            this.source = source;
+            this.sourcePostId = sourcePostId;
         }
     }
 

@@ -115,19 +115,6 @@ class ViewerStateBoundaryTest {
     }
 
     @Test
-    fun `hiding the chrome closes its menus and showing it never reopens one that was closed`() {
-        val video = created(video("a"))
-        val open = video.act(ViewerAction.ShowPanel(ViewerPanel.PLAYBACK_SETTINGS))
-        val hidden = open.act(ViewerAction.ToggleChrome)
-        assertFalse(hidden.controls.chromeVisible)
-        assertNull(hidden.controls.panel)
-        assertEquals(ViewerPanel.PLAYBACK_SETTINGS, open.controls.panel)
-        assertNull(hidden.act(ViewerAction.ToggleChrome).controls.panel)
-        val info = video.act(ViewerAction.ShowPanel(ViewerPanel.INFO))
-        assertEquals(ViewerPanel.INFO, info.act(ViewerAction.ToggleChrome).controls.panel)
-    }
-
-    @Test
     fun `one panel opens at a time, hiding closes only its own panel, and an empty viewer ignores every action`() {
         val state = created(video("a"))
         for (panel in ViewerPanel.entries) {

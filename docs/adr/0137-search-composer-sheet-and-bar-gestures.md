@@ -21,5 +21,6 @@ On normal windows the composer leaves results in view; on short or keyboard-cons
 ## Applies to
 
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposerSheet.kt`: `SearchComposerSheet`, `UndimmedDialogWindow`, `SHEET_MAX_FRACTION`, `RESULTS_PEEK`, `SHEET_MIN_HEIGHT`
-- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposer.kt`: `COMPACT_QUERY_MAX_HEIGHT`, `COMPACT_QUERY_MAX_FRACTION`, `SAVED_CHIP_MAX_WIDTH`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposer.kt`: `COMPACT_QUERY_MAX_HEIGHT`, `COMPACT_QUERY_MAX_FRACTION`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposerSaved.kt`: `SAVED_CHIP_MAX_WIDTH`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchBarHistorySwipe.kt`: `searchBarHistorySwipe`, `SearchBarSwipe`, `SearchBarHistory`

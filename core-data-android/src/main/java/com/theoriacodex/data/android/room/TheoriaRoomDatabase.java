@@ -33,7 +33,7 @@ import org.json.JSONObject;
                 SeriesShelfMemberEntity.class,
                 DescriptionVectorEntity.class
         },
-        version = 29,
+        version = 30,
         exportSchema = true
 )
 public abstract class TheoriaRoomDatabase extends RoomDatabase {
@@ -200,6 +200,13 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
         }
     };
 
+    public static final Migration MIGRATION_29_30 = new Migration(29, 30) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `series` ADD COLUMN `attempted_at_epoch_ms` INTEGER");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_series_followed` ON `series` (`followed`)");
+        }
+    };
+
     public static final Migration[] MIGRATIONS = new Migration[] {
             MIGRATION_12_13,
             MIGRATION_13_14,
@@ -217,7 +224,8 @@ public abstract class TheoriaRoomDatabase extends RoomDatabase {
             MIGRATION_25_26,
             MIGRATION_26_27,
             MIGRATION_27_28,
-            MIGRATION_28_29
+            MIGRATION_28_29,
+            MIGRATION_29_30
     };
 
     public abstract CodexLikesDao codexLikesDao();

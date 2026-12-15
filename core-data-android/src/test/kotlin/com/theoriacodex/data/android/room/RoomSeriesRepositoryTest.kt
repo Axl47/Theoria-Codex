@@ -286,7 +286,7 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
-    fun `another group's release of a number, or one of several, is a new unread chapter (ADR 0015, 0028)`() = runTest {
+    fun `a number one group repeats arrives as new unread chapters, but another group's copy of a known chapter does not (ADR 0015, 0028)`() = runTest {
         val read = SeriesEntry("/c/1-a", "Chapter 1", number = 1f, translatorGroup = "A")
         val prologue = SeriesEntry("/c/0", "Prologue")
         repository.store(series, listOf(read, prologue))
@@ -307,7 +307,7 @@ class RoomSeriesRepositoryTest {
         repository.store(series.copy(id = other), listOf(SeriesEntry("/b/1-a", "Chapter 1", number = 1f, translatorGroup = "A"), SeriesEntry("/b/extra", "Extra"), anchor))
         repository.setEntriesRead(other, listOf("/b/1-a", "/b/extra"), read = true)
         val replaced = listOf(SeriesEntry("/b/1-b", "Chapter 1", number = 1f, translatorGroup = "B"), SeriesEntry("/b/extra-2", "Extra"))
-        assertEquals(replaced, repository.store(series.copy(id = other), replaced + anchor))
+        assertEquals(replaced.drop(1), repository.store(series.copy(id = other), replaced + anchor))
         assertEquals(listOf(false, false), replaced.map { repository.storedEntry(other, it.address)!!.read })
     }
 

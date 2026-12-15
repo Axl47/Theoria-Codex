@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalViewConfiguration
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
@@ -62,7 +63,6 @@ import com.theoriacodex.domain.model.CommentTarget
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostComment
-import com.theoriacodex.domain.model.SourceKey
 
 private val AVATAR_SIZE = 24.dp
 private val STAMP_SIZE = 48.dp
@@ -79,11 +79,11 @@ class CommentsView(
     val order: CommentOrder,
     val onOrderSelected: (CommentOrder) -> Unit,
     val highlightKey: String? = null,
-    private val creatorBrowsingSources: Set<SourceKey> = emptySet(),
+    private val creatorBrowsing: CreatorBrowsing = CreatorBrowsing.Empty,
     val onOpenAuthor: (AuthorDestination) -> Unit = {},
     val onOpenUrl: (String) -> Unit = {},
 ) {
-    fun authorDestination(author: CreatorProfile?) = commentAuthorDestination(author, creatorBrowsingSources)
+    fun authorDestination(author: CreatorProfile?) = commentAuthorDestination(author, creatorBrowsing)
 }
 
 fun LazyListScope.commentsSection(

@@ -1,10 +1,22 @@
 package com.theoriacodex.app.creator
 
+import com.theoriacodex.domain.adapter.CreatorBrowsing
+import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.sources.credentials.PixivAuthTokens
+import com.theoriacodex.sources.credentials.SourceCredentialsProvider
+import com.theoriacodex.sources.gelbooru.GelbooruSite
+import com.theoriacodex.sources.gelbooru.GelbooruSourceAdapter
+import com.theoriacodex.sources.hitomi.HitomiSourceAdapter
+import com.theoriacodex.sources.http.SourceHttpClient
+import com.theoriacodex.sources.http.SourceHttpResponse
+import com.theoriacodex.sources.iwara.IwaraSourceAdapter
+import com.theoriacodex.sources.nhentai.NhentaiSourceAdapter
+import com.theoriacodex.sources.pixiv.PixivSourceAdapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,12 +24,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CreatorProfileActionPresentationTest {
-    private val creatorBrowsingSources = setOf(
-        SourceKey.PIXIV,
-        SourceKey.GELBOORU,
-        SourceKey.HITOMI,
-        SourceKey.IWARA,
+    private val adapters: Map<SourceKey, CreatorPostsSourceAdapter> = mapOf(
+        SourceKey.PIXIV to PixivSourceAdapter(OfflineHttp, NoCredentials),
+        SourceKey.GELBOORU to GelbooruSourceAdapter(GelbooruSite.GELBOORU, OfflineHttp) as CreatorPostsSourceAdapter,
+        SourceKey.HITOMI to HitomiSourceAdapter(OfflineHttp),
+        SourceKey.IWARA to IwaraSourceAdapter(OfflineHttp),
+        SourceKey.NHENTAI to NhentaiSourceAdapter(OfflineHttp),
     )
+    private val creatorBrowsing = CreatorBrowsing(adapters - SourceKey.NHENTAI)
+
+    @Test
+    fun `each source's adapter decides which creator profiles are browseable`() {
+        val browsing = CreatorBrowsing(adapters)
+        fun browseable(profile: CreatorProfile) = browseableCreatorProfile(profile, browsing) != null
+
+        assertTrue(browseable(CreatorProfile(SourceKey.NHENTAI, "darkmaya", profileId = "darkmaya", uploadsQuery = "artist:darkmaya")))
+        assertFalse(browseable(CreatorProfile(SourceKey.NHENTAI, "alice", profileId = "42", profileUrl = "https://nhentai.net/users/42/alice")))
+        assertFalse(browseable(CreatorProfile(SourceKey.NHENTAI, "darkmaya", uploadsQuery = "artist:darkmaya")))
+        assertTrue(browseable(CreatorProfile(SourceKey.PIXIV, "Creator", profileId = "42")))
+        assertTrue(browseable(CreatorProfile(SourceKey.IWARA, "creator", profileId = "creator")))
+        assertFalse(browseable(CreatorProfile(SourceKey.HITOMI, "Artist One", profileId = "Artist One", uploadsQuery = "artist:Artist One")))
+        assertFalse(browseable(CreatorProfile(SourceKey.GELBOORU, "179338", profileId = "179338")))
+        assertTrue(browseable(CreatorProfile(SourceKey.GELBOORU, "artist", profileId = "179338", uploadsQuery = "user:artist")))
+    }
 
     @Test
     fun `nhentai artist exposes profile action when adapter supports creator browsing`() {
@@ -29,7 +58,7 @@ class CreatorProfileActionPresentationTest {
         )
         val post = samplePost(SourceKey.NHENTAI, "darkmaya", profile)
 
-        val actions = creatorProfileActions(post, creatorBrowsingSources + SourceKey.NHENTAI)
+        val actions = creatorProfileActions(post, CreatorBrowsing(adapters))
 
         assertEquals(listOf("darkmaya"), actions.map { it.label })
         assertEquals(profile, actions.single().profile)
@@ -49,7 +78,7 @@ class CreatorProfileActionPresentationTest {
             ),
         )
 
-        assertEquals("profile_name", creatorButtonLabel(post, creatorBrowsingSources))
+        assertEquals("profile_name", creatorButtonLabel(post, creatorBrowsing))
     }
 
     @Test
@@ -60,7 +89,7 @@ class CreatorProfileActionPresentationTest {
             creatorProfile = null,
         )
 
-        assertEquals("saved_author", creatorButtonLabel(post, creatorBrowsingSources))
+        assertEquals("saved_author", creatorButtonLabel(post, creatorBrowsing))
     }
 
     @Test
@@ -71,7 +100,7 @@ class CreatorProfileActionPresentationTest {
             creatorProfile = null,
         )
 
-        assertNull(creatorButtonLabel(post, creatorBrowsingSources))
+        assertNull(creatorButtonLabel(post, creatorBrowsing))
     }
 
     @Test
@@ -88,9 +117,9 @@ class CreatorProfileActionPresentationTest {
             creatorProfile = profile,
         )
 
-        assertNull(browseableCreatorProfile(profile, emptySet()))
-        assertTrue(creatorProfileActions(post, emptySet()).isEmpty())
-        assertEquals("Creator", creatorButtonLabel(post, setOf(SourceKey.PIXIV)))
+        assertNull(browseableCreatorProfile(profile, CreatorBrowsing.Empty))
+        assertTrue(creatorProfileActions(post, CreatorBrowsing.Empty).isEmpty())
+        assertEquals("Creator", creatorButtonLabel(post, CreatorBrowsing(adapters.filterKeys { it == SourceKey.PIXIV })))
     }
 
     @Test
@@ -114,7 +143,7 @@ class CreatorProfileActionPresentationTest {
             creatorProfiles = listOf(first, second, first),
         )
 
-        val actions = creatorProfileActions(post, creatorBrowsingSources)
+        val actions = creatorProfileActions(post, creatorBrowsing)
 
         assertEquals(listOf(first, second), actions.map(CreatorProfileAction::profile))
         assertEquals(listOf("Artist One", "Artist Two"), actions.map(CreatorProfileAction::label))
@@ -137,9 +166,9 @@ class CreatorProfileActionPresentationTest {
             valid.copy(profileId = malformedUnicode, uploadsQuery = "artist:$malformedUnicode"),
         )
 
-        assertEquals(valid, browseableCreatorProfile(valid, creatorBrowsingSources))
+        assertEquals(valid, browseableCreatorProfile(valid, creatorBrowsing))
         invalidProfiles.forEach { profile ->
-            assertNull(profile.toString(), browseableCreatorProfile(profile, creatorBrowsingSources))
+            assertNull(profile.toString(), browseableCreatorProfile(profile, creatorBrowsing))
         }
 
         val post = samplePost(
@@ -148,7 +177,7 @@ class CreatorProfileActionPresentationTest {
             creatorProfile = null,
             creatorProfiles = invalidProfiles,
         )
-        assertTrue(creatorProfileActions(post, creatorBrowsingSources).isEmpty())
+        assertTrue(creatorProfileActions(post, creatorBrowsing).isEmpty())
     }
 
     @Test
@@ -166,9 +195,9 @@ class CreatorProfileActionPresentationTest {
             creatorProfiles = emptyList(),
         )
 
-        assertEquals("Legacy Artist", creatorProfileActions(legacy, creatorBrowsingSources).single().label)
-        assertTrue(creatorProfileActions(legacy, creatorBrowsingSources).single().requiresLegacyResolution)
-        assertTrue(creatorProfileActions(empty, creatorBrowsingSources).isEmpty())
+        assertEquals("Legacy Artist", creatorProfileActions(legacy, creatorBrowsing).single().label)
+        assertTrue(creatorProfileActions(legacy, creatorBrowsing).single().requiresLegacyResolution)
+        assertTrue(creatorProfileActions(empty, creatorBrowsing).isEmpty())
     }
 
     @Test
@@ -193,8 +222,8 @@ class CreatorProfileActionPresentationTest {
             uploadsQuery = null,
         )
 
-        assertTrue(creatorProfileActions(post, creatorBrowsingSources).isEmpty())
-        assertNull(browseableCreatorProfile(gelbooruWithoutQuery, creatorBrowsingSources))
+        assertTrue(creatorProfileActions(post, creatorBrowsing).isEmpty())
+        assertNull(browseableCreatorProfile(gelbooruWithoutQuery, creatorBrowsing))
     }
 
     private fun samplePost(
@@ -218,4 +247,20 @@ class CreatorProfileActionPresentationTest {
             creatorProfiles = creatorProfiles,
         )
     }
+}
+
+private object OfflineHttp : SourceHttpClient {
+    override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse =
+        error("No network in this test")
+
+    override suspend fun postForm(url: String, form: Map<String, String>, headers: Map<String, String>): SourceHttpResponse =
+        error("No network in this test")
+}
+
+private object NoCredentials : SourceCredentialsProvider {
+    override suspend fun getPixivTokens(): PixivAuthTokens? = null
+
+    override suspend fun savePixivTokens(tokens: PixivAuthTokens) = Unit
+
+    override suspend fun clearPixivTokens() = Unit
 }

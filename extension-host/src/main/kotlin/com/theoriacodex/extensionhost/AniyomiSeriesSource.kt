@@ -29,11 +29,11 @@ class AniyomiSeriesSource internal constructor(
     constructor(source: AnimeSource, host: HostServices) : this(source, host, AniyomiStreams.Limits())
 
     override val key: SourceKey = AniyomiKind.sourceKey(source.id)
-    private val calls = ExtensionCalls(source.name) { challenged -> host.onChallenged(key, challenged) }
+    private val calls = ExtensionCalls(source.name, host) { challenged -> host.onChallenged(key, challenged) }
     private val http = source as? AnimeHttpSource
     internal val streams = AniyomiStreams(source, host, calls, limits)
 
-    internal val sourceImages: SourceImages? = http?.let { SourceImages { _, url, _, caller -> it.imageCall(url.toString()).executeFor(caller) } }
+    internal val sourceImages: SourceImages? = http?.let { SourceImages { _, url, _, caller -> it.imageCall(url).executeFor(caller) } }
     override val name: String get() = source.name
     override val language: String get() = source.lang
 
@@ -41,23 +41,23 @@ class AniyomiSeriesSource internal constructor(
     private val listedEpisodes = recentlyListed<SEpisode>()
     private val searches = FilterSearch(source::getFilterList) { it.nodes() }
 
-    override suspend fun popular(page: Int): SeriesPage = calls.calling { source.getPopularAnime(page).listed() }
+    override suspend fun popular(page: Int): SeriesPage = listing { source.getPopularAnime(page) }
 
     override val supportsLatest: Boolean get() = source.supportsLatest
 
-    override suspend fun latest(page: Int): SeriesPage = calls.calling { source.getLatestUpdates(page).listed() }
+    override suspend fun latest(page: Int): SeriesPage = listing { source.getLatestUpdates(page) }
 
     override suspend fun filters(): List<SeriesFilter> = calls.calling { searches.defaults() }
 
-    override suspend fun search(text: String, page: Int, filters: List<SeriesFilter>): SeriesPage = calls.calling {
-        source.getSearchAnime(page, text, searches.options(text, page, filters)).listed()
+    override suspend fun search(text: String, page: Int, filters: List<SeriesFilter>): SeriesPage = listing {
+        source.getSearchAnime(page, text, searches.options(text, page, filters))
     }
 
-    override suspend fun details(series: Series): Series = calls.calling { opened(anime(series)).toSeries() }
+    override suspend fun details(series: Series): Series = opened(series).second
 
     override suspend fun entries(series: Series, stored: List<SeriesEntry>): SeriesEntries {
-        val anime = listedAnime[series.id.address]?.takeIf { it.initialized } ?: calls.calling { opened(anime(series)) }
-        if (anime.fetch_type != FetchType.Seasons) return SeriesEntries(calls.calling { episodes(series, anime, season = null) })
+        val anime = listedAnime[series.id.address]?.takeIf { it.initialized } ?: opened(series).first
+        if (anime.fetch_type != FetchType.Seasons) return SeriesEntries(calls.calling { episodes(series, anime, season = null) }.listed())
         val seasons = calls.calling { source.getSeasonList(anime) }
         if (seasons.any { it.fetch_type == FetchType.Seasons }) throw UnsupportedEntriesException(SEASONS_UNSUPPORTED)
         val labels = uniqueLabels(seasons.map { runCatching { it.title }.getOrDefault("") }) { "Season $it" }
@@ -67,7 +67,7 @@ class AniyomiSeriesSource internal constructor(
                 calls.calling {
                     check(season.url.isNotBlank()) { "A season has no address" }
                     episodes(series, season, label)
-                }
+                }.listed()
             }.getOrElse { error ->
                 failures += error
                 val prefix = runCatching { season.url }.getOrNull()?.takeIf(String::isNotBlank)?.plus(SEASON_SEPARATOR) ?: return@getOrElse emptyList()
@@ -78,12 +78,16 @@ class AniyomiSeriesSource internal constructor(
         return SeriesEntries(entries, partial = failures.isNotEmpty())
     }
 
-    private suspend fun episodes(series: Series, anime: SAnime, season: String?): List<SeriesEntry> =
+    private suspend fun episodes(series: Series, anime: SAnime, season: String?): List<Pair<SEpisode, SeriesEntry>> =
         source.getEpisodeList(anime).map { episode ->
             val address = season?.let { anime.url + SEASON_SEPARATOR + episode.url } ?: episode.url
-            listedEpisodes[address] = episode
-            extensionEntry(series.title, address, episode.name, episode.episode_number, episode.scanlator, episode.date_upload).copy(season = season)
+            episode to extensionEntry(series.title, address, episode.name, episode.episode_number, episode.scanlator, episode.date_upload).copy(season = season)
         }
+
+    private fun List<Pair<SEpisode, SeriesEntry>>.listed(): List<SeriesEntry> = map { (episode, entry) ->
+        listedEpisodes[entry.address] = episode
+        entry
+    }
 
     override suspend fun media(entry: SeriesEntry): EntryMedia = mediaUpdates(entry).last()
 
@@ -104,23 +108,27 @@ class AniyomiSeriesSource internal constructor(
     override fun acceptsAddress(address: String): Boolean =
         http?.let { source -> extensionAcceptsAddress(address, runCatching { source.baseUrl }.getOrNull()) } ?: true
 
-    private fun AnimesPage.listed() = SeriesPage(
-        series = animes.map { anime ->
-            if (listedAnime[anime.url]?.initialized != true) listedAnime[anime.url] = anime
-            anime.toSeries()
-        },
-        hasNextPage = hasNextPage,
-    )
+    private suspend fun listing(fetch: suspend () -> AnimesPage): SeriesPage {
+        val (found, page) = calls.calling {
+            val listed = fetch()
+            val shown = listed.animes.map { it to it.toSeries() }
+            shown to SeriesPage(shown.map { it.second }, listed.hasNextPage)
+        }
+        found.forEach { (anime, shown) -> if (listedAnime[shown.id.address]?.initialized != true) listedAnime[shown.id.address] = anime }
+        return page
+    }
 
-    private suspend fun opened(anime: SAnime): SAnime = anime.withDetails(source.getAnimeDetails(anime)).also {
-        it.initialized = true
-        listedAnime[it.url] = it
+    private suspend fun opened(series: Series): Pair<SAnime, Series> {
+        val anime = anime(series)
+        val opened = calls.calling { anime.withDetails(source.getAnimeDetails(anime)).also { it.initialized = true }.let { it to it.toSeries() } }
+        listedAnime[opened.second.id.address] = opened.first
+        return opened
     }
 
     private fun anime(series: Series): SAnime = listedAnime[series.id.address] ?: SAnime.create().apply {
         url = series.id.address
         title = series.title
-        thumbnail_url = series.coverUrl?.substringBefore(ExtensionImages.FRAGMENT)
+        thumbnail_url = series.coverUrl?.withoutLegacyTag()
         author = series.author
         genre = series.genres.joinToString().takeIf(String::isNotBlank)
     }

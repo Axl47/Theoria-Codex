@@ -54,16 +54,20 @@ class ExtensionsScreenTest {
 
     @After fun resetImages() = Coil.reset()
 
+    @Config(qualifiers = "w320dp-h914dp-xxhdpi")
     @Test fun `the empty page offers Add repo until a repo exists, which then leads to Get extensions`() {
         val repos = FakeRepos()
         val vm = show(repos)
         compose.waitForIdle()
         compose.onNodeWithText("Add repo").performClick()
+        compose.waitUntilSettled { vm.state.value.addRepo != null }
         assertEquals(ExtensionsSubpage.REPOS, vm.state.value.subpage)
         assertEquals(AddRepo(), vm.state.value.addRepo)
-        vm.askForRepo(false)
-        vm.addRepo("https://repo.example")
+        compose.onNode(hasSetTextAction()).performTextReplacement("https://repo.example/index.min.json")
+        compose.onNodeWithText("Add").performClick()
         compose.waitUntilSettled { vm.state.value.repos?.isNotEmpty() == true }
+        assertEquals(listOf("https://repo.example/index.min.json"), vm.state.value.repos?.map(ExtensionRepo::url))
+        assertEquals(null, vm.state.value.addRepo)
         compose.onNodeWithText("Get extensions").performClick()
         assertEquals(ExtensionsSubpage.BROWSE, vm.state.value.subpage)
 
@@ -168,7 +172,7 @@ class ExtensionsScreenTest {
         override val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override suspend fun repos() = added.toList()
         override suspend fun add(repos: List<NewExtensionRepo>): Map<String, String> {
-            added += ExtensionRepo("https://repo.example", "Repo", "key")
+            added += repos.map { ExtensionRepo(it.url, "Repo", "key") }
             changes.tryEmit(Unit)
             return emptyMap()
         }

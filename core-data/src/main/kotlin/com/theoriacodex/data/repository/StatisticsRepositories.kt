@@ -243,7 +243,7 @@ internal object StatisticsPolicies {
         animeMs = op(current.animeMs, other.animeMs),
         watchedPostCount = op(current.watchedPostCount, other.watchedPostCount),
         watchedBySource = current.watchedBySource.mergeWith(other.watchedBySource, op),
-        watchedByTag = current.watchedByTag.mergeWith(other.watchedByTag, op),
+        watchedByTag = current.watchedByTag.mergeWatchedTags(other.watchedByTag, op),
         watchedTagFloors = current.watchedTagFloors.mergeWith(other.watchedTagFloors, ::maxOf),
         searchCount = op(current.searchCount, other.searchCount),
         searchesBySource = current.searchesBySource.mergeWith(other.searchesBySource, op),
@@ -513,12 +513,12 @@ internal class CellStatisticsRepository(
 
     override suspend fun deleteProfileStatistics(profileId: String) {
         cell.update { profiles -> profiles - profileId }
-        flush()
+        cell.flush()
     }
 
     override suspend fun mergeRestored(imported: Map<String, ProfileStatisticsSnapshot>) {
         cell.update { profiles -> mergeRestoredProfiles(profiles, imported) }
-        flush()
+        cell.flush()
     }
 
     override suspend fun mergeRestoredLegacy(imported: LifetimeStatistics, allowedProfileIds: Set<String>?) =
@@ -530,10 +530,9 @@ internal class CellStatisticsRepository(
         cell.update { profiles ->
             claimOrphanedMainProfile(profiles, primaryProfileId, existingProfileIds)?.also { changed = true } ?: profiles
         }
-        if (changed) flush()
+        if (changed) cell.flush()
     }
 
-    override suspend fun flush() = cell.flush()
 
     private suspend fun record(profileId: String, transform: (LifetimeStatistics, LocalDate, Int) -> LifetimeStatistics) =
         mutateProfile(profileId) { snapshot, today -> snapshot.record(profileId, today, transform) }

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.creator.creatorBrowsingOf
 import com.theoriacodex.app.tags.PostTagActionSection
 import com.theoriacodex.app.tags.PostTagSheetExtras
 import com.theoriacodex.app.tags.tagList
@@ -243,7 +244,7 @@ class CommentsSheetTest {
 
     private fun commentsView() = CommentsView(
         false, {}, CommentOrder.OLDEST, {},
-        creatorBrowsingSources = setOf(SourceKey.PIXIV),
+        creatorBrowsing = creatorBrowsingOf(SourceKey.PIXIV),
         onOpenAuthor = { openedAuthors += it },
         onOpenUrl = { openedUrls += it },
     )

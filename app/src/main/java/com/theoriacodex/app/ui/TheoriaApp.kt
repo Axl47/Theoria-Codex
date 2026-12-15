@@ -15,9 +15,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import com.theoriacodex.app.source.creatorBrowsingSources
+import com.theoriacodex.app.source.creatorBrowsing
 import com.theoriacodex.app.ui.routes.browsingMetadataOwner
 import androidx.compose.runtime.setValue
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
@@ -327,13 +328,13 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
     val metadata = browsingMetadataOwner(shell.data)
     val liked = remember(metadata) { metadata.state.map { it?.likedPostIds.orEmpty() }.distinctUntilChanged() }
         .collectAsStateWithLifecycle(emptySet())
-    val creatorSources = remember(shell) {
-        shell.sources.availableSources.map { available -> shell.sources.registry.creatorBrowsingSources().intersect(available) }
-    }.collectAsStateWithLifecycle(emptySet())
+    val creatorBrowsing = remember(shell) {
+        shell.sources.availableSources.map { available -> shell.sources.registry.creatorBrowsing(available) }
+    }.collectAsStateWithLifecycle(CreatorBrowsing.Empty)
     val queue = shell.features.viewerQueue
     val queued = remember(queue) { queue.entries.map { entries -> entries.map { it.post } } }
         .collectAsStateWithLifecycle(emptyList())
-    return remember(shell, liked, creatorSources, queued) {
+    return remember(shell, liked, creatorBrowsing, queued) {
         PostMenuActions(
             shell::openOriginalPost, { url -> openInBrowser(shell.appContext, url) }, shell::findOnOtherSites,
             share = { url -> sharePostLink(shell.appContext, url) },
@@ -347,7 +348,7 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
             toggleLike = { post -> shell.toggleLikeAndSyncCodex(post) },
             saveToDevice = shell::requestSaveToDevice,
             saveToCodex = { post -> shell.requestSaveToCodex(post) },
-            creatorBrowsingSources = creatorSources,
+            creatorBrowsing = creatorBrowsing,
             queue = PostQueueActions(queued, queue::playNext, queue::add, queue::remove, shell.owners.postMutations.feedback::add),
         )
     }

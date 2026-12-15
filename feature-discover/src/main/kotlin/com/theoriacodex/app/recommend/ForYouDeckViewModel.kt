@@ -13,27 +13,24 @@ import com.theoriacodex.app.trails.TrailSpec
 import com.theoriacodex.app.trails.asTriageFeed
 import com.theoriacodex.app.trails.nextOrNull
 import com.theoriacodex.app.triage.TriageDecisionEvent
-import com.theoriacodex.app.triage.TriageDeck
 import com.theoriacodex.app.triage.TriageFeed
 import com.theoriacodex.app.triage.TriageFeedSnapshot
 import com.theoriacodex.app.triage.TriageNotice
 import com.theoriacodex.app.triage.hiddenBy
-import com.theoriacodex.app.triage.needsPictureCheck
 import com.theoriacodex.app.triage.noticeLabel
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
 import com.theoriacodex.data.repository.ForYouVerdictKind
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.normalizeMatchToken
-import com.theoriacodex.domain.vision.PictureLook
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -44,10 +41,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -55,7 +50,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -73,11 +67,9 @@ class ForYouDeckViewModel(
 
     val levels: StateFlow<List<ForYouLevel>> = stack.asStateFlow()
 
-    private val playing = MutableStateFlow<ForYouLevel?>(null)
+    private val playing = ForYouPlayRequest()
 
-    val playRequest: StateFlow<ForYouLevel?> = playing.asStateFlow()
-    private var playToken = 0L
-    private var armedPlay: Long? = null
+    val playRequest: StateFlow<ForYouLevel?> = playing.request
 
     private val messageChannel = Channel<String>(Channel.BUFFERED)
 
@@ -92,7 +84,7 @@ class ForYouDeckViewModel(
 
     private val hiddenTokens = MutableStateFlow(emptyMap<SourceKey, Set<String>>())
     private var kept: Set<PostId> = emptySet()
-    private var creatorSources: Set<SourceKey> = emptySet()
+    private var creatorBrowsing: CreatorBrowsing = CreatorBrowsing.Empty
     private var grid = false
 
     private var mix: ForYouMix? = null
@@ -123,7 +115,11 @@ class ForYouDeckViewModel(
     private var opening = false
     private val forking = SoleJob(workScope)
 
-    private val vetting = SoleJob(workScope)
+    private val vetting = ForYouVetting(wiring.pictures, hiddenTokens, workScope, ::isKnown, ::shows) { mix ->
+        if (mix.wanted) makeUp(mix) else publish()
+    }
+
+    private val levelFactory = ForYouLevelFactory(wiring, hiddenTokens, viewModelScope.coroutineContext, ::keepUpcoming)
 
     private val relatedState = MutableStateFlow<RelatedPostsUiState>(RelatedPostsUiState.Idle)
     private val relatedPosts = RelatedPostsRouteController(
@@ -167,9 +163,9 @@ class ForYouDeckViewModel(
                 wasReady = ready
                 if (optedOut) return@collect rebuild(keepSeed = true)
                 val mix = mix ?: return@collect
-                if (vetsPictures) {
-                    mix.revet(::needsLook)
-                    vet(mix)
+                if (vetting.vetsPictures) {
+                    mix.revet(vetting::needsLook)
+                    vetting.vet(mix)
                 }
             }
         }
@@ -186,7 +182,7 @@ class ForYouDeckViewModel(
         this.settings = settings
         kept = environment.kept
         grid = environment.grid
-        creatorSources = environment.creatorBrowsingSources
+        creatorBrowsing = environment.creatorBrowsing
         ui.update {
             it.copy(
                 profiles = settings.recommendationProfiles, activeProfileId = settings.activeProfileId,
@@ -200,11 +196,11 @@ class ForYouDeckViewModel(
         val hiddenChanged = blacklist != hidden
         val unhidden = hidden - blacklist.toSet()
         if (hiddenChanged) {
-            val vetted = vetsPictures
+            val vetted = vetting.vetsPictures
             hidden = blacklist
             hiddenTokens.value = blacklist.filter { it.tags.size == 1 }
                 .groupBy({ it.source }) { normalizeMatchToken(it.tags.single()) }.mapValues { it.value.toSet() }
-            if (!vetted && vetsPictures) mix?.revet(::needsLook)
+            if (!vetted && vetting.vetsPictures) mix?.revet(vetting::needsLook)
         }
         when {
             previous != next || launched != null -> {
@@ -250,7 +246,7 @@ class ForYouDeckViewModel(
         if (request.availableSources.isEmpty()) return settle(ForYouMixState.NoSources)
         val restoring = !dealtBefore && codexSeed == null
         dealtBefore = true
-        if (vetsPictures) workScope.launch { wiring.pictures.prepare() }
+        if (vetting.vetsPictures) workScope.launch { wiring.pictures.prepare() }
         workScope.launch {
             val skips = async { verdictLog.readSkips(profileId) }
             val dials = async { controls.ready() }
@@ -278,7 +274,7 @@ class ForYouDeckViewModel(
         if (built.wanted) makeUp(built)
         heldAsks.values.forEach { post -> askForMore(built, post) }
         heldAsks.clear()
-        vet(built)
+        vetting.vet(built)
     }
 
     private suspend fun settledPlan(skips: Deferred<Unit>, painted: Deferred<List<Post>>?): Pair<ForYouFeedRequest, List<ForYouLane>>? {
@@ -295,7 +291,7 @@ class ForYouDeckViewModel(
         val saved = runCatchingPreservingCancellation { engine.lastDeck(request) }.getOrDefault(emptyList())
         skips.await()
         if (!verdictLog.hasSkipsFor(request.settings.activeProfileId)) return emptyList()
-        val shown = saved.filter { post -> request.offers(post) && showsAgain(post) && !needsLook(post) }
+        val shown = saved.filter { post -> request.offers(post) && showsAgain(post) && !vetting.needsLook(post) }
         if (shown.isNotEmpty()) mixFeed.value = TriageFeedSnapshot(shown, canLoadMore = true, loadingMore = true)
         return shown
     }
@@ -336,30 +332,21 @@ class ForYouDeckViewModel(
                 spec == null -> messageChannel.trySend("Couldn't open ${label ?: request.name()}")
                 else -> {
                     val level = push(request, spec, label ?: spec.label, carried = from.deck.state.value.current?.takeIf { !grid && it.id == carry?.id })
-                    if (play != null && play == armedPlay) {
-                        armedPlay = null
-                        playing.value = level
-                    }
+                    playing.opened(level, play)
                 }
             }
         }
     }
 
     fun playLane(laneId: String) {
-        armedPlay = ++playToken
-        focusLane(laneId, play = armedPlay)
+        focusLane(laneId, play = playing.arm())
     }
 
-    fun dropPlay() {
-        armedPlay = null
-        playing.value = null
-    }
+    fun dropPlay() = playing.drop()
 
-    fun takePlay(level: ForYouLevel): Boolean = playing.compareAndSet(level, null)
+    fun takePlay(level: ForYouLevel): Boolean = playing.take(level)
 
-    fun cancelPlay(level: ForYouLevel) {
-        playing.compareAndSet(level, null)
-    }
+    fun cancelPlay(level: ForYouLevel) = playing.cancel(level)
 
     fun focusLane(laneId: String, from: Post? = null, play: Long? = null) {
         val lane = mix?.lanes?.firstOrNull { it.origin.laneId == laneId } ?: return
@@ -384,7 +371,7 @@ class ForYouDeckViewModel(
         val levels = stack.value
         if (depth !in 0 until levels.lastIndex) return
         levels.drop(depth + 1).forEach(ForYouLevel::close)
-        playing.value = null
+        playing.clear()
         relatedPosts.clear("level left")
         resume(levels[depth])
         stack.value = levels.take(depth + 1)
@@ -448,7 +435,7 @@ class ForYouDeckViewModel(
             )
             if (this@ForYouDeckViewModel.mix !== mix) return@launch
             lane.loading = false
-            page.onSuccess { lane.accept(cursor, it, ordered.filter(::shows), ::needsLook) }.onFailure { error ->
+            page.onSuccess { lane.accept(cursor, it, ordered.filter(::shows), vetting::needsLook) }.onFailure { error ->
                 Diagnostics.report("for-you", "A For You lane failed to load", error)
                 lane.fail(error.message)
             }
@@ -457,29 +444,7 @@ class ForYouDeckViewModel(
                 mix.wanted -> makeUp(mix)
                 else -> refill(mix)
             }
-            if (!opening) vet(mix)
-        }
-    }
-
-    private val vetsPictures: Boolean get() = wiring.pictures.ready.value && hiddenTokens.value.values.any { it.isNotEmpty() }
-
-    private fun vet(mix: ForYouMix) {
-        vetting.launchIfIdle {
-            while (true) {
-                val (lane, post) = mix.nextToVet(VET_AHEAD) ?: break
-                vetOne(mix, lane, post)
-                if (mix.wanted) makeUp(mix) else publish()
-            }
-        }
-    }
-
-    private suspend fun vetOne(mix: ForYouMix, lane: MixLane, post: Post) {
-        val passed = mix.passesOver(post, ::isKnown)
-        if (passed || !vetsPictures) return lane.vetted(post, !passed && shows(post))
-        when (wiring.pictures.look(post)) {
-            is PictureLook.Seen -> lane.vetted(post, shows(post))
-            PictureLook.Unseen -> lane.vetted(post, shows = false)
-            PictureLook.Blind -> delay(BLIND_RETRY_MS)
+            if (!opening) vetting.vet(mix)
         }
     }
 
@@ -497,7 +462,7 @@ class ForYouDeckViewModel(
     private fun refill(mix: ForYouMix) {
         while (true) load(mix, mix.lanesToRefill().firstOrNull() ?: break)
         publish()
-        if (!opening) vet(mix)
+        if (!opening) vetting.vet(mix)
     }
 
     private fun publish() {
@@ -518,8 +483,6 @@ class ForYouDeckViewModel(
     private fun shows(post: Post): Boolean = media.admits(post) && !post.hiddenBy(hiddenTokens.value, wiring.pictures)
 
     private fun showsAgain(post: Post): Boolean = !post.copyOfAny(::isKnown) && shows(post)
-
-    private fun needsLook(post: Post): Boolean = vetsPictures && post.needsPictureCheck(wiring.pictures.library.value.baseRates.keys)
 
     private fun dropHidden() {
         val mix = mix ?: return
@@ -563,7 +526,7 @@ class ForYouDeckViewModel(
 
     private fun resetLevels() {
         stack.value.forEach(ForYouLevel::close)
-        playing.value = null
+        playing.clear()
         relatedPosts.clear("new mix level")
         mixFeed = MutableStateFlow(mix?.snapshot() ?: LOADING_FEED)
         stack.value = listOf(mixLevel())
@@ -582,22 +545,22 @@ class ForYouDeckViewModel(
                 if (ui.value.mix == ForYouMixState.Failed) rebuild(keepSeed = true) else retrySource()
             }
         }
-        return level("$LEVEL_ID_PREFIX$session:mix:$level", "Mix", fork = null, query = null, source, DECK_PAGE_AHEAD) { event ->
+        return levelFactory.level("$LEVEL_ID_PREFIX$session:mix:$level", "Mix", fork = null, query = null, source, DECK_PAGE_AHEAD) { event ->
             record(event)
             if (level == sequence) steer(event)
         }
     }
 
     private fun push(request: TrailRequest, spec: TrailSpec, label: String, carried: Post?): ForYouLevel {
-        playing.value = null
-        val scope = levelScope()
+        playing.clear()
+        val scope = levelFactory.levelScope()
         val known = seen + kept + carried?.let { wiring.copiesOf(it) + it.id }.orEmpty()
         val trail = spec.pager.asTriageFeed(scope) { posts -> posts.filter { !it.copyOfAny(known::contains) && shows(it) } }
         val source = carried?.let { trail.leadingWith(it) } ?: trail
         top.leftWith = seen.toSet()
         relatedPosts.clear("level opened")
         val id = "$LEVEL_ID_PREFIX$session:trail:${++trailCount}"
-        val level = level(id, label, request, spec.query, source, scope = scope, lead = carried) { event ->
+        val level = levelFactory.level(id, label, request, spec.query, source, scope = scope, lead = carried) { event ->
             record(event)
             steer(event)
             if (event is TriageDecisionEvent.Reverted && stack.value.none { it.id == id }) {
@@ -606,46 +569,6 @@ class ForYouDeckViewModel(
         }
         stack.update { it + level }
         return level
-    }
-
-    private fun level(
-        id: String,
-        label: String,
-        fork: TrailRequest?,
-        query: Query?,
-        source: TriageFeed,
-        pageAhead: Int = TRAIL_PAGE_AHEAD,
-        scope: CoroutineScope = levelScope(),
-        lead: Post? = null,
-        onDecision: (TriageDecisionEvent) -> Unit,
-    ): ForYouLevel {
-        val resolved = MutableStateFlow(emptyMap<PostId, Post>())
-        val fuller = combine(source.snapshots, resolved) { snapshot, fuller ->
-            if (fuller.isEmpty()) snapshot else snapshot.copy(posts = snapshot.posts.map { fuller[it.id] ?: it })
-        }
-        val feed = combine(fuller, hiddenTokens, wiring.pictures.library) { snapshot, hidden, _ ->
-            snapshot.copy(posts = snapshot.posts.filterNot { it.hiddenBy(hidden, wiring.pictures) })
-        }.stateIn(scope, SharingStarted.Eagerly, LOADING_FEED)
-        val shared = paging(feed, source)
-        val deck = TriageDeck(
-            scope, paging(fuller, source), wiring.actions, wiring.quickSave, query, fromForYou = true, wiring.writeScope,
-            pageAhead = pageAhead, onDecision = onDecision, ownerHidden = hiddenTokens, pictures = wiring.pictures, lead = lead,
-        )
-        return ForYouLevel(id, label, fork, query, deck, feed, shared, scope, { resolved.value }) { post ->
-            resolved.update { it + (post.id to post) }
-            keepUpcoming()
-        }
-    }
-
-    private fun paging(snapshots: Flow<TriageFeedSnapshot>, source: TriageFeed) = object : TriageFeed {
-        override val snapshots = snapshots
-        override fun loadNextPage() = source.loadNextPage()
-        override fun retryPage() = source.retryPage()
-    }
-
-    private fun levelScope(): CoroutineScope {
-        val context = viewModelScope.coroutineContext
-        return CoroutineScope(context + SupervisorJob(context.job))
     }
 
     private fun record(event: TriageDecisionEvent) {
@@ -704,7 +627,7 @@ class ForYouDeckViewModel(
 
     private fun askForMore(mix: ForYouMix, post: Post) {
         val animatedOnly = media == ForYouMedia.Animated
-        val creator = creatorProfileActions(post, creatorSources).firstNotNullOfOrNull { it.profile }
+        val creator = creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile }
         val job = workScope.launch(start = CoroutineStart.LAZY) {
             val similar = wiring.trails(TrailRequest.Similar(post), animatedOnly)
             val (spec, origin) = when {
@@ -714,7 +637,7 @@ class ForYouDeckViewModel(
             }
             val page = withContext(wiring.fetchContext) { spec?.pager?.nextOrNull() }
             val found = if (origin == null) emptyList() else page?.posts.orEmpty().map { DeckCard(it, origin) }
-            val fresh = vetted(found.filter { card ->
+            val fresh = vetting.vetted(found.filter { card ->
                 !card.post.copyOfAny { it == post.id || isKnown(it) } && !mix.isDealt(card.post.id) && shows(card.post)
             }.distinctBy { it.post.id })
             if (fresh.isEmpty()) return@launch
@@ -726,27 +649,11 @@ class ForYouDeckViewModel(
         job.start()
     }
 
-    private suspend fun vetted(candidates: List<DeckCard>): List<DeckCard> {
-        if (!vetsPictures) return candidates.take(INJECTED)
-        val fresh = mutableListOf<DeckCard>()
-        for (card in candidates) {
-            if (fresh.size == INJECTED) break
-            if (!needsLook(card.post) || wiring.pictures.look(card.post) is PictureLook.Seen && shows(card.post)) fresh += card
-        }
-        return fresh
-    }
-
     private companion object {
         const val DECK_DEAL = 4
-
-        const val BLIND_RETRY_MS = 5_000L
         const val GRID_DEAL = 12
 
         const val DECK_PAGE_AHEAD = 2
-        const val TRAIL_PAGE_AHEAD = 5
-        const val INJECTED = 2
-
-        const val VET_AHEAD = 3
 
         const val KEPT_DECK_SIZE = 12
 

@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Path
@@ -49,15 +50,18 @@ internal const val VIEWER_RETURN_DURATION_MS = TheoriaMotion.SCREEN_MS
 internal const val VIEWER_RETURN_HOLD_MS = 700
 private const val VIEWER_RETURN_TARGET_WAIT_MS = 300L
 
+val LocalViewerEntryId = staticCompositionLocalOf<String?> { null }
+
 @Composable
 fun ViewerReturnLifetime(scope: AnimatedVisibilityScope, holdsExit: () -> Boolean) {
     val returnTransition = LocalViewerReturnTransition.current
+    val entryId = LocalViewerEntryId.current
     scope.transition.animateFloat(
         transitionSpec = {
             tween(
                 when {
                     targetState != EnterExitState.PostExit -> VIEWER_RETURN_DURATION_MS
-                    holdsExit() && returnTransition?.request != null -> VIEWER_RETURN_HOLD_MS
+                    holdsExit() && returnTransition?.requestFor(entryId) != null -> VIEWER_RETURN_HOLD_MS
                     else -> 0
                 },
             )
@@ -180,7 +184,7 @@ internal fun Modifier.viewerDismissDrag(drag: ViewerDismissDrag?, returnProgress
 @Composable
 internal fun rememberViewerReturnProgress(): State<Float> {
     val transition = LocalViewerReturnTransition.current
-    val request = transition?.request
+    val request = transition?.requestFor(LocalViewerEntryId.current)
     val progress = remember { Animatable(if (transition?.openingBounds != null) 1f else 0f) }
     LaunchedEffect(request) {
         if (request == null) {
@@ -221,10 +225,11 @@ private class ViewerLandingTarget {
 @Composable
 internal fun Modifier.viewerReturnMedia(progress: () -> Float, aspectRatio: Float?): Modifier {
     val transition = LocalViewerReturnTransition.current ?: return this
-    if (transition.request == null && transition.openingBounds == null) return this
+    val request = transition.requestFor(LocalViewerEntryId.current)
+    if (request == null && transition.openingBounds == null) return this
     var windowBounds by remember { mutableStateOf(Rect.Zero) }
-    val closing = transition.request != null
-    val landing = remember(transition.request) { ViewerLandingTarget() }
+    val closing = request != null
+    val landing = remember(request) { ViewerLandingTarget() }
     val frame = remember { ViewerReturnFrame() }
     fun geometry(current: Float) = frame.geometry(
         windowBounds,

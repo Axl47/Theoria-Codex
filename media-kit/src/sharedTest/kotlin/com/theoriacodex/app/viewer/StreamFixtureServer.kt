@@ -20,6 +20,7 @@ val STREAM_FIXTURE_HEADERS = mapOf("X-Fixture-Token" to "episode-secret")
 sealed interface FixtureRoute {
     class Body(val bytes: ByteArray, val contentType: String? = null) : FixtureRoute
     class NoRanges(val bytes: ByteArray, val contentType: String? = null) : FixtureRoute
+    class Tagged(val bytes: ByteArray, val etag: String) : FixtureRoute
     class Gated(val bytes: ByteArray, val gate: CountDownLatch) : FixtureRoute
     class GatedTail(
         val bytes: ByteArray,
@@ -143,6 +144,10 @@ class StreamFixtureServer(
             }
             is FixtureRoute.Body -> serveRange(route.bytes, headers["range"], ::respond, route.contentType)
             is FixtureRoute.NoRanges -> respond("200 OK", route.contentType?.let { "Content-Type: $it\r\n" }.orEmpty(), route.bytes)
+            is FixtureRoute.Tagged -> {
+                val unchanged = headers["if-range"].let { it == null || it == route.etag }
+                serveRange(route.bytes, headers["range"].takeIf { unchanged }, { status, extra, body -> respond(status, "${extra}ETag: ${route.etag}\r\n", body) })
+            }
             is FixtureRoute.Gated -> {
                 if (!route.gate.await(CONNECTION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) return false
                 serveRange(route.bytes, headers["range"], ::respond)

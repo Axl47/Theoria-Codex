@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.media.isVideoMediaRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.isExtensionSource
 
 private val LAZY_MEDIA_RESOLUTION_SOURCES = setOf(
     SourceKey.NHENTAI,
@@ -21,7 +22,7 @@ private val REFRESHABLE_REMOTE_MEDIA_SOURCES = setOf(
     SourceKey.RULE34GEN,
 )
 
-fun SourceKey.hasRefreshableRemoteMedia(): Boolean = this in REFRESHABLE_REMOTE_MEDIA_SOURCES || isCustom
+fun SourceKey.hasRefreshableRemoteMedia(): Boolean = this in REFRESHABLE_REMOTE_MEDIA_SOURCES || isCustomSite || isExtensionSource()
 
 fun requiresLazyMediaResolution(post: Post): Boolean {
     val mediaRefs = buildList {

@@ -51,4 +51,14 @@ class TrailForkTest {
         assertEquals(TrailRequest.Tag("long_hair", SourceKey.DANBOORU, level, from), TrailFork.Tag("long_hair").request(from, level))
         assertEquals("long hair", TrailFork.Tag("long_hair").label)
     }
+
+    @Test
+    fun `a trail tag recorded on another source keeps that source in its chip identity and its request (ADR 0279)`() {
+        val from = testPost(source = SourceKey.DANBOORU, sourcePostId = "p")
+        val replayed = TrailFork.Tag("long_hair", SourceKey.GELBOORU)
+
+        assertEquals(TrailRequest.Tag("long_hair", SourceKey.GELBOORU, null, from), replayed.request(from, null))
+        assertEquals("tag:GELBOORU:long_hair", replayed.key)
+        assertEquals("tag:long_hair", TrailFork.Tag("long_hair").key)
+    }
 }
