@@ -74,7 +74,7 @@ class SeriesBridgesJourneyTest : SeriesJourneyFixture() {
     }
 
     @Test
-    fun lookingUpAFrameLeavesAPausedEpisodePausedWhereItWas() = skippingTheEmulatorDecoder {
+    fun lookingUpAFrameLeavesAPausedEpisodePausedWhereItWas() {
         launch()
         openFixtureEpisode()
         waitFor("the episode plays past its start", timeoutMillis = 30_000) { (timelineFraction() ?: 0f) > PLAYED_FRACTION }

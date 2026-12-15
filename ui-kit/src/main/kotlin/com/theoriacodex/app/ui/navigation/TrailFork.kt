@@ -6,6 +6,7 @@ import com.theoriacodex.app.ui.components.TrailChipIcons
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.normalizeMatchToken
 
 sealed interface TrailFork {
@@ -25,8 +26,8 @@ sealed interface TrailFork {
         override val icon get() = TrailChipIcons.Similar
     }
 
-    data class Tag(val tag: String) : TrailFork {
-        override val key get() = "tag:$tag"
+    data class Tag(val tag: String, val source: SourceKey? = null) : TrailFork {
+        override val key get() = source?.let { "tag:${it.id}:$tag" } ?: "tag:$tag"
         override val label get() = tag.replace('_', ' ')
         override val icon get() = null
     }
@@ -46,7 +47,7 @@ fun trailForks(
 fun TrailFork.request(post: Post, levelQuery: Query?): TrailRequest = when (this) {
     is TrailFork.Creator -> TrailRequest.Creator(creator, post)
     TrailFork.Similar -> TrailRequest.Similar(post)
-    is TrailFork.Tag -> TrailRequest.Tag(tag, post.id.source, levelQuery, post)
+    is TrailFork.Tag -> TrailRequest.Tag(tag, source ?: post.id.source, levelQuery, post)
 }
 
 private const val MAX_TAG_FORKS = 5

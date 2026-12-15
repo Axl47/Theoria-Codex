@@ -3,7 +3,6 @@ package com.theoriacodex.app.viewer
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.text.CueGroup
-import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.media.SeriesHttpTransport
@@ -149,7 +148,7 @@ class EpisodeDownloadDeviceTest {
         val player = lease.player
         try {
             awaitOnMain { player.playbackState == Player.STATE_READY || player.playerError != null }
-            skipIfTheEmulatorDecoderFailed(player)
+            onMain { assertNull(player.playerError) }
             subtitle?.let { label -> onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == label }.id) } }
             val target = onMain { player.duration * 6 / 10 }
             onMain {
@@ -157,7 +156,7 @@ class EpisodeDownloadDeviceTest {
                 player.play()
             }
             awaitOnMain { player.currentPosition > target + PLAYED_PAST_SEEK_MS || player.playerError != null }
-            skipIfTheEmulatorDecoderFailed(player)
+            onMain { assertNull(player.playerError) }
             if (subtitle != null) awaitOnMain { FIXTURE_CUE in cues || player.playerError != null }
 
             onMain {
@@ -171,10 +170,6 @@ class EpisodeDownloadDeviceTest {
                 pool.recycle(lease)
             }
         }
-    }
-
-    private fun skipIfTheEmulatorDecoderFailed(player: Player) = onMain {
-        assumeTheEmulatorDecoderWorks((player.playerError?.cause as? MediaCodecDecoderException)?.codecInfo?.name)
     }
 
     private fun <T> onMain(block: () -> T): T {

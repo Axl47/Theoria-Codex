@@ -64,6 +64,19 @@ class SmartCodexMembersTest {
         assertEquals(listOf(anchor, library[5]), members)
     }
 
+    @Test fun `a look-alike rule with another condition keeps the copy that passes it (ADR 0257)`() = runTest {
+        val (anchor, still, animated) = Triple(library[0], library[4], library[5])
+        val likeness = object : PictureLikeness by PictureLikeness.None {
+            override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) =
+                LikenessSearch.Found(listOf(LibraryMatch(still.id, 0.9f, listOf(library[8].id, animated.id))))
+        }
+        suspend fun members(rule: SmartCodexRule) =
+            smartCodexMembers(library, rule, index, smartLookAlikes(likeness, rule, library, index, LibraryScope("main", setOf("likes")), predicted))
+
+        assertEquals(listOf(animated), members(SmartCodexRule(animatedOnly = true, lookAlike = anchor.id)))
+        assertEquals(listOf(anchor, still), members(SmartCodexRule(lookAlike = anchor.id)))
+    }
+
     @Test fun `a creator rule keeps matching after its creator is linked under another primary (ADR 0257)`() {
         val primary = CreatorProfile(SourceKey.PIXIV, "artist 1", profileId = "1")
         val linked = CreatorProfile(SourceKey.PIXIV, "artist 2", profileId = "2")

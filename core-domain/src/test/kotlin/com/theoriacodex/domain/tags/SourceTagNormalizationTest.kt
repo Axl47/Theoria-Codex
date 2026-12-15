@@ -2,6 +2,7 @@ package com.theoriacodex.domain.tags
 
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,6 +21,16 @@ class SourceTagNormalizationTest {
         assertEquals("\uD83D\uDE00 \uD83D\uDE00", decodeHtmlEntities("&#128512; &#x1F600;"))
         assertTrue(sourceTagsMatch(SourceKey.GELBOORU, "jojo&#039;s_bizarre_adventure", "jojo's bizarre adventure"))
         assertEquals("jojo's_bizarre_adventure", sourceTagKey(SourceKey.RULE34XXX, "jojo&#039;s_bizarre_adventure"))
+    }
+
+    @Test
+    fun `a tag saved under one spelling is saved under every spelling of it on that source (ADR 0279)`() {
+        val keys = savedTagKeys(listOf(SourceKey.GELBOORU to "cat_ears", SourceKey.PIXIV to "VOCALOID"))
+
+        assertTrue(isSavedTag(keys, SourceKey.GELBOORU, "Cat Ears"))
+        assertTrue(isSavedTag(keys, SourceKey.PIXIV, "vocaloid"))
+        assertFalse(isSavedTag(keys, SourceKey.DANBOORU, "cat_ears"))
+        assertFalse(isSavedTag(keys, SourceKey.GELBOORU, "cat"))
     }
 
     @Test
