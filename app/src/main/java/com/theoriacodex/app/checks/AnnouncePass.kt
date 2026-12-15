@@ -1,11 +1,8 @@
 package com.theoriacodex.app.checks
 
 import android.content.Context
-import android.app.NotificationManager
 import com.theoriacodex.app.di.TheoriaAppContainer
 import com.theoriacodex.app.series.MAX_SERIES_NOTIFICATIONS_PER_PASS
-import com.theoriacodex.app.series.SERIES_NOTIFICATION_ID
-import com.theoriacodex.app.series.notifySeriesUpdates
 import com.theoriacodex.data.checks.CheckUnitId
 import com.theoriacodex.data.checks.CheckUnitKind
 import com.theoriacodex.data.checks.CheckedUnit
@@ -22,7 +19,7 @@ import com.theoriacodex.data.repository.unreadChapterArrivals
 import kotlinx.coroutines.flow.first
 
 internal class AnnouncePass(
-    private val context: Context,
+    private val notifier: UnitNotifier,
     private val alerts: UnitAlerts,
     private val unitsOf: suspend (Map<CheckUnitId, UnitAlert>) -> LiveUnits,
     private val seriesRepository: SeriesRepository?,
@@ -30,7 +27,7 @@ internal class AnnouncePass(
     private val uiRestore: UiRestoreRepository,
 ) {
     constructor(context: Context, container: TheoriaAppContainer) : this(
-        context,
+        SystemUnitNotifier(context),
         container.data.unitAlerts,
         { container.liveUnits(it) },
         container.series?.repository,
@@ -72,7 +69,7 @@ internal class AnnouncePass(
                 val entries = repository.storedEntries(input.id).unreadChapterArrivals(stored, (after + 1)..through)
                 SeriesUpdate(stored.series, entries).takeIf { entries.isNotEmpty() }
             }
-            val ids = notifySeriesUpdates(context, updates)
+            val ids = notifier.postSeries(updates)
             credited += series.filter { unit -> seriesInputs[unit.id]?.id in ids }.map { it.id }
         }
         if (posts.isNotEmpty()) {
@@ -81,7 +78,7 @@ internal class AnnouncePass(
                 unit.kind != CheckUnitKind.SERIES && unit.id !in thisPass && unit.unread > 0 &&
                     UnitAlertRules.effective(alerts[unit.id], unit.witness).pending > 0 && !UnitAlertRules.skipped(unit, alerts[unit.id], now)
             }
-            credited += postNewPosts(context, posts, carried)
+            credited += notifier.postNewPosts(posts, carried)
         }
         return credited
     }
@@ -103,15 +100,16 @@ internal class AnnouncePass(
         val current = alerts.observe().first()
         val members = unitsOf(current).units.filter { UnitAlertRules.skipped(it, current[it.id], now) }
         val fresh = members.filter { current[it.id]?.listed != true }
-        val manager = context.getSystemService(NotificationManager::class.java)
         var posted = false
         when {
-            members.isEmpty() -> cancelSkipped(context)
-            fresh.isNotEmpty() || (skippedShowing(context) && skippedShownCount(context)?.let { it != members.size } == true) -> {
-                posted = postSkipped(context, members)
-                if (posted) fresh.filter { it.kind == CheckUnitKind.SERIES }.forEach { manager.cancel(it.members.single().key, SERIES_NOTIFICATION_ID) }
+            members.isEmpty() -> notifier.cancelSkipped()
+            fresh.isNotEmpty() || skippedShownCount()?.let { it != members.size } == true -> {
+                posted = notifier.postSkipped(members)
+                if (posted) fresh.filter { it.kind == CheckUnitKind.SERIES }.forEach { notifier.cancelSeries(it.members.single().key) }
             }
         }
         alerts.setListed(members.filter { posted || current[it.id]?.listed == true }.mapTo(HashSet()) { it.id })
     }
+
+    private fun skippedShownCount(): Int? = notifier.showing().firstOrNull { it.kind == NoticeKind.SKIPPED }?.count
 }

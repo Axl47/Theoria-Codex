@@ -3,10 +3,7 @@ package com.theoriacodex.app.acceptance
 import android.content.Context
 import android.os.Bundle
 import android.util.Base64
-import android.util.Log
-import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.lifecycle.lifecycleScope
 import com.theoriacodex.app.codex.codexSharePostSnapshot
 import com.theoriacodex.app.codex.encodeCodexShareFile
 import com.theoriacodex.app.codex.parseCodexShareFile
@@ -40,7 +37,6 @@ import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.PostStorageCodec
 import com.theoriacodex.data.storage.PostStorageRecord
 import com.theoriacodex.domain.adapter.TagSuggestion
-import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -55,10 +51,7 @@ import com.theoriacodex.domain.model.VideoVariant
 import com.theoriacodex.domain.source.SiteCredentials
 import java.io.File
 import java.security.MessageDigest
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -68,25 +61,11 @@ import kotlinx.serialization.json.jsonPrimitive
 class ReleaseDataAcceptanceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val token = intent.getStringExtra("token").orEmpty()
-        val phase = intent.getStringExtra("phase").orEmpty()
-        require(token.matches(Regex("[a-f0-9]{24}")) && phase in setOf("write", "read")) { "bad token or phase: token=$token phase=$phase" }
-        val status = TextView(this).also { setContentView(it) }
-        status.text = "Checking minified data contracts"
-        lifecycleScope.launch {
-            runCatchingExceptionsPreservingCancellation {
-                withContext(Dispatchers.IO) {
-                    verifyData(File(cacheDir, "release-contract-$token"), phase)
-                    verifyCredentials(applicationContext, token, phase)
-                    verifyRoomPayloads(applicationContext, "release-contract-$token.db", phase)
-                    verifyRecordFiles(applicationContext, token, phase)
-                }
-                status.text = "Minified data contracts passed: $phase"
-                Log.i(RESULT_TAG, "PASS:$token:$phase")
-            }.onFailure { failure ->
-                status.text = "Minified data contracts failed"
-                Log.e(RESULT_TAG, "FAIL:$token:$phase:${failure.javaClass.simpleName}: ${failure.message}", failure)
-            }
+        runAcceptancePhase("Minified data contracts", setOf("write", "read")) { token, phase ->
+            verifyData(File(cacheDir, "release-contract-$token"), phase)
+            verifyCredentials(applicationContext, token, phase)
+            verifyRoomPayloads(applicationContext, "release-contract-$token.db", phase)
+            verifyRecordFiles(applicationContext, token, phase)
         }
     }
 }
@@ -450,6 +429,5 @@ private const val GSON_RECENT_SEARCH = """{"recentSearchSchemaVersion":1,"query"
 private const val ACCEPTANCE_PROFILE = "profile-main"
 private const val GSON_PROFILE = "gson-profile"
 private const val QUERY_MODE = "acceptance"
-private const val RESULT_TAG = "TheoriaReleaseData"
 private const val RELEASE_ID = 42L
 private const val REMIND_UNTIL = 123_456L
