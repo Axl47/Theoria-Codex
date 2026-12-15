@@ -1,5 +1,5 @@
 // Derived from Aniyomi (https://github.com/aniyomiorg/aniyomi), Apache License 2.0; see LICENSE-APACHE-2.0.txt in this module.
-@file:Suppress("PropertyName", "VariableNaming")
+@file:Suppress("PropertyName")
 
 package eu.kanade.tachiyomi.animesource.model
 

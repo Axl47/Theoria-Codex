@@ -182,7 +182,7 @@ internal class AniyomiStreams(
         host.work.limited(host.detached, limitMs, limits.listMs, block = block)
             .also { if (it == null) host.log("${source.name}: $what took longer than $limitMs ms") }
 
-    @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
+    @Suppress("SuspendFunSwallowedCancellation")
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
         Result.success(block())
     } catch (error: Throwable) {

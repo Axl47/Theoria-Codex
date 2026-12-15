@@ -38,7 +38,7 @@ internal class ExtensionCalls(
     private val limitMs: Long = CALL_LIMIT_MS,
     private val onChallenged: (host: String) -> Unit,
 ) {
-    @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
+    @Suppress("SuspendFunSwallowedCancellation")
     suspend fun <T : Any> calling(block: suspend () -> T): T = try {
         host.call(limitMs, block) ?: throw SourceAdapterException(SourceFailureReason.TIMED_OUT, tookLongerThan(limitMs))
     } catch (error: Throwable) {

@@ -318,7 +318,7 @@ class ExtensionRegistry(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
+    @Suppress("SuspendFunSwallowedCancellation")
     private suspend fun <T : Any> limited(
         what: String,
         runMs: Long,

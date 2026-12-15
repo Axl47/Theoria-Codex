@@ -21,7 +21,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 
-@Suppress("TooGenericExceptionCaught")
 internal inline fun <T> failingAsIo(fatal: (Throwable) -> Unit, block: () -> T): T = try {
     block()
 } catch (failure: IOException) {
@@ -78,7 +77,6 @@ class ExtensionImages(
         unanswered.clear()
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun published(source: SourceKey, caller: Call): SourceImages? = sources[source] ?: run {
         if (source in unanswered) return null
         try {
