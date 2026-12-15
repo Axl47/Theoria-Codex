@@ -36,6 +36,8 @@ interface UnifiedQueryTranslatingSourceAdapter {
 interface CreatorPostsSourceAdapter {
     fun supportsCreator(creator: CreatorProfile): Boolean = true
 
+    suspend fun creatorFromLink(linkedId: String): CreatorProfile? = null
+
     suspend fun searchCreatorPosts(
         creator: CreatorProfile,
         pageToken: String?,
