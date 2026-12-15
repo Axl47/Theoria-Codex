@@ -18,7 +18,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.ResponseBody
 
-internal class InterruptedVideoOpens : EventListener() {
+class InterruptedVideoOpens : EventListener() {
     private val client = videoHttpClient(OkHttpClient.Builder().eventListener(this).build())
     private val acquisitions = AtomicInteger()
     private val releases = AtomicInteger()
