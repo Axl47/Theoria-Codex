@@ -4,7 +4,6 @@ import android.app.Application
 import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
@@ -115,7 +114,7 @@ class ViewerKeepScreenOnTest {
         assertTrue(view.keepScreenOn)
     }
 
-    private fun showChapter(): MutableState<ViewerUiState> {
+    private fun showChapter(): ViewerTestState {
         val page = ImageRef(url = null, localPath = "/missing/page.jpg", mime = "image/jpeg")
         return showViewer(
             listOf(page, page.copy(localPath = "/missing/2.jpg")),
@@ -127,19 +126,20 @@ class ViewerKeepScreenOnTest {
         media: List<ImageRef>,
         series: ViewerSeries? = null,
         initial: (ViewerUiState) -> ViewerUiState = { it },
-    ): MutableState<ViewerUiState> {
+    ): ViewerTestState {
         val post = Post(
             id = PostId(SourceKey.NHENTAI, "chapter"), preview = media.first(), full = media.first(), media = media,
             pageUrl = null, width = 800, height = 1000, canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
         )
-        val state = mutableStateOf(initial(createViewerUiState(ViewerSessionIdentity("chapter"), listOf(post))!!.copy(series = series)))
+        val state = ViewerTestState(initial(createViewerUiState(ViewerSessionIdentity("chapter"), listOf(post))!!.copy(series = series)))
         compose.mainClock.autoAdvance = false
         compose.setContent {
             view = LocalView.current
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
-                    host = ViewerScreenHost(onAction = { state.value = reduceViewerState(state.value, it).state }),
+                    chrome = state.chrome,
+                    host = ViewerScreenHost(onAction = state::onAction),
                     config = ViewerScreenConfig(),
                 )
             }
@@ -168,7 +168,7 @@ class ViewerKeepScreenOnTest {
         try {
             val state = showChapter()
             idleFor(VIEWER_IDLE_RELEASE_MS - 60_000L)
-            change { state.value = reduceViewerState(state.value, ViewerAction.SelectMedia(1)).state }
+            change { state.onAction(ViewerAction.SelectMedia(1)) }
             idleFor(VIEWER_IDLE_RELEASE_MS - 60_000L)
             assertTrue(view.keepScreenOn)
             idleFor(120_000L)

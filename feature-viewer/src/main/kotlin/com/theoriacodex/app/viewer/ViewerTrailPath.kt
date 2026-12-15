@@ -86,7 +86,7 @@ internal fun ViewerTrailPath(
 
 @Composable
 private fun ViewerTrailSheet(trail: ViewerTrail, forks: ViewerTrailForks, onDismiss: () -> Unit, onMove: (() -> Unit) -> Unit) {
-    ActionMenuSheet(onDismiss) {
+    ActionMenuSheet(onDismiss, Modifier.feedsViewerActivity()) {
         Text(
             "Trail",
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
@@ -145,7 +145,7 @@ private fun ViewerTrailStep(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        TagActionMenu(menuOpen, actions) { menuOpen = false }
+        TagActionMenu(menuOpen, actions, Modifier.feedsViewerActivity()) { menuOpen = false }
     }
 }
 

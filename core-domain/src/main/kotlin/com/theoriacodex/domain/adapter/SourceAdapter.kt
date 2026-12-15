@@ -29,8 +29,14 @@ interface SearchMetadataSourceAdapter {
     suspend fun resolveSearchMetadata(post: Post): Post?
 }
 
+interface UnifiedQueryTranslatingSourceAdapter {
+    fun translateUnifiedQuery(query: Query): Query
+}
+
 interface CreatorPostsSourceAdapter {
     fun supportsCreator(creator: CreatorProfile): Boolean = true
+
+    suspend fun creatorFromLink(linkedId: String): CreatorProfile? = null
 
     suspend fun searchCreatorPosts(
         creator: CreatorProfile,

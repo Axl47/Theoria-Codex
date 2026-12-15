@@ -121,7 +121,7 @@ once more.
 | `ExtensionRegistry` | same | The rule for what runs: loads extensions that are on, on first use, each with 15 s to finish: a lookup of one source loads only the extension last seen offering it (`ExtensionChoices.owners`), and the whole list loads all of them. It offers the sources of the languages that are on; only those sources fetch images. One that hangs or fails is left out and says why on the Extensions page. Settings are read only for the extension whose page is open. |
 | `ExtensionLoader` | same | Loads an installed package's code from its own APK; a repo or folder file is first copied to a private read-only file (Android refuses writable code) and the copy's signer checked again. |
 | `SourceSettings`, `androidx/preference` | same | Reads a source's settings out of the holder classes and stores a changed value where the source reads it. |
-| `ExtensionHost` | same | Gives extensions what they ask the service locator for: the application, a `Json`, and an HTTP client. The client shares the system WebView's cookies for every host, as Mihon's does (see "Browser checks"). |
+| `ExtensionHost` | same | Gives extensions what they ask the service locator for: the application, a `Json`, and an HTTP client. The client derives from the app's own, sharing its connection pool and IPv4/IPv6 judgement, with Mihon's interceptors and timeouts, a queue of its own and the system WebView's cookies for every host, as Mihon's has (see "Browser checks"). |
 | `MihonSeriesSource`, `AniyomiSeriesSource` | same | Presents one extension source as the app's `SeriesSource` (`core-domain`): popular, latest and search list series, a series has details and chapters (episodes), and a chapter gives its pages when it is opened (an episode its streams). A source's search filters become the app's `SeriesFilter`s (`MihonFilters.kt`, `AniyomiFilters.kt`); a search sets the values chosen onto a list the source makes afresh, matching each by place, kind and name, and leaves one that no longer lines up at the source's default; later pages of the same search reuse that list, as Mihon does. A Mihon source's memo on a series or chapter (data it keeps to open it again) is stored with it and set back on the series or chapter rebuilt in a later run. |
 | `ExtensionImages` | same | Fetches covers and pages through the extension's own HTTP client. Each address handed to the image loader ends in a `#mihon=` tag naming the source by its full key (so sources of two kinds with the same numeric id stay apart), with a code only this install can compute; an interceptor on the app's media client answers those. Stored covers are plain addresses, tagged each time one is drawn or saved for a post (`SeriesCovers.address`), for both kinds. A tag needs only the series' source key, so this loads nothing; the source's extension alone loads when the image is first requested, and a cover whose source is not on loads as an ordinary request. |
 | App seam | `app/.../extensions/ExtensionSourceHost.kt`, `app/.../di/ExtensionSources.kt` | The application creates the host. Nothing loads at startup: the extensions that are on load once, off the main thread, the first time the Series tab asks for sources or an image address ending in `#mihon=` is requested. The manifest holds `QUERY_ALL_PACKAGES`, as Mihon does: extension packages share only a declared feature, which a `<queries>` element cannot match. |
@@ -224,6 +224,19 @@ An anime extension runs the same way with `-e animeApk extension.apk -e class
 com.theoriacodex.extensionhost.AnimeHarnessTest#animeExtensionStreamsEndToEnd`: it lists popular series, opens one,
 lists its episodes, resolves the earliest episode's streams, names what the first stream's opening bytes are, and says
 whether the extension started QuickJS. `AnimeHarnessTest#quickJsEvaluates` needs no extension.
+
+`ChallengeProbeTest` answers whether a challenged site can be passed by loading only its root in the hidden browser
+(issue 518). With the test APK installed as above, this copies the extensions the dev app installed from repos into the
+test package and probes one source:
+
+```sh
+adb -s <device> shell "run-as com.theoriacodex.debug tar -cf - -C no_backup extensions | run-as com.theoriacodex.extensionhost.test sh -c 'mkdir -p no_backup && tar -xf - -C no_backup' && am instrument -w -r -e challengeProbe <source id> -e class com.theoriacodex.extensionhost.ChallengeProbeTest com.theoriacodex.extensionhost.test/androidx.test.runner.AndroidJUnitRunner" | grep -E 'harness=|stack='
+```
+
+It prints four answers: is a page below the site's root challenged, is the root, and does the page pass once the
+browser has cleared the root, or the page itself. Two answers of "no" to the last two say nothing about the root: the
+check needs a person. A source id that is not installed, such as `0`, prints the id and name of every source that is.
+The dev app's own cookies and data are not touched.
 
 In the app, install the extension the way Mihon does, as a package (for tests, a debug build also finds a file pushed
 to `/sdcard/Android/data/com.theoriacodex.debug/files/mihon-extensions/`):

@@ -66,6 +66,8 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.tags.isSavedTag
+import com.theoriacodex.domain.tags.savedTagKeys
 
 class PostTagSheetExtras(
     val tagsInitiallyCollapsed: Boolean,
@@ -164,8 +166,9 @@ private fun rememberTagChip(
 ): @Composable (SearchTerm, Boolean) -> Unit {
     val savedTags = LocalPostTagSavedTags.current
     val saved by savedTags.saved.collectAsStateWithLifecycle(initialValue = emptySet())
+    val keys = remember(saved) { savedTagKeys(saved) }
     return { term, compact ->
-        val isSaved = term.isGeneralTag && (editor.post.id.source to term.value) in saved
+        val isSaved = term.isGeneralTag && isSavedTag(keys, editor.post.id.source, term.value)
         PostTagChip(term, translations[term.value], countOf(term), editor, isSaved, onFavoriteTagLongPress, savedTags.remove, compact)
     }
 }

@@ -19,6 +19,7 @@ import com.theoriacodex.domain.model.Post
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -29,13 +30,14 @@ class ThumbnailStatisticsRepository(
     private val delegate: StatisticsRepository,
     scope: CoroutineScope,
     private val store: StatisticsThumbnailStore,
+    snapshots: Flow<Map<String, ProfileStatisticsSnapshot>> = delegate.observeAllProfiles(),
     private val fetch: suspend (Post, File) -> Boolean,
 ) : StatisticsRepository by delegate {
     private val events = Channel<ThumbnailEvent>(Channel.UNLIMITED)
     private val thumbnails = MutableStateFlow<Map<String, String>>(emptyMap())
 
     init {
-        scope.launch { delegate.observeAllProfiles().collect { events.send(ThumbnailEvent.Snapshot(it)) } }
+        scope.launch { snapshots.collect { events.send(ThumbnailEvent.Snapshot(it)) } }
         scope.launch {
             var codexStatistics: Map<String, List<Map<String, CodexStatistics>>>? = null
             var promotions = emptySet<StatisticsPostPromotion>()

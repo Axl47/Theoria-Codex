@@ -1,8 +1,6 @@
 package com.theoriacodex.extensionhost
 
 import android.app.Application
-import com.theoriacodex.sources.http.BrowserCookieStore
-import com.theoriacodex.sources.http.ChallengeBrowser
 import com.theoriacodex.sources.http.ChallengeBrowsers
 import com.theoriacodex.sources.http.HostOutageTracker
 import eu.kanade.tachiyomi.AppInfo
@@ -10,7 +8,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
 import java.io.File
 import java.lang.reflect.InvocationTargetException
-import okhttp3.Request
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,7 +26,7 @@ class ExtensionLoaderTest {
     private val extension = ExtensionPackage("app.ext", "Ext", "1.6.1", 1, "key", File("/app.ext.apk"), ExtensionOrigin.PACKAGE, MihonKind, emptyList())
 
     private fun loader(versionName: String, versionCode: Int) =
-        ExtensionLoader.installingHost(app, versionName, versionCode, NoCookies, ChallengeBrowsers(NoCookies, NoBrowser), HostOutageTracker()) { read(it) }
+        ExtensionLoader.installingHost(app, versionName, versionCode, NoCookies, ChallengeBrowsers(NoCookies, NoBrowser), HostOutageTracker(), ::OkHttpClient) { read(it) }
 
     private fun create(type: Class<*>, kind: ExtensionKind = MihonKind) =
         loader.sources(javaClass.classLoader!!, extension.copy(kind = kind, sourceClasses = listOfNotNull(LoadableSource::class.java.name.takeIf { kind == MihonKind }, type.name)), host)
@@ -106,22 +104,6 @@ class ExtensionLoaderTest {
         loader("loader-installs", 7)
 
         assertEquals("loader-installs" to 7, AppInfo.getVersionName() to AppInfo.getVersionCode())
-    }
-
-    private object NoCookies : BrowserCookieStore {
-        override fun cookieHeader(url: String): String? = null
-
-        override fun setCookie(url: String, setCookie: String) = Unit
-
-        override fun flush() = Unit
-
-        override fun expire(url: String, name: String?) = Unit
-    }
-
-    private object NoBrowser : ChallengeBrowser {
-        override fun mayWait() = false
-
-        override fun pass(request: Request, passed: () -> Boolean, cancelled: () -> Boolean) = false
     }
 }
 

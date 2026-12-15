@@ -8,26 +8,18 @@ import android.app.job.JobService
 import android.content.Context
 import android.net.ConnectivityManager
 import com.theoriacodex.app.AppJob
+import com.theoriacodex.app.AppJobPolicy
+import com.theoriacodex.app.AppJobRunner
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import com.theoriacodex.app.applock.postPrivately
 import com.theoriacodex.app.media.appLockEnabled
 import com.theoriacodex.data.repository.CacheSettings
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.DrainProgress
-import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
-import com.theoriacodex.domain.diagnostics.Diagnostics
-import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal class SeriesDownloadScheduler(
@@ -62,44 +54,50 @@ internal class SeriesDownloadScheduler(
     }
 }
 
+internal class SeriesDownloadPolicy(
+    private val automatic: Boolean,
+    private val hideProgress: () -> Unit,
+) : AppJobPolicy<Boolean> {
+    override val area = "series"
+
+    suspend fun drain(metered: () -> Boolean, queue: suspend () -> Boolean): Boolean = (automatic && metered()) || queue()
+
+    override fun failureMessage(error: Throwable) = if (error is IOException) "Chapter downloads paused" else "Chapter downloads stopped"
+
+    override fun onEnded() = hideProgress()
+
+    override fun afterSuccess(result: Boolean) = result
+
+    override fun afterFailure(error: Throwable) = error is IOException
+
+    override fun afterStop(stopReason: Int) = stopReason != JobParameters.STOP_REASON_USER
+}
+
 class SeriesDownloadJobService : JobService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val runs = ConcurrentHashMap<Int, Job>()
+    private val runner = AppJobRunner(::jobFinished)
     private val userProgress = ConcurrentHashMap<Int, Pair<JobParameters, DrainProgress>>()
 
     override fun onStartJob(params: JobParameters): Boolean {
         active.add(this)
         showProgress(params, downloadStartingNotification(this))
-        runs[params.jobId] = scope.launch {
-            val retry = try {
-                runCatchingExceptionsPreservingCancellation { drain(params) }.getOrElse { error ->
-                    clearDownloadsWaiting(this@SeriesDownloadJobService, params.automatic)
-                    val paused = error is IOException
-                    Diagnostics.report("series", if (paused) "Chapter downloads paused" else "Chapter downloads stopped", error)
-                    paused
-                }
+        val policy = SeriesDownloadPolicy(params.automatic, hideProgress = { hideOrdinaryProgress(params) })
+        runner.start(params, policy) {
+            try {
+                policy.drain(metered = { getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered }) { drain(params) }
             } finally {
                 forgetProgress(params)
             }
-            if (!params.isUserInitiatedJob) cancelDownloadProgress(this@SeriesDownloadJobService)
-            runs.remove(params.jobId, coroutineContext.job)
-            jobFinished(params, retry)
         }
         return true
     }
 
     private suspend fun drain(params: JobParameters): Boolean {
-        val automatic = params.automatic
-        if (automatic && getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return true
         val series = (application as TheoriaAppContainerOwner).awaitAppContainer().series ?: return false
-        val result = series.downloads.drain(automatic) { progress -> showProgress(params, progress) }
+        val result = series.downloads.drain(params.automatic) { progress -> showProgress(params, progress) }
         if (result.failed.isNotEmpty()) {
             postPrivately(this, null, DOWNLOADS_FAILED_NOTIFICATION_ID) { notifyDownloadsFailed(this, result.failed, result.noSpace, it) }
         }
-        val shared = result.waiting.map { it.series }.distinct().singleOrNull()?.let { series.repository.series(it)?.series }
-        postPrivately(this, laneTag(automatic), DOWNLOADS_WAITING_NOTIFICATION_ID) {
-            showDownloadsWaiting(this, automatic, result.waiting.size, shared, it)
-        }
+        result.stopped?.let { throw it }
         return result.retry
     }
 
@@ -109,9 +107,11 @@ class SeriesDownloadJobService : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         forgetProgress(params)
-        runs.remove(params.jobId)?.cancel()
+        return runner.stop(params).also { hideOrdinaryProgress(params) }
+    }
+
+    private fun hideOrdinaryProgress(params: JobParameters) {
         if (!params.isUserInitiatedJob) cancelDownloadProgress(this)
-        return params.stopReason != JobParameters.STOP_REASON_USER
     }
 
     override fun onNetworkChanged(params: JobParameters) = Unit
@@ -119,7 +119,7 @@ class SeriesDownloadJobService : JobService() {
     override fun onDestroy() {
         active.remove(this)
         userProgress.clear()
-        scope.cancel()
+        runner.close()
         super.onDestroy()
     }
 

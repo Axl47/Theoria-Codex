@@ -65,21 +65,21 @@ private fun JsonObject.parseCreatorProfiles(): List<CreatorProfile> {
     return (get("artists") as? JsonArray)
         ?.mapNotNull { element ->
             val artist = element as? JsonObject ?: return@mapNotNull null
-            val rawDisplayName = artist["artist"].asStringOrNull() ?: return@mapNotNull null
-            val identity = canonicalHitomiArtistIdentity(rawDisplayName) ?: return@mapNotNull null
-            CreatorProfile(
-                source = SourceKey.HITOMI,
-                displayName = rawDisplayName.trim(),
-                profileId = identity,
-                profileUrl = canonicalHitomiArtistUrl(
-                    artistIdentity = identity,
-                    providerRelativeUrl = artist.stringValue("url"),
-                ),
-                uploadsQuery = "$HITOMI_ARTIST_QUERY_PREFIX$identity",
-            )
+            artist["artist"].asStringOrNull()?.let { name -> hitomiArtistProfile(name, artist.stringValue("url")) }
         }
         .orEmpty()
         .distinctBy { creator -> creator.profileId }
+}
+
+internal fun hitomiArtistProfile(displayName: String, providerRelativeUrl: String? = null): CreatorProfile? {
+    val identity = canonicalHitomiArtistIdentity(displayName) ?: return null
+    return CreatorProfile(
+        source = SourceKey.HITOMI,
+        displayName = displayName.trim(),
+        profileId = identity,
+        profileUrl = canonicalHitomiArtistUrl(artistIdentity = identity, providerRelativeUrl = providerRelativeUrl),
+        uploadsQuery = "$HITOMI_ARTIST_QUERY_PREFIX$identity",
+    )
 }
 
 private fun canonicalHitomiArtistUrl(

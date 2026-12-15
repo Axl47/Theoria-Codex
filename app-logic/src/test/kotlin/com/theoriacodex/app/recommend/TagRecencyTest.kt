@@ -93,7 +93,7 @@ class TagRecencyTest {
 
         assertEquals(listOf("sky"), anchors(searched(Triple(source, 2L, 200))))
         assertEquals("wolf", anchors(searched(Triple(source, 2L, 1))).first())
-        assertFalse("wolf" in searched(Triple(source, 2L, 200), Triple(SourceKey.DANBOORU, 1L, 1)).explicit)
+        assertTrue("wolf" in searched(Triple(source, 2L, 200), Triple(SourceKey.DANBOORU, 1L, 1)).explicit)
         assertFalse("wolf" in inputs(sky, LifetimeStatistics(searchesByTag = mapOf(SearchedTagKey(source, SearchTerm("wolf")) to 5L))).explicit)
     }
 

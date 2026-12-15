@@ -49,9 +49,10 @@ import com.theoriacodex.app.viewer.ViewerScreen
 import com.theoriacodex.app.viewer.ViewerScreenConfig
 import com.theoriacodex.app.viewer.ViewerScreenHost
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerChromeState
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.createViewerUiState
-import com.theoriacodex.app.viewer.state.reduceViewerState
+import com.theoriacodex.app.viewer.state.reduceViewer
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -283,9 +284,14 @@ private fun BenchmarkViewerFixture(
             ),
         )
     }
+    val viewerChrome = remember(posts) { mutableStateOf(ViewerChromeState()) }
     val config = remember { ViewerScreenConfig(playbackDiagnosticsEnabled = true) }
     val host = remember(posts) {
-        ViewerScreenHost(onAction = { action: ViewerAction -> viewerState = reduceViewerState(viewerState, action).state })
+        ViewerScreenHost(onAction = { action: ViewerAction ->
+            val step = reduceViewer(viewerState, viewerChrome.value, action)
+            viewerChrome.value = step.chrome
+            viewerState = step.reduction.state
+        })
     }
     Box(
         modifier = Modifier
@@ -294,6 +300,7 @@ private fun BenchmarkViewerFixture(
     ) {
         ViewerScreen(
             uiState = viewerState,
+            chrome = viewerChrome,
             host = host,
             config = config,
         )

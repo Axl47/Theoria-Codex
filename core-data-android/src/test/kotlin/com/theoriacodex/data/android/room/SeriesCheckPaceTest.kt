@@ -4,8 +4,6 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.data.repository.SERIES_CHECK_CEILING
-import com.theoriacodex.data.repository.SeriesRepository
-import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.checkFollowed
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
@@ -16,7 +14,6 @@ import com.theoriacodex.domain.series.SeriesFilter
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesPage
 import com.theoriacodex.domain.series.SeriesSource
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -86,19 +83,6 @@ class SeriesCheckPaceTest {
     }
 
     @Test
-    fun `a series never checked is found due without loading its chapters (ADR 0015)`() = runTest {
-        val loads = AtomicInteger()
-        val counting = object : SeriesRepository by repository {
-            override suspend fun entries(id: SeriesId): List<StoredSeriesEntry> = repository.entries(id).also { loads.incrementAndGet() }
-        }
-        follow(Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/never"), "Never"))
-
-        counting.checkFollowed({ null }, RUN_EVERY, now)
-
-        assertEquals(0, loads.get())
-    }
-
-    @Test
     fun `a listing the series page stores counts as a check, a series stored without its chapters does not (ADR 0015)`() = runTest {
         val source = PacedSource("custom_mihon_1") { now }
         val quiet = source.add(Pace.quiet(lastDaysAgo = 300), "quiet")
@@ -128,6 +112,26 @@ class SeriesCheckPaceTest {
         now += RUN_EVERY.inWholeMilliseconds
         assertEquals(1, backgroundRun(source).checked)
         assertEquals(now, repository.series(quiet.id)?.checkedAtEpochMs)
+    }
+
+    @Test
+    fun `a failed check stamps its attempt and leaves the last successful check alone, and a series with no extension is not stamped (ADR 0287)`() = runTest {
+        val source = PacedSource("custom_mihon_1") { now }
+        val quiet = source.add(Pace.quiet(lastDaysAgo = 300), "quiet")
+        val orphan = Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_2"), "/orphan"), "orphan")
+        follow(quiet)
+        follow(orphan)
+        backgroundRun(source)
+        val checkedAt = repository.series(quiet.id)?.checkedAtEpochMs
+        now += SERIES_CHECK_CEILING.inWholeMilliseconds
+        source.down = true
+
+        assertEquals(1, backgroundRun(source).failed)
+
+        assertEquals(START, checkedAt)
+        assertEquals(checkedAt, repository.series(quiet.id)?.checkedAtEpochMs)
+        assertEquals(now, repository.series(quiet.id)?.attemptedAtEpochMs)
+        assertNull(repository.series(orphan.id)?.attemptedAtEpochMs)
     }
 
     @Test

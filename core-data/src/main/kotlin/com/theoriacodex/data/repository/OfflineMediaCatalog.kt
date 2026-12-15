@@ -7,6 +7,7 @@ import java.io.File
 internal class OfflineMediaCatalog {
     private data class Entry(val id: PostId?, val owners: Set<String>, val media: Int, val bytes: Long, val leadPages: List<ImageRef>)
     private val entries = mutableMapOf<File, Entry>()
+    private val partials = mutableMapOf<File, OfflinePartials.Partial>()
     private val ids = mutableMapOf<PostId, Int>()
     private val ownerFolders = mutableMapOf<String, Int>()
     private val ownerPosts = mutableMapOf<String, MutableSet<PostId>>()
@@ -22,15 +23,21 @@ internal class OfflineMediaCatalog {
         }
     }
 
+    fun updatePartial(folder: File, partial: OfflinePartials.Partial?) {
+        if (partial == null) partials.remove(folder) else partials[folder] = partial
+    }
+
     fun foldersOwnedBy(owner: String): List<File> = entries.filterValues { owner in it.owners }.keys.toList()
 
     fun snapshot() = OfflineMediaSnapshot(
-        ids.size, mediaCount, bytes, ownerFolders.keys.associateWith { ownerPosts[it]?.toSet().orEmpty() }, ids.keys.toSet(),
+        ids.size, mediaCount, bytes + partials.values.sumOf { it.bytes }, ownerFolders.keys.associateWith { ownerPosts[it]?.toSet().orEmpty() }, ids.keys.toSet(),
         entries.values.mapNotNull { entry -> entry.id?.takeIf { entry.leadPages.isNotEmpty() }?.let { it to entry.leadPages } }.toMap(),
+        partials.values.groupBy { it.owner }.mapValues { (_, owned) -> owned.groupBy({ it.id }, { it.bytes }).mapValues { it.value.sum() } },
     )
 
     fun clear() {
         entries.clear()
+        partials.clear()
         ids.clear()
         ownerFolders.clear()
         ownerPosts.clear()

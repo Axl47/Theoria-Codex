@@ -5,7 +5,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -40,9 +39,19 @@ class ViewerChromeToggleSkipTest {
 
     @Test fun `a chrome toggle leaves the pages and the overlay host alone (ADR 0166)`() = assertSkips { reduce -> reduce(ViewerAction.ToggleChrome) }
 
-    @Test fun `a dwell restart in Play Next leaves the pages and the overlay host alone (ADR 0217)`() =
+    @Test fun `a chrome toggle recomposes neither the Viewer screen nor its loaded body (ADR 0289)`() {
+        val reduce = render(listOf(testPost(sourcePostId = "still")))
+        val windows = List(3) { traced { compose.runOnIdle { reduce(ViewerAction.ToggleChrome) } } }
+
+        assertTrue("the controls followed the toggle", windows.all(::reachedTheControls))
+        val body = setOf("ViewerScreen", "ViewerLoadedScreen").map { "com.theoriacodex.app.viewer.$it" }.toSet()
+        assertEquals(List(3) { emptySet<String>() }, windows.map { it.toSet() intersect body })
+    }
+
+    @Test fun `a touch in Play Next leaves the pages and the overlay host alone (ADR 0281)`() =
         assertSkips(ViewerAction.SetPlaybackMode(com.theoriacodex.app.viewer.state.ViewerPlaybackMode.NEXT)) { reduce ->
-            reduce(ViewerAction.RestartDwell(123_456L, interacting = true))
+            reduce(ViewerAction.SetBlocker(com.theoriacodex.app.viewer.state.ViewerBlocker.TOUCHING, active = true))
+            reduce(ViewerAction.SetBlocker(com.theoriacodex.app.viewer.state.ViewerBlocker.TOUCHING, active = false))
             reduce(ViewerAction.ToggleChrome)
         }
 
@@ -60,15 +69,17 @@ class ViewerChromeToggleSkipTest {
         val reduce = render(listOf(testPost(sourcePostId = "still")), *setup)
         val windows = List(3) { traced { compose.runOnIdle { change(reduce) } } }
 
-        assertTrue("the change recomposed something", windows.all { executed -> executed.any { it.endsWith(".ViewerLoadedScreen") } })
+        assertTrue("the change recomposed something", windows.all(::reachedTheControls))
         val skipped = listOf("ViewerChromeOverlays", "ViewerContentSurface", "ViewerPostPagerSurface", "ViewerPostPage").map { "com.theoriacodex.app.viewer.$it" }.toSet()
         assertEquals(emptySet<String>(), windows.map { it.toSet() intersect skipped }.reduce { every, window -> every intersect window })
     }
 
+    private fun reachedTheControls(executed: List<String>) = executed.any { it.endsWith(".ViewerTopBarOverlay") }
+
     private fun render(posts: List<Post>, vararg setup: ViewerAction): (ViewerAction) -> Unit {
         val launch = ViewerSession(posts, ViewerLaunchContext("q", 0, ViewerStreamSource.SEARCH, 0), sessionId = "toggle")
-        val state = mutableStateOf(setup.fold(reduceViewerState(ViewerUiState.Empty, launch.toReplaceViewerSessionAction()).state) { current, action -> reduceViewerState(current, action).state })
-        val reduce: (ViewerAction) -> Unit = { action -> state.value = reduceViewerState(state.value, action).state }
+        val state = ViewerTestState(setup.fold(reduceViewerState(ViewerUiState.Empty, launch.toReplaceViewerSessionAction()).state) { current, action -> reduceViewerState(current, action).state })
+        val reduce: (ViewerAction) -> Unit = { action -> state.onAction(action) }
         Composer.setTracer(object : CompositionTracer {
             override fun isTraceInProgress(): Boolean = tracing
             override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) { executed += info.substringBefore(" (") }
@@ -78,7 +89,7 @@ class ViewerChromeToggleSkipTest {
             val host = remember { ViewerScreenHost(onAction = reduce) }
             val config = remember { ViewerScreenConfig() }
             val contextActions = remember { ViewerContextActions() }
-            MaterialTheme { ViewerScreen(uiState = state.value, host = host, config = config, contextActions = contextActions) }
+            MaterialTheme { ViewerScreen(uiState = state.value, chrome = state.chrome, host = host, config = config, contextActions = contextActions) }
         }
         compose.waitForIdle()
         return reduce

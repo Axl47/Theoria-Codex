@@ -331,7 +331,7 @@ class SeriesPageViewModelTest {
     }
 
     @Test
-    fun anAnimeOffersDownloadsLikeAMangaButNoAutomaticOnes() = runTest {
+    fun aFollowedAnimeOffersDownloadsLikeAMangaAutomaticOnesIncluded() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         fun page(source: String): SeriesPageViewModel {
             val id = SeriesId(SourceKey.parseOrThrow(source), "/title/1")
@@ -348,8 +348,8 @@ class SeriesPageViewModelTest {
         val collecting = launch { viewModel.state.collect {} }
         advanceUntilIdle()
         assertEquals(states.first(), viewModel.state.value.downloads)
-        assertFalse(viewModel.state.value.offersDownloadNew)
-        assertTrue(SeriesPageState(stored = followed).offersDownloadNew)
+        assertTrue(viewModel.state.value.offersDownloadNew)
+        assertFalse(SeriesPageState(stored = followed.copy(followed = false)).offersDownloadNew)
         collecting.cancel()
     }
 

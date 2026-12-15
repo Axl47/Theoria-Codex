@@ -109,6 +109,9 @@ class RoomUpgradeJourneyTest {
     @Test fun `a library from before description search keeps its pictures and has no descriptions, which follow their post`() =
         RoomMigrationScenarios.descriptionVectorsArriveEmpty(helper)
 
+    @Test fun `a series stored before attempt times keeps everything and has no failed check on record (ADR 0287)`() =
+        RoomMigrationScenarios.attemptTimesArriveEmpty(helper)
+
     @Test fun `registered migrations step one version at a time from 12 to the version a new library is created at, each with a scenario (ADR 0012)`() {
         val created = createdVersion(ApplicationProvider.getApplicationContext<Context>())
         val steps = TheoriaRoomDatabase.MIGRATIONS.map { it.startVersion to it.endVersion }

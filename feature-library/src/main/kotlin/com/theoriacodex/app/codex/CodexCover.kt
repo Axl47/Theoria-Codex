@@ -2,6 +2,7 @@ package com.theoriacodex.app.codex
 
 import com.theoriacodex.app.media.normalizeMediaUrl
 import com.theoriacodex.app.media.previewMediaDeliveryPlan
+import com.theoriacodex.data.repository.postCacheReadKeys
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
@@ -35,11 +36,10 @@ fun resolveNamedCodexCoverCandidates(
 ): List<CodexCoverCandidate> {
     val thumbnailDirectory = storageDirectory.resolve("cache/thumbnails")
     val prefix = "${name}_"
-    val customSources = thumbnailFiles.asSequence()
+    val cachedSources = thumbnailFiles.asSequence()
         .filter { file -> file.name.startsWith(prefix) }
         .mapNotNull { file -> SourceKey.parse(file.name.removePrefix(prefix).substringBefore('.')) }
-        .filter(SourceKey::isCustom)
-    val sources = (SourceKey.builtIns.asSequence() + customSources).distinct().sorted().toList()
+    val sources = (SourceKey.builtIns.asSequence() + cachedSources).distinct().sorted().toList()
     return sources.flatMap { source ->
         val key = "$prefix${source.id}"
         buildList {
@@ -62,16 +62,14 @@ private fun MutableList<CodexCoverCandidate>.addPostCoverCandidates(
     thumbnailDirectory: File,
     thumbnailFiles: List<File>,
 ) {
-    val key = "${post.id.source.id}_${post.id.sourcePostId}"
-    thumbnailFiles
-        .firstOrNull { file ->
-            file.isFile && file.name.startsWith("$key.") && !file.name.endsWith(".url")
-        }
-        ?.let { add(CodexCoverCandidate.LocalFile(it)) }
-
-    val remotePointer = thumbnailDirectory.resolve("$key.url")
-    if (remotePointer.exists()) {
-        runCatching { remotePointer.readText().trim() }
+    val keys = postCacheReadKeys(post.id)
+    keys.forEach { key ->
+        thumbnailFiles
+            .firstOrNull { file -> file.isFile && file.name.startsWith("$key.") && !file.name.endsWith(".url") }
+            ?.let { add(CodexCoverCandidate.LocalFile(it)) }
+    }
+    keys.forEach { key ->
+        runCatching { thumbnailDirectory.resolve("$key.url").takeIf(File::exists)?.readText()?.trim() }
             .getOrNull()
             ?.takeIf(String::isNotBlank)
             ?.let { addLocationCandidate(post.id.source, it) }

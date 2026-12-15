@@ -1,9 +1,12 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.data.repository.FileBackedCacheRepository
+import com.theoriacodex.data.repository.postCacheKey
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -63,6 +66,35 @@ class CodexCoverTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun `posts whose source and post ids once joined into one file name each keep their own cached cover (ADR 0243)`() = runTest {
+        val cache = FileBackedCacheRepository(tempFolder.root)
+        val posts = listOf(
+            post(SourceKey.parseOrThrow("custom_a"), "b_1", "https://example.test/first.jpg"),
+            post(SourceKey.parseOrThrow("custom_a_b"), "1", "https://example.test/second.jpg"),
+        )
+        posts.forEach { post ->
+            val bytes = tempFolder.newFile().apply { writeText(post.id.source.id) }
+            cache.cacheThumbnail(post.copy(preview = post.preview.copy(localPath = bytes.absolutePath)))
+        }
+
+        val covers = posts.map { post -> resolveCodexCoverCandidates(tempFolder.root, listOf(post)).first() }
+
+        assertEquals(posts.map { it.id.source.id }, covers.map { (it as CodexCoverCandidate.LocalFile).file.readText() })
+    }
+
+    @Test
+    fun `a thumbnail saved under its legacy name still covers its post, after the current one (ADR 0243)`() {
+        val post = post(source = SourceKey.AIBOORU, id = "saved", previewUrl = "https://example.test/preview.jpg")
+        val thumbnailDirectory = tempFolder.newFolder("cache", "thumbnails")
+        val legacy = thumbnailDirectory.resolve("AIBOORU_saved.webp").apply { writeBytes(byteArrayOf(1)) }
+        val current = thumbnailDirectory.resolve("${postCacheKey(post.id)}.jpg").apply { writeBytes(byteArrayOf(2)) }
+
+        val localFiles = resolveCodexCoverCandidates(tempFolder.root, listOf(post)).filterIsInstance<CodexCoverCandidate.LocalFile>()
+
+        assertEquals(listOf(CodexCoverCandidate.LocalFile(current), CodexCoverCandidate.LocalFile(legacy)), localFiles)
     }
 
     private fun post(
