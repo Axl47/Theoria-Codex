@@ -2,9 +2,9 @@ package eu.kanade.tachiyomi.network.interceptor
 
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.extensionhost.ExtensionHost
+import com.theoriacodex.extensionhost.NoCookies
 import com.theoriacodex.extensionhost.answering
 import com.theoriacodex.extensionhost.cannedResponse
-import com.theoriacodex.sources.http.BrowserCookieStore
 import com.theoriacodex.sources.http.ChallengeBrowser
 import com.theoriacodex.sources.http.ChallengeBrowsers
 import com.theoriacodex.sources.http.ChallengePass
@@ -55,7 +55,7 @@ class HostInterceptorsTest {
         val outages = HostOutageTracker()
         outages.record("https://standing.test/", HostOutageKind.CHALLENGE)
         val sent = mutableListOf<String>()
-        val client = ExtensionHost.extensionClient(NoCookies, ChallengeBrowsers(NoCookies, browser), outages).newBuilder()
+        val client = ExtensionHost.extensionClient(::OkHttpClient, NoCookies, ChallengeBrowsers(NoCookies, browser), outages).newBuilder()
             .addInterceptor(answering { request ->
                 sent += request.url.host
                 cannedResponse(request, code = 403).newBuilder().header("cf-mitigated", "challenge").build()
@@ -187,16 +187,6 @@ class HostInterceptorsTest {
         )
         client.newCall(request).execute().close()
         return seen
-    }
-
-    private object NoCookies : BrowserCookieStore {
-        override fun cookieHeader(url: String): String? = null
-
-        override fun setCookie(url: String, setCookie: String) = Unit
-
-        override fun flush() = Unit
-
-        override fun expire(url: String, name: String?) = Unit
     }
 
     private object NoBrowser : ChallengeBrowser {
