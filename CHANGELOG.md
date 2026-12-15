@@ -99,10 +99,16 @@
 - Restored Codex source and language filters are no longer cleared while a Codex is still loading.
 - A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
 - A download asked for while that series or chapter was being deleted is no longer lost.
+- Play and More like this Codex on a Smart Codex use all of its posts right after the app starts. Before, posts matched by a Picture Tag or as look-alikes could be missing.
+- A Smart Codex of look-alikes now says when picture matching failed, instead of saying it isn't ready yet.
 - A new profile's For You starts from trending tags again, instead of from searches saved in another profile. A saved search shapes a profile's For You once that profile has run it, or has liked or saved a post with its tag.
 - One saved post with a missing save date no longer keeps For You from learning from the rest of your Library.
 - Videos whose file leaves their length unknown or damaged no longer show a made-up duration, such as 49 days.
 - Some WebM videos that showed no duration now show it.
+- The notification for downloads waiting on an extension now appears as soon as that extension is off and goes away as soon as it is back on. Before, it changed only when a download ran, and could stay after the extension was on again.
+- When a storage problem interrupts downloading, downloads that had already failed are still reported.
+- A download that keeps failing for at least three days now stops retrying and is reported as failed. Before, it stayed queued forever. One that waits for an extension you turned off stays queued.
+- If the app closes in the middle of switching a series' source, the old source's downloads are now removed at the next start. Before, they stayed and kept taking up storage.
 
 ## [2.3.0] - 2026-12-05
 
