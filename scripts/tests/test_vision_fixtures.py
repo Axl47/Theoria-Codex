@@ -15,7 +15,7 @@ ACTIVITY = ROOT / "app/src/releaseAcceptance/java/com/theoriacodex/app/acceptanc
 
 
 def activity_constant(name: str) -> int:
-    match = re.search(rf"^private const val {name} = (\d+)$", ACTIVITY.read_text(encoding="utf-8"), re.MULTILINE)
+    match = re.search(rf"^(?:private|internal) const val {name} = (\d+)$", ACTIVITY.read_text(encoding="utf-8"), re.MULTILINE)
     if match is None:
         raise AssertionError(f"{name} is no longer a plain integer constant in {ACTIVITY.name}")
     return int(match.group(1))
