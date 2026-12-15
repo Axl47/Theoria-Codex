@@ -65,6 +65,8 @@ class HitomiSourceAdapter(
         supportsSortTop = true,
         supportsSortRandom = true,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = true,
+        listingOmitsPages = true,
         animatedTerm = AnimatedSearchTerm(SearchTerm("anime", SearchFacet.TYPE, HITOMI_TYPE_NAMESPACE)),
     )
 
@@ -221,6 +223,10 @@ class HitomiSourceAdapter(
     }
 
     override fun supportsCreator(creator: CreatorProfile): Boolean = creator.canonicalHitomiArtistIdentity() != null
+
+    override suspend fun creatorFromLink(linkedId: String): CreatorProfile? = sourceCall(callContext) {
+        hitomiArtistProfile(linkedId)
+    }
 
     override suspend fun searchCreatorPosts(
         creator: CreatorProfile,

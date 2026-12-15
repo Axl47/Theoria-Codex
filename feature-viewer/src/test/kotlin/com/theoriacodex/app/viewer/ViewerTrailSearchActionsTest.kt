@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,10 +12,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import com.theoriacodex.app.ui.navigation.LocalTrailOpener
-import com.theoriacodex.app.ui.navigation.TrailOpener
-import com.theoriacodex.app.ui.navigation.TrailOutcome
-import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
@@ -41,10 +38,9 @@ class ViewerTrailSearchActionsTest {
 
     private fun show(crumbs: List<ViewerCrumb>, levelQuery: Query? = query) = compose.setContent {
         CompositionLocalProvider(
-            LocalTrailOpener provides TrailOpener { TrailOutcome.Opened },
             LocalTrailSearchActions provides TrailSearchActions({ saved += it; savedNow = true }, { opened += it }, { savedNow }),
         ) {
-            ViewerTrailRow(post("p", SourceKey.DANBOORU), emptyList(), ViewerTrail(crumbs, levelQuery, {}), emptySet(), ViewerTrailForks(), { interactions++ })
+            Row { ViewerTrailSearchButtons(ViewerTrail(crumbs, levelQuery, {})) { interactions++ } }
         }
     }
 

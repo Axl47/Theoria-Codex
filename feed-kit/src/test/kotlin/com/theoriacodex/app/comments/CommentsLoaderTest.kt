@@ -161,6 +161,8 @@ private class FakeCommentsAdapter(
     override val capabilities = SourceCapabilities(
         supportsSortNewest = true, supportsSortPopular = false, supportsSortTop = false, supportsSortRandom = false,
         supportsExcludeTagsServerSide = false,
+        mediaLinksExpire = false,
+        listingOmitsPages = false,
     )
     val requests = mutableListOf<String>()
     var failNext = false

@@ -66,6 +66,7 @@ class MainActivity : ViewerHostActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.hasIncomingPayload()) (application as? TheoriaApplication)?.startupFeedPrefetch?.stop()
         setIntent(intent)
         deliveries.receive(intent)
     }
@@ -119,6 +120,8 @@ internal class IncomingDeliveries {
         const val PENDING_URI_KEY = "incoming_delivery_uri"
     }
 }
+
+internal fun Intent.hasIncomingPayload(): Boolean = isImageShare() || incomingPayloadUri() != null
 
 internal fun Intent.incomingPayloadUri(): Uri? {
     data?.let { return it }

@@ -49,11 +49,11 @@ class RepositoryTest(unittest.TestCase):
 
 
 class CheckTest(RepositoryTest):
-    def test_a_complete_doc_passes_adr_0268(self) -> None:
+    def test_a_complete_doc_passes_adr_0299(self) -> None:
         self.record("0002-gone.md", status="Superseded by [0001](0001-a.md)")
         self.assertEqual([], self.problems())
 
-    def test_live_record_linked_by_no_doc_fails_adr_0268(self) -> None:
+    def test_live_record_linked_by_no_doc_fails_adr_0299(self) -> None:
         self.record("0002-b.md")
         self.assertEqual(
             ["docs/adr/0002-b.md: no subsystem doc links this record. Link it as [0002] from the doc whose rule it supports; "
@@ -61,7 +61,7 @@ class CheckTest(RepositoryTest):
             self.problems(),
         )
 
-    def test_superseded_record_link_fails_adr_0268(self) -> None:
+    def test_superseded_record_link_fails_adr_0299(self) -> None:
         self.record("0001-a.md", status="Superseded by [0002](0002-b.md)")
         self.record("0002-b.md")
         self.write(DOC, doc(invariants=f"- Runs. {LINK} [0002](../adr/0002-b.md)"))
@@ -70,15 +70,15 @@ class CheckTest(RepositoryTest):
             self.problems(),
         )
 
-    def test_link_to_a_non_record_fails_adr_0268(self) -> None:
+    def test_link_to_a_non_record_fails_adr_0299(self) -> None:
         self.write(DOC, doc(invariants=f"- Runs. {LINK} [0009](../adr/0009-missing.md)"))
         self.assertEqual([f"{DOC}: links `../adr/0009-missing.md`, which is not a record. Correct the link."], self.problems())
 
-    def test_link_text_must_be_the_number_adr_0268(self) -> None:
+    def test_link_text_must_be_the_number_adr_0299(self) -> None:
         self.write(DOC, doc(invariants="- Runs. [ADR 1](../adr/0001-a.md)"))
         self.assertEqual([f"{DOC}: the link to docs/adr/0001-a.md must read [0001], not [ADR 1]."], self.problems())
 
-    def test_invariant_without_a_record_fails_adr_0268(self) -> None:
+    def test_invariant_without_a_record_fails_adr_0299(self) -> None:
         self.write(DOC, doc(invariants=f"### Topic\n\n- Runs. {LINK}\n- Never stops,\n  even on Sundays."))
         self.assertEqual(
             [f"{DOC}: invariant `- Never stops, even on Sundays....` links no record. Link the record that guards it, "
@@ -86,7 +86,7 @@ class CheckTest(RepositoryTest):
             self.problems(),
         )
 
-    def test_missing_code_map_path_and_symbol_fail_adr_0268(self) -> None:
+    def test_missing_code_map_path_and_symbol_fail_adr_0299(self) -> None:
         self.write(DOC, doc(code_map="- `core/src/gone/`: `SearchModel`\n- `core/src/a/Search.kt`: `SearchModel.stop`, `SearchModel.run`"))
         self.assertEqual(
             [f"{DOC}: `core/src/gone/` does not exist. Correct the path, or drop the line if the code is gone.",
@@ -94,7 +94,7 @@ class CheckTest(RepositoryTest):
             self.problems(),
         )
 
-    def test_moved_code_map_path_names_its_new_place_adr_0268(self) -> None:
+    def test_moved_code_map_path_names_its_new_place_adr_0299(self) -> None:
         self.write(DOC, doc(code_map="- `core/src/a/Search.kt`: `SearchModel.run`\n- `core/src/a/Old.kt`\n- `core/src/c/Gone.kt`"))
         problems = self.problems({"core/src/a/Old.kt": "core/src/a/Find.kt"}, {"core/src/c/Gone.kt"})
         self.assertEqual(
@@ -105,11 +105,11 @@ class CheckTest(RepositoryTest):
             problems,
         )
 
-    def test_code_map_without_paths_fails_adr_0268(self) -> None:
+    def test_code_map_without_paths_fails_adr_0299(self) -> None:
         self.write(DOC, doc(code_map="- The search code."))
         self.assertIn(f"{DOC}: \"Code map\" names no path; see docs/subsystems/README.md.", self.problems())
 
-    def test_unverifiable_backtick_fails_adr_0268(self) -> None:
+    def test_unverifiable_backtick_fails_adr_0299(self) -> None:
         self.write(".github/workflows/verify.yml", "")
         prose = (
             "- `SearchModel.run` and `core/src/b/` and `.github/workflows/verify.yml` exist, so does `settings.gradle.kts`.\n"
@@ -125,7 +125,7 @@ class CheckTest(RepositoryTest):
             [problem for problem in self.problems() if "invariant" not in problem],
         )
 
-    def test_unmapped_module_fails_adr_0268(self) -> None:
+    def test_unmapped_module_fails_adr_0299(self) -> None:
         self.write("settings.gradle.kts", 'include(":core")\ninclude(":other-kit")\n')
         self.assertEqual(
             ["settings.gradle.kts includes :other-kit, but no subsystem doc's \"Code map\" names a path under `other-kit/`. "
@@ -133,7 +133,7 @@ class CheckTest(RepositoryTest):
             self.problems(),
         )
 
-    def test_sections_must_be_complete_and_in_order_adr_0268(self) -> None:
+    def test_sections_must_be_complete_and_in_order_adr_0299(self) -> None:
         expected = [
             f"{DOC}: its sections must be {', '.join(check_subsystems.HEADINGS)}, in that order; see docs/subsystems/README.md."
         ]
@@ -144,7 +144,7 @@ class CheckTest(RepositoryTest):
                 self.write(DOC, doc(headings=headings))
                 self.assertEqual(expected, self.problems())
 
-    def test_doc_over_the_line_cap_fails_adr_0268(self) -> None:
+    def test_doc_over_the_line_cap_fails_adr_0299(self) -> None:
         text = doc()
         padded = text + "\n" * (check_subsystems.MAX_LINES - len(text.splitlines()))
         self.write(DOC, padded)
@@ -156,7 +156,7 @@ class CheckTest(RepositoryTest):
             self.problems(),
         )
 
-    def test_readme_must_link_every_doc_adr_0268(self) -> None:
+    def test_readme_must_link_every_doc_adr_0299(self) -> None:
         self.write("docs/subsystems/README.md", "A mentions a.md without linking it.\n")
         self.assertEqual([f"docs/subsystems/README.md does not link {DOC}; list it there."], self.problems())
 
@@ -171,7 +171,7 @@ class NotesTest(RepositoryTest):
             [sys.executable, str(SCRIPTS_DIR / "check_subsystems.py"), "--base", "HEAD"], cwd=self.root, capture_output=True, text=True
         )
 
-    def test_notes_name_docs_mapping_edited_code_adr_0268(self) -> None:
+    def test_notes_name_docs_mapping_edited_code_adr_0299(self) -> None:
         self.write("docs/subsystems/README.md", "[a.md](a.md) [b.md](b.md) [c.md](c.md)\n")
         self.write("docs/subsystems/b.md", doc(code_map="- `core/src/a/Search.kt`: `SearchModel`"))
         self.write("docs/subsystems/c.md", doc(invariants=f"- `otherValue` is one. {LINK}", code_map="- `core/src/b/`: `otherValue`"))
@@ -189,7 +189,7 @@ class NotesTest(RepositoryTest):
             (result.returncode, result.stderr),
         )
 
-    def test_notes_name_docs_linking_an_edited_record_adr_0268(self) -> None:
+    def test_notes_name_docs_linking_an_edited_record_adr_0299(self) -> None:
         self.commit()
         self.record("0001-a.md", status="Accepted, edited")
         self.record("0002-new.md")
@@ -208,7 +208,7 @@ class NotesTest(RepositoryTest):
 
 
 class WiringTest(unittest.TestCase):
-    def test_policy_checks_run_the_subsystem_check_adr_0268(self) -> None:
+    def test_policy_checks_run_the_subsystem_check_adr_0299(self) -> None:
         policy = (REPOSITORY_ROOT / "scripts/policy_checks.sh").read_text(encoding="utf-8")
         hook = (REPOSITORY_ROOT / "scripts/hooks/pre-push").read_text(encoding="utf-8")
         check = (REPOSITORY_ROOT / "scripts/check.sh").read_text(encoding="utf-8")

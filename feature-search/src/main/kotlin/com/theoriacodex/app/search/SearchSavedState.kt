@@ -19,7 +19,7 @@ internal object SearchSavedStateKeys {
     const val SCROLL_OFFSET = "search_scroll_offset"
 }
 
-internal object SearchSavedQueryCodec {
+object SearchSavedQueryCodec {
     private const val NULL = "~"
     private const val LAST_DAYS = "last:"
 

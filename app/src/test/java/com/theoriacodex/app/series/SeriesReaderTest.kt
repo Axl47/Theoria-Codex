@@ -7,7 +7,9 @@ import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.ViewerStripMark
 import com.theoriacodex.app.viewer.decodeViewerPostId
 import com.theoriacodex.app.viewer.encodeViewerPostId
+import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.app.viewer.requiresLazyMediaResolution
+import com.theoriacodex.data.repository.HLS_MIME
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.PageFraction
 import com.theoriacodex.data.repository.SeriesRepository
@@ -219,7 +221,7 @@ class SeriesReaderTest {
         assertEquals(ViewerSeries.Watching(starts, seriesTitle = "Title"), session.series)
         assertEquals(emptyMap<PostId, Int>(), session.initialMediaIndices)
         assertEquals(emptyMap<PostId, ViewerStripMark>(), session.stripMarks)
-        assertTrue(session.posts.all { it.mediaCount == 1 && it.media.isEmpty() && requiresLazyMediaResolution(it) })
+        assertTrue(session.posts.all { it.mediaCount == 1 && it.media.isEmpty() && requiresLazyMediaResolution(it, MediaLookupSources.None) })
     }
 
     @Test
@@ -231,7 +233,7 @@ class SeriesReaderTest {
 
         assertEquals(1, episodes.asked)
         assertEquals(listOf("1080p", "720p"), opened.media.single().streams.map { it.label })
-        assertFalse(requiresLazyMediaResolution(opened))
+        assertFalse(requiresLazyMediaResolution(opened, MediaLookupSources.None))
     }
 
     @Test
@@ -300,6 +302,22 @@ class SeriesReaderTest {
         assertTrue(resolved.media.all { isLikelyImageLocation(it.mime, checkNotNull(it.localPath)) })
         assertEquals("https://cover.test#loadable", resolved.preview.url)
         assertEquals(pagesOf("/c1"), store.withoutOfflineLocations(resolved).media)
+    }
+
+    @Test
+    fun `a downloaded chapter its source no longer lists opens from its files, where the base refused it, and one not downloaded still does not (ADR 0027)`() = runTest {
+        val entries = listOf(chapter, StoredSeriesEntry(SeriesEntry("/c2", "Ch. 2"), sourceOrder = 1, firstSeenAtEpochMs = 0))
+        val delisted = object : SeriesRepository by StoredOnly(StoredSeries(Series(id, "Title")), entries) {
+            override suspend fun listedEntry(id: SeriesId, address: String): StoredSeriesEntry? = null
+        }
+        download("/c1")
+        val reader = SeriesReader(dependencies(delisted, { error("No extension may load") }))
+
+        val resolved = checkNotNull(reader.resolve(seriesQueryHash(id), PostId(source, "/c1")))
+
+        assertEquals(pagesOf("/c1").map { it.url }, resolved.media.map { File(checkNotNull(it.localPath)).readText() })
+        val missing = runCatching { reader.resolve(seriesQueryHash(id), PostId(source, "/c2")) }.exceptionOrNull()
+        assertEquals("This entry is no longer listed", missing?.message)
     }
 
     @Test
@@ -408,6 +426,19 @@ class SeriesReaderTest {
         assertEquals(emptyMap<String, String>(), offline.headers)
         assertEquals(listOf("English"), offline.subtitles.map { it.label })
         assertTrue(offline.subtitles.single().url.endsWith("1.vtt"))
+    }
+
+    @Test
+    fun aDownloadedEpisodeOpensWithItsExtraAudioTracksWhileItsExtensionIsGone_adr_0298() = runTest {
+        fun saved(mime: String, label: String? = null) = ImageRef(url = null, localPath = null, mime = mime, label = label)
+        val media = listOf(saved("video/mp4", "1080p"), saved(HLS_MIME, "English"), saved("video/mp2t"), saved("audio/mp4", "Audio 2"), saved("text/vtt", "English"))
+        store().save(downloadedEpisodePostOf(media), media, seriesOfflineOwner(anime)) { ref, file -> file.writeText("bytes"); ref.mime }
+        val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(anime, "Title")), listOf(episode(1, 0))), { error("No extension may load") }))
+
+        val offline = checkNotNull(reader.resolve(seriesQueryHash(anime), PostId(anime.source, "/e1"))).media.single().streams.single()
+
+        assertEquals(listOf("English" to "1.m3u8", "Audio 2" to "3.m4a"), offline.audioTracks.map { it.label to it.url.substringAfterLast('/') })
+        assertEquals(listOf("4.vtt"), offline.subtitles.map { it.url.substringAfterLast('/') })
     }
 
     private fun downloadedEpisodePostOf(media: List<ImageRef>) =

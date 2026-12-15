@@ -23,8 +23,11 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
         wrapper = scripts / "verify_ci_emulator.sh"
         wrapper.write_text(wrapper.read_text().replace("readonly probe_timeout=10", "readonly probe_timeout=1")
                            .replace("readonly readiness_timeout=60", "readonly readiness_timeout=2"))
+        (self.root / "gradle").mkdir()
+        shutil.copyfile(REPO / "gradle/libs.versions.toml", self.root / "gradle/libs.versions.toml")
         self.executable(scripts / "verify_debug_device.sh", "#!/bin/sh\nprintf '%s' \"$*\" > delegated\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
         self.executable(scripts / "verify_release_acceptance_device.sh", "#!/bin/sh\necho acceptance > delegated\n")
+        self.executable(scripts / "repeat_device_test.sh", "#!/bin/sh\nprintf '%s|' probe \"$@\" > delegated\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
         self.avd = self.root / "avd"
         (self.avd / "test.avd").mkdir(parents=True)
         (self.avd / "test.ini").write_text("target=android-37.0\n")
@@ -49,9 +52,10 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
             if args[:1]==['logcat']:
                 print('system log fixture',flush=True)
                 time.sleep(60)
-            elif args==['shell','getprop','ro.kernel.qemu']:print('1')
+            elif args==['shell','getprop','ro.kernel.qemu']:print('1' if serial.startswith('emulator-') else '')
             elif args==['shell','settings','put','global','hide_error_dialogs','1']:pathlib.Path('dialogs-hidden').touch()
             elif args==['shell','getprop','ro.build.version.sdk']:print('37')
+            elif args==['shell','getprop']:print('[ro.boot.qemu.hwcodec.avcdec]: [2]')
             elif args==['shell','am','get-current-user']:print('0')
             elif args==['shell','am','get-started-user-state','0']:print('RUNNING_UNLOCKED')
             elif args==['shell','pm','path','android']:print('package:/system/framework/framework-res.apk')
@@ -76,8 +80,8 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
         path.write_text(contents)
         path.chmod(0o755)
 
-    def run_wrapper(self, **environment):
-        return subprocess.run(["bash", "scripts/verify_ci_emulator.sh", "debug"], cwd=self.root,
+    def run_wrapper(self, owner="debug", **environment):
+        return subprocess.run(["bash", "scripts/verify_ci_emulator.sh", owner], cwd=self.root,
                               env={**self.environment, **environment}, text=True, capture_output=True, timeout=10)
 
     def test_healthy_emulator_delegates_without_hiding_test_failure(self):
@@ -86,11 +90,17 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
         self.assertEqual("all", (self.root / "delegated").read_text())
         self.assertTrue((self.root / "dialogs-hidden").exists())
         evidence = self.root / "build/reports/ci-emulator/debug"
-        for name in ("avd.ini", "avd-config.ini", "logcat.txt", "memory-before.txt", "memory-after.txt", "system-server-crash.txt",
-                     "host-after.txt"):
+        for name in ("avd.ini", "avd-config.ini", "getprop.txt", "logcat.txt", "memory-before.txt", "memory-after.txt",
+                     "system-server-crash.txt", "host-after.txt"):
             self.assertTrue((evidence / name).is_file(), name)
         self.assertEqual("23", (evidence / "verdict").read_text().strip())
         self.assertFalse((self.root / "dialogs-closed").exists())
+
+    def test_probe_runs_the_requested_class_on_a_ready_emulator_and_keeps_its_result(self):
+        result = self.run_wrapper("probe", PROBE_OWNER="app", PROBE_CLASS="a.b.SomeTest", PROBE_REPEAT="20", FAKE_TEST_EXIT="1")
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertEqual("probe|app|a.b.SomeTest|20|", (self.root / "delegated").read_text())
+        self.assertTrue((self.root / "build/reports/ci-emulator/probe/logcat.txt").is_file())
 
     def test_emulator_lost_after_tests_leaves_no_verdict_for_the_retry(self):
         result = self.run_wrapper(FAKE_LOST="after-tests", FAKE_TEST_EXIT="1")
@@ -147,9 +157,10 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
         self.assertIn("requires a 4 GiB AVD", result.stderr)
         self.assertFalse((self.root / "delegated").exists())
 
-    def test_physical_device_is_refused_even_in_ci(self):
+    def test_physical_device_is_refused_even_in_ci_adr_0286(self):
         result = self.run_wrapper(FAKE_SERIAL="physical-phone", ANDROID_SERIAL="physical-phone")
         self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("physical-phone (not an emulator)", result.stderr)
         self.assertFalse((self.root / "delegated").exists())
         self.assertFalse((self.root / "build").exists())
 

@@ -1,6 +1,7 @@
 package com.theoriacodex.app.media
 
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
+import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.app.viewer.requiresLazyMediaResolution
 import com.theoriacodex.app.viewer.viewerPlayback
 import com.theoriacodex.data.repository.episodePost
@@ -30,7 +31,7 @@ class EpisodeMediaTest {
         assertNull(media.url)
         assertTrue(isVideoMediaRef(media))
         assertTrue(isAnimatedPost(post))
-        assertFalse(requiresLazyMediaResolution(post))
+        assertFalse(requiresLazyMediaResolution(post, MediaLookupSources.None))
         assertEquals(
             VideoPlaybackRequest(stream.url, stream.headers, mime = stream.mime, cache = false),
             media.viewerPlayback(post.id.source, VideoQuality.AUTO, metered = false),
@@ -41,6 +42,6 @@ class EpisodeMediaTest {
     }
 
     @Test fun `an episode whose streams are not fetched yet resolves lazily`() {
-        assertTrue(requiresLazyMediaResolution(episodePost(series, entry, "https://covers.test/1.jpg")))
+        assertTrue(requiresLazyMediaResolution(episodePost(series, entry, "https://covers.test/1.jpg"), MediaLookupSources.None))
     }
 }

@@ -3,6 +3,7 @@ package com.theoriacodex.app.ui.routes
 import com.theoriacodex.app.di.SeriesDependencies
 import androidx.compose.runtime.Composable
 import com.theoriacodex.app.ui.components.FeedMarks
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -54,9 +55,11 @@ import com.theoriacodex.app.settings.SettingsSitesEntry
 import com.theoriacodex.app.settings.StatsActions
 import com.theoriacodex.app.settings.StatsWrappedEntry
 import com.theoriacodex.app.settings.SettingsViewModel
-import com.theoriacodex.app.source.creatorBrowsingSources
+import com.theoriacodex.app.source.creatorBrowsing
+import com.theoriacodex.app.source.mediaLookupSources
 import com.theoriacodex.app.ui.findActivity
 import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
+import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.followedUnitCount
 import com.theoriacodex.data.repository.FavoriteTagEntry
@@ -81,7 +84,8 @@ internal data class BrowsingDestinationState(
     val settings: AppSettings,
     val activeProfile: RecommendationProfile,
     val availableSources: Set<SourceKey>,
-    val creatorBrowsingSources: Set<SourceKey>,
+    val creatorBrowsing: CreatorBrowsing,
+    val mediaLookup: MediaLookupSources,
     val likedPostIds: Set<PostId>,
     val activeProfileLikesCount: Int,
     val favoriteTags: List<FavoriteTagEntry>,
@@ -169,9 +173,10 @@ internal fun BrowsingDestinationStateBoundary(
         settings = settings,
         activeProfile = activeProfile,
         availableSources = available,
-        creatorBrowsingSources = remember(sources.registry, available) {
-            sources.registry.creatorBrowsingSources().intersect(available)
+        creatorBrowsing = remember(sources.registry, available) {
+            sources.registry.creatorBrowsing(available)
         },
+        mediaLookup = remember(sources.registry, available) { sources.registry.mediaLookupSources() },
         likedPostIds = metadata.likedPostIds,
         activeProfileLikesCount = metadata.likedPostIds.size,
         favoriteTags = remember(settings.favoriteTagsByProfile, activeProfile.profileId) {

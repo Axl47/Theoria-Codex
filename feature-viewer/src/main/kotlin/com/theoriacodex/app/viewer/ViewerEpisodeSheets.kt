@@ -169,7 +169,7 @@ private fun EpisodeSheetFrame(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    ExpandedBottomSheet(onDismiss) {
+    ExpandedBottomSheet(onDismiss, Modifier.feedsViewerActivity()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

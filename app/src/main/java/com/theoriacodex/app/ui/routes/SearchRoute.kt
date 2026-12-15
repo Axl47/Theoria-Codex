@@ -57,6 +57,7 @@ internal data class SearchRouteConfig(
 )
 
 internal data class SearchRouteCallbacks(
+    val onBack: (() -> Unit)? = null,
     val onOpenViewer: suspend (SearchEffect.OpenViewer) -> Unit,
     val onShowMessage: (String) -> Unit,
     val onToggleLike: ((Post) -> Unit)?,
@@ -64,6 +65,7 @@ internal data class SearchRouteCallbacks(
     val onOpenSourceAccounts: () -> Unit = {},
     val onSetSourceWeights: (Set<SourceKey>, Map<SourceKey, Double>) -> Unit = { _, _ -> },
     val onOpenSavedSearch: (SavedSearchEntry) -> Unit = {},
+    val onPlaySavedSearch: ((SavedSearchEntry) -> Unit)? = null,
     val onSaveSearch: (String, RecentSearchEntry) -> Unit = { _, _ -> },
     val onUpdateSavedSearch: (SavedSearchEntry, RecentSearchEntry) -> Unit = { _, _ -> },
     val onManageSavedSearches: () -> Unit = {},
@@ -118,11 +120,12 @@ internal fun SearchRoute(
     fabRestoreState: FeedFabRestoreState,
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit,
     callbacks: SearchRouteCallbacks,
+    initial: SearchAction? = null,
     onOwnerAvailable: (SearchViewModel) -> Unit = {},
 ) {
     val owner = viewModel<SearchViewModel>(
         key = SEARCH_ROUTE_OWNER_KEY,
-        factory = searchViewModelFactory(coordinator, relatedPostsLoader, LocalNetworkOnline.current),
+        factory = searchViewModelFactory(coordinator, relatedPostsLoader, LocalNetworkOnline.current, initial),
     )
     val state by owner.state.collectAsStateWithLifecycle()
     val durationPosts = remember(state.content.results, state.relatedPosts) {
@@ -214,12 +217,14 @@ private fun SearchRouteContent(
         owner.onAction(SearchAction.OpenRelatedResult(index, posts))
     }
     SearchScreen(
+        onNavigateBack = callbacks.onBack,
         state = state,
         related = related,
         composerOpen = composerOpen,
         oldSearchBar = config.settings.oldSearchBar,
         savedSearches = config.savedSearches,
         onOpenSavedSearch = callbacks.onOpenSavedSearch,
+        onPlaySavedSearch = callbacks.onPlaySavedSearch,
         onSaveSearch = callbacks.onSaveSearch,
         onUpdateSavedSearch = callbacks.onUpdateSavedSearch,
         onManageSavedSearches = callbacks.onManageSavedSearches,
@@ -248,7 +253,7 @@ private fun SearchRouteContent(
 private const val SEARCH_ROUTE_OWNER_KEY = "search-route-owner"
 private const val SEARCH_DURATION_OWNER_KEY = "search-duration-owner"
 
-private val SearchUiState.firstContentDrawn: Boolean
+internal val SearchUiState.firstContentDrawn: Boolean
     get() = (restoration is SearchRestorationUiState.Restored || restoration is SearchRestorationUiState.Failed) &&
         (content.results.isNotEmpty() || !loading &&
             (!content.hasExecutedSearch || hasPendingChanges || content.error != null || content.statuses.isNotEmpty()))

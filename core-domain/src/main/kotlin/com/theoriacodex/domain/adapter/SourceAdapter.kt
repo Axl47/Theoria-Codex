@@ -29,8 +29,14 @@ interface SearchMetadataSourceAdapter {
     suspend fun resolveSearchMetadata(post: Post): Post?
 }
 
+interface UnifiedQueryTranslatingSourceAdapter {
+    fun translateUnifiedQuery(query: Query): Query
+}
+
 interface CreatorPostsSourceAdapter {
     fun supportsCreator(creator: CreatorProfile): Boolean = true
+
+    suspend fun creatorFromLink(linkedId: String): CreatorProfile? = null
 
     suspend fun searchCreatorPosts(
         creator: CreatorProfile,
@@ -165,6 +171,8 @@ data class SourceCapabilities(
     val supportsSortTop: Boolean,
     val supportsSortRandom: Boolean,
     val supportsExcludeTagsServerSide: Boolean,
+    val mediaLinksExpire: Boolean,
+    val listingOmitsPages: Boolean,
     val supportsGroupedIncludeTagsServerSide: Boolean = false,
     val searchTermLimit: SearchTermLimit? = null,
     val requiresExactTags: Boolean = false,

@@ -167,7 +167,7 @@ cache entry and immediately reuses it; when diagnosing build logic, keep
 `--configuration-cache-problems=fail` enabled rather than allowing incompatible tasks to fall back
 silently. Use `--no-configuration-cache` only for an intentional comparison or diagnosis.
 
-CI holds total line coverage at 55% and requires at least 60% changed-line coverage in the core
+CI holds total line coverage at 80% and requires at least 60% changed-line coverage in the core
 modules, `app-logic`, and app-owned ViewModels, coordinators, workflows, repositories, services,
 stores, translators and probes. The reviewed `config/quality/coverage-boundaries.json` selects app ownership packages with narrow
 rendering-only exclusions; logic eligibility does not depend on filename suffixes, and the gate
@@ -199,18 +199,32 @@ Compile the device journeys and platform tests when app behavior changes:
 ./gradlew :app:compileDebugAndroidTestKotlin
 ```
 
-The canonical connected lane builds, verifies every APK, and runs app and data tests serially:
+The canonical connected lane builds, verifies every APK, and runs each owner's tests serially:
 
 ```sh
-ANDROID_SERIAL=YOUR_DEVICE_SERIAL scripts/verify_debug_device.sh all
-# Focus a failure without repeating the other owner:
-ANDROID_SERIAL=YOUR_DEVICE_SERIAL DEVICE_TEST_CLASS=com.theoriacodex.app.journeys.SearchNavigationJourneyTest \
-  scripts/verify_debug_device.sh app
+scripts/verify_debug_device.sh all
+# Focus a failure without repeating the other owners:
+DEVICE_TEST_CLASS=com.theoriacodex.app.journeys.SearchNavigationJourneyTest scripts/verify_debug_device.sh app
 ```
+
+It runs on the connected emulator, never on a phone, which may stay connected. `scripts/device_target.sh`
+prints that emulator's serial, or says why there is none; with several emulators, name one in `ANDROID_SERIAL`.
 
 Use `data` to run only the Room device owner. `DEVICE_TEST_SHARD=k/n` runs the k-th of n disjoint
 slices of the selected owners; CI uses it to split each API level across two emulators. The wrapper retains its task graph and build log under
 `build/reports/device-preflight/` and delegates all packaged checks to `scripts/verify_device_apk.py`.
+
+To measure a flaky test, repeat its class and count the passes, on a local emulator or on both API levels
+in CI. A run counts only when every test in it ran and passed, and a probe replaces the full lane for that
+workflow run, so it records no result:
+
+```sh
+scripts/repeat_device_test.sh app com.theoriacodex.app.journeys.SearchNavigationJourneyTest 20
+gh workflow run device-validation.yml --ref <branch> -f owner=app \
+  -f test_class=com.theoriacodex.app.journeys.SearchNavigationJourneyTest -f repeat=20
+```
+
+Each run's report stays under `build/reports/device-probe/`, which CI uploads as `probe-api-<level>`.
 
 For limited benchmark storage, set `BENCHMARK_SCENARIO` to a method from
 `python3 scripts/benchmark_results.py contract` when running `scripts/verify_performance_device.sh`.

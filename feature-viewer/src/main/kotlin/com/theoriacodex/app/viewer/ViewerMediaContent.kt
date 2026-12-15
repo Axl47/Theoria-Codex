@@ -44,7 +44,7 @@ internal fun ViewerMediaContent(
         )
         ViewerMediaKind.VIDEO -> {
             val demand = rememberViewerMediaDemand(key, controls.isActive, controls.isPreloading, videoOptions.resolution)
-            if (rememberStandInClipHold(post, videoOptions.resolution.pending, controls.isActive || controls.isPreloading)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
+            if (rememberStandInClipHold(post, videoOptions.mediaLookup, videoOptions.resolution.pending, controls.isActive || controls.isPreloading)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
                 media = media, postId = post.id, sourceKey = post.id.source, demand = demand,
                 quality = videoOptions.quality, qualityHeight = videoOptions.height, streamLabel = videoOptions.streamLabel,
                 playbackDiagnosticsEnabled = videoOptions.diagnosticsEnabled,
@@ -87,8 +87,8 @@ internal fun viewerRendererMediaKind(post: Post, media: ImageRef, hasUgoiraClien
     viewerMediaKind(post, media).takeUnless { it == ViewerMediaKind.UGOIRA && !hasUgoiraClient } ?: ViewerMediaKind.IMAGE
 
 @Composable
-internal fun rememberStandInClipHold(post: Post, resolutionPending: Boolean, active: Boolean): Boolean {
-    val standIn = resolutionPending && listsStandInVideo(post)
+internal fun rememberStandInClipHold(post: Post, mediaLookup: MediaLookupSources, resolutionPending: Boolean, active: Boolean): Boolean {
+    val standIn = resolutionPending && listsStandInVideo(post, mediaLookup)
     var holding by remember(post.id) { mutableStateOf(standIn) }
     val eligible by rememberUpdatedState(active)
     if (holding) LaunchedEffect(post.id, standIn) {

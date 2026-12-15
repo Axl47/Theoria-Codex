@@ -18,7 +18,7 @@ internal data class PlanInputs(
 internal fun ForYouFeedRequest.planInputs() = PlanInputs(settings.activeProfileId, blocked(), media, codex)
 
 internal fun ForYouFeedRequest.offers(post: Post): Boolean =
-    post.id.source in availableSources && (selectedSource == null || post.id.source == selectedSource)
+    post.id.source in plannedSources
 
 internal fun TriageFeed.leadingWith(lead: Post): TriageFeed {
     val trail = this

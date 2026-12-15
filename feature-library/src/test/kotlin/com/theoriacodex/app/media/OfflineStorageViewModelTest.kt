@@ -10,6 +10,7 @@ import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.data.repository.ChapterDownload
 import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.OfflineMediaStore
+import com.theoriacodex.data.repository.PartialSave
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.StoredSeries
@@ -20,6 +21,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesCovers
 import com.theoriacodex.domain.series.SeriesId
+import java.io.IOException
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -108,6 +110,31 @@ class OfflineStorageViewModelTest {
             owner.state.first { !it.working && it.hiddenOwners.isEmpty() && it.owners.isEmpty() }
             assertNull(coordinator.find(chapter.id))
             assertEquals(emptyMap<String, ChapterDownload>(), downloads.states(series).first())
+        }
+    }
+
+    @Test fun `a half-saved episode counts in the Offline total without a row, and remove all deletes it when nothing else is offline (ADR 0298)`() = runBlocking {
+        withTimeout(10_000) {
+            val series = SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/anime")
+            val coordinator = coordinator()
+            val episode = post("episode")
+            runCatching {
+                coordinator.store.save(episode, episode.media, seriesOfflineOwner(series), partial = PartialSave("mirror", keep = { true })) { _, file ->
+                    file.writeText("half an episode")
+                    throw IOException("Connection reset")
+                }
+            }
+            val owner = owner(coordinator)
+            owner.open()
+            val opened = owner.state.first { it.offline.bytes > 0L && it.disposable != null }
+            assertEquals(opened.offline.partials.getValue(seriesOfflineOwner(series)).getValue(episode.id), opened.totalBytes())
+            assertEquals(emptyList<OfflineStorageOwner>(), opened.owners)
+            assertEquals(0, opened.offline.postCount)
+
+            owner.removeAll()
+            owner.commitRemovals()
+            owner.state.first { !it.working && it.offline.bytes == 0L }
+            assertTrue(coordinator.store.load().partials.isEmpty())
         }
     }
 

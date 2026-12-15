@@ -45,7 +45,8 @@ class CodexTagFilterSheetTest {
     )
     private val tags = index.tags
     private var selected by mutableStateOf(emptyList<String>())
-    private val filter get() = CodexTagFilter(index, selected, { selected = it }, sheet = null, onSheetChange = {})
+    private var draft by mutableStateOf("")
+    private val filter get() = CodexTagFilter(index, selected, { selected = it }, sheet = null, onSheetChange = {}, draft = draft, onDraftChange = { draft = it })
 
     @Test fun `typing narrows the tags and choosing one filters at once`() {
         compose.setContent { MaterialTheme { CodexTagFilterSheet(filter, onSearchSites = {}, onDismiss = {}) } }
@@ -87,7 +88,7 @@ class CodexTagFilterSheetTest {
                 opened = filter
                 Column {
                     CodexDetailChipRow(CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, null))
-                    CodexTagSheets(filter, "Cats", cats, emptySet(), null)
+                    CodexTagSheets(filter, "Cats", emptySet(), null)
                 }
             }
         }

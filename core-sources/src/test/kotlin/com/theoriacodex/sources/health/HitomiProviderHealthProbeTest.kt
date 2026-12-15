@@ -179,6 +179,8 @@ class HitomiProviderHealthProbeTest {
             supportsSortTop = true,
             supportsSortRandom = true,
             supportsExcludeTagsServerSide = true,
+            mediaLinksExpire = false,
+            listingOmitsPages = false,
         )
 
         override suspend fun resolvePost(id: PostId): Post? {

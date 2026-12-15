@@ -8,9 +8,9 @@ diff_base() {
   if [[ "$base" == "$(git rev-parse HEAD)" ]]; then git rev-parse HEAD^; else echo "$base"; fi
 }
 
-# Line budgets and the Detekt-baseline ratchet. Usage: line_budgets [<base>]
+# Kotlin file line budgets.
 line_budgets() {
-  python3 scripts/check_hotspots.py ${1:+--base "$1"}
+  python3 scripts/check_hotspots.py
 }
 
 # Kotlin and Java sources carry no comments; see docs/adr/.
@@ -90,7 +90,6 @@ module_registration() {
     has_active_entry scripts/check.sh ":$module:lintDebug" || { echo "scripts/check.sh runs no lint for :$module." >&2; failed=1; }
     has_active_entry build.gradle.kts "kover\(project\(\":$module\"\)\)" || { echo "build.gradle.kts leaves :$module out of the coverage report." >&2; failed=1; }
     has_active_entry config/quality/hotspot-budgets.json "\"$module\"" || { echo "config/quality/hotspot-budgets.json has no line budgets for $module." >&2; failed=1; }
-    [[ -f "config/detekt/baseline-$module-debug.xml" ]] || { echo "config/detekt/baseline-$module-debug.xml is missing." >&2; failed=1; }
   done
   return "$failed"
 }
@@ -99,7 +98,7 @@ module_registration() {
 # if any did; the Verify merge-result job and Main policy workflow run it. Usage: policy_violations <base>
 policy_violations() {
   local check out failed=0
-  for check in "line_budgets $1" comment_ban "adr_integrity $1" "subsystem_docs $1" module_layering architecture_rules module_registration; do
+  for check in line_budgets comment_ban "adr_integrity $1" "subsystem_docs $1" module_layering architecture_rules module_registration; do
     out="$($check 2>&1)" || { printf '%s\n' "$out"; failed=1; }
   done
   return "$failed"

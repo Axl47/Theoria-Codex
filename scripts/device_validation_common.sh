@@ -1,15 +1,36 @@
 #!/usr/bin/env bash
-# Read-only device selection shared by isolated test and benchmark lanes.
+# Device selection and test-APK preflight shared by isolated test and benchmark lanes.
 
-selected_device() {
-  local connected selected
-  connected="$("${ADB:-adb}" devices | awk 'NR>1 && $2 == "device" {print $1}')"
-  selected="${ANDROID_SERIAL:-$connected}"
-  if [[ -z "$selected" || "$selected" == *$'\n'* || "$connected" != "$selected" ]]; then
-    echo 'Exactly one authorized device must be connected; select it with ANDROID_SERIAL.' >&2
+# The emulator device checks run on: the only one connected, or the one ANDROID_SERIAL names, on an Android version
+# the app supports. Any other device, such as a phone, may stay connected and is only asked whether it is an
+# emulator (ADR 0286).
+emulator_target() {
+  local adb="${ADB:-adb}" versions inventory candidate state target="" emulators=0 found="" sdk oldest latest
+  versions="$(dirname -- "${BASH_SOURCE[0]}")/../gradle/libs.versions.toml"
+  inventory="$("$adb" devices)" || return
+  while read -r candidate state _; do
+    [[ -n "$candidate" ]] || continue
+    if [[ "$state" == device ]]; then
+      state='not an emulator'
+      if [[ "$("$adb" -s "$candidate" shell getprop ro.kernel.qemu < /dev/null | tr -d '\r')" == 1 ]]; then
+        state=emulator
+        if [[ "${ANDROID_SERIAL:-$candidate}" == "$candidate" ]]; then target="$candidate"; emulators=$((emulators + 1)); fi
+      fi
+    fi
+    found+="${found:+, }$candidate ($state)"
+  done < <(tail -n +2 <<< "$inventory")
+  if (( emulators != 1 )); then
+    echo "Device checks need one connected emulator, or ANDROID_SERIAL${ANDROID_SERIAL:+ ($ANDROID_SERIAL)} naming one; found ${found:-nothing}." >&2
     return 2
   fi
-  printf '%s\n' "$selected"
+  sdk="$("$adb" -s "$target" shell getprop ro.build.version.sdk < /dev/null | tr -d '\r')"
+  oldest="$(sed -n 's/^androidMinSdk = "\([0-9]*\)".*/\1/p' "$versions")"
+  latest="$(sed -n 's/^androidCompileSdk = "\([0-9]*\)".*/\1/p' "$versions")"
+  if [[ ! "$sdk $oldest $latest" =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || (( sdk < oldest || sdk > latest )); then
+    echo "$target runs API '$sdk'; device checks need API $oldest to $latest, the versions the app supports." >&2
+    return 2
+  fi
+  printf '%s\n' "$target"
 }
 
 # For lanes that send every adb command with -s: only the named device must be connected and
@@ -56,4 +77,35 @@ prepare_emulator_dialogs() {
     echo "An error dialog stayed open on $target after closing it; restart the emulator." >&2
     return 2
   }
+}
+
+# The APKs one instrumentation owner installs, as "<application ID> <Gradle task> <path>" lines in install
+# order; the last is the test APK. Each owner is a module with its own device tests.
+owner_apks() {
+  local apks="build/outputs/apk"
+  case "$1" in
+    app)
+      echo "com.theoriacodex.debug :app:assembleDebug app/$apks/debug/app-debug.apk"
+      echo "com.theoriacodex.debug.test :app:assembleDebugAndroidTest app/$apks/androidTest/debug/app-debug-androidTest.apk" ;;
+    data)
+      echo "com.theoriacodex.data.android.test :core-data-android:assembleDebugAndroidTest core-data-android/$apks/androidTest/debug/core-data-android-debug-androidTest.apk" ;;
+    media)
+      echo "com.theoriacodex.mediakit.test :media-kit:assembleDebugAndroidTest media-kit/$apks/androidTest/debug/media-kit-debug-androidTest.apk" ;;
+    viewer)
+      echo "com.theoriacodex.feature.viewer.test :feature-viewer:assembleDebugAndroidTest feature-viewer/$apks/androidTest/debug/feature-viewer-debug-androidTest.apk" ;;
+  esac
+}
+
+# Proves every APK of the owner is an isolated, debug-signed package. Run from the repository root, before installing.
+verify_owner_apks() {
+  local package apk
+  while read -r package _ apk; do
+    python3 scripts/verify_device_apk.py "$apk" --package "$package" < /dev/null || return
+  done < <(owner_apks "$1")
+}
+
+# Copies what failed journeys saved on the device into $2. Never fails, so it cannot hide a test result.
+pull_journey_diagnostics() {
+  "${ADB:-adb}" -s "$1" pull /sdcard/Android/data/com.theoriacodex.debug/files/journey-diagnostics \
+    "$2/" > "$2/journey-diagnostics-pull.log" 2>&1 || true
 }

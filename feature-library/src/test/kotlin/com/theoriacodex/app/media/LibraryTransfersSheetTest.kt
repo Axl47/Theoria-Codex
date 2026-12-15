@@ -41,6 +41,17 @@ class LibraryTransfersSheetTest {
         assertEquals(1, opened)
     }
 
+    @Test fun `the header button is labelled Transfers when idle and absent with nothing to show`() {
+        var opened = 0
+        val status = mutableStateOf(LibraryTransfersStatus(active = false, remaining = 0, hasContent = true))
+        compose.setContent { TheoriaNightTheme { LibraryTransfersButton(status.value) { opened++ } } }
+        compose.onNodeWithContentDescription(TRANSFERS_LABEL).performClick()
+        assertEquals(1, opened)
+
+        status.value = LibraryTransfersStatus(active = false, remaining = 0, hasContent = false)
+        compose.onNodeWithContentDescription(TRANSFERS_LABEL).assertDoesNotExist()
+    }
+
     @Test fun `download tiles act from their own menu without confirm dialogs`() {
         var opened: Long? = null
         show(downloads = listOf(item(2, "Search"), item(3, "Codex · Favorites")), onOpen = { opened = it })

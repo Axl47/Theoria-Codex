@@ -2,11 +2,19 @@ package com.theoriacodex.sources.pixiv
 
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.sources.http.DefaultSourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
@@ -96,4 +104,35 @@ class PixivAuthApiTest {
         assertEquals(SourceFailureReason.NETWORK, failure.reason)
         assertTrue(failure.cause === expected)
     }
+
+    @Test
+    fun `a code exchange that times out or meets a bad gateway is not replayed into an auth refusal (ADR 0051)`() = runTest {
+        val firstAnswers = listOf<(Interceptor.Chain) -> Response>(
+            { throw SocketTimeoutException("read timed out") },
+            { chain -> chain.respond(502, "") },
+        )
+        for (firstAnswer in firstAnswers) {
+            val attempts = AtomicInteger()
+            val transport = OkHttpClient.Builder().addInterceptor { chain ->
+                if (attempts.incrementAndGet() == 1) firstAnswer(chain) else chain.respond(400, """{"error":"invalid_grant"}""")
+            }.build()
+            val authApi = PixivAuthApi(DefaultSourceHttpClient(retryBaseDelayMs = 0L, okHttpClient = transport))
+
+            val failure = runCatching {
+                authApi.exchangeAuthorizationCode(code = "code-1", codeVerifier = "verifier-1", redirectUri = DEFAULT_PIXIV_REDIRECT_URI)
+            }.exceptionOrNull()
+
+            require(failure is SourceAdapterException) { "$failure" }
+            assertEquals(SourceFailureReason.NETWORK, failure.reason)
+            assertEquals(1, attempts.get())
+        }
+    }
+
+    private fun Interceptor.Chain.respond(code: Int, body: String): Response = Response.Builder()
+        .request(request())
+        .protocol(Protocol.HTTP_1_1)
+        .code(code)
+        .message("status $code")
+        .body(body.toResponseBody())
+        .build()
 }

@@ -4,9 +4,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -25,6 +25,7 @@ import com.theoriacodex.app.recommend.FOR_YOU_ORIGIN_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_UNDO_TAG
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.ui.routes.activeRecommendationProfile
+import com.theoriacodex.app.waitForValue
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.first
@@ -56,7 +57,7 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
     fun theMixLeadsWithWhatTheProfileSeeksAndAHiddenTagTakesItsLaneUntilUndo() {
         launch()
         tab("For You")
-        compose.waitUntil(20_000) { origin() != null }
+        waitFor("the first card says why it was dealt", timeoutMillis = 20_000) { origin() != null }
         val lanes = setOf(setOf("frieren", "fern"), setOf("hatsune miku"), setOf("kitagawa marin"))
         assertMixLanes(lanes)
 
@@ -64,11 +65,11 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
         assertEquals("miku", history.groupOf(currentPost()))
         val hiddenCard = currentPost()
         hideMiku()
-        compose.waitUntil(10_000) { history.groupOf(currentPost()) != "miku" }
+        waitFor("hiding hatsune miku deals another card") { history.groupOf(currentPost()) != "miku" }
         assertMixLanes(lanes - setOf(setOf("hatsune miku")))
         activate(compose.onNodeWithTag(FOR_YOU_UNDO_TAG))
-        compose.waitUntil(10_000) { hiddenTags().isEmpty() }
-        compose.waitUntil(10_000) { currentPostOrNull() == hiddenCard }
+        compose.waitForValue("undo forgets the hidden tag", emptySet()) { hiddenTags() }
+        compose.waitForValue("undo brings the hidden card back", hiddenCard) { currentPostOrNull() }
         assertMixLanes(lanes)
 
         hideMiku()
@@ -85,22 +86,21 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
         val post = history.freshFrieren
         val index = posts.getValue(HeavyHistory.SOURCE).indexOf(post)
         openSearchPost(index, "heavy:sketch", HeavyHistory.SOURCE, listOf(HeavyHistory.FRESH_TAG))
-        val expected = listOf("frieren", "fern")
-        runCatching { compose.waitUntil(15_000) { trailTags() == expected } }
-        assertEquals(expected, trailTags())
+        compose.waitForValue("the trail leads with the tags this library likes", listOf("frieren", "fern"), timeoutMillis = 15_000) { trailTags() }
 
         val save = compose.onNodeWithTag("viewer-dock-save")
-        compose.waitUntil(10_000) { save.isDisplayed() && save.description() == "Save to ${HeavyHistory.FRIEREN_CODEX}" }
+        waitFor("Save suggests the Frieren Codex") { save.isDisplayed() && save.description() == "Save to ${HeavyHistory.FRIEREN_CODEX}" }
         activate(save)
-        compose.waitUntil(10_000) { post.id in codexPosts(HeavyHistory.FRIEREN_CODEX) }
+        waitFor("the post is in the Frieren Codex") { post.id in codexPosts(HeavyHistory.FRIEREN_CODEX) }
     }
 
     @Test
     fun likesAtScaleCountOnceBesideTheirCodicesAndUnlikingKeepsTheCodexCopy() {
         launch()
-        openSettings()
-        compose.waitUntil(10_000) { showsText("${history.watched.size} watched · ${history.savedPosts} saved") }
+        openPostStats()
+        waitFor("watched posts count once") { statIsDisplayed("Watched", history.watched.size) }
 
+        back("Stats") { showsText("Your stats") }
         back("Settings") { libraryTabShows() }
         library(LibrarySection.Saved)
         activate(likesShelf(history.likes.size))
@@ -108,17 +108,28 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
         assertTrue(unliked.id in codexPosts(HeavyHistory.FRIEREN_CODEX))
         activate(compose.onNodeWithTag(searchCardTestTag(unliked.id)))
         activate(compose.onNode(hasContentDescription("Unlike post") and hasClickAction()))
-        compose.waitUntil(10_000) { unliked.id !in likedIds() }
+        waitFor("the post is unliked") { unliked.id !in likedIds() }
         assertEquals(history.likes.size - 1, likedIds().size)
         assertTrue(unliked.id in codexPosts(HeavyHistory.FRIEREN_CODEX))
 
         back("the Viewer") { !viewerShows() && showsText("Likes") && !libraryTabShows() }
         back("Likes") { libraryTabShows() }
         library(LibrarySection.Saved)
-        compose.waitUntil(10_000) { likesShelf(history.likes.size - 1).isDisplayed() }
-        openSettings()
-        compose.waitUntil(10_000) { showsText(" · ${history.savedPosts} saved") }
+        waitFor("the Likes shelf counts one post fewer") { likesShelf(history.likes.size - 1).isDisplayed() }
+        openPostStats()
     }
+
+    private fun openPostStats() {
+        openSettings()
+        activate(compose.onNode(hasText("Your stats") and hasClickAction()))
+        activate(compose.onNode(hasText("Posts") and hasClickAction()))
+        waitFor("saved posts count each post once across Likes and Codices") {
+            statIsDisplayed("Saved", history.savedPosts)
+        }
+    }
+
+    private fun statIsDisplayed(label: String, count: Int) =
+        compose.onNode(hasText(count.toString()) and hasAnySibling(hasText(label))).isDisplayed()
 
     @Test
     fun twoQuickBacksFromTheViewerLandTwoScreensBack() {
@@ -127,9 +138,9 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
         activate(likesShelf(history.likes.size))
         val unliked = history.likes.last()
         activate(compose.onNodeWithTag(searchCardTestTag(unliked.id)))
-        compose.waitUntil(10_000) { viewerShows() }
+        waitFor("the Viewer opens") { viewerShows() }
         activate(compose.onNode(hasContentDescription("Unlike post") and hasClickAction()))
-        compose.waitUntil(10_000) { unliked.id !in likedIds() }
+        waitFor("the post is unliked") { unliked.id !in likedIds() }
 
         scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.mainClock.advanceTimeByFrame()
@@ -138,12 +149,10 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
 
     private fun back(from: String, arrived: () -> Boolean) {
         scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        try {
-            compose.waitUntil(10_000, arrived)
-        } catch (timeout: ComposeTimeoutException) {
+        waitFor("Back from $from arrives", diagnostics = {
             val shows = listOfNotNull("Viewer".takeIf { viewerShows() }, "Library tab".takeIf { libraryTabShows() })
-            throw AssertionError("Back from $from did not arrive; showing: ${shows.ifEmpty { listOf("neither Viewer nor Library tab") }}", timeout)
-        }
+            "Showing: ${shows.ifEmpty { listOf("neither Viewer nor Library tab") }}"
+        }, condition = arrived)
     }
 
     private fun viewerShows() = compose.onAllNodesWithTag("viewer-dock-save", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -152,15 +161,14 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
 
     private fun hideMiku() {
         perform("Hide hatsune miku")
-        compose.waitUntil(10_000) { hiddenTags() == setOf("hatsune_miku") }
+        compose.waitForValue("hatsune miku is hidden", setOf("hatsune_miku")) { hiddenTags() }
     }
 
     private fun assertMixLanes(expected: Set<Set<String>>) {
         activate(compose.onNodeWithTag(FOR_YOU_FILTERS_TAG))
-        runCatching { compose.waitUntil(15_000) { mixLanes() == expected } }
-        assertEquals(expected, mixLanes())
+        compose.waitForValue("the Mix shows its lanes", expected, timeoutMillis = 15_000) { mixLanes() }
         pressSystemBack()
-        compose.waitUntil(10_000) { mixLanes().isEmpty() }
+        compose.waitForValue("the Mix lanes close", emptySet()) { mixLanes() }
     }
 
     private fun mixLanes(): Set<Set<String>> = compose.onAllNodes(SemanticsMatcher("a Mix lane") { node ->
@@ -176,7 +184,7 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
     }
 
     private fun perform(label: String) {
-        compose.waitUntil(10_000) { compose.onAllNodes(offering(label)).fetchSemanticsNodes().isNotEmpty() }
+        waitFor("the card offers $label") { compose.onAllNodes(offering(label)).fetchSemanticsNodes().isNotEmpty() }
         val action = compose.onNode(offering(label)).fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == label }
         compose.runOnUiThread { action.action() }
     }
@@ -185,15 +193,11 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
         val before = currentPost()
         dealt += before
         perform(label)
-        compose.waitUntil(10_000) { currentPostOrNull().let { it != null && it != before } || deckEnded() }
+        waitFor("$label deals the next card or ends the deck") { currentPostOrNull().let { it != null && it != before } || deckEnded() }
     }
 
     private fun currentPost(): PostId {
-        try {
-            compose.waitUntil(10_000) { currentPostOrNull() != null }
-        } catch (timeout: ComposeTimeoutException) {
-            throw AssertionError("The deck shows no card (end shown: ${deckEnded()}) after ${dealt.map(history::groupOf)}", timeout)
-        }
+        waitFor("the deck shows a card", diagnostics = { "End shown: ${deckEnded()}; dealt ${dealt.map(history::groupOf)}" }) { currentPostOrNull() != null }
         return checkNotNull(currentPostOrNull())
     }
 

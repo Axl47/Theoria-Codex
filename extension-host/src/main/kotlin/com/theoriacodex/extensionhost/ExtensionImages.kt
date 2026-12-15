@@ -22,12 +22,15 @@ import okhttp3.Interceptor
 import okhttp3.Response
 
 @Suppress("TooGenericExceptionCaught")
-internal inline fun <T> failingAsIo(block: () -> T): T = try {
+internal inline fun <T> failingAsIo(fatal: (Throwable) -> Unit, block: () -> T): T = try {
     block()
 } catch (failure: IOException) {
     throw failure
 } catch (failure: Throwable) {
-    if (failure.endsTheProcess()) throw failure
+    if (failure.endsTheProcess()) {
+        fatal(failure)
+        throw failure
+    }
     throw IOException(failure)
 }
 
@@ -55,8 +58,11 @@ private fun Call.onCanceled(action: () -> Unit) {
 
 private const val CANCELED = "Canceled"
 
+internal fun String.withoutLegacyTag(): String = indexOf('#').let { start -> if (startsWith(ExtensionImages.FRAGMENT, start)) take(start) else this }
+
 class ExtensionImages(
     private val key: Lazy<ByteArray> = lazy { ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes) },
+    private val fatal: (Throwable) -> Unit = ::endTheProcess,
     private val load: suspend (SourceKey) -> Unit = {},
 ) : Interceptor, SeriesCovers {
     @Volatile
@@ -86,12 +92,13 @@ class ExtensionImages(
 
     override fun address(series: Series): String? {
         if (!series.id.source.isExtensionSource()) return series.coverUrl
-        val stored = series.coverUrl?.substringBefore(FRAGMENT) ?: return null
+        val stored = series.coverUrl?.withoutLegacyTag() ?: return null
         return tag(series.id.source, stored)
     }
 
-    fun tag(source: SourceKey, address: String, data: String? = null): String {
-        val url = address.toHttpUrlOrNull() ?: return address
+    fun tag(source: SourceKey, address: String, data: String? = null): String = address.toHttpUrlOrNull()?.let { tag(source, it, data) } ?: address
+
+    fun tag(source: SourceKey, url: HttpUrl, data: String? = null): String {
         val own = url.encodedFragment?.takeIf(String::isNotEmpty)?.let { OWN_FRAGMENT.encodeToString(it.toByteArray()) }
         return url.newBuilder().fragment(marker(source, url, own, data)).build().toString()
     }
@@ -104,7 +111,7 @@ class ExtensionImages(
         if (chain.request().cacheControl.onlyIfCached) return chain.proceed(chain.request().newBuilder().url(untagged).build())
         if (chain.call().isCanceled()) throw IOException(CANCELED)
         val issued = issued(untagged, fragment, chain.call()) ?: return chain.proceed(chain.request().newBuilder().url(untagged).build())
-        return failingAsIo { issued.images.fetch(url.toString(), issued.url, issued.data, chain.call()) }
+        return failingAsIo(fatal) { issued.images.fetch(url.toString(), issued.url, issued.data, chain.call()) }
     }
 
     private class Issued(val images: SourceImages, val url: HttpUrl, val data: String?)

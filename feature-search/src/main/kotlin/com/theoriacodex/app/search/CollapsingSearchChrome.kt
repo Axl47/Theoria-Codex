@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,6 +30,7 @@ internal fun SearchSummaryBar(
     onOpen: () -> Unit,
     trailing: @Composable () -> Unit,
     history: SearchBarHistory = SearchBarHistory.None,
+    onNavigateBack: (() -> Unit)? = null,
 ) {
     val swipe = remember { SearchBarSwipe() }
     Surface(
@@ -37,11 +40,15 @@ internal fun SearchSummaryBar(
         modifier = Modifier.fillMaxWidth().heightIn(min = SearchBarMinHeight).testTag("Search bar").searchBarHistorySwipe(history, swipe),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, end = 8.dp),
+            modifier = Modifier.padding(start = if (onNavigateBack == null) 16.dp else 4.dp, end = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onNavigateBack == null) {
+                Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                IconButton(onClick = onNavigateBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            }
             Text(
                 text = validationMessage ?: summary ?: "Search tags",
                 modifier = with(swipe) { Modifier.weight(1f).followingSwipe() },

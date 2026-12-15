@@ -5,11 +5,12 @@ import com.theoriacodex.app.search.searchExecutionKey
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.ui.TheoriaShell
+import com.theoriacodex.app.ui.openBranchSearch
 import com.theoriacodex.app.viewer.TrailSearchActions
 import com.theoriacodex.data.repository.MAX_SAVED_SEARCH_NAME_LENGTH
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.SavedSearchEntry
-import com.theoriacodex.data.repository.replaysAs
+import com.theoriacodex.data.repository.replaying
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
@@ -17,10 +18,7 @@ import com.theoriacodex.domain.model.SourceKey
 internal fun trailSearchEntry(query: Query) =
     RecentSearchEntry(query, searchExecutionKey(query, SearchSourceScope.fromQuery(query)), System.currentTimeMillis())
 
-internal fun List<SavedSearchEntry>.isTrailSearchSaved(query: Query): Boolean {
-    val entry = trailSearchEntry(query)
-    return any { it.search.replaysAs(entry) }
-}
+internal fun List<SavedSearchEntry>.isTrailSearchSaved(query: Query): Boolean = replaying(trailSearchEntry(query)).isNotEmpty()
 
 internal fun TheoriaShell.saveTrailSearch(query: Query) {
     val entry = trailSearchEntry(query)
@@ -34,6 +32,6 @@ internal fun openTrailSearch(query: Query, available: Set<SourceKey>, open: (Rec
 
 internal fun TheoriaShell.trailSearchActions() = TrailSearchActions(
     save = ::saveTrailSearch,
-    open = { query -> openTrailSearch(query, sources.registry.availableSources(), ::openHistoricalSearch, ::toast) },
+    open = { query -> openTrailSearch(query, sources.registry.availableSources(), ::openBranchSearch, ::toast) },
     isSaved = { query -> savedSearches.isTrailSearchSaved(query) },
 )

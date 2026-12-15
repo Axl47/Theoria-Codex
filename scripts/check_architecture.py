@@ -2,6 +2,7 @@
 import functools
 import ipaddress
 import json
+import os
 import re
 import sys
 import xml.etree.ElementTree as ElementTree
@@ -116,12 +117,18 @@ def function_body(code: str, signature: str) -> tuple[int, int]:
     return start, end.start() if end else len(code)
 
 
-def shipped_sources() -> list[tuple[str, str]]:
-    return [
-        (relative(path), without_strings_and_comments(path.read_text(encoding="utf-8"), kotlin=path.suffix == ".kt"))
+def shipped_sources() -> tuple[tuple[str, str], ...]:
+    return shipped_sources_under(ROOT)
+
+
+# Keyed on the root so a test's temporary ROOT never reads another root's sources; one run reads each file once.
+@functools.cache
+def shipped_sources_under(root: Path) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (path.relative_to(root).as_posix(), without_strings_and_comments(path.read_text(encoding="utf-8"), kotlin=path.suffix == ".kt"))
         for path in shipped_files("*/src/*/**/*")
         if path.suffix in (".kt", ".java")
-    ]
+    )
 
 
 def confined(pattern: re.Pattern[str], owners: dict[str, int | None], breach: str) -> list[str]:
@@ -206,7 +213,7 @@ GELBOORU_URL_REWRITE_EXCEPTIONS = (
     "if (source == SourceKey.GELBOORU) normalizeGelbooruMediaUrl(location) else location",
     "if (post.id.source != SourceKey.GELBOORU) return ref",
 )
-SOURCE_DECISION = re.compile(r"source\.id\b|isCustom|source\s*[!=]=")
+SOURCE_DECISION = re.compile(r"source\.id\b|isCustomSite|isExtensionSource|source\s*[!=]=")
 
 
 @rule
@@ -221,13 +228,53 @@ def delivery_plans_ignore_source_names() -> list[str]:
          "PostMedia.kt's mediaDeliveryPlan must upgrade quality from hasLighterRenditions()"),
         ("SourceKey." not in decided, "PostMedia.kt's delivery plans must decide from the media, not from SourceKey"),
         (not SOURCE_DECISION.search(decided),
-         "PostMedia.kt's delivery plans must not decide from a source id or isCustom"),
+         "PostMedia.kt's delivery plans must not decide from a source id or kind"),
         (not re.search(r"setOf\(\s*SourceKey", post_media), "PostMedia.kt must not keep a set of SourceKeys"),
     ]
     return [message for passed, message in expectations if not passed]
 
 
+SOURCE_NAME = re.compile(r"\bSourceKey\s*\.\s*[A-Z][A-Z0-9_]*\b|\bisCustomSite\b|\bisExtensionSource\b")
+SOURCE_NAME_MODULES = {
+    "app-logic", "feature-discover", "feature-library", "feature-search", "feature-series", "feature-viewer", "feed-kit", "media-kit",
+}
+SOURCE_NAME_INVENTORY = "config/quality/source-name-inventory.json"
+SOURCE_NAME_ADR = "(docs/adr/0294-shared-modules-source-name-inventory.md)"
+
+
+def in_source_name_scope(relative: str) -> bool:
+    module, _, source_set = relative.split("/")[:3]
+    return module in SOURCE_NAME_MODULES and source_set == "main"
+
+
+@rule
+def shared_code_names_only_inventoried_sources() -> list[str]:
+    inventory: dict[str, dict] = json.loads(read(SOURCE_NAME_INVENTORY))
+    records = {path.name[:4] for path in (ROOT / "docs/adr").glob("[0-9][0-9][0-9][0-9]-*.md")}
+    found = {relative: len(SOURCE_NAME.findall(text)) for relative, text in shipped_sources() if in_source_name_scope(relative)}
+    failures = []
+    for relative, entry in inventory.items():
+        if relative not in found:
+            failures.append(f"{SOURCE_NAME_INVENTORY} lists {relative}, which is not a shared source file; remove or rename its entry {SOURCE_NAME_ADR}")
+        if entry["adr"] not in records:
+            failures.append(f"{SOURCE_NAME_INVENTORY} explains {relative} with ADR {entry['adr']}, which docs/adr does not hold {SOURCE_NAME_ADR}")
+    for relative, count in found.items():
+        allowed = inventory.get(relative, {"count": 0})["count"]
+        if count > allowed:
+            failures.append(
+                f"{relative} names sources {count} times where {SOURCE_NAME_INVENTORY} allows {allowed}; decide from what the post, "
+                f"its media or its adapter offers, or list the name with the ADR that explains it {SOURCE_NAME_ADR}"
+            )
+        elif count < allowed:
+            failures.append(
+                f"{relative} names sources {count} times where {SOURCE_NAME_INVENTORY} allows {allowed}; lower its count, "
+                f"or remove the entry at zero {SOURCE_NAME_ADR}"
+            )
+    return failures
+
+
 WAIT_HELPERS = "ui-kit/src/testFixtures/kotlin/com/theoriacodex/app/testing/ComposeWaitTestSupport.kt"
+DEVICE_WAITS = "app/src/androidTest/java/com/theoriacodex/app/DeviceWaits.kt"
 NON_IDLING_WAIT_FILES = {
     "feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerUgoiraReadyTest.kt",
     "media-kit/src/test/kotlin/com/theoriacodex/app/ui/components/OffMainComputationTest.kt",
@@ -242,22 +289,35 @@ def is_bare_compose_wait(line: str) -> bool:
     return bool(BARE_COMPOSE_WAIT.search(line)) and not WAIT_DECLARATION.search(line)
 
 
+def test_lines(pattern: str, helpers: str):
+    """(file, line number, line) of every Kotlin test source matching [pattern], except the [helpers] file that wraps the waits."""
+    for source in sorted(ROOT.glob(pattern)):
+        if relative(source) != helpers:
+            for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
+                yield relative(source), number, line
+
+
 @rule
 def host_tests_wait_settled() -> list[str]:
     failures = []
-    for source in sorted(ROOT.glob("*/src/test*/**/*.kt")):
-        relative = source.relative_to(ROOT).as_posix()
-        if relative == WAIT_HELPERS:
-            continue
-        for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
-            if is_bare_compose_wait(line):
-                failures.append(f"{relative}:{number} uses a bare waitUntil; use waitUntilSettled (docs/adr/0210-host-test-compose-waits.md)")
-            if NON_IDLING_WAIT.search(line) and relative not in NON_IDLING_WAIT_FILES:
-                failures.append(
-                    f"{relative}:{number} uses waitUntilWithoutIdling, which only the screens listed in "
-                    "docs/adr/0210-host-test-compose-waits.md and NON_IDLING_WAIT_FILES may use"
-                )
+    for source, number, line in test_lines("*/src/test*/**/*.kt", WAIT_HELPERS):
+        if is_bare_compose_wait(line):
+            failures.append(f"{source}:{number} uses a bare waitUntil; use waitUntilSettled (docs/adr/0210-host-test-compose-waits.md)")
+        if NON_IDLING_WAIT.search(line) and source not in NON_IDLING_WAIT_FILES:
+            failures.append(
+                f"{source}:{number} uses waitUntilWithoutIdling, which only the screens listed in "
+                "docs/adr/0210-host-test-compose-waits.md and NON_IDLING_WAIT_FILES may use"
+            )
     return failures
+
+
+@rule
+def device_tests_name_their_waits() -> list[str]:
+    return [
+        f"{source}:{number} uses a bare waitUntil; name the wait with waitFor or waitForValue (docs/adr/0286-emulator-lane-reports-what-it-ran.md)"
+        for source, number, line in test_lines("*/src/androidTest/**/*.kt", DEVICE_WAITS)
+        if is_bare_compose_wait(line)
+    ]
 
 
 VISION_COMMIT = re.compile(r"\bVisionCommit\b")
@@ -276,11 +336,26 @@ VISION_PROPAGATORS = (
     "core-data/src/main/kotlin/com/theoriacodex/data/repository/DescriptionVectorRepository.kt",
     "core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomDescriptionVectorRepository.kt",
 )
+
+
+# Build output and third-party trees hold no build settings of ours, and walking them dominated the scan.
+SKIPPED_DIRECTORIES = {"build", ".gradle", ".git", "node_modules"}
+
+
+def gradle_files() -> list[Path]:
+    """Build scripts and gradle.properties files under ROOT, outside SKIPPED_DIRECTORIES."""
+    found = []
+    for directory, subdirectories, names in os.walk(ROOT):
+        subdirectories[:] = [name for name in subdirectories if name not in SKIPPED_DIRECTORIES]
+        found += [Path(directory, name) for name in names if name.endswith((".gradle.kts", ".gradle")) or name == "gradle.properties"]
+    return sorted(found)
+
+
 def build_scripts() -> list[tuple[str, str]]:
     return [
         (path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8"))
-        for path in sorted([*ROOT.glob("**/*.gradle.kts"), *ROOT.glob("**/*.gradle")])
-        if path.is_file() and not {"build", ".gradle"} & set(path.relative_to(ROOT).parts[:-1])
+        for path in gradle_files()
+        if path.name != "gradle.properties"
     ]
 
 
@@ -291,7 +366,7 @@ def vision_results_are_written_under_commits() -> list[str]:
         "(docs/adr/0097-picture-tagger-session-and-commits.md, docs/adr/0261-search-by-description.md)"
     )
     failures = []
-    for relative, text in shipped_sources() + build_scripts():
+    for relative, text in [*shipped_sources(), *build_scripts()]:
         if relative in VISION_WRITERS:
             if VISION_WIDE_OPT_IN.search(text):
                 failures.append(f"{relative} opts into VisionCommit for a whole class or file; opt in on each function that writes; {reason}")
@@ -400,7 +475,6 @@ def cleartext_hosts(parent: ElementTree.Element, inherited: bool) -> set[str]:
 OKHTTP_CLIENT_CONSTRUCTION = re.compile(r"\bOkHttpClient\s*(?:\.\s*Builder\s*)?\(\s*\)")
 OKHTTP_CLIENT_OWNERS: dict[str, int | None] = {
     "core-sources/src/main/kotlin/com/theoriacodex/sources/http/DefaultSourceHttpClient.kt": 1,
-    "extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionHost.kt": 1,
     "media-kit/src/main/kotlin/com/theoriacodex/app/network/AppHttpClients.kt": 1,
     "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraClient.kt": 1,
     "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt": 1,
@@ -562,6 +636,23 @@ def players_image_loaders_and_jobs_have_one_builder() -> list[str]:
     return [failure for pattern, owners, breach in SINGLE_OWNER_BUILDERS for failure in confined(pattern, owners, breach)]
 
 
+POST_ROW_WRITE = re.compile(r"\.\s*(?:insertPost|updatePostPayload|deleteOrphanPost)\s*\(")
+POST_ROW_WRITERS: dict[str, int | None] = {
+    "core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/SharedPosts.kt": 3,
+    # Seeds a legacy payload into a throwaway database no Library snapshot reads.
+    "app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/ReleaseDataAcceptanceActivity.kt": 1,
+}
+
+
+@rule
+def post_rows_are_written_through_shared_posts() -> list[str]:
+    return confined(
+        POST_ROW_WRITE, POST_ROW_WRITERS,
+        "writes post rows past SharedPosts, so the Library snapshot misses the change "
+        "(docs/adr/0296-the-library-is-one-incremental-snapshot.md)",
+    )
+
+
 FEED_COMPUTATION_OVERRIDE = re.compile(r"\bLocalFeedComputationContext\s*(?:\.\s*)?provides")
 
 
@@ -577,8 +668,8 @@ def only_tests_replace_the_feed_computation_context() -> list[str]:
 def kotlin_backend_threads_stay_unset() -> list[str]:
     properties = [
         (path.relative_to(ROOT).as_posix(), active_properties_text(path.read_text(encoding="utf-8")))
-        for path in sorted(ROOT.glob("**/gradle.properties"))
-        if not {"build", ".gradle"} & set(path.relative_to(ROOT).parts[:-1])
+        for path in gradle_files()
+        if path.name == "gradle.properties"
     ]
     scripts = [
         (relative, check_comments.strip_comments(text, kotlin=relative.endswith(".kts")))

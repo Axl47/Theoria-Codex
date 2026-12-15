@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enforce Kover/JaCoCo line coverage only on changed production Kotlin lines."""
+"""Enforce Kover/JaCoCo line coverage only on changed production Kotlin and Java lines."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterable, Mapping, Sequence
+
+import check_comments
 
 
 DEFAULT_MINIMUM = 60.0
@@ -157,8 +159,8 @@ def parse_git_diff(diff_text: str) -> ChangedLines:
     return dict(changed)
 
 
-def is_production_kotlin_path(path: pathlib.PurePosixPath) -> bool:
-    if path.suffix.lower() != ".kt":
+def is_production_source_path(path: pathlib.PurePosixPath) -> bool:
+    if path.suffix.lower() not in {".kt", ".java"}:
         return False
     lowered = tuple(part.lower() for part in path.parts)
     if "baseline-profile" in lowered:
@@ -183,7 +185,7 @@ def production_changed_lines(
         path: set(lines)
         for path, lines in changed.items()
         if lines
-        and is_production_kotlin_path(path)
+        and is_production_source_path(path)
         and not any(fnmatch.fnmatchcase(path.as_posix(), pattern) for pattern in excluded_paths)
         and (
             (included_modules is None and not included_paths)
@@ -222,7 +224,7 @@ def source_key_for_path(
     return package_name, relative_path.name
 
 
-def iter_production_kotlin_paths(repo: pathlib.Path) -> Iterable[pathlib.PurePosixPath]:
+def iter_production_source_paths(repo: pathlib.Path) -> Iterable[pathlib.PurePosixPath]:
     for current_root, directory_names, file_names in os.walk(repo):
         current_path = pathlib.Path(current_root)
         relative_root = current_path.relative_to(repo)
@@ -236,10 +238,8 @@ def iter_production_kotlin_paths(repo: pathlib.Path) -> Iterable[pathlib.PurePos
             if name.lower() not in TRAVERSAL_EXCLUSIONS
         ]
         for file_name in file_names:
-            if not file_name.lower().endswith(".kt"):
-                continue
             relative_path = pathlib.PurePosixPath(*(relative_root.parts + (file_name,)))
-            if is_production_kotlin_path(relative_path):
+            if is_production_source_path(relative_path):
                 yield relative_path
 
 
@@ -252,7 +252,6 @@ def _source_root(path: pathlib.PurePosixPath) -> tuple[str, ...]:
     return path.parts[:-1]
 
 
-_COMMENT_OR_STRING = re.compile(r'/\*.*?\*/|//[^\n]*|"""(?:.|\n)*?"""|"(?:\\.|[^"\\\n])*"', re.DOTALL)
 _VISIBILITY = r"(?:(?:public|internal|private)\s+)?"
 # The only lines a declarations-only Kotlin file may hold, once comments and string contents are removed.
 _DECLARATION_LINES = tuple(
@@ -272,29 +271,76 @@ _DECLARATION_LINES = tuple(
 )
 
 
-def _declares_only(source: str) -> bool:
-    """Whether a Kotlin file can hold no executable line: only interfaces, constants and type aliases.
+_JAVA_ANNOTATION = re.compile(r"@\s*[A-Za-z_][\w.]*\s*")
+_JAVA_INTERFACE = re.compile(r"\binterface\b")
+_JAVA_MEMBER_CODE = re.compile(r"\b(?:default|static)\b")
+_JAVA_CONST_FIELD = re.compile(
+    r"^\s*(?:(?:public|final)\s+)*(?:String|boolean|byte|short|int|long|char|float|double)\s+"
+    r"[A-Za-z_$][A-Za-z0-9_$]*\s*=\s*"
+    r"(?:(?:\s*[+-]?\s*(?:\"\"|''|true|false|\d[\d_]*(?:\.[\d_]+)?[fFdDlL]?))"
+    r"(?:\s*(?:\+|-|\*|/|%|\||&|\^|<<|>>|>>>)\s*"
+    r"[+-]?\s*(?:\"\"|''|true|false|\d[\d_]*(?:\.[\d_]+)?[fFdDlL]?))*)\s*$"
+)
 
-    An allow-list, so it errs towards False: a class, object, initializer, body, default value or any
-    line it does not recognise counts as code, and a file the report wrongly omits is never waved through.
+
+def _java_interface_fields_are_constant(code: str) -> bool:
+    open_brace = code.find("{")
+    close_brace = code.rfind("}")
+    if open_brace < 0 or close_brace <= open_brace:
+        return False
+    body = code[open_brace + 1 : close_brace]
+    for statement in body.split(";"):
+        if "=" in statement and _JAVA_CONST_FIELD.fullmatch(statement) is None:
+            return False
+    return True
+
+
+def _without_java_annotations(code: str) -> str:
+    kept: list[str] = []
+    cursor = 0
+    while (match := _JAVA_ANNOTATION.search(code, cursor)) is not None:
+        kept.append(code[cursor : match.start()])
+        cursor = match.end()
+        if code.startswith("(", cursor):
+            depth = 0
+            while cursor < len(code):
+                depth += {"(": 1, ")": -1}.get(code[cursor], 0)
+                cursor += 1
+                if depth == 0:
+                    break
+    kept.append(code[cursor:])
+    return " ".join(kept)
+
+
+def _declares_only(path: pathlib.PurePosixPath, source: str) -> bool:
+    """Whether a source file can hold no executable line, so a report may rightly omit it.
+
+    An allow-list, so it errs towards False and a file the report wrongly omits is never waved through.
+    Kotlin may hold only interfaces, constants and type aliases: a class, object, initializer, body,
+    default value or any line it does not recognise counts as code. Java may hold one interface of
+    abstract methods and constants: once annotations are gone, its own `{` must be the file's only one,
+    and a `default` or `static` member counts as code.
     """
+    if path.suffix.lower() == ".java":
+        code = _without_java_annotations(check_comments.mask_source(source, kotlin=False, mask_literals=True))
+        return (
+            _JAVA_INTERFACE.search(code) is not None
+            and code.count("{") == 1
+            and _JAVA_MEMBER_CODE.search(code) is None
+            and _java_interface_fields_are_constant(code)
+        )
     return all(
         any(pattern.fullmatch(line) for pattern in _DECLARATION_LINES)
-        for line in (raw.strip() for raw in _COMMENT_OR_STRING.sub(_blank_comment_or_string, source).splitlines())
+        for line in (raw.strip() for raw in check_comments.mask_source(source, mask_literals=True).splitlines())
         if line
     )
-
-
-def _blank_comment_or_string(match: re.Match[str]) -> str:
-    """Drops a comment and empties a string literal, so neither can look like code."""
-    return '""' if match.group().startswith('"') else ""
 
 
 def build_source_index(
     repo: pathlib.Path,
 ) -> dict[SourceKey, tuple[pathlib.PurePosixPath, ...]]:
     mutable_index: dict[SourceKey, list[pathlib.PurePosixPath]] = collections.defaultdict(list)
-    for relative_path in iter_production_kotlin_paths(repo):
+    for relative_path in iter_production_source_paths(repo):
         mutable_index[source_key_for_path(repo, relative_path)].append(relative_path)
     return {
         key: tuple(sorted(paths, key=lambda path: path.as_posix()))
@@ -330,7 +376,7 @@ def calculate_changed_coverage(
         report_lines = report.get(source_key)
         if report_lines is None:
             source_text = repo.joinpath(*relative_path.parts).read_text(encoding="utf-8")
-            if _source_root(relative_path) not in reported_roots or not _declares_only(source_text):
+            if _source_root(relative_path) not in reported_roots or not _declares_only(relative_path, source_text):
                 missing_report_sources.append(relative_path)
             continue
         candidates = source_index.get(source_key, ())
@@ -377,6 +423,7 @@ def git_diff_text(repo: pathlib.Path, base: str, working_tree: bool = False) -> 
         base if working_tree else f"{base}...HEAD",
         "--",
         "*.kt",
+        "*.java",
     ]
     completed = subprocess.run(
         command,
@@ -399,7 +446,7 @@ def untracked_production_lines(repo: pathlib.Path) -> ChangedLines:
     changed: ChangedLines = {}
     for name in completed.stdout.decode().split("\0"):
         path = pathlib.PurePosixPath(name)
-        if name and is_production_kotlin_path(path):
+        if name and is_production_source_path(path):
             changed[path] = set(range(1, len((repo / path).read_text().splitlines()) + 1))
     return changed
 
@@ -418,7 +465,7 @@ def _print_uncovered(result: CoverageResult) -> None:
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Check Kover/JaCoCo coverage for executable changed production Kotlin lines."
+        description="Check Kover/JaCoCo coverage for executable changed production Kotlin and Java lines."
     )
     parser.add_argument("--xml", required=True, help="Kover/JaCoCo XML report path.")
     parser.add_argument("--base", default=None, help="Base revision to diff against HEAD.")
@@ -443,7 +490,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "Top-level module eligible for the coverage gate. Repeat for multiple modules; "
-            "when neither module nor path filters are supplied, all production Kotlin is eligible."
+            "when neither module nor path filters are supplied, all production Kotlin and Java is eligible."
         ),
     )
     parser.add_argument(
@@ -536,7 +583,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             else ""
         )
         print(
-            "Changed-line coverage skipped: no executable changed production Kotlin lines"
+            "Changed-line coverage skipped: no executable changed production lines"
             f"{scope} "
             f"were present in the XML report ({result.changed_production_lines} changed "
             "production lines inspected)."

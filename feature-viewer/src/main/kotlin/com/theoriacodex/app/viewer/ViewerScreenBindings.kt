@@ -3,12 +3,12 @@ package com.theoriacodex.app.viewer
 import androidx.compose.runtime.Immutable
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.CommentOrder
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.SubtitleAdjustment
 import com.theoriacodex.domain.model.SubtitleTuning
 import com.theoriacodex.domain.model.VideoQuality
@@ -17,7 +17,8 @@ import com.theoriacodex.domain.model.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 
 data class ViewerScreenConfig(
-    val creatorBrowsingSources: Set<SourceKey> = emptySet(),
+    val creatorBrowsing: CreatorBrowsing = CreatorBrowsing.Empty,
+    val mediaLookup: MediaLookupSources = MediaLookupSources.None,
     val pixivUgoiraClient: PixivUgoiraClient? = null,
     val playbackMode: ViewerPlaybackMode = ViewerPlaybackMode.LOOP,
     val videoQuality: VideoQuality = VideoQuality.AUTO,

@@ -35,7 +35,8 @@ class ViewerEpisodeHandoffTest {
             "/three.wav" to FixtureRoute.Body(silence()),
         ),
     )
-    private val pool = VideoPlaybackInfrastructure(application).viewerVideoPlayerPool
+    private val video = VideoPlaybackInfrastructure(application)
+    private val pool = video.viewerVideoPlayerPool
     private val one = episode("/one.wav")
     private val two = episode("/two.wav")
 
@@ -97,6 +98,30 @@ class ViewerEpisodeHandoffTest {
         assertEquals(0L, next.player.currentPosition)
         assertNotSame(lease, next)
         pool.recycle(next)
+    }
+
+    @Test
+    @Config(application = VideoTransfersTest.Host::class)
+    fun `dropping an unmatched parked episode cannot resume a feed behind the Viewer`() {
+        video.viewerCovering(true)
+        val lease = pool.acquire(one, loop = false)
+        pool.queueNext(lease, two)
+        lease.player.play()
+        until { !lease.player.playWhenReady }
+        pool.recycle(lease)
+        assertEquals(1, pool.activePlayerCount())
+        val grid = video.feedWindow()
+        grid.show()
+        grid.visible(listOf(episode("/feed.wav").copy(cache = true)))
+        val other = pool.acquire(episode("/three.wav"), loop = false)
+        until { other.player.playbackState == Player.STATE_READY }
+        assertFalse("/feed.wav" in server.paths())
+        assertNull(video.captureFeedPress())
+        video.viewerCovering(false)
+        assertNull(video.captureFeedPress())
+        pool.recycle(other)
+        until { "/feed.wav" in server.paths() }
+        grid.hide()
     }
 
     @Test fun `a parked player that another video does not claim is freed at once rather than held beside it (ADR 0228)`() {

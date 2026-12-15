@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.theoriacodex.app.ui.components.SettingsRow
+import com.theoriacodex.app.ui.components.SettingsTarget
+import com.theoriacodex.data.repository.SettingDestinations
 
 @Composable
 fun OpenLinksRow() {
@@ -25,7 +27,7 @@ fun OpenLinksRow() {
         summary = context.openLinksSummary()
         onPauseOrDispose {}
     }
-    SettingsRow("Open links in Theoria", summary, Icons.Default.Link, onClick = {
+    SettingsRow(SettingDestinations.OpenLinks.title, icon = Icons.Default.Link, value = summary, target = SettingsTarget.SYSTEM, onClick = {
         context.startActivity(
             Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, "package:${context.packageName}".toUri()),
         )
@@ -40,7 +42,7 @@ private fun Context.openLinksSummary(): String {
 }
 
 fun openLinksSummary(allowed: Int, total: Int): String = when (allowed) {
-    0 -> "Off. Provider links open in your browser"
-    total -> "On for all supported sites"
-    else -> "On for $allowed of $total sites"
+    0 -> "Off"
+    total -> "All sites"
+    else -> "$allowed of $total sites"
 }

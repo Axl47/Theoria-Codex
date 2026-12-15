@@ -12,6 +12,7 @@ import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.encoding.percentEncode
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CreatorProfile
@@ -55,6 +56,8 @@ class IwaraSourceAdapter(
         supportsSortTop = true,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = false,
+        mediaLinksExpire = true,
+        listingOmitsPages = false,
     )
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> = sourceCall {
@@ -149,6 +152,15 @@ class IwaraSourceAdapter(
     override fun supportsCreator(creator: CreatorProfile): Boolean =
         creator.source == SourceKey.IWARA && (!creator.uploadsQuery.isNullOrBlank() || !creator.profileId.isNullOrBlank())
 
+    override suspend fun creatorFromLink(linkedId: String): CreatorProfile? = sourceCall {
+        parseCreator(requestProfile(linkedId.percentEncode())?.optionalJsonObject("user"))
+    }
+
+    private suspend fun requestProfile(username: String): JsonObject? =
+        request(url = "$IWARA_API_BASE/profile/$username", query = emptyMap())
+            .takeUnless { it.statusCode == 404 }
+            ?.let { parseJsonObject(it.body, gson, "Iwara") }
+
     override suspend fun searchCreatorPosts(
         creator: CreatorProfile,
         pageToken: String?,
@@ -167,10 +179,9 @@ class IwaraSourceAdapter(
     override suspend fun accountDetails(creator: CreatorProfile): AccountDetails? = sourceCall {
         val userId = creator.profileId?.trim()?.takeIf { it.isNotBlank() && creator.source == SourceKey.IWARA } ?: return@sourceCall null
         val username = iwaraUsername(creator) ?: return@sourceCall null
-        val profile = request(url = "$IWARA_API_BASE/profile/$username", query = emptyMap())
-        if (profile.statusCode == 404) return@sourceCall null
+        val profile = requestProfile(username) ?: return@sourceCall null
         val followers = requestJsonObject(url = "$IWARA_API_BASE/user/$userId/followers", query = mapOf("limit" to "1"))
-        parseIwaraAccountDetails(parseJsonObject(profile.body, gson, "Iwara"), followers.intValue("count"))
+        parseIwaraAccountDetails(profile, followers.intValue("count"))
     }
 
     override suspend fun accountPosts(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> = sourceCall {

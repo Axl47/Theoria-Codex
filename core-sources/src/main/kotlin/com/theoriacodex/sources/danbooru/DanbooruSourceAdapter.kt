@@ -84,12 +84,16 @@ class DanbooruSourceAdapter(
     AccountProfileSourceAdapter, FileHashLookupSourceAdapter {
     override val sourceKey: SourceKey = site.source
 
+    private val links = DanbooruLinks(site.baseUrl)
+
     override val capabilities: SourceCapabilities = SourceCapabilities(
         supportsSortNewest = true,
         supportsSortPopular = true,
         supportsSortTop = true,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = true,
+        listingOmitsPages = false,
         searchTermLimit = site.searchTermLimit,
         animatedTerm = AnimatedSearchTerm(SearchTerm("animated"), overLimit = SearchTerm("filetype:gif,mp4,webm,zip")),
     )
@@ -100,6 +104,21 @@ class DanbooruSourceAdapter(
 
     override fun supportsCreator(creator: CreatorProfile): Boolean =
         creator.source == sourceKey && !creator.uploadsQuery.isNullOrBlank()
+
+    override suspend fun creatorFromLink(linkedId: String): CreatorProfile? = sourceCall {
+        val response = request(path = "/tags.json", query = mapOf("limit" to "1", "search[name_matches]" to linkedId))
+        parseJsonArray(response, gson, site.label).firstOrNull()?.takeIf(JsonElement::isJsonObject)?.asJsonObject
+            ?.takeIf { it.intValue("category") == ARTIST_TAG_CATEGORY }
+            ?.stringValue("name")?.let(::artistProfile)
+    }
+
+    private fun artistProfile(tag: String) = CreatorProfile(
+        source = sourceKey,
+        displayName = tag.displayTag(),
+        profileId = tag,
+        profileUrl = links.artistUrl(tag),
+        uploadsQuery = tag,
+    )
 
     override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> = sourceCall {
         val artistTag = creator.uploadsQuery?.trim()
@@ -250,15 +269,7 @@ class DanbooruSourceAdapter(
             commentHint = raw.danbooruCommentHint(),
             contentHash = contentHashOrNull(raw.stringValue("md5")),
             originUrl = originUrlOrNull(raw.stringValue("source"), raw.longValue("pixiv_id")),
-            creatorProfile = artistTag?.let { tag ->
-                CreatorProfile(
-                    source = sourceKey,
-                    displayName = tag.displayTag(),
-                    profileId = tag,
-                    profileUrl = "${site.baseUrl}/posts?tags=$tag",
-                    uploadsQuery = tag,
-                )
-            },
+            creatorProfile = artistTag?.let(::artistProfile),
         )
     }
 
@@ -271,6 +282,7 @@ class DanbooruSourceAdapter(
 
     private companion object {
         const val PAGE_SIZE = 40
+        const val ARTIST_TAG_CATEGORY = 1
         const val UGOIRA_FILE_EXT = "zip"
         const val CARD_PREVIEW_VARIANT = "720x720"
     }

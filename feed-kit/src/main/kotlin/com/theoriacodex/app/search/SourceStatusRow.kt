@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import com.theoriacodex.app.settings.sites.ADD_API_KEY_LABEL
 import com.theoriacodex.app.source.VERIFY_IN_BROWSER_LABEL
 import com.theoriacodex.app.source.LocalSourceHealth
+import com.theoriacodex.app.source.SourceHealth
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.source.referer
 import com.theoriacodex.domain.model.SourceKey
@@ -23,6 +24,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.domain.orchestration.SourceRunStatus
+
+class SourceRecovery(val label: String, val retries: Boolean, val run: () -> Unit)
+
+fun SourceRunStatus.recovery(
+    health: SourceHealth,
+    retryLabel: String,
+    onRetrySource: (SourceKey) -> Unit,
+    onOpenAccounts: (() -> Unit)?,
+): SourceRecovery {
+    val accounts = onOpenAccounts?.takeIf { requiresAccount() }
+    return when {
+        accounts != null && source.isCustomSite -> SourceRecovery(ADD_API_KEY_LABEL, false) { health.addKey(source) }
+        accounts != null -> SourceRecovery("Source accounts", false, accounts)
+        listOf(this).challengedSource(health.issues) != null ->
+            SourceRecovery(VERIFY_IN_BROWSER_LABEL, false) { health.verify(source) }
+        else -> SourceRecovery(retryLabel, true) { onRetrySource(source) }
+    }
+}
 
 @Composable
 fun StatusRow(
@@ -36,9 +55,7 @@ fun StatusRow(
     val uriHandler = LocalUriHandler.current
     val selectedStatus = statuses.firstOrNull { it.source == selected }
     selectedStatus?.let { status ->
-        val requiresAccount = onOpenAccounts != null && status.requiresAccount()
-        val keyableSite = status.source.takeIf { requiresAccount && it.isCustom }
-        val challenged = listOf(status).challengedSource(health.issues)
+        val recovery = status.recovery(health, "Retry this source", onRetrySource, onOpenAccounts)
         AlertDialog(
             onDismissRequest = { selected = null },
             title = { Text(status.source.displayName()) },
@@ -52,21 +69,11 @@ fun StatusRow(
                 }
             },
             confirmButton = {
-                TextButton(enabled = retryEnabled || requiresAccount || challenged != null, onClick = {
+                TextButton(enabled = retryEnabled || !recovery.retries, onClick = {
                     selected = null
-                    when {
-                        keyableSite != null -> health.addKey(keyableSite)
-                        requiresAccount -> onOpenAccounts()
-                        challenged != null -> health.verify(challenged)
-                        else -> onRetrySource(status.source)
-                    }
+                    recovery.run()
                 }) {
-                    Text(when {
-                        keyableSite != null -> ADD_API_KEY_LABEL
-                        requiresAccount -> "Source accounts"
-                        challenged != null -> VERIFY_IN_BROWSER_LABEL
-                        else -> "Retry this source"
-                    })
+                    Text(recovery.label)
                 }
             },
             dismissButton = { TextButton(onClick = { selected = null }) { Text("Close") } },

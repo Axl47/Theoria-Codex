@@ -91,7 +91,7 @@ private fun SmartCodexContent(shell: TheoriaShell, entry: NavBackStackEntry, cod
             shell.transfers.downloads.submitPosts(listOf(post), originLabel = "Codex · ${lookup?.codex?.name ?: "Collection"}")
             shell.transfers.showDownloads = true
         },
-        onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
+        onGoToSearch = { shell.showSearch() },
         onBack = { shell.navController.popBackStack() },
         fabRestoreState = view.withSmartRule(rule),
         onFabRestoreStateChange = { updated ->

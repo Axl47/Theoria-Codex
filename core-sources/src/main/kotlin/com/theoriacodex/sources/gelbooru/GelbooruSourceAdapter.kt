@@ -88,6 +88,8 @@ private class GelbooruFamilyAdapter(
         supportsSortTop = true,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = true,
+        listingOmitsPages = false,
         supportsGroupedIncludeTagsServerSide = site.orGroup != null,
         requiresExactTags = site.exactTags,
         animatedTerm = AnimatedSearchTerm(SearchTerm("animated")),
@@ -99,6 +101,10 @@ private class GelbooruFamilyAdapter(
 
     override fun supportsCreator(creator: CreatorProfile): Boolean =
         creator.source == sourceKey && !creator.uploadsQuery.isNullOrBlank()
+
+    override suspend fun creatorFromLink(linkedId: String): CreatorProfile? = sourceCall {
+        site.creatorProfile(parseGelbooruProfileOwner(requestProfilePage(linkedId)), linkedId)
+    }
 
     override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> = sourceCall {
         val uploadsQuery = creator.uploadsQuery?.trim()
@@ -117,13 +123,14 @@ private class GelbooruFamilyAdapter(
     override suspend fun accountDetails(creator: CreatorProfile): AccountDetails? = sourceCall {
         val profileId = creator.profileId
         if (creator.source != sourceKey || !site.publicProfiles || profileId == null) return@sourceCall null
-        val html = request(
-            url = "${site.siteUrl}/index.php",
-            query = mapOf("page" to "account", "s" to "profile", "id" to profileId),
-            scanBody = false,
-        )
-        parseGelbooruAccountProfile(html, site.siteUrl)
+        parseGelbooruAccountProfile(requestProfilePage(profileId), site.siteUrl)
     }
+
+    private suspend fun requestProfilePage(profileId: String): String = request(
+        url = "${site.siteUrl}/index.php",
+        query = mapOf("page" to "account", "s" to "profile", "id" to profileId),
+        scanBody = false,
+    )
 
     override suspend fun accountPosts(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> = sourceCall {
         when (feed) {

@@ -30,7 +30,7 @@ internal fun AdaptiveViewerInfo(onDismiss: () -> Unit, content: @Composable () -
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Row(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable(onClick = onDismiss))
-                Surface(modifier = Modifier.width(400.dp).fillMaxHeight()) {
+                Surface(modifier = Modifier.feedsViewerActivity().width(400.dp).fillMaxHeight()) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         TextButton(onClick = onDismiss) { Text("Close info") }
                         Box(modifier = Modifier.weight(1f)) { content() }
@@ -39,6 +39,6 @@ internal fun AdaptiveViewerInfo(onDismiss: () -> Unit, content: @Composable () -
             }
         }
     } else {
-        ExpandedBottomSheet(onDismiss) { content() }
+        ExpandedBottomSheet(onDismiss, Modifier.feedsViewerActivity()) { content() }
     }
 }

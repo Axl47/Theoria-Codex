@@ -14,7 +14,6 @@ val DurableJson: Json = Json {
     encodeDefaults = true
     explicitNulls = false
     coerceInputValues = true
-    isLenient = true
 }
 
 inline fun <reified T> List<JsonElement>.decodeEachOrSkip(): List<T> = mapNotNull { element ->

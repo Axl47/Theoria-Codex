@@ -100,6 +100,18 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
     }
 
     @Test
+    fun `a file written beside the staged media, such as an Ugoira's timing, keeps its place beside the saved copy, where the base deleted it (ADR 0112)`() = runTest {
+        val post = gallery()
+        val saved = OfflineMediaStore(tempDir("companions")).save(post, post.media, "codex:a") { ref, file ->
+            file.writeText(ref.url!!)
+            File(file.parentFile, "${file.name}.json").writeText("timing ${ref.url}")
+            null
+        }
+
+        assertEquals(post.media.map { "timing ${it.url}" }, saved.media.map { File("${it.localPath}.json").readText() })
+    }
+
+    @Test
     fun `a manifest is never replaced without an atomic move (ADR 0032)`() = runTest {
         val directory = tempDir("atomic-manifest")
         val post = gallery()

@@ -106,6 +106,7 @@ private class VisionPhases(
         "check" -> check()
         "sample" -> sample()
         "likeness" -> likeness()
+        "library-snapshot" -> LibrarySnapshotPhase(context, container.data).run()
         "description-download" -> descriptionDownload()
         "description-unpublished" -> descriptionUnpublished()
         "description-absent" -> descriptionAbsent()
@@ -216,7 +217,7 @@ private class VisionPhases(
         repeat(LIKENESS_OPENS) {
             TheoriaRoomDatabase.create(context, LIKENESS_DATABASE).closing { database ->
                 val engine = LibraryLikeness(
-                    RoomVisualSignatureRepository(database), MutableStateFlow(true), { LIKENESS_MODEL }, { null }, { PictureResult.Unreachable },
+                    RoomVisualSignatureRepository(database), MutableStateFlow(true), MutableStateFlow(0L), { LIKENESS_MODEL }, { null }, { PictureResult.Unreachable },
                     { LibraryScope("likeness", setOf(LIKENESS_CODEX)) },
                 )
                 repeat(LIKENESS_WARM_RUNS + 1) { run ->
@@ -423,13 +424,13 @@ private class VisionPhases(
     private suspend fun twinCodexId(): String = ProfileLibraryIds.codex(activeProfile(), "vision-acceptance-twin")
 }
 
-private inline fun <T> TheoriaRoomDatabase.closing(block: (TheoriaRoomDatabase) -> T): T = try {
+internal inline fun <T> TheoriaRoomDatabase.closing(block: (TheoriaRoomDatabase) -> T): T = try {
     block(this)
 } finally {
     close()
 }
 
-private fun storeVectors(database: TheoriaRoomDatabase, posts: List<Post>, random: java.util.Random) {
+internal fun storeVectors(database: TheoriaRoomDatabase, posts: List<Post>, random: java.util.Random) {
     val writable = database.openHelper.writableDatabase
     writable.beginTransaction()
     try {
@@ -484,7 +485,7 @@ private fun phraseTags(posts: List<Post>, random: java.util.Random): PredictedTa
     return PredictedTagIndex(byPost, vocabulary.associate { normalizeMatchToken(it) to 0.001 })
 }
 
-private fun List<Long>.percentiles(): String = sorted().let { "p50=${it[(it.size - 1) / 2]}ms/p90=${it[(it.size - 1) * 9 / 10]}ms" }
+internal fun List<Long>.percentiles(): String = sorted().let { "p50=${it[(it.size - 1) / 2]}ms/p90=${it[(it.size - 1) * 9 / 10]}ms" }
 
 private fun videoUrl(file: String) = "${BuildConfig.VISION_MODEL_BASE_URL}fixtures/$file"
 
@@ -493,7 +494,7 @@ private fun videoPost(file: String): Post {
     return fixturePost("vision-$file", COLOUR_FROM).copy(full = video, media = listOf(video))
 }
 
-private fun fixturePost(id: String, picture: Int): Post {
+internal fun fixturePost(id: String, picture: Int): Post {
     val image = ImageRef("${BuildConfig.VISION_MODEL_BASE_URL}fixtures/fixture-%02d.png".format(java.util.Locale.ROOT, picture), null, "image/png")
     return Post(
         id = PostId(SourceKey.DANBOORU, id),
@@ -510,7 +511,7 @@ private fun fixturePost(id: String, picture: Int): Post {
     )
 }
 
-private const val FIXTURES = 24
+internal const val FIXTURES = 24
 private val WELL_TAGGED_TAGS = listOf(
     "1girl", "solo", "long_hair", "smile", "looking_at_viewer", "monochrome", "greyscale", "lineart", "white_background",
     "simple_background", "sketch",
@@ -525,7 +526,7 @@ private const val MIN_DISTINCT_FRAMES = 4
 
 private const val LIKENESS_DATABASE = "likeness-acceptance.db"
 private const val LIKENESS_CODEX = "likeness-acceptance"
-private const val LIKENESS_MODEL = "likeness-acceptance-model"
+internal const val LIKENESS_MODEL = "likeness-acceptance-model"
 private const val LIKENESS_POSTS = 20_000
 private const val LIKENESS_CHUNK = 1_000
 private const val LIKENESS_OPENS = 5

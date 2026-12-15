@@ -34,6 +34,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Headers
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 
@@ -46,7 +47,7 @@ class SpoolGifFetcher private constructor(
     private var served: SpoolFetch.Fetched? = null
 
     override suspend fun fetch(): FetchResult? {
-        val request = SpoolRequest(data.toString(), options.headers.associate { (name, value) -> name to value }, usage = NetworkUsage.Stack.IMAGE)
+        val request = feedGifRequest(data.toString(), options.headers)
         if (!factory.knownTooLarge(request.key)) {
             when (val result = factory.fetchFromSpool(request, options, imageLoader)) {
                 is SpoolFetch.Fetched -> {
@@ -143,6 +144,9 @@ internal sealed interface SpoolFetch {
     data object TooLarge : SpoolFetch
     data object Fallback : SpoolFetch
 }
+
+internal fun feedGifRequest(url: String, headers: Headers): SpoolRequest =
+    SpoolRequest(url, headers.associate { (name, value) -> name to value }, usage = NetworkUsage.Stack.IMAGE)
 
 private fun classify(failure: IOException): SpoolFetch = when (failure) {
     is SpoolFailure.Http -> SpoolFetch.Failed(failure)

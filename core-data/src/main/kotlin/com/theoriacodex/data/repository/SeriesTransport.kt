@@ -11,21 +11,39 @@ interface SeriesTransport {
         headers: Map<String, String>,
         into: File,
         range: LongRange? = null,
+        resume: Resume? = null,
+        onOpen: suspend (Opened) -> Unit = {},
         onBytes: suspend (done: Long, total: Long?) -> Unit = { _, _ -> },
     ): FetchedFile
 
     suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText
 
-    fun playlist(text: String, baseUrl: String): HlsPlaylist?
+    fun playlist(text: String, baseUrl: String, parent: FetchedText? = null): HlsPlaylist?
 
-    fun tracks(file: File): FileTracks?
+    fun recognise(file: File): MediaFile?
+
+    fun segment(file: File, preceding: ByteArray?): MediaFile?
+
+    fun subtitle(bytes: ByteArray, vararg locations: String): String?
+
+    fun webvttSegment(bytes: ByteArray): Boolean
+
+    fun decodable(codecs: String?): Boolean
 
     fun freeBytes(): Long
 }
 
 data class FetchedFile(val url: String)
 
-data class FileTracks(val video: Boolean, val audio: Boolean)
+data class Opened(val url: String, val validator: String?, val total: Long?, val resumedFrom: Long = 0L)
+
+data class Resume(val offset: Long, val validator: String, val total: Long, val origin: String)
+
+fun addressOrigin(url: String): String = ORIGIN.find(url)?.value ?: url
+
+private val ORIGIN = Regex("""^[^:/?#]+://[^/?#]*""")
+
+data class MediaFile(val mime: String, val video: Boolean, val audio: Boolean)
 
 class FetchedText(val url: String, val bytes: ByteArray) {
     val text: String get() = bytes.decodeToString()
@@ -57,13 +75,24 @@ class BodyTooLarge(url: String) : IOException("The response from $url is too lar
 
 sealed interface HlsPlaylist
 
-data class HlsMultivariant(val variants: List<HlsVariant>, val audio: List<HlsRendition>) : HlsPlaylist
+data class HlsMultivariant(
+    val variants: List<HlsVariant>,
+    val audio: List<HlsRendition>,
+    val subtitles: List<HlsRendition> = emptyList(),
+) : HlsPlaylist
 
-data class HlsVariant(val url: String, val bandwidth: Int, val audioGroup: String?, val codecs: String?, val resolution: String?) {
+data class HlsVariant(
+    val url: String,
+    val bandwidth: Int,
+    val audioGroup: String?,
+    val codecs: String?,
+    val resolution: String?,
+    val subtitleGroup: String? = null,
+) {
     val height: Int? get() = resolution?.substringAfter('x', "")?.toIntOrNull()
 }
 
-data class HlsRendition(val url: String?, val group: String, val name: String?, val default: Boolean)
+data class HlsRendition(val url: String?, val group: String, val name: String?, val default: Boolean, val language: String? = null)
 
 data class HlsMedia(val segments: List<HlsSegment>, val ended: Boolean, val protected: Boolean, val gaps: Boolean = false) : HlsPlaylist
 

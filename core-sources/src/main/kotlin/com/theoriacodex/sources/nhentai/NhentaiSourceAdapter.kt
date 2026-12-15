@@ -20,6 +20,7 @@ import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.CommentPage
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.NHENTAI_ARTIST_QUERY_PREFIX
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostComment
 import com.theoriacodex.domain.model.PostId
@@ -29,6 +30,7 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.nhentaiArtistCreatorProfile
 import com.theoriacodex.sources.common.BoundedLruCache
 import com.theoriacodex.sources.common.asIntOrNull
 import com.theoriacodex.sources.common.asStringOrNull
@@ -65,6 +67,8 @@ class NhentaiSourceAdapter(
         supportsSortTop = true,
         supportsSortRandom = true,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = false,
+        listingOmitsPages = true,
     )
 
     override val supportedSearchScopes: Set<FacetedSearchScope> = NHENTAI_FACETS.searchScopes
@@ -133,10 +137,20 @@ class NhentaiSourceAdapter(
     }
 
     override fun supportsCreator(creator: CreatorProfile): Boolean =
-        creator.source == sourceKey && !creator.profileId.isNullOrBlank()
+        creator.source == sourceKey &&
+            !creator.profileId.isNullOrBlank() &&
+            creator.uploadsQuery?.trim()?.startsWith(NHENTAI_ARTIST_QUERY_PREFIX) == true
+
+    override suspend fun creatorFromLink(linkedId: String): CreatorProfile? = sourceCall(callContext) {
+        val name = linkedId.replace('-', ' ')
+        val artist = requestTagSearch(name).firstOrNull { info ->
+            info.type == NHENTAI_ARTIST_NAMESPACE && linkedId.lowercase() in setOf(info.slug.lowercase(), info.name.toNhentaiSlug())
+        }
+        nhentaiArtistCreatorProfile(artist?.name ?: name)
+    }
 
     override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> = sourceCall(callContext) {
-        if (creator.source != sourceKey) return@sourceCall Page(emptyList(), null)
+        if (!supportsCreator(creator)) return@sourceCall Page(emptyList(), null)
         val artist = creator.profileId?.takeIf(String::isNotBlank) ?: return@sourceCall Page(emptyList(), null)
         search(
             query = Query(

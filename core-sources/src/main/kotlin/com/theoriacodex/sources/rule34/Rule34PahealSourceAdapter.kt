@@ -13,6 +13,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.fileHash
 import com.theoriacodex.sources.common.asStringOrNull
 import com.theoriacodex.sources.common.canonicalPostPage
 import com.theoriacodex.sources.common.getChecked
@@ -22,6 +23,8 @@ import com.theoriacodex.sources.common.parseEpochMs
 import com.theoriacodex.sources.common.parseHtml
 import com.theoriacodex.sources.common.parseJsonArray
 import com.theoriacodex.sources.common.parseXml
+import com.theoriacodex.sources.common.requireSitePageLink
+import com.theoriacodex.sources.common.sitePageLink
 import com.theoriacodex.domain.encoding.percentEncode
 import com.theoriacodex.sources.common.sourceCall
 import com.theoriacodex.sources.http.SourceHttpClient
@@ -46,6 +49,8 @@ class Rule34PahealSourceAdapter(
         supportsSortTop = false,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = false,
+        mediaLinksExpire = true,
+        listingOmitsPages = false,
         animatedTerm = AnimatedSearchTerm(SearchTerm("animated")),
     )
 
@@ -55,7 +60,7 @@ class Rule34PahealSourceAdapter(
             .filter(String::isNotBlank)
             .joinToString(" ")
 
-        val url = pageToken
+        val url = pageToken?.let { requireSitePageLink(it, RULE34PAHEAL_BASE_URL, PAHEAL_LABEL) }
             ?: if (normalizedQuery.isBlank()) {
                 "$RULE34PAHEAL_BASE_URL/post/list"
             } else {
@@ -145,7 +150,7 @@ class Rule34PahealSourceAdapter(
                     createdAtEpochMs = parseRfc1123EpochMs(item.selectFirst("pubDate")?.text()),
                 )
             }
-        val next = document.selectFirst("channel > atom|link[rel=next]")?.attr("abs:href")?.takeIf(String::isNotBlank)
+        val next = sitePageLink(document.selectFirst("channel > atom|link[rel=next]")?.attr("href"), RULE34PAHEAL_BASE_URL)
         return canonicalPostPage(items = items, nextPageToken = next)
     }
 
@@ -175,8 +180,8 @@ class Rule34PahealSourceAdapter(
         }
         val next = document.select("section#paginator a, section#Navigationleft a")
             .firstOrNull { link -> link.text().trim().equals("Next", ignoreCase = true) }
-            ?.attr("abs:href")
-            ?.takeIf(String::isNotBlank)
+            ?.attr("href")
+            .let { link -> sitePageLink(link, RULE34PAHEAL_BASE_URL) }
         return canonicalPostPage(items = posts, nextPageToken = next)
     }
 
@@ -252,7 +257,7 @@ private fun pahealPost(
     authorName = tags.firstOrNull(),
     createdAtEpochMs = createdAtEpochMs,
     title = title,
-)
+).let { post -> post.copy(contentHash = post.fileHash) }
 
 private fun pahealThumbnail(url: String) = ImageRef(url = url.ifBlank { null }, localPath = null, mime = PAHEAL_THUMBNAIL_MIME)
 
@@ -280,6 +285,6 @@ private const val PAHEAL_THUMBNAIL_MIME = "image/jpeg"
 private val RULE34PAHEAL_DIMENSION_REGEX = Regex("""(\d+)\s*x\s*(\d+)""")
 private val RULE34PAHEAL_STYLE_WIDTH_REGEX = Regex("""width:\s*(\d+)px""")
 private val RULE34PAHEAL_STYLE_HEIGHT_REGEX = Regex("""height:\s*(\d+)px""")
-private const val RULE34PAHEAL_BASE_URL = "https://rule34.paheal.net"
+internal const val RULE34PAHEAL_BASE_URL = "https://rule34.paheal.net"
 private const val PAHEAL_LABEL = "rule34.paheal.net"
 private val PAHEAL_HEADERS = RULE34_BROWSER_HEADERS + ("Referer" to "$RULE34PAHEAL_BASE_URL/")

@@ -50,7 +50,8 @@ class OfflineCollectionJourneyTest : AppJourneyFixture() {
         activate(compose.onNodeWithText("Make available offline"))
         val offline = requireNotNull(container.features.offlineMedia)
         waitFor("offline store keeps 2 posts") { offline.store.snapshot.value?.postCount == 2 }
-        activate(compose.onNodeWithContentDescription("Offline and downloads", substring = true))
+        activate(compose.onNodeWithContentDescription("Library actions"))
+        activate(compose.onNodeWithText("Transfers"))
         waitFor("Library shows 2 posts offline") { compose.onNodeWithText("2 posts offline").isDisplayed() }
         val localPaths = io { sourcePosts.map { requireNotNull(offline.find(it.id)?.full?.localPath) } }
         assertTrue(localPaths.all { File(it).isFile })

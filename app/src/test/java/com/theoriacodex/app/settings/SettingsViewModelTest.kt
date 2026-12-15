@@ -63,16 +63,37 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `a sheet opens only over home and opening any page closes it`() = runTest {
+    fun `a choice sheet opens only over its own page`() = runTest {
         val owner = settingsOwner()
         runCurrent()
 
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.HOME, SettingsSheet.DOWNLOADS))
-        assertEquals(SettingsSheet.DOWNLOADS, owner.state.value.sheet)
+        owner.onAction(SettingsAction.OpenPage(SettingsPage.HOME, SettingsSheet.SERIES_UPDATES))
+        assertEquals(SettingsSheet.SERIES_UPDATES, owner.state.value.sheet)
         owner.onAction(SettingsAction.OpenPage(SettingsPage.STORAGE))
         assertNull(owner.state.value.sheet)
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS, SettingsSheet.CONTROLS))
+        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS, SettingsSheet.SERIES_UPDATES))
         assertNull(owner.state.value.sheet)
+    }
+
+    @Test
+    fun `stats actions return to their origin on Back or cancellation`() = runTest {
+        val owner = settingsOwner()
+        runCurrent()
+        fun open(page: SettingsPage, fromStats: Boolean = false) = owner.onAction(SettingsAction.OpenPage(page, fromStats = fromStats))
+        open(SettingsPage.STATS)
+        open(SettingsPage.STATS_SHARE, fromStats = true)
+        open(SettingsPage.HOME)
+        assertEquals(SettingsPage.STATS, owner.state.value.page)
+        open(SettingsPage.STATS_COMPARE, fromStats = true)
+        open(SettingsPage.HOME)
+        assertEquals(SettingsPage.STATS, owner.state.value.page)
+        open(SettingsPage.STATS_COMPARE, fromStats = true)
+        owner.onAction(SettingsAction.SetStatsComparison(StatsShareFile()))
+        owner.onAction(SettingsAction.SetStatsComparison(null))
+        assertEquals(SettingsPage.STATS, owner.state.value.page)
+        open(SettingsPage.STATS_SHARE)
+        open(SettingsPage.HOME)
+        assertEquals(SettingsPage.HOME, owner.state.value.page)
     }
 
     @Test
@@ -98,14 +119,14 @@ class SettingsViewModelTest {
         owner.onAction(SettingsAction.SetOpenWrapped(recap))
         owner.onAction(SettingsAction.SetWrappedPage(4))
 
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = 2026, fromWrapped = true))
+        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = 2026, fromStats = true))
         assertEquals(2026, owner.state.value.statsShareYear)
         owner.onAction(SettingsAction.OpenPage(SettingsPage.HOME))
         assertEquals(SettingsPage.STATS, owner.state.value.page)
         assertNull(owner.state.value.statsShareYear)
         assertEquals(kept, owner.state.value.openWrapped)
 
-        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS_COMPARE, fromWrapped = true))
+        owner.onAction(SettingsAction.OpenPage(SettingsPage.STATS_COMPARE, fromStats = true))
         owner.onAction(SettingsAction.SetStatsComparison(StatsShareFile(year = 2026)))
         assertEquals(SettingsPage.STATS_COMPARE, owner.state.value.page)
         owner.onAction(SettingsAction.SetStatsComparison(null))

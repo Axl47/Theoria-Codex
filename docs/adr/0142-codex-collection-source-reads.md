@@ -9,7 +9,7 @@ The Library and save surfaces need covers, counts and relevance for every Codex,
 ## Decision
 
 - `CodexCollectionSource` summary queries decode bounded covers only; full tag projections exist only while choosing post actions or a save target. Hold menus preload save relevance, and full membership scoring runs off Main (`Dispatchers.Default`).
-- `observeSavedLibrary` decodes payloads once per library change, even for posts saved in several Codices; per-Codex membership comes from ID-only queries.
+- `observeSavedLibrary` decodes payloads once per library change, even for posts saved in several Codices; per-Codex membership comes from ID-only queries. Given the active profile, it takes that profile's Codices from the Library snapshot ([0296](0296-the-library-is-one-incremental-snapshot.md)) and reads only the others this way.
 - The cover thumbnail folder is listed once per update and serves every cover. The thumbnail cache exposes no revision, so the folder is still listed whenever summaries change.
 - Named covers are files `<name>_<source id>.<ext>`, and source ids never contain `.`. Built-in sources are always checked; custom sources are found in the listing.
 
@@ -20,4 +20,4 @@ Library updates cost one decode pass regardless of how many Codices share a post
 ## Applies to
 
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCollectionSource.kt`: `CodexCollectionSource`, `observeSaveRelevance`, `observeSavedLibrary`
-- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCover.kt`: named-cover lookup (`customSources`)
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCover.kt`: named-cover lookup (`cachedSources`)

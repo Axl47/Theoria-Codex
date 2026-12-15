@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.components
 
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.CreatorProfile
 import android.content.Context
 import android.content.Intent
@@ -10,7 +11,6 @@ import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QueuePlayNext
-import androidx.compose.material.icons.filled.RemoveFromQueue
 import androidx.compose.material.icons.filled.Source
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
@@ -19,7 +19,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.SourceKey
 
 @Immutable
 class PostMenuActions(
@@ -35,11 +34,8 @@ class PostMenuActions(
     val toggleLike: (Post) -> Unit = {},
     val saveToDevice: (Post) -> Unit = {},
     val saveToCodex: (Post) -> Unit = {},
-    val creatorBrowsingSources: State<Set<SourceKey>> = mutableStateOf(emptySet()),
-    val queuedPostIds: State<Set<PostId>> = mutableStateOf(emptySet()),
-    val playNext: ((Post) -> Unit)? = null,
-    val addToQueue: ((Post) -> Unit)? = null,
-    val removeFromQueue: (Post) -> Unit = {},
+    val creatorBrowsing: State<CreatorBrowsing> = mutableStateOf(CreatorBrowsing.Empty),
+    val queue: PostQueueActions? = null,
 )
 
 val LocalPostMenuActions = staticCompositionLocalOf { PostMenuActions() }
@@ -58,11 +54,16 @@ fun PostMenuActions.availableFor(post: Post): List<PostMenuAction> = listOfNotNu
     post.link?.let { url -> PostMenuAction("Copy link", Icons.Default.Link) { copyLink(url) } },
 )
 
-fun PostMenuActions.queueFor(post: Post): List<PostMenuAction> = listOfNotNull(
-    playNext?.let { play -> PostMenuAction("Play next", Icons.Default.QueuePlayNext) { play(post) } },
-    addToQueue?.let { add -> PostMenuAction("Add to queue", Icons.Default.AddToQueue) { add(post) } },
-    PostMenuAction("Remove from queue", Icons.Default.RemoveFromQueue) { removeFromQueue(post) }.takeIf { post.id in queuedPostIds.value },
-)
+fun PostMenuActions.queueFor(post: Post): List<PostMenuAction> {
+    val queue = queue ?: return emptyList()
+    val position = queue.positionOf(post.id)
+    return listOfNotNull(
+        PostMenuAction("Play next", Icons.Default.QueuePlayNext) { queue.playNext(post); queue.announce("Plays next") }
+            .takeIf { position != 1 },
+        PostMenuAction("Add to queue", Icons.Default.AddToQueue) { queue.add(post); queue.announce("Added to queue") }
+            .takeIf { position == null },
+    )
+}
 
 fun formatShareText(label: String, url: String): String = "$label\n$url"
 

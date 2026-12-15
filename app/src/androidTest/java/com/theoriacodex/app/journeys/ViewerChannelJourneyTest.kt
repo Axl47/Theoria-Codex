@@ -1,6 +1,7 @@
 package com.theoriacodex.app.journeys
 
 import android.graphics.Color
+import android.util.Log
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onRoot
@@ -8,12 +9,12 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.platform.app.InstrumentationRegistry
+import com.theoriacodex.app.DEVICE_WAITS_TAG
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
-import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,9 +48,10 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
         activate(compose.onNodeWithContentDescription("Start slideshow"))
 
         val played = ids(0..AFTER_POSTER) - ids(BROKEN..BROKEN).toSet()
-        waitFor("the Channel plays the GIF, the video, the WebP, a broken image, a poster-only animation and a still in order", timeoutMillis = CROSSING_MS, diagnostics = { "watched ${watched()}" }) {
+        waitFor("the Channel plays the GIF, the video, the WebP, a broken image, a poster-only animation and a still in order", timeoutMillis = CROSSING_MS, clockStepMillis = CHANNEL_CLOCK_STEP_MS, diagnostics = ::watchTimes) {
             watched().filter { it in played }.take(played.size) == played
         }
+        Log.i(DEVICE_WAITS_TAG, watchTimes())
         val skipMs = viewedAt(ids(AFTER_BROKEN..AFTER_BROKEN).single()) - viewedAt(ids(WEBP..WEBP).single())
         assertTrue("the broken image is skipped at once, not after the load limit (${skipMs} ms)", skipMs < SKIP_GAP_MS)
         val posterMs = viewedAt(ids(AFTER_POSTER..AFTER_POSTER).single()) - viewedAt(ids(POSTER_ONLY..POSTER_ONLY).single())
@@ -60,18 +62,15 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
         Thread.sleep(STOPPED_MS)
         assertEquals("a stopped Channel stays on its post", stoppedOn, watched().size)
 
-        val beforeBack = playbackErrors.recorded()
         pressSystemBack()
         waitFor("the grid is back and the Viewer's players are released", diagnostics = {
             "viewer ${viewerPlayerCount()} (started $viewerPlayers)"
         }) { first.isDisplayed() && viewerPlayerCount() == viewerPlayers }
-        skippingTheEmulatorDecoder(VideoSurface.FEED, since = beforeBack) {
-            waitFor("the grid has its own players back", diagnostics = {
-                "feed ${feedPlayerCount()} (started $feedPlayers)"
-            }) { feedPlayerCount() == feedPlayers }
-            Thread.sleep(GRID_HOLD_MS)
-            assertEquals("the grid keeps its own players after the Viewer", feedPlayers, feedPlayerCount())
-        }
+        waitFor("the grid has its own players back", diagnostics = {
+            "feed ${feedPlayerCount()} (started $feedPlayers)"
+        }) { feedPlayerCount() == feedPlayers }
+        Thread.sleep(GRID_HOLD_MS)
+        assertEquals("the grid keeps its own players after the Viewer", feedPlayers, feedPlayerCount())
     }
 
     private fun feedPlayerCount(): Int = compose.runOnUiThread { players.feedPreviewPlayerPool.activePlayerCount() }
@@ -80,11 +79,9 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
 
     private fun ids(range: IntRange): List<PostId> = range.map { posts.getValue(SourceKey.PIXIV)[it].id }
 
-    private fun watched(): List<PostId> =
-        io { container.data.recentsRepository.observeWatchedPosts().first() }.sortedBy { it.viewedAtEpochMs }.map { it.post.id }.distinct()
+    private fun watched(): List<PostId> = watchedPosts().map { it.post.id }.distinct()
 
-    private fun viewedAt(id: PostId): Long =
-        io { container.data.recentsRepository.observeWatchedPosts().first() }.filter { it.post.id == id }.minOf { it.viewedAtEpochMs }
+    private fun viewedAt(id: PostId): Long = watchedPosts().first { it.post.id == id }.viewedAtEpochMs
 
     private companion object {
         const val GIF = 1

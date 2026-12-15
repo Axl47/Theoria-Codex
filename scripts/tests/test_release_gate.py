@@ -129,7 +129,7 @@ class InputKeyTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertNotEqual(base, gate.input_key(listing(*self.code, path)))
 
-    def test_subsystem_docs_change_the_key_adr_0268(self) -> None:
+    def test_subsystem_docs_change_the_key_adr_0299(self) -> None:
         base = gate.input_key(listing(*self.code))
         for path in ["docs/subsystems/README.md", "docs/subsystems/media.md"]:
             with self.subTest(path=path):

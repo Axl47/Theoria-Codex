@@ -2,7 +2,7 @@
 
 package com.theoriacodex.app.viewer
 
-import android.app.Application
+import com.theoriacodex.app.media.MediaNetworkOwner
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -29,8 +29,12 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@Config(application = VideoStreamPlaybackTest.Unmetered::class)
 class VideoStreamPlaybackTest {
+    class Unmetered : android.app.Application(), MediaNetworkOwner {
+        override val mediaNetworkMetered = false
+    }
+
     private val application = RuntimeEnvironment.getApplication()
     private val server = StreamFixtureServer(
         streamFixtureRoutes(application.assets) + mapOf(
@@ -262,7 +266,7 @@ class VideoStreamPlaybackTest {
         pool.recycle(lease)
     }
 
-    @Test fun `a repeating post starts over on its own, without buffering or asking the server again (ADR 0217)`() {
+    @Test fun `a repeating post starts over on its own, without buffering or asking the server again (ADR 0281)`() {
         val lease = pool.acquire(VideoPlaybackRequest("${server.base}/main.wav", STREAM_FIXTURE_HEADERS), loop = true)
         val player = lease.player
         until { player.playbackState == Player.STATE_READY }

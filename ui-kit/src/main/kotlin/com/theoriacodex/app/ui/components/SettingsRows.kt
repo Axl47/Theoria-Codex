@@ -18,7 +18,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Card
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
@@ -86,19 +90,20 @@ fun SettingsGroup(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (title != null) SettingsGroupTitle(title, action)
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = lerp(colors.surface, colors.surfaceVariant, 0.5f)) {
         Column(Modifier.fillMaxWidth(), content = content)
     }
 }
 
 @Composable
 fun SettingsGroupTitle(title: String, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             title,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.primary,
         )
         action?.let { Box(Modifier.claimingNoHeight()) { it() } }
     }
@@ -111,10 +116,16 @@ private fun Modifier.claimingNoHeight() = layout { measurable, constraints ->
 
 @Composable
 fun SettingsRowDivider() {
-    HorizontalDivider(color = MaterialTheme.colorScheme.background)
+    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 }
 
 private const val PARENT_PATH_ALPHA = 0.7f
+
+enum class SettingsTarget(val icon: ImageVector) {
+    PAGE(Icons.AutoMirrored.Filled.KeyboardArrowRight),
+    CHOICE(Icons.Default.KeyboardArrowDown),
+    SYSTEM(Icons.Default.OpenInNew),
+}
 
 @Composable
 fun SettingsRow(
@@ -127,6 +138,8 @@ fun SettingsRow(
     trailing: (@Composable () -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     summaryMaxLines: Int = 2,
+    value: String? = null,
+    target: SettingsTarget = SettingsTarget.PAGE,
 ) {
     val clickModifier = if (onClick == null) Modifier else {
         Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -134,7 +147,7 @@ fun SettingsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 50.dp)
             .then(clickModifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -154,10 +167,20 @@ fun SettingsRow(
                 )
             }
         }
+        if (!value.isNullOrBlank()) {
+            Text(
+                value, Modifier.widthIn(max = 128.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         when {
             trailing != null -> trailing()
             onClick != null -> Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                target.icon, null, Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

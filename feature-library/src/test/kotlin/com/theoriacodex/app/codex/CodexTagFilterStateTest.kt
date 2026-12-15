@@ -7,7 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.data.repository.CodexSortMode
@@ -63,6 +66,28 @@ class CodexTagFilterStateTest {
         compose.waitUntilSettled(TIMEOUT_MS) { filter?.index == null }
         loaded = listOf(testPost(sourcePostId = "2", canonicalTags = listOf("sea")))
         compose.waitUntilSettled(TIMEOUT_MS) { filter?.index?.tags?.map { it.tag }?.let { "sea" in it && "fog" !in it } == true }
+    }
+
+    @Test fun `typed filter text survives a reload of the Codex's posts (ADR 0247)`() {
+        var loaded by mutableStateOf<List<Post>?>(listOf(testPost(sourcePostId = "1", canonicalTags = listOf("fog"))))
+        var filter: CodexTagFilter? = null
+        compose.setContent {
+            MaterialTheme {
+                val current = rememberCodexTagFilter("codex", loaded, MutableStateFlow(PredictedTagIndex.Empty), sheetRequested = false) {}
+                filter = current
+                CodexTagSheets(current, "Codex", emptySet(), null)
+            }
+        }
+        compose.waitUntilSettled(TIMEOUT_MS) { filter?.known == true }
+        compose.runOnIdle { checkNotNull(filter).openFocused() }
+        compose.onNodeWithText("Filter tags").performTextInput("fo")
+        loaded = null
+        compose.waitUntilSettled(TIMEOUT_MS) { filter?.known == false }
+        loaded = listOf(testPost(sourcePostId = "2", canonicalTags = listOf("fog", "sea")))
+        compose.waitUntilSettled(TIMEOUT_MS) { filter?.known == true }
+
+        compose.onNodeWithText("Filter tags").assertTextContains("fo")
+        compose.onNodeWithText("sea").assertDoesNotExist()
     }
 
     @Test fun `a restored source filter is kept while the Codex loads (ADR 0244)`() {

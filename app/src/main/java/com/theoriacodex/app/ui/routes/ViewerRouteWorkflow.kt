@@ -2,6 +2,7 @@ package com.theoriacodex.app.ui.routes
 
 import com.theoriacodex.app.ui.markViewedNewPost
 import com.theoriacodex.app.source.displayName
+import com.theoriacodex.app.source.mediaLookupSources
 import com.theoriacodex.app.statistics.statisticsCodexId
 import com.theoriacodex.app.statistics.statisticsPostKey
 import com.theoriacodex.app.di.DataDependencies
@@ -56,6 +57,7 @@ internal class ViewerRouteWorkflow(
     private val offlineMedia: OfflineMediaCoordinator,
     private val providerDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val series: SeriesReader? = null,
+    private val recordings: Mutex = Mutex(),
 ) : ViewerPostResolver {
     override fun requiresResolution(post: Post): Boolean =
         offlineMedia.store.snapshot.value?.availablePostIds?.contains(post.id) != false && !offlineMedia.store.hasOfflineLocations(post)
@@ -168,7 +170,7 @@ internal class ViewerRouteWorkflow(
             return series?.session(
                 id, selectedId.sourcePostId, request.selectedMediaIndex, identity.value,
                 startPositionMs = request.selectedPositionMs, forcePeek = peek,
-            )
+            )?.copy(mediaLookup = sources.registry.mediaLookupSources())
         }
         val restoredContext = data.uiRestoreRepository.observeViewerLaunchContext()
             .first()
@@ -197,6 +199,7 @@ internal class ViewerRouteWorkflow(
             sessionId = identity.value,
             initialMediaIndices = savedMediaIndices(request.recentsSection ?: recentPostSectionForViewer(restoredContext)) +
                 (selectedId to request.selectedMediaIndex),
+            mediaLookup = sources.registry.mediaLookupSources(),
         )
     }
 
@@ -263,7 +266,8 @@ internal class ViewerRouteWorkflow(
             }.getOrNull()
     }
 
-    private val recordings = Mutex()
+    fun withFeedOwner(owner: (ViewerStreamSource) -> ViewerFeedOwner?) =
+        ViewerRouteWorkflow(data, cacheScope, sources, owner, offlineMedia, providerDispatcher, series, recordings)
 
     suspend fun awaitRecordings() = recordings.withLock { }
 

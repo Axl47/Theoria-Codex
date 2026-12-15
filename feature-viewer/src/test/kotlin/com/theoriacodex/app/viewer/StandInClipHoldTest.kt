@@ -87,7 +87,7 @@ class StandInClipHoldTest {
     ): () -> Boolean {
         var held: Boolean? = null
         compose.mainClock.autoAdvance = false
-        compose.setContent { held = rememberStandInClipHold(post.value, pending.value, active.value) }
+        compose.setContent { held = rememberStandInClipHold(post.value, ViewerOwnerTestData.mediaLookup, pending.value, active.value) }
         return {
             Snapshot.sendApplyNotifications()
             compose.mainClock.advanceTimeByFrame()

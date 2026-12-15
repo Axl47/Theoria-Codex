@@ -3,6 +3,7 @@ package com.theoriacodex.app.ui
 import androidx.navigation.NavController
 import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.source.mediaLookupSources
 import com.theoriacodex.app.viewer.ViewerLaunchTarget
 import com.theoriacodex.app.viewer.ViewerRelatedBinding
 import com.theoriacodex.app.viewer.ViewerSession
@@ -27,14 +28,15 @@ internal suspend fun TheoriaShell.launchViewer(
     session: ViewerSession,
     saveContext: Boolean,
     singleTop: Boolean,
+    search: SearchScope = currentSearch,
     canNavigate: () -> Boolean = { true },
 ): Boolean {
     if (!session.startsChannel) channelStart.cancel()
     features.offlineMedia.store.load()
-    if (!canNavigate()) return false
-    if (saveContext) data.uiRestoreRepository.setViewerLaunchContext(session.context)
-    if (!canNavigate()) return false
-    viewerSessions.retain(session)
+    if (currentSearch !== search || !canNavigate()) return false
+    if (saveContext && search.id == null) data.uiRestoreRepository.setViewerLaunchContext(session.context)
+    if (currentSearch !== search || !canNavigate()) return false
+    viewerSessions.retain(session.copy(mediaLookup = sources.registry.mediaLookupSources()))
     viewerReturn.launching(session.posts.map { it.id }, navController.viewerLaunchTarget(singleTop))
     navController.navigate(AppRoute.Viewer) { launchSingleTop = singleTop }
     return true
@@ -56,10 +58,11 @@ internal suspend fun TheoriaShell.openFeedViewer(
     singleTop: Boolean,
     saveQuery: Query? = null,
     channel: ViewerChannelStart? = null,
+    search: SearchScope = currentSearch,
 ) {
     if (channel == null) channelStart.cancel()
-    val likeAction = feedLikeAction(source)
-    val relatedBinding = ViewerRelatedBinding(source, routes.feed(source)?.viewerFeed?.queryHash.orEmpty())
+    val likeAction = feedLikeAction(source, search)
+    val relatedBinding = ViewerRelatedBinding(source, routes.feed(source, search)?.viewerFeed?.queryHash.orEmpty())
     val session = viewerRouteWorkflow.prepareResumableSession(
         ViewerSession(
             posts = launch.posts,
@@ -72,7 +75,7 @@ internal suspend fun TheoriaShell.openFeedViewer(
             startsChannel = channel != null,
         ),
     )
-    launchViewer(session.channelStart(channel), saveContext, singleTop, channel?.owns ?: { true })
+    launchViewer(session.channelStart(channel), saveContext, singleTop, search, channel?.owns ?: { true })
 }
 
 internal class ViewerChannelStart(val owns: () -> Boolean)

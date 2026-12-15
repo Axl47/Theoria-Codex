@@ -388,6 +388,9 @@ android {
     // Controlled provider/container fixtures are shared by real-screen tests and benchmarks.
     // They are never compiled into the production or release-acceptance APK.
     sourceSets {
+        listOf("test", "androidTest").forEach { name ->
+            getByName(name).kotlin.directories.add("src/sharedTest/kotlin")
+        }
         getByName("debug").kotlin.directories.add("src/fixtures/java")
         getByName("debug").res.directories.add("src/fixtures/res")
         getByName("benchmarkRelease").kotlin.directories.add("src/fixtures/java")
@@ -594,6 +597,7 @@ dependencies {
     testImplementation(testFixtures(project(":core-data")))
     testImplementation(testFixtures(project(":ui-kit")))
     testImplementation(testFixtures(project(":feed-kit")))
+    testImplementation(testFixtures(project(":feature-discover")))
     testImplementation(testFixtures(project(":feature-settings")))
     testImplementation(testFixtures(project(":feature-viewer")))
     androidTestImplementation(libs.androidx.junit)

@@ -19,6 +19,8 @@ import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
+import com.theoriacodex.domain.adapter.CreatorBrowsing
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -68,6 +70,7 @@ internal fun hiding(vararg tags: String): AppSettings = AppSettings().let { sett
 internal class FakeForYouEngine(var tags: List<String>, private val pages: Int = 4, private val pageSize: Int = PAGE) : ForYouRouteEngine {
     var sources = listOf(DECK_SOURCE)
     val failing = mutableSetOf<String>()
+    val failureReasons = mutableMapOf<String, SourceFailureReason>()
     var failLanes = false
     private val held = mutableMapOf<String, CompletableDeferred<Unit>>()
 
@@ -121,7 +124,7 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
         requests += "$tag:$page"
         held[tag]?.await()
         if (tag in failing) {
-            return UnifiedSearchResult(emptyList(), emptyMap(), listOf(SourceRunStatus(DECK_SOURCE, SourceRunState.FAILED, errorMessage = "down")))
+            return UnifiedSearchResult(emptyList(), emptyMap(), listOf(SourceRunStatus(DECK_SOURCE, SourceRunState.FAILED, failureReason = failureReasons[tag], errorMessage = "down")))
         }
         return UnifiedSearchResult(
             items = List(pageSize) { lanePost(tag, page, it) },
@@ -263,6 +266,6 @@ internal fun deckEnvironment(
     settings: AppSettings = AppSettings(),
     grid: Boolean = false,
     kept: Set<PostId> = emptySet(),
-    creatorBrowsingSources: Set<SourceKey> = emptySet(),
+    creatorBrowsing: CreatorBrowsing = CreatorBrowsing.Empty,
     media: ForYouMedia = ForYouMedia.Any,
-) = ForYouEnvironment(settings, selectedSource = null, SortMode.NEWEST, media, grid, kept, creatorBrowsingSources)
+) = ForYouEnvironment(settings, selectedSources = emptySet(), SortMode.NEWEST, media, grid, kept, creatorBrowsing)

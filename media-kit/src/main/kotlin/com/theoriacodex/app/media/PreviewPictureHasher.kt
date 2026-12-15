@@ -14,6 +14,7 @@ import coil.size.Precision
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -109,6 +110,8 @@ class PreviewPictureHasher(
 suspend fun loadPreviewStill(context: Context, candidate: PostMediaCandidate, sizePx: Int): Bitmap? =
     loadStill(context, candidate.url, candidate.source, sizePx)
 
+suspend fun loadLocalStill(context: Context, file: File, sizePx: Int): Bitmap? = localStill(context, file, sizePx)
+
 suspend fun pictureHashAt(context: Context, url: String, source: SourceKey, cachedOnly: Boolean = false): Long? =
     loadStill(context, url, source, PreviewPictureHasher.DECODE_PX, cachedOnly)?.let { pictureHashOf(it) }
 
@@ -122,16 +125,19 @@ suspend fun localPictureHash(context: Context, uri: Uri): Long? = localStillHash
 
 suspend fun localPictureHash(context: Context, png: ByteArray): Long? = localStillHash(context, png)
 
-private suspend fun localStillHash(context: Context, picture: Any): Long? {
+private suspend fun localStillHash(context: Context, picture: Any): Long? =
+    localStill(context, picture, PreviewPictureHasher.DECODE_PX)?.let { pictureHashOf(it) }
+
+private suspend fun localStill(context: Context, picture: Any, sizePx: Int): Bitmap? {
     val request = ImageRequest.Builder(context)
         .data(picture)
         .allowHardware(false)
-        .size(PreviewPictureHasher.DECODE_PX, PreviewPictureHasher.DECODE_PX)
+        .size(sizePx, sizePx)
         .precision(Precision.INEXACT)
         .stillDecoding(cachedOnly = true)
         .diskCachePolicy(CachePolicy.DISABLED)
         .build()
-    return context.imageLoader.stillBitmap(request)?.let { pictureHashOf(it) }
+    return context.imageLoader.stillBitmap(request)
 }
 
 private suspend fun loadStill(context: Context, url: String, source: SourceKey, sizePx: Int, cachedOnly: Boolean = false): Bitmap? {

@@ -66,6 +66,8 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.tags.isSavedTag
+import com.theoriacodex.domain.tags.savedTagKeys
 
 class PostTagSheetExtras(
     val tagsInitiallyCollapsed: Boolean,
@@ -164,8 +166,9 @@ private fun rememberTagChip(
 ): @Composable (SearchTerm, Boolean) -> Unit {
     val savedTags = LocalPostTagSavedTags.current
     val saved by savedTags.saved.collectAsStateWithLifecycle(initialValue = emptySet())
+    val keys = remember(saved) { savedTagKeys(saved) }
     return { term, compact ->
-        val isSaved = term.isGeneralTag && (editor.post.id.source to term.value) in saved
+        val isSaved = term.isGeneralTag && isSavedTag(keys, editor.post.id.source, term.value)
         PostTagChip(term, translations[term.value], countOf(term), editor, isSaved, onFavoriteTagLongPress, savedTags.remove, compact)
     }
 }
@@ -395,7 +398,19 @@ private fun rememberTagCounts(source: SourceKey, tags: List<String>,
     return counts
 }
 
+private fun LazyListScope.postTagGroupLabel(label: String) {
+    item(key = "group:$label", contentType = "group") {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+    }
+}
+
 private fun LazyListScope.postTagList(
+    showLabels: Boolean,
     groups: List<PostActionTermGroup>,
     expandedGroups: Set<String>,
     onExpandGroup: (String) -> Unit,
@@ -413,23 +428,25 @@ private fun LazyListScope.postTagList(
         return
     }
     groups.forEach { group ->
-        item(key = "group:${group.label}", contentType = "group") {
-            Text(
-                text = group.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-        }
+        if (showLabels) postTagGroupLabel(group.label)
         val collapsed = !filter.active && group.label !in expandedGroups && group.terms.size > COLLAPSE_TAGS_OVER
-        val rows = (if (collapsed) group.terms.take(COLLAPSED_TAG_COUNT) else group.terms).tagChipChunks()
-        items(rows.size, key = { "row:${group.label}:$it" }, contentType = { "tags" }) { rowIndex ->
-            TagChipRow {
-                rows[rowIndex].forEach { term -> chip(term, false) }
-                if (collapsed && rowIndex == rows.lastIndex) {
-                    TextButton(onClick = { onExpandGroup(group.label) }) {
-                        Text("+${group.terms.size - COLLAPSED_TAG_COUNT} more")
-                    }
+        postTagRows(group, collapsed, onExpandGroup, chip)
+    }
+}
+
+private fun LazyListScope.postTagRows(
+    group: PostActionTermGroup,
+    collapsed: Boolean,
+    onExpandGroup: (String) -> Unit,
+    chip: @Composable (SearchTerm, Boolean) -> Unit,
+) {
+    val rows = (if (collapsed) group.terms.take(COLLAPSED_TAG_COUNT) else group.terms).tagChipChunks()
+    items(rows.size, key = { "row:${group.label}:$it" }, contentType = { "tags" }) { rowIndex ->
+        TagChipRow {
+            rows[rowIndex].forEach { term -> chip(term, false) }
+            if (collapsed && rowIndex == rows.lastIndex) {
+                TextButton(onClick = { onExpandGroup(group.label) }) {
+                    Text("+${group.terms.size - COLLAPSED_TAG_COUNT} more")
                 }
             }
         }
@@ -558,7 +575,8 @@ private fun LazyListScope.postTagSections(
         item(key = "tags-peek") { TagPeekRow(terms.take(PEEK_TAG_COUNT), chip) }
     } else {
         if (filter.available && filter.open) item(key = "tag-filter") { PostTagFilterField(filter) }
-        postTagList(groups, expandedGroups, onExpandGroup, filter, chip)
+        val showLabels = !fold.enabled || groups.singleOrNull()?.label != "Tags"
+        postTagList(showLabels, groups, expandedGroups, onExpandGroup, filter, chip)
     }
     sheetExtras?.afterTags?.invoke(this)
 }

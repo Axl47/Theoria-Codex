@@ -286,7 +286,7 @@ class RoomSeriesRepositoryTest {
     }
 
     @Test
-    fun `another group's release of a number, or one of several, is a new unread chapter (ADR 0015, 0028)`() = runTest {
+    fun `a number one group repeats arrives as new unread chapters, but another group's copy of a known chapter does not (ADR 0015, 0028)`() = runTest {
         val read = SeriesEntry("/c/1-a", "Chapter 1", number = 1f, translatorGroup = "A")
         val prologue = SeriesEntry("/c/0", "Prologue")
         repository.store(series, listOf(read, prologue))
@@ -307,7 +307,7 @@ class RoomSeriesRepositoryTest {
         repository.store(series.copy(id = other), listOf(SeriesEntry("/b/1-a", "Chapter 1", number = 1f, translatorGroup = "A"), SeriesEntry("/b/extra", "Extra"), anchor))
         repository.setEntriesRead(other, listOf("/b/1-a", "/b/extra"), read = true)
         val replaced = listOf(SeriesEntry("/b/1-b", "Chapter 1", number = 1f, translatorGroup = "B"), SeriesEntry("/b/extra-2", "Extra"))
-        assertEquals(replaced, repository.store(series.copy(id = other), replaced + anchor))
+        assertEquals(replaced.drop(1), repository.store(series.copy(id = other), replaced + anchor))
         assertEquals(listOf(false, false), replaced.map { repository.storedEntry(other, it.address)!!.read })
     }
 
@@ -644,21 +644,21 @@ class RoomSeriesRepositoryTest {
         val other = Series(SeriesId(id.source, "/series/b"), "Other")
         repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
         repository.store(other, listOf(SeriesEntry("/d/1", "One")))
-        assertNull(repository.observeResumable().first())
+        assertTrue(repository.observeResumableSeries().first().isEmpty())
 
         now = 200L
         repository.recordProgress(id, "/c/1", position = 3, length = 9)
-        assertEquals("/c/1", repository.observeResumable().first()?.entry?.entry?.address)
+        assertEquals("/c/1", repository.observeResumableSeries().first().firstOrNull()?.entry?.entry?.address)
 
         now = 300L
         repository.setEntriesRead(id, listOf("/c/1"), read = true)
         repository.recordProgress(id, "/c/1", position = 9, length = 9)
-        val next = repository.observeResumable().first()
+        val next = repository.observeResumableSeries().first().firstOrNull()
         assertEquals("/c/2", next?.entry?.entry?.address)
         assertFalse(repository.series(id)!!.followed)
 
         repository.setEntriesRead(id, listOf("/c/2"), read = true)
-        assertNull(repository.observeResumable().first())
+        assertTrue(repository.observeResumableSeries().first().isEmpty())
     }
 
     @Test
@@ -670,10 +670,10 @@ class RoomSeriesRepositoryTest {
         repository.recordProgress(other.id, "/d/1", position = 3, length = 9)
         now = 300L
         repository.recordProgress(id, "/c/1", position = 3, length = 9)
-        assertEquals("/series/a", repository.observeResumable().first()?.series?.id?.address)
+        assertEquals(listOf("/series/a", "/series/b"), repository.observeResumableSeries().first().map { it.series.id.address })
 
         repository.storeEntries(id, listOf(SeriesEntry("/c/2", "Chapter 2")))
-        val resumable = repository.observeResumable().first()
+        val resumable = repository.observeResumableSeries().first().firstOrNull()
         assertEquals("/series/b", resumable?.series?.id?.address)
         assertEquals(200L, resumable?.lastReadAtEpochMs)
     }
@@ -683,12 +683,12 @@ class RoomSeriesRepositoryTest {
         repository.store(series, listOf(SeriesEntry("/c/3", "Chapter 3"), SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
         now = 200L
         repository.recordProgress(id, "/c/1", position = 3, length = 9)
-        assertEquals("/c/1", repository.observeResumable().first()?.entry?.entry?.address)
+        assertEquals("/c/1", repository.observeResumableSeries().first().firstOrNull()?.entry?.entry?.address)
         now = 300L
         repository.setEntriesRead(id, listOf("/c/1"), read = true)
         repository.recordProgress(id, "/c/2", position = 2, length = 9)
-        assertEquals("/c/2", repository.observeResumable().first()?.entry?.entry?.address)
-        assertEquals(300L, repository.observeLastReadAt().first())
+        assertEquals("/c/2", repository.observeResumableSeries().first().firstOrNull()?.entry?.entry?.address)
+        assertEquals(300L, repository.observeResumableSeries().first().firstOrNull()?.lastReadAtEpochMs)
     }
 }
 
