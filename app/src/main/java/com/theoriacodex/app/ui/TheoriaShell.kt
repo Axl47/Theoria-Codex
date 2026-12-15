@@ -683,9 +683,9 @@ internal class TheoriaShell(
         showSearch(scope)
     }
 
-    private fun playSavedSearch(entry: SavedSearchEntry) {
+    fun playSavedSearch(entry: SavedSearchEntry, search: SearchScope = currentSearch) {
         overlays.showSavedSearchManagement = false
-        openSearch(entry.search, play = true)
+        openSearch(entry.search, play = true, scope = search)
     }
 
     private fun RecentSearchEntry.replayScope(): SearchSourceScope = when (kind) {
