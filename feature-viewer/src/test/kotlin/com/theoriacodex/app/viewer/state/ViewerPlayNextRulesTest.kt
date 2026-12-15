@@ -170,6 +170,22 @@ class ViewerPlayNextRulesTest {
         assertTrue(state.controls.playback.playing)
     }
 
+    @Test fun `pausing while a clip is loading prevents a later media failure from skipping it (ADR 0281)`() {
+        var state = playNext(post("a", VIDEO), post("b", VIDEO)).act(ViewerAction.Pause)
+        assertFalse(state.controls.playback.playing)
+        assertNull(state.channelDeadline())
+
+        state = state.fail()
+        assertEquals(0, state.currentPageIndex)
+        assertFalse(state.controls.playback.playing)
+        assertEquals(0, state.channel.failures)
+        assertNull(state.channelDeadline())
+
+        state = state.act(ViewerAction.RetryMedia).fail()
+        assertEquals(1, state.currentPageIndex)
+        assertEquals(1, state.channel.failures)
+    }
+
     @Test fun `five failures in a row hold Play Next, and a forward swipe starts a new run (ADR 0281)`() {
         var state = playNext(*Array(8) { post("p$it", VIDEO) })
         repeat(4) { index ->

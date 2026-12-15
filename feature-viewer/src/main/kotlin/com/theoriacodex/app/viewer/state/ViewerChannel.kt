@@ -21,6 +21,7 @@ data class ViewerChannel(
     val finishedAtMs: Long? = null,
     val skipsPost: Boolean = false,
     val failures: Int = 0,
+    val paused: Boolean = false,
 )
 
 enum class ViewerDeadlineReason { NOT_READY, STILL, STALLED, UNTIMED, WAITED }
@@ -74,8 +75,14 @@ internal fun ViewerUiState.channelMediaReady(key: ViewerMediaKey, nowMs: Long): 
 internal fun ViewerUiState.stopChannel(): ViewerUiState =
     if (!controls.slideshow) this else copy(controls = controls.copy(slideshow = false, chromeVisible = true), blockers = lastingBlockers())
 
-internal fun ViewerUiState.pauseAdvance(): ViewerUiState =
-    if (controls.slideshow) stopChannel() else copy(channel = channel.copy(finishedAtMs = null, skipsPost = false))
+internal fun ViewerUiState.pauseAdvance(): ViewerUiState = when {
+    controls.slideshow -> stopChannel()
+    !controls.playback.available -> this
+    else -> copy(channel = channel.copy(finishedAtMs = null, skipsPost = false, paused = true))
+}
+
+internal fun ViewerUiState.resumeAdvance(): ViewerUiState =
+    if (!channel.paused) this else copy(channel = channel.copy(paused = false))
 
 private fun ViewerUiState.holdAdvance(): ViewerUiState =
     if (controls.slideshow) stopChannel() else copy(controls = controls.copy(playNextHeld = true), channel = channel.copy(finishedAtMs = null))

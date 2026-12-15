@@ -137,10 +137,10 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         is ViewerAction.SetPlaybackMode -> state.withControls(state.controls.copy(playbackMode = action.mode))
         is ViewerAction.PlaybackCompleted -> state.completePlayback(action, nowMs)
         is ViewerAction.ChannelAction -> state.reduceChannelAction(action, nowMs)
-        ViewerAction.Play -> ViewerReduction(state.setPlaying(true))
+        ViewerAction.Play -> ViewerReduction(state.setPlaying(true).resumeAdvance())
         ViewerAction.Pause -> ViewerReduction(state.setPlaying(false).pauseAdvance())
         ViewerAction.TogglePlayback -> ViewerReduction(
-            if (state.controls.playback.playing) state.setPlaying(false).pauseAdvance() else state.setPlaying(true),
+            if (state.controls.playback.playing) state.setPlaying(false).pauseAdvance() else state.setPlaying(true).resumeAdvance(),
         )
         ViewerAction.RestartPlayback -> ViewerReduction(state.restartPlayback())
         is ViewerAction.SetPlaybackRate -> ViewerReduction(state.setPlaybackRate(action.rate))
@@ -589,7 +589,7 @@ internal fun ViewerUiState.restartPlayback(): ViewerUiState {
                 completed = false,
             ),
         ),
-    )
+    ).resumeAdvance()
 }
 
 private fun ViewerUiState.setPlaybackRate(rate: Float): ViewerUiState {
@@ -730,7 +730,7 @@ private fun ViewerUiState.retryMedia(session: ViewerSessionIdentity): ViewerRedu
         pages = updatedPages,
         mediaError = null,
         controls = controls.copy(playback = controls.playback.copy(playing = controls.playback.available)),
-    )
+    ).resumeAdvance()
     if (page.resolution.status == ViewerResolutionStatus.FAILED && page.resolution.recoverable) {
         return retried.requestResolution(session, page.post.id)
     }

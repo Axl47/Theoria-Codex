@@ -11,7 +11,7 @@ internal val ViewerUiState.advancing: Boolean
     get() = controls.slideshow || playsNext
 
 internal val ViewerUiState.advanceOpen: Boolean
-    get() = gateOpen && (controls.slideshow || !controls.playNextHeld)
+    get() = gateOpen && (controls.slideshow || (!controls.playNextHeld && !channel.paused))
 
 internal val ViewerUiState.repeatsVideo: Boolean
     get() = loopsPlayback || advancing
