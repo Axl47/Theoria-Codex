@@ -67,8 +67,14 @@ compare and describe saved pictures.
   own past a floor of 24. [0003](../adr/0003-cross-source-tags.md)
 - A post teaches every tag once in its own source's vocabulary; typed taxonomy decides which tags are general.
   [0088](../adr/0088-training-tags.md)
-- Affinity inputs are built once per profile and rebuilt only when the Library changes; a profile switch drops the
-  previous profile's reads, and only predictions on kept posts count. [0085](../adr/0085-shared-tag-affinity-inputs.md)
+- Affinity inputs are built once per profile; kept posts are weighed again only when the Library or the predictions
+  change, and watching a post only attaches new counts. A profile switch drops the previous profile's reads, only
+  predictions on kept posts count, and a post whose save date has not arrived waits alone.
+  [0085](../adr/0085-shared-tag-affinity-inputs.md)
+- Saved searches are shared by every profile, so one counts as a profile's interest only for tags that profile searched
+  or kept. [0297](../adr/0297-saved-search-interest-needs-the-profiles-own-signal.md)
+- Every spelling of a searched tag adds up to one tag per source, type and token (`searchedTagTotals`).
+  [0279](../adr/0279-one-tag-identity.md)
 - A tag is proven on raw counts only. Recency (a 60-day half-life) reorders interests but never makes a proven one
   unproven, and with fully dated evidence a tag's score never rises as that evidence ages.
   [0087](../adr/0087-tag-affinity-scoring.md) [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
@@ -125,7 +131,8 @@ compare and describe saved pictures.
   analysis. [0005](../adr/0005-picture-tagger-thresholds.md) [0097](../adr/0097-picture-tagger-session-and-commits.md)
 - No result outlives a deleted model: storing and forgetting share one lock, and a batch finishing after a delete
   writes nothing. [0097](../adr/0097-picture-tagger-session-and-commits.md) [0261](../adr/0261-search-by-description.md)
-- What the Library stored wins over this session's look. [0097](../adr/0097-picture-tagger-session-and-commits.md)
+- What the Library stored wins over this session's look. Stored tags are read once and kept in memory from the tagger's
+  own commits, then published once writes settle. [0097](../adr/0097-picture-tagger-session-and-commits.md)
 - Model files are pinned by SHA-256 and renamed into place only once verified; a failure leaves nothing behind.
   [0101](../adr/0101-visual-model-files.md)
 - A new model export is a new model id, so the Library is analysed again; a model found absent at start has its
@@ -150,8 +157,12 @@ compare and describe saved pictures.
 
 ### Likeness and description
 
-- Likeness is the cosine of stored vectors from the current, ready model only; a model that changes during a scan
-  fails the call. [0245](../adr/0245-library-likeness.md)
+- Likeness is the cosine of stored vectors from the current, ready model only; a model that changes during a scan fails
+  the call. [0245](../adr/0245-library-likeness.md)
+- Every likeness reader asks again when `PictureLikeness.revision` moves, which it does after any change to stored
+  picture signatures settles. [0278](../adr/0278-picture-signatures-carry-a-revision.md)
+- Copies of one picture are one match that carries its copies, so a filter such as Animated only can show the copy it
+  admits. [0245](../adr/0245-library-likeness.md)
 - A near copy needs the near-copy likeness and, when both posts have a hash, a close hash; Codex cleaning never
   removes a post on likeness and never names a post without a hash. [0245](../adr/0245-library-likeness.md)
 - Likeness reads the Library of the scope its caller passes, never the profile active during the scan.
@@ -178,7 +189,8 @@ compare and describe saved pictures.
 - Picture signatures (hash, predicted tags and picture vector by model id) and description vectors are Room tables
   ([persistence.md](persistence.md)); a model's rows go with the model, and hashes stay.
 - For You verdicts are a per-profile Room table; only the recent-skip read uses them.
-- The remembered deck is one cache file per install (`FirstPageStore`), cleared with the cache or when any profile is deleted.
+- The remembered deck is one cache file per install (`FirstPageStore`), cleared with the cache or any profile's
+  removal.
 - Lane dials are a per-profile file, not backed up (`ForYouLaneDialsRepository`).
 - Linked creator groups live in settings; a profile backup is written as version 7 only when groups exist.
 - Model files live in no-backup storage and download again.
@@ -186,24 +198,21 @@ compare and describe saved pictures.
 
 ## More decisions
 
-- For You levels, cards, pills and focusing a lane: [0134](../adr/0134-for-you-mix-owner-and-levels.md)
-- Lane refills, page limits and the status row: [0133](../adr/0133-for-you-lanes-and-deals.md)
-- Media choice, "More like this Codex" and saving a trail's search:
-  [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
-- Tag affinity scoring, watched-table floors and picture affinity: [0087](../adr/0087-tag-affinity-scoring.md)
-- Which hidden tags to offer first: [0089](../adr/0089-triage-hide-rules.md)
-- Creator feeds, tabs and parked lists: [0066](../adr/0066-creator-feeds.md); the account header, the followed
-  creators sheet and unfollow Undo: [0132](../adr/0132-creator-page-seen-marks-and-account-header.md)
-- Merged group paging, group keys and backups: [0251](../adr/0251-linked-creators-are-local-aliases.md)
-- Tagger session memory: [0097](../adr/0097-picture-tagger-session-and-commits.md); preprocessing and int8 vectors:
-  [0096](../adr/0096-picture-model-runtime.md); the tag vocabulary file: [0101](../adr/0101-visual-model-files.md)
-- Frame mixing: [0092](../adr/0092-frame-mixing.md); frame sampling and its read windows:
-  [0107](../adr/0107-frame-sampling-for-tagger.md)
+- Also decided in records linked above: cards and pills [0134](../adr/0134-for-you-mix-owner-and-levels.md); lane
+  refills and page limits [0133](../adr/0133-for-you-lanes-and-deals.md); media choice and saving a trail's search
+  [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md); picture affinity
+  [0087](../adr/0087-tag-affinity-scoring.md); which hidden tags to offer first
+  [0089](../adr/0089-triage-hide-rules.md)
+- Creator feeds, tabs and parked lists [0066](../adr/0066-creator-feeds.md); unfollow Undo
+  [0132](../adr/0132-creator-page-seen-marks-and-account-header.md); merged group paging and keys
+  [0251](../adr/0251-linked-creators-are-local-aliases.md)
+- Also: tagger session memory [0097](../adr/0097-picture-tagger-session-and-commits.md); preprocessing and int8 vectors
+  [0096](../adr/0096-picture-model-runtime.md); the tag vocabulary file [0101](../adr/0101-visual-model-files.md);
+  phrase search [0261](../adr/0261-search-by-description.md); Codex cleaning look-alikes and save ranking
+  [0245](../adr/0245-library-likeness.md)
 - Backfill pacing, write-through and progress counts: [0094](../adr/0094-library-vision-backfill.md); job
   scheduling and picture decoding: [0198](../adr/0198-library-picture-jobs.md)
 - Device acceptance of the tagger in phases: [0206](../adr/0206-vision-acceptance-phases.md)
-- Similar in Library, Codex cleaning look-alikes and save ranking: [0245](../adr/0245-library-likeness.md)
-- Description ranking, the model's lifecycle and phrase search: [0261](../adr/0261-search-by-description.md)
 
 ## Code map
 
@@ -223,7 +232,7 @@ compare and describe saved pictures.
   `PerceptualHash`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/recommendation/`, `vision/`, `coroutines/SoleJob.kt`,
   `model/Post.kt`: `crossSourceTagKey`, `CrossSourceTraining`, `PictureTags`, `PredictedTag`, `PredictedTagUse`,
-  `PictureLikeness`, `LibraryScope`, `DescriptionSearch`, `SoleJob`, `CreatorProfile.role`
+  `PictureLikeness`, `PictureLikeness.revision`, `LibraryScope`, `DescriptionSearch`, `SoleJob`, `CreatorProfile.role`
 - `vision-kit/src/main/kotlin/com/theoriacodex/app/vision/`: `VisualModelStore`, `VisualModelSpec`, `ModelHolder`,
   `release`, `WdTaggerRunner`, `PictureTagger`, `PictureTagger.library`, `PictureTagger.analyzeFrames`,
   `StillDrain.drain`, `LibraryVisionBackfill.drainFrames`, `PictureIndex`, `DescriptionIndex`, `DescriptionRanking`,
@@ -234,9 +243,8 @@ compare and describe saved pictures.
   `PICTURES`, `FRAMES`, `LibraryJobService`, `onStopJob`, `keepLibraryPicturesScheduled`
 - `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/VisionAcceptanceActivity.kt`:
   `VisionAcceptanceActivity`
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/CreatorAliases.kt`, `CreatorGroupFollows.kt`,
-  `ForYouVerdictRepository.kt`, `ForYouLaneDialsRepository.kt`, `FirstPageStore.kt`: `normalizeCreatorAliases`,
-  `linkCreators`, `unlinkCreator`, `ForYouVerdictRepository`, `ForYouLaneDialsRepository`, `FirstPageStore`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `normalizeCreatorAliases`, `linkCreators`,
+  `unlinkCreator`, `ForYouVerdictRepository`, `ForYouLaneDialsRepository`, `FirstPageStore`, `searchedTagTotals`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomVisualSignatureRepository.kt`,
   `RoomDescriptionVectorRepository.kt`: `RoomVisualSignatureRepository`, `observeVisionProgress`,
   `RoomDescriptionVectorRepository`

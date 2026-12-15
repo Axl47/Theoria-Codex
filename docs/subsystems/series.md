@@ -42,12 +42,12 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 ### Check and download
 
 1. The periodic `SeriesUpdateJobService` runs `runBackgroundChecks`: an announce pass, the series, creator and
-   saved-search stages side by side, then another announce pass.
-2. The series stage (`checkFollowed`) lists each followed series that is due (`isCheckDue`), stores its entries and
-   queues new manga chapters; `UnitAlerts.announce` posts from the stored evidence.
-3. `SeriesDownloads` drains its two lanes one entry at a time (`SeriesDownloadJobService`): media are resolved as the
-   fetch starts and saved through `SeriesTransport` into staging, then committed to the offline store. An offline
-   episode plays as one local stream (`offlineEntryMedia`).
+   saved-search stages side by side, then another announce pass. It then refreshes stored extension health if stale.
+2. The series stage (`checkFollowed`) lists each followed series that is due (`checkVerdict`), stores its entries and
+   queues new ones where the series downloads them; `UnitAlerts.announce` posts from the stored evidence.
+3. `SeriesDownloads` drains its two lanes one entry at a time (`SeriesDownloadJobService`), the user's first: media are
+   resolved as the fetch starts and saved through `SeriesTransport` into staging, then committed to the offline store.
+   An offline episode plays as one local stream (`offlineEntryMedia`).
 
 ## Invariants
 
@@ -77,23 +77,25 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 
 ### Calls and failures
 
-- Extension code never runs on its caller's thread: calls run in their own pools with a deadline (`CALL_LIMIT_MS`)
-  measured outside the pool, and late work is interrupted and abandoned, never joined.
-  [0060](../adr/0060-extension-isolation-and-failures.md)
-- Only the caller's own cancellation is rethrown. Anything else an extension throws is a typed source failure with
-  its own message, only a virtual machine error ends the process, and a failed load breaks only that extension.
-  [0060](../adr/0060-extension-isolation-and-failures.md) [0220](../adr/0220-followed-check-failure-list.md)
+- Extension code never runs on its caller's thread. Every call, load and settings hook goes through one boundary
+  (`ExtensionWork.limited`) in pools of its own, with a deadline (`CALL_LIMIT_MS`) measured outside the pool; late work
+  is abandoned and changes nothing, since the host writes its caches only after the boundary returns.
+  [0060](../adr/0060-extension-isolation-and-failures.md) [0280](../adr/0280-extension-work-boundary.md)
+- Only the caller's own cancellation is rethrown. Anything else an extension throws is a typed source failure with its
+  own message; only a virtual machine error ends the process, at the thread that raised it, and a failed load breaks
+  only that extension. [0060](../adr/0060-extension-isolation-and-failures.md)
+  [0280](../adr/0280-extension-work-boundary.md) [0220](../adr/0220-followed-check-failure-list.md)
 - An extension's error text is never shown, except `UnsupportedEntriesException`, which is written for the user and
   offers no Retry. [0161](../adr/0161-series-page-refresh.md) [0162](../adr/0162-series-source-listing-and-filters.md)
-- Extensions get Mihon's timeouts, user agent and interceptors and the browser's cookies (`extensionClient`); a
-  challenge a hidden pass cannot clear is never an answer: it is recorded as an outage for the browser check.
-  [0057](../adr/0057-extension-challenge-handling.md)
+- `extensionClient` shares the app's connection pool and IPv4/IPv6 handling but keeps Mihon's timeouts, user agent and
+  interceptors, the browser's cookies and its own queue; a challenge a hidden pass cannot clear is never an answer: it
+  is recorded as an outage for the browser check. [0057](../adr/0057-extension-challenge-handling.md)
 
 ### Media
 
-- An image tag is honored only with the install's HMAC over address and tag; anything else is an ordinary request
-  that loads no extension, and an image loads only its source's recorded owner.
-  [0059](../adr/0059-extension-image-tags.md)
+- An image tag is honored only with the install's HMAC over address and tag; anything else is an ordinary request that
+  loads no extension, and an image loads only its source's recorded owner. A page no longer held is rebuilt from its
+  tag through the source's own image request. [0059](../adr/0059-extension-image-tags.md)
 - Media addresses and streams expire within minutes, so they are never stored: they are asked for at each open and
   when a download fetch starts. [0007](../adr/0007-series-sources-and-extensions.md)
   [0027](../adr/0027-series-download-queue.md)
@@ -105,7 +107,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 ### Stored series
 
 - A listing never deletes an entry: an unlisted one keeps its row and progress as `NOT_LISTED`, and an empty listing
-  changes nothing. [0015](../adr/0015-series-entry-storage.md)
+  changes nothing. A refresh writes only the entries that changed. [0015](../adr/0015-series-entry-storage.md)
+  [0287](../adr/0287-followed-checks-read-one-projection.md)
 - A listing reports new entries only against a stored list it matches, or on a first listing those dated after the
   follow; otherwise it is a baseline. A new address continues a dropped entry only when its release is unambiguous,
   and refreshes of one source store in fetch order.
@@ -115,6 +118,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   [0064](../adr/0064-extension-source-state.md)
 - Other groups' copies of a manga chapter read as one chapter wherever chapters are listed (`readingChapters`), while
   each row keeps its own progress. [0253](../adr/0253-other-groups-copies-are-one-chapter.md)
+- A chapter arrives once, whichever group's copy brings it: another copy of a known chapter takes its first-seen time
+  (`chapterArrivals`), so it is neither announced nor downloaded as new. [0291](../adr/0291-a-chapter-arrives-once.md)
 - A source switch stays within one kind, never lowers the target's progress, carries shelves, preferred group and
   layout, and refuses a target listing that would lose progress.
   [0028](../adr/0028-series-storage-and-switching.md) [0252](../adr/0252-series-shelves.md)
@@ -133,12 +138,22 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 
 ### Downloads
 
-- The offline store is the truth for what is on the device; the queue file is the only other state.
-  [0027](../adr/0027-series-download-queue.md)
-- Two lanes share one worker, one entry at a time; the automatic lane is manga-only and waits for an unmetered
-  network. [0191](../adr/0191-series-background-work.md) [0255](../adr/0255-offline-episode-downloads.md)
-- Queue mutations finish even when their caller is cancelled, and no partial download outlives its attempt.
-  [0027](../adr/0027-series-download-queue.md) [0255](../adr/0255-offline-episode-downloads.md)
+- The offline store is the truth for what is on the device; beside it there are only the queue file and the removals a
+  source switch still owes, settled at the next start if the app dies mid-switch.
+  [0027](../adr/0027-series-download-queue.md) [0292](../adr/0292-extension-health-stored.md)
+- Two lanes share one worker, one entry at a time. The automatic lane waits for an unmetered network, and stops,
+  keeping its entry, when the user's lane has work. [0191](../adr/0191-series-background-work.md)
+  [0298](../adr/0298-episode-saves-resume-across-runs.md)
+- An interrupted episode keeps its finished files and resumes only onto the same rendition or the same bytes. The queue
+  owns that partial and deletes it when the entry leaves; queue mutations finish even if their caller is cancelled.
+  [0298](../adr/0298-episode-saves-resume-across-runs.md) [0027](../adr/0027-series-download-queue.md)
+- An episode file, segment or subtitle is kept only if Media3 reads it, and a refused variant gives way to the next.
+  [0290](../adr/0290-episode-downloads-recognise-files-with-media3.md) [0255](../adr/0255-offline-episode-downloads.md)
+- Every extra audio track and subtitle is saved too: one refused for good is dropped, while a passing failure holds the
+  episode for a later run. [0298](../adr/0298-episode-saves-resume-across-runs.md)
+- An entry that keeps failing leaves the queue once it has been held `MAX_HOLDS` times and for `MAX_HELD`. Waiting for
+  a source that is off never counts, and that notice follows the queue, not a download job (`followDownloadsWaiting`).
+  [0292](../adr/0292-extension-health-stored.md)
 - Delete when finished never deletes while a reader is open, nor the entry the series was last opened at.
   [0027](../adr/0027-series-download-queue.md)
 
@@ -146,11 +161,15 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 
 - Checks only record evidence; `UnitAlerts.announce` is the only code that posts, counts or skips, and a manual
   check never posts. [0250](../adr/0250-unified-background-checks.md)
-- The background check lists a followed series only once due by its own release pace (`checkWait`), and only a
-  stored listing with entries resets its check time. [0015](../adr/0015-series-entry-storage.md)
+- The background check lists a followed series only once due by its own release pace (`checkWait`), decided for all of
+  them from one query (`SeriesCheckFacts`). A stored listing with entries resets its check time; a failed check stamps
+  only the attempt, which spaces out skipped series. [0015](../adr/0015-series-entry-storage.md)
+  [0287](../adr/0287-followed-checks-read-one-projection.md)
 - One followed check runs at a time (`SeriesDependencies.checkFollowed`), and a series whose extension is missing is
   neither counted nor failed. [0191](../adr/0191-series-background-work.md)
   [0219](../adr/0219-followed-check-progress-pill.md)
+- Extension updates are counted from stored health (`ExtensionHealth`), never by reading a repo; the check job and the
+  Extensions page refresh it. [0292](../adr/0292-extension-health-stored.md)
 - `NEW_CHAPTERS_CHANNEL` and the update job's names never change: Android keys the user's channel choices and the
   persisted job to them. [0207](../adr/0207-series-notifications.md) [0250](../adr/0250-unified-background-checks.md)
 - A notification opens a series only through the unexported `SeriesNotificationActivity`.
@@ -167,21 +186,22 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 
 - `ExtensionSourceHost` lives as long as the app: `ExtensionSourceHost.attach` only builds lazies, and the host waits
   for `ExtensionSourceHost.bind` to supply the choice store.
-- Extension calls run on 32 threads of their own and stream work on `HostServices.detached` (32 more), beside the IO
-  pool, and `boundedExtensionCall` measures deadlines on the default dispatcher. Loads run on daemon threads; a hung
-  one is abandoned.
+- Source calls run on 32 threads of their own (`HostServices.calls`) and stream work on 32 more
+  (`HostServices.detached`), beside the IO pool, with deadlines measured on the default dispatcher. Loads and settings
+  hooks run on daemon threads; a hung one is abandoned.
 - The first image an extension serves loads it on an HTTP client thread; later images only read the published table.
 - Progress writes and source switches run in `SeriesDependencies.scope`, so a closing Viewer's last report lands.
-- System jobs run the download lanes and the update check. A system stop leaves the rest queued, while queue
-  mutations and a check's stored results finish without cancellation.
+- System jobs run the download lanes and the update check through `AppJobRunner`. A system stop leaves the rest queued,
+  while queue mutations and a check's stored results finish without cancellation.
 - `SeriesTabViewModel` holds check progress and failures for the tab's lifetime.
 
 ## Saved data
 
 - Room ([persistence.md](persistence.md)) holds series, entries, shelves and memberships: unlisted rows, each entry's
-  position (a page, or milliseconds for an episode) and in-page offset, season labels, preferred groups, check times.
-- No-backup files hold extension choices and repos, per-source preferences, installed APKs, the image key and the
-  download queue; offline copies stay out of backups too.
+  position (a page, or milliseconds for an episode) and in-page offset, season labels, preferred groups, check and
+  attempt times.
+- No-backup files hold extension choices, repos and health, per-source preferences, installed APKs, the image key, the
+  download queue and its owed removals; offline copies and partial episodes stay out of backups too.
 - Profile backups carry kept series with their entries, the shelves and the repos, never check times, the queue or
   offline files.
 - `NewPostMarks` keep check evidence and baselines with each follow and saved search.
@@ -189,34 +209,28 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 ## More decisions
 
 - Real-extension device harness: [0058](../adr/0058-extension-device-harness.md)
-- Series tab state across process death, defaults and stale answers: [0164](../adr/0164-series-tab-state.md)
-- Switch source sheet: bounded searches, checklist, locked while switching:
-  [0163](../adr/0163-series-switch-source-sheet.md)
+- Series tab state across process death and stale answers [0164](../adr/0164-series-tab-state.md); the switch source
+  sheet [0163](../adr/0163-series-switch-source-sheet.md)
 - Episode clips: selection, tracks, encoding and their job: [0223](../adr/0223-episode-clips.md)
 
 ## Code map
 
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/`: `ExtensionCatalog`, `ExtensionCatalog.installFrom`,
-  `ExtensionRegistry`, `ExtensionLoader`, `ExtensionPackages`, `ExtensionHost`, `extensionClient`, `ExtensionCalls`,
-  `ExtensionCalls.calling`, `ExtensionCalls.failure`, `CALL_LIMIT_MS`, `boundedExtensionCall`, `abandonAfter`,
-  `HostServices.detached`, `ExtensionImages`, `MihonImages`, `MihonSeriesSource`, `AniyomiSeriesSource`,
-  `SEASON_SEPARATOR`, `AniyomiStreams`, `SERVER_LIMIT_MS`, `LIST_LIMIT_MS`, `FilePreferences`, `SourceSettings`
+  `ExtensionRegistry`, `ExtensionLoader`, `ExtensionPackages`, `ExtensionHealth`, `extensionClient`, `ExtensionCalls`,
+  `ExtensionCalls.calling`, `ExtensionWork.limited`, `CALL_LIMIT_MS`, `HostServices.calls`, `HostServices.detached`,
+  `ExtensionImages`, `MihonImages`, `MihonSeriesSource`, `AniyomiSeriesSource`, `SEASON_SEPARATOR`, `AniyomiStreams`,
+  `SERVER_LIMIT_MS`, `LIST_LIMIT_MS`, `FilePreferences`, `SourceSettings`
 - `extension-host/src/main/kotlin/eu/kanade/tachiyomi/`, `extension-host/src/main/kotlin/androidx/preference/`,
   `extension-host/src/main/kotlin/uy/kohesive/injekt/`: `HttpSource`, `AnimeHttpSource`, `CloudflareInterceptor`,
   `sourceId`, `Preference`, `Injekt`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/`: `ExtensionChoices.owners`, `ExtensionRepos`,
   `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/links/`: `TheoriaShareLinks`
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesRepository.kt`, `SeriesUpdates.kt`,
-  `SeriesCheckSchedule.kt`, `SeriesSwitch.kt`, `ChapterCopies.kt`, `SeriesShelves.kt`, `TachiyomiBackup.kt`:
-  `SeriesRepository`, `checkFollowed`, `isCheckDue`, `checkWait`, `carryProgress`, `readingChapters`,
-  `SeriesShelfRepository`, `decodeTachiyomiBackup`
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesDownloads.kt`, `EpisodeDownloads.kt`,
-  `EpisodePlaylists.kt`, `SeriesTransport.kt`: `SeriesDownloads`, `EpisodeDownloads`, `offlineEntryMedia`,
-  `SeriesTransport`
-- `core-data/src/main/kotlin/com/theoriacodex/data/checks/`,
-  `core-data/src/main/kotlin/com/theoriacodex/data/repository/NewPostMarks.kt`: `UnitAlerts`, `UnitAlerts.announce`,
-  `seriesUnits`, `NewPostMarks`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `SeriesRepository`, `checkFollowed`, `checkVerdict`,
+  `checkWait`, `SeriesCheckFacts`, `chapterArrivals`, `carryProgress`, `readingChapters`, `SeriesShelfRepository`,
+  `decodeTachiyomiBackup`, `SeriesDownloads`, `MAX_HOLDS`, `MAX_HELD`, `EpisodeDownloads`, `EpisodeTracks`,
+  `PartialSave`, `offlineEntryMedia`, `SeriesTransport`, `NewPostMarks`
+- `core-data/src/main/kotlin/com/theoriacodex/data/checks/`: `UnitAlerts`, `UnitAlerts.announce`, `seriesUnits`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepository.kt`,
   `RoomSeriesShelves.kt`: `RoomSeriesRepository`, `storeEntries`, `NOT_LISTED`, `moveSeries`, `RoomSeriesShelves`
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/SeriesDao.java`: `mergeRestoredSeries`,
@@ -224,11 +238,12 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - `app/src/main/java/com/theoriacodex/app/extensions/`, `app/src/main/java/com/theoriacodex/app/di/ExtensionSources.kt`,
   `DeviceExtensionChoices.kt`: `ExtensionSourceHost.attach`, `ExtensionSourceHost.bind`, `watchPackages`,
   `SeriesDependencies.checkFollowed`, `SeriesDependencies.scope`, `DeviceExtensionChoices`
-- `app/src/main/java/com/theoriacodex/app/series/`: `SeriesReader.session`, `SeriesReader.resolve`,
-  `SeriesReader.record`, `SeriesDownloadJobService`, `SeriesUpdateJobService`, `NEW_CHAPTERS_CHANNEL`,
+- `app/src/main/java/com/theoriacodex/app/series/`, `app/src/main/java/com/theoriacodex/app/AppJobRunner.kt`:
+  `SeriesReader.session`, `SeriesReader.resolve`, `SeriesReader.record`, `SeriesDownloadJobService`,
+  `SeriesUpdateJobService`, `followDownloadsWaiting`, `AppJobRunner`, `NEW_CHAPTERS_CHANNEL`,
   `SeriesNotificationActivity`, `SeriesPageDestination`, `openShareLink`
 - `app/src/main/java/com/theoriacodex/app/checks/`: `runBackgroundChecks`, `AnnouncePass`, `InboxSheet`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/SeriesHttpTransport.kt`: `SeriesHttpTransport`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/`: `SeriesHttpTransport`, `Media3FileProbe`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/`: `SeriesTabViewModel`, `PagedListing`,
   `SeriesPageViewModel`, `whileMoving`, `SwitchSourceViewModel`, `ExtensionsViewModel`, `TurnOnDialog`,
   `ExtensionSettingRows`, `MissingSeriesViewModel`, `ShelfSheet`, `SharedEntryFocus`

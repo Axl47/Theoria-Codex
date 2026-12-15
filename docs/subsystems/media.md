@@ -13,7 +13,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - The media spool (`MediaSpool`), one download per file shared by every reader: one instance for GIFs, one for Pixiv
   ugoira archives. Download admission (`MediaAdmission`) orders their speculative steps.
 - Disposable caches (`MediaCacheMaintenance`): Coil's image cache, the shared video cache and the spools.
-- Video playback: player pools, stream requests, warm-ups, prefetch and the feed's look-ahead (`FeedVideoLookahead`).
+- Video playback: player pools, stream requests and every speculative transfer before playback (`VideoTransfers`).
 - Decoding: streaming and file-backed GIFs, animated WebP, ugoira frames, and Viewer image bounds.
 - Length lookups (`MediaDurationCoordinator`) and diagnostics: the log, the report, media start timing (`MediaStart`).
 - Not owned: source adapters and their headers ([sources.md](sources.md)); downloads and offline copies
@@ -30,9 +30,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 4. A Viewer GIF page plays from the growing file: `loadStreamedViewerGif` indexes arrived frames and `KotlinGifDecoder`
    draws them. A file it rejects falls back to the platform Movie decoder, then to Coil.
 5. A video card or page leases a pooled player; `VideoPlaybackInfrastructure.bind` builds its source over the shared
-   video cache (progressive web files only) and `videoHttpClient`.
-6. Ahead of demand, a card's touch-down warms the stream's connection, the Viewer prefetches neighbours, and the feed's
-   look-ahead fills the start of the next cards' videos while every player is idle.
+   video cache (progressive web files only) and `videoHttpClient`, and claims the video for playback.
+6. Ahead of demand, a cold start and each grid fetch the first 1 MiB of the visible cards' videos, the look-ahead fills
+   the next cards' while every player is idle, a touch-down warms the connection and the Viewer prefetches neighbours.
 7. A Pixiv ugoira downloads its ZIP through the ugoira spool and decodes frames from the part that has arrived.
 8. Each start of one item writes one `MediaTimingEvent` into an in-memory ring that the diagnostics report reads.
 
@@ -46,18 +46,25 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A card paints its preview first and steps up only to the largest downscaled rendition, or to an original the post
   says is small when none is lighter; other originals are failure fallbacks, and a static sample never replaces a
   playing animation. [0105](../adr/0105-feed-media-delivery.md)
-- Playback and prefetch read the metered state `NetworkMonitor` keeps instead of asking the system (animation export
-  alone reads a live snapshot, since it enforces download settings). On a metered network feed previews play the
-  Data saver rendition, and warm-ups and the feed look-ahead do not run.
-  [0074](../adr/0074-media-quality-and-kind.md) [0102](../adr/0102-app-http-clients.md)
-  [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md) [0263](../adr/0263-feed-video-lookahead-prefetch.md)
-- Every client derives from `AppHttpClients`, sharing one pool, cookie jar and address lookup; only a fixed list of
-  files, which only shrinks, may build an OkHttp client of its own. [0102](../adr/0102-app-http-clients.md)
+- Playback reads the metered state `NetworkMonitor` keeps instead of asking the system; speculative video requests and
+  animation export ask Android itself. On a metered network feed previews play the Data saver rendition, and warm-ups
+  and feed prefetch do not run. [0074](../adr/0074-media-quality-and-kind.md) [0102](../adr/0102-app-http-clients.md)
+  [0275](../adr/0275-speculative-video-transfers.md)
+- Every client, the extension host's included, derives from `AppHttpClients`, sharing one pool and address lookup; only
+  a fixed list of files, which only shrinks, may build an OkHttp client of its own.
+  [0102](../adr/0102-app-http-clients.md) [0057](../adr/0057-extension-challenge-handling.md)
+- A post's media is looked up again when it names no address, or when its adapter says remote video links expire or
+  listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
   background work without holding back pictures the user opens, and spool range requests never mark it.
   [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md)
-- Video HTTP is HTTP/1.1 only and abandons a half-read response by cancelling its call instead of draining it.
+- Video HTTP is HTTP/1.1 only and cancels a half-read response instead of draining it, except that a feed card idle for
+  40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
   [0118](../adr/0118-video-http-transport.md)
+  [0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md)
+- Every progressive video read checks its response the same way (`ProgressiveVideoHttp`): one 206 interval at the
+  requested offset, or a whole file read from 0 that skips to the position without being stored first. Versions of a
+  file behind one URL are not told apart. [0273](../adr/0273-progressive-video-http.md)
 
 ### Spool
 
@@ -90,9 +97,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 ### Admission
 
 - Downloads take a turn per step (a spool chunk of at most 2 MiB, or one whole prefetch), ordered by each consumer's
-  live role, so the order is decided again at every chunk. [0234](../adr/0234-media-download-priority-admission.md)
-- On-screen roles never wait and never count; speculative roles share two turns across the process with bounded
-  overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md)
+  live role, decided again at every chunk. On-screen roles never wait and never count, speculative roles share two
+  turns with bounded overtaking, and Media3 playback never goes through admission.
+  [0234](../adr/0234-media-download-priority-admission.md)
 - Cancelling a step frees its turn, and a worker stuck past its drain limit has its turn released as abandoned.
   [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md)
 - A neighbour GIF's download pauses between chunks while the current page is neither ready nor failed, for at most a
@@ -100,15 +107,14 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 ### Caches
 
-- Owners clear their own disposable caches; pinned offline media is never cleared, and a clear keeps any file a reader
-  or a transfer is using. [0108](../adr/0108-media-disk-caches.md)
-- A cached body that fails to decode is evicted so the next load downloads it again; network and HTTP failures keep it.
+- Owners clear their own disposable caches, keeping offline media and any file in use; a cached body that fails to
+  decode is evicted so the next load downloads it again, while network and HTTP failures keep it.
   [0108](../adr/0108-media-disk-caches.md) [0237](../adr/0237-spool-discard.md)
 - The image loader keeps a 512 MB disk cache and ignores cache headers, since media URLs name files that never change.
   [0183](../adr/0183-application-image-loader-and-memory.md)
 - Only progressive web files that do not opt out use the shared video cache, never manifests or full-length episodes;
-  headers are part of its key, and background readers lock it 2 MiB at a time.
-  [0117](../adr/0117-video-cache-bounded-locks.md)
+  headers are part of its key. A feed card asks for 1 MiB at a time, growing to 4 MiB; prefetch asks for 2 MiB.
+  [0117](../adr/0117-video-cache-bounded-locks.md) [0272](../adr/0272-feed-video-refill-and-range-growth.md)
 - The video cache's index opens in WAL with NORMAL commits (`VideoCacheDatabaseProvider`), so no write inside the
   cache's lock waits on a sync; a power loss can drop recent entries, which the cache rebuilds or discards.
   [0267](../adr/0267-video-cache-index-uses-wal-normal-sync.md)
@@ -120,19 +126,33 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A pooled feed player keeps its decoder across a rebind only on a settled feed, once ready and without an error;
   otherwise the slot stops and clears first. [0264](../adr/0264-feed-players-reuse-warm-decoders-across-rebinds.md)
 - An open Viewer stops every feed preview, so none holds a decoder, a download or a cache range the Viewer needs.
-  [0117](../adr/0117-video-cache-bounded-locks.md)
   [0264](../adr/0264-feed-players-reuse-warm-decoders-across-rebinds.md)
 - `viewerPlayback` is the one place the Viewer's player and prefetcher get a stream, so both use the same location,
   headers and cache key; subtitles load only once selected, and a failed one ends only its track.
   [0116](../adr/0116-stream-playback-requests.md)
-- A warm-up is one single-byte range request on playback's own client, capped in flight and per origin, and never
-  cancelled half-way by its caller. [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md)
+- A card, the prefetchers and the pool build one identical request for a video (`feedPreviewPlayback`), so they share
+  its cache entry; its declared type picks the first container parser tried, and manifests keep HLS or DASH.
+  [0268](../adr/0268-feed-card-mime-and-hinted-progressive-extractors.md)
+- `VideoTransfers` gives each video one speculative owner. Playback claims the video first, cancels that work and never
+  waits for it, except that one player may join a head still downloading, for at most 1.2 s to its first byte.
+  [0275](../adr/0275-speculative-video-transfers.md)
+  [0269](../adr/0269-cold-start-first-screen-video-prefetch-and-head-adoption.md)
+- A placed grid fetches the heads of at most six visible videos, each once per appearance; a head waits up to 40 ms for
+  a connection a paused card is about to free, unless a player already wants it.
+  [0271](../adr/0271-feed-open-visible-video-head-prefetch.md)
+- The look-ahead fetches one card at a time, only while every feed player is idle and no stronger admission step waits.
+  Leaving the grid, opening the Viewer or moving to a metered network cancels all feed prefetch and warm-ups; the
+  Viewer's own neighbour prefetch goes on. [0263](../adr/0263-feed-video-lookahead-prefetch.md)
+  [0275](../adr/0275-speculative-video-transfers.md)
+- A warm-up is one single-byte range request on playback's own client, capped in flight and per origin, and ends with
+  the press, grid or Viewer request that asked for it.
+  [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md) [0275](../adr/0275-speculative-video-transfers.md)
 - Prefetch reads a bounded head once from its first missing byte, plus a small trailing movie box accepted only as the
   exact 206 for that span. [0117](../adr/0117-video-cache-bounded-locks.md)
   [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md)
-- The feed look-ahead fetches one card at a time, only while every feed player is idle and no stronger admission step
-  waits; it never waits for another writer and hands its range to playback at the cache lock.
-  [0263](../adr/0263-feed-video-lookahead-prefetch.md)
+- A feed card buffers until it can play, even past its 1 MiB target; once ready, a paused card stops loading.
+  [0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md)
+  [0272](../adr/0272-feed-video-refill-and-range-growth.md)
 - A stand-in clip waits up to 400 ms for the full video before binding, and only while the page's resolution is
   pending. [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md)
 
@@ -162,8 +182,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   [0104](../adr/0104-duration-lookups.md)
 - The log is redacted before disk, bounded, and written on one background thread, except a crash, written on the
   crashing thread; traffic counting exists only in debug builds. [0103](../adr/0103-diagnostics-log-and-usage.md)
-- A timing event holds only numbers, booleans and enums; the debug source reference is stripped from release builds.
-  [0227](../adr/0227-media-start-timing-and-startup-bench.md)
+- A timing event holds only numbers, booleans and enums; the debug source reference is stripped from release builds. A
+  video's first byte is the first body read playback receives, and only socket reads count as bandwidth.
+  [0227](../adr/0227-media-start-timing-and-startup-bench.md) [0274](../adr/0274-video-byte-delivery.md)
 - A video start no extractor could read records its response's status, media type and body kind; the source key goes
   only to the log, and resets when a player takes a new playlist.
   [0265](../adr/0265-rejected-video-responses-say-what-they-were.md)
@@ -176,10 +197,10 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Lock order: the spool's state lock, then its admission-transfer map, then admission's own lock. An entry's own lock
   never nests with the state lock. A lease follows its role on the unconfined dispatcher, so a role change reaches
   admission inside the batch that made it.
-- The GIF frame index runs on the IO dispatcher; the decoder runs only on the Viewer's GIF render thread.
-- Warm-ups run in the infrastructure's scope; `ViewerLoadControl` state lives on its player's playback thread.
-- The feed look-ahead is one per process with one worker; the newest feed leads and hands the lead back when it leaves.
-- The diagnostics log has one writer thread, and reads and clears run on it too.
+- The GIF frame index runs on the IO dispatcher and the decoder only on the Viewer's GIF render thread; the diagnostics
+  log writes, reads and clears on one thread.
+- Speculative video transfers run in the infrastructure's scope and end with the demand for them; the newest grid on
+  screen decides what they fetch. `ViewerLoadControl` state lives on its player's playback thread.
 
 ## Saved data
 
@@ -193,53 +214,35 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 ## More decisions
 
-- Policy: Pixiv's medium preview, the storage breakdown [0074](../adr/0074-media-quality-and-kind.md); lazy link
-  refresh, the tagger's motion input [0105](../adr/0105-feed-media-delivery.md)
-- HTTP: IPv6 memory, recent-host warm-up, stalled-page rescue [0102](../adr/0102-app-http-clients.md)
-- Spool: the answer table [0233](../adr/0233-media-spool.md); key ops [0236](../adr/0236-spool-lock-scope.md);
-  adoption across runs [0237](../adr/0237-spool-discard.md); starvation bounds
-  [0234](../adr/0234-media-download-priority-admission.md)
-- GIFs: fetcher roles and failures [0235](../adr/0235-gif-spool-fetcher-and-first-frame.md); motion gate and known
-  limits [0238](../adr/0238-viewer-gif-plays-while-downloading.md); reader quirks
-  [0231](../adr/0231-streaming-gif-decoder.md)
-- Players: start buffer, keyframe scrubbing, separate audio [0119](../adr/0119-video-player-tuning.md); stream types
-  and subtitle sniffing [0116](../adr/0116-stream-playback-requests.md)
-- Timing: trace slices and the start-up bench [0227](../adr/0227-media-start-timing-and-startup-bench.md)
-- Tests: the loopback stream fixture and emulator decoder skips
+- Also decided in records linked above: IPv6 memory and stalled-page rescue [0102](../adr/0102-app-http-clients.md);
+  start buffer, scrubbing and separate audio [0119](../adr/0119-video-player-tuning.md); stream types and subtitle
+  sniffing [0116](../adr/0116-stream-playback-requests.md)
+- Tests: the loopback stream fixture and playback errors in journeys
   [0109](../adr/0109-media-kit-device-and-fixture-tests.md)
 
 ## Code map
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/network/`: `AppHttpClients`, `warmRecentHosts`, `ConnectionMemory`,
   `StalledPageRescue`, `recordingRateLimits`, `withoutRateLimitRecording`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/NetworkMonitor.kt`, `MediaNetworkPolicy.kt`, `PostMedia.kt`,
-  `MediaCacheMaintenance.kt`, `UndecodableImageEviction.kt`, `MediaDurationCoordinator.kt`: `NetworkMonitor`,
-  `isMediaNetworkMetered`, `previewMediaDeliveryPlan`, `mediaDeliveryPlan`, `MediaCacheMaintenance`,
-  `UndecodableImageEviction`, `MediaDurationCoordinator`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/`: `NetworkMonitor`, `isMediaNetworkMetered`,
+  `previewMediaDeliveryPlan`, `mediaDeliveryPlan`, `MediaCacheMaintenance`, `UndecodableImageEviction`,
+  `MediaDurationCoordinator`, `FileBackedGifDecoder`, `PreparedGifFiles`, `AnimatedWebPDecoder`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/media/`: `mediaKind`, `withVideoQuality`, `feedPreviewLocation`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/`: `MediaSpool.open`, `MediaSpool.clear`,
   `MediaSpool.discard`, `SpoolLease`, `SpoolState`, `SpoolView`, `SpoolTransfer`, `SpoolEntry.finish`, `spoolEvictions`,
   `SpoolGifFetcher`, `awaitPreparedGif`, `SPOOL_STALL_MS`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/admission/MediaAdmission.kt`: `MediaAdmission`,
-  `MediaAdmission.shared`, `MediaAdmission.demand`, `AdmissionTransfer`, `AdmissionRole`, `MEDIA_ADMISSION_TURNS`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/admission/`: `MediaAdmission`, `MediaAdmission.shared`,
+  `MediaAdmission.demand`, `AdmissionTransfer`, `AdmissionRole`, `MEDIA_ADMISSION_TURNS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/`: `StreamingGifDecoder`, `KotlinGifDecoder`,
   `GifBlockWalker`, `GifFrameIndex`, `GifLimits`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/FileBackedGifDecoder.kt`, `AnimatedWebPDecoder.kt`:
-  `FileBackedGifDecoder`, `PreparedGifFiles`, `AnimatedWebPDecoder`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt`, `FeedPreviewPlayerPool.kt`,
-  `ViewerVideoPlayerPool.kt`: `VideoPlaybackInfrastructure.bind`, `VideoCacheDatabaseProvider`, `ViewerLoadControl`,
-  `FeedPreviewPlayerPool.acquire`, `FeedPreviewPlayerPool.stopForViewer`, `ReusableVideoSlotPool`, `ViewerVideoPlayerPool`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/BoundedVideoCache.kt`, `VideoHttpDataSource.kt`,
-  `VideoMediaSources.kt`, `VideoPlaybackRequest.kt`: `BoundedLockCache`, `HandOverCache`, `YieldingCache`,
-  `videoHttpClient`, `AbandoningHttpDataSource`, `usesSharedCache`, `StreamMediaSourceFactory`, `viewerPlayback`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoConnectionWarmer.kt`, `Mp4TrailingMovie.kt`,
-  `FeedVideoLookahead.kt`: `VideoConnectionWarmer`, `cachedTrailingMovieSpan`, `FeedVideoLookahead`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifBytes.kt`, `ViewerGifStream.kt`, `ViewerGifMotion.kt`:
-  `viewerGifPageRole`, `readViewerGifWithinLimits`, `loadStreamedViewerGif`, `gifMotionRule`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraClient.kt`, `PixivUgoiraArchive.kt`,
-  `PixivUgoiraFrames.kt`, `UgoiraZipStream.kt`: `PixivUgoiraClient`, `withUgoiraAuthRetry`, `copyArchiveForOffline`,
-  `ugoiraArchiveRequest`, `checkUgoiraArchiveStructure`, `decodeUgoiraFrames`, `UgoiraZipIndex`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerImageRequest.kt`: `viewerPageDecodeBounds`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/`: `VideoPlaybackInfrastructure.bind`,
+  `VideoCacheDatabaseProvider`, `ViewerLoadControl`, `FeedPreviewPlayerPool.acquire`,
+  `FeedPreviewPlayerPool.stopForViewer`, `ReusableVideoSlotPool`, `ViewerVideoPlayerPool`, `BoundedLockCache`,
+  `PlaybackClaim`, `videoHttpClient`, `AbandoningHttpDataSource`, `VideoHostConnections`, `usesSharedCache`,
+  `StreamMediaSourceFactory`, `viewerPlayback`, `feedPreviewPlayback`, `VideoTransfers`, `InFlightVideoHead`,
+  `ProgressiveVideoHttp`, `IdleChunkSession`, `requiresLazyMediaResolution`, `VideoConnectionWarmer`,
+  `FeedVideoLookahead`, `loadStreamedViewerGif`, `PixivUgoiraClient`, `withUgoiraAuthRetry`, `copyArchiveForOffline`,
+  `checkUgoiraArchiveStructure`, `UgoiraZipIndex`, `viewerPageDecodeBounds`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/`: `DiagnosticLogStore`, `DiagnosticReporter`,
   `NetworkUsage`, `MediaStart`, `MediaStartListener`, `MediaTimingLog`, `MediaTimingEvent`, `SniffingDataSource`
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `TheoriaApplication.newImageLoader`,

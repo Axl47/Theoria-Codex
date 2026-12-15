@@ -26,9 +26,9 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 1. Every caller launches through `launchViewer`, which leaves the session in one retained slot for the destination.
 2. `ViewerRoute` claims that payload once, or after process death restores the saved ordered window, and binds the
    live feed the session may extend (`ViewerRouteLiveSourceState`).
-3. `ViewerViewModel.onAction` runs `reduceViewerState` under its lock with the current time, publishes the state and
-   saves its identity, then handles effects: lookups and queue consumption in the ViewModel, route effects in order
-   through `handleViewerEffect`. Prefetch requests skip the reducer.
+3. `ViewerViewModel.onAction` runs `reduceViewer` under its lock with the current time, publishes the Viewer state and
+   the controls' state and saves the level's identity, then handles effects: lookups and queue consumption in the
+   ViewModel, route effects in order through `handleViewerEffect`. Prefetch requests skip the reducer.
 4. Each page hosts a renderer (image, GIF, animated WebP, video) that reports readiness, completion and failure back
    as actions (`viewerRendererEvents`).
 5. A selection change looks up the current page, then its neighbours (`reconcileResolutionLookahead`), and queues
@@ -40,12 +40,18 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 
 ### State and launch
 
-- The reducer is pure and is handed the time, so dwell and Channel rules run on virtual time in tests.
-  [0259](../adr/0259-viewer-channel-advance-rules.md) [0217](../adr/0217-viewer-auto-advance-dwell.md)
+- The reducer is pure and is handed the time, so every automatic advance runs on virtual time in tests.
+  [0259](../adr/0259-viewer-channel-advance-rules.md)
+  [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
 - A replacement for the same session keeps chrome, the Channel, lock, fill-screen, episode choices and the related
   branch; another session starts from defaults. [0178](../adr/0178-viewer-session-state-rules.md)
-- `ViewerSession.posts` is the launch payload and never changes; the live list is the state's pages, and appending
-  builds pages only for the new posts. [0178](../adr/0178-viewer-session-state-rules.md)
+- `ViewerSession.posts` is the launch payload and never changes. Pages only grow and never move; which posts the feed
+  supplies, and their order, is `ViewerUiState.stream`, so a queued post the feed later lists takes the feed's place
+  for it without a second page. [0178](../adr/0178-viewer-session-state-rules.md)
+  [0282](../adr/0282-viewer-stream-membership-apart-from-pages.md)
+- A media's load failure stays on that media, selected or not, until it reports ready, Retry runs or another stream is
+  chosen; media that is already ready is never covered by a failed lookup.
+  [0178](../adr/0178-viewer-session-state-rules.md)
 - A cold rebuild is the saved ordered window, never a fresh feed; a live feed extends the session only while it
   shows the launch's query, filtered off the main thread. [0205](../adr/0205-viewer-route-session-and-effects.md)
 - Route effects run in order against the state at delivery, one from another session is dropped (`isCurrentFor`), and
@@ -72,11 +78,17 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 
 ### Chrome
 
-- Chrome shows in stages a frame apart and hides at once, with no fade-out; only a tap opens it.
+- Chrome shows in stages a frame apart and hides at once, with no fade-out.
   [0166](../adr/0166-viewer-chrome-layout-and-selection.md)
-- `ViewerFrame` and `ViewerControls` stay the same objects across a toggle and read visibility through state
-  (`ViewerFrame.chromeVisible`), so a toggle recomposes only its readers.
-  [0166](../adr/0166-viewer-chrome-layout-and-selection.md)
+- `ViewerChromeState` says whether the controls show. `reduceViewer` derives it beside the Viewer state: starting a
+  slideshow or Channel hides them, and any stop, an unlock or a clip shows them.
+  [0289](../adr/0289-viewer-chrome-is-reduced-beside-ui-state.md)
+- One clock hears all input (`ViewerActivityClock`) and restarts the wait before the controls hide and the idle release
+  of the screen; it never opens hidden controls. A new window over the Viewer must feed it.
+  [0211](../adr/0211-viewer-owns-keep-screen-on.md) [0166](../adr/0166-viewer-chrome-layout-and-selection.md)
+- `ViewerFrame` and `ViewerControls` stay the same objects across a toggle and only `ViewerFrame.chromeVisible` reads
+  visibility, so a toggle recomposes only its readers. [0166](../adr/0166-viewer-chrome-layout-and-selection.md)
+  [0289](../adr/0289-viewer-chrome-is-reduced-beside-ui-state.md)
 - The accent is one producer read only while drawing; neighbours' tints come from the image cache, never the network.
   [0166](../adr/0166-viewer-chrome-layout-and-selection.md)
 - The Viewer, not the button, ranks Save's suggestions per post, and a save never goes to a target ranked for
@@ -135,12 +147,17 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 
 ### Play Next, Channel and queue
 
-- Outside episodes, Play Next holds every post for the slideshow interval and moves on only at the end of a
-  play-through; a move backwards holds it until a forward one. [0217](../adr/0217-viewer-auto-advance-dwell.md)
-- The Channel advances on one deadline at a time, tied to a visit; it skips what cannot play and stops when the user
-  acts. [0259](../adr/0259-viewer-channel-advance-rules.md)
-- The queue is one in-memory list per app run and profile, consumed only by the Viewer on top; posts already shown
-  keep their order. [0260](../adr/0260-viewer-queue-placement-and-ownership.md)
+- Play Next runs on the Channel's visit clock: a clip or animation leaves at the end of the first loop that ends at
+  least the slideshow interval after it was ready, a still rests, and what fails is skipped.
+  [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
+- A move backwards or a run of failures holds Play Next until a forward move; a pause stops its clock until the user
+  resumes. [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
+- An advance has one deadline at a time, tied to a visit; a panel or a finger down suspends it, and a Channel stops
+  when the user acts. [0259](../adr/0259-viewer-channel-advance-rules.md)
+  [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
+- The queue is one in-memory list per app run and profile, shown and reordered in Up next and consumed only by the
+  Viewer on top; a played post keeps its place, and the feed goes on after it.
+  [0260](../adr/0260-viewer-queue-placement-and-ownership.md)
 
 ### Trails
 
@@ -148,12 +165,17 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   from (`stillOver`). [0180](../adr/0180-viewer-trail-forks.md)
 - Removing a step replays the later tag steps one at a time through the ordinary fork path.
   [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
+- Open in Search pushes a search entry of its own, which keeps its query and scroll in its saved state, so Back returns
+  to the Viewer and Home keeps its search. [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
 
 ### Leaving
 
 - A Back pressed while the Viewer closes is held at overlay priority and replayed once, after the Viewer leaves
   composition. [0165](../adr/0165-viewer-back-hold-and-return-transition.md)
   [0208](../adr/0208-viewer-holds-back-while-closing.md)
+- `ViewerUiState.closing` is the one fact that the Viewer is leaving: only the reducer writes it, and only another
+  session ends it. A clear that keeps the picture must also take the Viewer off the Back stack.
+  [0288](../adr/0288-viewer-closing-is-reducer-state.md)
 - Dismissal never suspends: the route clears the session, pops and begins the return without yielding.
   [0208](../adr/0208-viewer-holds-back-while-closing.md)
 - Both destinations stay alive while media returns, and a covered level's playback stops as it is covered.
@@ -177,9 +199,9 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 
 ## Saved data
 
-- Each level saves only its compact identity and selection (`ViewerSavedStateKeys`): session id, query hash, stream
-  key, the ordered window of post ids, the selected post and media index. Posts, players and decoders are
-  process-local, and the Channel is never saved.
+- Each level saves only its compact identity and selection (`ViewerSavedState`): session id, query hash, stream key,
+  the ordered window of post ids, the selected post and media index, and an episode's position. Posts, players and
+  decoders are process-local, and neither the Channel nor the controls' visibility is saved.
 - Each trail entry saves its ancestors' labels and entry ids, and any step replay still pending.
 - The rotation lock, playback mode, subtitle size and default video quality are settings
   ([persistence.md](persistence.md)); subtitle size is written only when it is not 100 %.
@@ -190,49 +212,31 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 ## More decisions
 
 - Related shelves and recommendation branches: [0077](../adr/0077-related-shelf.md)
-- Info sheet targets and series entries' sheets: [0173](../adr/0173-viewer-reading-modes-and-navigation.md)
-- Comment loading, kept replies and linked comments: [0076](../adr/0076-post-comments-controller.md)
-- Launch callers: creator pages, shared links, For You, statistics posts: [0197](../adr/0197-viewer-launch-and-trail.md)
-- Rotation hold, lock placement and picture-in-picture params:
-  [0174](../adr/0174-viewer-rotation-pip-and-system-controls.md)
-- Resume frames and quality: [0181](../adr/0181-viewer-video-surface-rules.md); stream order and track defaults:
-  [0167](../adr/0167-viewer-episode-playback.md)
-- Scrub frame matching and release seeks: [0176](../adr/0176-viewer-scrub-preview-player.md)
-- Subtitle tuning panel and the delayed text renderer: [0224](../adr/0224-subtitle-size-and-delay.md)
-- Trail queries, chips, step menus and the add sheet: [0180](../adr/0180-viewer-trail-forks.md),
+- Also decided in records linked above: info sheet targets [0173](../adr/0173-viewer-reading-modes-and-navigation.md);
+  linked comments [0076](../adr/0076-post-comments-controller.md); launch callers
+  [0197](../adr/0197-viewer-launch-and-trail.md); picture-in-picture params
+  [0174](../adr/0174-viewer-rotation-pip-and-system-controls.md); resume frames and quality
+  [0181](../adr/0181-viewer-video-surface-rules.md); stream order and track defaults
+  [0167](../adr/0167-viewer-episode-playback.md); scrub frame matching
+  [0176](../adr/0176-viewer-scrub-preview-player.md); trail chips and menus [0180](../adr/0180-viewer-trail-forks.md)
   [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
 
 ## Code map
 
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/`: `reduceViewerState`, `ViewerUiState`,
-  `ViewerAction`, `ViewerControlsState`, `ViewerChannel`, `ViewerDwell`, `ViewerQueueState`, `ViewerEpisodeChoice`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`, `ViewerSessionCoordinator.kt`:
-  `ViewerViewModel`, `ViewerViewModel.onAction`, `ViewerSavedStateKeys`, `reconcileResolutionLookahead`,
-  `viewerNextEpisodeLeadMs`, `ViewerSession`, `ViewerSession.posts`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreen.kt`, `ViewerScreenState.kt`,
-  `ViewerFrameEffects.kt`: `ViewerLoadedScreen`, `ViewerFrame`, `ViewerFrame.chromeVisible`, `ViewerControls`,
-  `ViewerNavigationEffects`, `ViewerHeldBackHandler`, `viewerKeepsScreenOn`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerRendererContract.kt`, `ViewerImageRenderer.kt`,
-  `ViewerGifFrameRenderer.kt`: `viewerRendererEvents`, `ViewerImageRenderer`, `ViewerGifFrameRenderer`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSwipeController.kt`, `ViewerSwipeNavigation.kt`,
-  `ViewerVerticalGallery.kt`, `ViewerReadingMode.kt`: `ViewerSwipeController.turn`, `viewerSwipeDecision`,
-  `ViewerVerticalGallery`, `readingModeOf`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaGestures.kt`, `ViewerTapZones.kt`,
-  `ViewerLevelControls.kt`, `ViewerMediaOverview.kt`: `viewerGestures`, `viewerTapAction`, `ViewerSessionLevels`,
-  `viewerOverviewAvailable`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPostStrip.kt`, `ViewerPageScrubber.kt`,
-  `ViewerSaveButton.kt`, `ViewerInfoSheet.kt`: `ViewerStripMotion`, `ViewerPageScrubber`, `ViewerSaveButton`,
-  `PostInfoSheet`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`,
-  `ViewerPlatformPrefetcher.kt`: `planAdjacentViewerPrefetch`, `prefetchViewerMedia`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`, `ViewerVideoRecovery.kt`,
-  `ViewerVideoPositions.kt`, `ViewerNextEpisode.kt`: `ViewerVideoPlayer`, `ViewerVideoRecovery`, `ViewerVideoKey`,
-  `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ScrubPreviewPlayer.kt`, `ViewerRotation.kt`,
-  `ViewerAutoPictureInPicture.kt`: `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerChannelEffects.kt`, `ViewerQueue.kt`,
-  `ViewerTrailForks.kt`, `ViewerReturnTransition.kt`: `ViewerChannelEffects`, `ViewerQueue`, `ViewerTrailForks`,
-  `ViewerReturnLifetime`, `ViewerCoveredLifecycle`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/`: `reduceViewer`, `reduceViewerState`,
+  `ViewerUiState`, `ViewerUiState.stream`, `ViewerUiState.closing`, `ViewerChromeState`, `ViewerAction`,
+  `ViewerControlsState`, `ViewerChannel`, `ViewerQueueState`, `ViewerEpisodeChoice`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/`: `ViewerViewModel`, `ViewerViewModel.onAction`,
+  `ViewerSavedState`, `ViewerPrefetchCoordinator`, `reconcileResolutionLookahead`, `viewerNextEpisodeLeadMs`,
+  `ViewerSession`, `ViewerSession.posts`, `viewerPostNavigation`, `ViewerLoadedScreen`, `ViewerFrame`,
+  `ViewerFrame.chromeVisible`, `ViewerControls`, `ViewerNavigationEffects`, `ViewerActivityClock`,
+  `viewerKeepsScreenOn`, `viewerRendererEvents`, `ViewerImageRenderer`, `ViewerGifFrameRenderer`,
+  `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
+  `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`,
+  `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
+  `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,
+  `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`, `ViewerChannelEffects`, `ViewerQueue`,
+  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerCoveredLifecycle`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`, `trails/`, `TheoriaViewerLaunch.kt`: `ViewerRoute`,
   `ViewerRouteLiveSourceState`, `handleViewerEffect`, `isCurrentFor`, `openTrail`, `stillOver`, `ViewerLevel`,
   `launchViewer`

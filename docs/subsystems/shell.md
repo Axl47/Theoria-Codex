@@ -50,8 +50,11 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 - The first frame shows the saved tab, and saved instance state still wins on recreation.
   [0236](../adr/0236-app-entry-never-waits-on-the-updater.md)
-- Full display is reported once, from `HomePager`, when the restored tab renders what it really shows; every home
-  tab calls `ReportLaunchContent`. [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
+- Full display is reported once, from `HomePager`, when the restored tab renders what it really shows; every home tab
+  calls `ReportLaunchContent`. [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
+- The first Activity of a process may fetch the start of the restored Search cards' videos (`StartupFeedPrefetch`).
+  Nothing waits for it, and the app lock, an incoming link, another saved tab or a metered network skips it.
+  [0269](../adr/0269-cold-start-first-screen-video-prefetch-and-head-adoption.md)
 - Every scheduled job takes its fixed ID from `AppJob`; an ID is never renumbered or reused.
   [0182](../adr/0182-app-job-ids.md)
 
@@ -65,7 +68,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - The Viewer's retained session is Activity-scoped and process-local, never durable, and goes only to the entry
   that claimed it (`ViewerSessionRetentionViewModel.handoffTo`). [0194](../adr/0194-shell-activity-owned-state.md)
 - The shell reaches navigation-owned ViewModels through a `RouteOwnerSlot`, which empties itself when its owner is
-  cleared; `RouteOwners` lives as long as the shell. [0201](../adr/0201-retained-destination-state.md)
+  cleared. `RouteOwners` is the Activity's, and gives each pushed search its own `SearchScope`.
+  [0201](../adr/0201-retained-destination-state.md) [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
 - Shared read models (`BrowsingMetadataViewModel`, `CodexCollectionViewModel`) belong to the Activity, and a
   retained flow's key names everything it depends on, so a returning screen draws from memory without a new
   query. [0201](../adr/0201-retained-destination-state.md)
@@ -94,17 +98,19 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   [0222](../adr/0222-navigation-chrome-belongs-to-home.md)
 - `TheoriaScreenHost` owns the only transition table, the back gesture's included, and every destination but
   Codex detail and the Viewer is an `opaqueScreen`. [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
-- Every Viewer launch goes through `launchViewer`, and a Viewer opened from no card leaves in one frame; the card
-  return itself is [viewer.md](viewer.md)'s. [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
+- Every Viewer launch goes through `launchViewer`, a Viewer opened from no card leaves in one frame, and a return
+  belongs to the entry that began it; the card return itself is [viewer.md](viewer.md)'s.
+  [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
 - A tab header hides by shifting its content inside `ScrollChromeBox`, so each list's viewport always equals what
   is visible. It stays shown while its tab is not shown, its screen is stopped, touch exploration is on or a
   header control holds focus. [0218](../adr/0218-tab-headers-hide-on-scroll.md)
 
 ### Settings
 
-- `SettingsViewModel` is Activity-retained and holds the current page and sheet; any screen opens Settings
-  through `openSettings`, and Back from the page it opened at returns to that screen.
-  [0156](../adr/0156-settings-owner-and-pages.md) [0193](../adr/0193-settings-and-search-entry-points.md)
+- `SettingsViewModel` is Activity-retained and holds the current page and sheet; any screen opens Settings through
+  `openSettings`, and Back from the page it opened at returns to that screen. Share and Compare opened from Stats
+  return to Stats. [0156](../adr/0156-settings-owner-and-pages.md)
+  [0193](../adr/0193-settings-and-search-entry-points.md) [0212](../adr/0212-settings-and-tag-term-behaviour.md)
 - Library and usage statistics are collected only while a screen shows them.
   [0156](../adr/0156-settings-owner-and-pages.md)
 - Every setting definition has exactly one entry in `SETTING_BINDINGS`.
@@ -148,13 +154,16 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 - Host Compose tests wait with `waitUntilSettled`; only the files listed in `NON_IDLING_WAIT_FILES` may skip
   idling. [0210](../adr/0210-host-test-compose-waits.md)
-- Device, live and benchmark lanes use isolated packages and fixture providers, report text only, and reach live
-  sites only on an explicit opt-in. [0185](../adr/0185-device-and-live-test-rules.md)
+- Device, live and benchmark lanes use isolated packages and fixture providers, report text only, and reach live sites
+  only on an explicit opt-in. [0185](../adr/0185-device-and-live-test-rules.md)
+- Device checks run on an emulator of a supported Android version, never on a phone. A skipped device test fails its CI
+  job unless `INTENDED_SKIPS` or `API_SKIPS` names it with a reason, and a decode failure is never a reason.
+  [0286](../adr/0286-emulator-lane-reports-what-it-ran.md)
 - Benchmark journeys drive the real UI; the five-feed journeys judge playback from sampled pixels, while the
   Search autoplay and Viewer benchmarks still read the player's Playing description.
   [0199](../adr/0199-macrobenchmark-journeys.md)
 - Every live record is linked from the subsystem doc whose rule it supports, and every doc keeps the `HEADINGS`
-  sections, stays within `MAX_LINES` and maps only code that exists. [0268](../adr/0268-living-subsystem-docs.md)
+  sections, stays within `MAX_LINES` and maps only code that exists. [0299](../adr/0299-living-subsystem-docs.md)
 
 ## Threading and lifetime
 
@@ -163,8 +172,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Activity-scoped ViewModels (`ShellOwners`, `AppShellViewModel`, `AppLockViewModel`, the read models) survive
   rotation and end with the Activity or the process. Undo offers run in the scope their owner passes; composables
   use the slot's own, held by `UndoSlotOwner`, so an offer survives a configuration change.
-- `TheoriaShell` lives while the unlocked shell is composed; locking disposes it, and `RouteOwners.close` runs
-  when it leaves composition.
+- `TheoriaShell` lives while the unlocked shell is composed, and locking disposes it; the owners it reads from
+  `ShellOwners` and `RouteOwners` outlive that.
 - Route owners and `RetainedFlowsViewModel` belong to their navigation entry; retained flows stop sharing five
   seconds after their last subscriber.
 - Update commands claim on the caller's thread; `UpdateTargetOwner.present` and cancel run on the main thread, and
@@ -188,7 +197,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   [0195](../adr/0195-shell-overlays-and-library-surfaces.md)
 - Settings navigation, the Series and Check for updates rows, and post tag chips:
   [0212](../adr/0212-settings-and-tag-term-behaviour.md) [0193](../adr/0193-settings-and-search-entry-points.md)
-- Extensions as Settings' first row and its alerts: [0221](../adr/0221-series-settings-entry.md)
+- The Extensions row under Sources and its alerts: [0221](../adr/0221-series-settings-entry.md)
 - Compose test fixtures that step background work: [0099](../adr/0099-ui-test-fixtures.md)
 
 ## Code map
@@ -196,11 +205,12 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`, `MainActivity.kt`, `AppJob.kt`:
   `TheoriaApplication`, `MainActivity`, `IncomingDeliveries`, `AppJob`
 - `app/src/main/java/com/theoriacodex/app/di/`: `DefaultTheoriaAppContainer`,
-  `DefaultTheoriaAppContainer.awaitDurableStores`, `HomeTabStore`, `HomeTabStore.restore`, `legacyTabSections`
+  `DefaultTheoriaAppContainer.awaitDurableStores`, `HomeTabStore`, `HomeTabStore.restore`, `legacyTabSections`,
+  `StartupFeedPrefetch`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAppGraph.kt`, `TheoriaApp.kt`: `TheoriaApp`,
   `TheoriaAppContent`, `UndoSlotOwner`, `TheoriaNavigationSurface`, `ShellDialogs`
-- `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`, `TheoriaShellEffects.kt`: `TheoriaShell`,
-  `TheoriaShell.awaitNavGraph`, `rememberTheoriaShell`, `ShellOwners`, `RouteOwners`, `RouteOwners.close`,
+- `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`, `TheoriaShellEffects.kt`, `SearchScope.kt`:
+  `TheoriaShell`, `TheoriaShell.awaitNavGraph`, `rememberTheoriaShell`, `ShellOwners`, `RouteOwners`, `SearchScope`,
   `HomeNavigation.showTab`, `HomeNavigation.goToTab`, `ShellStartupEffects`, `ShellIncomingUriEffects`
 - `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`, `TheoriaNavDestinations.kt`: `TheoriaScreenHost`,
   `opaqueScreen`, `tabTap`, `theoriaDestinations`
@@ -209,8 +219,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   `ReportsLaunchContent`, `ReportLaunchContent`, `launchViewer`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`: `RouteOwnerSlot`, `RetainedFlowsViewModel`,
   `BrowsingMetadataViewModel`, `CodexCollectionViewModel`
-- `app/src/main/java/com/theoriacodex/app/ui/SettingsScreenDestination.kt`, `SearchSettingBindings.kt`:
-  `openSettings`, `SETTING_BINDINGS`
+- `app/src/main/java/com/theoriacodex/app/ui/SettingsScreenDestination.kt`: `openSettings`
 - `app/src/main/java/com/theoriacodex/app/appshell/`: `AppShellViewModel`, `AppShellViewModel.beginStartup`,
   `KEY_CHECKED_VERSION`, `IncomingUriWorkflow`, `ViewerSessionRetentionViewModel`,
   `ViewerSessionRetentionViewModel.handoffTo`
@@ -223,10 +232,11 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   `UndoOffer`, `UndoOffer.onExpire`, `DeferredRemovals`, `ScrollChromeBox`, `SettingsButton`
 - `ui-kit/src/testFixtures/kotlin/com/theoriacodex/app/testing/`, `scripts/check_architecture.py`:
   `waitUntilSettled`, `NON_IDLING_WAIT_FILES`
-- `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/`: `SettingsViewModel`
+- `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/`: `SettingsViewModel`, `SETTING_BINDINGS`
 - `app/src/fixtures/java/com/theoriacodex/app/fixtures/`,
   `app/src/benchmarkRelease/java/com/theoriacodex/app/benchmark/`: `JourneyAppContainer`, `BenchmarkFixtureActivity`
 - `macrobenchmark/src/main/java/com/theoriacodex/macrobenchmark/`: `requireChangingMedia`
 - `baseline-profile/src/main/java/com/theoriacodex/baselineprofile/`: `BaselineProfileGenerator`
 - `detekt-rules/src/main/kotlin/com/theoriacodex/detekt/`: `TheoriaRuleSetProvider`
+- `scripts/device_test_skips.py`: `INTENDED_SKIPS`, `API_SKIPS`
 - `scripts/check_subsystems.py`: `HEADINGS`, `MAX_LINES`

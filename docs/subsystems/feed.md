@@ -31,7 +31,8 @@ A feed:
    in accepted order (`mergeFeedPosts`).
 2. `rememberFeedView` reveals posts whose length is decided (`DurationReveal`), filters off the main thread while
    the previous list stays up (`rememberCarriedFilter`), and inserts related shelves.
-3. `AdaptivePostGrid` lays out cards inside a feed viewport and a motion scope (`ProvideFeedMotion`).
+3. `AdaptivePostGrid` lays out cards inside a feed viewport and a motion scope (`ProvideFeedMotion`), and publishes the
+   visible and upcoming videos for prefetch (`FeedVideoWindow`, [media.md](media.md)).
 4. A card that is placed, inside its feed and inside the window is visible; once active it passes `FeedCardGate`
    and leases a pooled player ([media.md](media.md)).
 
@@ -94,8 +95,12 @@ A Triage deck:
   [0081](../adr/0081-search-history-and-scroll-restoration.md) [0139](../adr/0139-search-live-run-and-settlement.md)
 - A search asked for from outside Search waits for restoration, since restoration replaces the draft.
   [0139](../adr/0139-search-live-run-and-settlement.md)
-- A deliberate drag, opening a post, Reset or tab reselect closes the open restore request; the grid is the
-  user's from then on. [0081](../adr/0081-search-history-and-scroll-restoration.md)
+- A deliberate drag, opening a post, Reset or tab reselect closes the open restore request; the grid is the user's from
+  then on. [0081](../adr/0081-search-history-and-scroll-restoration.md)
+- When the cached first page holds the saved anchor, the grid opens there at its first layout; otherwise posts on
+  screen play and a jump follows once the anchor loads. A finished refresh alone never repeats a jump.
+  [0081](../adr/0081-search-history-and-scroll-restoration.md)
+  [0269](../adr/0269-cold-start-first-screen-video-prefetch-and-head-adoption.md)
 - The saved anchor is written only for a restored grid with no open request, from the canonical projection, so
   layout and restoration never overwrite it. [0081](../adr/0081-search-history-and-scroll-restoration.md)
 
@@ -150,13 +155,15 @@ A Triage deck:
 
 - Feed state (duration projection, computed frames, grid state) outlives the Viewer covering it, and a late post
   stays where it landed. [0106](../adr/0106-feed-state-retained-across-viewer.md)
-- Returning scrolls only as far as the originating card needs to be fully visible, by relative scrolls rather than
-  a jump. [0131](../adr/0131-viewer-return-scrolling.md)
+- Returning scrolls only as far as the originating card needs to be fully visible, by relative scrolls rather than a
+  jump. A grid that does not hold the post scrolls to the feed post that stands for it, and no card is targeted.
+  [0131](../adr/0131-viewer-return-scrolling.md)
 
 ### Failures and recovery
 
-- Failures separate account problems, browser checks and offline; offline shows one chip, and every feed retries
-  by itself when the network returns. [0123](../adr/0123-failure-presentation.md)
+- Failures separate account problems, browser checks and offline; an account problem opens the place to fix it, offline
+  shows one chip, and every feed retries by itself when the network returns.
+  [0123](../adr/0123-failure-presentation.md)
 - On reconnect Search retries the whole search if it failed, else each source that could recover, one at a time;
   a source whose browser check passes reloads by itself. [0140](../adr/0140-search-results-notices-and-recovery.md)
 
@@ -194,7 +201,8 @@ A Triage deck:
 
 - Search's draft: one compact string in saved state (`SearchSavedQueryCodec`), so it survives process death.
 - The applied search per mode (never a temporary source pick), its scroll anchor, and first pages keyed by
-  `searchExecutionKey`, all written through `SearchCoordinator` in formats [persistence.md](persistence.md) owns.
+  `searchExecutionKey`, all written through `SearchCoordinator` in formats [persistence.md](persistence.md) owns. Only
+  Home's Search stores these; a search pushed above another screen keeps its own in its entry's saved state.
 - Tag suggestions: one file, seeded from a bundled asset, bounded by a byte budget, with trending refresh times.
 - Date presets are stored as a number of days and picked dates as fixed dates; ranges stored before presets
   existed stay fixed.
@@ -233,7 +241,8 @@ A Triage deck:
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/orchestration/`: `UnifiedSearchOrchestrator`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`, `PictureHash.kt`: `distinctByFile`,
   `PictureHashIndex`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/PreviewPictureHasher.kt`: `PreviewPictureHasher`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/PreviewPictureHasher.kt`, `viewer/VideoTransfers.kt`:
+  `PreviewPictureHasher`, `FeedVideoWindow`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/ui/components/`: `FeedRetainedState`, `rememberComputedOffMain`
 - `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/navigation/LiftController.kt`, `TriageOpener.kt`:
   `LiftController`, `TriageSeed`

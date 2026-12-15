@@ -60,6 +60,18 @@ Adding a custom site:
   duplicate ids while keeping provider order. [0045](../adr/0045-paging-by-raw-records.md)
 - A source's `TagDialect` never changes, because saved tag keys depend on it; every custom site uses the underscore
   dialect. [0010](../adr/0010-tag-and-text-normalization.md) [0004](../adr/0004-custom-site-profiles.md)
+- A tag is its source, its type and a token (`TagIdentity`): the match token across sources or against a post, the
+  source key for a stored tag inside one source. Spellings of one tag count as that tag.
+  [0279](../adr/0279-one-tag-identity.md)
+- A source id is exactly one of built-in, custom site or extension source. `CustomSourceIds` owns every custom shape, a
+  site never takes an extension's, and an extension source gets no request headers from the app.
+  [0293](../adr/0293-source-id-is-builtin-custom-site-or-extension.md)
+- A source declares its own query spelling, web links (`SourceLinks`), creator support, expiring video links and
+  listings that omit pages, so shared code asks the adapter. [0010](../adr/0010-tag-and-text-normalization.md)
+  [0240](../adr/0240-shareable-deep-links.md) [0115](../adr/0115-source-presentation-catalog.md)
+  [0105](../adr/0105-feed-media-delivery.md)
+- Shared modules name a source only where `config/quality/source-name-inventory.json` allows it, with the record that
+  says why; the count must match exactly. [0294](../adr/0294-shared-modules-source-name-inventory.md)
 - A shared comment link uses the site's own anchor for a top-level comment when it has one, else a fragment browsers
   ignore; `parseCommentTarget` returns null for any form it does not know. [0001](../adr/0001-comment-links.md)
 
@@ -86,12 +98,14 @@ Adding a custom site:
 - Provider traffic is HTTPS only: media URLs are rewritten to HTTPS, cleartext is refused app-wide in
   `app/src/main/res/xml/network_security_config.xml`, and only loopback may use HTTP.
   [0048](../adr/0048-provider-media-urls.md)
+- A next-page link scraped from a page is followed only on the site's own host over HTTPS (`sitePageLink`).
+  [0276](../adr/0276-scraped-page-links-stay-on-their-site.md)
 - A custom site's redirects are followed for a few hops, HTTPS to HTTPS on the same host and port (a host and its www
   twin count as one), so keys never leave the site; the default client never changes scheme on a redirect.
   [0051](../adr/0051-source-http-transport.md)
-- Source requests lift OkHttp's per-host limit so a burst to one host is not serialized, ranged requests ask for
-  identity encoding, cancellation disconnects off the caller's thread, and stray runtime exceptions become IO failures.
-  [0051](../adr/0051-source-http-transport.md)
+- Source requests lift OkHttp's per-host limit so a burst to one host is not serialized, only GETs are retried, ranged
+  requests ask for identity encoding, cancellation disconnects off the caller's thread, and stray runtime exceptions
+  become IO failures. [0051](../adr/0051-source-http-transport.md)
 - A 429 is never retried: it becomes a rate limit on the host and its subdomains, lifted only by time, during which
   every source call to it fails at once and no check or hidden browser runs; pictures the user opens still load.
   [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
@@ -188,13 +202,14 @@ Adding a custom site:
 
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/adapter/`: `SourceAdapter`, `SourceAdapterRegistry.adapterFor`,
   `SourceCapabilities`, `Page`, `SourceAdapterException`, `SourceFailureReason`
-- `core-domain/src/main/kotlin/com/theoriacodex/domain/source/`, `tags/`, `encoding/`, `model/CommentLinks.kt`:
-  `CustomSourceIds`, `SiteAddress.parse`, `SiteProfile`, `TagDialect`, `pixivSearchToken`, `parseCommentTarget`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/source/`, `tags/`, `encoding/`, `links/`,
+  `model/CommentLinks.kt`: `CustomSourceIds`, `SiteAddress.parse`, `SiteProfile`, `TagDialect`, `TagIdentity`,
+  `pixivSearchToken`, `SourceLinks`, `parseCommentTarget`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/coroutines/`, `diagnostics/`: `SharedFlights`, `SoleJob`,
   `runCatchingPreservingCancellation`, `runCatchingUnlessCallerCancelled`, `Diagnostics.report`, `DiagnosticRedaction`,
   `OffMainWork.note`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/common/`: `sourceCall`, `canonicalPostPage`, `httpsMediaUrl`,
-  `htmlFragmentToText`
+  `sitePageLink`, `htmlFragmentToText`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/http/`: `SourceHttpClient`, `DefaultSourceHttpClient`,
   `HostOutageTracker.ensureAvailable`, `ChallengePass`, `ChallengeBrowsers`, `SiteHealthCheck`, `RequestPacer`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/custom/`: `SiteProber`, `SiteFamilyRegistry`,
@@ -219,9 +234,8 @@ Adding a custom site:
   `TheoriaApplication`, `siteCheckTarget`, `rememberSourceHealth`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/customsites/`, `diagnostics/`: `CustomSitesController`,
   `MainThreadWorkChecker`, `ViolationLedger`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/source/SiteChecks.kt`, `SourceHealth.kt`, `SourceMetadata.kt`,
-  `SourceOperationalCapabilities.kt`: `SiteChecks`, `retryWhenVerified`, `SourcePresentationCatalog.installCustom`,
-  `creatorBrowsingSources`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/source/`: `SiteChecks`, `retryWhenVerified`,
+  `SourcePresentationCatalog.installCustom`, `creatorBrowsing`, `mediaLookupSources`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/network/WebViewChallengeBrowser.kt`, `AndroidBrowserCookieStore.kt`,
   `RefusedMediaKeyRetry.kt`: `WebViewChallengeBrowser`, `browserHeaders`, `AndroidBrowserCookieStore`,
   `RefusedMediaKeyRetry`
