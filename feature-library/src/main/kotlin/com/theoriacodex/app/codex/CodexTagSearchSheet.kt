@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.post.PostTagSelection
-import com.theoriacodex.app.search.searchScopeLabel
 import com.theoriacodex.app.search.searchTermChipLabel
 import com.theoriacodex.app.search.state.SearchDraftReducer
 import com.theoriacodex.app.search.state.emptySearchQuery
@@ -42,12 +41,11 @@ import com.theoriacodex.app.tags.TagChipState
 import com.theoriacodex.app.tags.TagPickerChip
 import com.theoriacodex.app.tags.chipState
 import com.theoriacodex.app.tags.compactTagCount
-import com.theoriacodex.app.tags.postTagFacetOrder
 import com.theoriacodex.app.tags.tagChipChunks
+import com.theoriacodex.app.tags.tagTypeSections
 import com.theoriacodex.app.tags.tagTapLabel
 import com.theoriacodex.app.tags.withTagTap
 import com.theoriacodex.app.ui.components.ExpandedBottomSheet
-import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
@@ -61,9 +59,10 @@ internal fun CodexTagSearchSheet(
     terms: Map<SourceKey, CodexSearchTerms>,
     onDismiss: () -> Unit,
     onSearch: (SourceKey, Query) -> Unit,
-    seedKeys: List<String> = emptyList(),
+    seeds: List<CodexSearchSeed> = emptyList(),
+    enabled: Boolean = true,
 ) {
-    var preferredSource by remember { mutableStateOf(seededSource(sources.map(CodexSearchSourceOption::source), terms, seedKeys)) }
+    var preferredSource by remember { mutableStateOf(seededSource(sources.map(CodexSearchSourceOption::source), terms, seeds)) }
     val source = preferredSource?.takeIf { preferred -> sources.any { it.source == preferred } }
         ?: sources.firstOrNull()?.source
     ExpandedBottomSheet(onDismiss) {
@@ -96,7 +95,7 @@ internal fun CodexTagSearchSheet(
                         )
                     }
                 }
-                CodexTagSearchEditor(source, terms[source] ?: CodexSearchTerms(emptyList(), emptyList()), seedKeys) { query ->
+                CodexTagSearchEditor(source, terms[source] ?: CodexSearchTerms(emptyList(), emptyList()), seeds, enabled) { query ->
                     onSearch(source, query)
                 }
             }
@@ -108,11 +107,12 @@ internal fun CodexTagSearchSheet(
 private fun ColumnScope.CodexTagSearchEditor(
     source: SourceKey,
     terms: CodexSearchTerms,
-    seedKeys: List<String>,
+    seeds: List<CodexSearchSeed>,
+    enabled: Boolean,
     onSearch: (Query) -> Unit,
 ) {
     var query by remember(source) {
-        mutableStateOf(emptySearchQuery(QueryMode.Source(source)).withIncludeTermsAsRequired(terms.seededTerms(seedKeys)))
+        mutableStateOf(emptySearchQuery(QueryMode.Source(source)).withIncludeTermsAsRequired(terms.seededTerms(seeds, source)))
     }
     var targetTerm by remember(source) { mutableStateOf<SearchTerm?>(null) }
     var filter by remember(source) { mutableStateOf("") }
@@ -129,7 +129,7 @@ private fun ColumnScope.CodexTagSearchEditor(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TagFilterField(filter, { filter = it }, Modifier.weight(1f))
-        DrawControl(drawAmount, enabled = terms.posts.isNotEmpty(), onAmount = { drawAmount = it }) {
+        DrawControl(drawAmount, enabled = enabled && terms.posts.isNotEmpty(), onAmount = { drawAmount = it }) {
             focusManager.clearFocus()
             drawCodexTerms(terms.posts, drawAmount)?.let { draw ->
                 query = emptySearchQuery(QueryMode.Source(source)).withIncludeTermsAsRequired(draw.terms)
@@ -142,7 +142,7 @@ private fun ColumnScope.CodexTagSearchEditor(
         emptyText = if (terms.options.isEmpty()) "No searchable tags" else "No tags match \"${filter.trim()}\"",
         modifier = Modifier.weight(1f, fill = false),
     ) { option ->
-        CodexTermChip(option, source, query, targetGroup) {
+        CodexTermChip(option, source, query, targetGroup, enabled) {
             query = query.withTagTap(source, option.term, targetGroup)
         }
     }
@@ -200,6 +200,7 @@ private fun CodexTermChip(
     source: SourceKey,
     query: Query,
     targetGroup: Int?,
+    enabled: Boolean,
     onTap: () -> Unit,
 ) {
     val term = option.term
@@ -208,8 +209,8 @@ private fun CodexTermChip(
         label = term.value,
         count = compactTagCount(option.count),
         state = state,
-        enabled = targetGroup == null || state != TagChipState.NONE ||
-            SearchDraftReducer.postTermForGroup(query, source, targetGroup, term) != null,
+        enabled = enabled &&
+            (targetGroup == null || state != TagChipState.NONE || SearchDraftReducer.postTermForGroup(query, source, targetGroup, term) != null),
         tapLabel = tagTapLabel(searchTermChipLabel(term, excluded = false), state),
         onTap = onTap,
     )
@@ -232,19 +233,16 @@ private fun DrawControl(amount: Int, enabled: Boolean, onAmount: (Int) -> Unit, 
 internal fun codexTermSections(
     options: List<CodexSearchTermOption>,
     normalizedFilter: String,
-): List<Pair<String, List<CodexSearchTermOption>>> = options
-    .filter { option -> normalizedFilter in option.term.value.normalizedTagFilterText() }
-    .groupBy { option -> option.term.facet to option.term.sourceNamespace?.lowercase()?.takeUnless { it == "tag" } }
-    .entries
-    .sortedWith(compareBy({ postTagFacetOrder.indexOf(it.key.first) }, { it.key.second.orEmpty() }))
-    .map { (type, members) -> searchScopeLabel(FacetedSearchScope(type.first, type.second)) to members }
+): List<Pair<String, List<CodexSearchTermOption>>> =
+    tagTypeSections(options.filter { option -> normalizedFilter in option.term.value.normalizedTagFilterText() }) { it.term }
 
-internal fun CodexSearchTerms.seededTerms(keys: List<String>): List<SearchTerm> = keys.mapNotNull { key ->
-    options.firstOrNull { normalizeMatchToken(it.term.value) == key }?.term
+internal fun CodexSearchTerms.seededTerms(seeds: List<CodexSearchSeed>, source: SourceKey): List<SearchTerm> = seeds.mapNotNull { seed ->
+    val names = seed.creatorNames?.get(source) ?: setOf(seed.key)
+    options.firstOrNull { normalizeMatchToken(it.term.value) in names }?.term
 }
 
-internal fun seededSource(sources: List<SourceKey>, terms: Map<SourceKey, CodexSearchTerms>, keys: List<String>): SourceKey? =
-    sources.map { it to terms[it]?.seededTerms(keys).orEmpty().size }
+internal fun seededSource(sources: List<SourceKey>, terms: Map<SourceKey, CodexSearchTerms>, seeds: List<CodexSearchSeed>): SourceKey? =
+    sources.map { it to terms[it]?.seededTerms(seeds, it).orEmpty().size }
         .filter { (_, count) -> count > 0 }
         .maxByOrNull { (_, count) -> count }
         ?.first
