@@ -37,7 +37,7 @@ The report shows real-device start-up without anything that identifies what was 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/NetworkMonitor.kt`: `NetworkMonitor.metered`
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `TheoriaApplication.startDiagnostics`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaDemand.kt`: `ViewerMediaDemand`, `rememberViewerMediaDemand`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoTiming`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayback.kt`: `ViewerVideoTiming`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerAnimatedWebPPlayer.kt`: `ViewerAnimatedWebPPlayer`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraPlayerUi.kt`: `PixivUgoiraPlayer`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/DiagnosticReporter.kt`: `DiagnosticSection`, `DiagnosticReporter`
