@@ -7,13 +7,39 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.VideoVariant
 import com.theoriacodex.sources.http.THEORIA_SOURCE_USER_AGENT
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class PostMediaTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @Test
+    fun `an offline copy's still is its first image file on disk, never a video, an ugoira archive or a missing file (ADR 0245)`() {
+        fun saved(name: String, mime: String, bytes: Int = 4) =
+            ImageRef("https://example.test/$name", folder.newFile(name).apply { writeBytes(ByteArray(bytes)) }.absolutePath, mime)
+        val video = saved("clip.mp4", "video/mp4")
+        val skipped = listOf(
+            video,
+            saved("frames.zip", PIXIV_UGOIRA_MIME),
+            ImageRef("https://example.test/gone.jpg", File(folder.root, "gone.jpg").absolutePath, "image/jpeg"),
+            saved("empty.jpg", "image/jpeg", bytes = 0),
+        )
+        val page = saved("page.png", "image/png")
+        val offline = post(SourceKey.GELBOORU, video).copy(media = skipped + page)
+
+        assertEquals(File(page.localPath!!), offlineStillFile(offline))
+        val still = saved("still.jpg", "image/jpeg")
+        assertEquals(File(still.localPath!!), offlineStillFile(offline.copy(preview = still)))
+        assertNull(offlineStillFile(offline.copy(media = skipped)))
+    }
+
     @Test
     fun `motion reads the lightest video rendition with the source's headers, or the local copy (ADR 0105)`() {
         val video = ref("file.mp4", "video/mp4").copy(
