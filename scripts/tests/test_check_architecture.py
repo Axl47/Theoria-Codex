@@ -79,7 +79,7 @@ class DeliveryPlanTest(unittest.TestCase):
                 self.assertEqual(
                     [
                         "PostMedia.kt's delivery plans must decide from the media, not from SourceKey",
-                        "PostMedia.kt's delivery plans must not decide from a source id or isCustom",
+                        "PostMedia.kt's delivery plans must not decide from a source id or kind",
                     ],
                     check_architecture.delivery_plans_ignore_source_names(),
                 )
@@ -96,7 +96,7 @@ class DeliveryPlanTest(unittest.TestCase):
             "private fun ImageRef.hasLighterRenditions() = true\n"
         )}):
             self.assertEqual(
-                ["PostMedia.kt's delivery plans must not decide from a source id or isCustom"],
+                ["PostMedia.kt's delivery plans must not decide from a source id or kind"],
                 check_architecture.delivery_plans_ignore_source_names(),
             )
 
@@ -123,7 +123,7 @@ class DeliveryPlanTest(unittest.TestCase):
             self.assertEqual(
                 [
                     "PostMedia.kt's delivery plans must decide from the media, not from SourceKey",
-                    "PostMedia.kt's delivery plans must not decide from a source id or isCustom",
+                    "PostMedia.kt's delivery plans must not decide from a source id or kind",
                 ],
                 check_architecture.delivery_plans_ignore_source_names(),
             )

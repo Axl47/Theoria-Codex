@@ -1,6 +1,7 @@
 package com.theoriacodex.app.source
 
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.isExtensionSource
 import com.theoriacodex.domain.source.CustomSourceIds
 import com.theoriacodex.mediakit.R
 import com.theoriacodex.sources.http.THEORIA_SOURCE_USER_AGENT
@@ -195,7 +196,7 @@ object SourcePresentationCatalog {
     fun customSources(): List<SourceKey> = custom.ordered.map(SourcePresentation::source)
 
     fun installCustom(presentations: List<SourcePresentation>) {
-        require(presentations.all { it.source.isCustom }) { "Only custom sources can be installed" }
+        require(presentations.none { it.source in bySource }) { "Only custom sources can be installed" }
         require(presentations.map(SourcePresentation::source).distinct().size == presentations.size) {
             "Each custom source can be installed once"
         }
@@ -231,7 +232,7 @@ fun customSourcePresentation(
     order: Int = Int.MAX_VALUE,
     iconUrl: String? = null,
 ): SourcePresentation {
-    require(source.isCustom) { "Built-in sources have catalog entries" }
+    require(source !in SourceKey.builtIns) { "Built-in sources have catalog entries" }
     return SourcePresentation(
         source = source,
         label = label,
@@ -256,6 +257,7 @@ fun Iterable<SourceKey>.inPresentationOrder(): List<SourceKey> {
 fun SourceKey.displayName(): String = presentation().label
 
 fun SourceKey.requestHeaders(): Map<String, String> {
+    if (isExtensionSource()) return emptyMap()
     return mapOf(
         "Referer" to referer(),
         "User-Agent" to presentation().userAgent,

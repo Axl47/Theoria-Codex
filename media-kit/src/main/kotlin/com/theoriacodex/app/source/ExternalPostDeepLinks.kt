@@ -319,7 +319,7 @@ fun sharedPostFix(source: SourceKey, error: Throwable): SharedPostFix? {
     val failure = error as? SourceAdapterException ?: return null
     return when {
         failure.reason == SourceFailureReason.AUTH_REQUIRED || failure.reason == SourceFailureReason.AUTH_EXPIRED ->
-            if (source.isCustom) SharedPostFix.ADD_KEY else SharedPostFix.OPEN_SITES
+            if (source.isCustomSite) SharedPostFix.ADD_KEY else SharedPostFix.OPEN_SITES
         (failure.cause as? HostUnavailableException)?.kind == HostOutageKind.CHALLENGE -> SharedPostFix.VERIFY
         else -> null
     }
