@@ -236,7 +236,7 @@ class SearchCoordinator(
                 query = sanitized,
                 sourceScope = sourceScope,
                 statuses = thrownStatuses(error, sanitized),
-                message = thrownMessage(error, sanitized, fallback = "Unknown error"),
+                message = thrownMessage(error, fallback = "Unknown error"),
             )
         }
     }
@@ -278,7 +278,7 @@ class SearchCoordinator(
         val next = base.accept(result, enabled)
         if (statuses.none { it.state == SourceRunState.SUCCESS }) {
             return SearchExecutionResult.Failure(base.executionKey, base.query, base.sourceScope, statuses,
-                unifiedFailureMessage(result.items, statuses), next)
+                unifiedFailureMessage(statuses), next)
         }
         if (!listing) listed(result.items)
         return base.found(result.items, statuses, next)
@@ -348,8 +348,7 @@ class SearchCoordinator(
     private fun thrownStatuses(error: Throwable, query: Query): List<SourceRunStatus> =
         (query.mode as? QueryMode.Source)?.let { mode -> listOf(sourceFailureStatus(mode.source, error)) }.orEmpty()
 
-    private fun thrownMessage(error: Throwable, query: Query, fallback: String): String =
-        if (isPixivUnknownError(error, query)) PIXIV_UNKNOWN_RETRY_MESSAGE else error.message ?: fallback
+    private fun thrownMessage(error: Throwable, fallback: String): String = error.message ?: fallback
 
     private fun sourceFailureStatus(source: SourceKey, error: Throwable): SourceRunStatus {
         val reason = (error as? SourceAdapterException)?.reason ?: SourceFailureReason.UNKNOWN
@@ -368,7 +367,7 @@ class SearchCoordinator(
             SearchPageResult.Failure(
                 executionKey = continuation.executionKey,
                 statuses = thrownStatuses(error, continuation.query),
-                message = thrownMessage(error, continuation.query, fallback = "Could not load more results"),
+                message = thrownMessage(error, fallback = "Could not load more results"),
             )
         }
     }
@@ -387,7 +386,7 @@ class SearchCoordinator(
         currentCoroutineContext().ensureActive()
         val statuses = mergeFeedStatuses(excluded, result.statuses)
         if (statuses.none { it.state == SourceRunState.SUCCESS }) {
-            return SearchPageResult.Failure(continuation.executionKey, statuses, unifiedFailureMessage(result.items, statuses))
+            return SearchPageResult.Failure(continuation.executionKey, statuses, unifiedFailureMessage(statuses))
         }
         listed(result.items)
         val next = continuation.accept(result, pageable)
@@ -610,23 +609,8 @@ class SearchCoordinator(
         }
     }
 
-    private fun unifiedFailureMessage(posts: List<Post>, statuses: List<SourceRunStatus>): String =
-        if (isPixivUnknownFailure(posts, statuses)) PIXIV_UNKNOWN_RETRY_MESSAGE else
-            sourceFailureMessage(statuses, fallback = "These search options are not supported by the selected sources.")
-
-    private fun isPixivUnknownFailure(posts: List<Post>, statuses: List<SourceRunStatus>): Boolean =
-        posts.isEmpty() && statuses.any { status ->
-            status.source == SourceKey.PIXIV && status.state == SourceRunState.FAILED &&
-                (status.failureReason == SourceFailureReason.UNKNOWN ||
-                    status.errorMessage?.contains("PIXIV_UNKNOWN", ignoreCase = true) == true)
-        }
-
-    private fun isPixivUnknownError(error: Throwable, query: Query): Boolean {
-        if (error is SourceAdapterException && error.reason == SourceFailureReason.UNKNOWN) {
-            return query.mode == QueryMode.Source(SourceKey.PIXIV)
-        }
-        return error.message.orEmpty().contains("PIXIV_UNKNOWN", ignoreCase = true)
-    }
+    private fun unifiedFailureMessage(statuses: List<SourceRunStatus>): String =
+        sourceFailureMessage(statuses, fallback = "These search options are not supported by the selected sources.")
 
     private fun isModeAvailable(mode: QueryMode): Boolean = isSearchModeAvailable(mode, registry.availableSources())
 }

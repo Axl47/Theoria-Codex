@@ -16,6 +16,7 @@ import com.theoriacodex.app.ui.navigation.TrailOpener
 import com.theoriacodex.app.ui.navigation.TrailOutcome
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -38,7 +39,7 @@ class ViewerLibrarySimilarTest {
             LocalRelatedPostsSupport provides { onlineSimilar },
             LocalLibraryLikenessReady provides libraryReady,
         ) {
-            ViewerTrailRow(shown, emptyList(), ViewerTrail.None, emptySet(), ViewerTrailForks(), {})
+            ViewerTrailRow(shown, emptyList(), ViewerTrail.None, CreatorBrowsing.Empty, ViewerTrailForks(), {})
         }
     }
 

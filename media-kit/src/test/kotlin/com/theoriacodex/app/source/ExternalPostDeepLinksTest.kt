@@ -338,7 +338,20 @@ class ExternalPostDeepLinksTest {
 
         assertEquals(SharedPostFix.ADD_KEY, sharedPostFix(site, refused))
         assertEquals(SharedPostFix.VERIFY, sharedPostFix(site, challenged))
-        assertEquals(null, sharedPostFix(SourceKey.DANBOORU, refused))
         assertEquals(null, sharedPostFix(site, IllegalStateException("other")))
+    }
+
+    @Test
+    fun `a shared post on a built-in site leads to the fix for why it failed`() {
+        val refused = SourceAdapterException(SourceFailureReason.AUTH_EXPIRED, "Session expired")
+        val challenged = SourceAdapterException(
+            SourceFailureReason.NETWORK,
+            "Needs browser verification",
+            HostUnavailableException("nhentai.net", HostOutageKind.CHALLENGE),
+        )
+
+        assertEquals(SharedPostFix.OPEN_SITES, sharedPostFix(SourceKey.DANBOORU, refused))
+        assertEquals(SharedPostFix.VERIFY, sharedPostFix(SourceKey.NHENTAI, challenged))
+        assertEquals(null, sharedPostFix(SourceKey.PIXIV, SourceAdapterException(SourceFailureReason.NETWORK, "Offline")))
     }
 }

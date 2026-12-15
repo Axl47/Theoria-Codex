@@ -386,7 +386,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     subtitleSizePercent = state.browsing.settings.viewer.subtitleSizePercent,
                     likedPostIds = state.browsing.likedPostIds,
                     galleryReadingModes = state.browsing.galleryReadingModes,
-                    creatorBrowsingSources = state.browsing.creatorBrowsingSources,
+                    creatorBrowsing = state.browsing.creatorBrowsing,
                     playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
                 ).let(forSeries),
                 liveSourceState = viewerLiveSourceState(state, shell.pendingLikePostIds[state.browsing.activeProfile.profileId].orEmpty()),

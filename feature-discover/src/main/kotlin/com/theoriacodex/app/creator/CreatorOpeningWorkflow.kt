@@ -1,7 +1,7 @@
 package com.theoriacodex.app.creator
 
 import com.theoriacodex.app.source.ExternalCreatorDeepLink
-import com.theoriacodex.app.source.creatorBrowsingSources
+import com.theoriacodex.app.source.creatorBrowsing
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -19,7 +19,7 @@ class CreatorOpeningWorkflow(
     private val http: SourceHttpClient,
 ) {
     suspend fun fromPost(post: Post, availableSources: Set<SourceKey>): CreatorOpeningOutcome {
-        val sources = registry.creatorBrowsingSources().intersect(availableSources)
+        val sources = registry.creatorBrowsing(availableSources)
         fun profile(post: Post): CreatorProfile? = post.creatorProfiles.firstNotNullOfOrNull {
             browseableCreatorProfile(it, sources)
         } ?: browseableCreatorProfile(post.creatorProfile, sources)
@@ -32,7 +32,7 @@ class CreatorOpeningWorkflow(
     }
 
     suspend fun fromDeepLink(link: ExternalCreatorDeepLink, availableSources: Set<SourceKey>): CreatorProfile? {
-        val sources = registry.creatorBrowsingSources().intersect(availableSources)
+        val sources = registry.creatorBrowsing(availableSources)
         if (link.source !in sources) return null
         val profile = when (link.source) {
             SourceKey.PIXIV -> CreatorProfile(link.source, "User ${link.creatorId}", link.creatorId, link.profileUrl, link.creatorId)
