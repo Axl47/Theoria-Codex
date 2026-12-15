@@ -25,7 +25,7 @@ class EpisodeDownloadJourneyTest : SeriesJourneyFixture() {
     }
 
     @Test
-    fun anEpisodeDownloadedFromItsSeriesPageShowsOfflineAndInStoragePlaysWithItsSourceDownAndDeletes_adr_0255() = skippingTheEmulatorDecoder {
+    fun anEpisodeDownloadedFromItsSeriesPageShowsOfflineAndInStoragePlaysWithItsSourceDownAndDeletes_adr_0255() {
         launch()
         val before = storageUsed()
 

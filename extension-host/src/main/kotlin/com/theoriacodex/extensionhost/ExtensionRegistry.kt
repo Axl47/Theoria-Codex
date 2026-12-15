@@ -17,18 +17,17 @@ import com.theoriacodex.domain.series.SourceOff
 import com.theoriacodex.domain.series.defaultLanguages
 import com.theoriacodex.domain.series.trusts
 import com.theoriacodex.sources.http.HostOutageTracker
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -43,12 +42,13 @@ class ExtensionRegistry(
     private val deviceLanguages: () -> List<String>,
     private val limitMs: Long = LIMIT_MS,
     private val log: (String) -> Unit = {},
+    fatal: (Throwable) -> Unit = ::endTheProcess,
 ) : SeriesExtensions {
     private class Loaded(val sources: List<HostedSource>, val problem: String? = null)
 
     private val mutex = Mutex()
 
-    private val threads = Executors.newCachedThreadPool { task -> Thread(task, "extension").apply { isDaemon = true } }
+    private val settingsMutex = Mutex()
 
     private val loaded = HashMap<ExtensionPackage, Loaded>()
 
@@ -57,7 +57,7 @@ class ExtensionRegistry(
 
     private val challengedHosts = MutableStateFlow<Map<SourceKey, Set<String>>>(emptyMap())
 
-    private val services = HostServices(images, log) { source, host ->
+    private val services = HostServices(images, log, fatal = fatal) { source, host ->
         challengedHosts.update { hosts -> hosts + (source to hosts[source].orEmpty() + host) }
     }
 
@@ -177,17 +177,22 @@ class ExtensionRegistry(
         refresh(onDevice, all = true)
     }
 
-    override suspend fun settings(id: String): List<ExtensionSourceSettings> = locked {
-        loadEverything()
-        active[id].orEmpty().mapNotNull { settingsOf(it) }
+    override suspend fun settings(id: String): List<ExtensionSourceSettings> {
+        val sources = locked {
+            loadEverything()
+            active[id].orEmpty()
+        }
+        return withSettingsBudget { budget -> sources.mapNotNull { settingsOf(it, budget) } }
     }
 
-    override suspend fun change(id: String, sourceId: String, setting: ExtensionSetting): List<ExtensionSourceSettings> = locked {
-        val sources = active[id].orEmpty()
-        val source = sources.firstOrNull { it.key.id == sourceId }
-        val hook = source?.settings
-        if (hook != null) limited("${source.name} settings") { settings(hook).change(setting) }
-        sources.mapNotNull { settingsOf(it) }
+    override suspend fun change(id: String, sourceId: String, setting: ExtensionSetting): List<ExtensionSourceSettings> {
+        val sources = locked { active[id].orEmpty() }
+        return withSettingsBudget { budget ->
+            val source = sources.firstOrNull { it.key.id == sourceId }
+            val hook = source?.settings
+            if (hook != null) budget.run("${source.name} settings") { settings(hook).change(setting) }
+            sources.mapNotNull { settingsOf(it, budget) }
+        }
     }
 
     private suspend fun <T> locked(block: suspend () -> T): T = withContext(Dispatchers.IO) {
@@ -275,7 +280,7 @@ class ExtensionRegistry(
         }
     }
 
-    private suspend fun load(extension: ExtensionPackage): Loaded = limited(extension.name) { load.invoke(extension, services) }.fold(
+    private suspend fun load(extension: ExtensionPackage): Loaded = limited(extension.name, limitMs, ends = { false }) { load.invoke(extension, services) }.fold(
         onSuccess = { sources ->
             log("Loaded ${extension.name} ${extension.versionName}: ${sources.size} sources, signer ${extension.signer}")
             Loaded(sources, NO_SOURCES.takeIf { sources.isEmpty() })
@@ -283,26 +288,48 @@ class ExtensionRegistry(
         onFailure = { error -> Loaded(emptyList(), error.message ?: error.toString()) },
     )
 
-    private suspend fun settingsOf(source: HostedSource): ExtensionSourceSettings? {
+    private suspend fun settingsOf(source: HostedSource, budget: SettingsBudget): ExtensionSourceSettings? {
         val hook = source.settings ?: return null
-        val list = limited("${source.name} settings") { settings(hook).list() }.getOrNull().orEmpty()
+        val list = budget.run("${source.name} settings") { settings(hook).list() }.getOrNull().orEmpty()
         return list.takeIf { it.isNotEmpty() }?.let { ExtensionSourceSettings(source.key.id, source.name, source.language, it) }
     }
 
-    private suspend fun <T> limited(what: String, block: () -> T): Result<T> {
-        val task = threads.submit<T> { block() }
-        val outcome = try {
-            runInterruptible {
-                try {
-                    Result.success(task.get(limitMs, TimeUnit.MILLISECONDS))
-                } catch (error: ExecutionException) {
-                    Result.failure(error.cause ?: error)
-                } catch (_: TimeoutException) {
-                    Result.failure(TimeoutException(tookLongerThan(limitMs)))
-                }
+    private suspend fun <T> withSettingsBudget(block: suspend (SettingsBudget) -> T): T = withContext(Dispatchers.IO) {
+        settingsMutex.withLock {
+            val budget = SettingsBudget(services.clock() + TimeUnit.MILLISECONDS.toNanos(limitMs))
+            block(budget).also { budget.reportSkipped() }
+        }
+    }
+
+    private inner class SettingsBudget(private val deadline: Long) {
+        private val skipped = mutableListOf<String>()
+
+        suspend fun <T : Any> run(what: String, block: () -> T): Result<T> {
+            val leftMs = TimeUnit.NANOSECONDS.toMillis(deadline - services.clock())
+            if (leftMs <= 0) {
+                skipped += what
+                return Result.failure(TimeoutException(tookLongerThan(limitMs)))
             }
-        } finally {
-            task.cancel(true)
+            return limited(what, leftMs, block = block)
+        }
+
+        fun reportSkipped() {
+            if (skipped.isNotEmpty()) Diagnostics.report(LOG_AREA, "Skipped ${skipped.joinToString()}: ${tookLongerThan(limitMs).lowercase()} together")
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
+    private suspend fun <T : Any> limited(
+        what: String,
+        runMs: Long,
+        ends: (Throwable) -> Boolean = Throwable::endsTheProcess,
+        block: () -> T,
+    ): Result<T> {
+        val outcome = try {
+            Result.success(services.work.limited(services.loads, runMs, ends = ends) { block() } ?: throw TimeoutException(tookLongerThan(limitMs)))
+        } catch (error: Throwable) {
+            if (error is CancellationException) currentCoroutineContext().ensureActive()
+            Result.failure(error)
         }
         outcome.exceptionOrNull()?.let { Diagnostics.report(LOG_AREA, "Skipped $what", it) }
         return outcome

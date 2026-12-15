@@ -38,7 +38,7 @@ class LibraryLikenessRankingTest {
             val excluded = rows.filter { random.nextInt(8) == 0 }.mapTo(HashSet()) { id(it.first) }
             val limit = random.nextInt(1, 40)
             val engine = LibraryLikeness(
-                signatures, MutableStateFlow(true), { "m" }, { null }, { error("stored seeds need no analysis") },
+                signatures, MutableStateFlow(true), MutableStateFlow(0L), { "m" }, { null }, { error("stored seeds need no analysis") },
                 { LibraryScope("profile-main", emptySet()) }, Dispatchers.Unconfined, pageSize = random.nextInt(1, 50),
             )
 

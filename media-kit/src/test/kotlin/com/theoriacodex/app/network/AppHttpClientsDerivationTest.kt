@@ -1,8 +1,12 @@
 package com.theoriacodex.app.network
 
+import com.theoriacodex.app.network.ConnectionMemory.Companion.IPV6_LOSSES_TO_AVOID
 import com.theoriacodex.sources.http.BrowserAddressDns
 import com.theoriacodex.sources.http.HostOutageTracker
+import java.io.IOException
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.UnknownHostException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
@@ -11,6 +15,7 @@ import okhttp3.CookieJar
 import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.HttpUrl
+import okhttp3.Protocol
 import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,6 +61,34 @@ class AppHttpClientsDerivationTest {
             assertTrue("IPv6 and IPv4 race on each new connection", client.fastFallback)
             assertSame("Connections teach the memory hosts and IPv6 health", memory, client.eventListenerFactory.create(call))
         }
+    }
+
+    @Test
+    fun `extension requests share the pool and teach IPv6 health, but their hosts are never warmed up (ADR 0057, 0102)`() {
+        val memory = ConnectionMemory(
+            object : RecentHostStore {
+                override fun load() = listOf("feed.example")
+                override fun save(hosts: List<String>) = Unit
+            },
+            activeNetwork = { null },
+            resolver = Dns { host -> listOf(v6(host), v4(host)) },
+        )
+        val clients = AppHttpClients(jar, memory = memory)
+        val call = clients.extensions.newCall(Request.Builder().url("https://cdn.example/").build())
+        val events = clients.extensions.eventListenerFactory.create(call)
+        fun families() = clients.sources.dns.lookup("feed.example").map { it.address.size }
+
+        assertSame(clients.shared.connectionPool, clients.extensions.connectionPool)
+        repeat(IPV6_LOSSES_TO_AVOID) {
+            val host = "cdn$it.example"
+            events.dnsEnd(call, host, listOf(v6(host), v4(host)))
+            events.connectEnd(call, InetSocketAddress(v4(host), 443), Proxy.NO_PROXY, Protocol.HTTP_2)
+        }
+        assertEquals(listOf(4), families())
+
+        events.connectFailed(call, InetSocketAddress(v4("cdn0.example"), 443), Proxy.NO_PROXY, null, IOException("refused"))
+        assertEquals(listOf(16, 4), families())
+        assertEquals(listOf("feed.example"), memory.recentHosts())
     }
 
     @Test

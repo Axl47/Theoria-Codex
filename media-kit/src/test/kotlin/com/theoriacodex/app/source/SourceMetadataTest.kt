@@ -65,6 +65,15 @@ class SourceMetadataTest {
     }
 
     @Test
+    fun `an extension source keeps a presentation but sends no headers of its own (ADR 0293)`() {
+        listOf("custom_mihon_123", "custom_aniyomi_123").map(SourceKey::parseOrThrow).forEach { source ->
+            assertEquals(emptyMap<String, String>(), source.requestHeaders())
+            assertEquals(SourcePresentationGroup.CUSTOM, source.presentation().group)
+            assertTrue(source.displayName().isNotBlank())
+        }
+    }
+
+    @Test
     fun `a custom source without a profile falls back to a readable host label`() {
         val fallback = custom.presentation()
 

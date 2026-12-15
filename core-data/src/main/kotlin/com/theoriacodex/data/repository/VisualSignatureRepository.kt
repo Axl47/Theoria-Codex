@@ -40,6 +40,8 @@ interface VisualSignatureRepository {
 
     suspend fun predictedTags(modelId: String): Map<PostId, List<PredictedTag>>
 
+    suspend fun predictedTagCount(modelId: String): Int = predictedTags(modelId).size
+
     fun observeVisionProgress(modelId: String): Flow<VisionProgress>
 
     fun observeLibraryTotal(): Flow<Int>

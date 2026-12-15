@@ -6,7 +6,8 @@
     "core-data",
     "core-data-android",
     "core-sources",
-    "core-stubs"
+    "core-stubs",
+    "extension-host"
   ],
   "includePaths": [
     "*/src/main/**/backup/**",
@@ -43,6 +44,7 @@
     "*/src/main/**/media/MediaDurationCardState.kt",
     "*/src/main/**/recommend/ForYouScreen.kt",
     "*/src/main/**/search/SearchScreen.kt",
+    "*/src/main/**/search/SearchFilterSheet.kt",
     "*/src/main/**/search/SearchFeed.kt",
     "*/src/main/**/search/SearchResultCard.kt",
     "*/src/main/**/search/SearchResultsBody.kt",
@@ -65,6 +67,7 @@
     "*/src/main/**/viewer/ViewerGifPlayer.kt",
     "*/src/main/**/viewer/ViewerAnimatedWebPPlayer.kt",
     "*/src/main/**/viewer/ViewerVideoPlayer.kt",
+    "*/src/main/**/viewer/ViewerVideoSubtitles.kt",
     "*/src/main/**/viewer/ViewerImageRenderer.kt",
     "*/src/main/**/viewer/ViewerMediaContent.kt",
     "*/src/main/**/viewer/ViewerMediaOverview.kt",
@@ -77,6 +80,7 @@
     "*/src/main/**/viewer/MediaTimelineBar.kt",
     "*/src/main/**/viewer/EpisodeClipExport.kt",
     "*/src/main/**/viewer/ViewerClipStrip.kt",
-    "*/src/main/**/media/EpisodeClipService.kt"
+    "*/src/main/**/media/EpisodeClipService.kt",
+    "extension-host/src/main/kotlin/androidx/**"
   ]
 }

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import textwrap
@@ -41,6 +42,9 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
             if kind == "adb":
                 with open(os.environ["PREFLIGHT_ADB_LOG"], "a") as output:
                     output.write(json.dumps(sys.argv[1:]) + "\\n")
+                if values.get("phone"):
+                    print("List of devices attached\\nphone\\tdevice" if sys.argv[1:] == ["devices"] else "")
+                    sys.exit(0)
                 sys.exit(42)
             if values.get("fail_tool") == kind:
                 sys.exit(1)
@@ -100,7 +104,27 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
         self.assertEqual(42, result.returncode, result.stdout + result.stderr)
         self.assertIn("Verified before device access", result.stdout)
         commands = [json.loads(line) for line in self.adb_log.read_text().splitlines()]
-        self.assertEqual([["wait-for-device"]], commands)
+        self.assertEqual([["devices"]], commands)
+
+    def test_a_physical_device_is_refused_before_installing_adr_0286(self) -> None:
+        self.environment.pop("ANDROID_SERIAL", None)
+        result = self.invoke(phone="true")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("phone (not an emulator)", result.stderr)
+        commands = [json.loads(line) for line in self.adb_log.read_text().splitlines()]
+        self.assertEqual([["devices"], ["-s", "phone", "shell", "getprop", "ro.kernel.qemu"]], commands)
+
+    def test_every_package_command_names_only_the_acceptance_package_adr_0250(self) -> None:
+        lines = SCRIPT.read_text().replace("\\\n", " ").splitlines()
+        self.assertIn('readonly package_name="com.theoriacodex.acceptance"', lines)
+        commands = [line for line in lines if re.search(r"\bshell (pm|am|cmd)\b", line)]
+        self.assertTrue(all(any(f"shell {tool} " in line for line in commands) for tool in ["pm", "am", "cmd"]))
+        launcher = 'output="$(adb_run shell am start -W "$@")"'
+        launches = [line for line in lines if re.match(r"\s*assert_clean_launch\s", line)]
+        for line in [line for line in commands if line.strip() != launcher] + launches:
+            with self.subTest(line=line.strip()):
+                self.assertIn('"$package_name', line)
+                self.assertNotIn("com.theoriacodex", line)
 
     def test_versioned_apksigner_output_still_requires_the_matching_certificate(self) -> None:
         result = self.invoke(versioned_signer="true", signature="ab" * 32)

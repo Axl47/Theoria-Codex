@@ -193,7 +193,7 @@ class ViewerWatchingTest {
             ViewerFrame(
                 state, viewerPostNavigation(state), listOf(episode), ViewerSelection(episode, episode.media, 0, false, emptyList()),
                 chromeVisibleState = mutableStateOf(false), chromeStage = mutableIntStateOf(0), opening = false, returning = false, inPictureInPicture = false,
-                touchExplorationEnabled = false, isLandscape = false, videoRepeatsState = mutableStateOf(false),
+                touchExplorationEnabled = false, isLandscape = false,
             )
         }
         assertTrue(frame().systemControlsReady)
@@ -263,7 +263,7 @@ class ViewerWatchingTest {
             val frame = ViewerFrame(
                 state, viewerPostNavigation(state), listOf(video), ViewerSelection(video, video.media, 0, false, emptyList()),
                 chromeVisibleState = mutableStateOf(false), chromeStage = mutableIntStateOf(0), opening = false, returning = false, inPictureInPicture = false,
-                touchExplorationEnabled = false, isLandscape = false, videoRepeatsState = mutableStateOf(false),
+                touchExplorationEnabled = false, isLandscape = false,
             )
             return viewerRendererControls(frame, requireNotNull(state.currentMedia).key, active = true, preloading = false, loadGeneration = 0L, expectedDurationMs = null)
                 .showPassiveProgress

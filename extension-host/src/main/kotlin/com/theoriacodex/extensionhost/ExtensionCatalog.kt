@@ -44,11 +44,15 @@ class ExtensionCatalog(
     private val packages: () -> List<ExtensionPackage>,
     private val read: (File) -> ExtensionPackage?,
     private val folder: File,
+    health: File,
     private val onChanged: suspend () -> Unit = {},
+    private val now: () -> Long = System::currentTimeMillis,
 ) : ExtensionRepos {
     private val client = client.newBuilder().followSslRedirects(false).build()
 
-    private val indexes = ConcurrentHashMap<String, RepoIndex>()
+    private val health = ExtensionHealth(health)
+
+    private val indexes = ConcurrentHashMap<String, Fetched>()
 
     private val installing = Mutex()
 
@@ -100,7 +104,7 @@ class ExtensionCatalog(
             if (current.repos.any { it.url == url }) current
             else current.copy(repos = current.repos + ExtensionRepo(url, index.name.ifBlank { url }, index.signingKey))
         }
-        indexes[url] = index
+        indexes[url] = Fetched(index, now())
     }
 
     override suspend fun remove(url: String) {
@@ -109,16 +113,55 @@ class ExtensionCatalog(
         changed.tryEmit(Unit)
     }
 
-    override suspend fun available(refresh: Boolean): RepoListing = withContext(Dispatchers.IO) {
-        val repos = repos()
+    override suspend fun available(refresh: Boolean): RepoListing = listing(repos(), refresh)
+
+    private suspend fun listing(repos: List<ExtensionRepo>, refresh: Boolean): RepoListing = withContext(Dispatchers.IO) {
         val read = coroutineScope {
             repos.map { repo -> async { repo to runCatchingPreservingCancellation { index(repo, refresh) } } }.awaitAll()
         }
-        val onDevice = packages().filter { it.origin != ExtensionOrigin.FILE }.associateBy(ExtensionPackage::packageName)
-        val extensions = read.flatMap { (repo, index) -> index.getOrNull()?.let { offered(repo, it, onDevice) }.orEmpty() }.distinctBy(RepoExtension::packageName)
-        RepoListing(extensions, read.mapNotNull { (repo, index) -> index.exceptionOrNull()?.let { repo.url to describe(it) } }.toMap())
-            .also { if (refresh) changed.tryEmit(Unit) }
+        val onDevice = onDevice()
+        val offers = read.flatMap { (repo, fetched) -> fetched.getOrNull()?.let { offered(repo, it.index, onDevice) }.orEmpty() }
+        val problems = read.mapNotNull { (repo, fetched) -> fetched.exceptionOrNull()?.let { repo.url to describe(it) } }.toMap()
+        val updated = remember(read, onDevice)
+        RepoListing(offers.distinctBy(RepoExtension::packageName), problems, offers).also { if (refresh || updated) changed.tryEmit(Unit) }
     }
+
+    override suspend fun updateCount(): Int = withContext(Dispatchers.IO) {
+        val latest = health.read().latest
+        onDevice().values.count { installed -> latest[installed.packageName]?.let { it.signer == installed.signer && it.versionCode > installed.versionCode } == true }
+    }
+
+    override suspend fun tracksUpdates(): Boolean = withContext(Dispatchers.IO) { repos().isNotEmpty() && onDevice().isNotEmpty() }
+
+    override suspend fun refreshIfStale(metered: Boolean): Map<String, String> {
+        val checkedAt = withContext(Dispatchers.IO) { health.read() }.checkedAtEpochMsByKey
+        val newestStale = now() - if (metered) STALE_ON_METERED_MS else STALE_MS
+        val stale = repos().filter { (checkedAt[it.signingKey] ?: 0) <= newestStale }
+        return if (stale.isEmpty()) emptyMap() else listing(stale, refresh = true).problems
+    }
+
+    private suspend fun remember(read: List<Pair<ExtensionRepo, Result<Fetched>>>, onDevice: Map<String, ExtensionPackage>): Boolean {
+        val answered = read.mapNotNull { (repo, fetched) -> fetched.getOrNull()?.let { repo to it } }
+        if (answered.isEmpty() && read.isNotEmpty()) return false
+        val answeredUrls = answered.mapTo(HashSet()) { (repo, _) -> repo.url }
+        val unread = repos().filter { it.url !in answeredUrls }.mapTo(HashSet()) { it.signingKey }
+        val best = answered.flatMap { (repo, fetched) -> runnable(fetched.index).map { (it.packageName to repo.signingKey) to it.versionCode } }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, versions) -> versions.max() }
+        val checkedAt = answered.filter { (repo, _) -> repo.signingKey !in unread }
+            .groupBy({ (repo, _) -> repo.signingKey }, { (_, fetched) -> fetched.atEpochMs })
+            .mapValues { (_, times) -> times.min() }
+        return health.change { stored ->
+            val latest = onDevice.values.mapNotNull { installed ->
+                val signer = installed.signer ?: return@mapNotNull null
+                val kept = stored.latest[installed.packageName]?.takeIf { it.signer == signer && signer in unread }?.versionCode
+                listOfNotNull(best[installed.packageName to signer], kept).maxOrNull()?.let { installed.packageName to ExtensionHealth.Offer(signer, it) }
+            }
+            ExtensionHealth.Record(latest.toMap(), stored.checkedAtEpochMsByKey.filterKeys { it in unread } + checkedAt)
+        }
+    }
+
+    private fun onDevice() = packages().filter { it.origin != ExtensionOrigin.FILE }.associateBy(ExtensionPackage::packageName)
 
     override suspend fun install(repo: String, packageName: String): String? = installing.withLock {
         withContext(Dispatchers.IO) {
@@ -137,7 +180,7 @@ class ExtensionCatalog(
     private suspend fun installFrom(url: String, packageName: String): String? {
         if (!packageName.matches(PACKAGE_NAME)) return "Not a package name"
         val repo = repos().firstOrNull { it.url == url } ?: return "The repo was removed"
-        val entry = index(repo, refresh = false).extensions.firstOrNull { it.packageName == packageName } ?: return "No longer in the repo"
+        val entry = index(repo, refresh = false).index.extensions.firstOrNull { it.packageName == packageName } ?: return "No longer in the repo"
         val before = packages().firstOrNull { it.origin != ExtensionOrigin.FILE && it.packageName == packageName }
         if (before != null && before.signer != repo.signingKey) return "The copy on this device is signed with another key"
         folder.mkdirs()
@@ -168,16 +211,17 @@ class ExtensionCatalog(
         onChanged()
     }
 
-    private suspend fun index(repo: ExtensionRepo, refresh: Boolean): RepoIndex {
-        val index = indexes[repo.url]?.takeUnless { refresh } ?: reading.getOrPut(repo.url, ::Mutex).withLock {
-            indexes[repo.url]?.takeUnless { refresh } ?: RepoReader.read(repo.url, ::get).also { indexes[repo.url] = it }
+    private suspend fun index(repo: ExtensionRepo, refresh: Boolean): Fetched {
+        val fetched = indexes[repo.url]?.takeUnless { refresh } ?: reading.getOrPut(repo.url, ::Mutex).withLock {
+            indexes[repo.url]?.takeUnless { refresh } ?: Fetched(RepoReader.read(repo.url, ::get), now()).also { indexes[repo.url] = it }
         }
-        if (index.signingKey != repo.signingKey) throw RepoProblem("Now signed with another key; remove it and add it again to trust that key")
-        return index
+        if (fetched.index.signingKey != repo.signingKey) throw RepoProblem("Now signed with another key; remove it and add it again to trust that key")
+        return fetched
     }
 
-    private fun offered(repo: ExtensionRepo, index: RepoIndex, onDevice: Map<String, ExtensionPackage>) = index.extensions
-        .filter { entry -> !entry.torrent && kinds.any { it.seriesKind == entry.kind && it.runs(entry.libVersion) } }
+    private fun runnable(index: RepoIndex) = index.extensions.filter { entry -> !entry.torrent && kinds.any { it.seriesKind == entry.kind && it.runs(entry.libVersion) } }
+
+    private fun offered(repo: ExtensionRepo, index: RepoIndex, onDevice: Map<String, ExtensionPackage>) = runnable(index)
         .map { entry ->
             val installed = onDevice[entry.packageName]
             val status = when {
@@ -226,8 +270,12 @@ class ExtensionCatalog(
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*")
         const val MAX_APK_BYTES = 64L * 1024 * 1024
         const val NOT_HTTPS = "Not an https address"
+        const val STALE_MS = 24L * 60 * 60 * 1000
+        const val STALE_ON_METERED_MS = 7 * STALE_MS
     }
 }
+
+private class Fetched(val index: RepoIndex, val atEpochMs: Long)
 
 internal class RepoProblem(message: String) : Exception(message)
 

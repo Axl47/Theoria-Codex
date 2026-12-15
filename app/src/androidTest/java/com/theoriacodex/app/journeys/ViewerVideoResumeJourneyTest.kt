@@ -8,7 +8,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -26,7 +25,7 @@ class ViewerVideoResumeJourneyTest : AppJourneyFixture() {
     }
 
     @Test
-    fun aSwipedToVideoShowsItsFrameAtItsResumePointAndKeepsItThroughTheSettle_adr_0181() = skippingTheEmulatorDecoder {
+    fun aSwipedToVideoShowsItsFrameAtItsResumePointAndKeepsItThroughTheSettle_adr_0181() {
         openSearchPost(FIRST_VIDEO, RECENT_SEARCH)
         waitFor("the first video plays past its resume threshold") { (timelineFraction(FIRST_VIDEO) ?: 0f) > RESUMED_FRACTION }
 
@@ -110,12 +109,6 @@ class ViewerVideoResumeJourneyTest : AppJourneyFixture() {
             .fetchSemanticsNodes().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current }
 
     private fun hasProgressBarRangeInfo() = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
-
-    private fun selectedPost(): String? = compose.onAllNodes(isSelected()).fetchSemanticsNodes()
-        .firstNotNullOfOrNull { node ->
-            node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.removePrefix("Open post ")
-                ?.takeIf { it.startsWith("journey-") }
-        }
 
     private companion object {
         const val FIRST_VIDEO = 3

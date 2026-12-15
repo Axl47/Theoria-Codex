@@ -190,7 +190,7 @@ internal class VersionedSourceCredentialsStore(
     override suspend fun get(sourceId: String): SiteCredentials? = readSnapshot()?.customSites?.get(sourceId)
 
     override suspend fun save(sourceId: String, credentials: SiteCredentials) {
-        require(CustomSourceIds.isValid(sourceId)) { "Site credentials need a custom source id" }
+        require(CustomSourceIds.isSite(sourceId)) { "Site credentials need a custom source id" }
         updateSnapshot { snapshot -> snapshot.withCustomSite(sourceId, credentials) }
         customSiteRevision.update { it + 1 }
     }

@@ -48,7 +48,8 @@ class PhraseSearchTest {
         testPost(sourcePostId = "5", canonicalTags = listOf("boats")),
     )
     private val index = CodexTagIndex(CodexSourceTags(posts))
-    private val filter = CodexTagFilter(index, emptyList(), {}, sheet = null, onSheetChange = {})
+    private var draft by mutableStateOf("")
+    private val filter get() = CodexTagFilter(index, emptyList(), {}, sheet = null, onSheetChange = {}, draft = draft, onDraftChange = { draft = it })
     private val applied = mutableListOf<String>()
 
     private fun search(ready: Boolean = true, phrase: String? = null, result: PhraseRank? = null, revision: Int = 0) =

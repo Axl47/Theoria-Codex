@@ -159,7 +159,7 @@ private fun MissingGroups(
     provider: ProviderActions,
     actions: TitleActions,
 ) {
-    val groups = missingExtensions(missing, listing.extensions)
+    val groups = missingExtensions(missing, listing)
     if (listing.problems.isNotEmpty()) {
         FailureRow({ extensions.reloadListing(refresh = true) }, message = unreadReposLine(listing.problems.size))
     }

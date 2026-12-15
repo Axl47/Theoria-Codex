@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 
 @Composable
@@ -42,8 +43,8 @@ internal fun TagForkChip(
 }
 
 @Composable
-fun TagActionMenu(expanded: Boolean, actions: List<TagChipAction>, onDismiss: () -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+fun TagActionMenu(expanded: Boolean, actions: List<TagChipAction>, modifier: Modifier = Modifier, onDismiss: () -> Unit) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, modifier = modifier) {
         actions.forEach { action ->
             DropdownMenuItem(
                 text = { Text(action.label) },

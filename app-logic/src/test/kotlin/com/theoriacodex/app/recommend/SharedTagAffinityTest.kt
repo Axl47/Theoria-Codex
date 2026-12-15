@@ -9,9 +9,14 @@ import com.theoriacodex.data.repository.InMemorySavedSearchRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
 import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.repositoryTestPost
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
+import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.CodexItem
 import java.io.IOException
@@ -28,6 +33,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -36,6 +42,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -108,6 +115,23 @@ class SharedTagAffinityTest {
             assertEquals(1L, inputs.watchedBySource[SourceKey.GELBOORU])
             assertEquals(setOf(expected.second), inputs.explicit)
         }
+    }
+
+    @Test
+    fun `another profile's saved search never reaches a new profile's interests (ADR 0297)`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val main = settings.observeSettings().first().activeProfileId
+        val other = settings.addRecommendationProfile("Other").profileId
+        settings.setActiveProfile(main)
+        val statistics = InMemoryStatisticsRepository()
+        statistics.recordSearch(main, setOf(SourceKey.GELBOORU), setOf(SearchTerm("river")))
+        val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null, null)
+        val saved = InMemorySavedSearchRepository(listOf(SavedSearchEntry("s", "Rivers", RecentSearchEntry(rivers, "h", 0L), 0L)))
+        val affinity = share(settings, InMemoryCodexRepository(), statistics = statistics, savedSearches = saved)
+
+        assertEquals(setOf("river"), affinity.forProfile(main).explicit)
+        settings.setActiveProfile(other)
+        assertEquals(emptySet<String>(), affinity.forProfile(other).explicit)
     }
 
     @Test
@@ -257,6 +281,48 @@ class SharedTagAffinityTest {
         assertEquals(0.5.pow(200.0 / HALF_LIFE_DAYS), seen.last().getValue("lamp"), 1e-9)
     }
 
+    @Test
+    fun `a Library post whose save date never arrives is left out and the rest still count (ADR 0085)`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val main = settings.observeSettings().first().activeProfileId
+        val codexId = ProfileLibraryIds.codex(main, "a")
+        val lamp = tagged("l", "lamp")
+        val inner = InMemoryCodexRepository()
+        inner.ensureCodex(codexId, "A")
+        inner.addItems(codexId, listOf(tagged("m", "moth"), lamp))
+        val undatedLamp = object : CodexRepository by inner {
+            override fun observeLibrarySaveDates(codexIds: Set<String>) = inner.observeLibrarySaveDates(codexIds).map { it - lamp.id }
+        }
+
+        val inputs = withTimeout(1_000) { share(settings, undatedLamp).forProfile(main) }
+
+        assertEquals(setOf("moth"), inputs.keptInterest.keys)
+        assertEquals(mapOf(lamp.id.source to 1), inputs.keptBySource)
+    }
+
+    @Test
+    fun `watching a post does not re-weight the kept posts (ADR 0085)`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val main = settings.observeSettings().first().activeProfileId
+        val codexId = ProfileLibraryIds.codex(main, "a")
+        val codex = InMemoryCodexRepository()
+        codex.ensureCodex(codexId, "A")
+        codex.addItems(codexId, listOf(tagged("m", "moth")))
+        val statistics = InMemoryStatisticsRepository()
+        val affinity = share(settings, codex, statistics = statistics)
+        backgroundScope.launch { affinity.latest.collect {} }
+        runCurrent()
+        val before = affinity.latest.value
+
+        statistics.recordWatchedPost(main, SourceKey.GELBOORU, setOf("moth"))
+        advanceTimeBy(6_000)
+        val after = affinity.latest.value
+
+        assertEquals(setOf("moth"), before.keptInterest.keys)
+        assertEquals(mapOf(SourceKey.GELBOORU to 1L), after.watchedBySource)
+        assertSame(before.keptInterest, after.keptInterest)
+    }
+
     private fun tagged(id: String, tag: String) =
         repositoryTestPost(id).copy(rawTags = listOf(tag), canonicalTags = listOf(tag), taxonomy = emptyList())
 
@@ -272,8 +338,9 @@ class SharedTagAffinityTest {
         likes: LikesRepository = InMemoryLikesRepository(),
         statistics: InMemoryStatisticsRepository = InMemoryStatisticsRepository(),
         now: Long = System.currentTimeMillis(),
+        savedSearches: InMemorySavedSearchRepository = InMemorySavedSearchRepository(),
     ) = shareTagAffinityInputs(
-        backgroundScope, settings, likes, codex, InMemorySavedSearchRepository(), statistics,
+        backgroundScope, settings, likes, codex, savedSearches, statistics,
         computationDispatcher = StandardTestDispatcher(testScheduler),
         clock = { now },
     )

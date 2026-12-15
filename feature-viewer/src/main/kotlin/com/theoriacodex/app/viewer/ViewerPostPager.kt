@@ -76,7 +76,7 @@ internal fun ViewerPostPagerSurface(
             .viewerGestures(
                 ViewerGestureConfig(
                     enabled = !layoutZoomed && !frame.inPictureInPicture && !frame.touchExplorationEnabled &&
-                        !screen.pendingDismiss && !frame.returning && !frame.opening && !frame.locked && !frame.clipping,
+                        !frame.leaving && !frame.opening && !frame.locked && !frame.clipping,
                     levels = levelControls,
                     volumeAdjustable = selection.media?.let(::isVideoMediaRef) == true,
                     holdScrub = LocalViewerHoldScrub.current,
@@ -84,7 +84,7 @@ internal fun ViewerPostPagerSurface(
                     verticalScroll = verticalGallery?.scrollGesture(pagesPending = frame.reading && frame.uiState.currentPage?.loadingGalleryMedia() == true),
                 ),
                 viewerGestureHandler(
-                    swipe, dismissDrag, screen, controls, haptics, flingVelocity, scope, frame.uiState.controls.slideshow,
+                    swipe, dismissDrag, controls, haptics, flingVelocity, scope, frame.uiState.controls.slideshow,
                     openNextChapter = nextPostOpener(frame.navigation.currentIndex, frame, swipe, config).takeIf { vertical && frame.reading },
                 ),
             )
@@ -113,7 +113,6 @@ internal fun ViewerPostPagerSurface(
 private fun viewerGestureHandler(
     swipe: ViewerSwipeController,
     dismissDrag: ViewerDismissDrag,
-    screen: ViewerScreenState,
     controls: ViewerControls,
     haptics: HapticFeedback,
     flingVelocity: Float,
@@ -142,7 +141,7 @@ private fun viewerGestureHandler(
     }
     override fun onGestureEnd() {
         swipe.cancel()
-        if (dismissDrag.active && !screen.pendingDismiss) scope.launch { dismissDrag.recoil() }
+        if (dismissDrag.active && !controls.dismissing) scope.launch { dismissDrag.recoil() }
     }
     override fun onLevelLimit() = haptics.performHapticFeedback(TheoriaHaptics.Limit)
     override fun onScrubStart() = controls.beginScrub()
@@ -218,7 +217,7 @@ private fun ViewerPostPage(
     }
     ViewerPostPageEffects(postPage, post, pageState, postMedia.size, initialMediaPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
     val mode = config.readingModeOf(pageState, frame.uiState.series)
-    val turnable = viewerTapTurnable(frame.uiState.series) && !screen.pendingDismiss && !frame.returning && !frame.opening
+    val turnable = viewerTapTurnable(frame.uiState.series) && !frame.leaving && !frame.opening
     val pageTurn = remember(swipe, mode, turnable) { ViewerPageTurn(mode, turnable, swipe::turn) }
     HorizontalPager(
         state = mediaPagerState,

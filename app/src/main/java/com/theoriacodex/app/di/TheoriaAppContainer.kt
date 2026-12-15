@@ -135,7 +135,6 @@ import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
 import com.theoriacodex.sources.http.DefaultSourceHttpClient
-import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
@@ -160,10 +159,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.theoriacodex.app.checks.currentUnitIds
 import com.theoriacodex.app.checks.observeUnitIds
+import com.theoriacodex.app.series.anyExtensionsToRefresh
 import com.theoriacodex.app.series.anythingToCheck
 import com.theoriacodex.app.series.keepSeriesUpdatesScheduled
 import com.theoriacodex.app.series.SeriesDownloadScheduler
-import com.theoriacodex.app.series.clearIdleWaitingNotices
+import com.theoriacodex.app.series.followDownloadsWaiting
 import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.data.repository.SeriesDownloads
 
@@ -196,7 +196,6 @@ data class DataDependencies(
 }
 
 data class SourceDependencies(
-    val httpClient: SourceHttpClient,
     val accounts: SourceAccountStore,
     val pixivAuthApi: PixivAuthApi,
     val pixivAuthController: PixivPkceController,
@@ -382,7 +381,7 @@ internal class DefaultTheoriaAppContainer(
     )
 
     private val profileWriteGuard = ProfileLibraryWriteGuard()
-    private val contentRepository = RoomCodexLikesRepository(contentDatabase, writeGuard = profileWriteGuard)
+    private val contentRepository = RoomCodexLikesRepository(contentDatabase, writeGuard = profileWriteGuard, snapshotScope = durableStoreScope)
     private val visualSignatures = RoomVisualSignatureRepository(contentDatabase)
     private val previewReachable: (Post) -> Boolean = { post ->
         postPreviewImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
@@ -553,7 +552,6 @@ internal class DefaultTheoriaAppContainer(
     private val postResolutions = PostResolutionFlights()
 
     override val sources = SourceDependencies(
-        httpClient = sourceHttpClient,
         accounts = accountStore,
         pixivAuthApi = pixivAuthApi,
         pixivAuthController = pixivAuthController,
@@ -702,7 +700,6 @@ internal class DefaultTheoriaAppContainer(
         sourceReadiness.open()
         if (series != null) {
             durableStoreScope.launch {
-                File(appContext.noBackupFilesDir, "series_downloads").deleteRecursively()
                 runCatchingPreservingCancellation { ExtensionHost.deleteLegacyPreferences(appContext) }
                     .onFailure { Diagnostics.report("extensions", "Old extension data could not be removed", it) }
             }
@@ -732,8 +729,10 @@ internal class DefaultTheoriaAppContainer(
                     .onFailure { Diagnostics.report("series", "Chapter downloads stopped following source and network changes", it) }
             }
             durableStoreScope.launch {
-                runCatchingPreservingCancellation { series.downloads.queuedLanes().collect { clearIdleWaitingNotices(appContext, it) } }
-                    .onFailure { Diagnostics.report("series", "Waiting download notices stopped following the queue", it) }
+                runCatchingPreservingCancellation {
+                    val waiting = series.downloads.waitingByLane(series.extensions.revision)
+                    followDownloadsWaiting(appContext, waiting) { series.repository.series(it)?.series }
+                }.onFailure { Diagnostics.report("series", "Waiting download notices stopped following the queue", it) }
             }
         }
     }
@@ -742,9 +741,10 @@ internal class DefaultTheoriaAppContainer(
         if (checksScheduling != null) return
         checksScheduling = durableStoreScope.launch {
             val anySeries = series?.repository?.observeHasFollowed() ?: flowOf(false)
+            val anyExtensions = series?.let { anyExtensionsToRefresh(it.repos, it.extensionChanges) } ?: flowOf(false)
             keepSeriesUpdatesScheduled(
                 appContext,
-                anythingToCheck(anySeries, settingsRepository.observeSettings(), savedSearches.observeSavedSearches()),
+                anythingToCheck(anySeries, settingsRepository.observeSettings(), savedSearches.observeSavedSearches(), anyExtensions),
                 settingsRepository.observeSettings(),
             )
         }

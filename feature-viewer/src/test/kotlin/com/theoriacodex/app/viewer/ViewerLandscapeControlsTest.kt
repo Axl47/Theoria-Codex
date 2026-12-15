@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,10 +42,10 @@ class ViewerLandscapeControlsTest {
 
     private fun showViewer(): Pair<Rect, Rect> {
         val session = ViewerSession(posts, ViewerLaunchContext("query", 0, ViewerStreamSource.SEARCH, 0), sessionId = "landscape-controls")
-        val state = mutableStateOf(reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state)
+        val state = ViewerTestState(reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state)
         compose.setContent {
             MaterialTheme {
-                ViewerScreen(uiState = state.value, host = ViewerScreenHost(onAction = { state.value = reduceViewerState(state.value, it).state }))
+                ViewerScreen(uiState = state.value, chrome = state.chrome, host = ViewerScreenHost(onAction = state::onAction))
             }
         }
         compose.waitForIdle()

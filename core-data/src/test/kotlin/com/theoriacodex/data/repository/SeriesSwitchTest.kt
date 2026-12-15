@@ -5,6 +5,8 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -212,6 +214,33 @@ class SeriesSwitchTest {
         val (_, changed) = carryProgress(from, old, to, new)
 
         assertEquals(listOf("/n1" to 10L), changed.map { it.entry.address to it.lastReadAtEpochMs })
+    }
+
+    @Test
+    fun `a switch promises the old downloads' removal before it moves, and withdraws that only while the old series is still stored (ADR 0292)`() = runTest {
+        val events = mutableListOf<String>()
+        suspend fun switch(failure: Exception? = null, moves: Boolean = true, stored: Boolean = true): List<String> {
+            events.clear()
+            var present = stored
+            val repository = object : SeriesRepository by StoredSeriesFake(emptyList(), emptyList()) {
+                override suspend fun series(id: SeriesId) = from.takeIf { present }
+                override suspend fun moveSeries(from: SeriesId, to: Series, entries: List<SeriesEntry>): Boolean {
+                    events += "move"
+                    if (moves) present = false
+                    return failure?.let { throw it } ?: moves
+                }
+            }
+            val source = MediaSource(to.series.id.source) { error("unused") }
+            runCatching {
+                repository.switchSource(from.series.id, source, to.series, { events += "promise" }, { events += "withdraw" }, { events += "remove" })
+            }.exceptionOrNull()?.let { assertEquals(failure, it) }
+            return events.toList()
+        }
+
+        assertEquals(listOf("promise", "move", "remove"), switch())
+        assertEquals(listOf("promise", "move", "withdraw"), switch(NoChaptersToMoveToException(), moves = false))
+        assertEquals("The move was stored, so the next start removes them", listOf("promise", "move"), switch(CancellationException("Left"), moves = true))
+        assertEquals(emptyList<String>(), switch(stored = false))
     }
 
     private fun stored(entry: SeriesEntry, order: Int, read: Boolean = false, position: Long = 0, length: Long? = null) =

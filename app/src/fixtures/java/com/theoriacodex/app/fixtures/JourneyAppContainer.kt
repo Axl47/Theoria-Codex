@@ -164,7 +164,7 @@ class JourneyAppContainer(
         fileMirrors = fileMirrors,
     )
     override val sources = SourceDependencies(
-        httpClient, accounts, auth, PixivPkceController(auth, accounts, InMemoryPixivPkceSessionStore()),
+        accounts, auth, PixivPkceController(auth, accounts, InMemoryPixivPkceSessionStore()),
         PixivUgoiraClient(accounts, httpClient, archiveDirectory = storageDirectory.resolve("ugoira")),
         registry, accounts.availableSources,
     )
