@@ -10,6 +10,8 @@ import com.theoriacodex.data.repository.FetchedText
 import com.theoriacodex.data.repository.HlsPlaylist
 import com.theoriacodex.data.repository.MediaFile
 import com.theoriacodex.data.repository.OfflineMediaStore
+import com.theoriacodex.data.repository.Opened
+import com.theoriacodex.data.repository.Resume
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesTransport
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -94,9 +96,12 @@ private class FixturePages(private val write: suspend (String, File) -> String) 
         headers: Map<String, String>,
         into: File,
         range: LongRange?,
+        resume: Resume?,
+        onOpen: suspend (Opened) -> Unit,
         onBytes: suspend (done: Long, total: Long?) -> Unit,
     ): FetchedFile = withContext(Dispatchers.IO) {
         val source = File(url)
+        onOpen(Opened(url, validator = null, total = source.length()))
         onBytes(0L, source.length())
         source.copyTo(into, overwrite = true)
         onBytes(source.length(), source.length())
