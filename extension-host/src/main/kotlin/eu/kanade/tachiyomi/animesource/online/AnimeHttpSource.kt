@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.source.online.sourceId
 import eu.kanade.tachiyomi.source.online.withoutDomain
 import okhttp3.Call
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -125,7 +126,7 @@ abstract class AnimeHttpSource : AnimeCatalogueSource {
     @Deprecated("All modifications should be done when constructing the episode")
     open fun prepareNewEpisode(episode: SEpisode, anime: SAnime) = Unit
 
-    internal fun imageCall(url: String): Call = client.newCall(GET(url, headers))
+    internal fun imageCall(url: HttpUrl): Call = client.newCall(GET(url, headers))
 
     private suspend fun fetch(request: Request): Response = client.newCall(request).awaitSuccess()
 
