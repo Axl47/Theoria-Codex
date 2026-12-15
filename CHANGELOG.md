@@ -65,7 +65,7 @@
 
 ### Fixed
 
-- Automatic backup could stop after the phone's clock was set back, or after one backup timed out.
+- After the phone's clock was set back, automatic backup could stop, or delete the backup it had just saved. It could also stop after one backup timed out.
 - Settings could show Pixiv as not connected right after you signed in.
 - More like this on a queued post from another feed shows the related posts right after that post, and the Viewer then goes on with your feed from where you were. Before, the rest of your feed could no longer be reached by swiping.
 - While you browse More like this from a queued post, the Viewer thumbnails show the posts still waiting in your queue right after that post, instead of after the first post of your feed.

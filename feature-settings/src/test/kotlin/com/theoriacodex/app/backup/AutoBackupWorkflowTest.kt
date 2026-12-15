@@ -110,6 +110,28 @@ class AutoBackupWorkflowTest {
         assertEquals(harness.now, harness.workflow.status.value.lastSuccessEpochMs)
     }
 
+    @Test fun `a clock set back before a full folder keeps each new backup and drops an older one (ADR 0155)`() = runTest(UnconfinedTestDispatcher()) {
+        val harness = harness()
+        harness.now += 30 * day
+        harness.workflow.enable("folder", null).join()
+        repeat(AUTO_BACKUP_KEEP_COUNT - 1) {
+            harness.now += day
+            harness.workflow.backUpNow().join()
+        }
+        val stampedLater = harness.folder.files.keys.toList()
+        assertEquals(AUTO_BACKUP_KEEP_COUNT, stampedLater.size)
+
+        harness.now -= 20 * day
+        harness.workflow.onAppBackgrounded()
+        val firstAfter = autoBackupFileName(harness.now)
+        assertEquals((stampedLater.drop(1) + firstAfter).toSet(), harness.folder.files.keys.toSet())
+
+        harness.now += day
+        harness.workflow.onAppBackgrounded()
+        val secondAfter = autoBackupFileName(harness.now)
+        assertEquals((stampedLater.drop(2) + firstAfter + secondAfter).toSet(), harness.folder.files.keys.toSet())
+    }
+
     @Test fun `an export that times out is a failed backup and the next one still runs`() = runTest {
         val harness = harness()
         harness.export = { withTimeout(1) { awaitCancellation() } }

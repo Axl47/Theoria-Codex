@@ -81,8 +81,12 @@ class AutoBackupWorkflow constructor(
 
     private suspend fun writeBackup(folder: AutoBackupFolder) {
         folder.names().filter { it.isAbandonedPart() }.forEach(folder::delete)
-        folder.write(autoBackupFileName(clock()), export())
-        folder.names().filter(AUTO_BACKUP_NAME::matches).sortedDescending().drop(AUTO_BACKUP_KEEP_COUNT).forEach(folder::delete)
+        val written = autoBackupFileName(clock())
+        folder.write(written, export())
+        folder.names().filter(AUTO_BACKUP_NAME::matches)
+            .sortedWith(compareBy<String> { it > written }.thenByDescending { it })
+            .drop(AUTO_BACKUP_KEEP_COUNT)
+            .forEach(folder::delete)
     }
 
     private fun isDue(current: AutoBackupStatus): Boolean {
