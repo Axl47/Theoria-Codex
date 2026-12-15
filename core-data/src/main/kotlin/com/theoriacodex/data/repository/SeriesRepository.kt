@@ -110,6 +110,8 @@ interface SeriesRepository {
 
     suspend fun entries(id: SeriesId): List<StoredSeriesEntry>
 
+    suspend fun storedEntries(id: SeriesId): List<StoredSeriesEntry> = entries(id)
+
     suspend fun listedEntry(id: SeriesId, address: String): StoredSeriesEntry? = entries(id).firstOrNull { it.entry.address == address }
 
     suspend fun storedEntry(id: SeriesId, address: String): StoredSeriesEntry? = listedEntry(id, address)

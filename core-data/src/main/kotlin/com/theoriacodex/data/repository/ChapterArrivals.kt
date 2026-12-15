@@ -27,8 +27,14 @@ fun chapterArrivals(
     )
 }
 
-fun List<StoredSeriesEntry>.unreadChapterArrivals(series: StoredSeries, window: LongRange): List<SeriesEntry> =
-    readingChapters(series).filter { it.entry.sourceOrder >= 0 && !it.done && it.arrivedAtEpochMs in window }.map { it.entry.entry }
+fun List<StoredSeriesEntry>.unreadChapterArrivals(series: StoredSeries, window: LongRange): List<SeriesEntry> {
+    val (listed, delisted) = partition { it.sourceOrder >= 0 }
+    val arrived = listed
+        .knownChapters(series.series.id.source.seriesKind, delisted, { it.firstSeenAtEpochMs }, { it.entry.number }, { it.entry.translatorGroup })
+        .filter { copies -> copies.none { it.read } && copies.minOf { it.firstSeenAtEpochMs } in window }
+        .flatten().mapTo(HashSet()) { it.entry.address }
+    return listed.readingChapters(series).map { it.entry.entry }.filter { it.address in arrived }
+}
 
 private data class Arrival(val entry: SeriesEntry, val stamp: Long?)
 

@@ -69,7 +69,7 @@ internal class AnnouncePass(
                 val through = unit.unannouncedThrough ?: Long.MAX_VALUE
                 val repository = seriesRepository ?: return@mapNotNull null
                 val stored = repository.series(input.id) ?: return@mapNotNull null
-                val entries = repository.entries(input.id).unreadChapterArrivals(stored, (after + 1)..through)
+                val entries = repository.storedEntries(input.id).unreadChapterArrivals(stored, (after + 1)..through)
                 SeriesUpdate(stored.series, entries).takeIf { entries.isNotEmpty() }
             }
             val ids = notifySeriesUpdates(context, updates)

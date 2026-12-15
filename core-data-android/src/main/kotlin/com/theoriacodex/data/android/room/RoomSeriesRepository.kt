@@ -100,6 +100,9 @@ class RoomSeriesRepository(
     override suspend fun entries(id: SeriesId): List<StoredSeriesEntry> =
         withContext(Dispatchers.IO) { dao.entries(id.source.id, id.address) }.map(SeriesEntryEntity::toStored)
 
+    override suspend fun storedEntries(id: SeriesId): List<StoredSeriesEntry> =
+        withContext(Dispatchers.IO) { dao.allEntries(id.source.id, id.address) }.map(SeriesEntryEntity::toStored)
+
     override suspend fun listedEntry(id: SeriesId, address: String): StoredSeriesEntry? =
         withContext(Dispatchers.IO) { dao.listedEntry(id.source.id, id.address, address) }?.toStored()
 

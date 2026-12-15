@@ -6,7 +6,6 @@ import com.theoriacodex.domain.series.seriesKind
 data class ReadingChapter(val entry: StoredSeriesEntry, val copies: List<StoredSeriesEntry> = listOf(entry)) {
     val done: Boolean get() = copies.any { it.read }
     val addresses: List<String> get() = copies.map { it.entry.address }
-    val arrivedAtEpochMs: Long get() = copies.minOf { it.firstSeenAtEpochMs }
 }
 
 fun List<StoredSeriesEntry>.readingChapters(
@@ -52,6 +51,17 @@ internal fun <T> List<T>.chapters(copies: Map<Float, List<T>>, number: (T) -> Fl
         val group = key?.let(copies::get) ?: return@mapNotNull listOf(row)
         group.takeIf { emitted.add(key) }
     }
+}
+
+internal fun <T> List<T>.knownChapters(
+    kind: SeriesKind,
+    delisted: List<T>,
+    firstSeen: (T) -> Long,
+    number: (T) -> Float?,
+    group: (T) -> String?,
+): List<List<T>> {
+    val copies = if (kind == SeriesKind.MANGA) copiesKnown(delisted.sortedBy(firstSeen), number, group) else emptyMap()
+    return chapters(copies, number)
 }
 
 private fun copyKey(number: Float?, group: String?): Pair<Float, String>? =

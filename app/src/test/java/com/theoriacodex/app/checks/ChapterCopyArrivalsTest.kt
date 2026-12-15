@@ -82,6 +82,33 @@ class ChapterCopyArrivalsTest {
     }
 
     @Test
+    fun `copies stored with their own arrivals are announced once, at the first one's arrival, after the source drops it (ADR 0291)`() = runBlocking {
+        repository.store(series, listOf(four))
+        repository.setFollowed(id, true)
+        alerts.sync(units(emptyMap()).units, 50L)
+        now = 100L
+        repository.store(series, listOf(fiveX, four))
+        now = 200L
+        repository.store(series, listOf(fiveX, fiveY, four))
+        database.openHelper.writableDatabase.execSQL("UPDATE series_entries SET first_seen_at_epoch_ms = 200 WHERE address = '${fiveY.address}'")
+        repository.store(series, listOf(fiveY, four))
+        assertEquals(100L, units(alerts.observe().first()).units.single().unannouncedThrough)
+
+        pass.run(now)
+        val first = shown()
+        manager.cancelAll()
+        pass.run(now)
+        val again = shown()
+        now = 300L
+        repository.store(series, listOf(SeriesEntry("/c/6y", "Chapter 6", 6f, "Y"), fiveY, four))
+        pass.run(now)
+
+        assertEquals(listOf("Chapter 5"), first)
+        assertEquals(emptyList<String>(), again)
+        assertEquals(listOf("Chapter 6"), shown())
+    }
+
+    @Test
     fun `a refresh that swaps one group's copy for another's returns nothing new, so nothing is auto-downloaded (ADR 0291)`() = runBlocking {
         follow()
         now = 100L

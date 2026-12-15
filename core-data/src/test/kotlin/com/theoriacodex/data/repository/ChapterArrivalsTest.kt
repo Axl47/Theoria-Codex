@@ -61,4 +61,14 @@ class ChapterArrivalsTest {
         assertEquals(listOf(listOf(ungrouped)), chapterArrivals(manga, listOf(ungrouped, a), before, emptyList()).chapters)
         assertEquals(ChapterArrivals(emptyMap(), listOf(listOf(b))), chapterArrivals(anime, listOf(b, a), before, emptyList()))
     }
+
+    @Test
+    fun `a chapter's notice follows its earliest known copy's arrival and reading, dropped or not, and names a listed copy (ADR 0291)`() {
+        val rows = listOf(stored(b, 200), stored(four, 50), delisted(a, 100))
+        val readInDropped = rows.map { if (it.entry == a) it.copy(read = true) else it }
+
+        assertEquals(listOf(b), rows.unreadChapterArrivals(manga, 51L..100L))
+        assertEquals(emptyList<SeriesEntry>(), rows.unreadChapterArrivals(manga, 101L..200L))
+        assertEquals(emptyList<SeriesEntry>(), readInDropped.unreadChapterArrivals(manga, 51L..200L))
+    }
 }
