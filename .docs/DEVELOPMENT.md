@@ -199,14 +199,16 @@ Compile the device journeys and platform tests when app behavior changes:
 ./gradlew :app:compileDebugAndroidTestKotlin
 ```
 
-The canonical connected lane builds, verifies every APK, and runs app and data tests serially:
+The canonical connected lane builds, verifies every APK, and runs each owner's tests serially:
 
 ```sh
-ANDROID_SERIAL=YOUR_DEVICE_SERIAL scripts/verify_debug_device.sh all
-# Focus a failure without repeating the other owner:
-ANDROID_SERIAL=YOUR_DEVICE_SERIAL DEVICE_TEST_CLASS=com.theoriacodex.app.journeys.SearchNavigationJourneyTest \
-  scripts/verify_debug_device.sh app
+scripts/verify_debug_device.sh all
+# Focus a failure without repeating the other owners:
+DEVICE_TEST_CLASS=com.theoriacodex.app.journeys.SearchNavigationJourneyTest scripts/verify_debug_device.sh app
 ```
+
+It runs on the connected emulator, never on a phone, which may stay connected. `scripts/device_target.sh`
+prints that emulator's serial, or says why there is none; with several emulators, name one in `ANDROID_SERIAL`.
 
 Use `data` to run only the Room device owner. `DEVICE_TEST_SHARD=k/n` runs the k-th of n disjoint
 slices of the selected owners; CI uses it to split each API level across two emulators. The wrapper retains its task graph and build log under

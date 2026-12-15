@@ -29,6 +29,8 @@ class RepeatDeviceTestTest(unittest.TestCase):
         scripts.mkdir()
         for name in ("repeat_device_test.sh", "device_validation_common.sh"):
             shutil.copyfile(ROOT / "scripts" / name, scripts / name)
+        (self.repo / "gradle").mkdir()
+        shutil.copyfile(ROOT / "gradle/libs.versions.toml", self.repo / "gradle/libs.versions.toml")
         self.calls = self.repo / "calls.log"
         (scripts / "verify_device_apk.py").write_text(
             "import os, sys\nopen(os.environ['FAKE_CALLS'], 'a').write('verify ' + ' '.join(sys.argv[1:]) + '\\n')\n"
@@ -43,6 +45,7 @@ fi
 echo "adb ${*:3}" >> "$FAKE_CALLS"
 case "${*:3}" in
   "shell getprop ro.kernel.qemu") echo "$FAKE_QEMU" ;;
+  "shell getprop ro.build.version.sdk") echo 37 ;;
   "shell dumpsys window windows") echo '  Window #0 Window{3c4d u0 StatusBar}:' ;;
   "shell am instrument "*) cat "$FAKE_REPORTS/$(grep -c 'am instrument' "$FAKE_CALLS")" ;;
 esac
@@ -103,7 +106,7 @@ esac
         self.assertEqual(1, len(self.called("verify")))
         self.assertEqual([], self.called("adb install"))
 
-    def test_a_physical_device_is_refused(self) -> None:
+    def test_a_physical_device_is_refused_adr_0286(self) -> None:
         completed = self.probe(PASS, FAKE_SERIAL="physical-phone", FAKE_QEMU="")
         self.assertEqual(2, completed.returncode, completed.stderr)
         self.assertIn("not an emulator", completed.stderr)

@@ -13,13 +13,9 @@ if [[ $# -ne 3 || ! "$owner" =~ ^(app|data|media|viewer)$ || ! "$count" =~ ^[1-9
   echo 'Usage: scripts/repeat_device_test.sh <app|data|media|viewer> <package.Class[#method]> <count>' >&2
   exit 2
 fi
-serial="$(selected_device)"
+serial="$(emulator_target)"
 readonly serial
 readonly device=("${ADB:-adb}" -s "$serial")
-if [[ "$("${device[@]}" shell getprop ro.kernel.qemu | tr -d '\r')" != 1 ]]; then
-  echo "$serial is not an emulator; device tests never run on a phone." >&2
-  exit 2
-fi
 readonly evidence="build/reports/device-probe/$(date -u +%Y%m%dT%H%M%S)-$$"
 mkdir -p "$evidence"
 

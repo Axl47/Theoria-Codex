@@ -33,13 +33,11 @@ sys.exit(status if status >= 0 else 128 - status)
 PY
 }
 
-serial="$(run_with_timeout "$probe_timeout" bash -c 'source scripts/device_validation_common.sh; selected_device')"
+serial="$(run_with_timeout "$probe_timeout" bash -c 'source scripts/device_validation_common.sh; emulator_target')"
 readonly serial
-[[ "$serial" == emulator-* ]] || { echo 'CI diagnostics must not access a physical phone.' >&2; exit 2; }
 export ANDROID_SERIAL="$serial"
 adb_command=("${ADB:-adb}" -s "$serial")
 finite_adb() { run_with_timeout "$probe_timeout" "${adb_command[@]}" "$@"; }
-[[ "$(finite_adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 # Cold boots on CI runners regularly freeze System UI or the launcher long enough for Android's
 # "isn't responding" dialog, which stays on top for the whole run, swallowing system Back and covering
 # screen pixels. This stops new ones; readiness below closes one that opened before it. App crashes

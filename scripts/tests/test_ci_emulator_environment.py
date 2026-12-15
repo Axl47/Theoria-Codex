@@ -23,6 +23,8 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
         wrapper = scripts / "verify_ci_emulator.sh"
         wrapper.write_text(wrapper.read_text().replace("readonly probe_timeout=10", "readonly probe_timeout=1")
                            .replace("readonly readiness_timeout=60", "readonly readiness_timeout=2"))
+        (self.root / "gradle").mkdir()
+        shutil.copyfile(REPO / "gradle/libs.versions.toml", self.root / "gradle/libs.versions.toml")
         self.executable(scripts / "verify_debug_device.sh", "#!/bin/sh\nprintf '%s' \"$*\" > delegated\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
         self.executable(scripts / "verify_release_acceptance_device.sh", "#!/bin/sh\necho acceptance > delegated\n")
         self.executable(scripts / "repeat_device_test.sh", "#!/bin/sh\nprintf '%s|' probe \"$@\" > delegated\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
@@ -50,7 +52,7 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
             if args[:1]==['logcat']:
                 print('system log fixture',flush=True)
                 time.sleep(60)
-            elif args==['shell','getprop','ro.kernel.qemu']:print('1')
+            elif args==['shell','getprop','ro.kernel.qemu']:print('1' if serial.startswith('emulator-') else '')
             elif args==['shell','settings','put','global','hide_error_dialogs','1']:pathlib.Path('dialogs-hidden').touch()
             elif args==['shell','getprop','ro.build.version.sdk']:print('37')
             elif args==['shell','getprop']:print('[ro.boot.qemu.hwcodec.avcdec]: [2]')
@@ -155,9 +157,10 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
         self.assertIn("requires a 4 GiB AVD", result.stderr)
         self.assertFalse((self.root / "delegated").exists())
 
-    def test_physical_device_is_refused_even_in_ci(self):
+    def test_physical_device_is_refused_even_in_ci_adr_0286(self):
         result = self.run_wrapper(FAKE_SERIAL="physical-phone", ANDROID_SERIAL="physical-phone")
         self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("physical-phone (not an emulator)", result.stderr)
         self.assertFalse((self.root / "delegated").exists())
         self.assertFalse((self.root / "build").exists())
 
