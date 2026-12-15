@@ -10,7 +10,7 @@ The Library and save surfaces need covers, counts and relevance for every Codex,
 
 - `CodexCollectionSource` summary queries decode bounded covers only; full tag projections exist only while choosing post actions or a save target. Hold menus preload save relevance, and full membership scoring runs off Main (`Dispatchers.Default`).
 - `observeSavedLibrary` decodes payloads once per library change, even for posts saved in several Codices; per-Codex membership comes from ID-only queries. Given the active profile, it takes that profile's Codices from the Library snapshot ([0296](0296-the-library-is-one-incremental-snapshot.md)) and reads only the others this way.
-- The cover thumbnail folder is listed once per update and serves every cover. The thumbnail cache exposes no revision, so the folder is still listed whenever summaries change.
+- The cover thumbnail folder is listed once per update and indexed by file name, so each cover checks only its own files. The thumbnail cache exposes no revision, so the folder is still listed whenever summaries change.
 - Named covers are files `<name>_<source id>.<ext>`, and source ids never contain `.`. Built-in sources are always checked; custom sources are found in the listing.
 
 ## Consequences

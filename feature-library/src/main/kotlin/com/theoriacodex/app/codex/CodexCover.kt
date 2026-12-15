@@ -7,10 +7,30 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 
+class CodexThumbnails(val files: List<File>) {
+    private val imagesByKey = buildMap<String, MutableList<File>> {
+        files.forEach { file ->
+            val name = file.name
+            if (!name.endsWith(".url")) {
+                name.indices.filter { name[it] == '.' }.forEach { end ->
+                    getOrPut(name.substring(0, end)) { mutableListOf() }.add(file)
+                }
+            }
+        }
+    }
+
+    fun image(key: String): File? = imagesByKey[key]?.firstOrNull(File::isFile)
+
+    companion object {
+        fun list(storageDirectory: File) =
+            CodexThumbnails(storageDirectory.resolve("cache/thumbnails").listFiles().orEmpty().toList())
+    }
+}
+
 internal fun resolveCodexCoverCandidates(
     storageDirectory: File,
     posts: List<Post>,
-    thumbnailFiles: List<File> = storageDirectory.resolve("cache/thumbnails").listFiles().orEmpty().toList(),
+    thumbnails: CodexThumbnails = CodexThumbnails.list(storageDirectory),
 ): List<CodexCoverCandidate> {
     val thumbnailDirectory = storageDirectory.resolve("cache/thumbnails")
     return buildList {
@@ -20,7 +40,7 @@ internal fun resolveCodexCoverCandidates(
                     addPostCoverCandidates(
                         post = post,
                         thumbnailDirectory = thumbnailDirectory,
-                        thumbnailFiles = thumbnailFiles,
+                        thumbnails = thumbnails,
                     )
                 }.distinct().take(MAX_CODEX_COVER_CANDIDATES_PER_POST),
             )
@@ -32,22 +52,18 @@ fun resolveNamedCodexCoverCandidates(
     storageDirectory: File,
     name: String,
     cacheRevision: Long = 0L,
-    thumbnailFiles: List<File> = storageDirectory.resolve("cache/thumbnails").listFiles().orEmpty().toList(),
+    thumbnails: CodexThumbnails = CodexThumbnails.list(storageDirectory),
 ): List<CodexCoverCandidate> {
     val thumbnailDirectory = storageDirectory.resolve("cache/thumbnails")
     val prefix = "${name}_"
-    val cachedSources = thumbnailFiles.asSequence()
+    val cachedSources = thumbnails.files.asSequence()
         .filter { file -> file.name.startsWith(prefix) }
         .mapNotNull { file -> SourceKey.parse(file.name.removePrefix(prefix).substringBefore('.')) }
     val sources = (SourceKey.builtIns.asSequence() + cachedSources).distinct().sorted().toList()
     return sources.flatMap { source ->
         val key = "$prefix${source.id}"
         buildList {
-            thumbnailFiles
-                .firstOrNull { file ->
-                    file.isFile && file.name.startsWith("$key.") && file.extension != "url"
-                }
-                ?.let { add(CodexCoverCandidate.LocalFile(it, cacheRevision)) }
+            thumbnails.image(key)?.let { add(CodexCoverCandidate.LocalFile(it, cacheRevision)) }
             thumbnailDirectory.resolve("$key.url")
                 .takeIf(File::exists)
                 ?.let { runCatching { it.readText().trim() }.getOrNull() }
@@ -60,13 +76,11 @@ fun resolveNamedCodexCoverCandidates(
 private fun MutableList<CodexCoverCandidate>.addPostCoverCandidates(
     post: Post,
     thumbnailDirectory: File,
-    thumbnailFiles: List<File>,
+    thumbnails: CodexThumbnails,
 ) {
     val keys = postCacheReadKeys(post.id)
     keys.forEach { key ->
-        thumbnailFiles
-            .firstOrNull { file -> file.isFile && file.name.startsWith("$key.") && !file.name.endsWith(".url") }
-            ?.let { add(CodexCoverCandidate.LocalFile(it)) }
+        thumbnails.image(key)?.let { add(CodexCoverCandidate.LocalFile(it)) }
     }
     keys.forEach { key ->
         runCatching { thumbnailDirectory.resolve("$key.url").takeIf(File::exists)?.readText()?.trim() }

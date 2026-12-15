@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class CodexCoverTest {
     @get:Rule
@@ -95,6 +96,35 @@ class CodexCoverTest {
         val localFiles = resolveCodexCoverCandidates(tempFolder.root, listOf(post)).filterIsInstance<CodexCoverCandidate.LocalFile>()
 
         assertEquals(listOf(CodexCoverCandidate.LocalFile(current), CodexCoverCandidate.LocalFile(legacy)), localFiles)
+    }
+
+    @Test
+    fun `a cover lookup asks the file system only about its own thumbnails, however many others are cached`() {
+        val post = post(source = SourceKey.AIBOORU, id = "saved", previewUrl = "https://example.test/preview.jpg")
+        val directory = tempFolder.newFolder("cache", "thumbnails")
+        var asked = 0
+        fun cached(name: String) = object : File(directory, name) {
+            override fun isFile(): Boolean = super.isFile().also { asked++ }
+        }.apply { writeBytes(byteArrayOf(1)) }
+        val others = List(50) { cached("${postCacheKey(PostId(SourceKey.AIBOORU, "other-$it"))}.jpg") }
+        val own = cached("${postCacheKey(post.id)}.jpg")
+        val followed = cached("${FOLLOWED_CODEX_ID}_AIBOORU.jpg")
+        val thumbnails = CodexThumbnails(others + own + followed)
+
+        val cover = resolveCodexCoverCandidates(tempFolder.root, listOf(post), thumbnails).first()
+        val named = resolveNamedCodexCoverCandidates(tempFolder.root, FOLLOWED_CODEX_ID, thumbnails = thumbnails)
+
+        assertEquals(CodexCoverCandidate.LocalFile(own), cover)
+        assertEquals(listOf(CodexCoverCandidate.LocalFile(followed)), named)
+        assertEquals(2, asked)
+    }
+
+    @Test
+    fun `a legacy thumbnail whose post id contains a dot still covers its post`() {
+        val post = post(source = SourceKey.AIBOORU, id = "a.b", previewUrl = "https://example.test/preview.jpg")
+        val thumbnail = tempFolder.newFolder("cache", "thumbnails").resolve("AIBOORU_a.b.webp").apply { writeBytes(byteArrayOf(1)) }
+
+        assertEquals(CodexCoverCandidate.LocalFile(thumbnail), resolveCodexCoverCandidates(tempFolder.root, listOf(post)).first())
     }
 
     private fun post(
