@@ -317,7 +317,7 @@ class HitomiSourceAdapter(
         private const val DEFAULT_HYDRATION_CONCURRENCY = DEFAULT_PAGE_SIZE
         private const val MAX_HYDRATION_CONCURRENCY = MAX_PAGE_SIZE
         private const val HITOMI_AUTOCOMPLETE_LIMIT = 10
-        internal const val DEFAULT_MEMBERSHIP_CACHE_BYTES = 8L * 1024L * 1024L
+        internal const val DEFAULT_MEMBERSHIP_CACHE_BYTES = 16L * 1024L * 1024L
         internal const val DEFAULT_KNOWN_SIZE_CACHE_BYTES = 256L * 1024L
         internal const val DEFAULT_SUGGESTION_COUNT_CACHE_BYTES = 256L * 1024L
         internal const val DEFAULT_GALLERY_MANIFEST_CACHE_BYTES = 8L * 1024L * 1024L

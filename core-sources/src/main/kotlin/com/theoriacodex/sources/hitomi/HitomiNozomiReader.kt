@@ -125,7 +125,7 @@ internal class HitomiNozomiReader(
         val url = index.url
         membershipCache.get(url)?.let { return it }
         val membership = index.inlineIds?.sortedDistinctCopy()
-            ?: readWholeNozomi(url, MAX_SECONDARY_MEMBERSHIP_IDS, WholeIndex.SECONDARY)
+            ?: readWholeNozomi(url, HitomiNozomi.MAX_GALLERY_IDS, WholeIndex.SECONDARY)
         membershipCache.put(url, membership)
         return membership
     }
@@ -238,7 +238,6 @@ internal class HitomiNozomiReader(
     private companion object {
         private const val PRIMARY_SCAN_CHUNK_IDS = 2_048
         private const val MAX_PRIMARY_SCAN_IDS_PER_PAGE = 10_000
-        private const val MAX_SECONDARY_MEMBERSHIP_IDS = 500_000
         private const val MAX_NOZOMI_RESPONSE_BYTES = 8 * 1024 * 1024
         private val CONTENT_RANGE_PATTERN = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
         private fun bytesToIdCount(bytes: Long): Long {
@@ -316,7 +315,7 @@ private enum class WholeIndex(
         rangeMissing = "Hitomi secondary index did not report a complete byte range",
         notFromZero = "Hitomi secondary index did not start at byte zero",
         totalMissing = "Hitomi secondary index omitted its total length",
-        overLimit = "Hitomi secondary index exceeded the bounded membership limit",
+        overLimit = "A tag in this search is too common to filter by. Remove your broadest tag and try again.",
         incomplete = "Hitomi secondary index response was incomplete",
         httpStep = "Nozomi membership",
     ),

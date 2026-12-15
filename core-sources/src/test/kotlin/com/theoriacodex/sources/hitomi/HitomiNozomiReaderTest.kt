@@ -40,7 +40,7 @@ class HitomiNozomiReaderTest {
             }
         },
         knownSizeCacheMaxBytes = 1_024,
-        membershipCacheMaxBytes = 1_024,
+        membershipCacheMaxBytes = HitomiSourceAdapter.DEFAULT_MEMBERSHIP_CACHE_BYTES,
     )
 
     @Test
@@ -64,6 +64,22 @@ class HitomiNozomiReaderTest {
         assertArrayEquals(IntArray(0), reader.readCompleteNozomi(index("416"), maxGalleryIds = 3).ids)
         assertArrayEquals(intArrayOf(7, 8, 9), reader.readCompleteNozomi(index("whole"), maxGalleryIds = 3).ids)
         assertEquals(SourceFailureReason.PARSE, failureOf { reader.readCompleteNozomi(index("whole"), maxGalleryIds = 2) })
+    }
+
+    @Test
+    fun `two filters of two million ids each are downloaded once, and a larger one asks for another search (ADR 0043)`() = runTest {
+        indexes["first"] = IntArray(2_000_000) { it + 1 }
+        indexes["second"] = IntArray(2_000_000) { it + 1 }
+        indexes["larger"] = IntArray(2_000_001) { it + 1 }
+
+        repeat(2) {
+            assertEquals(2_000_000, reader.membershipFor(index("first")).size)
+            assertEquals(2_000_000, reader.membershipFor(index("second")).size)
+        }
+
+        assertEquals(2, requests)
+        val failure = runCatching { reader.membershipFor(index("larger")) }.exceptionOrNull()
+        assertEquals("A tag in this search is too common to filter by. Remove your broadest tag and try again.", failure?.message)
     }
 
     @Test
