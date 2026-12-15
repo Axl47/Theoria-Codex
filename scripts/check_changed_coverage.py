@@ -274,6 +274,25 @@ _DECLARATION_LINES = tuple(
 _JAVA_ANNOTATION = re.compile(r"@\s*[A-Za-z_][\w.]*\s*")
 _JAVA_INTERFACE = re.compile(r"\binterface\b")
 _JAVA_MEMBER_CODE = re.compile(r"\b(?:default|static)\b")
+_JAVA_CONST_FIELD = re.compile(
+    r"^\s*(?:(?:public|final)\s+)*(?:String|boolean|byte|short|int|long|char|float|double)\s+"
+    r"[A-Za-z_$][A-Za-z0-9_$]*\s*=\s*"
+    r"(?:(?:\s*[+-]?\s*(?:\"\"|''|true|false|\d[\d_]*(?:\.[\d_]+)?[fFdDlL]?|[A-Za-z_$][A-Za-z0-9_$]*))"
+    r"(?:\s*(?:\+|-|\*|/|%|\||&|\^|<<|>>|>>>)\s*"
+    r"[+-]?\s*(?:\"\"|''|true|false|\d[\d_]*(?:\.[\d_]+)?[fFdDlL]?|[A-Za-z_$][A-Za-z0-9_$]*))*)\s*$"
+)
+
+
+def _java_interface_fields_are_constant(code: str) -> bool:
+    open_brace = code.find("{")
+    close_brace = code.rfind("}")
+    if open_brace < 0 or close_brace <= open_brace:
+        return False
+    body = code[open_brace + 1 : close_brace]
+    for statement in body.split(";"):
+        if "=" in statement and _JAVA_CONST_FIELD.fullmatch(statement) is None:
+            return False
+    return True
 
 
 def _without_java_annotations(code: str) -> str:
@@ -308,6 +327,7 @@ def _declares_only(path: pathlib.PurePosixPath, source: str) -> bool:
             _JAVA_INTERFACE.search(code) is not None
             and code.count("{") == 1
             and _JAVA_MEMBER_CODE.search(code) is None
+            and _java_interface_fields_are_constant(code)
         )
     return all(
         any(pattern.fullmatch(line) for pattern in _DECLARATION_LINES)
