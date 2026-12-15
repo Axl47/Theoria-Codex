@@ -16,7 +16,7 @@ class SearchSourcesJourneyTest : AppJourneyFixture() {
         openRecentSearch("journey:sources")
         val original = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV).first().id))
         waitFor("the first grid opens") { original.isDisplayed() }
-        container.registry.failingSource = SourceKey.GELBOORU
+        container.registry.failingSources = setOf(SourceKey.GELBOORU)
         activate(compose.onNodeWithContentDescription("Search source: Pixiv"))
         activate(compose.onNodeWithText("Select several"))
         activate(compose.onNode(hasContentDescription("Gelbooru") and isToggleable()))
@@ -25,7 +25,7 @@ class SearchSourcesJourneyTest : AppJourneyFixture() {
         waitFor("the grid is visible and marked partial") { partial.isDisplayed() && original.isDisplayed() }
         val before = container.registry.requests.size
         activate(partial)
-        container.registry.failingSource = null
+        container.registry.failingSources = emptySet()
         activate(compose.onNodeWithContentDescription("Retry: Gelbooru"))
         waitFor("both sites have answered") {
             container.registry.requests.size > before &&

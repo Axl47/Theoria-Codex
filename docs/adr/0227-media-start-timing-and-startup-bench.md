@@ -37,7 +37,7 @@ The report shows real-device start-up without anything that identifies what was 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/NetworkMonitor.kt`: `NetworkMonitor.metered`
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `TheoriaApplication.startDiagnostics`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaDemand.kt`: `ViewerMediaDemand`, `rememberViewerMediaDemand`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoTiming`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayback.kt`: `ViewerVideoTiming`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerAnimatedWebPPlayer.kt`: `ViewerAnimatedWebPPlayer`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraPlayerUi.kt`: `PixivUgoiraPlayer`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/DiagnosticReporter.kt`: `DiagnosticSection`, `DiagnosticReporter`
@@ -46,7 +46,7 @@ The report shows real-device start-up without anything that identifies what was 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/FeedPreviewPlayerPool.kt`: `FeedPreviewPlayerPool`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifPlayer.kt`: `ViewerGifPlayer`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifFrameRenderer.kt`: `ViewerGifFrameRenderer`
-- `app/src/androidTest/java/com/theoriacodex/app/viewer/BenchMediaServer.kt`: `BenchMediaServer`
+- `app/src/sharedTest/kotlin/com/theoriacodex/app/viewer/BenchMediaServer.kt`: `BenchMediaServer`
 - `app/src/androidTest/java/com/theoriacodex/app/viewer/MediaStartupBenchmarkTest.kt`: `MediaStartupBenchmarkTest`, `topLevelBoxes`
 - `scripts/media_bench_device.py`: `solid_gif`, `literal_lzw`, `compressed_lzw`, `mp4_top_level_boxes`, `generate_startup_media`
 - `scripts/trace_player_frames.py`: `PRESENTATIONS`, `classify_presentations`

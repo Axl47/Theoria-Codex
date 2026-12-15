@@ -5,7 +5,9 @@ import com.theoriacodex.data.storage.closeDataStores
 import com.theoriacodex.data.storage.AsynchronousStore
 import com.theoriacodex.data.storage.DurableStorePhase
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
+import com.theoriacodex.data.storage.UnsupportedStoreSchemaException
 import com.theoriacodex.data.storage.sha256
+import com.theoriacodex.data.storage.whenOpened
 import com.theoriacodex.domain.source.SiteAddress
 import com.theoriacodex.domain.source.SiteAddressParse
 import com.theoriacodex.domain.source.SiteProfile
@@ -71,6 +73,25 @@ class DataStoreOpenFailureTest {
     }
 
     @Test
+    fun `a reader of a store that cannot open fails instead of waiting for a retry nobody starts (ADR 0032)`() {
+        stores.forEach { (fileName, open) ->
+            val directory = tempFolder.newFolder()
+            directory.resolve(fileName).writeText("""{"schemaVersion":99}""")
+            val scope = newDataStoreScope()
+            try {
+                val opened = open(directory, scope, FileStoreRecoveryRegistry())
+
+                val failure = runCatching { runBlocking { withTimeout(TIMEOUT_MS) { opened.values.first() } } }.exceptionOrNull()
+
+                assertTrue("$fileName: $failure", generateSequence(failure) { it.cause }.any { it is UnsupportedStoreSchemaException })
+                assertEquals(fileName, DurableStorePhase.FAILED, opened.store.storageStatus.value.phase)
+            } finally {
+                runBlocking { scope.closeDataStores() }
+            }
+        }
+    }
+
+    @Test
     fun `a store whose unreadable file cannot be set aside fails to open and keeps its file (ADR 0032)`() {
         stores.forEach { (fileName, open) ->
             val directory = tempFolder.newFolder()
@@ -121,7 +142,7 @@ class DataStoreOpenFailureTest {
         val scope = newDataStoreScope()
         try {
             val opened = open(directory, scope, FileStoreRecoveryRegistry())
-            val collector = scope.async { opened.values.first() }
+            val collector = scope.async { opened.store.whenOpened(opened.values).first() }
 
             assertTrue(fileName, runCatching { runBlocking { opened.store.awaitReady() } }.isFailure)
             if (attemptWrite) {

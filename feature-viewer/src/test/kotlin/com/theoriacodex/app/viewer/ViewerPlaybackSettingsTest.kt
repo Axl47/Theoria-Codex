@@ -78,7 +78,7 @@ class ViewerPlaybackSettingsTest {
         }
     }
 
-    @Test fun `the settings button carries a pause badge only while auto-advance is held (ADR 0217)`() {
+    @Test fun `the settings button carries a pause badge only while auto-advance is held (ADR 0281)`() {
         val paused = mutableStateOf(true)
         compose.setContent {
             MaterialTheme {

@@ -19,8 +19,13 @@ import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SmartCodexRule
 import com.theoriacodex.domain.model.SmartRuleEdit
+import com.theoriacodex.domain.vision.LibraryMatch
+import com.theoriacodex.domain.vision.LibraryScope
+import com.theoriacodex.domain.vision.LikenessSearch
+import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -121,6 +126,45 @@ class SmartCodexScreenTest {
         compose.onNodeWithText("Smart Codex of look-alikes").performClick()
         compose.onAllNodesWithText("Save").let { it[it.fetchSemanticsNodes().size - 1] }.performClick()
         compose.runOnIdle { assertEquals(listOf(SmartCodexRule(lookAlike = post.id) to "Look-alikes"), created) }
+    }
+
+    @Test fun `an open Smart Codex recomputes its look-alikes when picture signatures change with tags unchanged (ADR 0278)`() {
+        val other = testPost(sourcePostId = "other")
+        var matches = emptyList<PostId>()
+        val likeness = object : PictureLikeness by PictureLikeness.None {
+            override val ready = MutableStateFlow(true)
+            override val revision = MutableStateFlow(0L)
+            override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) =
+                LikenessSearch.Found(matches.map { LibraryMatch(it, 0.9f) })
+        }
+        var members: List<Post>? = null
+        compose.setContent {
+            members = rememberSmartCodexMembers(
+                listOf(post, other), SmartCodexRule(lookAlike = post.id), MutableStateFlow(analysed), likeness, LibraryScope("main", emptySet()),
+            ).members
+        }
+        compose.runOnIdle { assertEquals(listOf(post.id), members?.map(Post::id)) }
+
+        matches = listOf(other.id)
+        likeness.revision.value++
+        compose.runOnIdle { assertEquals(listOf(post.id, other.id), members?.map(Post::id)) }
+    }
+
+    @Test fun `an open Smart Codex says whether picture matching failed or is not ready (ADR 0257)`() {
+        val likeness = object : PictureLikeness by PictureLikeness.None {
+            override val ready = MutableStateFlow(true)
+        }
+        val predicted = MutableStateFlow(PredictedTagIndex.Empty)
+        var message: String? = null
+        compose.setContent {
+            message = rememberSmartCodexMembers(
+                listOf(post), SmartCodexRule(lookAlike = post.id), predicted, likeness, LibraryScope("main", emptySet()),
+            ).message
+        }
+        compose.runOnIdle { assertEquals("Picture matching isn't ready yet", message) }
+
+        predicted.value = analysed
+        compose.runOnIdle { assertEquals("Picture matching failed", message) }
     }
 
     @Test fun `the post sheet hides the look-alike entry until matching is ready`() {

@@ -1,6 +1,5 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.data.checks.SeriesArrival
 import com.theoriacodex.data.checks.SeriesCheckInput
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
@@ -11,6 +10,7 @@ import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.seriesKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
@@ -25,7 +25,10 @@ data class StoredSeries(
     val checkedAtEpochMs: Long? = null,
     val preferredGroup: String? = null,
     val pageLayout: PageLayout? = null,
+    val attemptedAtEpochMs: Long? = null,
 )
+
+const val SERIES_ENTRY_MOVED_ORDER = -2
 
 data class StoredSeriesEntry(
     val entry: SeriesEntry,
@@ -41,6 +44,10 @@ data class StoredSeriesEntry(
 
     val pageOffset: Float? get() = pageFraction?.takeIf { it.page == position && position > 0 }?.fraction
 }
+
+data class Release(val number: Float, val translatorGroup: String?, val season: String?)
+
+val SeriesEntry.release: Release? get() = number?.let { Release(it, translatorGroup, season) }
 
 data class PageFraction(val page: Long, val fraction: Float) {
     companion object {
@@ -88,11 +95,12 @@ interface SeriesRepository {
     fun observeFollowedIds(): Flow<List<SeriesId>> = observeFollowed().map { followed -> followed.map { it.series.id } }.distinctUntilChanged()
 
     fun observeCheckInputs(): Flow<List<SeriesCheckInput>> = observeFollowed().map { followed ->
-        followed.map { item ->
-            val stored = entries(item.series.id)
-            SeriesCheckInput(item.series.id, item.series.title, stored.count { it.read }, stored.map { SeriesArrival(it.firstSeenAtEpochMs, it.read || it.sourceOrder < 0) })
-        }
+        followed.map { checkFactsOf(it.series, stored = null).unitInput() }
     }
+
+    suspend fun checkFacts(): List<SeriesCheckFacts> = observeFollowed().first().map { checkFactsOf(it.series, series(it.series.id)) }
+
+    suspend fun recordCheckAttempt(id: SeriesId, at: Long) = Unit
 
     fun observeResumableSeries(since: Long = Long.MIN_VALUE): Flow<List<ResumableSeries>> = flowOf(emptyList())
 
@@ -103,6 +111,8 @@ interface SeriesRepository {
     suspend fun series(id: SeriesId): StoredSeries?
 
     suspend fun entries(id: SeriesId): List<StoredSeriesEntry>
+
+    suspend fun storedEntries(id: SeriesId): List<StoredSeriesEntry> = entries(id)
 
     suspend fun listedEntry(id: SeriesId, address: String): StoredSeriesEntry? = entries(id).firstOrNull { it.entry.address == address }
 

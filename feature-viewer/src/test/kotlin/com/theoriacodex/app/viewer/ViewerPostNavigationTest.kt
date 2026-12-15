@@ -1,8 +1,10 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.viewer.state.VIEWER_SLIDESHOW_IMAGE_MS
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerPlaybackMode
+import com.theoriacodex.app.viewer.state.ViewerQueueEntry
 import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.data.repository.ViewerLaunchContext
@@ -61,21 +63,45 @@ class ViewerPostNavigationTest {
     @Test fun `next playback mode also respects original order and branch exit`() {
         fun complete(post: Post): ViewerUiState {
             val current = state(session, post).let { it.copy(controls = it.controls.copy(
-                playbackMode = ViewerPlaybackMode.NEXT, playback = it.controls.playback.copy(playing = true),
+                playbackMode = ViewerPlaybackMode.NEXT, playback = it.controls.playback.copy(available = true, playing = true),
             )) }
-            return reduceViewerState(current, ViewerAction.PlaybackCompleted(
-                requireNotNull(current.session), requireNotNull(current.currentMedia).key, current.currentMedia!!.loadGeneration, 0L,
-            )).state
+            val media = requireNotNull(current.currentMedia)
+            val ready = reduceViewerState(current, ViewerAction.MediaReady(requireNotNull(current.session), media.key, media.loadGeneration)).state
+            return reduceViewerState(ready, ViewerAction.PlaybackCompleted(requireNotNull(current.session), media.key, media.loadGeneration), VIEWER_SLIDESHOW_IMAGE_MS).state
         }
         assertEquals(originals[2].id, complete(originals[1]).currentPage?.post?.id)
         assertEquals(originals[2].id, complete(recommendations.last()).currentPage?.post?.id)
         assertFalse(complete(originals.last()).controls.playback.playing)
     }
 
+    @Test fun `a post queued behind a queued post a branch hangs from waits right after that post in the strip (ADR 0260)`() {
+        val played = ViewerQueueEntry(1, testPost(sourcePostId = "played"))
+        val waiting = ViewerQueueEntry(2, testPost(sourcePostId = "waiting"))
+        val opened = launched(ViewerSession(originals, launch.context.copy(startIndex = 1))).queueing(played, waiting)
+        val branch = state(opened, played.post).queueing(waiting).including(played.post, recommendations)
+        val strip = listOf(originals[0], originals[1], played.post, waiting.post, originals[2], originals[3])
+        for (current in listOf(recommendations.first(), played.post)) {
+            val selected = state(branch, current)
+            val navigation = viewerPostNavigation(selected)
+            assertEquals(strip, navigation.stripPosts(selected, navigation.pages.map { it.post }))
+        }
+    }
+
+    @Test fun `the stream anchor is the post itself, the post a queued post followed, or a branch's anchor (ADR 0282)`() {
+        val queued = ViewerQueueEntry(1, testPost(sourcePostId = "queued"))
+        val opened = launched(ViewerSession(originals, launch.context.copy(startIndex = 2))).queueing(queued)
+        assertEquals(originals[2].id, opened.streamAnchor())
+        assertEquals(originals[2].id, state(opened, queued.post).streamAnchor())
+        assertEquals(originals[1].id, state(session, recommendations.last()).streamAnchor())
+    }
+
     private fun launched(session: ViewerSession) = reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state
 
     private fun ViewerUiState.including(seed: Post, posts: List<Post>) =
         reduceViewerState(this, ViewerAction.IncludeRelatedPosts(requireNotNull(session), seed.id, posts)).state
+
+    private fun ViewerUiState.queueing(vararg entries: ViewerQueueEntry) =
+        reduceViewerState(this, ViewerAction.QueueChanged(entries.toList())).state
 
     private fun ViewerUiState.appending(post: Post) =
         reduceViewerState(this, ViewerAction.AppendPosts(requireNotNull(session), listOf(post))).state

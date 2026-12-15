@@ -1,6 +1,7 @@
 package com.theoriacodex.domain.series
 
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.source.CustomSourceIds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,8 +10,8 @@ import org.junit.Test
 class SeriesKindTest {
     @Test
     fun `an extension source's kind is read from its id, which parses as a custom-site id (ADR 0007)`() {
-        val anime = SourceKey.parseOrThrow("${ANIYOMI_SOURCE_ID_PREFIX}2499283573021220255")
-        val manga = SourceKey.parseOrThrow("${MIHON_SOURCE_ID_PREFIX}2499283573021220255")
+        val anime = SourceKey.parseOrThrow("${CustomSourceIds.ANIYOMI_PREFIX}2499283573021220255")
+        val manga = SourceKey.parseOrThrow("${CustomSourceIds.MIHON_PREFIX}2499283573021220255")
 
         assertEquals(SeriesKind.ANIME, anime.seriesKind)
         assertEquals(SeriesKind.MANGA, manga.seriesKind)

@@ -5,13 +5,11 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,8 +25,8 @@ class EpisodeHandoffDeviceTest {
         StreamFixtureServer(streamFixtureRoutes(instrumentation.context.assets)).use { server ->
             val resumed = onMain { pool.acquire(server.episode(1), loop = false, startMs = 2_500L) }
             awaitOnMain { resumed.player.playbackState == Player.STATE_READY || resumed.player.playerError != null }
-            skipIfTheEmulatorDecoderFailed(resumed.player)
             onMain {
+                assertNull(resumed.player.playerError)
                 assertTrue(resumed.player.currentPosition >= 2_000L)
                 assertFalse(server.paths().toString(), "/hls/video0.ts" in server.paths())
                 pool.recycle(resumed)
@@ -92,7 +90,7 @@ class EpisodeHandoffDeviceTest {
             firstPlayer.play()
         }
         awaitOnMain(timeoutMs = 30_000L) { playingAt != 0L || firstPlayer.playerError != null || handed?.player?.playerError != null }
-        skipIfTheEmulatorDecoderFailed(firstPlayer)
+        onMain { assertNull(firstPlayer.playerError) }
         val lease = checkNotNull(handed)
         return onMain {
             assertNull(lease.player.playerError)
@@ -103,10 +101,6 @@ class EpisodeHandoffDeviceTest {
 
     private fun StreamFixtureServer.episode(token: Int) =
         VideoPlaybackRequest("$base/episode?token=$token", STREAM_FIXTURE_HEADERS, mime = "application/vnd.apple.mpegurl", cache = false)
-
-    private fun skipIfTheEmulatorDecoderFailed(player: Player) = onMain {
-        assumeTheEmulatorDecoderWorks((player.playerError?.cause as? MediaCodecDecoderException)?.codecInfo?.name)
-    }
 
     private fun <T> onMain(block: () -> T): T {
         var result: Result<T>? = null

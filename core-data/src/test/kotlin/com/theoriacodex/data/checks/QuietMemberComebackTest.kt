@@ -1,5 +1,6 @@
 package com.theoriacodex.data.checks
 
+import com.theoriacodex.data.repository.CheckResult
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
@@ -39,7 +40,7 @@ class QuietMemberComebackTest {
 
         suspend fun check(at: Long, posts: Map<CreatorProfile, List<Post>>) {
             val byMembership = settings.observeSettings().first().followedCreators.associate { it.membershipId to it.creator }
-            follows.recordChecks(posts.mapKeys { (creator, _) -> byMembership.entries.first { it.value.followKey() == creator.followKey() }.key }, at)
+            follows.recordChecks(posts.entries.associate { (creator, page) -> byMembership.entries.first { it.value.followKey() == creator.followKey() }.key to CheckResult(page, at) }, at)
         }
 
         suspend fun announce(at: Long): List<CheckedUnit> {

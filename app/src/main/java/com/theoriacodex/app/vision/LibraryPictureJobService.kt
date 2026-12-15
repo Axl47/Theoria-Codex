@@ -6,17 +6,11 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.Context
 import com.theoriacodex.app.AppJob
+import com.theoriacodex.app.AppJobPolicy
+import com.theoriacodex.app.AppJobRunner
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
-import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
-import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.launch
 
 internal enum class LibraryJob(private val job: AppJob) {
     PICTURES(AppJob.LIBRARY_PICTURES),
@@ -44,52 +38,54 @@ internal enum class LibraryJob(private val job: AppJob) {
     }
 }
 
-abstract class LibraryJobService internal constructor(private val job: LibraryJob) : JobService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var run: Job? = null
+internal class LibraryJobPolicy(private val job: LibraryJob, private val failure: String) : AppJobPolicy<Boolean> {
+    override val area = "similarity"
+
+    override fun failureMessage(error: Throwable) = failure
+
+    override fun onEnded() = job.running.set(false)
+
+    override fun afterSuccess(result: Boolean) = result || requestedMeanwhile()
+
+    override fun afterFailure(error: Throwable) = requestedMeanwhile()
+
+    override fun afterStop(stopReason: Int) = true
+
+    private fun requestedMeanwhile() = job.requested.getAndSet(false)
+}
+
+abstract class LibraryJobService internal constructor(private val job: LibraryJob, failure: String) : JobService() {
+    private val runner = AppJobRunner(::jobFinished)
+    private val policy = LibraryJobPolicy(job, failure)
 
     protected abstract suspend fun work(pictures: AppPictures): Boolean
-
-    protected abstract val failure: String
 
     override fun onStartJob(params: JobParameters): Boolean {
         job.running.set(true)
         job.requested.set(false)
-        run = scope.launch {
-            val more = runCatchingExceptionsPreservingCancellation {
-                (application as TheoriaAppContainerOwner).awaitAppContainer().pictures?.let { work(it) } ?: false
-            }.getOrElse { error ->
-                Diagnostics.report("similarity", failure, error)
-                false
-            }
-            job.running.set(false)
-            jobFinished(params, more || job.requested.getAndSet(false))
+        runner.start(params, policy) {
+            (application as TheoriaAppContainerOwner).awaitAppContainer().pictures?.let { work(it) } ?: false
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
         job.running.set(false)
-        run?.cancel()
-        return true
+        return runner.stop(params)
     }
 
     override fun onDestroy() {
-        scope.cancel()
+        runner.close()
         super.onDestroy()
     }
 }
 
-class LibraryPictureJobService : LibraryJobService(LibraryJob.PICTURES) {
-    override val failure = "The Library's pictures could not be indexed"
-
+class LibraryPictureJobService : LibraryJobService(LibraryJob.PICTURES, "The Library's pictures could not be indexed") {
     override suspend fun work(pictures: AppPictures): Boolean =
         pictures.indexLibrary().also { LibraryJob.FRAMES.schedule(this) }
 }
 
-class LibraryFrameJobService : LibraryJobService(LibraryJob.FRAMES) {
-    override val failure = "The Library's video frames could not be read"
-
+class LibraryFrameJobService : LibraryJobService(LibraryJob.FRAMES, "The Library's video frames could not be read") {
     override suspend fun work(pictures: AppPictures): Boolean = pictures.readFrames()
 }
 

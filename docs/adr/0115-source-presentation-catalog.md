@@ -12,7 +12,7 @@ Source ordering, presentation and media headers were being repeated in route cod
 - `presentation` falls back to a readable label for a custom id with no profile (a removed or not-yet-restored site), so stored data from such a site still renders.
 - Groups with a `folderLabel` fold their sources behind one picker chip so they do not crowd it; picking a down source retries it, a challenged one opens its verification instead. Options arrive in presentation order, so folders follow their first source's position.
 - `SourceImage` requests avatars and stamps at their drawn size with the source's media headers, since Pixiv's image host refuses requests without its Referer.
-- Creator browsing is derived from the registered adapter interfaces (`creatorBrowsingSources`) so the UI stays honest when a provider gains or loses support, with no second hard-coded provider allowlist.
+- Creator browsing is derived from the registered adapter interfaces (`creatorBrowsing`, a `CreatorBrowsing` of each available source's creator adapter) so the UI stays honest when a provider gains or loses support, with no second hard-coded provider allowlist. Whether one profile gets a creator button is that adapter's `supportsCreator`, through `browseableCreatorProfile`; no shared rule about uploads queries or one site's identities sits beside it.
 
 ## Consequences
 
@@ -21,6 +21,8 @@ Adding a source touches the catalog and its adapter, not route code.
 ## Applies to
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/source/SourceMetadata.kt`: `SourcePresentationCatalog`, `installCustom`, `presentation`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/source/SourceOperationalCapabilities.kt`: `creatorBrowsingSources`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/source/SourceOperationalCapabilities.kt`: `creatorBrowsing`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/adapter/CreatorBrowsing.kt`: `CreatorBrowsing`, `supports`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/creator/CreatorProfileActions.kt`: `browseableCreatorProfile`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/ui/components/SourceImage.kt`: `SourceImage`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/ui/components/SourceSelector.kt`: `SourceIconMenu`

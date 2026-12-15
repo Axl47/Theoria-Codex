@@ -19,6 +19,7 @@ import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
@@ -265,6 +266,6 @@ internal fun deckEnvironment(
     settings: AppSettings = AppSettings(),
     grid: Boolean = false,
     kept: Set<PostId> = emptySet(),
-    creatorBrowsingSources: Set<SourceKey> = emptySet(),
+    creatorBrowsing: CreatorBrowsing = CreatorBrowsing.Empty,
     media: ForYouMedia = ForYouMedia.Any,
-) = ForYouEnvironment(settings, selectedSources = emptySet(), SortMode.NEWEST, media, grid, kept, creatorBrowsingSources)
+) = ForYouEnvironment(settings, selectedSources = emptySet(), SortMode.NEWEST, media, grid, kept, creatorBrowsing)

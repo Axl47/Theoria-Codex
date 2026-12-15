@@ -1,5 +1,6 @@
 package com.theoriacodex.data.checks
 
+import com.theoriacodex.data.repository.CheckResult
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
@@ -43,7 +44,7 @@ class GroupedCreatorUnitsTest {
         f.follows.followMembers(listOf(a, b))
         f.follows.recordChecks(
             f.settings.observeSettings().first().followedCreators.associate {
-                it.membershipId to listOf(post(it.creator.source, "x1"), post(it.creator.source, "x2"))
+                it.membershipId to CheckResult(listOf(post(it.creator.source, "x1"), post(it.creator.source, "x2")), 10L)
             },
             10L,
         )

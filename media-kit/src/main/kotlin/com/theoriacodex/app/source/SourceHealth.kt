@@ -125,7 +125,7 @@ private suspend fun checkSourcesInBackground(check: SiteHealthCheck, sources: ()
     sources().forEach { source ->
         val presentation = source.presentation()
         runCatchingPreservingCancellation {
-            check.check(presentation.referer, mapOf("User-Agent" to presentation.userAgent), countChallenges = source.isCustom)
+            check.check(presentation.referer, mapOf("User-Agent" to presentation.userAgent), countChallenges = source.isCustomSite)
         }
     }
 }

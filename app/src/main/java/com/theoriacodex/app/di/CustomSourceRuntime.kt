@@ -7,7 +7,6 @@ import com.theoriacodex.app.source.SourcePresentation
 import com.theoriacodex.app.source.SourcePresentationCatalog
 import com.theoriacodex.app.source.customSourcePresentation
 import com.theoriacodex.app.sourceauth.SiteCredentialsStore
-import com.theoriacodex.data.repository.SiteProfileRepository
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.source.ProtocolFamily
@@ -17,6 +16,7 @@ import com.theoriacodex.sources.custom.SiteRequestContext
 import com.theoriacodex.sources.http.SourceHttpClient
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,7 +45,7 @@ data class CustomSourceSnapshot(val revision: Long, val sites: List<CustomSiteSt
 }
 
 internal class CustomSourceRuntime(
-    profiles: SiteProfileRepository,
+    profiles: Flow<List<SiteProfile>>,
     private val credentials: SiteCredentialsStore,
     private val families: SiteFamilyRegistry,
     private val http: SourceHttpClient,
@@ -65,7 +65,7 @@ internal class CustomSourceRuntime(
 
     init {
         scope.launch {
-            combine(profiles.observeProfiles(), credentials.changes) { stored, _ -> stored }
+            combine(profiles, credentials.changes) { stored, _ -> stored }
                 .collect { stored -> publish(build(stored)) }
         }
     }

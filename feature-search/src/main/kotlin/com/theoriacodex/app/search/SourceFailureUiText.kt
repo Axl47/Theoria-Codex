@@ -36,7 +36,7 @@ internal fun sourceOutageNotices(
 }
 
 internal fun List<SourceRunStatus>.siteNeedingKey(): SourceKey? =
-    firstOrNull { it.requiresAccount() && it.source.isCustom }?.source
+    firstOrNull { it.requiresAccount() && it.source.isCustomSite }?.source
 
 internal fun siteKeyFailureMessage(providerMessage: String, statuses: List<SourceRunStatus>): String =
     listOfNotNull(providerMessage.takeIf(String::isNotBlank), buildSourceAuthErrorMessage(statuses)).joinToString("\n")

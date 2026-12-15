@@ -39,6 +39,7 @@ class AppUsageTracker constructor(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val initialProfileId: String = DEFAULT_MAIN_PROFILE_ID,
     private val checkpointIntervalMs: Long = USAGE_CHECKPOINT_INTERVAL_MS,
+    private val flushPendingWrites: suspend () -> Unit = {},
 ) {
     private var intervalWallStart = clock.instant()
     private val events = Channel<UsageEvent>(capacity = Channel.UNLIMITED)
@@ -140,7 +141,7 @@ class AppUsageTracker constructor(
         if (!state.foreground) return state
         val nextStart = flushState(state)
         clearLiveUsage(state.profileId)
-        runCatchingPreservingCancellation { repository.flush() }
+        runCatchingPreservingCancellation { flushPendingWrites() }
         return state.copy(foreground = false, intervalStartedAtMs = nextStart)
     }
 

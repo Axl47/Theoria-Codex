@@ -3,6 +3,8 @@ package com.theoriacodex.sources.pixiv
 import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
+import com.theoriacodex.domain.model.SearchTerm
+import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.credentials.PixivAuthTokens
@@ -87,6 +89,23 @@ class PixivTagsAdapterTest {
         )
 
         assertEquals("this is a tag ラム(リゼロ) -nsfw", httpClient.lastGet?.query?.get("word"))
+    }
+
+    @Test
+    fun `a unified query reaches pixiv in its own spelling with repeated tags dropped (ADR 0010)`() {
+        val adapter = PixivSourceAdapter(httpClient = FakeHttpClient(), credentialsProvider = FakeCredentialsProvider())
+        val query = sampleQuery().copy(mode = QueryMode.Unified).withIncludeTermGroups(
+            listOf(
+                SearchTermGroup(listOf("saber_(fate)", "Saber", "ラム(リゼロ)").map(::SearchTerm)),
+                SearchTermGroup(listOf(SearchTerm("blue_hair"))),
+            ),
+        ).copy(excludeTerms = listOf("nsfw_(content)", "nsfw").map(::SearchTerm))
+
+        val translated = adapter.translateUnifiedQuery(query)
+
+        assertEquals(listOf(listOf("saber", "ラム(リゼロ)"), listOf("blue hair")), translated.includeTermGroups.map { group -> group.terms.map(SearchTerm::value) })
+        assertEquals(listOf("nsfw"), translated.excludeTags)
+        assertEquals(query.mode, translated.mode)
     }
 
     @Test

@@ -2,13 +2,18 @@ package com.theoriacodex.app.codex
 
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostTaxonomyTerm
+import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.tags.CREATOR_KEY_PREFIX
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CodexTagFilterTest {
@@ -93,10 +98,71 @@ class CodexTagFilterTest {
         val keys = index.tags.filter { it.tag in setOf("Boats", "fog") }.map { it.key }
         val pixiv = codexSearchTerms(posts, SourceKey.PIXIV)
         val danbooru = codexSearchTerms(posts, SourceKey.DANBOORU)
-        assertEquals(listOf("fog", "Boats"), pixiv.seededTerms(keys.reversed()).map(SearchTerm::value))
+        assertEquals(listOf("fog", "Boats"), pixiv.seededTerms(keys.reversed().map(::CodexSearchSeed), SourceKey.PIXIV).map(SearchTerm::value))
         val sources = listOf(SourceKey.DANBOORU, SourceKey.PIXIV)
-        assertEquals(SourceKey.PIXIV, seededSource(sources, mapOf(SourceKey.PIXIV to pixiv, SourceKey.DANBOORU to danbooru), keys))
+        assertEquals(SourceKey.PIXIV, seededSource(sources, mapOf(SourceKey.PIXIV to pixiv, SourceKey.DANBOORU to danbooru), keys.map(::CodexSearchSeed)))
         assertNull(seededSource(sources, mapOf(SourceKey.PIXIV to pixiv), emptyList()))
+    }
+
+    @Test fun `Search sites sections follow the post tag sheet, folding the general namespace only on tags and ignoring namespace case (ADR 0279)`() {
+        val terms = listOf(
+            SearchTerm("kuro", SearchFacet.ARTIST), SearchTerm("mika", SearchFacet.ARTIST, "tag"), SearchTerm("sea"),
+            SearchTerm("fog", sourceNamespace = "Tag"), SearchTerm("ears", sourceNamespace = "female"), SearchTerm("tail", sourceNamespace = "Female"),
+        )
+
+        val sections = codexTermSections(terms.map { CodexSearchTermOption(it, 1) }, "")
+
+        assertEquals(
+            listOf("Artists" to listOf("kuro"), "Artists" to listOf("mika"), "Tags" to listOf("sea", "fog"), "Female tags" to listOf("ears", "tail")),
+            sections.map { (label, options) -> label to options.map { it.term.value } },
+        )
+    }
+
+    @Test fun `a linked creator seeds Search sites under their own name on the chosen source (ADR 0279)`() {
+        val primary = CreatorProfile(SourceKey.PIXIV, "ミカ", profileId = "9")
+        val linked = CreatorProfile(SourceKey.DANBOORU, "Pikazo", uploadsQuery = "mika_pikazo")
+        val aliases = listOf(listOf(primary, linked))
+        val drawn = testPost(sourcePostId = "11", canonicalTags = listOf("sea"), authorName = null, creatorProfile = primary)
+        val traced = testPost(
+            source = SourceKey.DANBOORU, sourcePostId = "12", canonicalTags = listOf("sea"), authorName = null,
+            taxonomy = listOf(PostTaxonomyTerm("sea"), PostTaxonomyTerm("mika_pikazo", SearchFacet.ARTIST)),
+        )
+        val library = listOf(drawn, traced)
+        val key = CREATOR_KEY_PREFIX + aliases.creatorKey(primary).key
+        val filter = CodexTagFilter(CodexTagIndex(CodexSourceTags(library, aliases)), listOf(key), {}, sheet = null, onSheetChange = {})
+        val danbooru = codexSearchTerms(library, SourceKey.DANBOORU)
+
+        assertEquals(listOf(SearchTerm("mika_pikazo", SearchFacet.ARTIST)), danbooru.seededTerms(filter.searchSeeds, SourceKey.DANBOORU))
+        assertEquals(SourceKey.DANBOORU, seededSource(listOf(SourceKey.PIXIV, SourceKey.DANBOORU), mapOf(SourceKey.DANBOORU to danbooru), filter.searchSeeds))
+    }
+
+    @Test fun `Search sites built for earlier posts cannot add or draw until the posts on screen are indexed (ADR 0247)`() {
+        val sources = setOf(SourceKey.PIXIV, SourceKey.DANBOORU)
+        val earlier = CodexTagIndex(CodexSourceTags(posts))
+        val later = posts + testPost(sourcePostId = "10", canonicalTags = listOf("rain"), authorName = null)
+        val rebuilt = CodexTagIndex(CodexSourceTags(later))
+        val earlierOptions = codexSiteSearchOptions(earlier.source, sources)
+        fun filter(index: CodexTagIndex, shown: List<Post>) =
+            CodexTagFilter(index, emptyList(), {}, sheet = CodexTagSheet.SearchSites, onSheetChange = {}, posts = shown)
+
+        assertTrue(filter(earlier, posts).canSearchSitesWith(earlierOptions))
+        assertFalse(filter(earlier, later).canSearchSitesWith(earlierOptions))
+        assertFalse(filter(rebuilt, later).canSearchSitesWith(earlierOptions))
+        assertTrue(filter(rebuilt, later).canSearchSitesWith(codexSiteSearchOptions(rebuilt.source, sources)))
+    }
+
+    @Test fun `Smart Codex Search sites uses only the Codex's members even when the tag index covers the whole Library (ADR 0247)`() {
+        val sources = setOf(SourceKey.PIXIV, SourceKey.DANBOORU)
+        val library = listOf(fog, harbor)
+        val members = listOf(fog)
+        val libraryIndex = CodexTagIndex(CodexSourceTags(library))
+        val options = codexSiteSearchOptions(libraryIndex.source, sources, members)
+        val filter = CodexTagFilter(libraryIndex, emptyList(), {}, sheet = CodexTagSheet.SearchSites, onSheetChange = {}, posts = library)
+
+        assertEquals(listOf(SourceKey.PIXIV), options.sources.map(CodexSearchSourceOption::source))
+        assertTrue(filter.canSearchSitesWith(options, members))
+        assertTrue(filter.canSearchSitesWith(options, members.toList()))
+        assertFalse(filter.canSearchSitesWith(options, library))
     }
 
     private fun general(tag: String, score: Float) = PredictedTag(tag, score, PredictedTag.Kind.GENERAL)
