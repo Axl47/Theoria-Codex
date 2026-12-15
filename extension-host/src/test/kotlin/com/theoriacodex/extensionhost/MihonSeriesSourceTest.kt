@@ -256,6 +256,17 @@ class MihonSeriesSourceTest {
     }
 
     @Test
+    fun `a chapter's pages are pictures even when their address names no file type`() = runTest {
+        source.chapters = listOf(chapter("Chapter 1", "/c/1"))
+        source.pages = listOf(Page(0, imageUrl = "https://cdn.test/page?id=12"), Page(1, imageUrl = "https://cdn.test/2.jpg"))
+        val listed = series.entries(Series(SeriesId(series.key, "/s"), "Series"), emptyList()).entries.single()
+
+        val pages = (series.media(listed) as EntryMedia.Pages).pages
+
+        assertEquals(listOf("image/*", "image/*"), pages.map { it.mime })
+    }
+
+    @Test
     fun `failures map to the reasons built-in sources report (ADR 0060)`() = runTest {
         assertEquals(SourceFailureReason.RATE_LIMITED, failureOf(HttpException(429)))
         assertEquals(SourceFailureReason.UNKNOWN, failureOf(NoSuchMethodError("missing")))

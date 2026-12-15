@@ -5,9 +5,6 @@ import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.sources.common.htmlFragmentToText
 import com.theoriacodex.sources.common.parseEpochMs
 import com.theoriacodex.sources.common.parseHtml
-import com.theoriacodex.sources.common.requireSuccess
-import com.theoriacodex.sources.common.sourceCall
-import com.theoriacodex.sources.http.SourceHttpClient
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -33,20 +30,7 @@ internal fun parseGelbooruAccountProfile(html: String, siteUrl: String): Account
     return details.takeIf { it != AccountDetails() }
 }
 
-suspend fun fetchGelbooruProfileOwner(
-    http: SourceHttpClient,
-    creatorId: String,
-    headers: Map<String, String>,
-): String? = sourceCall {
-    val response = http.get(
-        GelbooruSite.GELBOORU.apiUrl,
-        query = mapOf("page" to "account", "s" to "profile", "id" to creatorId),
-        headers = headers,
-    )
-    parseGelbooruProfileOwner(response.requireSuccess("Gelbooru profile failed").body)
-}
-
-private fun parseGelbooruProfileOwner(html: String): String? {
+internal fun parseGelbooruProfileOwner(html: String): String? {
     OffMainWork.note(OffMainWork.SOURCE_PARSE)
     return PROFILE_OWNER.find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
 }

@@ -249,6 +249,24 @@ class RoomVisualSimilarityStorageTest {
         assertNull(database.openHelper.readableDatabase.query("SELECT 1 FROM post_visual_signatures").use { if (it.moveToFirst()) 1 else null })
     }
 
+    @Test fun `the predicted-tag count equals what predictedTags returns, even beside a row whose source no longer parses (ADR 0097)`() = runTest {
+        val library = RoomCodexLikesRepository(database)
+        val signatures = RoomVisualSignatureRepository(database)
+        library.addItems(library.ensureCodex("saved", "Saved").codexId, listOf("a", "b", "c", "older").map(::post))
+        signatures.putVision(listOf(vision("a", "m1", tags = listOf(tag("sky", 0.9f))), vision("b", "m1"), vision("c", "m1", tags = null), vision("older", "m2")))
+        database.openHelper.writableDatabase.apply {
+            execSQL("INSERT INTO posts (source, source_post_id, payload_json) VALUES ('no such source!', 'x', '{}')")
+            execSQL(
+                "INSERT INTO post_visual_signatures (source, source_post_id, phash_checked, indexed_at_epoch_ms, model_id, predicted_tags) " +
+                    "VALUES ('no such source!', 'x', 0, 0, 'm1', '500 g sky')",
+            )
+        }
+
+        assertEquals(setOf(id("a"), id("b")), signatures.predictedTags("m1").keys)
+        assertEquals(signatures.predictedTags("m1").size, signatures.predictedTagCount("m1"))
+        assertEquals(signatures.predictedTags("m2").size, signatures.predictedTagCount("m2"))
+    }
+
     @Test fun `analyses of posts that do not play stop waiting for frames and count as analysed (ADR 0017)`() = runTest {
         val library = RoomCodexLikesRepository(database)
         val signatures = RoomVisualSignatureRepository(database)

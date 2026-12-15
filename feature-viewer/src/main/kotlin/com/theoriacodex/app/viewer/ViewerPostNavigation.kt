@@ -15,13 +15,14 @@ data class ViewerPostNavigation(
     val sourceIndices: List<Int>,
     val currentIndex: Int,
     val stripAnchorIndex: Int,
+    val stripPostId: PostId?,
     val branchAnchor: PostId?,
     val history: List<PostId>,
 ) {
     fun stripPosts(state: ViewerUiState, displayed: List<Post>): List<Post> {
         if (branchAnchor == null) return displayed
         if (state.queue.shown.isEmpty() && state.queue.entries.isEmpty()) return originalPosts
-        val anchor = originalPosts.getOrNull(stripAnchorIndex)?.id ?: branchAnchor
+        val anchor = stripPostId ?: branchAnchor
         val byId = state.pages.associate { it.post.id to it.post }
         return originalPosts.map { it.id }.inShownOrder(state, anchor).withQueue(state, anchor).mapNotNull(byId::get)
     }
@@ -32,26 +33,30 @@ data class ViewerPostNavigation(
 
 fun viewerPostNavigation(state: ViewerUiState, pendingPostId: PostId? = null): ViewerPostNavigation {
     val indicesById = state.pages.mapIndexed { index, page -> page.post.id to index }.toMap()
-    val originals = state.pages.filterNot { it.post.id in state.related.extraPostIds || it.post.id in state.queue.extraPostIds }
-    val originalPosts = originals.map { it.post }
+    val originalPosts = state.stream.mapNotNull { id -> indicesById[id]?.let { state.pages[it].post } }
     val currentId = state.currentPage?.post?.id
     val branch = state.related.navigation?.takeIf { currentId in it.postIds || pendingPostId in it.postIds }
     val history = (branch?.let { branchDisplayOrder(originalPosts, it, pendingPostId) } ?: originalPosts.map { it.id }).inShownOrder(state, currentId)
     val ids = history.withQueue(state, currentId)
     val indices = ids.mapNotNull(indicesById::get)
     val pages = indices.map(state.pages::get)
-    val anchor = when (currentId) {
-        in state.queue.extraPostIds -> currentId?.let(state::queueAnchor)
-        in state.related.extraPostIds -> state.related.navigation?.anchor
-        else -> currentId
-    }
+    val currentIndex = pages.indexOfFirst { it.post.id == currentId }.coerceAtLeast(0)
+    val anchor = state.streamAnchor()
     return ViewerPostNavigation(
         originalPosts = originalPosts, pages = pages, sourceIndices = indices,
-        currentIndex = pages.indexOfFirst { it.post.id == currentId }.coerceAtLeast(0),
+        currentIndex = currentIndex,
         stripAnchorIndex = originalPosts.indexOfFirst { it.id == anchor }.coerceAtLeast(0),
+        stripPostId = pages.subList(0, minOf(currentIndex + 1, pages.size)).lastOrNull { it.post.id !in state.related.extraPostIds }?.post?.id,
         branchAnchor = branch?.anchor,
         history = history,
     )
+}
+
+fun ViewerUiState.streamAnchor(): PostId? {
+    val currentId = currentPage?.post?.id
+    return currentId?.takeIf { it in stream }
+        ?: currentId?.takeIf { it in queue.extraPostIds }?.let(::queueAnchor)
+        ?: related.navigation?.anchor
 }
 
 private fun branchDisplayOrder(originals: List<Post>, branch: ViewerRelatedNavigation, pendingPostId: PostId?): List<PostId> {
@@ -65,12 +70,9 @@ private fun branchDisplayOrder(originals: List<Post>, branch: ViewerRelatedNavig
 }
 
 internal fun ViewerUiState.forOriginalNavigation(): ViewerUiState {
-    val extras = related.extraPostIds + queue.extraPostIds
-    if (extras.isEmpty()) return this
-    val originalPages = pages.filterNot { it.post.id in extras }
-    val currentId = currentPage?.post?.id
-    val selected = currentId?.takeUnless { it in extras }
-        ?: currentId?.takeIf { it in queue.extraPostIds }?.let(::queueAnchor)
-        ?: related.navigation?.anchor
+    val indicesById = pages.mapIndexed { index, page -> page.post.id to index }.toMap()
+    val originalPages = stream.mapNotNull { id -> indicesById[id]?.let(pages::get) }
+    if (originalPages == pages) return this
+    val selected = streamAnchor()
     return copy(pages = originalPages, currentPageIndex = originalPages.indexOfFirst { it.post.id == selected }.coerceAtLeast(0))
 }

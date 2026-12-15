@@ -43,6 +43,7 @@
     "*/src/main/**/media/MediaDurationCardState.kt",
     "*/src/main/**/recommend/ForYouScreen.kt",
     "*/src/main/**/search/SearchScreen.kt",
+    "*/src/main/**/search/SearchFilterSheet.kt",
     "*/src/main/**/search/SearchFeed.kt",
     "*/src/main/**/search/SearchResultCard.kt",
     "*/src/main/**/search/SearchResultsBody.kt",

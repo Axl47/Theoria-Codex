@@ -24,7 +24,7 @@ class ViewerChromeVisibilityTest {
         val visible = mutableStateOf(false)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            val stage = rememberViewerChromeStage(visible.value)
+            val stage = rememberViewerChromeStage(visible)
             Box { ViewerChromeVisibility(stage.value >= VIEWER_CHROME_STAGE_TOP_BAR, Modifier) { Button(onClick = {}) { Text("Dock") } } }
         }
         compose.runOnIdle { visible.value = true }

@@ -37,9 +37,13 @@ fun rememberSmartCodexMembers(
     val index = if (rule.tags.isEmpty()) null else rememberCodexTagIndex(library, predicted)
     val ready by likeness.ready.collectAsStateWithLifecycle()
     val predictions by predicted.collectAsStateWithLifecycle()
-    val lookAlikes by produceState<LookAlikes>(LookAlikes.Pending, rule.lookAlike, library, ready, predictions, scope) {
-        val anchor = rule.lookAlike
-        value = if (anchor == null || library == null) LookAlikes.Pending else LookAlikes.Done(lookAlikeIds(likeness, anchor, library, scope, predictions))
+    val revision by likeness.revision.collectAsStateWithLifecycle()
+    val lookAlikes by produceState<LookAlikes>(LookAlikes.Pending, rule, library, index, ready, predictions, scope, revision) {
+        value = if (rule.lookAlike == null || library == null) {
+            LookAlikes.Pending
+        } else {
+            LookAlikes.Done(smartLookAlikes(likeness, rule, library, index, scope, predictions))
+        }
     }
     if (library == null) return SmartCodexMembersState(null, null)
     val found = (lookAlikes as? LookAlikes.Done)?.ids

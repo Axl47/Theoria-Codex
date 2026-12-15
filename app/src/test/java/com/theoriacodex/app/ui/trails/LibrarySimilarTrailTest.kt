@@ -90,6 +90,20 @@ class LibrarySimilarTrailTest {
             }
         }
 
+    @Test fun `under Animated only a look-alike whose best copy is a still shows its animated copy, and without filters only the best copy (ADR 0245)`() =
+        runTest {
+            val (still, other) = post("still") to post("other")
+            val animated = post("animated").copy(canonicalTags = listOf("animated"))
+            val saved = listOf(still, animated, other).associateBy(Post::id)
+            val copies = listOf(PostId(SourceKey.PIXIV, "gone"), animated.id)
+            val likeness = FakeLikeness(LikenessSearch.Found(listOf(LibraryMatch(still.id, 0.9f, copies), LibraryMatch(other.id, 0.8f))))
+            suspend fun level(filters: SearchVisibilityFilters) =
+                librarySimilarTrailPager(likeness, seed, scope, filters, saved::get, FileMirrorIndex()).next().posts.map { it.id.sourcePostId }
+
+            assertEquals(listOf("animated"), level(SearchVisibilityFilters(animatedOnly = true)))
+            assertEquals(listOf("still", "other"), level(libraryTrailFilters(SearchVisibilityFilters())))
+        }
+
     @Test fun `a Library level keeps Animated only and never hides liked, saved or watched posts, and Similar specs such as For You's stay online (ADR 0245)`() {
         val parent = SearchVisibilityFilters(animatedOnly = true, hideLiked = true, hideSaved = true, hideWatched = true)
         val pager = TrailPager { error("unused") }
@@ -118,6 +132,7 @@ class LibrarySimilarTrailTest {
         val asked = ArrayList<Triple<Post, Set<PostId>, Boolean>>()
         val scopes = ArrayList<LibraryScope>()
         override val ready = MutableStateFlow(true)
+        override val revision = MutableStateFlow(0L)
 
         override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>): LikenessSearch {
             scopes += scope

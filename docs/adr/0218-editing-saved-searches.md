@@ -29,9 +29,11 @@ Editing reuses Search entirely, at the cost of an edit mode that lives only as l
 - `app-logic/src/main/kotlin/com/theoriacodex/app/search/state/SearchContract.kt`: `editingSavedSearchId`, `EditSavedSearch`, `EndSavedSearchEdit`, `OpenComposer`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchViewModel.kt`: `editSavedSearch`, `endSavedSearchEdit`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/SearchRoute.kt`: `SearchRoute`
-- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchScreen.kt`: `composerSavedSearches`, `savedSearchUpdate`, `SearchChromeState.closeComposer`, `SearchChromeState.applyDraft`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSavedEntries.kt`: `composerSavedSearches`, `savedSearchUpdate`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchScreen.kt`: `SearchChromeState.closeComposer`, `SearchChromeState.applyDraft`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposerModel.kt`: `ComposerSavedSearchAction`
-- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposer.kt`: `ComposerSavedSection`, `SavedSearchUpdateRow`, `ComposerTopBar`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposerSaved.kt`: `ComposerSavedSection`, `SavedSearchUpdateRow`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchComposer.kt`: `ComposerTopBar`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/SavedSearchRepository.kt`: `SavedSearchRepository.update`, `replaysAs`, `savedFor`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/recents/SavedSearchViewModel.kt`: `SavedSearchViewModel.update`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SavedSearchNewPosts.kt`: `resetSavedSearchNewPosts`, `SavedSearchNewPostsChecker.checkIfStale`

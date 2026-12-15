@@ -4,24 +4,17 @@ import com.theoriacodex.app.viewer.ViewerSeries
 
 internal const val VIEWER_SLIDESHOW_IMAGE_MS = 5_000L
 
-data class ViewerDwell(val startedAtMs: Long? = null, val held: Boolean = false, val interacting: Boolean = false) {
-    fun elapsed(atMs: Long): Boolean = remainingMs(atMs) == 0L
-
-    fun remainingMs(atMs: Long): Long? = when {
-        interacting -> null
-        startedAtMs == null -> 0L
-        else -> (startedAtMs + VIEWER_SLIDESHOW_IMAGE_MS - atMs).coerceAtLeast(0L)
-    }
-}
-
-internal val ViewerUiState.dwellApplies: Boolean
+internal val ViewerUiState.playsNext: Boolean
     get() = controls.playbackMode == ViewerPlaybackMode.NEXT && !controls.slideshow && series !is ViewerSeries.Watching
 
-internal fun ViewerUiState.restartsAtEnd(dwellElapsed: Boolean): Boolean =
-    dwellApplies && (controls.dwell.held || !dwellElapsed)
+internal val ViewerUiState.advancing: Boolean
+    get() = controls.slideshow || playsNext
 
-internal fun ViewerUiState.repeatsVideo(dwellElapsed: Boolean): Boolean =
-    loopsPlayback || controls.slideshow || restartsAtEnd(dwellElapsed)
+internal val ViewerUiState.advanceOpen: Boolean
+    get() = gateOpen && (controls.slideshow || (!controls.playNextHeld && !channel.paused))
+
+internal val ViewerUiState.repeatsVideo: Boolean
+    get() = loopsPlayback || advancing
 
 internal val ViewerUiState.autoAdvanceHeld: Boolean
-    get() = controls.dwell.held && dwellApplies
+    get() = controls.playNextHeld && playsNext

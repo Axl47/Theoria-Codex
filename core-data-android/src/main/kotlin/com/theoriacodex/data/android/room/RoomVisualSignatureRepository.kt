@@ -114,6 +114,13 @@ class RoomVisualSignatureRepository(
         }
     }
 
+    override suspend fun predictedTagCount(modelId: String): Int {
+        val rows = withContext(Dispatchers.IO) { dao.predictedTagKeys(modelId) }
+        return withContext(Dispatchers.Default) {
+            rows.mapNotNullTo(HashSet()) { row -> SourceKey.parse(row.source)?.let { PostId(it, row.sourcePostId) } }.size
+        }
+    }
+
     override fun observeVisionProgress(modelId: String): Flow<VisionProgress> =
         dao.observeVisionProgress(modelId, MAX_FRAME_ATTEMPTS).map { VisionProgress(it.tagged, it.awaitingFrames, it.total) }.distinctUntilChanged()
 

@@ -1,8 +1,20 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
+import com.theoriacodex.data.storage.PostStorageCodec
+import com.theoriacodex.data.storage.PostStorageRecord
+import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
+import com.theoriacodex.domain.adapter.Page
+import com.theoriacodex.domain.adapter.SourceAdapter
+import com.theoriacodex.domain.adapter.SourceAdapterRegistry
+import com.theoriacodex.domain.adapter.SourceCapabilities
+import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -12,6 +24,8 @@ import org.junit.Test
 
 class CreatorFollowsRepositoryTest {
     private val creator = CreatorProfile(SourceKey.PIXIV, "Artist", "42", uploadsQuery = "user:42")
+
+    private fun post(id: String, source: String = "PIXIV") = requireNotNull(PostStorageCodec.decode(PostStorageRecord(source = source, sourcePostId = id)))
 
     @Test fun `identity ignores display changes and remains source scoped (ADR 0019)`() = runTest {
         val settings = InMemorySettingsRepository()
@@ -23,47 +37,53 @@ class CreatorFollowsRepositoryTest {
         val oldMembership = repository.observe().first().single()
         repository.unfollow(listOf(creator))
         repository.follow(creator, emptyList())
-        repository.recordChecks(mapOf(oldMembership.membershipId to emptyList()), 123L)
+        repository.recordChecks(mapOf(oldMembership.membershipId to CheckResult(emptyList(), 123L)), 123L)
         assertEquals(null, repository.observe().first().single().checkedAtEpochMs)
     }
 
     @Test fun `check reports new ids and seeing them clears them`() = runTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
-        fun post(id: String) = requireNotNull(com.theoriacodex.data.storage.PostStorageCodec.decode(
-            com.theoriacodex.data.storage.PostStorageRecord(source = "PIXIV", sourcePostId = id)))
         repository.follow(creator, listOf(post("old")))
         val follow = repository.observe().first().single()
-        repository.recordChecks(mapOf(follow.membershipId to listOf(post("new"), post("old"), post("new"))), 42L)
+        repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("new"), post("old"), post("new")), 42L)), 42L)
         assertEquals(1, repository.observe().first().single().newPostCount)
         repository.markSeen(setOf("PIXIV:new"))
         assertEquals(0, repository.observe().first().single().newPostCount)
         repository.unfollow(listOf(creator))
-        repository.recordChecks(mapOf(follow.membershipId to listOf(post("later"))), 43L)
+        repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("later")), 43L)), 43L)
         assertTrue(repository.observe().first().isEmpty())
     }
 
     @Test fun `a post seen on the profile before a check lists it never counts as new (ADR 0019)`() = runTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
-        fun post(id: String) = requireNotNull(com.theoriacodex.data.storage.PostStorageCodec.decode(
-            com.theoriacodex.data.storage.PostStorageRecord(source = "PIXIV", sourcePostId = id)))
         repository.follow(creator, listOf(post("old")))
         val follow = repository.observe().first().single()
         repository.markShown(creator, listOf("posted after the check"))
-        repository.recordChecks(mapOf(follow.membershipId to listOf(post("posted after the check"), post("unseen"), post("old"))), 42L)
+        repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("posted after the check"), post("unseen"), post("old")), 42L)), 42L)
         assertEquals(listOf("unseen"), repository.observe().first().single().newPostIds.map { it.sourcePostId })
     }
 
     @Test fun `following marks the posts it was shown as seen, so only later posts count as new (ADR 0019)`() = runTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
-        fun post(id: String, source: String = "PIXIV") = requireNotNull(com.theoriacodex.data.storage.PostStorageCodec.decode(
-            com.theoriacodex.data.storage.PostStorageRecord(source = source, sourcePostId = id)))
 
         repository.follow(creator, listOf(post("shown"), post("elsewhere", source = "GELBOORU"), post("also shown")))
         val follow = repository.observe().first().single()
-        repository.recordChecks(mapOf(follow.membershipId to listOf(post("later"), post("shown"), post("also shown"))), 42L)
+        repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("later"), post("shown"), post("also shown")), 42L)), 42L)
 
         assertEquals(listOf("shown", "also shown"), follow.latestPostIds)
         assertEquals(1, repository.observe().first().single().newPostCount)
+    }
+
+    @Test fun `a follow check stamps its result when it arrived and keeps its start time as the claim (ADR 0152)`() = runTest {
+        val repository = CreatorFollowsRepository(InMemorySettingsRepository())
+        repository.follow(creator, listOf(post("old")))
+
+        CreatorChecks(repository, CreatorPages(listOf(post("new"), post("old"))), clock = { 120L }).run(100L, { true }, CheckLanes(perSource = 1))
+
+        val follow = repository.observe().first().single()
+        assertEquals(120L, follow.checkedAtEpochMs)
+        assertEquals(100L, follow.attemptedAtEpochMs)
+        assertEquals(1, follow.newPostCount)
     }
 
     @Test fun `restore puts the removed record back in place unless the creator was followed again (ADR 0019)`() = runTest {
@@ -107,5 +127,18 @@ class CreatorFollowsRepositoryTest {
         assertEquals(follow, decoded.followedCreators.single())
         assertEquals(1, decoded.followedCreators.single().newPostCount)
         assertTrue(DurableJson.decodeFromString<SettingsStoreRecord>("{}").toDomain().followedCreators.isEmpty())
+    }
+
+    private class CreatorPages(private val posts: List<Post>) : SourceAdapter, CreatorPostsSourceAdapter, SourceAdapterRegistry {
+        override val sourceKey = SourceKey.PIXIV
+        override val capabilities: SourceCapabilities get() = error("unused")
+        override suspend fun search(query: Query, pageToken: String?): Page<Post> = error("unused")
+        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = error("unused")
+        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = error("unused")
+        override suspend fun resolvePost(id: PostId): Post? = error("unused")
+        override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?) = Page(posts, null)
+        override fun availableSources() = setOf(sourceKey)
+        override fun adapterFor(sourceKey: SourceKey) = this
+        override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = error("unused")
     }
 }

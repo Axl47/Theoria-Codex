@@ -206,7 +206,7 @@ internal class CustomSitesControllerImpl(
     }
 
     override suspend fun checkVerification(source: SourceKey, userAgent: String): Boolean {
-        if (!source.isCustom) {
+        if (!source.isCustomSite) {
             val outageHosts = outages.outages.value.keys.filter(source::ownsHost).map { "https://$it/" }
             val targets = listOf(source.presentation().referer) + outageHosts
             return targets.none(outages::isSiteRateLimited) && targets.all { clearsChallenge(it, userAgent) }
@@ -224,7 +224,7 @@ internal class CustomSitesControllerImpl(
     }
 
     override suspend fun completeVerification(source: SourceKey, userAgent: String) {
-        if (source.isCustom) {
+        if (source.isCustomSite) {
             val profile = requireNotNull(find(source.id)) { "Verification needs a stored site" }
             profiles.update(source.id) { it.copy(headers = it.headers.copy(userAgent = userAgent), verifiedAtEpochMs = clock()) }
             val checked = lastChecks.remove(source.id)
