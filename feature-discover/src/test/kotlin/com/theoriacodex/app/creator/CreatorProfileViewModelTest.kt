@@ -2,22 +2,16 @@ package com.theoriacodex.app.creator
 
 import androidx.lifecycle.SavedStateHandle
 import com.theoriacodex.app.related.LikeToggleOutcome
-import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.loadedPosts
 import com.theoriacodex.app.related.requestOrNull
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.app.creator.state.CreatorAction
 import com.theoriacodex.data.repository.followKey
-import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.app.creator.state.CreatorEffect
 import com.theoriacodex.app.creator.state.CreatorFailureReason
 import com.theoriacodex.app.testing.testPost
-import com.theoriacodex.app.ui.routes.ViewerRelatedShelves
-import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CreatorProfile
-import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -321,26 +315,6 @@ class CreatorProfileViewModelTest {
     }
 
     @Test
-    fun `the Viewer opens and dismisses the creator feed's related shelf, and ignores feeds without one`() = runTest {
-        val seed = testPost(sourcePostId = "seed")
-        val engine = FakeCreatorRouteEngine().apply { openResults = listOf(seed) }
-        val owner = CreatorProfileViewModel(engine, SavedStateHandle(), this, CreatorRelatedLoader { listOf(testPost(sourcePostId = "similar")) })
-        owner.onAction(CreatorAction.OpenCreator(creator(SourceKey.PIXIV, "creator")))
-        advanceUntilIdle()
-        val shelves = ViewerRelatedShelves { source -> owner.takeIf { it.streamSource == source } }
-
-        listOf(ViewerStreamSource.SEARCH, ViewerStreamSource.FOR_YOU, ViewerStreamSource.CODEX).forEach { shelves.show(it, seed) }
-        advanceUntilIdle()
-        assertEquals(RelatedPostsUiState.Idle, owner.state.value.relatedPosts)
-        shelves.show(ViewerStreamSource.CREATOR_PROFILE, seed)
-        advanceUntilIdle()
-        assertEquals(listOf("similar"), owner.state.value.relatedPosts.loadedPosts.map { it.id.sourcePostId })
-        shelves.retry(ViewerStreamSource.CREATOR_PROFILE)
-        shelves.dismiss(ViewerStreamSource.CREATOR_PROFILE)
-        assertEquals(RelatedPostsUiState.Idle, owner.state.value.relatedPosts)
-    }
-
-    @Test
     fun `refresh and creator replacement cancel related loads and reject late results`() = runTest {
         for (replace in listOf(false, true)) {
             val seed = testPost(sourcePostId = "seed")
@@ -413,62 +387,5 @@ class CreatorProfileViewModelTest {
                 CreatorProfileViewModel.KEY_UPLOADS_QUERY to creator.uploadsQuery,
             )
         )
-    }
-}
-
-private class FakeCreatorRouteEngine : CreatorRouteEngine {
-    val openedCreators = mutableListOf<CreatorProfile>()
-    val pageTokens = mutableListOf<String>()
-    var openResults: List<Post> = emptyList()
-    var openCanLoadMore = false
-    var openError: String? = null
-    var pageResults: List<Post> = emptyList()
-    var pageError: String? = null
-    var capabilityAvailable = true
-    var supportedSources: Set<SourceKey>? = null
-    var firstOpenStarted: CompletableDeferred<Unit>? = null
-    var firstOpenRelease: CompletableDeferred<Unit>? = null
-    var firstOpenResults: List<Post> = emptyList()
-
-    override fun supports(creator: CreatorProfile): Boolean =
-        capabilityAvailable && supportedSources?.contains(creator.source) != false
-
-    override suspend fun load(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> {
-        if (pageToken != null) {
-            pageTokens += pageToken
-            pageError?.let { error(it) }
-            return Page(pageResults, null)
-        }
-        openedCreators += creator
-        openError?.let { error(it) }
-        val started = firstOpenStarted
-        val release = firstOpenRelease
-        if (openedCreators.size == 1 && started != null && release != null) {
-            withContext(NonCancellable) {
-                started.complete(Unit)
-                release.await()
-            }
-            return Page(firstOpenResults, null)
-        }
-        return Page(openResults, if (openCanLoadMore) "next" else null)
-    }
-
-    var seen: Set<String>? = null
-    var seenGate: CompletableDeferred<Unit>? = null
-
-    override suspend fun seenMarkKeys(members: List<CreatorProfile>): Set<String>? {
-        seenGate?.await()
-        return seen?.toSet()
-    }
-
-    override suspend fun resolvePost(postId: PostId): Post? = null
-}
-
-private class CreatorRelatedLoader(private val results: suspend () -> List<Post>) : RelatedPostsLoading {
-    val requests = mutableListOf<PostId>()
-    override fun supports(source: SourceKey): Boolean = source == SourceKey.PIXIV
-    override suspend fun load(seed: PostId): List<Post> {
-        requests += seed
-        return results()
     }
 }

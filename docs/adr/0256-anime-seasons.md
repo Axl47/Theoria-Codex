@@ -25,7 +25,7 @@ An anime with twelve seasons costs thirteen calls per refresh, sequential and in
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/AniyomiSeriesSource.kt`: `entries`, `mediaUpdates`, `SEASON_SEPARATOR`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/Series.kt`: `SeriesEntry`, `title`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesSwitch.kt`: `EntryMatcher`
-- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepository.kt`: `Release`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesRepository.kt`: `Release`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesSeasons.kt`: `seriesSeasons`, `SeasonHeaderLabel`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesPageViewModel.kt`: `selectSeason`, `download`, `deleteDownloads`
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/TheoriaRoomDatabase.java`: `MIGRATION_26_27`

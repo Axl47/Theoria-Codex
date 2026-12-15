@@ -10,6 +10,7 @@ import com.theoriacodex.domain.series.ExtensionAlerts
 import com.theoriacodex.domain.series.ExtensionRepos
 import com.theoriacodex.domain.series.InstalledExtension
 import com.theoriacodex.domain.series.RepoExtension
+import com.theoriacodex.domain.series.RepoListing
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
@@ -62,7 +63,7 @@ fun observeExtensionAlerts(
     channelFlow { changed.collectLatest { runCatchingPreservingCancellation { loadSources() }.onSuccess { send(it) } } },
     channelFlow {
         changed.collectLatest {
-            runCatchingPreservingCancellation { repos.available().extensions.count { it.status == RepoExtension.Status.UPDATE } }.onSuccess { send(it) }
+            runCatchingPreservingCancellation { repos.updateCount() }.onSuccess { send(it) }
         }
     }.onStart { emit(0) },
 ) { followed, sources, updates -> ExtensionAlerts(missingSeries(followed, sources).size, updates) }
@@ -96,8 +97,8 @@ private val WEB_SCHEMES = setOf("http", "https")
 
 private val SECOND_LEVEL_LABELS = setOf("co", "com", "net", "org", "ac", "gov", "edu", "ne", "or")
 
-internal fun missingExtensions(missing: List<Series>, listing: List<RepoExtension>): MissingExtensions {
-    val providers = listing.flatMap { extension -> extension.sources.map { it to extension } }
+internal fun missingExtensions(missing: List<Series>, listing: RepoListing): MissingExtensions {
+    val providers = listing.offers.flatMap { extension -> extension.sources.map { it to extension } }
         .groupBy({ it.first }, { it.second })
         .mapValues { (_, candidates) -> candidates.minBy { PROVIDER_PREFERENCE.indexOf(it.status) } }
     val (found, unlisted) = missing.partition { it.id.source in providers }

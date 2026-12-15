@@ -26,7 +26,7 @@ class ViewerVideoResumeJourneyTest : AppJourneyFixture() {
     }
 
     @Test
-    fun aSwipedToVideoShowsItsFrameAtItsResumePointAndKeepsItThroughTheSettle_adr_0181() = skippingTheEmulatorDecoder {
+    fun aSwipedToVideoShowsItsFrameAtItsResumePointAndKeepsItThroughTheSettle_adr_0181() {
         openSearchPost(FIRST_VIDEO, RECENT_SEARCH)
         waitFor("the first video plays past its resume threshold") { (timelineFraction(FIRST_VIDEO) ?: 0f) > RESUMED_FRACTION }
 

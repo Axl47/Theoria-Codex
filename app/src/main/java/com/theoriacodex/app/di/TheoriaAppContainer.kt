@@ -159,6 +159,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.theoriacodex.app.checks.currentUnitIds
 import com.theoriacodex.app.checks.observeUnitIds
+import com.theoriacodex.app.series.anyExtensionsToRefresh
 import com.theoriacodex.app.series.anythingToCheck
 import com.theoriacodex.app.series.keepSeriesUpdatesScheduled
 import com.theoriacodex.app.series.SeriesDownloadScheduler
@@ -737,9 +738,10 @@ internal class DefaultTheoriaAppContainer(
         if (checksScheduling != null) return
         checksScheduling = durableStoreScope.launch {
             val anySeries = series?.repository?.observeHasFollowed() ?: flowOf(false)
+            val anyExtensions = series?.let { anyExtensionsToRefresh(it.repos, it.extensionChanges) } ?: flowOf(false)
             keepSeriesUpdatesScheduled(
                 appContext,
-                anythingToCheck(anySeries, settingsRepository.observeSettings(), savedSearches.observeSavedSearches()),
+                anythingToCheck(anySeries, settingsRepository.observeSettings(), savedSearches.observeSavedSearches(), anyExtensions),
                 settingsRepository.observeSettings(),
             )
         }

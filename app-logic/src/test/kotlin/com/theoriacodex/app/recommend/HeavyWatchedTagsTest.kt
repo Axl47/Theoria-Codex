@@ -7,6 +7,7 @@ import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.StatisticsTagKey
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.tags.normalizeMatchToken
 import kotlin.math.pow
 import kotlin.random.Random
 import kotlinx.coroutines.flow.first
@@ -52,9 +53,25 @@ class HeavyWatchedTagsTest {
         assertEquals(emptyList<String>(), candidates.filter { capped.lift(source, it)!! > exact.lift(source, it)!! + 1e-9 })
     }
 
-    private fun recorded(): LifetimeStatistics = runBlocking {
+    @Test
+    fun `a tag watched under two spellings on a full source never reads fewer views than it had (ADR 0279)`() {
+        val occurrences = HashMap<String, Int>()
+        val respelled = watched.map { tags -> tags.map { tag -> if (occurrences.merge(tag, 1, Int::plus)!! % 2 == 0) tag.uppercase() else tag } }
+        val exact = inputs(
+            LifetimeStatistics(
+                watchedBySource = mapOf(source to respelled.size.toLong()),
+                watchedByTag = respelled.flatten().groupingBy { StatisticsTagKey(source, it) }.eachCount().mapValues { it.value.toLong() },
+            ),
+        )
+        val capped = inputs(recorded(respelled))
+
+        val tokens = kept.flatten().map(::normalizeMatchToken).distinct()
+        assertEquals(emptyList<String>(), tokens.filter { capped.watchedShareAtMost(source, it)!! < exact.watchedShare(source, it)!! - 1e-9 })
+    }
+
+    private fun recorded(posts: List<List<String>> = watched): LifetimeStatistics = runBlocking {
         val repository = InMemoryStatisticsRepository()
-        watched.forEach { repository.recordWatchedPost(DEFAULT_MAIN_PROFILE_ID, source, it.toSet()) }
+        posts.forEach { repository.recordWatchedPost(DEFAULT_MAIN_PROFILE_ID, source, it.toSet()) }
         repository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
     }
 

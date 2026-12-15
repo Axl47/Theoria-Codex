@@ -87,7 +87,7 @@ class ViewerChannelRulesTest {
     @Test fun `a video moves on at the first loop past five seconds, even in loop mode`() {
         var state = channel(post("a", VIDEO), post("b", IMAGE)).ready()
         assertEquals(ViewerPlaybackMode.LOOP, state.controls.playbackMode)
-        assertTrue(state.repeatsVideo(dwellElapsed = true))
+        assertTrue(state.repeatsVideo)
         now = 3_000L
         assertEquals(0, state.complete(looped = true).currentPageIndex)
         now = 6_000L
@@ -239,7 +239,7 @@ class ViewerChannelRulesTest {
 
     private fun ViewerUiState.complete(looped: Boolean = false): ViewerUiState {
         val media = requireNotNull(currentMedia)
-        return act(ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, now, looped))
+        return act(ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, looped))
     }
 
     private fun post(id: String, vararg kinds: String): Post {

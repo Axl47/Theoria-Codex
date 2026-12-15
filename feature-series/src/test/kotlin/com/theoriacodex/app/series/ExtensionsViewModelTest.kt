@@ -275,6 +275,11 @@ internal class FakeExtensionRepos : ExtensionRepos {
         return RepoListing(now, problems)
     }
 
+    override suspend fun updateCount(): Int {
+        if (failing) error("health unreadable")
+        return offered.count { it.status == RepoExtension.Status.UPDATE }
+    }
+
     override suspend fun install(repo: String, packageName: String): String? {
         installed += packageName
         refusing[packageName]?.let { return it }

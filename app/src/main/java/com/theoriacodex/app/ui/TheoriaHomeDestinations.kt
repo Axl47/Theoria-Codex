@@ -96,7 +96,7 @@ internal fun SearchDestination(shell: TheoriaShell, search: SearchScope = shell.
             onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(SEARCH_FEED_FAB_CONTEXT, updated) },
             callbacks = SearchRouteCallbacks(
                 onBack = if (initial != null) ({ shell.navController.popBackStack() }) else null,
-                onOpenSavedSearch = { shell.openSavedSearch(it, search) },
+                onOpenSavedSearch = { shell.openSearch(it.search, scope = search) },
                 onSaveSearch = shell.owners.savedSearches::save,
                 onUpdateSavedSearch = { saved, search -> shell.owners.savedSearches.update(saved.id, search) },
                 onManageSavedSearches = { shell.overlays.showSavedSearchManagement = true },
