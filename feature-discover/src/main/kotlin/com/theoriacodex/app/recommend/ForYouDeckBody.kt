@@ -86,14 +86,14 @@ private fun ForYouDeck(
         )
     }
     val feedShare = remember(feed.posts) { feedTagShare(feed.posts) }
-    val creatorBrowsingSources = config.creatorBrowsingSources
+    val creatorBrowsing = config.creatorBrowsing
     TriageDeckScreen(
         deck = level.deck,
         query = level.query,
         support = config.support,
         callbacks = deckCallbacks,
         showTopBar = false,
-        cardFooter = { post -> ForYouCardFooter(owner, level, post, feedShare, lanes, creatorBrowsingSources) },
+        cardFooter = { post -> ForYouCardFooter(owner, level, post, feedShare, lanes, creatorBrowsing) },
         endContent = end,
     )
 }

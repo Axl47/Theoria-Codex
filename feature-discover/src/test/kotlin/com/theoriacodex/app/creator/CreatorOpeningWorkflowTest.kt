@@ -11,13 +11,9 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.stubs.StubAdapterRegistry
-import com.theoriacodex.sources.http.SourceHttpClient
-import com.theoriacodex.sources.http.SourceHttpResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -57,24 +53,33 @@ class CreatorOpeningWorkflowTest {
         assertNull(workflow.fromDeepLink(link(SourceKey.PIXIV), emptySet()))
     }
 
-    @Test fun `creator links retain native identities and Gelbooru author query`() = runTest {
-        for (source in listOf(SourceKey.PIXIV, SourceKey.HITOMI, SourceKey.GELBOORU)) {
-            val opened = withContext(Dispatchers.Default) { workflow(source, { null }).fromDeepLink(link(source), setOf(source)) }
-            assertEquals("owner", opened?.profileId)
-            assertEquals(when (source) {
-                SourceKey.HITOMI -> "artist:owner"
-                SourceKey.GELBOORU -> "user:author_name"
-                else -> "owner"
-            }, opened?.uploadsQuery)
-        }
+    @Test fun `a creator link opens whatever creator its adapter makes of it`() = runTest {
+        val opened = workflow(SourceKey.NHENTAI, { null }, { id -> creator(id, SourceKey.NHENTAI) })
+            .fromDeepLink(link(SourceKey.NHENTAI), setOf(SourceKey.NHENTAI))
+        assertEquals(creator("owner", SourceKey.NHENTAI), opened)
     }
 
-    private fun creator(id: String) = CreatorProfile(SourceKey.PIXIV, id, id, uploadsQuery = id)
-    private fun link(source: SourceKey) = ExternalCreatorDeepLink(source, source.id, "owner", "https://example.test/owner")
-    private fun workflow(source: SourceKey, resolve: suspend (PostId) -> Post?): CreatorOpeningWorkflow {
+    @Test fun `a creator link that fails, hangs or leads to an unbrowseable creator opens nothing`() = runTest {
+        suspend fun opened(fromLink: suspend (String) -> CreatorProfile?) =
+            workflow(SourceKey.PIXIV, { null }, fromLink).fromDeepLink(link(SourceKey.PIXIV), setOf(SourceKey.PIXIV))
+        assertNull(opened { null })
+        assertNull(opened { throw java.io.IOException("offline") })
+        assertNull(opened { awaitCancellation() })
+        assertNull(opened { id -> creator(id).copy(uploadsQuery = null) })
+    }
+
+    private fun creator(id: String, source: SourceKey = SourceKey.PIXIV) = CreatorProfile(source, id, id, uploadsQuery = id)
+    private fun link(source: SourceKey) = ExternalCreatorDeepLink(source, source.id, "owner")
+    private fun workflow(
+        source: SourceKey,
+        resolve: suspend (PostId) -> Post?,
+        fromLink: suspend (String) -> CreatorProfile? = { error("No creator link") },
+    ): CreatorOpeningWorkflow {
         val stubs = StubAdapterRegistry()
         val adapter = object : SourceAdapter by requireNotNull(stubs.adapterFor(source)), CreatorPostsSourceAdapter {
             override suspend fun resolvePost(id: PostId) = resolve(id)
+            override fun supportsCreator(creator: CreatorProfile) = creator.uploadsQuery != null
+            override suspend fun creatorFromLink(linkedId: String) = fromLink(linkedId)
             override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?) = Page<Post>(emptyList(), null)
         }
         val registry = object : SourceAdapterRegistry {
@@ -82,14 +87,6 @@ class CreatorOpeningWorkflowTest {
             override fun adapterFor(sourceKey: SourceKey) = adapter.takeIf { sourceKey == source }
             override fun unifiedOrchestrator() = stubs.unifiedOrchestrator()
         }
-        val http = object : SourceHttpClient {
-            override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse {
-                assertEquals(mapOf("page" to "account", "s" to "profile", "id" to "owner"), query)
-                assertTrue(headers.isNotEmpty())
-                return SourceHttpResponse(200, "<a href='?tags=user:author_name'>Posts</a>")
-            }
-            override suspend fun postForm(url: String, form: Map<String, String>, headers: Map<String, String>): SourceHttpResponse = error("Read only")
-        }
-        return CreatorOpeningWorkflow(registry, http)
+        return CreatorOpeningWorkflow(registry)
     }
 }

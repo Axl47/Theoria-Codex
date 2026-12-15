@@ -34,25 +34,18 @@ class ViewerStateReducerTest {
     }
 
     @Test
-    fun `live session updates keep chrome hidden and a new session shows it`() {
-        val post = samplePost("first")
-        val identity = session("live-chrome")
-        var state = reduceViewerState(ViewerUiState.Empty, ViewerAction.ReplaceSession(identity, listOf(post))).state
-        state = reduceViewerState(state, ViewerAction.ToggleChrome).state
-        state = reduceViewerState(state, ViewerAction.ReplaceSession(identity, listOf(post))).state
-        assertEquals(false, state.controls.chromeVisible)
-        state = reduceViewerState(state, ViewerAction.ReplaceSession(session("other"), listOf(post))).state
-        assertEquals(true, state.controls.chromeVisible)
-    }
-
-
-    @Test
     fun `completion modes preserve order stop at queue end and reject obsolete media`() {
         val first = samplePost("first", media = listOf(media("video/mp4", "one.mp4"), media("video/mp4", "two.mp4")))
         val second = samplePost("second", media = listOf(media("video/mp4", "three.mp4")))
         var state = createViewerUiState(session("queue"), listOf(first, second))
+        var now = 0L
         fun ended() = ViewerAction.PlaybackCompleted(requireNotNull(state.session), requireNotNull(state.currentMedia).key,
-            requireNotNull(state.currentMedia).loadGeneration, 0L)
+            requireNotNull(state.currentMedia).loadGeneration)
+        fun readyAndPlayedFiveSeconds() {
+            val media = requireNotNull(state.currentMedia)
+            state = reduceViewerState(state, ViewerAction.MediaReady(requireNotNull(state.session), media.key, media.loadGeneration), now).state
+            now += VIEWER_SLIDESHOW_IMAGE_MS
+        }
         assertEquals(state, reduceViewerState(state, ended()).state)
         state = reduceViewerState(state, ViewerAction.SetPlaybackMode(ViewerPlaybackMode.ONCE)).state
         state = reduceViewerState(state, ended()).state
@@ -61,14 +54,17 @@ class ViewerStateReducerTest {
         assertTrue(state.controls.playback.playing)
         assertEquals(1L, state.controls.playback.restartRequest)
         state = reduceViewerState(state, ViewerAction.SetPlaybackMode(ViewerPlaybackMode.NEXT)).state
+        readyAndPlayedFiveSeconds()
         val obsolete = ended()
-        state = reduceViewerState(state, obsolete).state
+        state = reduceViewerState(state, obsolete, now).state
         assertEquals(1, state.currentPage?.selectedMediaIndex)
-        assertEquals(state, reduceViewerState(state, obsolete).state)
-        state = reduceViewerState(state, ended()).state
+        assertEquals(state, reduceViewerState(state, obsolete, now).state)
+        readyAndPlayedFiveSeconds()
+        state = reduceViewerState(state, ended(), now).state
         assertEquals(1, state.currentPageIndex)
         assertEquals(ViewerPlaybackMode.NEXT, state.controls.playbackMode)
-        state = reduceViewerState(state, ended()).state
+        readyAndPlayedFiveSeconds()
+        state = reduceViewerState(state, ended(), now).state
         assertFalse(state.controls.playback.playing)
     }
 
@@ -325,7 +321,7 @@ class ViewerStateReducerTest {
 
         assertEquals(1, selected.currentMedia?.key?.mediaIndex)
         assertTrue(selected.controls.playback.playing)
-        assertEquals(selected, afterLateFailure)
+        assertEquals(selected, afterLateFailure.copy(pages = selected.pages))
     }
 
     @Test

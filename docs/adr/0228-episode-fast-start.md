@@ -34,7 +34,7 @@ Playback starts with the first usable server instead of the slowest, and the ser
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoRecovery.kt`: `ViewerVideoKey`, `ViewerVideoRecovery`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaSession.kt`: `createViewerMediaSession`, `VIEWER_SESSION_WITHHELD_COMMANDS`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerNextEpisode.kt`: `ViewerNextEpisode`, `nextEpisodeAfter`, `ViewerQueuedEpisode`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerStartedPlayback`, `startMs`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayback.kt`: `ViewerStartedPlayback`, `startMs`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerEpisodeHandoff.kt`: `ViewerEpisodeHandoff`, `queue`, `parks`, `claim`, `forget`, `VIEWER_EPISODE_HANDOFF_MS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayerPool.kt`: `acquire`, `queueNext`, `recycle`
 

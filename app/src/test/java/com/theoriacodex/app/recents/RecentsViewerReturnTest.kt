@@ -2,6 +2,7 @@ package com.theoriacodex.app.recents
 
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -23,6 +24,7 @@ import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,23 +51,24 @@ class RecentsViewerReturnTest {
 
     private val feed = ViewerReturnTestFeed()
 
-    private fun showAllView(): ViewerReturnTransition {
+    private fun search(hash: String, age: Long) = RecentSearchEntry(
+        query = Query(QueryMode.Unified, listOf("night"), emptyList(), SortMode.NEWEST, null, null),
+        queryHash = hash, searchedAtEpochMs = now - age, kind = RecentSearchKind.SOURCE, sources = listOf(SourceKey.GELBOORU),
+    )
+
+    private fun showAllView(older: List<RecentPostEntry> = emptyList()): ViewerReturnTransition {
         val transition = ViewerReturnTransition()
-        val search = RecentSearchEntry(
-            query = Query(QueryMode.Unified, listOf("night"), emptyList(), SortMode.NEWEST, null, null),
-            queryHash = "split", searchedAtEpochMs = now - 2, kind = RecentSearchKind.SOURCE, sources = listOf(SourceKey.GELBOORU),
-        )
-        val watched = listOf(first, neighbor, otherRow)
         compose.setContent {
             CompositionLocalProvider(LocalViewerReturnTransition provides transition) {
                 feed.Content {
                     RecentsScreen(
-                        watchedPosts = watched, codexPosts = emptyList(), searches = listOf(search),
+                        watchedPosts = listOf(first, neighbor, otherRow) + older, codexPosts = emptyList(), searches = listOf(search("split", 2)),
                         activity = listOf(
                             RecentActivityEntry.Watched(first), RecentActivityEntry.Watched(neighbor),
-                            RecentActivityEntry.Search(search), RecentActivityEntry.Watched(otherRow),
-                        ),
-                       
+                            RecentActivityEntry.Search(search("split", 2)), RecentActivityEntry.Watched(otherRow),
+                        ) + older.flatMap {
+                            listOf(RecentActivityEntry.Search(search(it.post.id.sourcePostId, 3)), RecentActivityEntry.Watched(it))
+                        },
                         onGoToSearch = {},
                         onOpenWatchedPost = { _, _ -> }, onOpenCodexPost = { _, _ -> }, onOpenSearch = {}, onClear = {},
                     )
@@ -86,4 +89,14 @@ class RecentsViewerReturnTest {
     @Test fun `swiping to a neighbor in the row lands on that card`() = assertLandsOnCard(showAllView(), neighbor.post.id)
 
     @Test fun `swiping to a post in another row lands on that card`() = assertLandsOnCard(showAllView(), otherRow.post.id)
+
+    @Test fun `Back from a post Recents does not hold scrolls to the row of the post it followed (ADR 0131)`() {
+        val older = (0 until 12).map { entry("older-$it", 4L + it) }
+        val transition = showAllView(older)
+        val followed = searchCardTestTag(older.last().post.id)
+        compose.onNodeWithTag(followed).assertDoesNotExist()
+        feed.closeViewerOnto(compose, transition, entry("queued", 0).post.id, fallback = older.last().post.id)
+        compose.onNodeWithTag(followed).assertIsDisplayed()
+        compose.runOnIdle { assertNull(transition.targetBounds) }
+    }
 }

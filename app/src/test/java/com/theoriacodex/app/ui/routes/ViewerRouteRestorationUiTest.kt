@@ -95,6 +95,26 @@ class ViewerRouteRestorationUiTest {
         }
     }
 
+    @Test fun `Back on a queued post hands the return the post it followed (ADR 0131)`() {
+        val transition = ViewerReturnTransition()
+        transition.openedFrom("grid", post = post.id)
+        val queue = ViewerQueue()
+        val owner = testViewerOwner(SavedStateHandle(), queue = queue)
+        val queued = post.copy(id = post.id.copy(sourcePostId = "queued"))
+        var dismissed = false
+        withRoute(liveOwner = owner, onDismiss = { dismissed = true }, wrap = { route ->
+            CompositionLocalProvider(LocalViewerReturnTransition provides transition) { route() }
+        }) {
+            compose.runOnIdle { queue.playNext(queued) }
+            compose.waitUntilSettled { owner.state.value.pages.size == 2 }
+            compose.runOnIdle { owner.onAction(ViewerAction.SelectPage(1)) }
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilSettled { dismissed }
+            assertEquals(queued.id, transition.request?.postId)
+            assertEquals(post.id, transition.fallback)
+        }
+    }
+
     @Test fun `Back dismisses while a media retry still waits on the provider`() {
         val owner = testViewerOwner(SavedStateHandle())
         val recovery = CompletableDeferred<com.theoriacodex.domain.model.Post?>()

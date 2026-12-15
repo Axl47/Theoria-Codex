@@ -63,6 +63,7 @@ import com.theoriacodex.app.viewer.ViewerTrail
 import com.theoriacodex.app.ui.trails.ViewerLevel
 import com.theoriacodex.app.viewer.ViewerViewModel
 import com.theoriacodex.app.viewer.newViewerPosts
+import com.theoriacodex.app.viewer.streamAnchor
 import com.theoriacodex.app.viewer.ViewerMediaRecoveryRequest
 import com.theoriacodex.app.viewer.recoverMedia
 import com.theoriacodex.app.viewer.state.ViewerAction
@@ -186,6 +187,7 @@ internal fun ViewerRoute(
         factory = MediaDurationRouteViewModel.factory(dependencies.mediaDurationCoordinator, "viewer"),
     )
     val viewerState by viewerOwner.state.collectAsStateWithLifecycle()
+    val viewerChrome = viewerOwner.chrome.collectAsStateWithLifecycle()
     val session by viewerOwner.session.collectAsStateWithLifecycle()
     RetainViewerPosts(viewerReturn, viewerState.pages, retains = !level.isFork)
     val restoration = rememberViewerSessionRestoration(viewerOwner, latestDependencies)
@@ -197,7 +199,7 @@ internal fun ViewerRoute(
     ViewerLiveSourceMergeEffect(viewerOwner, session, liveSourceState)
     LaunchedEffect(viewerOwner) { viewerOwner.followQueue() }
     CollectRouteEffects(viewerOwner.effects) { effect ->
-        handleViewerEffect(effect, viewerOwner, latestEffectCallbacks.value, latestDependencies, viewerReturn?.takeUnless { latestLevel.value.isFork }?.let { transition -> { post: PostId -> transition.begin(post, returnEntryId) } }, routeScope, mediaRetries)
+        handleViewerEffect(effect, viewerOwner, latestEffectCallbacks.value, latestDependencies, viewerReturn?.takeUnless { latestLevel.value.isFork }?.let { transition -> { post: PostId, fallback: PostId? -> transition.begin(post, returnEntryId, fallback) } }, routeScope, mediaRetries)
     }
     ViewerUsageTargetEffect(session?.context, viewerState, dependencies.onCodexUsageTargetChanged)
 
@@ -218,6 +220,7 @@ internal fun ViewerRoute(
     val related = rememberViewerRelatedPosts(activeSession, liveSourceState)
     ViewerScreen(
         uiState = viewerState,
+        chrome = viewerChrome,
         host = rememberViewerScreenHost(viewerOwner, durationOwner.takeUnless { seriesSession }, screenCallbacks, latestDependencies, latestEffectCallbacks, routeScope),
         config = config,
         saveToCodexQuery = activeSession?.saveQuery,
@@ -469,9 +472,9 @@ internal suspend fun appendLiveSourcePosts(
     background: CoroutineContext = Dispatchers.Default,
 ) {
     val session = viewerOwner.session.value ?: return
-    val basis = viewerOwner.state.value.pages
+    val basis = viewerOwner.state.value.stream
     val appended = withContext(background) {
-        liveSourceState.visiblePostsFor(session)?.let { incoming -> newViewerPosts(basis.map { it.post }, incoming) }
+        liveSourceState.visiblePostsFor(session)?.let { incoming -> newViewerPosts(basis, incoming) }
     }
     if (!appended.isNullOrEmpty()) viewerOwner.appendSessionPosts(session, basis, appended)
     val snapshot = liveSourceState.matching(session)?.takeIf { session.liveSearchBinding }
@@ -486,7 +489,7 @@ private suspend fun handleViewerEffect(
     viewerOwner: ViewerViewModel,
     callbacks: ViewerRouteEffectCallbacks,
     dependencies: State<ViewerRouteDependencies>,
-    beginReturn: ((PostId) -> Unit)?,
+    beginReturn: ((PostId, PostId?) -> Unit)?,
     routeScope: CoroutineScope,
     mediaRetries: Mutex,
 ) {
@@ -519,7 +522,7 @@ private suspend fun handleViewerEffect(
             viewerOwner.clearSession(retainPresentation = true)
             dependencies.value.sessionRetentionOwner.clear()
             callbacks.onDismiss()
-            currentState.currentPage?.post?.id?.let { beginReturn?.invoke(it) }
+            currentState.currentPage?.post?.id?.let { post -> beginReturn?.invoke(post, currentState.streamAnchor().takeIf { it != post }) }
         }
     }
 }

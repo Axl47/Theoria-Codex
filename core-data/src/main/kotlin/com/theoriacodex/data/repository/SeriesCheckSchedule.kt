@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.checks.UnitAlertRules
+import com.theoriacodex.domain.series.SeriesKind
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
@@ -12,18 +14,45 @@ private const val RECENT_RELEASES = 10
 
 private const val FEWEST_RELEASES = 3
 
-internal fun checkWait(entries: List<StoredSeriesEntry>, now: Long): Duration? {
-    val releases = entries.mapNotNull { it.entry.uploadedAtEpochMs }.sortedDescending().take(RECENT_RELEASES)
+internal data class ReleaseHistory(val uploads: List<Long>, val firstListedAt: Long, val lastFoundAt: Long)
+
+internal fun List<EntryFacts>.releaseHistory(kind: SeriesKind): ReleaseHistory? {
+    val listed = filter(EntryFacts::listed).ifEmpty { return null }
+    val copies = if (kind == SeriesKind.MANGA) listed.copyGroups(EntryFacts::number, EntryFacts::group) else emptyMap()
+    val uploads = listed.chapters(copies, EntryFacts::number).mapNotNull { chapter -> chapter.mapNotNull { it.uploadedAtEpochMs }.minOrNull() }
+    return ReleaseHistory(
+        uploads.sortedDescending().take(RECENT_RELEASES),
+        firstListedAt = listed.minOf { it.firstSeenAtEpochMs },
+        lastFoundAt = listed.maxOf { it.firstSeenAtEpochMs },
+    )
+}
+
+internal fun checkWait(history: ReleaseHistory, now: Long): Duration? {
+    val releases = history.uploads
     if (releases.size < FEWEST_RELEASES) return null
     val gap = releases.zipWithNext(Long::minus).sorted().let { it[it.size / 2] }
-    val firstListed = entries.minOf { it.firstSeenAtEpochMs }
-    val lastFound = entries.maxOf { it.firstSeenAtEpochMs }.takeIf { it > firstListed } ?: Long.MIN_VALUE
+    val lastFound = history.lastFoundAt.takeIf { it > history.firstListedAt } ?: Long.MIN_VALUE
     val quiet = now - maxOf(releases.first(), lastFound)
     return (maxOf(gap, quiet) / CHECKS_PER_RELEASE_GAP).milliseconds.coerceAtMost(SERIES_CHECK_CEILING)
 }
 
-internal inline fun isCheckDue(checkedAt: Long?, runEvery: Duration, now: Long, entries: () -> List<StoredSeriesEntry>): Boolean {
+internal inline fun isCheckDue(checkedAt: Long?, runEvery: Duration, now: Long, history: () -> ReleaseHistory?): Boolean {
     val elapsed = now - (checkedAt ?: return true)
     if (elapsed < 0 || elapsed.milliseconds + runEvery > SERIES_CHECK_CEILING) return true
-    return elapsed.milliseconds + runEvery > (checkWait(entries(), now) ?: return true)
+    return elapsed.milliseconds + runEvery > (history()?.let { checkWait(it, now) } ?: return true)
+}
+
+internal enum class CheckVerdict { DUE, NOT_DUE, HELD_BACK }
+
+internal inline fun checkVerdict(
+    checkedAt: Long?,
+    lastTried: Long?,
+    skipped: Boolean,
+    runEvery: Duration?,
+    now: Long,
+    history: () -> ReleaseHistory?,
+): CheckVerdict = when {
+    skipped && !UnitAlertRules.skippedCheckDue(lastTried, now) -> CheckVerdict.HELD_BACK
+    runEvery == null || isCheckDue(checkedAt, runEvery, now, history) -> CheckVerdict.DUE
+    else -> CheckVerdict.NOT_DUE
 }

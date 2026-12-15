@@ -95,8 +95,8 @@ suspend fun prepareViewerPostsForLaunch(
     return posts.toMutableList().apply { this[startIndex] = resolved }
 }
 
-fun newViewerPosts(current: List<Post>, incoming: List<Post>): List<Post> {
+fun newViewerPosts(known: Collection<PostId>, incoming: List<Post>): List<Post> {
     if (incoming.isEmpty()) return emptyList()
-    val seen = current.mapTo(mutableSetOf()) { post -> "${post.id.source.id}:${post.id.sourcePostId}" }
-    return incoming.filter { post -> seen.add("${post.id.source.id}:${post.id.sourcePostId}") }
+    val seen = known.toHashSet()
+    return incoming.filter { post -> seen.add(post.id) }
 }

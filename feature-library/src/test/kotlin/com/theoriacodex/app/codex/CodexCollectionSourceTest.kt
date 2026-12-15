@@ -7,6 +7,7 @@ import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.InMemoryCodexRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -54,6 +56,7 @@ class CodexCollectionSourceTest {
         var fails = false
         val likeness = object : PictureLikeness {
             override val ready = MutableStateFlow(true)
+            override val revision = MutableStateFlow(0L)
             override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
             override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
             override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()
@@ -80,6 +83,29 @@ class CodexCollectionSourceTest {
         repository.addItem("a", testPost(sourcePostId = "later"))
         runCurrent()
         assertEquals(setOf(PostId(SourceKey.PIXIV, "look-alike")), seen.last()["a"])
+    }
+
+    @Test fun `the cleaning sheet asks for look-alikes again when picture signatures change (ADR 0278)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        listOf("target", "a").forEach { repository.ensureCodex(it, it) }
+        var found = emptySet<PostId>()
+        val likeness = object : PictureLikeness by PictureLikeness.None {
+            override val ready = MutableStateFlow(true)
+            override val revision = MutableStateFlow(0L)
+            override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) =
+                comparisonCodexIds.associateWith { found }
+        }
+        val seen = mutableListOf<Map<String, Set<PostId>>>()
+        backgroundScope.launch {
+            observeCodexCleaningCopies(repository, likeness, "target", listOf("a"), StandardTestDispatcher(testScheduler)).collect { seen += it }
+        }
+        runCurrent()
+        assertEquals(mapOf("a" to emptySet<PostId>()), seen.last())
+
+        found = setOf(PostId(SourceKey.PIXIV, "rehashed"))
+        likeness.revision.value++
+        runCurrent()
+        assertEquals(mapOf("a" to found), seen.last())
     }
 
     @Test fun `the cleaning Review deck shows the exact same posts first, then look-alikes, and nothing else (ADR 0245)`() {
@@ -128,6 +154,27 @@ class CodexCollectionSourceTest {
         assertEquals(0.95 * 12 / 13, score, 0.000001)
         assertEquals(emptyMap<String, Double>(), source.observeSaveRelevance(emptySet(), posts).first())
         assertEquals(emptyMap<String, Double>(), source.observeSaveRelevance(setOf("target"), emptyList()).first())
+    }
+
+    @Test fun `every profile's Codices keep their posts, with only the other profiles' read outside the snapshot (ADR 0296)`() = runTest {
+        val stored = InMemoryCodexRepository()
+        val outside = mutableSetOf<String>()
+        val repository = object : CodexRepository by stored {
+            override fun observeLibraryPosts(codexIds: Set<String>): Flow<List<Post>> = stored.observeLibraryPosts(codexIds.onEach(outside::add))
+        }
+        val theirs = ProfileLibraryIds.codex("other", "theirs")
+        val ids = setOf("mine", "empty", theirs).onEach { repository.ensureCodex(it, it) }
+        repository.addItems("mine", listOf(testPost(sourcePostId = "one"), testPost(sourcePostId = "shared")))
+        repository.addItems(theirs, listOf(testPost(sourcePostId = "shared"), testPost(sourcePostId = "two")))
+        val source = CodexCollectionSource(repository, folder.root, InMemoryCacheRepository())
+        val expected = mapOf("mine" to setOf("one", "shared"), "empty" to emptySet(), theirs to setOf("shared", "two"))
+
+        listOf(DEFAULT_MAIN_PROFILE_ID to setOf(theirs), "other" to setOf("mine", "empty")).forEach { (profileId, others) ->
+            outside.clear()
+            val saved = source.observeSavedLibrary(flowOf(profileId), ids).first()
+            assertEquals(expected, saved.mapValues { (_, posts) -> posts.map { it.id.sourcePostId }.toSet() })
+            assertEquals(others, outside)
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

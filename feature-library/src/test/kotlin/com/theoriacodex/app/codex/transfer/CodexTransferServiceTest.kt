@@ -137,6 +137,21 @@ class CodexTransferServiceTest {
     }
 
     @Test
+    fun `an import names missing Custom Sites to add but never a missing extension (ADR 0293)`() = runTest {
+        val source = InMemoryCodexRepository()
+        val codex = source.ensureCodex("source", "Mixed")
+        listOf("custom_booru_example_org", "custom_mihon_123", "custom_aniyomi_456").forEach { id ->
+            source.addItem(codex.codexId, testPost(source = SourceKey.parseOrThrow(id), sourcePostId = "one"))
+        }
+        val service = CodexTransferService(source, InMemoryCodexLikesTransactions(codices = source), InMemoryCacheRepository(), emptyRegistry())
+        val exported = service.export(codex.codexId) as CodexExportResult.Success
+
+        val imported = service.importRaw(exported.payload.text, "target") as CodexImportResult.Success
+
+        assertEquals(listOf("booru.example.org"), imported.missingSiteHosts)
+    }
+
+    @Test
     fun `invalid and missing exports remain typed outcomes`() = runTest {
         val repository = InMemoryCodexRepository()
         val service = CodexTransferService(

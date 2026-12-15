@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.graphics.toPixelMap
@@ -66,7 +65,7 @@ class ViewerVerticalGalleryTest {
     )
     private val next = gallery.copy(id = PostId(SourceKey.NHENTAI, "next"), media = listOf(page))
     private val actions = mutableListOf<ViewerAction>()
-    private val state = mutableStateOf(createViewerUiState(ViewerSessionIdentity("vertical"), listOf(gallery, next)))
+    private val state = ViewerTestState(createViewerUiState(ViewerSessionIdentity("vertical"), listOf(gallery, next)))
 
     @Before fun failImageLoads() { installFailingLoader() }
     @After fun resetCoil() = Coil.reset()
@@ -80,9 +79,10 @@ class ViewerVerticalGalleryTest {
                 MaterialTheme {
                     ViewerScreen(
                         uiState = state.value,
+                        chrome = state.chrome,
                         host = ViewerScreenHost(onAction = { action ->
                             actions += action
-                            state.value = reduceViewerState(state.value, action).state
+                            state.onAction(action)
                         }),
                         config = ViewerScreenConfig(galleryReadingModes = modes),
                     )
@@ -127,7 +127,7 @@ class ViewerVerticalGalleryTest {
         }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
-        state.value = reduceViewerState(state.value, ViewerAction.SetSlideshow(true)).state
+        state.onAction(ViewerAction.SetSlideshow(true))
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(FRAME_MS * 3)
         compose.waitForIdle()
@@ -151,6 +151,16 @@ class ViewerVerticalGalleryTest {
         assertTrue(actions.any { it is ViewerAction.PrepareDismiss })
     }
 
+    @Test fun `a pull that closes the Viewer leaves the media where it was let go (ADR 0288)`() {
+        show()
+        val page = compose.onNodeWithContentDescription("Page 1")
+        val top = page.fetchSemanticsNode().positionInRoot.y
+        compose.onRoot().performTouchInput { swipeDown(startY = centerY - height / 4f, endY = centerY + height / 4f) }
+        compose.waitForIdle()
+        assertTrue(actions.any { it is ViewerAction.Dismiss })
+        assertTrue(page.fetchSemanticsNode().positionInRoot.y > top)
+    }
+
     @Test fun `a page that fails to load in a vertical gallery is reported to the Viewer`() {
         show()
         compose.runOnIdle { assertEquals(ViewerMediaKey(gallery.id, 0), state.value.mediaError?.mediaKey) }
@@ -167,15 +177,16 @@ class ViewerVerticalGalleryTest {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
+                    chrome = state.chrome,
                     host = ViewerScreenHost(
-                        onAction = { state.value = reduceViewerState(state.value, it).state },
+                        onAction = state::onAction,
                         onVisibleMediaChanged = { post, number, _ -> if (post.id == gallery.id) recorded += number },
                     ),
                     config = ViewerScreenConfig(galleryReadingModes = mapOf(gallery.id to GalleryReadingMode.VERTICAL)),
                 )
             }
         }
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.ResolutionCompleted(session, gallery)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, gallery)) }
         compose.waitForIdle()
         compose.runOnIdle {
             assertEquals(4, state.value.currentPage?.selectedMediaIndex)
@@ -192,15 +203,16 @@ class ViewerVerticalGalleryTest {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
+                    chrome = state.chrome,
                     host = ViewerScreenHost(
-                        onAction = { state.value = reduceViewerState(state.value, it).state },
+                        onAction = state::onAction,
                         onVisibleMediaChanged = { post, _, _ -> if (post.id == gallery.id) reported += post.media.size },
                     ),
                     config = ViewerScreenConfig(galleryReadingModes = mapOf(gallery.id to GalleryReadingMode.VERTICAL)),
                 )
             }
         }
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.ResolutionCompleted(session, gallery)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, gallery)) }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals("reported page counts $reported", gallery.media.size, reported.lastOrNull()) }
     }
@@ -232,7 +244,7 @@ class ViewerVerticalGalleryTest {
             series = ViewerSeries.Reading(GalleryReadingMode.VERTICAL, pageFractions = mapOf(gallery.id to ViewerPageFraction(2, 0.5f))),
         )
         show()
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.ResolutionCompleted(session, gallery)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, gallery)) }
         compose.waitForIdle()
         compose.runOnIdle { land() }
         compose.waitForIdle()
@@ -255,7 +267,7 @@ class ViewerVerticalGalleryTest {
         compose.runOnIdle { land() }
         compose.mainClock.advanceTimeBy(FRAME_MS * 10)
         compose.waitForIdle()
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.ResolutionCompleted(session, gallery)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, gallery)) }
         compose.mainClock.advanceTimeBy(FRAME_MS * 10)
         compose.waitForIdle()
 
@@ -289,8 +301,9 @@ class ViewerVerticalGalleryTest {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
+                    chrome = state.chrome,
                     host = ViewerScreenHost(
-                        onAction = { state.value = reduceViewerState(state.value, it).state },
+                        onAction = state::onAction,
                         onVisibleMediaChanged = { post, number, offset -> if (post.id == gallery.id) reported += number to offset },
                     ),
                     config = ViewerScreenConfig(galleryReadingModes = mapOf(gallery.id to GalleryReadingMode.VERTICAL)),
@@ -319,8 +332,9 @@ class ViewerVerticalGalleryTest {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
+                    chrome = state.chrome,
                     host = ViewerScreenHost(
-                        onAction = { state.value = reduceViewerState(state.value, it).state },
+                        onAction = state::onAction,
                         onVisibleMediaChanged = { post, number, offset -> if (post.id == gallery.id) reported += number to offset },
                     ),
                     config = ViewerScreenConfig(galleryReadingModes = mapOf(gallery.id to GalleryReadingMode.VERTICAL)),
@@ -354,7 +368,7 @@ class ViewerVerticalGalleryTest {
 
         assertEquals(0, state.value.currentPageIndex)
         assertEquals(null, state.value.controls.panel)
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.ResolutionCompleted(session, gallery)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, gallery)) }
         compose.onNodeWithContentDescription("Loading pages").assertDoesNotExist()
     }
 
@@ -372,7 +386,7 @@ class ViewerVerticalGalleryTest {
         assertTrue(actions.any { it is ViewerAction.PrepareDismiss })
 
         compose.runOnIdle {
-            state.value = reduceViewerState(state.value, ViewerAction.ResolutionFailed(session, gallery.id, "offline", recoverable = true)).state
+            state.onAction(ViewerAction.ResolutionFailed(session, gallery.id, "offline", recoverable = true))
         }
         compose.onNodeWithText("Next").assertExists()
         compose.onNodeWithContentDescription("Loading pages").assertDoesNotExist()
@@ -391,7 +405,7 @@ class ViewerVerticalGalleryTest {
             down(Offset(centerX, centerY + height / 4f))
             repeat(10) { moveBy(Offset(0f, -height / 20f)) }
         }
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.ResolutionCompleted(session, gallery)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, gallery)) }
         compose.waitForIdle()
         compose.onRoot().performTouchInput { up() }
         compose.waitForIdle()
@@ -405,9 +419,9 @@ class ViewerVerticalGalleryTest {
         compose.waitForIdle()
         val before = pagePosition()
         assertTrue("scrolled past page 1: $before", before.first > 1)
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.ToggleOverview).state }
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
         compose.onNodeWithText("Vertical").assertIsDisplayed()
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.ToggleOverview).state }
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
         compose.waitForIdle()
         assertEquals(before, pagePosition())
     }
@@ -436,7 +450,7 @@ class ViewerVerticalGalleryTest {
         val strips = gallery.copy(width = 3000, height = 400, media = (1..30).map { page.copy(localPath = "/missing/strip-$it.jpg") })
         state.value = createViewerUiState(ViewerSessionIdentity("short"), listOf(strips, next))
         show()
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.SelectMedia(10)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.SelectMedia(10)) }
         compose.waitForIdle()
         assertEquals(10, state.value.currentPage?.selectedMediaIndex)
     }
@@ -444,7 +458,7 @@ class ViewerVerticalGalleryTest {
     @Test fun `pages resizing as they load leave the selected page alone`() {
         val land = installGatedLoader(width = 300, height = 100)
         show()
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.SelectMedia(3)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.SelectMedia(3)) }
         compose.waitForIdle()
         actions.clear()
         compose.runOnIdle { land() }
@@ -478,13 +492,14 @@ class ViewerVerticalGalleryTest {
 
     @Test fun `the overview switches a gallery's reading mode`() {
         val chosen = mutableListOf<Pair<PostId, GalleryReadingMode>>()
-        state.value = reduceViewerState(state.value, ViewerAction.ToggleOverview).state
+        state.onAction(ViewerAction.ToggleOverview)
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
+                    chrome = state.chrome,
                     host = ViewerScreenHost(
-                        onAction = { state.value = reduceViewerState(state.value, it).state },
+                        onAction = state::onAction,
                         onGalleryReadingModeSelected = { id, mode -> chosen += id to mode },
                     ),
                 )
@@ -502,7 +517,7 @@ class ViewerVerticalGalleryTest {
             createViewerUiState(ViewerSessionIdentity("animated"), listOf(animated)), ViewerAction.ToggleOverview,
         ).state
         compose.setContent {
-            MaterialTheme { ViewerScreen(uiState = state.value, host = ViewerScreenHost(onAction = {})) }
+            MaterialTheme { ViewerScreen(uiState = state.value, chrome = state.chrome, host = ViewerScreenHost(onAction = {})) }
         }
         compose.onNodeWithText("Right to left").assertIsDisplayed()
         assertEquals(0, compose.onAllNodes(hasText("Vertical")).fetchSemanticsNodes().size)

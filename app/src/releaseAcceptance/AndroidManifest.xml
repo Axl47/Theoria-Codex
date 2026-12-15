@@ -7,5 +7,8 @@
         <activity
             android:name="com.theoriacodex.app.acceptance.VisionAcceptanceActivity"
             android:exported="true" />
+        <activity
+            android:name="com.theoriacodex.app.acceptance.ChecksAcceptanceActivity"
+            android:exported="true" />
     </application>
 </manifest>

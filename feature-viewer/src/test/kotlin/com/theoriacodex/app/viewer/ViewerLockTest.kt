@@ -5,7 +5,6 @@ import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -21,7 +20,6 @@ import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
-import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.createViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.ImageRef
@@ -69,10 +67,9 @@ class ViewerLockTest {
         assertTrue(state.controls.locked)
         assertTrue(state.controls.fillScreen)
         assertNull(state.controls.panel)
-        assertTrue(state.controls.chromeVisible)
 
         val key0 = requireNotNull(state.currentMedia).key
-        state = reduceViewerState(state, ViewerAction.PlaybackCompleted(identity, key0, 0L, 0L)).state
+        state = reduceViewerState(state, ViewerAction.PlaybackCompleted(identity, key0, 0L)).state
         assertEquals(1, state.currentPageIndex)
         assertTrue(state.controls.locked)
         assertTrue(state.controls.fillScreen)
@@ -167,17 +164,18 @@ class ViewerLockTest {
         compose.onNodeWithTag(VIEWER_UNLOCK_TAG).assertIsDisplayed()
     }
 
-    private fun showWatchingScreen(onDismiss: () -> Unit = {}): androidx.compose.runtime.MutableState<ViewerUiState> {
-        val state = mutableStateOf(
+    private fun showWatchingScreen(onDismiss: () -> Unit = {}): ViewerTestState {
+        val state = ViewerTestState(
             createViewerUiState(identity, uiEpisodes, requiresResolution = { true }, series = ViewerSeries.Watching(seriesTitle = "Series")),
         )
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
+                    chrome = state.chrome,
                     host = ViewerScreenHost(onAction = { action ->
                         if (action is ViewerAction.PrepareDismiss || action is ViewerAction.Dismiss) onDismiss()
-                        state.value = reduceViewerState(state.value, action).state
+                        state.onAction(action)
                     }),
                 )
             }

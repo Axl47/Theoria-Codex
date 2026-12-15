@@ -75,7 +75,7 @@ class ViewerVideoExitTest {
         owner.replaceSession(session("watching", listOf(episode)).copy(series = series))
         compose.setContent {
             val uiState by owner.state.collectAsState()
-            MaterialTheme { if (shown.value) ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction)) }
+            MaterialTheme { if (shown.value) ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
         }
         compose.waitUntilSettled(5_000) { playerErrors.size == 1 }
     }

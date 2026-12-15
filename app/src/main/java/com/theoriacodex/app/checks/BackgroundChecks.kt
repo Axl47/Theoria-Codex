@@ -7,7 +7,9 @@ import com.theoriacodex.data.checks.UnitAlertRules
 import com.theoriacodex.data.repository.CheckLanes
 import com.theoriacodex.data.repository.CreatorChecks
 import com.theoriacodex.data.repository.CreatorFollowsRepository
+import com.theoriacodex.data.repository.FollowedCheck
 import com.theoriacodex.data.repository.FollowedCreator
+import com.theoriacodex.data.repository.SavedSearchNewPosts
 import com.theoriacodex.data.repository.newPostsCheckDue
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
@@ -32,7 +34,7 @@ internal suspend fun runBackgroundChecks(context: Context, container: TheoriaApp
     val skipped = skippedUnits(container, started)
     withTimeoutOrNull(RUN_BUDGET) {
         coroutineScope {
-            launch { stage("series") { checkSeries(container, runEvery, skipped, started) } }
+            launch { stage("series") { checkSeries(container, runEvery, skipped) } }
             launch { stage("creators") { checkCreators(container, started, skipped.members) } }
             launch { stage("searches") { checkSearches(container, started, skipped.members) } }
         }
@@ -46,21 +48,16 @@ private suspend fun stage(name: String, block: suspend () -> Unit) {
         .onFailure { Diagnostics.report("checks", "The background check of $name failed", it) }
 }
 
-private suspend fun checkSeries(container: TheoriaAppContainer, runEvery: Duration, skipped: Skipped, now: Long) {
+private suspend fun checkSeries(container: TheoriaAppContainer, runEvery: Duration, skipped: Skipped) {
     val series = container.series ?: return
     val timer = TimeSource.Monotonic.markNow()
-    val checkedAt = skipped.series.associateWith { series.repository.series(it)?.checkedAtEpochMs }
-    val eligible = eligibleSeries(series.repository.observeFollowedIds().first(), checkedAt, now)
-    val check = series.checkFollowed(runEvery, only = eligible)
-    Diagnostics.report(
-        "series",
-        "Checked ${check.checked} followed series in ${timer.elapsedNow().inWholeSeconds} s, " +
-            "${check.notDue} not due: ${check.updates.size} with new chapters or episodes, ${check.failed} failed",
-    )
+    val check = series.checkFollowed(runEvery, skipped = skipped.series)
+    Diagnostics.report("series", seriesCheckSummary(check, timer.elapsedNow().inWholeSeconds))
 }
 
-internal fun eligibleSeries(followed: List<SeriesId>, skippedCheckedAt: Map<SeriesId, Long?>, now: Long): Set<SeriesId> =
-    followed.filterTo(HashSet()) { id -> id !in skippedCheckedAt || UnitAlertRules.skippedCheckDue(skippedCheckedAt[id], now) }
+internal fun seriesCheckSummary(check: FollowedCheck, seconds: Long): String =
+    "Checked ${check.checked} followed series in $seconds s, ${check.notDue} not due, ${check.heldBack} held back: " +
+        "${check.updates.size} with new chapters or episodes, ${check.failed} failed"
 
 private class Skipped(val members: Set<String>, val series: Set<SeriesId>)
 
@@ -89,9 +86,10 @@ private suspend fun checkCreators(container: TheoriaAppContainer, now: Long, ski
     )
 }
 
+internal fun searchCheckDue(id: String, skipped: Set<String>, state: SavedSearchNewPosts, now: Long): Boolean =
+    id !in skipped || UnitAlertRules.skippedCheckDue(listOfNotNull(state.marks[id]?.checkedAtEpochMs, state.attempts[id]).maxOrNull(), now)
+
 private suspend fun checkSearches(container: TheoriaAppContainer, now: Long, skipped: Set<String>) {
-    val marks = container.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks
-    savedSearchChecker(container, listingOnly = true).checkIfStale(now) { entry ->
-        entry.id !in skipped || UnitAlertRules.skippedCheckDue(marks[entry.id]?.checkedAtEpochMs, now)
-    }
+    val state = container.data.uiRestoreRepository.observeSavedSearchNewPosts().first()
+    savedSearchChecker(container, listingOnly = true).checkIfStale(now) { entry -> searchCheckDue(entry.id, skipped, state, now) }
 }
