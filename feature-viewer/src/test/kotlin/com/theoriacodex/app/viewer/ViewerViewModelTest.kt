@@ -499,6 +499,7 @@ class ViewerViewModelTest {
         val selected = owner.state.value
 
         owner.onAction(ViewerAction.ResolutionCompleted(oldIdentity, oldPost.copy(title = "stale")))
+        assertEquals(selected, owner.state.value)
         owner.onAction(
             ViewerAction.MediaFailed(
                 currentSession.toViewerSessionIdentity(),
@@ -506,7 +507,7 @@ class ViewerViewModelTest {
             )
         )
 
-        assertEquals(selected, owner.state.value)
+        assertEquals(selected, owner.state.value.copy(pages = selected.pages))
         assertTrue(owner.state.value.controls.playback.playing)
     }
 

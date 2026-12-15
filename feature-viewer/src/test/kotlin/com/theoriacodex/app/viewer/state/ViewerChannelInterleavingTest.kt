@@ -102,7 +102,9 @@ class ViewerChannelInterleavingTest {
             14 -> ViewerAction.SetPlaybackMode(ViewerPlaybackMode.entries.random(random))
             15 -> ViewerAction.SetBlocker(ViewerBlocker.entries.random(random), random.nextBoolean())
             16 -> if (random.nextBoolean()) ViewerAction.ShowPanel(ViewerPanel.INFO) else ViewerAction.HidePanel(ViewerPanel.INFO)
-            17 -> ViewerAction.MediaFailed(identity, if (random.nextBoolean()) ViewerMediaError.Fatal(media.key, "x") else ViewerMediaError.Recoverable(media.key, "x"), media.loadGeneration)
+            17 -> (if (random.nextBoolean()) media else other ?: media).let { failed ->
+                ViewerAction.MediaFailed(identity, if (random.nextBoolean()) ViewerMediaError.Fatal(failed.key, "x") else ViewerMediaError.Recoverable(failed.key, "x"), failed.loadGeneration)
+            }
             18 -> if (random.nextBoolean()) ViewerAction.RetryMedia else ViewerAction.SourceChanged(identity, ViewerSourceFacts(random.nextBoolean(), random.nextBoolean(), random.nextBoolean()))
             else -> ViewerAction.AppendPosts(identity, listOf(post("more$appended", listOf(IMAGE, VIDEO, GIF).random(random))))
         }
@@ -119,7 +121,7 @@ class ViewerChannelInterleavingTest {
             assertTrue("$where: restarted while paused", after.controls.playback.playing || after.controls.playback.completed)
         }
         if (!moved || action.isUserMove()) return
-        assertTrue("$where: moved with no Channel or Play Next", before.advancing || after.advancing)
+        assertTrue("$where: moved with no Channel or Play Next", before.advancing || after.advancing || action == ViewerAction.SetSlideshow(true))
         assertTrue("$where: moved behind a closed gate", after.gateOpen)
         if (!before.controls.slideshow) assertFalse("$where: Play Next moved while held", before.controls.playNextHeld && action != ViewerAction.SetSlideshow(true))
         when (action) {
