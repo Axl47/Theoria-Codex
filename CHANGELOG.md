@@ -71,6 +71,8 @@
 
 ### Fixed
 
+- After the phone's clock was set back, automatic backup could stop, or delete the backup it had just saved. It could also stop after one backup timed out.
+- Settings could show Pixiv as not connected right after you signed in.
 - Playing a queued post while you browse More like this no longer reorders your feed: the next swipe goes on from the post you opened it on. Before, it could go back to posts you had already passed.
 - More like this on a feed post you played from the queue goes on with your feed afterwards. Before, the Viewer could stop at the last related post.
 - TalkBack now reads a failed search's error aloud when it appears. Before, only For You and creator pages did.

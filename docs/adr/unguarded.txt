@@ -37,7 +37,6 @@
 0151-likes-codex-sync-writes.md
 0153-pixiv-pkce-login.md
 0154-recents-history-behavior.md
-0155-settings-backup.md
 0156-settings-owner-and-pages.md
 0157-site-cookie-bridge.md
 0158-source-credential-storage.md

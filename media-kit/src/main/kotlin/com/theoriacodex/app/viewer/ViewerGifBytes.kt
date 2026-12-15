@@ -89,7 +89,7 @@ private fun gifSeed(context: Context, source: SourceKey, request: SpoolRequest):
 private suspend fun completeViewerGif(lease: SpoolLease): File =
     withTimeoutOrNull(GIF_DOWNLOAD_TIMEOUT_MS) { lease.awaitComplete() } ?: throw IOException("GIF download timed out")
 
-private fun gifRequest(source: SourceKey, location: String): SpoolRequest =
+internal fun gifRequest(source: SourceKey, location: String): SpoolRequest =
     SpoolRequest(normalizeMediaUrl(source, location) ?: location, source.requestHeaders())
 
 internal suspend fun viewerSpool(context: Context): MediaSpool = withContext(Dispatchers.IO) {

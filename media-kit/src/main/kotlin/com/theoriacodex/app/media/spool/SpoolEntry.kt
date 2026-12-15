@@ -11,6 +11,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,7 +38,7 @@ internal class SpoolRequest(
     val key: String = MessageDigest.getInstance("SHA-256")
         .digest(
             (listOf(url) + headers.filterKeys { name -> unkeyedHeaders.none { it.equals(name, ignoreCase = true) } }
-                .toSortedMap().map { (name, value) -> "$name: $value" }).joinToString("\n").toByteArray(),
+                .map { (name, value) -> "${name.lowercase(Locale.ROOT)}: $value" }.sorted()).joinToString("\n").toByteArray(),
         )
         .toHexString()
 }
