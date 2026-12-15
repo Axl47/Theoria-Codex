@@ -1,0 +1,21 @@
+{
+  "app-logic/src/main/kotlin/com/theoriacodex/app/media/PostMediaPolicy.kt": {"count": 2, "adr": "0112"},
+  "app-logic/src/main/kotlin/com/theoriacodex/app/search/SearchVisibilityFilters.kt": {"count": 1, "adr": "0080"},
+  "app-logic/src/main/kotlin/com/theoriacodex/app/search/state/SearchDraftReducer.kt": {"count": 1, "adr": "0139"},
+  "app-logic/src/main/kotlin/com/theoriacodex/app/statistics/WrappedRecapTags.kt": {"count": 4, "adr": "0242"},
+  "feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouLanes.kt": {"count": 1, "adr": "0133"},
+  "feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouSearchSupport.kt": {"count": 1, "adr": "0003"},
+  "feature-library/src/main/kotlin/com/theoriacodex/app/codex/transfer/CodexTransferService.kt": {"count": 1, "adr": "0293"},
+  "feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchDirectGallery.kt": {"count": 1, "adr": "0139"},
+  "feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchFeed.kt": {"count": 1, "adr": "0080"},
+  "feature-search/src/main/kotlin/com/theoriacodex/app/search/SourceFailureUiText.kt": {"count": 1, "adr": "0123"},
+  "feature-search/src/main/kotlin/com/theoriacodex/app/search/TagSuggestionStore.kt": {"count": 1, "adr": "0141"},
+  "feed-kit/src/main/kotlin/com/theoriacodex/app/search/SearchCoordinator.kt": {"count": 2, "adr": "0139"},
+  "feed-kit/src/main/kotlin/com/theoriacodex/app/search/SourceStatusRow.kt": {"count": 1, "adr": "0123"},
+  "media-kit/src/main/kotlin/com/theoriacodex/app/media/PostMedia.kt": {"count": 3, "adr": "0074"},
+  "media-kit/src/main/kotlin/com/theoriacodex/app/source/ExternalPostDeepLinks.kt": {"count": 1, "adr": "0123"},
+  "media-kit/src/main/kotlin/com/theoriacodex/app/source/SourceHealth.kt": {"count": 1, "adr": "0050"},
+  "media-kit/src/main/kotlin/com/theoriacodex/app/source/SourceLogo.kt": {"count": 1, "adr": "0115"},
+  "media-kit/src/main/kotlin/com/theoriacodex/app/source/SourceMetadata.kt": {"count": 13, "adr": "0115"},
+  "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/LazyMediaResolution.kt": {"count": 2, "adr": "0105"}
+}

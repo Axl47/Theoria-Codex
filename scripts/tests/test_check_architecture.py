@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import pathlib
 import sys
 import tempfile
@@ -586,6 +587,50 @@ class SingleOwnerBuilderTest(unittest.TestCase):
                 "feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesJobs.kt": "val job = JobInfo.Builder(7, component).build()\n",
             }),
         )
+
+
+class SourceNameInventoryRuleTest(unittest.TestCase):
+    shared = "feed-kit/src/main/kotlin/com/theoriacodex/app/feed/FeedPolicy.kt"
+    named = (
+        "import com.theoriacodex.domain.series.isExtensionSource\n"
+        "fun skips(post: Post) = post.id.source == SourceKey.PIXIV || post.id.source.isCustomSite\n"
+        "// SourceKey.HITOMI\n"
+        "val label = \"SourceKey.HITOMI\"\n"
+        "val sources = SourceKey.builtIns\n"
+    )
+
+    def failures(self, inventory: dict, text: str = named) -> list[str]:
+        self.assertIn(check_architecture.shared_code_names_only_inventoried_sources, check_architecture.RULES)
+        with main_sources({
+            check_architecture.SOURCE_NAME_INVENTORY: json.dumps(inventory),
+            "docs/adr/0074-media-quality-and-kind.md": "",
+            self.shared: text,
+            "feed-kit/src/test/kotlin/com/theoriacodex/app/feed/FeedPolicyTest.kt": self.named,
+            "core-sources/src/main/kotlin/com/theoriacodex/sources/PixivAdapter.kt": self.named,
+        }):
+            return check_architecture.shared_code_names_only_inventoried_sources()
+
+    def test_reports_shared_code_that_names_a_source_more_often_than_listed_adr_0294(self) -> None:
+        self.assertEqual([], self.failures({self.shared: {"count": 3, "adr": "0074"}}))
+        for inventory, allowed in (({self.shared: {"count": 2, "adr": "0074"}}, 2), ({}, 0)):
+            [failure] = self.failures(inventory)
+            self.assertIn(f"{self.shared} names sources 3 times where", failure)
+            self.assertIn(f"allows {allowed}; decide from what the post", failure)
+
+    def test_reports_an_inventory_count_above_what_the_file_names_adr_0294(self) -> None:
+        for text, count in ((self.named, 3), ("val offered = post.media\n", 0)):
+            [failure] = self.failures({self.shared: {"count": 4, "adr": "0074"}}, text)
+            self.assertIn(f"{self.shared} names sources {count} times where", failure)
+            self.assertIn("allows 4; lower its count", failure)
+
+    def test_reports_an_inventoried_file_that_is_gone_adr_0294(self) -> None:
+        gone = "feed-kit/src/main/kotlin/com/theoriacodex/app/feed/Gone.kt"
+        [failure] = self.failures({self.shared: {"count": 3, "adr": "0074"}, gone: {"count": 1, "adr": "0074"}})
+        self.assertIn(f"lists {gone}, which is not a shared source file", failure)
+
+    def test_reports_an_inventory_entry_without_its_record_adr_0294(self) -> None:
+        [failure] = self.failures({self.shared: {"count": 3, "adr": "9999"}})
+        self.assertIn(f"explains {self.shared} with ADR 9999, which docs/adr does not hold", failure)
 
 
 class FeedComputationContextRuleTest(unittest.TestCase):
