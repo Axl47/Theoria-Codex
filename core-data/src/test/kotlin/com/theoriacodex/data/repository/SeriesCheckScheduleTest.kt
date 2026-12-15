@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -65,6 +67,16 @@ class SeriesCheckScheduleTest {
         assertEquals(CheckVerdict.DUE, checkVerdict(yesterday, yesterday, skipped = false, runEvery = null, now, noHistory))
         assertEquals(CheckVerdict.DUE, checkVerdict(yesterday, yesterday, skipped = false, runEvery, now) { dated(0, 1, 2).releaseHistory(SeriesKind.MANGA) })
         assertEquals(CheckVerdict.NOT_DUE, checkVerdict(yesterday, yesterday, skipped = false, runEvery, now) { dated(700, 707, 714).releaseHistory(SeriesKind.MANGA) })
+    }
+
+    @Test
+    fun `a skipped series whose last check failed waits two days from that attempt, and a series that is not skipped is due again on the next run (ADR 0250)`() {
+        val runEvery = 6.hours
+        val failedYesterday = SeriesCheckFacts(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/s"), "S", now - 3 * day, now - day, dated(0, 1, 2))
+
+        assertEquals(CheckVerdict.HELD_BACK, failedYesterday.verdict(skipped = true, runEvery, now))
+        assertEquals(CheckVerdict.DUE, failedYesterday.copy(attemptedAtEpochMs = now - 3 * day).verdict(skipped = true, runEvery, now))
+        assertEquals(CheckVerdict.DUE, failedYesterday.verdict(skipped = false, runEvery, now))
     }
 
     @Test

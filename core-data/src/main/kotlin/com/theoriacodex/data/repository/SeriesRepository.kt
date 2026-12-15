@@ -98,6 +98,8 @@ interface SeriesRepository {
 
     suspend fun checkFacts(): List<SeriesCheckFacts> = observeFollowed().first().map { checkFactsOf(it.series, series(it.series.id)) }
 
+    suspend fun recordCheckAttempt(id: SeriesId, at: Long) = Unit
+
     fun observeResumableSeries(since: Long = Long.MIN_VALUE): Flow<List<ResumableSeries>> = flowOf(emptyList())
 
     fun observeSeries(id: SeriesId): Flow<StoredSeries?>

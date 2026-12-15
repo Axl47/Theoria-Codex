@@ -6,6 +6,7 @@ import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.seriesKind
+import kotlin.time.Duration
 
 data class SeriesCheckFacts(
     val id: SeriesId,
@@ -45,6 +46,9 @@ fun SeriesCheckFacts.unitInput(): SeriesCheckInput {
 private val EntryFacts.release: Release? get() = number?.let { Release(it, group, season) }
 
 internal fun SeriesCheckFacts.releaseHistory(): ReleaseHistory? = entries.releaseHistory(id.source.seriesKind)
+
+internal fun SeriesCheckFacts.verdict(skipped: Boolean, runEvery: Duration?, now: Long): CheckVerdict =
+    checkVerdict(checkedAtEpochMs, listOfNotNull(checkedAtEpochMs, attemptedAtEpochMs).maxOrNull(), skipped, runEvery, now) { releaseHistory() }
 
 internal suspend fun SeriesRepository.checkFactsOf(series: Series, stored: StoredSeries?): SeriesCheckFacts = SeriesCheckFacts(
     series.id,

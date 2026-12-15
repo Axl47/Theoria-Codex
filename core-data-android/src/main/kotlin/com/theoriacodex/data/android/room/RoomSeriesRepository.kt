@@ -84,6 +84,8 @@ class RoomSeriesRepository(
 
     override suspend fun checkFacts(): List<SeriesCheckFacts> = withContext(Dispatchers.IO) { dao.checkRows() }.toFacts()
 
+    override suspend fun recordCheckAttempt(id: SeriesId, at: Long) = withContext(Dispatchers.IO) { dao.markAttempted(id.source.id, id.address, at) }
+
     override fun observeSeries(id: SeriesId): Flow<StoredSeries?> = dao.observeSeries(id.source.id, id.address)
         .map<SeriesEntity?, StoredSeries?> { it?.toStored() }
         .distinctUntilChanged().flowOn(Dispatchers.Default)

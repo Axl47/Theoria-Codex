@@ -65,16 +65,14 @@ suspend fun SeriesRepository.checkFollowed(
     onUpdate: suspend (SeriesUpdate) -> Unit = {},
 ): FollowedCheck = coroutineScope {
     val followed = checkFacts().filter { only == null || it.id in only }
-    val verdicts = followed.groupBy { item ->
-        checkVerdict(item.checkedAtEpochMs, item.checkedAtEpochMs, item.id in skipped, runEvery, now) { item.releaseHistory() }
-    }
+    val verdicts = followed.groupBy { it.verdict(it.id in skipped, runEvery, now) }
     val due = verdicts[CheckVerdict.DUE].orEmpty().sortedBy { it.checkedAtEpochMs ?: Long.MIN_VALUE }
     val progress = CheckCounter(due.size, onProgress)
     val checks = due.groupBy { it.id.source }.values.map { sameSource ->
         async {
             sameSource.map { item ->
                 val stored = series(item.id)?.series
-                (if (stored == null) Checked.Skipped else check(source, stored, onUpdate)).also(progress::finished)
+                (if (stored == null) Checked.Skipped else check(source, stored, now, onUpdate)).also(progress::finished)
             }
         }
     }.awaitAll().flatten()
@@ -121,6 +119,7 @@ private sealed interface Checked {
 private suspend fun SeriesRepository.check(
     source: suspend (SourceKey) -> SeriesSource?,
     series: Series,
+    now: Long,
     onUpdate: suspend (SeriesUpdate) -> Unit,
 ): Checked = runCatchingExceptionsPreservingCancellation {
     refreshLocks.getOrPut(series.id.source, ::Mutex).withLock {
@@ -133,5 +132,7 @@ private suspend fun SeriesRepository.check(
     }
 }.getOrElse { error ->
     Diagnostics.report("series", "Checking a followed series on ${series.id.source.id} failed", error)
+    runCatchingExceptionsPreservingCancellation { recordCheckAttempt(series.id, now) }
+        .onFailure { Diagnostics.report("series", "Recording a failed check of a followed series failed", it) }
     Checked.Failed(CheckFailure(series, error.failureReason))
 }
