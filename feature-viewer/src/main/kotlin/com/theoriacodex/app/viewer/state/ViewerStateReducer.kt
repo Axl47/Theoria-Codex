@@ -128,7 +128,6 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         is ViewerAction.AppendPosts -> state.ifCurrentSession(action.session) { appendPosts(action) }
         is ViewerAction.IncludeRelatedPosts -> state.ifCurrentSession(action.session) { includeRelatedPosts(action) }
         is ViewerAction.SelectPage, is ViewerAction.SelectMedia, is ViewerAction.Navigate -> state.movedByUser(state.moveTo(action))
-        is ViewerAction.RestartDwell -> state.withControls(state.controls.copy(dwell = ViewerDwell(action.atMs, state.controls.dwell.held, action.interacting)))
         ViewerAction.ToggleChrome -> ViewerReduction(state.toggleChrome())
         is ViewerAction.SetChromeVisible ->
             ViewerReduction(if (action.visible == state.controls.chromeVisible) state else state.toggleChrome())
@@ -512,14 +511,9 @@ private fun ViewerUiState.toggleChrome(): ViewerUiState {
 private fun ViewerUiState.completePlayback(action: ViewerAction.PlaybackCompleted, nowMs: Long): ViewerReduction {
     if (session != action.session || currentMedia?.key != action.key ||
         currentMedia?.loadGeneration != action.loadGeneration || loopsPlayback || controls.clip != null) return ViewerReduction(this)
-    if (controls.slideshow) return ViewerReduction(completeChannelPlayback(action, nowMs))
+    if (advancing) return ViewerReduction(completeChannelPlayback(action, nowMs))
     if (!controls.playback.playing) return ViewerReduction(this)
-    if (controls.playbackMode == ViewerPlaybackMode.NEXT) {
-        if (restartsAtEnd(controls.dwell.elapsed(action.atMs))) {
-            return ViewerReduction(if (action.looped) this else restartPlayback())
-        }
-        advanceInQueue()?.let { return it }
-    }
+    if (controls.playbackMode == ViewerPlaybackMode.NEXT) advanceInQueue()?.let { return it }
     if (action.looped) return ViewerReduction(this)
     return ViewerReduction(copy(controls = controls.copy(playback = controls.playback.copy(playing = false, completed = true))))
 }
@@ -544,7 +538,11 @@ private fun ViewerUiState.movedByUser(moved: ViewerReduction): ViewerReduction {
         else -> return moved
     }
     val state = moved.state
-    return moved.copy(state = state.copy(controls = state.controls.copy(dwell = state.controls.dwell.copy(held = held))))
+    val released = !held && state.controls.playNextHeld
+    return moved.copy(state = state.copy(
+        controls = state.controls.copy(playNextHeld = held),
+        channel = if (released) state.channel.copy(failures = 0) else state.channel,
+    ))
 }
 
 private fun ViewerUiState.queuePosition(order: ViewerUiState): Pair<Int, Int>? {
@@ -566,7 +564,7 @@ private fun ViewerUiState.setSlideshow(running: Boolean): ViewerUiState {
     val started = restartPlayback()
     return started.copy(controls = started.controls.copy(
         slideshow = true, chromeVisible = false, panel = started.controls.panelOutsideChrome(),
-        dwell = started.controls.dwell.copy(held = false),
+        playNextHeld = false,
     ), blockers = lastingBlockers())
 }
 

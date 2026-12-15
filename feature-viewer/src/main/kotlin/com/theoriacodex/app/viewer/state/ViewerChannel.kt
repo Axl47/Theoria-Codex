@@ -31,9 +31,10 @@ internal val ViewerUiState.gateOpen: Boolean
     get() = blockers.isEmpty() && controls.panel == null && !overview.visible
 
 internal fun ViewerUiState.channelDeadline(): ViewerDeadline? {
-    if (!controls.slideshow || !gateOpen) return null
+    if (!advancing || !advanceOpen || !advancesHere) return null
     val media = currentMedia ?: return null
     channel.finishedAtMs?.let { return ViewerDeadline(visit, it + VIEWER_CHANNEL_WAIT_MS, ViewerDeadlineReason.WAITED) }
+    if (!controls.slideshow && !controls.playback.playing) return null
     if (!media.ready) return ViewerDeadline(visit, channel.loadStartedAtMs + VIEWER_CHANNEL_LOAD_MS, ViewerDeadlineReason.NOT_READY)
     val anchor = channel.readyAtMs ?: channel.startedAtMs
     if (!controls.playback.available || media.decodedStill) return ViewerDeadline(visit, anchor + VIEWER_SLIDESHOW_IMAGE_MS, ViewerDeadlineReason.STILL)
@@ -51,31 +52,47 @@ internal fun ViewerUiState.advanceDue(action: ViewerAction.AdvanceDue, nowMs: Lo
         ViewerDeadlineReason.NOT_READY -> finishVisit(nowMs, failed = true, skipsPost = currentPage?.resolution?.status?.pending == true)
         ViewerDeadlineReason.STALLED -> finishVisit(nowMs, failed = true)
         ViewerDeadlineReason.STILL, ViewerDeadlineReason.UNTIMED -> finishVisit(nowMs, failed = false)
-        ViewerDeadlineReason.WAITED -> stopChannel()
+        ViewerDeadlineReason.WAITED -> endAdvance()
     }
 }
 
 internal fun ViewerUiState.completeChannelPlayback(action: ViewerAction.PlaybackCompleted, nowMs: Long): ViewerUiState {
     if (!controls.playback.playing) return this
     val replayed = if (action.looped) this else restartPlayback()
-    if (currentMedia?.ready != true || !gateOpen || channel.finishedAtMs != null) return replayed
+    if (currentMedia?.ready != true || !advanceOpen || channel.finishedAtMs != null) return replayed
     val anchor = channel.readyAtMs ?: channel.startedAtMs
     return if (nowMs < anchor + VIEWER_SLIDESHOW_IMAGE_MS) replayed else replayed.finishVisit(nowMs, failed = false)
 }
 
 internal fun ViewerUiState.channelMediaReady(key: ViewerMediaKey, nowMs: Long): ViewerUiState {
-    if (!controls.slideshow || currentMedia?.key != key) return this
+    if (!advancing || currentMedia?.key != key) return this
     val readied = if (channel.readyAtMs == null) copy(channel = channel.copy(readyAtMs = nowMs)) else this
-    if (readied.controls.playback.playing || !readied.controls.playback.available) return readied
+    if (!controls.slideshow || readied.controls.playback.playing || !readied.controls.playback.available) return readied
     return readied.copy(controls = readied.controls.copy(playback = readied.controls.playback.copy(playing = true)))
 }
 
 internal fun ViewerUiState.stopChannel(): ViewerUiState =
     if (!controls.slideshow) this else copy(controls = controls.copy(slideshow = false, chromeVisible = true), blockers = lastingBlockers())
 
+private fun ViewerUiState.holdAdvance(): ViewerUiState =
+    if (controls.slideshow) stopChannel() else copy(controls = controls.copy(playNextHeld = true), channel = channel.copy(finishedAtMs = null))
+
+private fun ViewerUiState.endAdvance(): ViewerUiState = if (controls.slideshow) stopChannel() else copy(
+    controls = controls.copy(playback = controls.playback.copy(playing = false, completed = true)),
+    channel = channel.copy(finishedAtMs = null),
+)
+
+private val ViewerUiState.advancesHere: Boolean
+    get() = controls.slideshow || controls.playback.available
+
 internal fun ViewerUiState.lastingBlockers(): Set<ViewerBlocker> = blockers.filterNotTo(mutableSetOf(), ViewerBlocker::transient)
 
 internal fun ViewerUiState.settled(before: ViewerUiState, nowMs: Long): ViewerUiState {
+    val settled = settling(before, nowMs)
+    return if (settled.advancing || settled.blockers.none(ViewerBlocker::transient)) settled else settled.copy(blockers = settled.lastingBlockers())
+}
+
+private fun ViewerUiState.settling(before: ViewerUiState, nowMs: Long): ViewerUiState {
     var previous = before
     var state = consumingCurrent(before)
     repeat(2 * pages.size + 2) {
@@ -85,7 +102,7 @@ internal fun ViewerUiState.settled(before: ViewerUiState, nowMs: Long): ViewerUi
         previous = visited
         state = settled.consumingCurrent(visited)
     }
-    return state.stopChannel().visitedAfter(state, nowMs)
+    return state.holdAdvance().visitedAfter(state, nowMs)
 }
 
 private fun ViewerUiState.visitedAfter(previous: ViewerUiState, nowMs: Long): ViewerUiState =
@@ -96,17 +113,20 @@ private data class ViewerVisitKey(
     val media: ViewerMediaKey?,
     val generation: Long?,
     val channel: Boolean,
+    val advancing: Boolean,
     val open: Boolean,
 )
 
 private fun ViewerUiState.visitKey() = ViewerVisitKey(
-    session, currentMedia?.key, currentMedia?.loadGeneration, controls.slideshow, controls.slideshow && gateOpen,
+    session, currentMedia?.key, currentMedia?.loadGeneration, controls.slideshow, advancing, advancing && advanceOpen,
 )
 
 private fun ViewerUiState.nextVisit(before: ViewerUiState, nowMs: Long): ViewerUiState {
     val readyAtMs = nowMs.takeIf { currentMedia?.ready == true }
-    val newSelection = before.session != session || before.currentMedia?.key != currentMedia?.key || before.controls.slideshow != controls.slideshow
-    val failures = if (before.controls.slideshow && controls.slideshow && before.session == session) channel.failures else 0
+    val newSelection = before.session != session || before.currentMedia?.key != currentMedia?.key ||
+        before.controls.slideshow != controls.slideshow || before.advancing != advancing
+    val continues = before.advancing && advancing && before.session == session && channel.failures < VIEWER_CHANNEL_MAX_FAILURES
+    val failures = if (continues) channel.failures else 0
     val next = if (newSelection) {
         ViewerChannel(startedAtMs = nowMs, loadStartedAtMs = nowMs, readyAtMs = readyAtMs, failures = failures)
     } else {
@@ -116,18 +136,18 @@ private fun ViewerUiState.nextVisit(before: ViewerUiState, nowMs: Long): ViewerU
 }
 
 private fun ViewerUiState.settleChannel(nowMs: Long): ViewerUiState {
-    if (!controls.slideshow) return this
+    if (!advancing || !advancesHere) return this
     if (currentMedia == null) return stopChannel()
-    if (!gateOpen) return this
+    if (!advanceOpen) return this
     if (channel.finishedAtMs == null) {
         val resolutionFailed = currentPage?.resolution?.status == ViewerResolutionStatus.FAILED
         val failed = mediaError != null ||
             resolutionFailed && currentPage?.resolution?.recoverable == false && currentMedia?.ready != true
         return if (failed) finishVisit(nowMs, failed = true, skipsPost = resolutionFailed || mediaError?.mediaKey == null) else this
     }
-    if (channel.failures >= VIEWER_CHANNEL_MAX_FAILURES) return stopChannel()
+    if (channel.failures >= VIEWER_CHANNEL_MAX_FAILURES) return holdAdvance()
     advanceInQueue(skipsPost = channel.skipsPost)?.let { return it.state }
-    return if (source.mayGrow) this else stopChannel()
+    return if (source.mayGrow) this else endAdvance()
 }
 
 private fun ViewerUiState.finishVisit(nowMs: Long, failed: Boolean, skipsPost: Boolean = false): ViewerUiState = copy(
