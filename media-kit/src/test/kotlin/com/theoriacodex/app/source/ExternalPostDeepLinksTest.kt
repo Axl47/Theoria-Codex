@@ -215,20 +215,30 @@ class ExternalPostDeepLinksTest {
             url = "https://www.pixiv.net/en/users/201823",
             source = SourceKey.PIXIV,
             creatorId = "201823",
-            profileUrl = "https://www.pixiv.net/en/users/201823",
         )
         assertCreatorDeepLink(
             url = "https://www.pixiv.net/users/201823/illustrations",
             source = SourceKey.PIXIV,
             creatorId = "201823",
-            profileUrl = "https://www.pixiv.net/en/users/201823",
         )
         assertCreatorDeepLink(
             url = "https://gelbooru.com/index.php?page=account&s=profile&id=179338",
             source = SourceKey.GELBOORU,
             creatorId = "179338",
-            profileUrl = "https://gelbooru.com/index.php?page=account&s=profile&id=179338",
         )
+    }
+
+    @Test
+    fun `parses the creator pages of sources that browse creators by name`() {
+        assertCreatorDeepLink("https://danbooru.donmai.us/posts?tags=some_artist", SourceKey.DANBOORU, "some_artist")
+        assertCreatorDeepLink("https://aibooru.online/posts?tags=a%26b_%28style%29", SourceKey.AIBOORU, "a&b_(style)")
+        assertCreatorDeepLink("https://www.iwara.tv/profile/mmdparadaise/videos", SourceKey.IWARA, "mmdparadaise")
+        assertCreatorDeepLink("https://nhentai.net/artist/artist-two/", SourceKey.NHENTAI, "artist-two")
+        listOf(
+            "https://danbooru.donmai.us/posts?tags=some_artist+solo",
+            "https://rule34.xxx/index.php?page=account&s=profile&id=12",
+            "https://www.iwara.tv/profile/",
+        ).forEach { url -> assertNull(url, parseExternalCreatorDeepLink(url)) }
     }
 
     @Test
@@ -237,19 +247,16 @@ class ExternalPostDeepLinksTest {
             url = "https://hitomi.la/artist/%20Arisue%20%20Tsukasa%20-all.html#works",
             source = SourceKey.HITOMI,
             creatorId = "arisue tsukasa",
-            profileUrl = "https://hitomi.la/artist/arisue%20tsukasa-all.html",
         )
         assertCreatorDeepLink(
             url = "http://www.hitomi.la/artist/C++-all.html?ignored=true",
             source = SourceKey.HITOMI,
             creatorId = "c++",
-            profileUrl = "https://hitomi.la/artist/c%2B%2B-all.html",
         )
         assertCreatorDeepLink(
             url = "https://hitomi.la/artist/%E3%81%82%E3%81%84%E3%81%86-all.html",
             source = SourceKey.HITOMI,
             creatorId = "あいう",
-            profileUrl = "https://hitomi.la/artist/%E3%81%82%E3%81%84%E3%81%86-all.html",
         )
     }
 
@@ -263,7 +270,6 @@ class ExternalPostDeepLinksTest {
             url = maximumUrl,
             source = SourceKey.HITOMI,
             creatorId = maximumIdentity,
-            profileUrl = maximumUrl,
         )
 
         val overLimitIdentity = supplementaryCharacter.repeat(257)
@@ -315,14 +321,12 @@ class ExternalPostDeepLinksTest {
         url: String,
         source: SourceKey,
         creatorId: String,
-        profileUrl: String,
     ) {
         val parsed = parseExternalCreatorDeepLink(url)
 
         requireNotNull(parsed)
         assertEquals(source, parsed.source)
         assertEquals(creatorId, parsed.creatorId)
-        assertEquals(profileUrl, parsed.profileUrl)
         assertEquals(source.displayName(), parsed.sourceLabel)
     }
 
@@ -338,7 +342,20 @@ class ExternalPostDeepLinksTest {
 
         assertEquals(SharedPostFix.ADD_KEY, sharedPostFix(site, refused))
         assertEquals(SharedPostFix.VERIFY, sharedPostFix(site, challenged))
-        assertEquals(null, sharedPostFix(SourceKey.DANBOORU, refused))
         assertEquals(null, sharedPostFix(site, IllegalStateException("other")))
+    }
+
+    @Test
+    fun `a shared post on a built-in site leads to the fix for why it failed`() {
+        val refused = SourceAdapterException(SourceFailureReason.AUTH_EXPIRED, "Session expired")
+        val challenged = SourceAdapterException(
+            SourceFailureReason.NETWORK,
+            "Needs browser verification",
+            HostUnavailableException("nhentai.net", HostOutageKind.CHALLENGE),
+        )
+
+        assertEquals(SharedPostFix.OPEN_SITES, sharedPostFix(SourceKey.DANBOORU, refused))
+        assertEquals(SharedPostFix.VERIFY, sharedPostFix(SourceKey.NHENTAI, challenged))
+        assertEquals(null, sharedPostFix(SourceKey.PIXIV, SourceAdapterException(SourceFailureReason.NETWORK, "Offline")))
     }
 }

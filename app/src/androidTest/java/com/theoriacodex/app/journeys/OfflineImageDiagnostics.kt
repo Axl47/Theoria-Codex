@@ -65,9 +65,7 @@ internal class OfflineImageDiagnostics : Closeable, EventListener.Factory {
     }
 
     fun capture(label: String, compose: ComposeTestRule, decor: View, retainedPaths: List<String>): File {
-        val outputRoot = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
-            ?.let(::File) ?: requireNotNull(context.getExternalFilesDir(null))
-        val directory = File(outputRoot, "journey-diagnostics/$label-${SystemClock.elapsedRealtime()}")
+        val directory = journeyDiagnosticsDirectory("$label-${SystemClock.elapsedRealtime()}")
         check(directory.mkdirs()) { "Cannot create diagnostic directory" }
         val surface = compose.onAllNodesWithContentDescription("Media actions", useUnmergedTree = true)
             .fetchSemanticsNodes().singleOrNull()

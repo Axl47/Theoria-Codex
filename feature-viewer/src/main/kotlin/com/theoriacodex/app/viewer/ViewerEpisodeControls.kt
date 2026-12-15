@@ -189,7 +189,7 @@ internal fun RowScope.ViewerEpisodeTopActions(
         IconButton(onClick = { onMoreExpandedChange(!moreExpanded) }) {
             Icon(Icons.Default.MoreVert, contentDescription = "More actions", tint = Color.White)
         }
-        DropdownMenu(expanded = moreExpanded, onDismissRequest = { onMoreExpandedChange(false) }) {
+        DropdownMenu(expanded = moreExpanded, onDismissRequest = { onMoreExpandedChange(false) }, modifier = Modifier.feedsViewerActivity()) {
             DropdownMenuItem(
                 text = { Text("Start over") },
                 leadingIcon = { Icon(Icons.Default.Replay, contentDescription = null) },

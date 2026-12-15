@@ -27,25 +27,5 @@
     "production": 900,
     "test": 700,
     "productionExceptions": {}
-  },
-  "detektBaselines": {
-    "config/detekt/baseline-app-debug.xml": {},
-    "config/detekt/baseline-app-logic.xml": {},
-    "config/detekt/baseline-core-data-android-debug.xml": {},
-    "config/detekt/baseline-core-data-main.xml": {},
-    "config/detekt/baseline-core-domain-main.xml": {},
-    "config/detekt/baseline-core-sources-main.xml": {},
-    "config/detekt/baseline-extension-host-debug.xml": {},
-    "config/detekt/baseline-core-stubs.xml": {},
-    "config/detekt/baseline-ui-kit-debug.xml": {},
-    "config/detekt/baseline-media-kit-debug.xml": {},
-    "config/detekt/baseline-vision-kit-debug.xml": {},
-    "config/detekt/baseline-feed-kit-debug.xml": {},
-    "config/detekt/baseline-feature-viewer-debug.xml": {},
-    "config/detekt/baseline-feature-search-debug.xml": {},
-    "config/detekt/baseline-feature-library-debug.xml": {},
-    "config/detekt/baseline-feature-discover-debug.xml": {},
-    "config/detekt/baseline-feature-series-debug.xml": {},
-    "config/detekt/baseline-feature-settings-debug.xml": {}
   }
 }

@@ -11,6 +11,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
+import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
@@ -40,7 +41,8 @@ class TagAffinityTest {
     fun `saved tags, saved searches and repeated searches outrank incidental Likes (ADR 0087)`() {
         val likes = listOf(like(listOf("sky")), like(listOf("sky")))
         val wolf = SearchedTagKey(source, SearchTerm("Wolf"))
-        val stats = LifetimeStatistics(searchesByTag = mapOf(wolf to 2L), searchedOn = mapOf(wolf to LocalDate.EPOCH))
+        val river = SearchedTagKey(source, SearchTerm("river"))
+        val stats = LifetimeStatistics(searchesByTag = mapOf(wolf to 2L, river to 1L), searchedOn = mapOf(wolf to LocalDate.EPOCH, river to LocalDate.EPOCH))
         val saved = SavedSearchEntry("s", "Rivers", RecentSearchEntry(query("river"), "h", 0L), 0L)
         val inputs = tagAffinityInputs(likes, emptyList(), listOf("cat"), listOf(saved), stats, nowEpochMs = 0L)
 
@@ -50,15 +52,42 @@ class TagAffinityTest {
     }
 
     @Test
+    fun `a saved search is an explicit interest only for a profile that has searched or kept its tag (ADR 0297)`() {
+        val saved = SavedSearchEntry("s", "Rivers", RecentSearchEntry(query("River"), "h", 0L), 0L)
+        fun explicit(
+            likes: List<LikedPost> = emptyList(),
+            codex: List<Post> = emptyList(),
+            savedTags: List<String> = emptyList(),
+            statistics: LifetimeStatistics = LifetimeStatistics(),
+        ) = tagAffinityInputs(likes, codex, savedTags, listOf(saved), statistics, nowEpochMs = 0L).explicit
+
+        assertEquals(emptySet<String>(), explicit())
+        assertEquals(emptySet<String>(), explicit(statistics = statistics(watched = 100, "river" to 10)))
+        assertEquals(setOf("cat"), explicit(likes = listOf(like(listOf("sky"))), savedTags = listOf("cat")))
+        assertEquals(setOf("river"), explicit(statistics = LifetimeStatistics(searchesByTag = mapOf(SearchedTagKey(source, SearchTerm("river")) to 1L))))
+        assertEquals(setOf("river"), explicit(likes = listOf(like(listOf("river")))))
+        assertEquals(setOf("river"), explicit(codex = listOf(post("river"))))
+    }
+
+    @Test
     fun `one search across several sources is not a repeated search (ADR 0085)`() {
-        val stats = LifetimeStatistics(
-            searchesByTag = mapOf(
-                SearchedTagKey(SourceKey.GELBOORU, SearchTerm("wolf")) to 1L,
-                SearchedTagKey(SourceKey.DANBOORU, SearchTerm("wolf")) to 1L,
-            ),
-        )
+        val keys = listOf(SearchedTagKey(SourceKey.GELBOORU, SearchTerm("wolf")), SearchedTagKey(SourceKey.DANBOORU, SearchTerm("wolf")))
+        val stats = LifetimeStatistics(searchesByTag = keys.associateWith { 1L }, searchedOn = keys.associateWith { LocalDate.EPOCH })
 
         assertFalse("wolf" in tagAffinityInputs(emptyList(), emptyList(), emptyList(), emptyList(), stats, nowEpochMs = 0L).explicit)
+    }
+
+    @Test
+    fun `two spellings of one searched tag make a repeated search, and an artist and a tag of the same name do not (ADR 0085, 0279)`() {
+        val keys = listOf(
+            SearchedTagKey(source, SearchTerm("wolf")),
+            SearchedTagKey(source, SearchTerm("Wolf")),
+            SearchedTagKey(source, SearchTerm("fox")),
+            SearchedTagKey(source, SearchTerm("fox", SearchFacet.ARTIST, "artist")),
+        )
+        val stats = LifetimeStatistics(searchesByTag = keys.associateWith { 1L }, searchedOn = keys.associateWith { LocalDate.EPOCH })
+
+        assertEquals(setOf("wolf"), tagAffinityInputs(emptyList(), emptyList(), emptyList(), emptyList(), stats, nowEpochMs = 0L).explicit)
     }
 
     @Test

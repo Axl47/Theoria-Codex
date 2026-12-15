@@ -23,6 +23,7 @@ import kotlinx.serialization.json.long
 
 internal class FilePreferences(
     private val file: File,
+    private val fatal: (Throwable) -> Unit = ::endTheProcess,
     private val report: (Throwable) -> Unit = { Log.w("ExtensionHost", "An extension's preference listener failed", it) },
 ) : SharedPreferences {
     private val lock = Any()
@@ -114,7 +115,10 @@ internal class FilePreferences(
             try {
                 changed.forEach { listener.onSharedPreferenceChanged(this, it) }
             } catch (failure: Throwable) {
-                if (failure.endsTheProcess()) throw failure
+                if (failure.endsTheProcess()) {
+                    fatal(failure)
+                    throw failure
+                }
                 report(failure)
             }
         }

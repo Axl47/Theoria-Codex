@@ -3,7 +3,6 @@ package com.theoriacodex.app.viewer
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.text.CueGroup
-import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.media.SeriesHttpTransport
@@ -31,10 +30,16 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesPage
 import com.theoriacodex.domain.series.SeriesSource
 import java.io.File
-import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -73,7 +78,7 @@ class EpisodeDownloadDeviceTest {
     }
 
     @Test
-    fun aSilentPlaylistOfAStreamWithSeparateAudioIsSkippedForADirectFileThatPlaysOffline_adr_0255() {
+    fun aSilentPlaylistWhoseSeparateAudioIsGoneIsSkippedForADirectFileThatPlaysOffline_adr_0255() {
         val episode = download { base ->
             listOf(
                 MediaStream(
@@ -81,7 +86,7 @@ class EpisodeDownloadDeviceTest {
                     label = "HLS",
                     mime = HLS_MIME,
                     headers = STREAM_FIXTURE_HEADERS,
-                    audioTracks = listOf(MediaTrack("$base/hls/audio.m3u8", "Japanese")),
+                    audioTracks = listOf(MediaTrack("$base/hls/gone.m3u8", "Japanese")),
                 ),
                 MediaStream(url = "$base/clip.mp4", label = "720p", headers = STREAM_FIXTURE_HEADERS),
             )
@@ -109,47 +114,125 @@ class EpisodeDownloadDeviceTest {
         playOffline(episode, subtitle = null)
     }
 
+    @Test
+    fun anInterruptedSegmentedEpisodeResumesAndFetchesOnlyTheMissingParts_adr_0298() {
+        runBlocking {
+            val routes = routes()
+            val gate = CountDownLatch(1)
+            val held = listOf("/hls/audio1.ts", "/hls/audio2.ts")
+            val gated = routes + held.associateWith { FixtureRoute.Gated((routes.getValue(it) as FixtureRoute.Body).bytes, gate) }
+            val streams = { base: String -> listOf(MediaStream("$base/hls/with-audio.m3u8", "1080p", mime = HLS_MIME, headers = STREAM_FIXTURE_HEADERS)) }
+            val episode = StreamFixtureServer(gated).use { server ->
+                val stopped = downloads(server, streams)
+                stopped.download(series, listOf("/e1"))
+                val run = launch(Dispatchers.IO) { stopped.drain(automatic = false) }
+                withTimeout(INTERRUPT_TIMEOUT_MS) { while (stagedSegments().size < FINISHED_SEGMENTS) delay(20L) }
+                run.cancelAndJoin()
+                val finished = stagedSegments()
+                val requested = server.paths().size
+                gate.countDown()
+
+                val resumed = downloads(server, streams)
+                resumed.resume()
+                assertEquals(finished, stagedSegments())
+                assertEquals(DrainResult(downloaded = 1), resumed.drain(automatic = false))
+                assertEquals(held, server.paths().drop(requested).filter { it.endsWith(".ts") }.sorted())
+                savedStream(resumed)
+            }
+
+            assertEquals(emptyList<String>(), stagedSegments())
+            playOffline(episode, subtitle = null)
+        }
+    }
+
+    @Test
+    fun anEpisodeWithAnExternalAudioTrackDownloadsThenPlaysEitherTrackOffline_adr_0298() {
+        val episode = download { base ->
+            val audio = listOf(MediaTrack("$base/hls/audio.m3u8", "Japanese"), MediaTrack("$base/hls/audio0.ts", "English"))
+            listOf(MediaStream("$base/episode", "1080p", mime = HLS_MIME, headers = STREAM_FIXTURE_HEADERS, audioTracks = audio))
+        }
+
+        assertTrue(episode.audioTracks.toString(), episode.audioTracks.all { File(it.url).isFile })
+        playOffline(episode, subtitle = null) { player ->
+            assertEquals(listOf("Japanese", "English"), onMain { player.playbackTracks().audio.map { it.label } })
+            for (label in listOf("English", "Japanese")) {
+                onMain {
+                    player.selectAudio(player.playbackTracks().audio.single { it.label == label }.id)
+                    player.seekTo(0L)
+                }
+                awaitOnMain { player.currentPosition in PLAYED_PAST_SEEK_MS..<FIRST_SEGMENT_MS && player.selectedAudio() == listOf(label) || player.playerError != null }
+                onMain { assertNull(player.playerError) }
+            }
+        }
+    }
+
+    @Test
+    fun anEpisodeWithInManifestSubtitlesDownloadsThenShowsTheirCuesOffline_adr_0298() {
+        val episode = download { base ->
+            val audio = listOf(MediaTrack("$base/hls/audio.m3u8", "Japanese"))
+            listOf(MediaStream("$base/hls/master-subs.m3u8", "1080p", mime = HLS_MIME, headers = STREAM_FIXTURE_HEADERS, audioTracks = audio))
+        }
+
+        assertEquals(emptyList<MediaTrack>(), episode.subtitles)
+        val shownAt = checkNotNull(playOffline(episode, subtitle = "English", cue = MANIFEST_CUE))
+        assertTrue("shown at $shownAt", shownAt >= MANIFEST_CUE_EARLIEST_MS)
+    }
+
+    private fun Player.selectedAudio() = playbackTracks().audio.filter { it.selected }.map { it.label }
+
+    private fun stagedSegments(): List<String> = File(root, "store").listFiles().orEmpty().filter { it.name.startsWith(".partial-") }
+        .flatMap { it.list().orEmpty().toList() }.filter { it.endsWith(".ts") }.sorted()
+
     private fun download(streams: (String) -> List<MediaStream>): MediaStream = runBlocking {
+        StreamFixtureServer(routes()).use { server ->
+            val downloads = downloads(server, streams)
+            downloads.download(series, listOf("/e1"))
+            assertEquals(DrainResult(downloaded = 1), downloads.drain(automatic = false))
+            assertTrue(server.requests.all { it.authorised })
+            savedStream(downloads)
+        }
+    }
+
+    private fun routes(): Map<String, FixtureRoute> {
         val assets = instrumentation.context.assets
-        val routes = streamFixtureRoutes(assets) + mapOf(
+        return streamFixtureRoutes(assets) + mapOf(
             "/hls/with-audio.m3u8" to FixtureRoute.Body(WITH_AUDIO.encodeToByteArray()),
             "/clip.mp4" to FixtureRoute.Body(assets.open("looping-clip.mp4").use { it.readBytes() }),
         ) + assets.list(FMP4_FIXTURE).orEmpty().associate { name ->
             "/fmp4/$name" to FixtureRoute.Body(assets.open("$FMP4_FIXTURE/$name").use { it.readBytes() })
         }
-        val downloads = StreamFixtureServer(routes).use { server ->
-            val downloads = SeriesDownloads(
-                store = OfflineMediaStore(File(root, "store")),
-                queueFile = File(root, "queue.json"),
-                repository = OneEpisode(StoredSeries(Series(series, "Fixture anime"))),
-                source = { key -> EpisodeSource(key, streams(server.base)) },
-                covers = { null },
-                transport = SeriesHttpTransport(OkHttpClient(), root),
-                scheduler = NoScheduling,
-                deleteAfterReading = { false },
-            )
-            downloads.download(series, listOf("/e1"))
-            assertEquals(DrainResult(downloaded = 1), downloads.drain(automatic = false))
-            assertTrue(server.requests.all { it.authorised })
-            downloads
-        }
-        val media = checkNotNull(downloads.chapter(series, "/e1")).media
-        (offlineEntryMedia(media) as EntryMedia.Streams).streams.single()
     }
 
-    private fun playOffline(stream: MediaStream, subtitle: String?) {
-        val cues = CopyOnWriteArrayList<String>()
+    private fun downloads(server: StreamFixtureServer, streams: (String) -> List<MediaStream>) = SeriesDownloads(
+        store = OfflineMediaStore(File(root, "store")),
+        queueFile = File(root, "queue.json"),
+        repository = OneEpisode(StoredSeries(Series(series, "Fixture anime"))),
+        source = { key -> EpisodeSource(key, streams(server.base)) },
+        covers = { null },
+        transport = SeriesHttpTransport(OkHttpClient(), root),
+        scheduler = NoScheduling,
+        deleteAfterReading = { false },
+    )
+
+    private suspend fun savedStream(downloads: SeriesDownloads): MediaStream {
+        val media = checkNotNull(downloads.chapter(series, "/e1")).media
+        return (offlineEntryMedia(media) as EntryMedia.Streams).streams.single()
+    }
+
+    private fun playOffline(stream: MediaStream, subtitle: String?, cue: String = FIXTURE_CUE, then: (Player) -> Unit = {}): Long? {
+        val request = VideoPlaybackRequest(stream.url, stream.headers, stream.mime, stream.subtitles, stream.audioTracks, cache = false)
+        val lease = onMain { pool.acquire(request, loop = false) }
+        val player = lease.player
+        val cues: MutableMap<String, Long> = ConcurrentHashMap()
         val listener = object : Player.Listener {
             override fun onCues(cueGroup: CueGroup) {
-                cueGroup.cues.mapNotNullTo(cues) { it.text?.toString() }
+                cueGroup.cues.mapNotNull { it.text?.toString() }.forEach { cues.putIfAbsent(it, player.currentPosition) }
             }
         }
-        val request = VideoPlaybackRequest(stream.url, stream.headers, stream.mime, stream.subtitles, stream.audioTracks, cache = false)
-        val lease = onMain { pool.acquire(request, loop = false).also { it.player.addListener(listener) } }
-        val player = lease.player
+        onMain { player.addListener(listener) }
         try {
             awaitOnMain { player.playbackState == Player.STATE_READY || player.playerError != null }
-            skipIfTheEmulatorDecoderFailed(player)
+            onMain { assertNull(player.playerError) }
             subtitle?.let { label -> onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == label }.id) } }
             val target = onMain { player.duration * 6 / 10 }
             onMain {
@@ -157,24 +240,22 @@ class EpisodeDownloadDeviceTest {
                 player.play()
             }
             awaitOnMain { player.currentPosition > target + PLAYED_PAST_SEEK_MS || player.playerError != null }
-            skipIfTheEmulatorDecoderFailed(player)
-            if (subtitle != null) awaitOnMain { FIXTURE_CUE in cues || player.playerError != null }
+            onMain { assertNull(player.playerError) }
+            if (subtitle != null) awaitOnMain { cue in cues || player.playerError != null }
 
             onMain {
                 assertNull(player.playerError)
                 assertTrue(player.currentTracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected })
             }
-            if (subtitle != null) assertTrue(cues.toString(), FIXTURE_CUE in cues)
+            if (subtitle != null) assertTrue(cues.toString(), cue in cues)
+            then(player)
+            return cues[cue]
         } finally {
             onMain {
                 player.removeListener(listener)
                 pool.recycle(lease)
             }
         }
-    }
-
-    private fun skipIfTheEmulatorDecoderFailed(player: Player) = onMain {
-        assumeTheEmulatorDecoderWorks((player.playerError?.cause as? MediaCodecDecoderException)?.codecInfo?.name)
     }
 
     private fun <T> onMain(block: () -> T): T {
@@ -228,7 +309,12 @@ class EpisodeDownloadDeviceTest {
     }
 
     private companion object {
+        const val FINISHED_SEGMENTS = 3
+        const val INTERRUPT_TIMEOUT_MS = 10_000L
         const val FIXTURE_CUE = "Fixture cue"
+        const val MANIFEST_CUE = "Manifest cue two"
+        const val FIRST_SEGMENT_MS = 2_000L
+        const val MANIFEST_CUE_EARLIEST_MS = 2_900L
         const val FMP4_FIXTURE = "fmp4-fixture"
         const val PLAYED_PAST_SEEK_MS = 300L
         val WITH_AUDIO = """

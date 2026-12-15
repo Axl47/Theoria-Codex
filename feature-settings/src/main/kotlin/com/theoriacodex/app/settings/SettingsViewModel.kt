@@ -27,7 +27,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.data.storage.CorruptionRecovery
 import com.theoriacodex.sources.credentials.UserApiKey
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -169,7 +169,7 @@ class SettingsViewModel(
     override val effects: Flow<SettingsEffect> = effectChannel.receiveAsFlow()
     private var likesJob: Job? = null
     private var observedLikesProfileId: String? = null
-    private val accountRefreshRunning = AtomicBoolean(false)
+    private val accountRefreshGeneration = AtomicLong()
     private val profileMutationMutex = Mutex()
 
     val statistics: StateFlow<StatisticsSummary> = SettingsStatisticsSource(
@@ -529,17 +529,11 @@ class SettingsViewModel(
     }
 
     private fun refreshAccounts() {
-        if (!accountRefreshRunning.compareAndSet(false, true)) return
-        ownerScope.launch {
-            try {
-                refreshAccountsNow()
-            } finally {
-                accountRefreshRunning.set(false)
-            }
-        }
+        ownerScope.launch { refreshAccountsNow() }
     }
 
     private suspend fun refreshAccountsNow() {
+        val generation = accountRefreshGeneration.incrementAndGet()
         val recovery = dependencies.accounts.recoveryState.value
         if (recovery != CredentialStoreRecoveryState.Ready) {
             applyRecoveryState(recovery)
@@ -551,6 +545,7 @@ class SettingsViewModel(
             applyRecoveryState(dependencies.accounts.recoveryState.value)
             return
         }
+        if (generation != accountRefreshGeneration.get()) return
         val loadedRecovery = dependencies.accounts.recoveryState.value
         if (loadedRecovery != CredentialStoreRecoveryState.Ready) {
             applyRecoveryState(loadedRecovery)

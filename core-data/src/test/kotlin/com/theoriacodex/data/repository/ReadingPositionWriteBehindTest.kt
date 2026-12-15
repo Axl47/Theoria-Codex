@@ -75,13 +75,14 @@ class ReadingPositionWriteBehindTest {
     @Test
     fun `stopping the app flushes so a swiped-away chapter resumes on its last page (ADR 0215)`() = runTest {
         val directory = temporary.newFolder()
-        val repository = FileBackedReadingPositionRepository(directory, writeBehind = WriteBehind(writeScope))
+        val pendingWrites = WriteBehind(writeScope)
+        val repository = FileBackedReadingPositionRepository(directory, writeBehind = pendingWrites)
         (3..7).forEach { page -> repository.record(position(page, page * 100L)) }
 
         assertEquals(listOf(position(7, 700L)), repository.snapshot())
         assertNull(FileBackedReadingPositionRepository(directory).get(BOOK, RecentPostSection.WATCHED))
 
-        repository.flush()
+        pendingWrites.flushAll()
 
         assertEquals(7, FileBackedReadingPositionRepository(directory).get(BOOK, RecentPostSection.WATCHED)?.mediaNumber)
     }
@@ -89,9 +90,10 @@ class ReadingPositionWriteBehindTest {
     @Test
     fun `cancelling during the delay keeps the last written file readable (ADR 0215)`() = runTest {
         val directory = temporary.newFolder()
-        val repository = FileBackedReadingPositionRepository(directory, writeBehind = WriteBehind(writeScope))
+        val pendingWrites = WriteBehind(writeScope)
+        val repository = FileBackedReadingPositionRepository(directory, writeBehind = pendingWrites)
         repository.record(position(4, 400L))
-        repository.flush()
+        pendingWrites.flushAll()
         repository.record(position(9, 900L))
 
         writeScope.cancel()
@@ -116,19 +118,21 @@ class ReadingPositionWriteBehindTest {
     @Test
     fun `a page recorded just before the Viewer closes is in the stop flush (ADR 0215)`() = runTest {
         val directory = temporary.newFolder()
-        val repository = FileBackedReadingPositionRepository(directory, writeBehind = WriteBehind(writeScope))
+        val pendingWrites = WriteBehind(writeScope)
+        val repository = FileBackedReadingPositionRepository(directory, writeBehind = pendingWrites)
         repository.snapshot()
         val viewerScope = CoroutineScope(Job())
         viewerScope.launch(start = CoroutineStart.UNDISPATCHED) { repository.record(position(8, 800L)) }
         viewerScope.cancel()
 
-        repository.flush()
+        pendingWrites.flushAll()
 
         assertEquals(listOf(position(8, 800L)), FileBackedReadingPositionRepository(directory).snapshot())
     }
 
     @Test
     fun `a failed write is retried without another page turn and a clean flush writes nothing (ADR 0215)`() = runTest {
+        val pendingWrites = WriteBehind(writeScope)
         val writes = mutableListOf<Int>()
         var failNext = true
         val repository = CellReadingPositionRepository(
@@ -138,30 +142,31 @@ class ReadingPositionWriteBehindTest {
                     throw java.io.IOException("disk busy")
                 }
                 writes += positions.single().mediaNumber
-            }.writeBehind(WriteBehind(writeScope)),
+            }.writeBehind(pendingWrites),
         )
         repository.record(position(3, 300L))
 
         writeClock.advanceTimeBy(WRITE_BEHIND_DELAY.inWholeMilliseconds * 2 + 1)
         assertEquals(listOf(3), writes)
 
-        repository.flush()
+        pendingWrites.flushAll()
         writeClock.advanceTimeBy(WRITE_BEHIND_DELAY.inWholeMilliseconds * 4)
         assertEquals(listOf(3), writes)
     }
 
     @Test
     fun `a page recorded while the store is still loading survives the Viewer closing (ADR 0215)`() = runTest {
+        val pendingWrites = WriteBehind(writeScope)
         val loaded = CompletableDeferred<Unit>()
         val written = mutableListOf<List<ReadingPosition>>()
         val repository = CellReadingPositionRepository(
             FileStateCell<List<ReadingPosition>>(load = { loaded.await(); emptyList() }, write = { written += it })
-                .writeBehind(WriteBehind(writeScope)),
+                .writeBehind(pendingWrites),
         )
         val viewerScope = CoroutineScope(Job())
         viewerScope.launch(start = CoroutineStart.UNDISPATCHED) { repository.record(position(8, 800L)) }
         viewerScope.cancel()
-        val flushed = async(Dispatchers.Default) { repository.flush() }
+        val flushed = async(Dispatchers.Default) { pendingWrites.flushAll() }
 
         loaded.complete(Unit)
         flushed.await()

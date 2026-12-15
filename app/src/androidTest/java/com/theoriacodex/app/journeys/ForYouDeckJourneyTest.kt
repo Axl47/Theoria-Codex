@@ -233,10 +233,10 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         )
 
         tab("For You")
-        compose.waitUntil(15_000) { currentCardOrNull() != null }
+        waitFor("the deck shows a card after the restart", timeoutMillis = 15_000) { currentCardOrNull() != null }
         assertNotEquals(skipped, currentCard())
         viewOption(FOR_YOU_REFRESH_TAG)
-        compose.waitUntil(15_000) { currentCardOrNull() != null }
+        waitFor("the deck shows a card after a refresh", timeoutMillis = 15_000) { currentCardOrNull() != null }
         assertNotEquals(skipped, currentCard())
     }
 
