@@ -3,6 +3,7 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.domain.model.sniffedSubtitleMimeType
 import com.theoriacodex.domain.model.subtitleMimeType
 import java.io.File
+import java.io.IOException
 import java.util.Collections
 
 open class FakeSeriesTransport(
@@ -16,6 +17,9 @@ open class FakeSeriesTransport(
     var segment: (File, ByteArray?) -> MediaFile? = { _, _ -> MediaFile("video/mp2t", video = true, audio = true) }
     var decodable: (String?) -> Boolean = { true }
     var answer: suspend (url: String) -> Unit = {}
+    val validators: MutableMap<String, String> = Collections.synchronizedMap(HashMap())
+    val resumes: MutableList<Resume?> = Collections.synchronizedList(mutableListOf())
+    val cuts: MutableMap<String, Int> = Collections.synchronizedMap(HashMap())
 
     open suspend fun answered(url: String) {
         requests += url
@@ -33,14 +37,23 @@ open class FakeSeriesTransport(
         headers: Map<String, String>,
         into: File,
         range: LongRange?,
+        resume: Resume?,
+        onOpen: suspend (Opened) -> Unit,
         onBytes: suspend (done: Long, total: Long?) -> Unit,
     ): FetchedFile {
         answered(url)
+        resumes += resume
         val body = bodies[url] ?: throw HttpStatusException(404, url)
         val slice = range?.let { body.copyOfRange(it.first.toInt(), it.last.toInt() + 1) } ?: body
-        onBytes(0L, slice.size.toLong())
-        write(into, slice)
-        onBytes(slice.size.toLong(), slice.size.toLong())
+        val total = slice.size.toLong()
+        val start = resume?.takeIf { it == Resume(it.offset, validators[url].orEmpty(), total, addressOrigin(url)) }?.offset ?: 0L
+        onOpen(Opened(url, validators[url], total, start))
+        onBytes(start, total)
+        val kept = if (start > 0L) into.readBytes().copyOf(start.toInt()) else ByteArray(0)
+        val cut = cuts.remove(url)
+        write(into, kept + slice.copyOfRange(start.toInt(), cut ?: slice.size))
+        if (cut != null) throw TransitFailed(IOException("Connection reset"))
+        onBytes(total, total)
         return FetchedFile(url)
     }
 

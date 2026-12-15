@@ -4,6 +4,9 @@ import com.theoriacodex.app.search.omnibox.OmniboxEntry
 import com.theoriacodex.app.search.omnibox.matchOmnibox
 import com.theoriacodex.app.search.omnibox.placeOmniboxMatches
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -57,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,8 +72,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -672,17 +679,45 @@ private fun SavedPartHeader(title: String, actions: @Composable () -> Unit) {
 
 @Composable
 private fun SavedSearchChips(savedSearches: ComposerSavedSearches) {
+    val play = savedSearches.onPlay
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(savedSearches.entries, key = SavedSearchEntry::id) { entry ->
-            FilterChip(
-                selected = savedSearches.isCurrent(entry),
-                onClick = { savedSearches.onOpen(entry) },
-                label = { SavedSearchName(entry, Modifier.widthIn(max = SAVED_CHIP_MAX_WIDTH)) },
-                leadingIcon = { Icon(Icons.Default.Bookmark, null, Modifier.size(16.dp)) },
-            )
+            val menu = remember { mutableStateOf(false) }
+            Box {
+                FilterChip(
+                    selected = savedSearches.isCurrent(entry),
+                    onClick = { savedSearches.onOpen(entry) },
+                    label = { SavedSearchName(entry, Modifier.widthIn(max = SAVED_CHIP_MAX_WIDTH)) },
+                    leadingIcon = { Icon(Icons.Default.Bookmark, null, Modifier.size(16.dp)) },
+                    modifier = if (play != null) Modifier.longPressOpens(menu, "Play") else Modifier,
+                )
+                if (play != null) {
+                    DropdownMenu(expanded = menu.value, onDismissRequest = { menu.value = false }) {
+                        DropdownMenuItem(text = { Text("Play") }, onClick = { menu.value = false; play(entry) })
+                    }
+                }
+            }
         }
     }
 }
+
+private fun Modifier.longPressOpens(menu: MutableState<Boolean>, label: String): Modifier =
+    semantics { onLongClick(label) { menu.value = true; true } }
+        .pointerInput(menu) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    waitForUpOrCancellation(PointerEventPass.Initial)
+                    true
+                }
+                if (endedEarly != null) return@awaitEachGesture
+                menu.value = true
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        }
 
 @Composable
 private fun SavedTagChips(savedTags: ComposerSavedTags, draft: Query, targetIndex: Int, onAction: (SearchAction) -> Unit) {

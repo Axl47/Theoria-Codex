@@ -7,6 +7,7 @@ import com.theoriacodex.data.storage.mediaFileExtension
 import com.theoriacodex.data.storage.sha256
 import com.theoriacodex.data.storage.PostStorageCodec
 import com.theoriacodex.data.storage.PostStorageRecord
+import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -15,8 +16,10 @@ import java.io.IOException
 import java.util.UUID
 import java.lang.ref.ReferenceQueue
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -60,6 +63,7 @@ class OfflineMediaStore internal constructor(
     private val ownerRevisions = mutableMapOf<String, Long>()
     private val activeStaging = java.util.concurrent.ConcurrentHashMap.newKeySet<File>()
     private val catalog = OfflineMediaCatalog()
+    private val partials = OfflinePartials(directory, fileOperations)
     private val mutableSnapshot = MutableStateFlow<OfflineMediaSnapshot?>(null)
 
     val snapshot: StateFlow<OfflineMediaSnapshot?> = mutableSnapshot
@@ -154,6 +158,7 @@ class OfflineMediaStore internal constructor(
         owner: String,
         admission: OfflineMediaAdmission? = null,
         parallel: Int = 1,
+        partial: PartialSave? = null,
         acquire: suspend (ImageRef, File) -> String?,
     ): Post = withContext(ioDispatcher) {
         require(owner.isNotBlank())
@@ -161,23 +166,10 @@ class OfflineMediaStore internal constructor(
         require(media.size >= (post.mediaCount ?: media.size)) { "The complete gallery has not loaded yet" }
         val admitted = admission ?: admit(owner)
         directory.mkdirs()
+        if (partial != null) return@withContext savePartial(partial, post, media, owner, admitted, parallel, acquire)
         val staged = File(directory, ".pending-${UUID.randomUUID()}").also { activeStaging.add(it); it.mkdirs() }
         try {
-            val slots = Semaphore(parallel)
-            val stagedMedia = coroutineScope {
-                media.mapIndexed { index, ref ->
-                    async {
-                        slots.withPermit {
-                            val acquired = File(staged, "$index.part")
-                            val saved = acquire(ref, acquired)?.let { ref.copy(mime = it) } ?: ref
-                            check(acquired.isFile && acquired.length() > 0L) { "No media bytes were saved" }
-                            val output = File(staged, "$index.${extension(saved)}")
-                            check(acquired.renameTo(output)) { "Could not save offline media" }
-                            saved to output.name
-                        }
-                    }
-                }.awaitAll()
-            }
+            val stagedMedia = stage(staged, media, parallel, finished = emptyMap(), acquire)
             keepCompanions(staged, stagedMedia.map { it.second })
             mutex.withLock {
                 currentCoroutineContext().ensureActive()
@@ -186,6 +178,92 @@ class OfflineMediaStore internal constructor(
         } finally {
             staged.deleteRecursively()
             activeStaging.remove(staged)
+        }
+    }
+
+    private suspend fun savePartial(
+        partial: PartialSave,
+        post: Post,
+        media: List<ImageRef>,
+        owner: String,
+        admission: OfflineMediaAdmission,
+        parallel: Int,
+        acquire: suspend (ImageRef, File) -> String?,
+    ): Post {
+        val staged = mutex.withLock { claimPartial(post.id, owner, partial.identity) }
+        var kept = partial.keep(CancellationException("The save was stopped"))
+        try {
+            val saving = runCatchingExceptionsPreservingCancellation {
+                val finished = partials.finished(staged, media, partial.reuses)
+                partial.onReused(finished.size)
+                val stagedMedia = stage(staged, media, parallel, finished) { ref, file -> acquire(ref, file).also { if (file.isFile) partials.sync(file) } }
+                mutex.withLock {
+                    currentCoroutineContext().ensureActive()
+                    partials.keepOnly(staged, stagedMedia.mapTo(HashSet()) { it.second })
+                    commit(post, stagedMedia, owner, admission, staged)
+                }
+            }
+            kept = saving.exceptionOrNull()?.let(partial.keep) == true
+            return saving.getOrThrow()
+        } finally {
+            withContext(NonCancellable) { mutex.withLock { releasePartial(staged, kept && isCurrent(owner, admission)) } }
+        }
+    }
+
+    private fun claimPartial(id: PostId, owner: String, identity: String): File {
+        val folder = partials.folder(id, identity)
+        check(folder !in activeStaging) { "This media is already being saved" }
+        if (!folder.exists()) dropPartials(partials.of(id).sortedByDescending(File::lastModified).drop(MAX_PARTIALS_PER_POST - 1))
+        partials.open(folder, owner, id, identity)
+        activeStaging.add(folder)
+        catalog.updatePartial(folder, null)
+        publishCatalog()
+        return folder
+    }
+
+    private fun releasePartial(folder: File, kept: Boolean) {
+        if (!kept) folder.deleteRecursively()
+        activeStaging.remove(folder)
+        if (!kept) return
+        catalog.updatePartial(folder, partials.read(folder))
+        publishCatalog()
+    }
+
+    private fun dropPartials(folders: List<File>) {
+        val inactive = folders.filter { it !in activeStaging }.ifEmpty { return }
+        inactive.forEach { folder ->
+            folder.deleteRecursively()
+            catalog.updatePartial(folder, null)
+        }
+        publishCatalog()
+    }
+
+    suspend fun discardPartials(id: PostId) = withContext(ioDispatcher) { mutex.withLock { dropPartials(partials.of(id)) } }
+
+    suspend fun keepPartials(queued: Set<PostId>) = withContext(ioDispatcher) { mutex.withLock { dropPartials(partials.outside(queued)) } }
+
+    private suspend fun stage(
+        staged: File,
+        media: List<ImageRef>,
+        parallel: Int,
+        finished: Map<Int, String>,
+        acquire: suspend (ImageRef, File) -> String?,
+    ): List<Pair<ImageRef, String>> {
+        val slots = Semaphore(parallel)
+        return coroutineScope {
+            media.mapIndexed { index, ref ->
+                async {
+                    finished[index]?.let { return@async ref to it }
+                    slots.withPermit {
+                        val acquired = File(staged, "$index.part")
+                        val saved = acquire(ref, acquired)?.let { ref.copy(mime = it) } ?: ref
+                        check(acquired.isFile && acquired.length() > 0L) { "No media bytes were saved" }
+                        val output = File(staged, "$index.${extension(saved)}")
+                        check(acquired.renameTo(output)) { "Could not save offline media" }
+                        saved to output.name
+                    }
+                }
+            }.awaitAll()
         }
     }
 
@@ -281,7 +359,7 @@ class OfflineMediaStore internal constructor(
     suspend fun clear() = withContext(ioDispatcher) {
         mutex.withLock {
             revision++
-            directory.listFiles().orEmpty().filterNot { it.name.startsWith(".pending-") }.forEach(::deleteCopy)
+            directory.listFiles().orEmpty().filterNot { it.name.startsWith(".pending-") || it in activeStaging }.forEach(::deleteCopy)
             rebuildCatalog()
         }
     }
@@ -292,10 +370,11 @@ class OfflineMediaStore internal constructor(
     }
 
     private fun validateAdmission(owner: String, admission: OfflineMediaAdmission) {
-        check(admission.owner == owner && admission.revision == (revision to (ownerRevisions[owner] ?: 0L))) {
-            "Offline download was removed"
-        }
+        check(isCurrent(owner, admission)) { "Offline download was removed" }
     }
+
+    private fun isCurrent(owner: String, admission: OfflineMediaAdmission): Boolean =
+        admission.owner == owner && admission.revision == (revision to (ownerRevisions[owner] ?: 0L))
 
     private fun readRecord(folder: File): OfflineRecord? = runCatching {
         val manifest = readManifest(folder, manifests)?.takeIf { it.version == MANIFEST_VERSION } ?: return null
@@ -369,7 +448,9 @@ class OfflineMediaStore internal constructor(
         catalog.clear()
         directory.listFiles().orEmpty().forEach { folder ->
             when {
-                folder.name.startsWith(".pending-") -> if (folder !in activeStaging) folder.deleteRecursively()
+                folder in activeStaging -> Unit
+                folder.name.startsWith(".pending-") -> folder.deleteRecursively()
+                partials.owns(folder) -> partials.read(folder)?.let { catalog.updatePartial(folder, it) } ?: folder.deleteRecursively()
                 folder.isDirectory && !File(folder, MANIFEST_NAME).exists() -> folder.deleteRecursively()
                 else -> indexFolder(folder, readRecord(folder))
             }
@@ -381,6 +462,8 @@ class OfflineMediaStore internal constructor(
         indexFolder(folder, record)
         mutableSnapshot.value = catalog.snapshot()
     }
+
+    private fun publishCatalog() { if (mutableSnapshot.value != null) mutableSnapshot.value = catalog.snapshot() }
 
     private fun indexFolder(folder: File, record: OfflineRecord?) {
         val bytes = record?.let { it.mediaBytes + File(folder, MANIFEST_NAME).length() }
@@ -414,6 +497,7 @@ class OfflineMediaStore internal constructor(
         const val MAX_MANIFEST_BYTES = 8L * 1024L * 1024L
         const val MANIFEST_NAME = "manifest.json"
         const val MANIFEST_VERSION = 3
+        const val MAX_PARTIALS_PER_POST = 3
         val STAGED_COMPANION = Regex("""(\d+)\.part\.(.+)""")
     }
 }
@@ -439,6 +523,14 @@ data class OfflineMediaSnapshot(
     val postsByOwner: Map<String, Set<PostId>> = emptyMap(),
     val availablePostIds: Set<PostId> = emptySet(),
     val leadPages: Map<PostId, List<ImageRef>> = emptyMap(),
+    val partials: Map<String, Map<PostId, Long>> = emptyMap(),
+)
+
+class PartialSave(
+    val identity: String,
+    val keep: (Throwable) -> Boolean,
+    val reuses: (ImageRef) -> Boolean = { true },
+    val onReused: suspend (Int) -> Unit = {},
 )
 
 class OfflineMediaAdmission internal constructor(

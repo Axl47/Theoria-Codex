@@ -6,6 +6,7 @@
 
 - Play next and Add to queue are in the post menu. Open Up next to change the order or remove posts. The Viewer thumbnails follow the queue, including posts from other sources. The queue lasts until the app closes.
 - Play in a Codex's actions, in a For You lane's menu, or when you hold a saved search, plays it hands-free: stills stay for five seconds, GIFs, animated WebP and ugoira loop for at least five seconds, and videos play through, every page of a multi-page post included. Anything that can't play is skipped, and it keeps going in picture-in-picture. Pausing, pressing the picture, swiping or Back stops it.
+- Holding a saved search's chip in Search offers Play too.
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 - Smart Codices: tap Save while filtering in Library search to keep those filters as a Codex that fills itself. Posts that match the tags, Picture Tags, creator, source, language, animated-only or full-color filters join it as you like, save and tag them, offline too, and it opens in the Viewer like any Codex.
 - Smart Codex of look-alikes in a post's menu on Library and Codex grids makes a Smart Codex of the saved posts whose pictures look most like that one, once picture analysis is set up.
@@ -30,6 +31,7 @@
 - Library reopens your last section even when there are new posts. History shows up to three galleries, chapters or episodes in progress from the past two weeks. Hide one without losing your place, or tap it to resume.
 - Link a creator's profiles across sources from ⋮ › Linked profiles on a Creator page. A linked creator opens one page with their posts from every profile, follows and unfollows as one, and shows as one entry in Followed with one new-post count. Unlinking separates the profiles again, and links are kept in backups. The Share icon on a Creator page moved into the same ⋮ menu.
 - Download anime episodes from the Series page, the Following tab's hold menu and the download menu (Next 5 unwatched, All unwatched, All), at your Download quality, with the subtitle files the source offers. If one of the source's streams is down, the next one is used. A downloaded episode plays offline, even with its extension disabled, shows in Library › Offline storage as episodes offline, and counts in the storage chart.
+- An episode download cut off by a lost connection, an expired link or the app closing picks up where it stopped instead of starting over, unless the source changed the file. What is already downloaded counts in the Offline total, and is deleted when you cancel the download.
 - Anime whose extension splits them into seasons now open instead of saying seasons aren't supported. The episode list's header names the season and switches between them, each season keeps its own episode progress under one follow, and the download menu acts on the season you're viewing.
 - Shelves for followed series: hold a series in Following, or use ⋮ › Shelves on its page, to put it on your own shelves or make a new one, then tap the shelf's chip in Following to see only its series; hold a chip to rename or delete it. Shelves are kept in backups.
 - Importing a Mihon, TachiyomiJ2K, Aniyomi or Anikku backup turns its categories into shelves.
@@ -37,6 +39,7 @@
 - Tap the left or right edge of a series chapter to turn the page; the centre shows or hides the controls, and a tap while the controls are showing only hides them.
 - A one-page chapter now has the page overview, so its reading mode can be changed.
 - When a video can't be read, the Diagnostics failure log and Media timing say what the site sent instead: its status, content type and whether it was a web page, an image or a cut-short video.
+- Creator links from Danbooru, AIBooru, Iwara and nhentai, and from Danbooru-type sites you added, now open the creator's page in Theoria, as Pixiv, Gelbooru and Hitomi links already did.
 
 ### Changed
 

@@ -11,6 +11,8 @@ interface SeriesTransport {
         headers: Map<String, String>,
         into: File,
         range: LongRange? = null,
+        resume: Resume? = null,
+        onOpen: suspend (Opened) -> Unit = {},
         onBytes: suspend (done: Long, total: Long?) -> Unit = { _, _ -> },
     ): FetchedFile
 
@@ -30,6 +32,14 @@ interface SeriesTransport {
 }
 
 data class FetchedFile(val url: String)
+
+data class Opened(val url: String, val validator: String?, val total: Long?, val resumedFrom: Long = 0L)
+
+data class Resume(val offset: Long, val validator: String, val total: Long, val origin: String)
+
+fun addressOrigin(url: String): String = ORIGIN.find(url)?.value ?: url
+
+private val ORIGIN = Regex("""^[^:/?#]+://[^/?#]*""")
 
 data class MediaFile(val mime: String, val video: Boolean, val audio: Boolean)
 

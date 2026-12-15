@@ -20,4 +20,4 @@ Library updates cost one decode pass regardless of how many Codices share a post
 ## Applies to
 
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCollectionSource.kt`: `CodexCollectionSource`, `observeSaveRelevance`, `observeSavedLibrary`
-- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCover.kt`: named-cover lookup (`customSources`)
+- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexCover.kt`: named-cover lookup (`cachedSources`)
