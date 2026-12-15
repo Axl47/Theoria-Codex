@@ -28,7 +28,6 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.contentHashOrNull
 import com.theoriacodex.domain.query.SearchTermLimit
-import com.theoriacodex.sources.common.autocompleteTagCounts
 import com.theoriacodex.sources.common.booruFull
 import com.theoriacodex.sources.common.booruPreview
 import com.theoriacodex.sources.common.canonicalPostPage
@@ -38,6 +37,7 @@ import com.theoriacodex.sources.common.intValue
 import com.theoriacodex.sources.common.keysFor
 import com.theoriacodex.sources.common.longValue
 import com.theoriacodex.sources.common.mimeFromUrlOrExt
+import com.theoriacodex.sources.common.normalizeBooruTag
 import com.theoriacodex.sources.common.optionalJsonArray
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.originUrlOrNull
@@ -167,7 +167,17 @@ class DanbooruSourceAdapter(
     }
 
     override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = sourceCall {
-        autocompleteTagCounts(sourceKey, tags, ::autocompleteTags)
+        tags.map(::normalizeBooruTag).filter(String::isNotBlank).distinct().chunked(TAG_COUNT_BATCH_SIZE).flatMap { names ->
+            val response = request(
+                path = "/tags.json",
+                query = mapOf(
+                    "limit" to names.size.toString(),
+                    "search[name_normalize]" to names.joinToString(","),
+                    "only" to "name,post_count",
+                ),
+            )
+            parseJsonArray(response, gson, site.label).mapNotNull { parseTagSuggestion(it, "tag") }
+        }.mapNotNull { tag -> tag.count?.let { tag.text to it } }.toMap()
     }
 
     override suspend fun resolvePost(id: PostId): Post? = sourceCall {
@@ -282,6 +292,7 @@ class DanbooruSourceAdapter(
 
     private companion object {
         const val PAGE_SIZE = 40
+        const val TAG_COUNT_BATCH_SIZE = 100
         const val ARTIST_TAG_CATEGORY = 1
         const val UGOIRA_FILE_EXT = "zip"
         const val CARD_PREVIEW_VARIANT = "720x720"

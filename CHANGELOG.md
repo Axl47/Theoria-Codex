@@ -71,6 +71,7 @@
 
 ### Fixed
 
+- The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
 - After the phone's clock was set back, automatic backup could stop, or delete the backup it had just saved. It could also stop after one backup timed out.
 - Settings could show Pixiv as not connected right after you signed in.
 - Playing a queued post while you browse More like this no longer reorders your feed: the next swipe goes on from the post you opened it on. Before, it could go back to posts you had already passed.

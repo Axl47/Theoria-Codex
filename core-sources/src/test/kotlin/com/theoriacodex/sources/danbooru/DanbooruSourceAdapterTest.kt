@@ -11,6 +11,7 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.credentials.UserApiKey
 import com.theoriacodex.domain.query.withMediaTerms
+import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.http.THEORIA_SOURCE_USER_AGENT
 import com.theoriacodex.sources.testing.FakeHttpClient
@@ -20,13 +21,23 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DanbooruSourceAdapterTest {
-    @Test fun `count capability uses authoritative exact autocomplete results`() = runTest {
-        val http = FakeHttpClient().apply {
-            nextGetResponse = SourceHttpResponse(200,
-                """[{"name":"cat_neighbor","post_count":999},{"name":"cat","post_count":42}]""")
+    @Test
+    fun `tag counts ask for exact names a hundred at a time and skip tags the site does not know (ADR 0041)`() = runTest {
+        val requests = mutableListOf<Map<String, String>>()
+        val site = object : SourceHttpClient by FakeHttpClient() {
+            override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse {
+                requests += query
+                val names = query["search[name_normalize]"].orEmpty().split(',') - "unknown"
+                return SourceHttpResponse(200, names.joinToString(",", "[", "]") { """{"name":"$it","post_count":${it.length}}""" })
+            }
         }
-        assertEquals(mapOf("cat" to 42), danbooru(http).fetchTagCounts(listOf("cat")))
-        assertEquals("cat*", http.lastGet?.query?.get("search[name_matches]"))
+        val tags = (1..120).map { "tag_$it" }
+
+        val counts = DanbooruSourceAdapter(DanbooruSite.DANBOORU, site).fetchTagCounts(listOf(" Long Hair ", "long_hair", "unknown") + tags)
+
+        assertEquals(tags.associateWith(String::length) + ("long_hair" to 9), counts)
+        assertEquals(listOf(100, 22), requests.map { it.getValue("search[name_normalize]").split(',').size })
+        assertEquals(listOf("100", "22"), requests.map { it["limit"] })
     }
 
     @Test
