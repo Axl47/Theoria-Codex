@@ -10,7 +10,6 @@ import com.theoriacodex.domain.series.SeriesEntries
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesSource
-import com.theoriacodex.domain.series.seriesKind
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
@@ -19,7 +18,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -66,16 +64,19 @@ suspend fun SeriesRepository.checkFollowed(
     onProgress: (CheckProgress) -> Unit = {},
     onUpdate: suspend (SeriesUpdate) -> Unit = {},
 ): FollowedCheck = coroutineScope {
-    val followed = observeFollowed().first().map(FollowedSeries::series).filter { only == null || it.id in only }
+    val followed = checkFacts().filter { only == null || it.id in only }
     val verdicts = followed.groupBy { item ->
-        val isSkipped = item.id in skipped
-        val checkedAt = if (runEvery != null || isSkipped) series(item.id)?.checkedAtEpochMs else null
-        checkVerdict(checkedAt, checkedAt, isSkipped, runEvery, now) { entries(item.id).releaseHistory(item.id.source.seriesKind) }
+        checkVerdict(item.checkedAtEpochMs, item.checkedAtEpochMs, item.id in skipped, runEvery, now) { item.releaseHistory() }
     }
-    val due = verdicts[CheckVerdict.DUE].orEmpty()
+    val due = verdicts[CheckVerdict.DUE].orEmpty().sortedBy { it.checkedAtEpochMs ?: Long.MIN_VALUE }
     val progress = CheckCounter(due.size, onProgress)
     val checks = due.groupBy { it.id.source }.values.map { sameSource ->
-        async { sameSource.map { series -> check(source, series, onUpdate).also(progress::finished) } }
+        async {
+            sameSource.map { item ->
+                val stored = series(item.id)?.series
+                (if (stored == null) Checked.Skipped else check(source, stored, onUpdate)).also(progress::finished)
+            }
+        }
     }.awaitAll().flatten()
     FollowedCheck(
         updates = checks.filterIsInstance<Checked.Updated>().map(Checked.Updated::update),

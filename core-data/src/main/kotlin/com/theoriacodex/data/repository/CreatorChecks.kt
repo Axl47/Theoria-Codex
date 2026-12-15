@@ -21,6 +21,7 @@ data class CheckLanes(val perSource: Int, val overall: Int? = null)
 class CreatorChecks(
     private val repository: CreatorFollowsRepository,
     private val registry: SourceAdapterRegistry,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun run(
         at: Long,
@@ -31,7 +32,7 @@ class CreatorChecks(
         val follows = repository.observe().first().filter(due).sortedBy { listOfNotNull(it.checkedAtEpochMs, it.attemptedAtEpochMs).maxOrNull() ?: Long.MIN_VALUE }
         val overall = lanes.overall?.let { Semaphore(it) }
         val perSource = HashMap<SourceKey, Semaphore>()
-        val pending = LinkedHashMap<String, List<Post>?>()
+        val pending = LinkedHashMap<String, CheckResult?>()
         val lock = Mutex()
         suspend fun flush() {
             val batch = lock.withLock { pending.toMap().also { pending.clear() } }
@@ -45,8 +46,8 @@ class CreatorChecks(
                         withOptionalPermit(overall) {
                             lane.withPermit {
                                 repository.claimCheck(listed.membershipId, at, due)?.let { follow ->
-                                    val posts = fetch(follow, onError)
-                                    val full = lock.withLock { pending[follow.membershipId] = posts; pending.size >= WRITE_BATCH_SIZE }
+                                    val result = fetch(follow, onError)?.let { CheckResult(it, clock()) }
+                                    val full = lock.withLock { pending[follow.membershipId] = result; pending.size >= WRITE_BATCH_SIZE }
                                     if (full) flush()
                                 }
                             }

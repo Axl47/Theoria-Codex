@@ -76,7 +76,10 @@ object RoomUpgradeScenario {
                     setPreferredGroup(seriesId, "Group")
                 }
                 RoomSeriesShelves(database).run { setMember(checkNotNull(create("Weekly")).id, seriesId, member = true) }
-                assertEquals(29, database.openHelper.readableDatabase.version)
+                assertEquals(30, database.openHelper.readableDatabase.version)
+                database.openHelper.readableDatabase.query(
+                    "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_series_followed'",
+                ).use { assertTrue(it.moveToFirst()) }
                 database.openHelper.readableDatabase.query(
                     "SELECT name FROM sqlite_master WHERE name = 'viewer_translation_cache'",
                 ).use { assertFalse(it.moveToFirst()) }
@@ -108,7 +111,7 @@ object RoomUpgradeScenario {
                 val series = RoomSeriesRepository(database)
                 assertEquals("/c/1" to true, series.series(seriesId)?.let { it.lastOpenedEntry to it.followed })
                 assertEquals(4L to 9L, series.entries(seriesId).single { it.entry.address == "/c/1" }.let { it.position to it.length })
-                assertEquals("Group", series.series(seriesId)?.preferredGroup)
+                assertEquals("Group" to null, series.series(seriesId)?.let { it.preferredGroup to it.attemptedAtEpochMs })
                 assertEquals(listOf("Weekly"), RoomSeriesShelves(database).run { observeMembers().first().getValue(seriesId).map { id -> observeShelves().first().single { it.id == id }.name } })
 
                 assertFalse(collections.toggleLikeAndSyncSystemCodex("a", "likes-a", "Likes A", shared, emptyList()).nowLiked)

@@ -50,10 +50,10 @@ class ViewerTrailTagActionsTest {
         ViewerCrumb("aurora", "tag:DANBOORU:aurora", CrumbTag("aurora", SourceKey.DANBOORU)),
     )
 
-    private fun showRow() = compose.setContent {
+    private fun showRow(saved: Set<Pair<SourceKey, String>> = emptySet()) = compose.setContent {
         PostTagContextProvider(
             state = null,
-            savedTags = PostTagSavedTags(flowOf(emptySet()), add = { _, tag -> saves += tag }),
+            savedTags = PostTagSavedTags(flowOf(saved), add = { _, tag -> saves += tag }),
             tagSuggestions = { _, input -> listOf(TagSuggestion("${input}ry_sky", null, 48_000)) },
         ) {
             CompositionLocalProvider(LocalTrailOpener provides TrailOpener { request -> opened += request; TrailOutcome.Opened }) {
@@ -108,6 +108,14 @@ class ViewerTrailTagActionsTest {
 
         assertEquals(emptyList<TrailRequest>(), opened)
         assertEquals(listOf("mountain"), saves)
+    }
+
+    @Test
+    fun `a suggested tag saved under another spelling offers Remove from saved tags (ADR 0279)`() {
+        showRow(saved = setOf(SourceKey.DANBOORU to "Mountain"))
+        compose.onNodeWithTag("viewer-trail-chip-tag:mountain").performTouchInput { longClick() }
+
+        compose.onNodeWithText("Remove from saved tags").assertExists()
     }
 
     @Test

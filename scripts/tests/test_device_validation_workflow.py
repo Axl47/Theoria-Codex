@@ -1,4 +1,6 @@
+import json
 import pathlib
+import re
 import unittest
 
 
@@ -38,6 +40,24 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
                           f"hashFiles('build/reports/ci-emulator/{owner}/verdict') == ''", self.workflow)
             self.assertIn(f"if: steps.{step}.outcome == 'failure' && steps.{step}-retry.outcome == 'skipped'\n"
                           "        run: exit 1", self.workflow)
+
+    def test_skips_are_reported_per_job_and_audited_before_recording_adr_0286(self) -> None:
+        connected = self.workflow.split("  connected-tests:", 1)[1].split("  release-acceptance:", 1)[0]
+        audit = self.workflow.split("  skip-audit:", 1)[1].split("  record:", 1)[0]
+        record = self.workflow.split("  record:", 1)[1]
+        report = ("      - name: Report skipped device tests\n        if: always()\n        run: python3 scripts/device_test_skips.py "
+                  "summarize --api ${{ matrix.api-level }} --part ${{ matrix.shard }}")
+        self.assertIn(report, connected)
+        self.assertLess(connected.index("id: device-tests-retry"), connected.index(report))
+        self.assertLess(connected.index(report), connected.index("name: Upload connected-test reports"))
+        self.assertIn("build/reports/ci-emulator/\n", connected.split("name: Upload connected-test reports", 1)[1])
+        self.assertIn("needs: connected-tests\n", audit)
+        self.assertRegex(audit, r"timeout-minutes: \d+")
+        self.assertIn("pattern: connected-tests-api-*\n          path: build/skip-reports", audit)
+        levels = json.loads(re.search(r"api-level: (\[.*\])", connected).group(1))
+        self.assertIn("run: python3 scripts/device_test_skips.py audit build/skip-reports "
+                      + " ".join(f"--api {level}" for level in levels), audit)
+        self.assertIn("needs: [connected-tests, release-acceptance, skip-audit]", record)
 
     def test_release_acceptance_artifact_matches_emulator_api(self) -> None:
         self.assertIn("name: R8 release acceptance (API ${{ matrix.api-level }})", self.workflow)

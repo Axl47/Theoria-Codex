@@ -22,12 +22,15 @@ import okhttp3.Interceptor
 import okhttp3.Response
 
 @Suppress("TooGenericExceptionCaught")
-internal inline fun <T> failingAsIo(block: () -> T): T = try {
+internal inline fun <T> failingAsIo(fatal: (Throwable) -> Unit, block: () -> T): T = try {
     block()
 } catch (failure: IOException) {
     throw failure
 } catch (failure: Throwable) {
-    if (failure.endsTheProcess()) throw failure
+    if (failure.endsTheProcess()) {
+        fatal(failure)
+        throw failure
+    }
     throw IOException(failure)
 }
 
@@ -57,6 +60,7 @@ private const val CANCELED = "Canceled"
 
 class ExtensionImages(
     private val key: Lazy<ByteArray> = lazy { ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes) },
+    private val fatal: (Throwable) -> Unit = ::endTheProcess,
     private val load: suspend (SourceKey) -> Unit = {},
 ) : Interceptor, SeriesCovers {
     @Volatile
@@ -104,7 +108,7 @@ class ExtensionImages(
         if (chain.request().cacheControl.onlyIfCached) return chain.proceed(chain.request().newBuilder().url(untagged).build())
         if (chain.call().isCanceled()) throw IOException(CANCELED)
         val issued = issued(untagged, fragment, chain.call()) ?: return chain.proceed(chain.request().newBuilder().url(untagged).build())
-        return failingAsIo { issued.images.fetch(url.toString(), issued.url, issued.data, chain.call()) }
+        return failingAsIo(fatal) { issued.images.fetch(url.toString(), issued.url, issued.data, chain.call()) }
     }
 
     private class Issued(val images: SourceImages, val url: HttpUrl, val data: String?)
