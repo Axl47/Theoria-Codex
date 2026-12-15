@@ -187,6 +187,7 @@ internal fun ViewerRoute(
         factory = MediaDurationRouteViewModel.factory(dependencies.mediaDurationCoordinator, "viewer"),
     )
     val viewerState by viewerOwner.state.collectAsStateWithLifecycle()
+    val viewerChrome = viewerOwner.chrome.collectAsStateWithLifecycle()
     val session by viewerOwner.session.collectAsStateWithLifecycle()
     RetainViewerPosts(viewerReturn, viewerState.pages, retains = !level.isFork)
     val restoration = rememberViewerSessionRestoration(viewerOwner, latestDependencies)
@@ -219,6 +220,7 @@ internal fun ViewerRoute(
     val related = rememberViewerRelatedPosts(activeSession, liveSourceState)
     ViewerScreen(
         uiState = viewerState,
+        chrome = viewerChrome,
         host = rememberViewerScreenHost(viewerOwner, durationOwner.takeUnless { seriesSession }, screenCallbacks, latestDependencies, latestEffectCallbacks, routeScope),
         config = config,
         saveToCodexQuery = activeSession?.saveQuery,

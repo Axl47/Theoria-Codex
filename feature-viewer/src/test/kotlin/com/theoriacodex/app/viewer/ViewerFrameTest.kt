@@ -39,11 +39,11 @@ class ViewerFrameTest {
         val screen = ViewerScreenState()
         val onAction: (ViewerAction) -> Unit = {}
         val uiState = mutableStateOf(ViewerUiState())
+        val chromeVisible = mutableStateOf(true)
         val closing = mutableStateOf(false)
         val frames = mutableListOf<ViewerFrame>()
         val controls = mutableListOf<ViewerControls>()
         compose.setContent {
-            val chromeVisible = rememberUpdatedState(uiState.value.controls.chromeVisible)
             val stage = remember { mutableIntStateOf(0) }
             val frame = rememberViewerFrame(uiState.value, navigation, listOf(post), selection, chromeVisible, stage, false, false, false, false, false)
             val control = rememberViewerControls(onAction, screen, false, chromeVisible, false, false, closing)
@@ -54,19 +54,16 @@ class ViewerFrameTest {
             ChromeReader(frame)
         }
 
-        fun update(change: (ViewerUiState) -> ViewerUiState) {
-            compose.runOnIdle { uiState.value = change(uiState.value) }
+        listOf(false, true).forEach { visible ->
+            compose.runOnIdle { chromeVisible.value = visible }
             compose.waitForIdle()
         }
-
-        update { it.copy(controls = it.controls.copy(chromeVisible = false)) }
-        update { it.copy(controls = it.controls.copy(chromeVisible = true)) }
         compose.runOnIdle {
             assertEquals("what a skipping reader saw", listOf(true, false, true), seen)
             assertEquals("frames", 1, frames.size)
             assertEquals("controls", 1, controls.size)
         }
-        update { it.copy(controls = it.controls.copy(locked = true)) }
+        compose.runOnIdle { uiState.value = uiState.value.let { it.copy(controls = it.controls.copy(locked = true)) } }
         compose.runOnIdle { assertEquals("any other change builds a new frame", 2, frames.size) }
     }
 

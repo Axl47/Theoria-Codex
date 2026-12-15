@@ -42,12 +42,14 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import kotlin.math.abs
@@ -180,38 +182,39 @@ internal fun PlaybackSettingsMenu(
     playbackRate: ViewerPlaybackRate,
     onPlaybackRateSelected: (ViewerPlaybackRate) -> Unit,
 ) {
-    var interactionSerial by remember { mutableIntStateOf(0) }
+    val clock = LocalViewerActivityClock.current
+    val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
     var pointerDown by remember { mutableStateOf(false) }
     LaunchedEffect(expanded) { if (!expanded) pointerDown = false }
-    LaunchedEffect(expanded, interactionSerial, pointerDown) {
+    LaunchedEffect(expanded, pointerDown) {
         if (expanded && !pointerDown) {
-            delay(5_000L)
-            onExpandedChange(false)
+            snapshotFlow { clock.ticks }.collectLatest {
+                delay(5_000L)
+                currentOnExpandedChange(false)
+            }
         }
     }
-    fun interact() { interactionSerial++ }
     Box {
-        IconButton(onClick = { interact(); onExpandedChange(!expanded) }) {
+        IconButton(onClick = { clock.tick(); onExpandedChange(!expanded) }) {
             ViewerPausedBadge(autoAdvancePaused) { Icon(Icons.Default.Settings, contentDescription = "Playback settings") }
         }
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
-            modifier = Modifier.pointerInput(Unit) {
+            modifier = Modifier.feedsViewerActivity().pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         pointerDown = event.changes.any { it.pressed }
-                        interact()
                     }
                 }
             },
         ) {
-            if (playbackMode != null) PlaybackModeChoices(playbackMode, autoAdvancePaused, { interact(); onPlaybackModeSelected(it) }, ::interact)
+            if (playbackMode != null) PlaybackModeChoices(playbackMode, autoAdvancePaused, onPlaybackModeSelected, clock::tick)
             VideoQualityChoices(videoVariants, quality, qualityHeight, { selected, height ->
-                interact(); onQualitySelected(selected, height)
+                clock.tick(); onQualitySelected(selected, height)
             })
-            if (playbackRateEnabled) PlaybackRateSlider(playbackRate) { interact(); onPlaybackRateSelected(it) }
+            if (playbackRateEnabled) PlaybackRateSlider(playbackRate) { clock.tick(); onPlaybackRateSelected(it) }
         }
     }
 }

@@ -315,7 +315,7 @@ private fun ViewerSeriesShareAction(currentSpot: () -> SeriesShareSpot?, onShare
     Box(propagateMinConstraints = true) {
         PostShortcut(Icons.Default.Share, "Share", "Share") { currentSpot()?.let { captured = it } ?: onShare(null) }
         captured?.let { chosen ->
-            DropdownMenu(expanded = true, onDismissRequest = { captured = null }) {
+            DropdownMenu(expanded = true, onDismissRequest = { captured = null }, modifier = Modifier.feedsViewerActivity()) {
                 DropdownMenuItem(text = { Text(chosen.wholeLabel) }, onClick = { captured = null; onShare(null) })
                 DropdownMenuItem(text = { Text(chosen.label) }, onClick = { captured = null; onShare(chosen) })
             }
