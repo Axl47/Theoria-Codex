@@ -86,7 +86,7 @@ class ViewerAccessibilityTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalAccessibilityManager provides manager) {
-                ViewerChromeAutoHideEffect(true, serial.value, blocked.value, false) { hidden++ }
+                ViewerChromeAutoHideEffect(true, { serial.value }, blocked.value, false) { hidden++ }
                 Text("Viewer")
             }
         }

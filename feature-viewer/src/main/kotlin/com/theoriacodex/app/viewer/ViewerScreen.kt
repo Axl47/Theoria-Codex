@@ -100,6 +100,7 @@ fun ViewerScreen(
     val saveContext = remember(saveToCodexQuery, saveFromForYou) { ViewerSaveContext(saveToCodexQuery, saveFromForYou) }
     CompositionLocalProvider(
         LocalViewerInstantSeek provides config.instantSeek,
+        LocalViewerActivityClock provides rememberViewerActivityClock(activity),
     ) {
         ViewerLoadedScreen(
             uiState, chrome, session, navigation, posts, returnProgress, returning, opening, dismissDrag, activity, quality, qualityHeight, pendingPostId,
@@ -147,7 +148,8 @@ private fun ViewerLoadedScreen(
     val inPictureInPicture = activity?.viewerPictureInPictureActive == true
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val scope = rememberCoroutineScope()
-    val screen = remember { ViewerScreenState() }
+    val activityClock = LocalViewerActivityClock.current
+    val screen = remember(activityClock) { ViewerScreenState(activityClock) }
     DisposableEffect(screen) { onDispose { screen.trailForks.close() } }
     val postPagerState = key(session, navigation.branchAnchor) {
         rememberPagerState(initialPage = navigation.currentIndex, pageCount = { posts.size })
@@ -311,7 +313,7 @@ private fun rememberViewerTouch(screen: ViewerScreenState, uiState: ViewerUiStat
     return remember(screen) {
         { down ->
             screen.touching = down
-            screen.touchSerial += 1
+            screen.activityClock.tick()
             if (advancing) dispatch(ViewerAction.SetBlocker(ViewerBlocker.TOUCHING, down))
         }
     }
