@@ -109,6 +109,19 @@ class Rule34PahealSourceAdapterTest {
     }
 
     @Test
+    fun `a picture's or video's md5 in its file address becomes the post's content hash (ADR 0006)`() = runTest {
+        suspend fun search(rss: String) = Rule34PahealSourceAdapter(
+            httpClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = 200, body = rss) },
+        ).search(sampleQuery(), pageToken = null).items.single()
+
+        val picture = search(SAMPLE_PAHEAL_RSS)
+        val video = search(SAMPLE_PAHEAL_RSS.replace("data-ext='png'", "data-mime='video/mp4'"))
+
+        assertEquals("image/png" to "b968fffb55cb42905b457b6f82a2c54a", picture.full?.mime to picture.contentHash)
+        assertEquals("video/mp4" to "b968fffb55cb42905b457b6f82a2c54a", video.full?.mime to video.contentHash)
+    }
+
+    @Test
     fun `autocomplete parses browser search json`() = runTest {
         val httpClient = FakeHttpClient().apply {
             nextGetResponse = SourceHttpResponse(

@@ -40,34 +40,32 @@ fun filterCodexCollectionPosts(
     ).filter { post ->
         (filters.source == null || post.id.source == filters.source) &&
             matchesLanguage(post, filters.language) &&
-            (!filters.fullColorOnly || post.hasSupportedTag(FULL_COLOR_TAG))
+            (!filters.fullColorOnly || post.hasTag(FULL_COLOR_TAG))
     }
 }
 
-fun supportsCodexLanguageFilter(representedSources: Set<SourceKey>): Boolean {
-    return representedSources.any(CODEX_LANGUAGE_SOURCES::contains)
-}
+fun supportsCodexLanguageFilter(posts: List<Post>): Boolean = posts.any(Post::hasLanguage)
 
-fun supportsCodexFullColorFilter(representedSources: Set<SourceKey>): Boolean {
-    return representedSources.any(CODEX_FULL_COLOR_SOURCES::contains)
-}
+fun supportsCodexFullColorFilter(posts: List<Post>): Boolean = posts.any { it.hasTag(FULL_COLOR_TAG) }
+
+private fun Post.hasLanguage(): Boolean =
+    taxonomy.any { term -> term.facet == SearchFacet.LANGUAGE } || hasAnyTag(CODEX_LANGUAGE_TAGS)
 
 private fun matchesLanguage(post: Post, language: CodexLanguageFilter): Boolean {
     val tag = language.tag ?: return true
-    if (post.id.source !in CODEX_LANGUAGE_SOURCES) return false
     val target = sourceTagKey(post.id.source, tag)
     return post.taxonomy.any { term ->
         term.facet == SearchFacet.LANGUAGE && sourceTagKey(post.id.source, term.value) == target
     } || post.canonicalTags.any { value -> sourceTagKey(post.id.source, value) == target }
 }
 
-private fun Post.hasSupportedTag(tag: String): Boolean {
-    if (id.source !in CODEX_FULL_COLOR_SOURCES) return false
-    val target = sourceTagKey(id.source, tag)
-    return taxonomy.any { term -> sourceTagKey(id.source, term.value) == target } ||
-        canonicalTags.any { value -> sourceTagKey(id.source, value) == target }
+private fun Post.hasTag(tag: String): Boolean = hasAnyTag(listOf(tag))
+
+private fun Post.hasAnyTag(tags: List<String>): Boolean {
+    val targets = tags.mapTo(HashSet()) { sourceTagKey(id.source, it) }
+    return taxonomy.any { term -> sourceTagKey(id.source, term.value) in targets } ||
+        canonicalTags.any { value -> sourceTagKey(id.source, value) in targets }
 }
 
-private val CODEX_LANGUAGE_SOURCES = setOf(SourceKey.NHENTAI, SourceKey.HITOMI)
-private val CODEX_FULL_COLOR_SOURCES = setOf(SourceKey.NHENTAI, SourceKey.HITOMI)
+private val CODEX_LANGUAGE_TAGS = CodexLanguageFilter.entries.mapNotNull(CodexLanguageFilter::tag)
 private const val FULL_COLOR_TAG = "full color"

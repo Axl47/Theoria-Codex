@@ -95,6 +95,8 @@ class ViewerReturnTransition {
         private set
     var request by mutableStateOf<ViewerReturnRequest?>(null)
         private set
+    var fallback by mutableStateOf<PostId?>(null)
+        private set
     var targetBounds by mutableStateOf<Rect?>(null)
         private set
     var openingCorners by mutableStateOf(ViewerReturnCorners())
@@ -146,12 +148,13 @@ class ViewerReturnTransition {
         if (opened === origin) openingBounds = null
     }
 
-    fun begin(postId: PostId, entryId: String? = null) {
+    fun begin(postId: PostId, entryId: String? = null, fallback: PostId? = null) {
         val returning = if (entryId == null) pending else adopted[entryId]
         if (returning == null) return resetClose()
         closing = returning
         openingBounds = null
         request = ViewerReturnRequest(returning.gridId, postId, returning.shelfId)
+        this.fallback = fallback
         mediaSettling = true
         targetBounds = null
         positioned = false
@@ -213,6 +216,7 @@ class ViewerReturnTransition {
         targetCorners = ViewerReturnCorners()
         mediaCorners.clear()
         request = null
+        fallback = null
         targetBounds = null
         rowPositioned = false
         positioned = false
@@ -232,9 +236,11 @@ internal fun ViewerReturnGridEffect(
 ) {
     val transition = LocalViewerReturnTransition.current ?: return
     val request = transition.request
-    LaunchedEffect(request, gridId, postIds, shelfIds) {
+    val fallback = transition.fallback
+    LaunchedEffect(request, fallback, gridId, postIds, shelfIds) {
         if (request?.gridId != gridId) return@LaunchedEffect
-        val index = request.shelfId?.let(shelfIds::indexOf) ?: postIds.indexOf(request.postId)
+        val held = request.shelfId?.let(shelfIds::indexOf) ?: postIds.indexOf(request.postId)
+        val index = heldOrFallback(held, fallback.takeIf { request.shelfId == null }, postIds::indexOf)
         if (index < 0) return@LaunchedEffect
         snapshotFlow { state.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
         val arrivedFrom = state.scrollWithinColumnsTo(index)
@@ -245,9 +251,12 @@ internal fun ViewerReturnGridEffect(
             layout.viewportStartOffset + layout.beforeContentPadding,
             layout.viewportEndOffset - layout.afterContentPadding, arrivedFrom))
         withFrameNanos { }
-        transition.positioned(gridId, request.postId)
+        if (held >= 0) transition.positioned(gridId, request.postId)
     }
 }
+
+private inline fun heldOrFallback(held: Int, fallback: PostId?, indexOf: (PostId) -> Int): Int =
+    if (held >= 0 || fallback == null) held else indexOf(fallback)
 
 private suspend fun LazyStaggeredGridState.scrollWithinColumnsTo(index: Int): Float {
     var arrivedFrom = 0f
@@ -291,12 +300,14 @@ internal fun ViewerReturnShelfEffect(shelfId: ViewerReturnShelfId, postIds: List
     val transition = LocalViewerReturnTransition.current ?: return
     val gridId = LocalViewerReturnGrid.current ?: return
     val request = transition.request
-    LaunchedEffect(request, gridId, shelfId, postIds) {
+    val fallback = transition.fallback
+    LaunchedEffect(request, fallback, gridId, shelfId, postIds) {
         if (request?.gridId != gridId || request.shelfId != shelfId) return@LaunchedEffect
-        val index = postIds.indexOf(request.postId)
+        val held = postIds.indexOf(request.postId)
+        val index = heldOrFallback(held, fallback, postIds::indexOf)
         if (index < 0) return@LaunchedEffect
         state.revealViewerReturnItem(index)
-        transition.shelfPositioned(gridId, request.postId, shelfId)
+        if (held >= 0) transition.shelfPositioned(gridId, request.postId, shelfId)
     }
 }
 
@@ -317,12 +328,14 @@ fun ViewerReturnColumn(
     val gridId = rememberViewerReturnGridId()
     val transition = LocalViewerReturnTransition.current
     val request = transition?.request
-    LaunchedEffect(request, gridId, rowsKey) {
+    val fallback = transition?.fallback
+    LaunchedEffect(request, fallback, gridId, rowsKey) {
         if (request?.gridId != gridId || request.shelfId == null) return@LaunchedEffect
-        val index = rowOf(request)
+        val held = rowOf(request)
+        val index = heldOrFallback(held, fallback) { rowOf(request.copy(postId = it)) }
         if (index < 0) return@LaunchedEffect
         state.revealViewerReturnItem(index)
-        transition.positioned(gridId, request.postId)
+        if (held >= 0) transition.positioned(gridId, request.postId)
     }
     CompositionLocalProvider(LocalViewerReturnGrid provides gridId) { ProvideFeedMotion(state) { ProvideFeedViewport(content) } }
 }

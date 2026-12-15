@@ -110,6 +110,16 @@ class DistinctByFileTest {
         assertEquals(1, listOf(samePicture.id, far.id).count { between.id in groups.folded[it].orEmpty() })
     }
 
+    @Test
+    fun `a Paheal post whose hash comes from its file address folds into the same file on rule34 (ADR 0006)`() {
+        val file = ImageRef(url = "https://r34i.paheal-cdn.net/01/23/$HASH_A", localPath = null, mime = "image/png")
+        val paheal = post(SourceKey.RULE34PAHEAL, "7242058").copy(full = file).let { it.copy(contentHash = it.fileHash) }
+        val rule34 = post(SourceKey.RULE34XXX, "11", HASH_A)
+
+        assertEquals(HASH_A, paheal.contentHash)
+        assertEquals(listOf(paheal), listOf(paheal, rule34).distinctByFile())
+    }
+
     private companion object {
         const val HASH_A = "0123456789abcdef0123456789abcdef"
         const val HASH_B = "fedcba9876543210fedcba9876543210"

@@ -19,7 +19,6 @@
 0128-search-service-rules.md
 0129-triage-deck-ordered-writes.md
 0130-viewer-animated-playback.md
-0131-viewer-return-scrolling.md
 0132-creator-page-seen-marks-and-account-header.md
 0133-for-you-lanes-and-deals.md
 0136-search-and-discover-test-timing.md
@@ -61,12 +60,10 @@
 0187-app-lock.md
 0188-custom-source-runtime.md
 0190-home-pager-and-tab-navigation.md
-0191-series-background-work.md
 0193-settings-and-search-entry-points.md
 0195-shell-overlays-and-library-surfaces.md
 0196-source-health-and-browser-checks.md
 0197-viewer-launch-and-trail.md
-0198-library-picture-jobs.md
 0200-release-data-acceptance.md
 0201-retained-destination-state.md
 0202-route-screen-wiring-rules.md
