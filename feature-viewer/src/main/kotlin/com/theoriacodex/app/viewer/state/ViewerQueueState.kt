@@ -22,8 +22,9 @@ internal fun ViewerUiState.consumingCurrent(previous: ViewerUiState): ViewerUiSt
     val current = currentPage?.post?.id ?: return this
     val entry = pendingQueue.firstOrNull { it.post.id == current } ?: return this
     val origin = previous.takeIf { it.session == session } ?: this
-    val history = origin.shownHistory().toMutableList()
-    val after = origin.currentPage?.post?.id?.takeIf { it != current && it in history }
+    val (shown, anchor) = origin.shownHistoryAndAnchor()
+    val history = shown.toMutableList()
+    val after = anchor?.takeIf { it != current && it in history }
     if (after != null) {
         history -= current
         history.add(history.indexOf(after) + 1, current)
@@ -33,13 +34,16 @@ internal fun ViewerUiState.consumingCurrent(previous: ViewerUiState): ViewerUiSt
     return copy(queue = queue.copy(entries = queue.entries - entry, shown = history))
 }
 
-private fun ViewerUiState.shownHistory(): List<PostId> {
+private fun ViewerUiState.shownHistoryAndAnchor(): Pair<List<PostId>, PostId?> {
     val navigation = viewerPostNavigation(this)
-    val branch = related.navigation?.takeIf { navigation.branchAnchor != null } ?: return navigation.history
+    val originId = currentPage?.post?.id
+    val branch = related.navigation?.takeIf { navigation.branchAnchor != null } ?: return navigation.history to originId
     val feed = stream.inShownOrder(this, null)
     val feedIds = feed.toSet()
     val openedOn = branch.openedOn.takeIf { it in feedIds } ?: branch.anchor
-    return feed.toMutableList().apply { addAll(indexOf(openedOn) + 1, navigation.history.filterNot { it in feedIds }) }
+    val history = feed.toMutableList().apply { addAll(indexOf(openedOn) + 1, navigation.history.filterNot { it in feedIds }) }
+    val anchor = if (originId != null && originId in feedIds) openedOn else originId
+    return history to anchor
 }
 
 internal fun ViewerUiState.queueChanged(entries: List<ViewerQueueEntry>, added: List<ViewerPageState>): ViewerUiState = copy(
