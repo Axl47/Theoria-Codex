@@ -167,7 +167,7 @@ cache entry and immediately reuses it; when diagnosing build logic, keep
 `--configuration-cache-problems=fail` enabled rather than allowing incompatible tasks to fall back
 silently. Use `--no-configuration-cache` only for an intentional comparison or diagnosis.
 
-CI holds total line coverage at 55% and requires at least 60% changed-line coverage in the core
+CI holds total line coverage at 80% and requires at least 60% changed-line coverage in the core
 modules, `app-logic`, and app-owned ViewModels, coordinators, workflows, repositories, services,
 stores, translators and probes. The reviewed `config/quality/coverage-boundaries.json` selects app ownership packages with narrow
 rendering-only exclusions; logic eligibility does not depend on filename suffixes, and the gate
