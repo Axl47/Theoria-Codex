@@ -46,7 +46,7 @@ public interface SeriesDao {
     String CHECK_INPUTS = "SELECT series.source AS source, series.address AS address, series.title AS title, "
             + "series.checked_at_epoch_ms AS checked_at_epoch_ms, series.attempted_at_epoch_ms AS attempted_at_epoch_ms, "
             + "e.number AS number, e.translator_group AS translator_group, e.uploaded_at_epoch_ms AS uploaded_at_epoch_ms, "
-            + "e.first_seen_at_epoch_ms AS first_seen_at_epoch_ms, e.read AS is_read, e.source_order AS source_order, e.season AS season "
+            + "e.first_seen_at_epoch_ms AS first_seen_at_epoch_ms, e.read AS is_read, e.source_order AS source_order "
             + "FROM series LEFT JOIN series_entries e ON e.source = series.source AND e.series_address = series.address "
             + "WHERE series.followed = 1";
 

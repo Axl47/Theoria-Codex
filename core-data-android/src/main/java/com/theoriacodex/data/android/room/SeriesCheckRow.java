@@ -16,7 +16,6 @@ public final class SeriesCheckRow {
     @Nullable @ColumnInfo(name = "first_seen_at_epoch_ms") public final Long firstSeenAtEpochMs;
     @Nullable @ColumnInfo(name = "is_read") public final Boolean read;
     @Nullable @ColumnInfo(name = "source_order") public final Integer sourceOrder;
-    @Nullable @ColumnInfo(name = "season") public final String season;
 
     public SeriesCheckRow(
             @NonNull String source,
@@ -29,8 +28,7 @@ public final class SeriesCheckRow {
             @Nullable Long uploadedAtEpochMs,
             @Nullable Long firstSeenAtEpochMs,
             @Nullable Boolean read,
-            @Nullable Integer sourceOrder,
-            @Nullable String season
+            @Nullable Integer sourceOrder
     ) {
         this.source = source;
         this.address = address;
@@ -43,6 +41,5 @@ public final class SeriesCheckRow {
         this.firstSeenAtEpochMs = firstSeenAtEpochMs;
         this.read = read;
         this.sourceOrder = sourceOrder;
-        this.season = season;
     }
 }

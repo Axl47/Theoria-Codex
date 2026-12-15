@@ -28,6 +28,8 @@ data class StoredSeries(
     val attemptedAtEpochMs: Long? = null,
 )
 
+const val SERIES_ENTRY_MOVED_ORDER = -2
+
 data class StoredSeriesEntry(
     val entry: SeriesEntry,
     val sourceOrder: Int,

@@ -138,6 +138,22 @@ class RoomSeriesCopiesTest {
         assertEquals(before.readCount, after.readCount)
     }
 
+    @Test
+    fun `dropping a read chapter that shares a release with a retained unread chapter keeps the read count unchanged (ADR 0291)`() = runTest {
+        val vol1 = SeriesEntry("/v1/1", "Vol 1 Chapter 1", 1f, "A")
+        val vol2 = SeriesEntry("/v2/1", "Vol 2 Chapter 1", 1f, "A")
+        repository.store(series, listOf(vol2, vol1))
+        repository.setFollowed(id, true)
+        repository.setEntriesRead(id, listOf(vol1.address), read = true)
+        val before = repository.observeCheckInputs().first().single()
+
+        repository.store(series, listOf(vol2))
+
+        val after = repository.observeCheckInputs().first().single()
+        assertEquals(1, before.readCount)
+        assertEquals(before.readCount, after.readCount)
+    }
+
     private val copies = listOf(
         SeriesEntry("/c/4", "Chapter 4", 4f, "A"),
         SeriesEntry("/c/2b", "Chapter 2", 2f, "B"),

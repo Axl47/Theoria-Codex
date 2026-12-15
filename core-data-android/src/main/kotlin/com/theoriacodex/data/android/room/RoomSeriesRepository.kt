@@ -8,6 +8,7 @@ import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.data.repository.NoChaptersToMoveToException
 import com.theoriacodex.data.repository.PageFraction
 import com.theoriacodex.data.repository.ResumableSeries
+import com.theoriacodex.data.repository.SERIES_ENTRY_MOVED_ORDER
 import com.theoriacodex.data.repository.SeriesCheckFacts
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SeriesYearActivity
@@ -150,7 +151,7 @@ class RoomSeriesRepository(
         val listed = current.mapTo(HashSet()) { it.address }
         val known = dao.allEntries(id.source.id, id.address).map(SeriesEntryEntity::toStored).associateBy { it.entry.address }
         val unlisted = known.values.filter { it.entry.address !in listed }
-        val moved = movedEntries(current.partition { it.address in known }, unlisted)
+        val moved = movedEntries(current.partition { it.address in known }, unlisted.filter { it.sourceOrder != SERIES_ENTRY_MOVED_ORDER })
         val before = known.filterKeys { it in listed } + moved
         val arrivals = chapterArrivals(stored, current, before, unlisted.filter { it !in moved.values })
         val announced = when {
@@ -167,7 +168,14 @@ class RoomSeriesRepository(
             val firstSeen = arrivals.inherited[entry.address] ?: if (entry.address in heldBack) heldBackAt else now
             before[entry.address]?.copy(entry = listed, sourceOrder = order) ?: StoredSeriesEntry(listed, order, firstSeenAtEpochMs = firstSeen)
         }
-        val dropped = unlisted.filter { it.sourceOrder != NOT_LISTED }.map { it.copy(sourceOrder = NOT_LISTED) }
+        val movedAddresses = moved.values.mapTo(HashSet()) { it.entry.address }
+        val dropped = unlisted.mapNotNull { entry ->
+            when {
+                entry.entry.address in movedAddresses && entry.sourceOrder != SERIES_ENTRY_MOVED_ORDER -> entry.copy(sourceOrder = SERIES_ENTRY_MOVED_ORDER)
+                entry.sourceOrder >= 0 -> entry.copy(sourceOrder = NOT_LISTED)
+                else -> null
+            }
+        }
         val reopened = moved.entries.firstOrNull { it.value.entry.address == stored.lastOpenedEntry }?.key
         dao.upsertSeries(stored.copy(lastOpenedEntry = reopened ?: stored.lastOpenedEntry, checkedAtEpochMs = now).toEntity())
         val changed = (rows + dropped).filter { it != known[it.entry.address] }
@@ -371,7 +379,15 @@ private fun List<SeriesCheckRow>.toFacts(): List<SeriesCheckFacts> = groupBy { i
         rows.first().attemptedAtEpochMs,
         rows.mapNotNull { row ->
             val firstSeen = row.firstSeenAtEpochMs ?: return@mapNotNull null
-            EntryFacts(row.number, row.translatorGroup, row.uploadedAtEpochMs, firstSeen, row.read == true, (row.sourceOrder ?: 0) >= 0, row.season)
+            EntryFacts(
+                row.number,
+                row.translatorGroup,
+                row.uploadedAtEpochMs,
+                firstSeen,
+                row.read == true,
+                (row.sourceOrder ?: 0) >= 0,
+                row.sourceOrder == SERIES_ENTRY_MOVED_ORDER,
+            )
         },
     )
 }
