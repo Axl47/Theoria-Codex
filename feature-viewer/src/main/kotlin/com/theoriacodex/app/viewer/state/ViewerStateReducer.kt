@@ -297,12 +297,14 @@ private fun ViewerUiState.appendPosts(action: ViewerAction.AppendPosts): ViewerU
 )
 
 private fun ViewerUiState.includeRelatedPosts(action: ViewerAction.IncludeRelatedPosts): ViewerUiState {
-    val originalIds = pages.mapNotNullTo(mutableSetOf()) { page -> page.post.id.takeUnless { it in related.extraPostIds } }
+    val unrelatedIds = pages.mapNotNullTo(mutableSetOf()) { page -> page.post.id.takeUnless { it in related.extraPostIds } }
     val navigation = related.navigation
-    val anchor = action.seedId.takeIf { it in originalIds } ?: navigation?.anchor ?: return this
-    val prefix = navigation?.postIds.orEmpty().let { ids ->
-        if (action.seedId in originalIds) emptyList() else ids.take(ids.indexOf(action.seedId) + 1)
+    val (seedAnchor, prefix) = when (val seed = action.seedId) {
+        in queue.extraPostIds -> queueAnchor(seed) to listOf(seed)
+        in unrelatedIds -> seed to emptyList()
+        else -> null to navigation?.postIds.orEmpty().let { ids -> ids.take(ids.indexOf(seed) + 1) }
     }
+    val anchor = seedAnchor ?: navigation?.anchor ?: return this
     val branchIds = (prefix + action.posts.map { it.id }).filterNot { it == anchor }.distinct()
     val added = com.theoriacodex.app.viewer.newViewerPosts(pages.map { it.post }, action.posts)
     return copy(
@@ -311,7 +313,7 @@ private fun ViewerUiState.includeRelatedPosts(action: ViewerAction.IncludeRelate
         },
         related = ViewerRelatedBranch(
             navigation = ViewerRelatedNavigation(anchor, branchIds),
-            extraPostIds = related.extraPostIds + (action.posts.mapTo(mutableSetOf(), Post::id) - originalIds),
+            extraPostIds = related.extraPostIds + (action.posts.mapTo(mutableSetOf(), Post::id) - unrelatedIds),
         ),
     )
 }
