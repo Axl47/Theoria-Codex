@@ -2,7 +2,7 @@
 # Picture tagger acceptance on an emulator, through the minified acceptance APK's own container:
 # download and verify the model, index the Library from stills in the charging-only job (and not on battery), video
 # frames read only by the idle-only job (refused while the device is in use), a predicted tag reaching For You, a hidden
-# tag catching an untagged post, Library likeness on a twin of one fixture saved as another post, Library likeness timing over 20k saved signatures, and delete. See VisionAcceptanceActivity. Fixture videos are made from the fixture drawings with ffmpeg (libx264 and
+# tag catching an untagged post, Library likeness on a twin of one fixture saved as another post, Library likeness timing over 20k saved signatures, Smart Codex counts and the first Save suggestion timed over a 20k-post Library, and delete. See VisionAcceptanceActivity. Fixture videos are made from the fixture drawings with ffmpeg (libx264 and
 # libvpx-vp9) and served with byte ranges; the bytes each sampled video cost are printed.
 # With DESCRIPTION_MODEL_DIR set, also description search: while unpublished (404) one request per tap and none
 # on its own, then download, index on charging only, rank colour against line drawings online and offline, and delete.
@@ -167,5 +167,6 @@ if [[ -n "$description_dir" ]]; then
   phase description-delete
 fi
 phase likeness
+phase library-snapshot
 phase delete
 printf 'Vision acceptance passed.\n'
