@@ -97,6 +97,8 @@
 - Restored Codex source and language filters are no longer cleared while a Codex is still loading.
 - A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
 - A download asked for while that series or chapter was being deleted is no longer lost.
+- Play and More like this Codex on a Smart Codex use all of its posts right after the app starts. Before, posts matched by a Picture Tag or as look-alikes could be missing.
+- A Smart Codex of look-alikes now says when picture matching failed, instead of saying it isn't ready yet.
 - A new profile's For You starts from trending tags again, instead of from searches saved in another profile. A saved search shapes a profile's For You once that profile has run it, or has liked or saved a post with its tag.
 - One saved post with a missing save date no longer keeps For You from learning from the rest of your Library.
 - Videos whose file leaves their length unknown or damaged no longer show a made-up duration, such as 49 days.

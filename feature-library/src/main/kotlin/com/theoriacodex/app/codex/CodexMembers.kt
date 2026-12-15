@@ -48,11 +48,19 @@ fun SmartCodexRule.collectionFilters() = CodexCollectionFilters(
     fullColorOnly = fullColorOnly,
 )
 
-internal fun smartCodexMembers(library: List<Post>, rule: SmartCodexRule, index: CodexTagIndex?, lookAlikes: Set<PostId>?): List<Post>? {
+sealed interface LookAlikes {
+    data class Found(val ids: Set<PostId>) : LookAlikes
+
+    data object NotReady : LookAlikes
+
+    data object Failed : LookAlikes
+}
+
+internal fun smartCodexMembers(library: List<Post>, rule: SmartCodexRule, index: CodexTagIndex?, lookAlikes: LookAlikes?): List<Post>? {
     val anchored = when {
         rule.lookAlike == null -> library
-        lookAlikes == null -> return null
-        else -> library.filter { it.id in lookAlikes }
+        lookAlikes !is LookAlikes.Found -> return null
+        else -> library.filter { it.id in lookAlikes.ids }
     }
     val filtered = filterCodexCollectionPosts(anchored, rule.collectionFilters())
     return if (rule.tags.isEmpty()) filtered else index?.let { it.filter(filtered, rule.tags.map(it.source.aliases::currentTagKey)) }
@@ -65,12 +73,15 @@ suspend fun lookAlikeIds(
     scope: LibraryScope,
     predicted: PredictedTagIndex,
     accept: (PostId) -> Boolean = { true },
-): Set<PostId>? {
-    val post = library.firstOrNull { it.id == anchor } ?: return emptySet()
-    if (predicted[anchor] == null) return null
+): LookAlikes {
+    val post = library.firstOrNull { it.id == anchor } ?: return LookAlikes.Found(emptySet())
+    if (predicted[anchor] == null) return LookAlikes.NotReady
     val search = runCatchingPreservingCancellation { likeness.similar(post, scope, LOOK_ALIKE_LIMIT - 1, analyse = false) }.getOrNull()
-    return (search as? LikenessSearch.Found)?.matches?.filter { it.likeness >= LOOK_ALIKE_LIKENESS }
-        ?.mapNotNullTo(hashSetOf(anchor)) { match -> (listOf(match.postId) + match.copies).firstOrNull(accept) }
+    if (search !is LikenessSearch.Found) return if (likeness.ready.value) LookAlikes.Failed else LookAlikes.NotReady
+    return LookAlikes.Found(
+        search.matches.filter { it.likeness >= LOOK_ALIKE_LIKENESS }
+            .mapNotNullTo(hashSetOf(anchor)) { match -> (listOf(match.postId) + match.copies).firstOrNull(accept) },
+    )
 }
 
 internal suspend fun smartLookAlikes(
@@ -80,7 +91,7 @@ internal suspend fun smartLookAlikes(
     index: CodexTagIndex?,
     scope: LibraryScope,
     predicted: PredictedTagIndex,
-): Set<PostId>? {
+): LookAlikes? {
     val anchor = rule.lookAlike ?: return null
     val others = rule.copy(lookAlike = null).takeUnless { it == SmartCodexRule() }
     val passing = others?.let { smartCodexMembers(library, it, index, null) }?.mapTo(HashSet(), Post::id)
@@ -106,7 +117,7 @@ class CodexMembers(
         val rule = codices.firstOrNull { it.codexId == codexId }?.readableSmartRule ?: return emptyList()
         val scope = ProfileLibraryIds.libraryScope(ProfileLibraryIds.ownerOf(codexId), codices.map(Codex::codexId))
         val library = libraryPosts(repository.observeLibrary(scope).first(), CodexSortMode.NEWEST_SAVED)
-        val predicted = pictureTags.library.value
+        val predicted = pictureTags.loadedLibrary()
         val index = if (rule.tags.isEmpty()) null else CodexTagIndex(CodexSourceTags(library, aliases.first()), predicted)
         return smartCodexMembers(library, rule, index, smartLookAlikes(likeness, rule, library, index, scope, predicted)).orEmpty()
     }

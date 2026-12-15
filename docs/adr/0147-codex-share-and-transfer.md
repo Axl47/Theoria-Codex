@@ -32,4 +32,5 @@ A file with some bad fields still imports the rest; a file over the limits is re
 ## Guarded by
 
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/PortableDocumentsTest.kt`: `keys and values count toward the value budget, separators inside strings do not (ADR 0147)`, `a dense backup within the byte cap is refused by the value budget before parsing (ADR 0147)`, `a backup as dense as any golden fixture reaches the byte cap before the value budget (ADR 0147)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexShareModelsTest.kt`: `a shared Codex nested past the depth limit is refused (ADR 0147)`
 - Left to prose: the tolerant tree reader, keeping device paths out of exports, per-share export folders, the retained import and the atomic save were recorded before tagged guards, and none of their tests carries this record's tag yet.

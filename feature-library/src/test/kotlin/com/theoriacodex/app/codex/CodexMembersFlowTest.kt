@@ -23,11 +23,13 @@ import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
@@ -41,6 +43,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -51,16 +54,20 @@ class CodexMembersFlowTest {
     private val sources = listOf(SourceKey.PIXIV, SourceKey.DANBOORU, SourceKey.NHENTAI)
     private val aliases = MutableStateFlow<List<List<CreatorProfile>>>(emptyList())
     private val predicted = MutableStateFlow(PredictedTagIndex.Empty)
-    private val pictures = object : PictureTags by PictureTags.None {
-        override val library = predicted
-    }
+    private val pictures = FakePictureTags(predicted)
     private var looks: Set<Int> = (0 until 40 step 3).toSet()
     private val likeness = object : PictureLikeness by PictureLikeness.None {
         override val ready = MutableStateFlow(true)
         override val revision = MutableStateFlow(0L)
-        override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) =
-            LikenessSearch.Found(looks.map { LibraryMatch(post(it).id, 0.9f) })
+        override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) = search()
     }
+    private var search: () -> LikenessSearch = { LikenessSearch.Found(looks.map { LibraryMatch(post(it).id, 0.9f) }) }
+    private val rules = listOf(
+        SmartCodexRule(tags = listOf(normalizeMatchToken("tag 1"))),
+        SmartCodexRule(source = SourceKey.NHENTAI, language = CodexLanguageFilter.ENGLISH),
+        SmartCodexRule(tags = listOf("creator:${SourceKey.PIXIV.id}:1")),
+        SmartCodexRule(lookAlike = post(0).id),
+    )
 
     @Test fun `tile counts match an independent oracle after every like, removal, rule edit, alias change, picture tag change and picture signature change (ADR 0257, 0278)`() = runTest {
         val random = Random(11)
@@ -69,13 +76,7 @@ class CodexMembersFlowTest {
         val shelf = repository.ensureCodex(ProfileLibraryIds.codex(profile, "shelf"), "Shelf").codexId
         repository.addItems(likes, (0 until 20).map(::post))
         repository.addItems(shelf, listOf(post(1)))
-        val smart = listOf(
-            SmartCodexRule(tags = listOf(normalizeMatchToken("tag 1"))),
-            SmartCodexRule(source = SourceKey.NHENTAI, language = CodexLanguageFilter.ENGLISH),
-            SmartCodexRule(tags = listOf("creator:${SourceKey.PIXIV.id}:1")),
-            SmartCodexRule(lookAlike = post(0).id),
-            SmartCodexRule(lookAlike = post(1).id),
-        ).mapIndexed { index, rule -> repository.createSmartCodex(profile, "Smart $index", rule).codexId }
+        val smart = repository.createAll(rules + SmartCodexRule(lookAlike = post(1).id))
         val latest = collect(repository)
         var next = 100
         repeat(150) { step ->
@@ -84,7 +85,7 @@ class CodexMembersFlowTest {
                 1 -> repository.removeItems(likes, setOf(post(random.nextInt(next)).id))
                 2 -> repository.editSmartRule(smart.dropLast(1).random(random), randomEdit(random))
                 3 -> aliases.value = if (aliases.value.isEmpty()) listOf(listOf(creator(1), creator(2))) else emptyList()
-                4 -> predicted.value = PredictedTagIndex((0 until next).filter { random.nextInt(3) == 0 }.associate { post(it).id to listOf(PredictedTag("tag 1", 0.9f, PredictedTag.Kind.GENERAL)) })
+                4 -> predicted.value = pictured((0 until next).filter { random.nextInt(3) == 0 })
                 5 -> repository.addItems(shelf, listOf(post(random.nextInt(next))))
                 else -> {
                     looks = (0 until next).filterTo(HashSet()) { random.nextInt(3) == 0 }
@@ -95,6 +96,62 @@ class CodexMembersFlowTest {
             advanceUntilIdle()
             val expected = oracle(repository, smart)
             assertEquals("step $step", expected, smart.map { latest.value[it]?.count })
+        }
+    }
+
+    @Test fun `opening a Smart Codex gives the posts its tile counts, starting with its covers, for every kind of rule (ADR 0257)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex(likes, "Likes")
+        repository.addItems(likes, (0 until 60).map(::post))
+        aliases.value = listOf(listOf(creator(1), creator(2)))
+        predicted.value = pictured(0 until 60 step 4)
+        val smart = repository.createAll(rules)
+        val latest = collect(repository)
+        advanceTimeBy(6_000)
+        advanceUntilIdle()
+        val members = CodexMembers(repository, aliases, pictures, likeness, StandardTestDispatcher(testScheduler))
+        smart.zip(rules).forEach { (id, rule) ->
+            val tile = latest.value.getValue(id)
+            val posts = members.posts(id)
+            assertEquals("$rule", tile.count, posts.size)
+            assertEquals("$rule", tile.coverPosts, posts.take(8))
+            assertTrue("$rule", posts.size > 8)
+        }
+    }
+
+    @Test fun `a Smart Codex opened before the picture tags were first published still gives all its posts (ADR 0257)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex(likes, "Likes")
+        repository.addItems(likes, (0 until 60).map(::post))
+        predicted.value = pictured(0 until 60 step 4)
+        val smart = repository.createAll(rules)
+        val unpublished = FakePictureTags(MutableStateFlow(PredictedTagIndex.Empty), loaded = predicted)
+        val members = CodexMembers(repository, aliases, unpublished, likeness, StandardTestDispatcher(testScheduler))
+        assertEquals(oracle(repository, smart), smart.map { members.posts(it).size })
+    }
+
+    @Test fun `a look-alike search that fails or throws is a failure, not a picture or a model that is not ready, and the Codex counts 0 (ADR 0257)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex(likes, "Likes")
+        repository.addItems(likes, (0 until 5).map(::post))
+        predicted.value = pictured(listOf(0))
+        val id = repository.createAll(listOf(SmartCodexRule(lookAlike = post(0).id))).single()
+        val members = CodexMembers(repository, aliases, pictures, likeness, StandardTestDispatcher(testScheduler))
+        suspend fun lookAlikes(anchor: Int) =
+            lookAlikeIds(likeness, post(anchor).id, (0 until 5).map(::post), LibraryScope(profile, setOf(likes)), predicted.value)
+
+        listOf({ LikenessSearch.Failed }, { throw IOException("unreadable signatures") }).forEach { failing ->
+            search = failing
+            likeness.ready.value = true
+            assertEquals(LookAlikes.Failed, lookAlikes(anchor = 0))
+            assertEquals(LookAlikes.NotReady, lookAlikes(anchor = 1))
+            val latest = collect(repository)
+            advanceTimeBy(6_000)
+            advanceUntilIdle()
+            assertEquals(0, latest.value[id]?.count)
+            assertEquals(emptyList<Post>(), members.posts(id))
+            likeness.ready.value = false
+            assertEquals(LookAlikes.NotReady, lookAlikes(anchor = 0))
         }
     }
 
@@ -126,6 +183,12 @@ class CodexMembersFlowTest {
         assertEquals(before, reads.get())
         assertNotEquals(0, before)
     }
+
+    private suspend fun CodexRepository.createAll(rules: List<SmartCodexRule>) =
+        rules.mapIndexed { index, rule -> createSmartCodex(profile, "Smart $index", rule).codexId }
+
+    private fun pictured(posts: Iterable<Int>) =
+        PredictedTagIndex(posts.associate { post(it).id to listOf(PredictedTag("tag 1", 0.9f, PredictedTag.Kind.GENERAL)) })
 
     private fun TestScope.collect(repository: CodexRepository): MutableStateFlow<Map<String, SmartCodexSummary>> {
         val latest = MutableStateFlow<Map<String, SmartCodexSummary>>(emptyMap())
@@ -175,6 +238,13 @@ class CodexMembersFlowTest {
             canonicalTags = tags,
             authorName = null,
         ).copy(creatorProfiles = listOf(CreatorProfile(source, "artist ${index / 3 % 3}", profileId = "${index / 3 % 3}")))
+    }
+
+    private class FakePictureTags(
+        override val library: StateFlow<PredictedTagIndex>,
+        private val loaded: StateFlow<PredictedTagIndex> = library,
+    ) : PictureTags by PictureTags.None {
+        override suspend fun loadedLibrary() = loaded.value
     }
 
     private class CountingLibrary(
