@@ -95,6 +95,8 @@ class ViewerReturnTransition {
         private set
     var request by mutableStateOf<ViewerReturnRequest?>(null)
         private set
+    var returningEntryId by mutableStateOf<String?>(null)
+        private set
     var fallback by mutableStateOf<PostId?>(null)
         private set
     var targetBounds by mutableStateOf<Rect?>(null)
@@ -110,6 +112,9 @@ class ViewerReturnTransition {
     private var positioned = false
     private var rowPositioned = false
     private val mediaBounds = mutableMapOf<PostId, Rect>()
+
+    fun requestFor(entryId: String?): ViewerReturnRequest? =
+        request.takeIf { entryId == null || entryId == returningEntryId }
 
     fun openedFrom(
         gridId: String?,
@@ -154,6 +159,7 @@ class ViewerReturnTransition {
         closing = returning
         openingBounds = null
         request = ViewerReturnRequest(returning.gridId, postId, returning.shelfId)
+        returningEntryId = entryId
         this.fallback = fallback
         mediaSettling = true
         targetBounds = null
@@ -216,6 +222,7 @@ class ViewerReturnTransition {
         targetCorners = ViewerReturnCorners()
         mediaCorners.clear()
         request = null
+        returningEntryId = null
         fallback = null
         targetBounds = null
         rowPositioned = false

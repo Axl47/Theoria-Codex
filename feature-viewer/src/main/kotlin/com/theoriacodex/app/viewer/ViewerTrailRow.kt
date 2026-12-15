@@ -151,7 +151,7 @@ private fun ViewerForkChip(chip: TrailFork, source: SourceKey, forks: ViewerTrai
             onLongClick = { menuOpen = true }.takeIf { actions.isNotEmpty() },
             onLongClickLabel = "Manage ${chip.label}",
         )
-        TagActionMenu(menuOpen, actions) { menuOpen = false }
+        TagActionMenu(menuOpen, actions, Modifier.feedsViewerActivity()) { menuOpen = false }
     }
 }
 

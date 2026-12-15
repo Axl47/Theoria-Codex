@@ -105,8 +105,8 @@ internal fun viewerMediaKind(post: Post, media: ImageRef): ViewerMediaKind {
     }
 }
 
-fun reduceViewerState(state: ViewerUiState, action: ViewerAction, nowMs: Long = 0L): ViewerReduction {
-    val reduction = reduceViewerAction(state, action, nowMs)
+fun reduceViewerState(state: ViewerUiState, action: ViewerAction, nowMs: Long = 0L, chromeVisible: Boolean = true): ViewerReduction {
+    val reduction = reduceViewerAction(state, action, nowMs, chromeVisible)
     val clip = reduction.state.controls.clip
     val clipped = if (clip == null || clip.mediaKey == reduction.state.currentMedia?.key) reduction.state else
         reduction.state.copy(controls = reduction.state.controls.copy(clip = null))
@@ -117,7 +117,7 @@ fun reduceViewerState(state: ViewerUiState, action: ViewerAction, nowMs: Long = 
     return reduction.copy(state = settled, effects = reduction.effects + ViewerEffect.ConsumeQueue(session, consumed))
 }
 
-private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs: Long): ViewerReduction {
+private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs: Long, chromeVisible: Boolean): ViewerReduction {
     if (action is ViewerAction.ReplaceSession) return state.replaceSession(action)
     if (action is ViewerAction.SetBlocker) return state.reduceChannelAction(action, nowMs)
 
@@ -127,9 +127,8 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         is ViewerAction.AppendPosts -> state.ifCurrentSession(action.session) { appendPosts(action) }
         is ViewerAction.IncludeRelatedPosts -> state.ifCurrentSession(action.session) { includeRelatedPosts(action) }
         is ViewerAction.SelectPage, is ViewerAction.SelectMedia, is ViewerAction.Navigate -> state.movedByUser(state.moveTo(action))
-        ViewerAction.ToggleChrome -> ViewerReduction(state.toggleChrome())
-        is ViewerAction.SetChromeVisible ->
-            ViewerReduction(if (action.visible == state.controls.chromeVisible) state else state.toggleChrome())
+        ViewerAction.ToggleChrome -> ViewerReduction(if (chromeVisible) state.closingChromePanel() else state)
+        is ViewerAction.SetChromeVisible -> ViewerReduction(if (chromeVisible && !action.visible) state.closingChromePanel() else state)
         ViewerAction.ToggleOverview -> state.reduceToggleOverview()
         is ViewerAction.ShowPanel -> ViewerReduction(state.showPanel(action.panel))
         is ViewerAction.HidePanel -> ViewerReduction(state.hidePanel(action.panel))
@@ -196,7 +195,6 @@ private fun ViewerUiState.reduceClipAction(session: ViewerSessionIdentity, actio
             ViewerReduction(copy(controls = controls.copy(
                 clip = ViewerClipState(media.key),
                 panel = controls.panelOutsideChrome(),
-                chromeVisible = true,
             )).setPlaying(true))
         }
         is ViewerAction.SetClipRange -> if (clip == null) ViewerReduction(this) else withControls(controls.copy(clip = clip.copy(range = action.range)))
@@ -237,7 +235,7 @@ private fun ViewerUiState.setLocked(locked: Boolean): ViewerUiState {
     return if (locked) {
         copy(controls = controls.copy(locked = true, panel = controls.panelOutsideChrome()))
     } else {
-        copy(controls = controls.copy(locked = false, chromeVisible = true))
+        copy(controls = controls.copy(locked = false))
     }
 }
 
@@ -274,7 +272,7 @@ private fun ViewerUiState.continuing(previous: ViewerUiState, action: ViewerActi
     val carried = previous.controls
     return copy(
         controls = controls.copy(
-            playbackMode = carried.playbackMode, chromeVisible = carried.chromeVisible, slideshow = carried.slideshow,
+            playbackMode = carried.playbackMode, slideshow = carried.slideshow,
             locked = carried.locked && watching, fillScreen = carried.fillScreen && watching, episode = carried.episode,
         ),
         related = previous.related.copy(extraPostIds = previous.related.extraPostIds - stream.toSet()),
@@ -462,15 +460,8 @@ private fun ViewerUiState.selectMedia(mediaIndex: Int): ViewerReduction {
     )
 }
 
-private fun ViewerUiState.toggleChrome(): ViewerUiState {
-    val visible = !controls.chromeVisible
-    return copy(
-        controls = controls.copy(
-            chromeVisible = visible,
-            panel = if (visible) controls.panel else controls.panelOutsideChrome(),
-        ),
-    )
-}
+private fun ViewerUiState.closingChromePanel(): ViewerUiState =
+    if (controls.panel?.inChrome == true) copy(controls = controls.copy(panel = null)) else this
 
 private fun ViewerUiState.completePlayback(action: ViewerAction.PlaybackCompleted, nowMs: Long): ViewerReduction {
     if (session != action.session || currentMedia?.key != action.key ||
@@ -527,8 +518,7 @@ private fun ViewerUiState.setSlideshow(running: Boolean): ViewerUiState {
     if (controls.slideshow) return this
     val started = restartPlayback()
     return started.copy(controls = started.controls.copy(
-        slideshow = true, chromeVisible = false, panel = started.controls.panelOutsideChrome(),
-        playNextHeld = false,
+        slideshow = true, panel = started.controls.panelOutsideChrome(), playNextHeld = false,
     ), blockers = lastingBlockers())
 }
 

@@ -43,6 +43,16 @@ series page, or by a trail fork, therefore still closes into its card when the u
 Viewer removed from the back stack without being shown again lets its card go. An opening cut short, as when a full
 screen covers the Viewer at once, still ends, but only for the origin it opened from (`finishOpening`).
 
+A return belongs to the entry that began it. `begin` records that entry in `ViewerReturnTransition.returningEntryId`, and
+everything on the Viewer's side asks `requestFor` with its own entry id (`LocalViewerEntryId`, provided around the Viewer
+destination). A Viewer that comes back into view while the Viewer over it still flies into its card is therefore not
+returning: it keeps its controls, answers Back and draws its media in place. A reader without an entry id, such as a test
+that composes the Viewer alone, sees any return. Grids keep reading `request`, because a card only asks whether it is the
+target. The id sits beside `ViewerReturnRequest`, not in it, for two reasons. A card finds itself by comparing whole
+requests with one it builds from its own grid, post and shelf, and it cannot know the entry. And leaving the id out of the
+request's equality would hide a change of owner: when two Viewers return to the same card one after the other the requests
+are equal, so Compose would tell no reader.
+
 Feeds keep the Viewer's posts past their hide filters (`retainPosts`) only while the Viewer is composed: the route
 retains them in every composition under its own `ViewerPostRetention`, releases them when it leaves composition, at the
 end of the closing hold or when a full screen covers it, and retains them again when it comes back. Feeds see the
@@ -72,9 +82,9 @@ one that must show what is beneath it would need its own transitions that never 
 
 ## Applies to
 
-- `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReturnContract.kt`: `ViewerReturnTransition.openedFrom`, `ViewerReturnTransition.launching`, `ViewerReturnTransition.begin`, `ViewerReturnTransition.release`, `ViewerReturnTransition.retainPosts`, `ViewerReturnTransition.releasePosts`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReturnContract.kt`: `ViewerReturnTransition.openedFrom`, `ViewerReturnTransition.launching`, `ViewerReturnTransition.begin`, `ViewerReturnTransition.requestFor`, `ViewerReturnTransition.returningEntryId`, `ViewerReturnTransition.release`, `ViewerReturnTransition.retainPosts`, `ViewerReturnTransition.releasePosts`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaViewerLaunch.kt`: `launchViewer`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransition.kt`: `ViewerReturnLifetime`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransition.kt`: `ViewerReturnLifetime`, `LocalViewerEntryId`, `rememberViewerReturnProgress`, `viewerReturnMedia`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGallery.kt`: `ViewerVerticalGallery`
 - `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `TheoriaScreenHost`, `opaqueScreen`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`: `TheoriaShell.viewerReturn`
@@ -104,6 +114,8 @@ one that must show what is beneath it would need its own transitions that never 
 - `app/src/test/java/com/theoriacodex/app/ui/ViewerReturnOriginLifetimeTest.kt`: `a Viewer closed during the hold of the Viewer over it still closes into its own card (ADR 0220)`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerReturnJourneyTest.kt`: `aViewerUnderASecondCardOpenedViewerStillClosesIntoItsCard_adr_0220`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/triage/TriageCardsTest.kt`: `a Viewer opened from the top card closes into that card (ADR 0220)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnOwnerTest.kt`: `a return belongs to the entry that began it (ADR 0220)`, `a reader without an entry id sees any return (ADR 0220)`, `a second entry returning to the same card becomes the owner (ADR 0220)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `a Viewer shown again while another Viewer returns to its card stays open (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `a Viewer that leaves releases only the posts it retained (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `an older Viewer's opening never ends a newer Viewer's (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `a tap outside any return grid records no card to close into (ADR 0220)`

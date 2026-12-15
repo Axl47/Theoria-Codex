@@ -130,7 +130,7 @@ private fun ViewerMoreMenu(expanded: Boolean, onExpandedChange: (Boolean) -> Uni
         IconButton(onClick = { onExpandedChange(!expanded) }) {
             Icon(Icons.Default.MoreVert, contentDescription = "More actions")
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }, modifier = Modifier.feedsViewerActivity()) {
             items.forEach { item ->
                 DropdownMenuItem(
                     text = { Text(item.label) },

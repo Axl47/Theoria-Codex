@@ -17,7 +17,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.createViewerUiState
-import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -42,7 +41,7 @@ class ViewerAccessibilityTest {
         shadowOf(context.getSystemService(AndroidAccessibilityManager::class.java)).setTouchExplorationEnabled(false)
         lateinit var viewerManager: AndroidAccessibilityManager
         val initial = createViewerUiState(ViewerSessionIdentity("accessibility", "query", "RECENTS"), listOf(post()))
-        val state = mutableStateOf(initial)
+        val state = ViewerTestState(initial)
         val actions = mutableListOf<ViewerAction>()
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -51,7 +50,8 @@ class ViewerAccessibilityTest {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
-                    host = ViewerScreenHost(onAction = { action -> actions += action; state.value = reduceViewerState(state.value, action).state }),
+                    chrome = state.chrome,
+                    host = ViewerScreenHost(onAction = { action -> actions += action; state.onAction(action) }),
                 )
             }
         }
@@ -86,7 +86,7 @@ class ViewerAccessibilityTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(LocalAccessibilityManager provides manager) {
-                ViewerChromeAutoHideEffect(true, serial.value, blocked.value, false) { hidden++ }
+                ViewerChromeAutoHideEffect(true, { serial.value }, blocked.value, false) { hidden++ }
                 Text("Viewer")
             }
         }

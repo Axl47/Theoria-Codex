@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -120,6 +122,9 @@ abstract class AppJourneyFixture {
         return ImageRef(null, image.absolutePath, "image/png")
     }
 
+    protected fun solidPoster(name: String, color: Int): ImageRef =
+        ImageRef(Uri.fromFile(File(checkNotNull(solidImage(name, color).localPath))).toString(), null, "image/png")
+
     protected fun fixtureMedia(name: String, mime: String, bytes: ByteArray): ImageRef {
         val file = directory.resolve(name).apply { writeBytes(bytes) }
         return ImageRef(null, file.absolutePath, mime, isAnimated = mime != "image/png")
@@ -208,6 +213,12 @@ abstract class AppJourneyFixture {
         waitFor("search result card $index for \"$recentSearch\" is displayed") { card.isDisplayed() }
         activate(card)
     }
+
+    protected fun selectedPost(): String? = compose.onAllNodes(isSelected()).fetchSemanticsNodes()
+        .firstNotNullOfOrNull { node ->
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.removePrefix("Open post ")
+                ?.takeIf { it.startsWith("journey-") }
+        }
 
     protected fun openRecentSearch(recentSearch: String, source: SourceKey = SourceKey.PIXIV, tags: List<String> = listOf("multi")) {
         io {

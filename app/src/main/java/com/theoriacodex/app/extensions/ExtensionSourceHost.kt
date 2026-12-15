@@ -81,14 +81,22 @@ internal class ExtensionSourceHost : ExtensionSites {
 
     val extensions: SeriesExtensions get() = registry.also { watching.value }
 
-    fun attach(application: Application, browsers: ChallengeBrowsers, outages: () -> HostOutageTracker) {
+    fun attach(application: Application, browsers: ChallengeBrowsers, outages: () -> HostOutageTracker, httpClient: () -> OkHttpClient) {
         imageKey = lazy { ExtensionHost.imageKey(application) }
         images = ExtensionImages(imageKey) { key -> source(key, searchAll = false) }
         noBackup = lazy { application.noBackupFilesDir }
         installedFolder = lazy { File(noBackup.value, INSTALLED_DIRECTORY) }
         packages = ExtensionPackages(application, KINDS, installedFolder::value) { if (BuildConfig.DEBUG) application.getExternalFilesDir(DIRECTORY) else null }
         val loader = lazy {
-            ExtensionLoader.installingHost(application, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, AndroidBrowserCookieStore, browsers, outages()) { packages.read(it) }
+            ExtensionLoader.installingHost(
+                application,
+                BuildConfig.VERSION_NAME,
+                BuildConfig.VERSION_CODE,
+                AndroidBrowserCookieStore,
+                browsers,
+                outages(),
+                httpClient,
+            ) { packages.read(it) }
         }
         registry = ExtensionRegistry(
             packages = packages::list,
