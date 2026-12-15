@@ -5,6 +5,7 @@ import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.MediaTrack
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.Hoster
@@ -29,6 +30,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class AniyomiStreams(
     private val source: AnimeSource,
+    private val key: SourceKey,
     private val host: HostServices,
     private val calls: ExtensionCalls,
     internal val limits: Limits = Limits(),
@@ -157,10 +159,13 @@ internal class AniyomiStreams(
         url = videoUrl,
         label = label(server),
         mime = impliedMime(),
-        headers = (headers?.takeIf { it.size > 0 } ?: sourceHeaders)?.toMap().orEmpty(),
+        headers = streamHeaders(headers?.takeIf { it.size > 0 } ?: sourceHeaders),
         subtitles = subtitleTracks.map(Track::toMediaTrack),
         audioTracks = audioTracks.map(Track::toMediaTrack),
     )
+
+    private fun streamHeaders(own: Headers?): Map<String, String> =
+        (own?.newBuilder() ?: Headers.Builder()).set(ExtensionImages.STREAM_SOURCE, key.id).build().toMap()
 
     private fun Video.label(server: Hoster?): String {
         val serverName = server?.hosterName?.takeIf { it.isNotBlank() && it != Hoster.NO_HOSTER_LIST && !videoTitle.contains(it, ignoreCase = true) }

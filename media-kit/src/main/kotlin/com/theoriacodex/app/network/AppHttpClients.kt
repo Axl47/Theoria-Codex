@@ -45,6 +45,7 @@ class AppHttpClients(
     private val media: OkHttpClient by lazy {
         val keyRetry = RefusedMediaKeyRetry(siteAuthorization)
         shared.newBuilder()
+            .apply { outages?.let { addInterceptor(recordingRateLimits(it)) } }
             .apply { extensionMedia?.let(::addInterceptor) }
             .addInterceptor { chain ->
                 val request = chain.request()
@@ -52,7 +53,6 @@ class AppHttpClients(
                 chain.proceed(if (agent == null) request else request.newBuilder().header("User-Agent", agent).build())
             }
             .addInterceptor(keyRetry)
-            .apply { outages?.let { addNetworkInterceptor(recordingRateLimits(it)) } }
             .addNetworkInterceptor(keyRetry.redirectGuard)
             .build()
     }
@@ -115,8 +115,8 @@ class AppHttpClients(
 
 internal fun recordingRateLimits(outages: HostOutageTracker) = Interceptor { chain ->
     chain.proceed(chain.request()).also { response ->
-        if (response.code == HTTP_TOO_MANY_REQUESTS && response.request.tag(SkipRateLimitRecording::class.java) == null) {
-            outages.recordResponse(response.request.url.toString(), response.code, response.headers.toMultimap())
+        if (response.code == HTTP_TOO_MANY_REQUESTS && chain.request().tag(SkipRateLimitRecording::class.java) == null) {
+            outages.recordResponse(response.request.url.toUri().toString(), response.code, response.headers.toMultimap())
         }
     }
 }
