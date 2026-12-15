@@ -212,6 +212,18 @@ Use `data` to run only the Room device owner. `DEVICE_TEST_SHARD=k/n` runs the k
 slices of the selected owners; CI uses it to split each API level across two emulators. The wrapper retains its task graph and build log under
 `build/reports/device-preflight/` and delegates all packaged checks to `scripts/verify_device_apk.py`.
 
+To measure a flaky test, repeat its class and count the passes, on a local emulator or on both API levels
+in CI. A run counts only when every test in it ran and passed, and a probe replaces the full lane for that
+workflow run, so it records no result:
+
+```sh
+scripts/repeat_device_test.sh app com.theoriacodex.app.journeys.SearchNavigationJourneyTest 20
+gh workflow run device-validation.yml --ref <branch> -f owner=app \
+  -f test_class=com.theoriacodex.app.journeys.SearchNavigationJourneyTest -f repeat=20
+```
+
+Each run's report stays under `build/reports/device-probe/`, which CI uploads as `probe-api-<level>`.
+
 For limited benchmark storage, set `BENCHMARK_SCENARIO` to a method from
 `python3 scripts/benchmark_results.py contract` when running `scripts/verify_performance_device.sh`.
 Calibrate and compare that same workload before proceeding to the next. This preserves its normal

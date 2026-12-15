@@ -25,6 +25,7 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
                            .replace("readonly readiness_timeout=60", "readonly readiness_timeout=2"))
         self.executable(scripts / "verify_debug_device.sh", "#!/bin/sh\nprintf '%s' \"$*\" > delegated\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
         self.executable(scripts / "verify_release_acceptance_device.sh", "#!/bin/sh\necho acceptance > delegated\n")
+        self.executable(scripts / "repeat_device_test.sh", "#!/bin/sh\nprintf '%s|' probe \"$@\" > delegated\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
         self.avd = self.root / "avd"
         (self.avd / "test.avd").mkdir(parents=True)
         (self.avd / "test.ini").write_text("target=android-37.0\n")
@@ -77,8 +78,8 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
         path.write_text(contents)
         path.chmod(0o755)
 
-    def run_wrapper(self, **environment):
-        return subprocess.run(["bash", "scripts/verify_ci_emulator.sh", "debug"], cwd=self.root,
+    def run_wrapper(self, owner="debug", **environment):
+        return subprocess.run(["bash", "scripts/verify_ci_emulator.sh", owner], cwd=self.root,
                               env={**self.environment, **environment}, text=True, capture_output=True, timeout=10)
 
     def test_healthy_emulator_delegates_without_hiding_test_failure(self):
@@ -92,6 +93,12 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
             self.assertTrue((evidence / name).is_file(), name)
         self.assertEqual("23", (evidence / "verdict").read_text().strip())
         self.assertFalse((self.root / "dialogs-closed").exists())
+
+    def test_probe_runs_the_requested_class_on_a_ready_emulator_and_keeps_its_result(self):
+        result = self.run_wrapper("probe", PROBE_OWNER="app", PROBE_CLASS="a.b.SomeTest", PROBE_REPEAT="20", FAKE_TEST_EXIT="1")
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertEqual("probe|app|a.b.SomeTest|20|", (self.root / "delegated").read_text())
+        self.assertTrue((self.root / "build/reports/ci-emulator/probe/logcat.txt").is_file())
 
     def test_emulator_lost_after_tests_leaves_no_verdict_for_the_retry(self):
         result = self.run_wrapper(FAKE_LOST="after-tests", FAKE_TEST_EXIT="1")

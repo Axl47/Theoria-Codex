@@ -56,19 +56,9 @@ if [[ "$owner" == viewer || "$owner" == all ]]; then
 fi
 ./gradlew "${connected[@]}" "${test_options[@]}" --dry-run --no-parallel --console=plain > "$evidence/task-graph.txt" 2>&1
 ./gradlew "${assemblies[@]}" --console=plain > "$evidence/build.log" 2>&1
-if [[ "$owner" == app || "$owner" == all ]]; then
-  python3 scripts/verify_device_apk.py app/build/outputs/apk/debug/app-debug.apk --package com.theoriacodex.debug
-  python3 scripts/verify_device_apk.py app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk --package com.theoriacodex.debug.test
-fi
-if [[ "$owner" == data || "$owner" == all ]]; then
-  python3 scripts/verify_device_apk.py core-data-android/build/outputs/apk/androidTest/debug/core-data-android-debug-androidTest.apk --package com.theoriacodex.data.android.test
-fi
-if [[ "$owner" == media || "$owner" == all ]]; then
-  python3 scripts/verify_device_apk.py media-kit/build/outputs/apk/androidTest/debug/media-kit-debug-androidTest.apk --package com.theoriacodex.mediakit.test
-fi
-if [[ "$owner" == viewer || "$owner" == all ]]; then
-  python3 scripts/verify_device_apk.py feature-viewer/build/outputs/apk/androidTest/debug/feature-viewer-debug-androidTest.apk --package com.theoriacodex.feature.viewer.test
-fi
+for name in app data media viewer; do
+  if [[ "$owner" == "$name" || "$owner" == all ]]; then verify_owner_apks "$name"; fi
+done
 current_device="$(selected_device)"
 [[ "$current_device" == "$serial" ]]
 # The CI wrapper already did this through bounded adb calls before its readiness verdict.
@@ -79,7 +69,6 @@ test_status=0
 ./gradlew "${connected[@]}" "${test_options[@]}" --continue --no-parallel --console=plain || test_status=$?
 if [[ "$owner" == app || "$owner" == all ]]; then
   # Read-only collection also runs after test failures; never hide the instrumentation exit status.
-  "${ADB:-adb}" -s "$serial" pull /sdcard/Android/data/com.theoriacodex.debug/files/journey-diagnostics \
-    "$evidence/" > "$evidence/journey-diagnostics-pull.log" 2>&1 || true
+  pull_journey_diagnostics "$serial" "$evidence"
 fi
 exit "$test_status"

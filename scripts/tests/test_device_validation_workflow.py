@@ -70,13 +70,34 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
         wrapper = (REPOSITORY_ROOT / "scripts/verify_ci_emulator.sh").read_text(encoding="utf-8")
         self.assertIn('finite_adb shell getprop > "$evidence/getprop.txt"', wrapper)
 
+    def test_a_probe_repeats_one_class_on_the_connected_emulators_and_replaces_the_full_lane(self) -> None:
+        inputs = self.workflow.split("  workflow_dispatch:", 1)[1].split("\npermissions:", 1)[0]
+        for name in ("owner", "test_class", "repeat"):
+            self.assertIn(f"\n      {name}:\n", inputs)
+        connected, rest = self.workflow.split("  connected-tests:", 1)[1].split("  release-acceptance:", 1)
+        acceptance, rest = rest.split("  skip-audit:", 1)
+        probe = self.workflow.split("\n  probe:\n", 1)[1]
+        for job in (connected, acceptance):
+            self.assertIn("    if: inputs.test_class == ''\n", job)
+        self.assertIn("    if: inputs.test_class != ''\n", probe)
+        self.assertEqual(re.search(r"api-level: (\[.*\])", connected).group(1), re.search(r"api-level: (\[.*\])", probe).group(1))
+        self.assertIn("emulator-options: &connected-emulator-options >-", connected)
+        self.assertIn("emulator-options: *connected-emulator-options", probe)
+        self.assertNotIn("continue-on-error", probe)
+        self.assertIn("build/reports/device-probe/\n", probe)
+        self.assertIn("script: bash scripts/verify_ci_emulator.sh probe\n", probe)
+        # The audit and the record need a job the probe skips, so neither runs.
+        self.assertIn("  skip-audit:\n    name: Audit skipped device tests\n    needs: connected-tests\n    runs-on:", self.workflow)
+        self.assertIn("github.ref }}${{ inputs.test_class && format('-probe-{0}', github.run_id) || '' }}\n", self.workflow)
+
     def test_release_acceptance_artifact_matches_emulator_api(self) -> None:
         self.assertIn("name: R8 release acceptance (API ${{ matrix.api-level }})", self.workflow)
         self.assertIn("name: release-acceptance-api-${{ matrix.api-level }}", self.workflow)
-        self.assertEqual(2, self.workflow.count('api-level: ["36", "37.0"]'))
-        self.assertEqual(2, self.workflow.count("api-level: ${{ matrix.api-level }}"))
-        self.assertEqual(2, self.workflow.count("disk-size: 6G"))
-        self.assertEqual(2, self.workflow.count("ram-size: 4096M"))
+        # The connected tests, the probe and release acceptance run on the same emulators.
+        self.assertEqual(3, self.workflow.count('api-level: ["36", "37.0"]'))
+        self.assertEqual(3, self.workflow.count("api-level: ${{ matrix.api-level }}"))
+        self.assertEqual(3, self.workflow.count("disk-size: 6G"))
+        self.assertEqual(3, self.workflow.count("ram-size: 4096M"))
         self.assertEqual(2, self.workflow.count("run: bash scripts/prepare_ci_android_sdk.sh"))
 
     def test_acceptance_signing_directory_is_initialized_before_build(self) -> None:

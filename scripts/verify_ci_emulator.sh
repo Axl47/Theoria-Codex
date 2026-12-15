@@ -5,7 +5,7 @@ readonly repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo"
 source scripts/device_validation_common.sh
 readonly owner="${1:-}"
-[[ "$owner" == debug || "$owner" == acceptance ]] || { echo 'Expected debug or acceptance.' >&2; exit 2; }
+[[ "$owner" =~ ^(debug|acceptance|probe)$ ]] || { echo 'Expected debug, acceptance or probe.' >&2; exit 2; }
 [[ "${GITHUB_ACTIONS:-}" == true ]] || { echo 'CI emulator wrapper requires GitHub Actions.' >&2; exit 2; }
 readonly probe_timeout=10
 readonly readiness_timeout=60
@@ -108,11 +108,11 @@ fi
 
 test_status=0
 export EMULATOR_DIALOGS_PREPARED=1
-if [[ "$owner" == debug ]]; then
-  scripts/verify_debug_device.sh all || test_status=$?
-else
-  scripts/verify_release_acceptance_device.sh || test_status=$?
-fi
+case "$owner" in
+  debug) scripts/verify_debug_device.sh all || test_status=$? ;;
+  acceptance) scripts/verify_release_acceptance_device.sh || test_status=$? ;;
+  probe) scripts/repeat_device_test.sh "$PROBE_OWNER" "$PROBE_CLASS" "$PROBE_REPEAT" || test_status=$? ;;
+esac
 # Host memory and kernel messages, kept on every run as a baseline, show whether the runner killed a lost
 # emulator or it crashed.
 { free -m; sudo -n dmesg -T | tail -n 80; } > "$evidence/host-after.txt" 2>&1 || true

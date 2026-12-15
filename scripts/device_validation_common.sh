@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only device selection shared by isolated test and benchmark lanes.
+# Device selection and test-APK preflight shared by isolated test and benchmark lanes.
 
 selected_device() {
   local connected selected
@@ -56,4 +56,35 @@ prepare_emulator_dialogs() {
     echo "An error dialog stayed open on $target after closing it; restart the emulator." >&2
     return 2
   }
+}
+
+# The APKs one instrumentation owner installs, as "<application ID> <Gradle task> <path>" lines in install
+# order; the last is the test APK. Each owner is a module with its own device tests.
+owner_apks() {
+  local apks="build/outputs/apk"
+  case "$1" in
+    app)
+      echo "com.theoriacodex.debug :app:assembleDebug app/$apks/debug/app-debug.apk"
+      echo "com.theoriacodex.debug.test :app:assembleDebugAndroidTest app/$apks/androidTest/debug/app-debug-androidTest.apk" ;;
+    data)
+      echo "com.theoriacodex.data.android.test :core-data-android:assembleDebugAndroidTest core-data-android/$apks/androidTest/debug/core-data-android-debug-androidTest.apk" ;;
+    media)
+      echo "com.theoriacodex.mediakit.test :media-kit:assembleDebugAndroidTest media-kit/$apks/androidTest/debug/media-kit-debug-androidTest.apk" ;;
+    viewer)
+      echo "com.theoriacodex.feature.viewer.test :feature-viewer:assembleDebugAndroidTest feature-viewer/$apks/androidTest/debug/feature-viewer-debug-androidTest.apk" ;;
+  esac
+}
+
+# Proves every APK of the owner is an isolated, debug-signed package. Run from the repository root, before installing.
+verify_owner_apks() {
+  local package apk
+  while read -r package _ apk; do
+    python3 scripts/verify_device_apk.py "$apk" --package "$package" < /dev/null || return
+  done < <(owner_apks "$1")
+}
+
+# Copies what failed journeys saved on the device into $2. Never fails, so it cannot hide a test result.
+pull_journey_diagnostics() {
+  "${ADB:-adb}" -s "$1" pull /sdcard/Android/data/com.theoriacodex.debug/files/journey-diagnostics \
+    "$2/" > "$2/journey-diagnostics-pull.log" 2>&1 || true
 }
