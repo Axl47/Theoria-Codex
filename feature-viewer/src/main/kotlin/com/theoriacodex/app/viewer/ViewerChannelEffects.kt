@@ -25,7 +25,7 @@ internal fun ViewerChannelEffects(uiState: ViewerUiState, screen: ViewerScreenSt
     val dispatch by rememberUpdatedState(onAction)
     val deadline = uiState.channelDeadline()
     SideEffect {
-        screen.channelDeadline = deadline
+        screen.channelDeadline = deadline?.takeIf { uiState.controls.slideshow }
     }
     ViewerVisibilityEffect(inPictureInPicture, onAction)
     LaunchedEffect(deadline) {

@@ -17,7 +17,7 @@ import okhttp3.Response
 internal class MihonImages(
     private val source: HttpSource,
     private val key: SourceKey,
-    private val images: ExtensionImages,
+    private val host: HostServices,
     private val chapter: (String) -> SChapter? = { null },
     private val limitMs: Long = ExtensionCalls.CALL_LIMIT_MS,
 ) : SourceImages {
@@ -27,16 +27,17 @@ internal class MihonImages(
         },
     )
     private val listings = SharedFlights<String, List<Page>>()
+    private val imageUrls = SharedFlights<String, String>()
 
-    fun pageAddress(chapter: SChapter, page: Page): String? {
-        val address = if (page.imageUrl != null) {
-            images.tag(key, source.imageCall(page).request().url.toString())
-        } else {
-            val names = page.url.takeIf(String::isNotBlank)?.let { it.toHttpUrlOrNull() ?: source.baseUrl.toHttpUrlOrNull()?.resolve(it) }
-            names?.let { images.tag(key, it.toString(), "${page.index}/${chapter.url}") } ?: return null
-        }
+    fun pageAddress(chapter: SChapter, page: Page): String? = if (page.imageUrl != null) {
+        host.images.tag(key, source.imageCall(page).request().url.toString())
+    } else {
+        val names = page.url.takeIf(String::isNotBlank)?.let { it.toHttpUrlOrNull() ?: source.baseUrl.toHttpUrlOrNull()?.resolve(it) }
+        names?.let { host.images.tag(key, it.toString(), "${page.index}/${chapter.url}") }
+    }
+
+    fun remember(address: String, page: Page) {
         pages[address] = page
-        return address
     }
 
     override fun fetch(address: String, url: HttpUrl, data: String?, caller: Call): Response {
@@ -45,7 +46,7 @@ internal class MihonImages(
             return (if (page != null) source.imageCall(page) else source.imageCall(url.toString())).executeFor(caller)
         }
         val page = unresolvedPage(address, data, caller)
-        val (call, named) = page.imageCall(caller)
+        val (call, named) = page.imageCall(address, caller)
         return fetched(call, caller) { synchronized(page) { if (page.imageUrl == named) page.imageUrl = null } }
     }
 
@@ -57,18 +58,28 @@ internal class MihonImages(
         }
         val listed = blockingFor(caller) {
             withContext(Dispatchers.Default) {
-                listings.share(chapterUrl) { bounded { source.getPageList(chapter).onEach { pageAddress(chapter, it) } } }
+                listings.share(chapterUrl) {
+                    bounded { source.getPageList(chapter).map { it to pageAddress(chapter, it) } }
+                        .onEach { (page, named) -> named?.let { remember(it, page) } }
+                        .map { it.first }
+                }
             }
         }
         pages[address] ?: listed.firstOrNull { it.index == index } ?: throw IOException("The chapter no longer has this page")
     }
 
-    private fun Page.imageCall(caller: Call): Pair<Call, String?> = synchronized(this) {
-        if (imageUrl == null) imageUrl = blockingFor(caller) { bounded { source.getImageUrl(this@imageCall) } }
-        source.imageCall(this) to imageUrl
+    private fun Page.imageCall(address: String, caller: Call): Pair<Call, String?> {
+        val known = synchronized(this) { imageUrl }
+        val found = known ?: blockingFor(caller) {
+            withContext(Dispatchers.Default) { imageUrls.share(address) { bounded { source.getImageUrl(this@imageCall) } } }
+        }
+        return synchronized(this) {
+            if (imageUrl == null) imageUrl = found
+            source.imageCall(this) to imageUrl
+        }
     }
 
-    private suspend fun <T : Any> bounded(block: suspend () -> T): T = boundedExtensionCall(limitMs, block) ?: throw IOException(tookLongerThan(limitMs))
+    private suspend fun <T : Any> bounded(block: suspend () -> T): T = host.call(limitMs, block) ?: throw IOException(tookLongerThan(limitMs))
 
     private inline fun fetched(call: Call, caller: Call, forget: () -> Unit): Response {
         val response = try {

@@ -64,11 +64,27 @@ suspend fun lookAlikeIds(
     library: List<Post>,
     scope: LibraryScope,
     predicted: PredictedTagIndex,
+    accept: (PostId) -> Boolean = { true },
 ): Set<PostId>? {
     val post = library.firstOrNull { it.id == anchor } ?: return emptySet()
     if (predicted[anchor] == null) return null
     val search = runCatchingPreservingCancellation { likeness.similar(post, scope, LOOK_ALIKE_LIMIT - 1, analyse = false) }.getOrNull()
-    return (search as? LikenessSearch.Found)?.matches?.filter { it.likeness >= LOOK_ALIKE_LIKENESS }?.mapTo(hashSetOf(anchor)) { it.postId }
+    return (search as? LikenessSearch.Found)?.matches?.filter { it.likeness >= LOOK_ALIKE_LIKENESS }
+        ?.mapNotNullTo(hashSetOf(anchor)) { match -> (listOf(match.postId) + match.copies).firstOrNull(accept) }
+}
+
+internal suspend fun smartLookAlikes(
+    likeness: PictureLikeness,
+    rule: SmartCodexRule,
+    library: List<Post>,
+    index: CodexTagIndex?,
+    scope: LibraryScope,
+    predicted: PredictedTagIndex,
+): Set<PostId>? {
+    val anchor = rule.lookAlike ?: return null
+    val others = rule.copy(lookAlike = null).takeUnless { it == SmartCodexRule() }
+    val passing = others?.let { smartCodexMembers(library, it, index, null) }?.mapTo(HashSet(), Post::id)
+    return lookAlikeIds(likeness, anchor, library, scope, predicted) { passing == null || it in passing }
 }
 
 val Codex.readableSmartRule: SmartCodexRule? get() = (smartRule as? SmartRule.Readable)?.rule
@@ -92,8 +108,7 @@ class CodexMembers(
         val library = libraryPosts(repository.observeLibrary(scope).first(), CodexSortMode.NEWEST_SAVED)
         val predicted = pictureTags.library.value
         val index = if (rule.tags.isEmpty()) null else CodexTagIndex(CodexSourceTags(library, aliases.first()), predicted)
-        val lookAlikes = rule.lookAlike?.let { lookAlikeIds(likeness, it, library, scope, predicted) }
-        return smartCodexMembers(library, rule, index, lookAlikes).orEmpty()
+        return smartCodexMembers(library, rule, index, smartLookAlikes(likeness, rule, library, index, scope, predicted)).orEmpty()
     }
 
     fun summaries(profileId: String): Flow<Map<String, SmartCodexSummary>> =
@@ -133,7 +148,7 @@ class CodexMembers(
         scope: LibraryScope,
         predicted: PredictedTagIndex,
     ): SmartCodexSummary {
-        val lookAlikes = rule?.lookAlike?.let { lookAlikeIds(likeness, it, library, scope, predicted) }
+        val lookAlikes = rule?.let { smartLookAlikes(likeness, it, library, index, scope, predicted) }
         val members = rule?.let { smartCodexMembers(library, it, index, lookAlikes) }.orEmpty()
         return SmartCodexSummary(members.size, members.take(SMART_COVER_LIMIT))
     }

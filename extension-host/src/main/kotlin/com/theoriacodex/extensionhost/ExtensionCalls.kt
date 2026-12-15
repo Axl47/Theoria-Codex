@@ -18,13 +18,10 @@ import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.flow.Flow
@@ -37,12 +34,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class ExtensionCalls(
     private val name: String,
+    private val host: HostServices,
     private val limitMs: Long = CALL_LIMIT_MS,
     private val onChallenged: (host: String) -> Unit,
 ) {
     @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")
     suspend fun <T : Any> calling(block: suspend () -> T): T = try {
-        boundedExtensionCall(limitMs, block) ?: throw SourceAdapterException(SourceFailureReason.TIMED_OUT, tookLongerThan(limitMs))
+        host.call(limitMs, block) ?: throw SourceAdapterException(SourceFailureReason.TIMED_OUT, tookLongerThan(limitMs))
     } catch (error: Throwable) {
         throw failure(extensionFailure(error))
     }
@@ -85,16 +83,9 @@ internal class ExtensionCalls(
     }
 }
 
-internal suspend fun <T : Any> boundedExtensionCall(limitMs: Long = ExtensionCalls.CALL_LIMIT_MS, block: suspend () -> T): T? =
-    withContext(Dispatchers.Default) { abandonAfter(limitMs, limitMs, callScope, block = block) }
-
 internal fun tookLongerThan(limitMs: Long) = "Took longer than ${limitMs / MILLIS_PER_SECOND} s"
 
 private const val MILLIS_PER_SECOND = 1_000L
-
-private val callScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(CALL_THREADS))
-
-private const val CALL_THREADS = 32
 
 internal fun Throwable.endsTheProcess(): Boolean = this is VirtualMachineError
 
