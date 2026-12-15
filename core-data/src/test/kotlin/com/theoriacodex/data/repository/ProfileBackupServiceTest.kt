@@ -321,7 +321,7 @@ class ProfileBackupServiceTest {
         }
         assertNull(portablePostSnapshot(original.copy(pageUrl = "https://example.test/post?token=secret")).pageUrl)
         assertEquals("https://gelbooru.com/index.php?page=account&s=profile&id=3", portableBackupCreator(
-            CreatorProfile(SourceKey.GELBOORU, "Artist", "3", profileUrl = "https://gelbooru.com/?token=secret"),
+            CreatorProfile(SourceKey.GELBOORU, "Artist", "3", profileUrl = "https://gelbooru.com/index.php?page=account&s=profile&id=3&api_key=secret"),
         ).profileUrl)
     }
 
@@ -442,14 +442,14 @@ class ProfileBackupServiceTest {
 
     @Test fun `a series' check time is not carried by a backup, so a restored series is due (ADR 0015)`() {
         val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
-        val checked = BackupSeries(StoredSeries(Series(id, "Title"), followed = true, followedAtEpochMs = 123_456L, checkedAtEpochMs = 987_654_321L), emptyList())
+        val checked = BackupSeries(StoredSeries(Series(id, "Title"), followed = true, followedAtEpochMs = 123_456L, checkedAtEpochMs = 987_654_321L, attemptedAtEpochMs = 876_543_210L), emptyList())
         val plain = backup()
 
         val encoded = codec.encode(plain.copy(library = plain.library.copy(series = listOf(checked))))
 
-        assertFalse(encoded.toString(Charsets.UTF_8).contains("987654321"))
+        assertFalse(encoded.toString(Charsets.UTF_8).let { it.contains("987654321") || it.contains("876543210") })
         val restored = codec.decode(encoded).library.series.single().series
-        assertEquals(123_456L to null, restored.followedAtEpochMs to restored.checkedAtEpochMs)
+        assertEquals(Triple(123_456L, null, null), Triple(restored.followedAtEpochMs, restored.checkedAtEpochMs, restored.attemptedAtEpochMs))
     }
 
     @Test fun `a series' choice to download new chapters round trips and older backups restore with it off`() {

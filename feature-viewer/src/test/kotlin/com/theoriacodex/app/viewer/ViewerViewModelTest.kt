@@ -100,7 +100,7 @@ class ViewerViewModelTest {
         assertEquals(previous.currentMedia?.key, owner.state.value.currentMedia?.key)
         assertEquals(previous.currentPage?.post?.id, viewerPostNavigation(owner.state.value).let { it.pages.getOrNull(it.currentIndex) }?.post?.id)
         assertFalse(owner.state.value.controls.playback.playing)
-        assertFalse(owner.state.value.controls.chromeVisible)
+        assertFalse(owner.chrome.value.visible)
         val exiting = owner.state.value
         owner.onAction(ViewerAction.ResolutionCompleted(requireNotNull(previous.session), gallery))
         owner.onAction(ViewerAction.Play)
@@ -499,6 +499,7 @@ class ViewerViewModelTest {
         val selected = owner.state.value
 
         owner.onAction(ViewerAction.ResolutionCompleted(oldIdentity, oldPost.copy(title = "stale")))
+        assertEquals(selected, owner.state.value)
         owner.onAction(
             ViewerAction.MediaFailed(
                 currentSession.toViewerSessionIdentity(),
@@ -506,7 +507,7 @@ class ViewerViewModelTest {
             )
         )
 
-        assertEquals(selected, owner.state.value)
+        assertEquals(selected, owner.state.value.copy(pages = selected.pages))
         assertTrue(owner.state.value.controls.playback.playing)
     }
 

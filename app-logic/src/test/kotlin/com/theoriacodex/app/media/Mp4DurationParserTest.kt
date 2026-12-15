@@ -1,5 +1,7 @@
 package com.theoriacodex.app.media
 
+import com.theoriacodex.app.media.ContainerDurationParseResult.Known
+import com.theoriacodex.app.media.ContainerDurationParseResult.Unsupported
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -47,13 +49,43 @@ class Mp4DurationParserTest {
     }
 
     @Test
-    fun `truncated movie header requests more bytes`() {
-        val truncated = box("ftyp", byteArrayOf()) + box("moov", box("mvhd", ByteArray(6)))
+    fun `window cut inside the movie header requests more bytes`() {
+        val file = mp4File(movieHeaderVersionZero(timescale = 1_000, duration = 8_000))
+        val cut = MediaByteWindow(file.copyOf(file.size - 6), absoluteStart = 0L, totalBytes = file.size.toLong())
 
-        assertEquals(
-            ContainerDurationParseResult.NeedMoreData,
-            parseMp4Duration(listOf(window(truncated))),
+        assertEquals(ContainerDurationParseResult.NeedMoreData, parseMp4Duration(listOf(cut)))
+    }
+
+    @Test
+    fun `box edge cases settle without inventing a duration`() {
+        val real = box("mvhd", movieHeaderVersionZero(timescale = 1_000, duration = 8_000))
+        val garbage = box("moov", box("mvhd", movieHeaderVersionZero(timescale = 1_000, duration = 999_000)))
+        val cases = listOf(
+            Case("v0 unknown duration", mp4File(movieHeaderVersionZero(1_000, -1)), missingDuration),
+            Case("v1 unknown duration", mp4File(movieHeaderVersionOne(1_000, -1L)), missingDuration),
+            Case(
+                "mvhd too small reads into the next box",
+                ftyp + box("moov", box("mvhd", ByteArray(4)) + box("free", uint(1_000) + uint(5_000))),
+                malformed,
+            ),
+            Case("child size below its header", ftyp + box("moov", uint(4) + "free".ascii() + ByteArray(8)), malformed),
+            Case("moov size zero runs to the end", ftyp + uint(0) + "moov".ascii() + real, Known(8_000L)),
+            Case(
+                "moov with 64-bit size",
+                ftyp + uint(1) + "moov".ascii() + ulong(16L + real.size) + real,
+                Known(8_000L),
+            ),
+            Case("mvhd version two", mp4File(movieHeaderVersionZero(1_000, 8_000).also { it[0] = 2 }), malformed),
+            Case("moov past the end of the file", ftyp + uint(400) + "moov".ascii() + real, malformed),
+            Case("moov bytes inside mdat", ftyp + box("mdat", garbage) + box("moov", real), Known(8_000L)),
         )
+
+        val wrong = cases.mapNotNull { case ->
+            val result = parseMp4Duration(listOf(window(case.file)))
+            "${case.name}: $result".takeIf { result != case.expected }
+        }
+
+        assertEquals(emptyList<String>(), wrong)
     }
 
     @Test
@@ -80,12 +112,7 @@ class Mp4DurationParserTest {
 
     @Test
     fun `unsigned version one duration overflow is rejected`() {
-        val payload = ByteArray(32).apply {
-            this[0] = 1
-            writeUInt(offset = 20, value = 1)
-            for (index in 24 until 32) this[index] = 0xFF.toByte()
-        }
-        val file = mp4File(payload)
+        val file = mp4File(movieHeaderVersionOne(timescale = 1, duration = Long.MAX_VALUE))
 
         assertEquals(
             ContainerDurationParseResult.Unsupported(ContainerDurationUnsupportedReason.OVERFLOW),
@@ -93,9 +120,7 @@ class Mp4DurationParserTest {
         )
     }
 
-    private fun mp4File(movieHeader: ByteArray): ByteArray {
-        return box("ftyp", byteArrayOf(0, 0, 0, 0)) + box("moov", box("mvhd", movieHeader))
-    }
+    private fun mp4File(movieHeader: ByteArray): ByteArray = ftyp + box("moov", box("mvhd", movieHeader))
 
     private fun movieHeaderVersionZero(timescale: Int, duration: Int): ByteArray {
         return ByteArray(20).apply {
@@ -103,6 +128,22 @@ class Mp4DurationParserTest {
             writeUInt(offset = 16, value = duration)
         }
     }
+
+    private fun movieHeaderVersionOne(timescale: Int, duration: Long): ByteArray {
+        return ByteArray(32).apply {
+            this[0] = 1
+            writeUInt(offset = 20, value = timescale)
+            ByteBuffer.wrap(this, 24, Long.SIZE_BYTES).order(ByteOrder.BIG_ENDIAN).putLong(duration)
+        }
+    }
+
+    private fun uint(value: Int): ByteArray = ByteArray(Int.SIZE_BYTES).apply { writeUInt(offset = 0, value = value) }
+
+    private fun ulong(value: Long): ByteArray {
+        return ByteBuffer.allocate(Long.SIZE_BYTES).order(ByteOrder.BIG_ENDIAN).putLong(value).array()
+    }
+
+    private fun String.ascii(): ByteArray = toByteArray(Charsets.US_ASCII)
 
     private fun ByteArray.writeUInt(offset: Int, value: Int) {
         ByteBuffer.wrap(this, offset, Int.SIZE_BYTES).order(ByteOrder.BIG_ENDIAN).putInt(value)
@@ -119,4 +160,10 @@ class Mp4DurationParserTest {
     private fun window(bytes: ByteArray): MediaByteWindow {
         return MediaByteWindow(bytes, absoluteStart = 0L, totalBytes = bytes.size.toLong())
     }
+
+    private class Case(val name: String, val file: ByteArray, val expected: ContainerDurationParseResult)
+
+    private val ftyp = box("ftyp", byteArrayOf(0, 0, 0, 0))
+    private val malformed = Unsupported(ContainerDurationUnsupportedReason.MALFORMED)
+    private val missingDuration = Unsupported(ContainerDurationUnsupportedReason.MISSING_DURATION)
 }

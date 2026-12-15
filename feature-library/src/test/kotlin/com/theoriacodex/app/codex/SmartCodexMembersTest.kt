@@ -56,11 +56,11 @@ class SmartCodexMembersTest {
                 LikenessSearch.Found(listOf(LibraryMatch(library[5].id, 0.9f), LibraryMatch(library[6].id, 0.84f)))
         }
         val scope = LibraryScope("main", setOf("likes"))
-        assertEquals(setOf(anchor.id, library[5].id), lookAlikeIds(likeness, anchor.id, library, scope, predicted))
-        assertEquals(emptySet<PostId>(), lookAlikeIds(likeness, PostId(SourceKey.PIXIV, "gone"), library, scope, predicted))
-        assertNull(lookAlikeIds(PictureLikeness.None, anchor.id, library, scope, predicted))
-        assertNull(lookAlikeIds(likeness, library[1].id, library, scope, predicted))
-        val members = smartCodexMembers(library, SmartCodexRule(lookAlike = anchor.id), index, setOf(anchor.id, library[5].id))
+        assertEquals(LookAlikes.Found(setOf(anchor.id, library[5].id)), lookAlikeIds(likeness, anchor.id, library, scope, predicted))
+        assertEquals(LookAlikes.Found(emptySet()), lookAlikeIds(likeness, PostId(SourceKey.PIXIV, "gone"), library, scope, predicted))
+        assertEquals(LookAlikes.NotReady, lookAlikeIds(PictureLikeness.None, anchor.id, library, scope, predicted))
+        assertEquals(LookAlikes.NotReady, lookAlikeIds(likeness, library[1].id, library, scope, predicted))
+        val members = smartCodexMembers(library, SmartCodexRule(lookAlike = anchor.id), index, LookAlikes.Found(setOf(anchor.id, library[5].id)))
         assertEquals(listOf(anchor, library[5]), members)
     }
 

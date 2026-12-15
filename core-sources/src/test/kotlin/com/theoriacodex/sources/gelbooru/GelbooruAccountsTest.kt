@@ -1,5 +1,6 @@
 package com.theoriacodex.sources.gelbooru
 
+import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
@@ -108,16 +109,15 @@ class GelbooruAccountsTest {
     @Test
     fun `the profile owner lookup names the account and fails loudly on a refused page (ADR 0042)`() = runTest {
         val profile = mapOf("page" to "account", "s" to "profile", "id" to "9")
-        val headers = mapOf("User-Agent" to "theoria")
-        http.enqueueGet(index, profile, body = "<a href='?tags=user:author_name'>Posts</a>", requiredHeaders = headers)
+        val site = gelbooru() as CreatorPostsSourceAdapter
+        http.enqueueGet(index, profile, body = "<a href='?tags=user:author_name'>Posts</a>", requiredHeaders = GelbooruSite.GELBOORU.headers)
         http.enqueueGet(index, profile, body = "<p>No uploads</p>")
         http.enqueueGet(index, profile, statusCode = 403)
         http.enqueueGet(index, profile, statusCode = 500)
 
-        assertEquals("author_name", fetchGelbooruProfileOwner(http, "9", headers))
-        assertNull(fetchGelbooruProfileOwner(http, "9", emptyMap()))
-        assertTrue(runCatching { fetchGelbooruProfileOwner(http, "9", emptyMap()) }.exceptionOrNull() is SourceAdapterException)
-        assertTrue(runCatching { fetchGelbooruProfileOwner(http, "9", emptyMap()) }.exceptionOrNull() is SourceAdapterException)
+        assertEquals("user:author_name", site.creatorFromLink("9")?.uploadsQuery)
+        assertNull(site.creatorFromLink("9")?.uploadsQuery)
+        repeat(2) { assertTrue(runCatching { site.creatorFromLink("9") }.exceptionOrNull() is SourceAdapterException) }
         http.assertExhausted()
     }
 }

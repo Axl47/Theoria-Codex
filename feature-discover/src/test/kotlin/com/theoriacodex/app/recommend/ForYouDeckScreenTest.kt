@@ -36,6 +36,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.creator.creatorBrowsingOf
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.related.testRelatedShelf
 import com.theoriacodex.app.search.searchCardTestTag
@@ -101,7 +102,7 @@ class ForYouDeckScreenTest {
 
     @After fun tearDown() = writeScope.cancel()
 
-    private fun environment() = deckEnvironment(settings, grid, creatorBrowsingSources = setOf(DECK_SOURCE))
+    private fun environment() = deckEnvironment(settings, grid, creatorBrowsing = creatorBrowsingOf(DECK_SOURCE))
 
     private fun switchToGrid() {
         compose.onNodeWithTag(FOR_YOU_VIEW_OPTIONS_TAG).performClick()
@@ -138,7 +139,7 @@ class ForYouDeckScreenTest {
                     )
                     val cards = rememberFeedCardEnvironment(null, liked, emptyMap(), FeedDurations.NONE, {})
                     val config = ForYouScreenConfig(
-                        sort, media, grid, setOf(DECK_SOURCE), FeedDurations.NONE,
+                        sort, media, grid, creatorBrowsingOf(DECK_SOURCE), FeedDurations.NONE,
                         TriageCardSupport(cards, resolvePostById = { null }, recoverPostMedia = { _, _ -> null }),
                         isSearchSaved = { it in savedSearches },
                     )

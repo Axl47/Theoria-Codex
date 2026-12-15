@@ -272,7 +272,7 @@ private fun BoxScope.ViewerTopBarOverlay(
 @Composable
 private fun ViewerTopBarTrail(frame: ViewerFrame, trail: ViewerTrail, config: ViewerScreenConfig, screen: ViewerScreenState, controls: ViewerControls) {
     if (frame.mediaOverviewVisible) return
-    ViewerTrailRow(frame.selection.post, frame.posts, trail, config.creatorBrowsingSources, screen.trailForks, controls::markInteraction)
+    ViewerTrailRow(frame.selection.post, frame.posts, trail, config.creatorBrowsing, screen.trailForks, controls::markInteraction)
 }
 
 @Composable

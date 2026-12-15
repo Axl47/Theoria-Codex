@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -32,12 +31,12 @@ class ViewerOverviewTest {
     @Test fun `a feed page arriving leaves an open overview open`() {
         val gallery = testPost(sourcePostId = "gallery").copy(media = (1..3).map { ImageRef(null, "/missing-$it.jpg", "image/jpeg") })
         val launch = ViewerSession(listOf(gallery), ViewerLaunchContext("q", 0, ViewerStreamSource.SEARCH, 0), sessionId = "overview")
-        val state = mutableStateOf(reduceViewerState(ViewerUiState.Empty, launch.toReplaceViewerSessionAction()).state)
-        fun reduce(action: ViewerAction) { state.value = reduceViewerState(state.value, action).state }
+        val state = ViewerTestState(reduceViewerState(ViewerUiState.Empty, launch.toReplaceViewerSessionAction()).state)
+        fun reduce(action: ViewerAction) { state.onAction(action) }
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
-                    uiState = state.value, host = ViewerScreenHost(onAction = ::reduce),
+                    uiState = state.value, chrome = state.chrome, host = ViewerScreenHost(onAction = ::reduce),
                 )
             }
         }
@@ -50,10 +49,10 @@ class ViewerOverviewTest {
     @Test fun `the top bar's Back closes an open overview, not the Viewer`() {
         val gallery = testPost(sourcePostId = "gallery").copy(media = (1..3).map { ImageRef(null, "/missing-$it.jpg", "image/jpeg") })
         val launch = ViewerSession(listOf(gallery), ViewerLaunchContext("q", 0, ViewerStreamSource.SEARCH, 0), sessionId = "overview-back")
-        val state = mutableStateOf(reduceViewerState(ViewerUiState.Empty, launch.toReplaceViewerSessionAction()).state)
+        val state = ViewerTestState(reduceViewerState(ViewerUiState.Empty, launch.toReplaceViewerSessionAction()).state)
         val actions = mutableListOf<ViewerAction>()
-        fun reduce(action: ViewerAction) { actions += action; state.value = reduceViewerState(state.value, action).state }
-        compose.setContent { MaterialTheme { ViewerScreen(uiState = state.value, host = ViewerScreenHost(onAction = ::reduce)) } }
+        fun reduce(action: ViewerAction) { actions += action; state.onAction(action) }
+        compose.setContent { MaterialTheme { ViewerScreen(uiState = state.value, chrome = state.chrome, host = ViewerScreenHost(onAction = ::reduce)) } }
         compose.runOnIdle { reduce(ViewerAction.ToggleOverview) }
         compose.onNodeWithContentDescription("Back").performClick()
         compose.runOnIdle {

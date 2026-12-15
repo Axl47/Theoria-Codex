@@ -47,7 +47,7 @@ Re-running reloads each later step's first page, so removing an early step in a 
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `removing a middle step goes back before it and re-runs the later steps in order (ADR 0217)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `a tag's trail moves are Start without a trail, then Add or Remove with Start a new trail (ADR 0217)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `a step matches its tag as the source spells it, past a first crumb with the same tag (ADR 0217)`
-- `app/src/test/java/com/theoriacodex/app/tags/TagForkChipTest.kt`: `holding a forking chip offers its trail moves (ADR 0217)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/tags/TagForkChipTest.kt`: `holding a forking chip offers its trail moves (ADR 0217)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `the re-run ends before a creator or Similar step (ADR 0217)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `holding a step opens its menu without going back to it, and Remove removes that step (ADR 0217)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `the trail sheet and a step menu each keep the chrome from hiding while open (ADR 0217)`

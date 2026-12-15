@@ -18,26 +18,34 @@ class CustomSiteDeepLinksTest {
     @Test fun `matches each family's post page on an added site`() {
         assertEquals(
             ExternalPostDeepLink(SourceKey.parse(gelbooru.sourceId)!!, "Safebooru", "42"),
-            parseCustomSitePostDeepLink("https://www.safebooru.org/index.php?page=post&s=view&id=42", sites),
+            parseExternalPostDeepLink("https://www.safebooru.org/index.php?page=post&s=view&id=42", sites),
         )
-        assertEquals("7", parseCustomSitePostDeepLink("https://booru.example/sub/posts/7", sites)?.postId)
+        assertEquals("7", parseExternalPostDeepLink("https://booru.example/sub/posts/7", sites)?.postId)
     }
 
     @Test fun `reads the comment a link's fragment names`() {
         assertEquals(
             CommentTarget("5"),
-            parseCustomSitePostDeepLink("https://safebooru.org/index.php?page=post&s=view&id=42#c5", sites)?.comment,
+            parseExternalPostDeepLink("https://safebooru.org/index.php?page=post&s=view&id=42#c5", sites)?.comment,
         )
         assertEquals(
             CommentTarget("8", parentId = "2"),
-            parseCustomSitePostDeepLink("https://booru.example/sub/posts/7#theoria-comment=2/8", sites)?.comment,
+            parseExternalPostDeepLink("https://booru.example/sub/posts/7#theoria-comment=2/8", sites)?.comment,
         )
     }
 
     @Test fun `ignores other pages, other install paths and other hosts`() {
-        assertNull(parseCustomSitePostDeepLink("https://safebooru.org/index.php?page=post&s=list", sites))
-        assertNull(parseCustomSitePostDeepLink("https://booru.example/posts/7", sites))
-        assertNull(parseCustomSitePostDeepLink("https://other.example/posts/7", sites))
+        assertNull(parseExternalPostDeepLink("https://safebooru.org/index.php?page=post&s=list", sites))
+        assertNull(parseExternalPostDeepLink("https://booru.example/posts/7", sites))
+        assertNull(parseExternalPostDeepLink("https://other.example/posts/7", sites))
+    }
+
+    @Test fun `matches the creator page of a family that browses creators`() {
+        assertEquals(
+            ExternalCreatorDeepLink(SourceKey.parse(danbooru.sourceId)!!, "Example", "some_artist"),
+            parseExternalCreatorDeepLink("https://booru.example/sub/posts?tags=some_artist", sites),
+        )
+        assertNull(parseExternalCreatorDeepLink("https://safebooru.org/index.php?page=account&s=profile&id=9", sites))
     }
 
     @Test fun `offers setup only for a post link on a site that isn't added`() {

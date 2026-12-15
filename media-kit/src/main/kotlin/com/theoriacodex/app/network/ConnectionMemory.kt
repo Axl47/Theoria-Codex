@@ -48,6 +48,22 @@ class ConnectionMemory(
     private var ipv6Losses = 0
     private var avoidIpv6Until = 0L
 
+    val withoutRecentHosts: EventListener = object : EventListener() {
+        override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<InetAddress>) =
+            this@ConnectionMemory.dnsEnd(call, domainName, inetAddressList)
+
+        override fun connectEnd(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?) =
+            judgeFamily(inetSocketAddress)
+
+        override fun connectFailed(
+            call: Call,
+            inetSocketAddress: InetSocketAddress,
+            proxy: Proxy,
+            protocol: Protocol?,
+            ioe: java.io.IOException,
+        ) = this@ConnectionMemory.connectFailed(call, inetSocketAddress, proxy, protocol, ioe)
+    }
+
     fun recentHosts(): List<String> = synchronized(this) { recent.toList() }
 
     override fun lookup(hostname: String): List<InetAddress> {
@@ -62,12 +78,8 @@ class ConnectionMemory(
     }
 
     override fun connectEnd(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?) {
-        val host = inetSocketAddress.hostString
-        remember(host)
-        when {
-            inetSocketAddress.address is Inet6Address -> ipv6Answered()
-            host in dualStackHosts -> ipv4Won()
-        }
+        remember(inetSocketAddress.hostString)
+        judgeFamily(inetSocketAddress)
     }
 
     override fun connectFailed(
@@ -78,6 +90,13 @@ class ConnectionMemory(
         ioe: java.io.IOException,
     ) {
         if (inetSocketAddress.address is Inet4Address) ipv6Answered()
+    }
+
+    private fun judgeFamily(connected: InetSocketAddress) {
+        when {
+            connected.address is Inet6Address -> ipv6Answered()
+            connected.hostString in dualStackHosts -> ipv4Won()
+        }
     }
 
     private fun remember(host: String) {

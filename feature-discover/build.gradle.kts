@@ -28,13 +28,16 @@ extensions.configure<LibraryExtension> {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+
+    testFixtures {
+        enable = true
+    }
 }
 
 dependencies {
     implementation(project(":app-logic"))
     implementation(project(":core-domain"))
     implementation(project(":core-data"))
-    implementation(project(":core-sources"))
     implementation(project(":ui-kit"))
     implementation(project(":media-kit"))
     implementation(project(":feed-kit"))
@@ -49,6 +52,12 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.kotlinx.coroutines.core)
+
+    testFixturesImplementation(project(":core-domain"))
+    testFixturesImplementation(project(":feed-kit"))
+    testFixturesImplementation(libs.kotlinx.coroutines.core)
+    testFixturesImplementation(platform(libs.androidx.compose.bom))
+    testFixturesImplementation(libs.androidx.compose.ui)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
