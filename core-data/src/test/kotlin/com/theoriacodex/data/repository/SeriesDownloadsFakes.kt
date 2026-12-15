@@ -51,6 +51,20 @@ internal class StoredSeriesFake(private val stored: List<StoredSeries>, private 
     override suspend fun recordProgress(id: SeriesId, entryAddress: String, position: Long, length: Long?, pageOffset: Float?) = Unit
 }
 
+internal class MovingSeriesFake(
+    private val catalog: StoredSeriesFake,
+    private val pause: suspend () -> Unit = {},
+) : SeriesRepository by catalog {
+    val gone = mutableSetOf<SeriesId>()
+    override suspend fun series(id: SeriesId) = catalog.series(id).takeIf { id !in gone }
+    override suspend fun moveSeries(from: SeriesId, to: Series, entries: List<SeriesEntry>): Boolean {
+        pause()
+        gone += from
+        pause()
+        return true
+    }
+}
+
 internal open class EpisodeDownloadHarness(
     root: File,
     entries: List<StoredSeriesEntry>,
@@ -63,6 +77,7 @@ internal open class EpisodeDownloadHarness(
     var mediaCalls = 0
     var sourceLookups = 0
     var onLookup: () -> Unit = {}
+    var now = 0L
     var off: Set<SourceKey> = emptySet()
     val scheduled = mutableListOf<String>()
     val store = OfflineMediaStore(root.resolve("downloads"), StandardTestDispatcher(scope.testScheduler))
@@ -89,6 +104,7 @@ internal open class EpisodeDownloadHarness(
         },
         deleteAfterReading = { false },
         files = AtomicJsonFileStore(StandardTestDispatcher(scope.testScheduler)),
+        clock = { now },
     )
 
     suspend fun drain(entry: String = "/e1", onProgress: suspend (DrainProgress) -> Unit = {}): DrainResult {

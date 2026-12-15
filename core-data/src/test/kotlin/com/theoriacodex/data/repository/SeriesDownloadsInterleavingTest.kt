@@ -21,6 +21,7 @@ import kotlinx.coroutines.Delay
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -44,19 +45,22 @@ class SeriesDownloadsInterleavingTest {
     private val id = SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/anime")
     private val entries = (1..ENTRIES).map { "/e$it" }
 
-    @Test fun `queue, copies and staging stay consistent under random interleavings, removals and process death (ADR 0027, 0255, 0298)`() {
+    @Test fun `queue, copies and staging stay consistent under random interleavings, removals, source switches and process death (ADR 0027, 0255, 0292, 0298)`() {
         var resumed = 0
         var yielded = 0
+        var cutOff = 0
         SEEDS.forEach { seed ->
             runTest {
                 val world = World(this, folder.newFolder("seed$seed"), seed)
                 world.run()
                 resumed += world.resumed
                 yielded += world.yielded
+                cutOff += world.cutOff
             }
         }
         assertTrue("no interleaving resumed a partial", resumed > 0)
         assertTrue("no interleaving made an automatic fetch yield", yielded > 0)
+        assertTrue("no process death came between a switch's move and its removal", cutOff > 0)
     }
 
     private enum class Answer { COMPLETE, TRANSIENT, EXPIRED, DISK_FULL }
@@ -92,6 +96,14 @@ class SeriesDownloadsInterleavingTest {
             private set
         var yielded = 0
             private set
+        var cutOff = 0
+            private set
+        private var switches = 0
+        private var switching = false
+        private val rows = MovingSeriesFake(
+            StoredSeriesFake(listOf(StoredSeries(Series(id, "Anime"))), entries.mapIndexed { order, address -> stored(address, order) }),
+            pause = { delay(random.nextLong(3 * SETTLE_MS)) },
+        )
         private var instance = Instance()
 
         private inner class Instance {
@@ -118,6 +130,7 @@ class SeriesDownloadsInterleavingTest {
                     if (start > 0L) resumed++
                     onOpen(Opened(url, version(url), total, start))
                     onBytes(start, total)
+                    if (start > 0L) into.writeBytes(into.readBytes().copyOf(start.toInt()))
                     val half = (start.toInt() + body.size) / 2
                     append(into, body.copyOfRange(start.toInt(), half))
                     val gate = Gate(entryOf(url)).also { gates += it }
@@ -140,7 +153,7 @@ class SeriesDownloadsInterleavingTest {
             val downloads = SeriesDownloads(
                 store = store,
                 queueFile = File(root, "queue.json"),
-                repository = StoredSeriesFake(listOf(StoredSeries(Series(id, "Anime"))), entries.mapIndexed { order, address -> stored(address, order) }),
+                repository = rows,
                 source = { key -> MediaSource(key) { entry -> EntryMedia.Streams(listOf(MediaStream(nextUrl(entry), "1080p"))) } },
                 covers = { null },
                 transport = transport,
@@ -181,25 +194,32 @@ class SeriesDownloadsInterleavingTest {
             val roll = random.nextInt(100)
             val entry = entries.random(random)
             val live = instance
+            if (switching && live.idle()) {
+                switching = false
+                rows.gone.clear()
+                trace += "series stored again"
+            }
             when {
-                roll < 20 -> {
+                roll < 23 && switching -> Unit
+                roll < 3 -> switchSource(live)
+                roll < 23 -> {
                     val start = ++clock
                     val automatic = random.nextBoolean()
                     live.launch("enqueue $entry, automatic $automatic", onDone = { enqueued[entry] = maxOf(enqueued[entry] ?: 0L, start) }) {
                         live.downloads.download(id, listOf(entry), automatic)
                     }
                 }
-                roll < 28 -> {
+                roll < 30 -> {
                     val at = ++clock
                     deleted[entry] = at
                     live.launch("delete $entry", onDone = { removed[entry] = maxOf(removed[entry] ?: 0L, at) }) { live.downloads.delete(id, entry) }
                 }
-                roll < 31 -> {
+                roll < 33 -> {
                     val at = ++clock
                     entries.forEach { deleted[it] = at }
                     live.launch("delete series", onDone = { entries.forEach { removed[it] = maxOf(removed[it] ?: 0L, at) } }) { live.downloads.deleteSeries(id) }
                 }
-                roll < 34 -> {
+                roll < 35 -> {
                     cancelled = ++clock
                     live.launch("cancel all") { live.downloads.cancelAll() }
                 }
@@ -225,8 +245,19 @@ class SeriesDownloadsInterleavingTest {
             }
         }
 
+        private fun switchSource(live: Instance) {
+            val at = ++clock
+            entries.forEach { deleted[it] = at }
+            switching = true
+            val to = Series(SeriesId(SourceKey.parseOrThrow("custom_aniyomi_${seed * 1000 + switches++}"), "/switched"), "Anime")
+            live.launch("switch source", onDone = { entries.forEach { removed[it] = maxOf(removed[it] ?: 0L, at) } }) {
+                with(live.downloads) { rows.switchSource(id, MediaSource(to.id.source) { error("unused") }, to, ::promiseRemoval, ::withdrawRemoval, ::deleteSeries) }
+            }
+        }
+
         private fun die() {
             trace += "process death"
+            if (rows.gone.isNotEmpty() && promises().isNotEmpty()) cutOff++
             val at = ++clock
             if (instance.ops.any { it.first.isActive }) entries.forEach { uncertain[it] = at }
             instance.dispatcher.frozen = true
@@ -257,7 +288,10 @@ class SeriesDownloadsInterleavingTest {
                 val wanted = (enqueued[entry] ?: 0L) > maxOf(deleted[entry] ?: 0L, cancelled, full[entry] ?: 0L, uncertain[entry] ?: 0L)
                 fail(!wanted || entry in onDevice || entry in queued, "a live request for $entry was dropped")
             }
-            if (live.idle()) fail(strayStaging(queued).isEmpty(), "staging without a queued entry remains while the store is idle: ${strayStaging(queued)}")
+            if (!live.idle()) return
+            fail(strayStaging(queued).isEmpty(), "staging without a queued entry remains while the store is idle: ${strayStaging(queued)}")
+            fail(promises().isEmpty(), "a removal is still promised while the store is idle: ${promises()}")
+            fail(rows.gone.isEmpty() || onDevice.isEmpty(), "$onDevice stayed on the device after its series was switched away")
         }
 
         private suspend fun finish() {
@@ -279,6 +313,11 @@ class SeriesDownloadsInterleavingTest {
         private fun strayStaging(queued: Set<String>) = File(root, "store").listFiles().orEmpty().filter { it.name.startsWith(".") }.filter { staged ->
             val record = File(staged, "partial.json").takeIf { it.isFile } ?: return@filter true
             Json.parseToJsonElement(record.readText()).jsonObject.getValue("post").jsonPrimitive.content !in queued
+        }
+
+        private fun promises(): List<String> {
+            val file = File(root, "series_download_removals.json").takeIf { it.isFile } ?: return emptyList()
+            return Json.parseToJsonElement(file.readText()).jsonArray.map { it.jsonPrimitive.content }
         }
 
         private fun queueFile(): List<String> {

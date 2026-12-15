@@ -101,6 +101,8 @@
 - Some WebM videos that showed no duration now show it.
 - The notification for downloads waiting on an extension now appears as soon as that extension is off and goes away as soon as it is back on. Before, it changed only when a download ran, and could stay after the extension was on again.
 - When a storage problem interrupts downloading, downloads that had already failed are still reported.
+- A download that keeps failing for at least three days now stops retrying and is reported as failed. Before, it stayed queued forever. One that waits for an extension you turned off stays queued.
+- If the app closes in the middle of switching a series' source, the old source's downloads are now removed at the next start. Before, they stayed and kept taking up storage.
 
 ## [2.3.0] - 2026-12-05
 
