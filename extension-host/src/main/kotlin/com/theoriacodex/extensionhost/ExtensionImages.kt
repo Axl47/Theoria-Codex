@@ -58,6 +58,8 @@ private fun Call.onCanceled(action: () -> Unit) {
 
 private const val CANCELED = "Canceled"
 
+internal fun String.withoutLegacyTag(): String = indexOf('#').let { start -> if (startsWith(ExtensionImages.FRAGMENT, start)) take(start) else this }
+
 class ExtensionImages(
     private val key: Lazy<ByteArray> = lazy { ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes) },
     private val fatal: (Throwable) -> Unit = ::endTheProcess,
@@ -90,12 +92,13 @@ class ExtensionImages(
 
     override fun address(series: Series): String? {
         if (!series.id.source.isExtensionSource()) return series.coverUrl
-        val stored = series.coverUrl?.substringBefore(FRAGMENT) ?: return null
+        val stored = series.coverUrl?.withoutLegacyTag() ?: return null
         return tag(series.id.source, stored)
     }
 
-    fun tag(source: SourceKey, address: String, data: String? = null): String {
-        val url = address.toHttpUrlOrNull() ?: return address
+    fun tag(source: SourceKey, address: String, data: String? = null): String = address.toHttpUrlOrNull()?.let { tag(source, it, data) } ?: address
+
+    fun tag(source: SourceKey, url: HttpUrl, data: String? = null): String {
         val own = url.encodedFragment?.takeIf(String::isNotEmpty)?.let { OWN_FRAGMENT.encodeToString(it.toByteArray()) }
         return url.newBuilder().fragment(marker(source, url, own, data)).build().toString()
     }

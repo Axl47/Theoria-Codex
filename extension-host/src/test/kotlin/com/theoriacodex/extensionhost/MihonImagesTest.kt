@@ -1,13 +1,19 @@
 package com.theoriacodex.extensionhost
 
+import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.Series
+import com.theoriacodex.domain.series.SeriesId
+import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -42,6 +48,82 @@ class MihonImagesTest {
         } finally {
             source.release.countDown()
             fetching.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `a named page no longer held is fetched with the request its source builds for it, where that request asks for the same address (ADR 0059)`() {
+        val rewriting = RequestBuildingSource { checkNotNull(it.imageUrl).toHttpUrl().newBuilder().setQueryParameter("quality", "full").build() }
+        val page = Page(3, "https://reader.test/c/1", imageUrl = "https://img.test/3.jpg")
+
+        val sent = rewriting.sentForForgotten(page)
+
+        assertEquals("https://img.test/3.jpg?quality=full", sent.url.toString())
+        assertEquals("3", sent.header(RequestBuildingSource.PAGE_HEADER))
+        assertEquals("https://reader.test/", sent.header("Referer"))
+    }
+
+    @Test
+    fun `a named page no longer held whose source builds its address from the page's own is fetched as a plain request at the address it was handed out at (ADR 0059)`() {
+        val resolving = RequestBuildingSource { page -> page.url.toHttpUrl().resolve(checkNotNull(page.imageUrl))!! }
+        val joining = RequestBuildingSource { page -> "https://reader.test/data/${page.url}/${page.imageUrl}".toHttpUrl() }
+
+        listOf(
+            resolving to Page(3, "https://reader.test/c/1/", imageUrl = "3.jpg"),
+            joining to Page(3, "hash", imageUrl = "3.jpg"),
+        ).forEach { (source, page) ->
+            val sent = source.sentForForgotten(page)
+            assertEquals(source.imageCall(page).request().url, sent.url)
+            assertEquals(null, sent.header(RequestBuildingSource.PAGE_HEADER))
+            assertEquals("https://reader.test/", sent.header("Referer"))
+        }
+    }
+
+    @Test
+    fun `a cover is fetched as a plain request even when its source would build the same address for a page (ADR 0059)`() {
+        val source = RequestBuildingSource { checkNotNull(it.imageUrl).toHttpUrl() }
+
+        val sent = source.sentFor { images, key -> images.address(Series(SeriesId(key, "/s"), "Series", coverUrl = "https://img.test/c.jpg")) }
+
+        assertEquals("https://img.test/c.jpg", sent.url.toString())
+        assertEquals(null, sent.header(RequestBuildingSource.PAGE_HEADER))
+    }
+
+    private fun RequestBuildingSource.sentForForgotten(page: Page): Request =
+        sentFor { images, key -> MihonImages(this, key, HostServices(images)).pageAddress(SChapter.create().apply { url = "/c/1" }, page) }
+
+    private fun RequestBuildingSource.sentFor(address: (ExtensionImages, SourceKey) -> String?): Request {
+        val images = ExtensionImages(lazyOf(ByteArray(ExtensionImages.KEY_BYTES) { 7 }))
+        val key = MihonKind.sourceKey(id)
+        images.publish(listOf(MihonKind.hosted(this, HostServices(images))))
+        val client = OkHttpClient.Builder().addInterceptor(images).build()
+        client.newCall(Request.Builder().url(checkNotNull(address(images, key))).build()).execute().close()
+        return sent.single()
+    }
+
+    private class RequestBuildingSource(private val image: (Page) -> HttpUrl) : HttpSource() {
+        override val id = 10L
+        override val name = "Builder"
+        override val lang = "en"
+        override val baseUrl = "https://reader.test"
+        override val supportsLatest = false
+        val sent: MutableList<Request> = Collections.synchronizedList(mutableListOf())
+
+        override val client: OkHttpClient = OkHttpClient.Builder()
+            .addInterceptor(
+                answering { request ->
+                    sent += request
+                    cannedResponse(request, body = "image")
+                },
+            )
+            .build()
+
+        override fun headersBuilder() = Headers.Builder().add("Referer", "$baseUrl/")
+
+        override fun imageRequest(page: Page): Request = GET(image(page), headers.newBuilder().set(PAGE_HEADER, "${page.index}").build())
+
+        companion object {
+            const val PAGE_HEADER = "X-Page"
         }
     }
 
