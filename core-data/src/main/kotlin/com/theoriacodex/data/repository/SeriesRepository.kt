@@ -28,6 +28,8 @@ data class StoredSeries(
     val attemptedAtEpochMs: Long? = null,
 )
 
+const val SERIES_ENTRY_MOVED_ORDER = -2
+
 data class StoredSeriesEntry(
     val entry: SeriesEntry,
     val sourceOrder: Int,
@@ -42,6 +44,10 @@ data class StoredSeriesEntry(
 
     val pageOffset: Float? get() = pageFraction?.takeIf { it.page == position && position > 0 }?.fraction
 }
+
+data class Release(val number: Float, val translatorGroup: String?, val season: String?)
+
+val SeriesEntry.release: Release? get() = number?.let { Release(it, translatorGroup, season) }
 
 data class PageFraction(val page: Long, val fraction: Float) {
     companion object {
@@ -94,6 +100,8 @@ interface SeriesRepository {
 
     suspend fun checkFacts(): List<SeriesCheckFacts> = observeFollowed().first().map { checkFactsOf(it.series, series(it.series.id)) }
 
+    suspend fun recordCheckAttempt(id: SeriesId, at: Long) = Unit
+
     fun observeResumableSeries(since: Long = Long.MIN_VALUE): Flow<List<ResumableSeries>> = flowOf(emptyList())
 
     fun observeSeries(id: SeriesId): Flow<StoredSeries?>
@@ -103,6 +111,8 @@ interface SeriesRepository {
     suspend fun series(id: SeriesId): StoredSeries?
 
     suspend fun entries(id: SeriesId): List<StoredSeriesEntry>
+
+    suspend fun storedEntries(id: SeriesId): List<StoredSeriesEntry> = entries(id)
 
     suspend fun listedEntry(id: SeriesId, address: String): StoredSeriesEntry? = entries(id).firstOrNull { it.entry.address == address }
 
