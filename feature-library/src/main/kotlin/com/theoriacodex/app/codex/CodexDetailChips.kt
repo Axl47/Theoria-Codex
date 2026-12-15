@@ -115,7 +115,7 @@ private fun List<CreatorProfile>.creatorNames(): Map<SourceKey, Set<String>> = g
 internal fun CodexTagFilter.canSearchSitesWith(
     options: CodexSiteSearchOptions,
     memberPosts: List<Post>? = posts,
-): Boolean = current && options.builtFor === index?.source && memberPosts != null && options.posts === memberPosts
+): Boolean = current && options.builtFor === index?.source && memberPosts != null && options.posts == memberPosts
 
 @Composable
 internal fun rememberCodexTagFilter(

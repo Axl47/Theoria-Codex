@@ -161,6 +161,7 @@ class CodexTagFilterTest {
 
         assertEquals(listOf(SourceKey.PIXIV), options.sources.map(CodexSearchSourceOption::source))
         assertTrue(filter.canSearchSitesWith(options, members))
+        assertTrue(filter.canSearchSitesWith(options, members.toList()))
         assertFalse(filter.canSearchSitesWith(options, library))
     }
 
