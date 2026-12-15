@@ -47,6 +47,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AniyomiSeriesSourceTest {
+    private val streamSource = ExtensionImages.STREAM_SOURCE to "custom_aniyomi_7"
     private val sourceHeaders = mapOf("User-Agent" to "FakeBrowser/1.0", "Referer" to "https://anime.example/")
 
     @Test
@@ -117,18 +118,18 @@ class AniyomiSeriesSourceTest {
 
         assertEquals(
             listOf(
-                MediaStream("https://b.example/v.mp4", "Server B 480p", headers = sourceHeaders),
-                MediaStream("https://a.example/720.mp4", "720p · Server A", headers = sourceHeaders),
+                MediaStream("https://b.example/v.mp4", "Server B 480p", headers = sourceHeaders + streamSource),
+                MediaStream("https://a.example/720.mp4", "720p · Server A", headers = sourceHeaders + streamSource),
                 MediaStream(
                     "https://a.example/hls/master.m3u8",
                     "1080p · Server A",
                     mime = "application/x-mpegURL",
-                    headers = mapOf("Referer" to "https://a.example/"),
+                    headers = mapOf("Referer" to "https://a.example/") + streamSource,
                     subtitles = listOf(MediaTrack("https://a.example/en.vtt", "English")),
                     audioTracks = listOf(MediaTrack("https://a.example/ja.m4a", "Japanese")),
                 ),
-                MediaStream("https://a.example/480.mp4", "480p HLS · Server A", headers = sourceHeaders),
-                MediaStream("https://a.example/play?id=360", "360p HLS · Server A", mime = "application/x-mpegURL", headers = sourceHeaders),
+                MediaStream("https://a.example/480.mp4", "480p HLS · Server A", headers = sourceHeaders + streamSource),
+                MediaStream("https://a.example/play?id=360", "360p HLS · Server A", mime = "application/x-mpegURL", headers = sourceHeaders + streamSource),
             ),
             media,
         )
@@ -245,7 +246,7 @@ class AniyomiSeriesSourceTest {
         }
 
         assertEquals(
-            listOf(MediaStream("https://old.example/watch/1.mp4", "360p", headers = sourceHeaders), MediaStream("https://old.example/480.mp4", "480p", headers = sourceHeaders)),
+            listOf(MediaStream("https://old.example/watch/1.mp4", "360p", headers = sourceHeaders + streamSource), MediaStream("https://old.example/480.mp4", "480p", headers = sourceHeaders + streamSource)),
             streamsOf(source),
         )
     }
@@ -519,6 +520,7 @@ class AniyomiSeriesSourceTest {
     }
 
     private inner class SingleCallSource(private val videos: suspend () -> List<Video>) : FakeAnimeSource() {
+        override val id = 7L
         override val client: OkHttpClient = OkHttpClient.Builder().addInterceptor { throw IOException("The older call makes no request") }.build()
 
         @Deprecated("Use the hoster version instead")

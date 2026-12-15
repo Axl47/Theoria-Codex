@@ -22,12 +22,14 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AnimeHarnessTest {
     private val harness = Harness(TAG)
+    private val images = ExtensionImages()
 
     @Test
     fun animeExtensionStreamsEndToEnd() = runBlocking {
         val apkName = harness.argument("animeApk")
         assumeNotNull(apkName)
-        val (_, sources) = harness.load(apkName!!, HostServices(ExtensionImages()) { _, host -> report("source", "challenged at $host") })
+        val (_, sources) = harness.load(apkName!!, HostServices(images) { _, host -> report("source", "challenged at $host") })
+        images.publish(sources)
         val source = sources.firstOrNull { it.language == "en" } ?: sources.first()
         val series = source.series
         assertTrue("${source.name} is not served by the anime adapter", series is AniyomiSeriesSource)
@@ -66,7 +68,7 @@ class AnimeHarnessTest {
 
     private fun opening(stream: MediaStream): String {
         val request = Request.Builder().url(stream.url).header("Range", "bytes=0-2047").apply { stream.headers.forEach { (name, value) -> header(name, value) } }.build()
-        return OkHttpClient().newCall(request).execute().use { response ->
+        return OkHttpClient.Builder().addInterceptor(images).build().newCall(request).execute().use { response ->
             val head = response.body.byteStream().readNBytes(PROBE_BYTES)
             val text = String(head, Charsets.ISO_8859_1)
             val kind = when {

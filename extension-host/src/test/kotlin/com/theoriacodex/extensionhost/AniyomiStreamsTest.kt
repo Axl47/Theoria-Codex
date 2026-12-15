@@ -87,7 +87,7 @@ class AniyomiStreamsTest {
         try {
             val started = System.nanoTime()
 
-            val streams = AniyomiStreams(source, host, ExtensionCalls(source.name, host) {}, AniyomiStreams.Limits(serverMs = 200)).of(SEpisode.create())
+            val streams = AniyomiStreams(source, AniyomiKind.sourceKey(source.id), host, ExtensionCalls(source.name, host) {}, AniyomiStreams.Limits(serverMs = 200)).of(SEpisode.create())
 
             assertEquals(listOf("480p · Only", "1080p · Only"), streams.streams.map { it.label })
             assertTrue(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 2_000)
@@ -104,7 +104,7 @@ class AniyomiStreamsTest {
         return seen
     }
 
-    private fun TestScope.streams(source: ScriptedSource) = host().let { AniyomiStreams(source, it, ExtensionCalls(source.name, it) {}) }
+    private fun TestScope.streams(source: ScriptedSource) = host().let { AniyomiStreams(source, AniyomiKind.sourceKey(source.id), it, ExtensionCalls(source.name, it) {}) }
 
     private fun TestScope.host() = HostServices(
         images = ExtensionImages(),

@@ -19,6 +19,7 @@ import okhttp3.EventListener
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.Response
 
 @Suppress("TooGenericExceptionCaught")
@@ -36,6 +37,8 @@ internal inline fun <T> failingAsIo(fatal: (Throwable) -> Unit, block: () -> T):
 
 fun interface SourceImages {
     fun fetch(address: String, url: HttpUrl, data: String?, caller: Call): Response
+
+    fun stream(request: Request, caller: Call): Response? = null
 }
 
 internal fun Call.executeFor(caller: Call): Response {
@@ -83,7 +86,7 @@ class ExtensionImages(
             blockingFor(caller) { load(source) }
         } catch (failure: Exception) {
             if (caller.isCanceled()) throw IOException(CANCELED)
-            reportOnce("extensions failed to load for an image: ${failure.javaClass.simpleName}")
+            reportOnce("extensions failed to load for an image or episode: ${failure.javaClass.simpleName}")
         }
         sources[source] ?: null.also { unanswered += source }
     }
@@ -101,13 +104,26 @@ class ExtensionImages(
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        val url = chain.request().url
+        val streamSource = chain.request().header(STREAM_SOURCE) ?: return image(chain, chain.request())
+        val request = chain.request().newBuilder().removeHeader(STREAM_SOURCE).build()
+        return streamed(streamSource, request, chain.call()) ?: image(chain, request)
+    }
+
+    private fun streamed(named: String, request: Request, caller: Call): Response? {
+        val source = SourceKey.parse(named)?.let { published(it, caller) }
+        val response = failingAsIo(fatal) { source?.stream(request, caller) }
+        if (response == null) reportOnce("${request.url.host} episode of source $named sent without its source: source not on")
+        return response
+    }
+
+    private fun image(chain: Interceptor.Chain, request: Request): Response {
+        val url = request.url
         val fragment = url.fragment.orEmpty()
-        if (!fragment.startsWith(TAG)) return chain.proceed(chain.request())
+        if (!fragment.startsWith(TAG)) return chain.proceed(request)
         val untagged = url.newBuilder().fragment(null).build()
-        if (chain.request().cacheControl.onlyIfCached) return chain.proceed(chain.request().newBuilder().url(untagged).build())
+        if (request.cacheControl.onlyIfCached) return chain.proceed(request.newBuilder().url(untagged).build())
         if (chain.call().isCanceled()) throw IOException(CANCELED)
-        val issued = issued(untagged, fragment, chain.call()) ?: return chain.proceed(chain.request().newBuilder().url(untagged).build())
+        val issued = issued(untagged, fragment, chain.call()) ?: return chain.proceed(request.newBuilder().url(untagged).build())
         return failingAsIo(fatal) { issued.images.fetch(url.toString(), issued.url, issued.data, chain.call()) }
     }
 
@@ -147,6 +163,8 @@ class ExtensionImages(
         const val FRAGMENT = "#$TAG"
         private const val OWN = "~"
         private val OWN_FRAGMENT = Base64.getUrlEncoder().withoutPadding()
+
+        const val STREAM_SOURCE = "X-Theoria-Stream-Source"
 
         const val KEY_BYTES = 32
         private const val MAC = "HmacSHA256"

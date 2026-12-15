@@ -18,8 +18,13 @@ import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
+import okhttp3.Call
+import okhttp3.HttpUrl
+import okhttp3.Request
+import okhttp3.Response
 
 class AniyomiSeriesSource internal constructor(
     private val source: AnimeSource,
@@ -31,9 +36,9 @@ class AniyomiSeriesSource internal constructor(
     override val key: SourceKey = AniyomiKind.sourceKey(source.id)
     private val calls = ExtensionCalls(source.name, host) { challenged -> host.onChallenged(key, challenged) }
     private val http = source as? AnimeHttpSource
-    internal val streams = AniyomiStreams(source, host, calls, limits)
+    internal val streams = AniyomiStreams(source, key, host, calls, limits)
 
-    internal val sourceImages: SourceImages? = http?.let { SourceImages { _, url, _, caller -> it.imageCall(url.toString()).executeFor(caller) } }
+    internal val sourceImages: SourceImages? = http?.let(::AniyomiMedia)
     override val name: String get() = source.name
     override val language: String get() = source.lang
 
@@ -149,4 +154,12 @@ class AniyomiSeriesSource internal constructor(
         const val SEASONS_UNSUPPORTED = "Seasons aren't supported yet"
         const val SEASON_SEPARATOR = "\n"
     }
+}
+
+private class AniyomiMedia(private val source: AnimeHttpSource) : SourceImages {
+    override fun fetch(address: String, url: HttpUrl, data: String?, caller: Call): Response =
+        source.imageCall(url.toString()).executeFor(caller)
+
+    override fun stream(request: Request, caller: Call): Response =
+        source.client.newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).build().newCall(request).executeFor(caller)
 }

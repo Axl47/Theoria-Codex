@@ -115,7 +115,7 @@ class VideoStreamPlaybackTest {
         )
     }
 
-    @Test fun `an HLS episode sends its headers with every request it causes, across a redirect and relative addresses`() {
+    @Test fun `an HLS episode sends its headers with every request it causes, across a redirect and relative addresses (ADR 0116)`() {
         val lease = pool.acquire(
             VideoPlaybackRequest(
                 location = "${server.base}/episode?token=1",
@@ -142,7 +142,7 @@ class VideoStreamPlaybackTest {
         pool.recycle(lease)
     }
 
-    @Test fun `an episode outside the cache never writes to it, while a post still does`() {
+    @Test fun `an episode outside the cache never writes to it, while a post still does (ADR 0116)`() {
         val episode = pool.acquire(VideoPlaybackRequest("${server.base}/ja.wav", STREAM_FIXTURE_HEADERS, cache = false), loop = false)
         until { episode.player.playbackState == Player.STATE_READY && !episode.player.isLoading }
         assertEquals(0L, runBlocking { infrastructure.disposableCacheBytes() })

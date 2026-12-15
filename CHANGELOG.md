@@ -96,6 +96,7 @@
 - A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
 - A download asked for while that series or chapter was being deleted is no longer lost.
 - A manga or anime source that refuses covers or pages because of too many requests now says so in the source picker, as other sources do.
+- Anime episodes now load and download through their extension's own connection, like covers and manga pages, so a site that wants the extension's cookies or its browser check gets them.
 
 ## [2.3.0] - 2026-12-05
 

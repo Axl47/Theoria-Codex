@@ -9,6 +9,7 @@ HTTP/2's 16 MiB stream window would let a paused player buffer far more than a T
 ## Decision
 
 - `videoHttpClient` is HTTP/1.1 only with no per-host request cap (OkHttp queues above its dispatcher limits), derived from the shared client to keep its pool, IPv4/IPv6 racing and cookies. The User-Agent comes from the stream's headers (its source's media headers), so a custom site's own agent, which its clearance cookies are usually bound to, applies to video.
+- An extension's episode is the exception: its extension's client sends it ([0116](0116-stream-playback-requests.md)), so it may use HTTP/2 and a paused single-file episode may buffer up to that window. Forcing HTTP/1.1 there would keep the episode off the connections the extension already opened, since the pool matches by protocol list, and an HLS episode is read one segment at a time anyway.
 - `AbandoningHttpDataSource` closes an unfinished response by cancelling its call. Over a response that long the drain ends by timing out and drops the connection anyway; cancelling a finished call is a no-op, so fully read responses keep their connection.
 
 ## Consequences
