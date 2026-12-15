@@ -4,8 +4,6 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.data.repository.SERIES_CHECK_CEILING
-import com.theoriacodex.data.repository.SeriesRepository
-import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.checkFollowed
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
@@ -16,7 +14,6 @@ import com.theoriacodex.domain.series.SeriesFilter
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesPage
 import com.theoriacodex.domain.series.SeriesSource
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -68,16 +65,21 @@ class SeriesCheckPaceTest {
     }
 
     @Test
-    fun `a series never checked is found due without loading its chapters (ADR 0015)`() = runTest {
-        val loads = AtomicInteger()
-        val counting = object : SeriesRepository by repository {
-            override suspend fun entries(id: SeriesId): List<StoredSeriesEntry> = repository.entries(id).also { loads.incrementAndGet() }
-        }
-        follow(Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_1"), "/never"), "Never"))
+    fun `a run reports the series its skipped wait held back apart from the ones not due (ADR 0250)`() = runTest {
+        val source = PacedSource("custom_mihon_1") { now }
+        val skipped = source.add(Pace(List(30) { START - it * 1.days.inWholeMilliseconds }), "skipped")
+        val quiet = source.add(Pace.quiet(lastDaysAgo = 300), "quiet")
+        val fresh = source.add(Pace.quiet(lastDaysAgo = 300), "fresh")
+        follow(skipped)
+        follow(quiet)
+        backgroundRun(source)
+        now += 1.hours.inWholeMilliseconds
+        follow(fresh)
 
-        counting.checkFollowed({ null }, RUN_EVERY, now)
+        val run = repository.checkFollowed(sourcesOn(source), RUN_EVERY, now, skipped = setOf(skipped.id))
 
-        assertEquals(0, loads.get())
+        assertEquals(listOf(1, 1, 1), listOf(run.heldBack, run.notDue, run.checked))
+        assertEquals(mapOf(skipped.id to 1, quiet.id to 1, fresh.id to 1), source.requestsFor)
     }
 
     @Test

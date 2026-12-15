@@ -37,7 +37,8 @@ fun rememberSmartCodexMembers(
     val index = if (rule.tags.isEmpty()) null else rememberCodexTagIndex(library, predicted)
     val ready by likeness.ready.collectAsStateWithLifecycle()
     val predictions by predicted.collectAsStateWithLifecycle()
-    val lookAlikes by produceState<LookAlikes>(LookAlikes.Pending, rule.lookAlike, library, ready, predictions, scope) {
+    val revision by likeness.revision.collectAsStateWithLifecycle()
+    val lookAlikes by produceState<LookAlikes>(LookAlikes.Pending, rule.lookAlike, library, ready, predictions, scope, revision) {
         val anchor = rule.lookAlike
         value = if (anchor == null || library == null) LookAlikes.Pending else LookAlikes.Done(lookAlikeIds(likeness, anchor, library, scope, predictions))
     }

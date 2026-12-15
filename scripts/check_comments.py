@@ -25,6 +25,9 @@ ALLOWED_DIRECTIVE = re.compile(
     r" see LICENSE-APACHE-2\.0\.txt in this module\."
 )
 
+# Every character that can start a comment, literal or brace in _Lexer.code(); code between them is skipped whole.
+INTERESTING = re.compile(r"[/\"'`{}]")
+
 
 @dataclass(frozen=True)
 class Comment:
@@ -87,7 +90,8 @@ class _Lexer:
                     return
                 depth -= 1
             else:
-                self.index += 1
+                interesting = INTERESTING.search(source, self.index + 1)
+                self.index = interesting.start() if interesting else len(source)
 
     def block_comment(self) -> None:
         start = self.index

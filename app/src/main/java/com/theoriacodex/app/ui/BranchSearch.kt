@@ -6,6 +6,7 @@ import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.data.repository.RecentSearchEntry
 
 internal fun TheoriaShell.openBranchSearch(entry: RecentSearchEntry) {
+    engageReplayed(entry)
     val query = SearchSavedQueryCodec.encode(entry.query)
     navController.navigate(AppRoute.BranchSearch)
     navController.currentBackStackEntry?.savedStateHandle?.set(QUERY, query)

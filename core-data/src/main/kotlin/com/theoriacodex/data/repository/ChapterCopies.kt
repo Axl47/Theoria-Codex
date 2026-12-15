@@ -27,12 +27,14 @@ fun List<StoredSeriesEntry>.readingChapters(
     }
 }
 
-fun List<StoredSeriesEntry>.copyGroups(): Map<Float, List<StoredSeriesEntry>> = asSequence()
-    .filter { it.sourceOrder >= 0 }
-    .mapNotNull { row -> row.entry.number?.let { it.chapterKey to row } }
+fun List<StoredSeriesEntry>.copyGroups(): Map<Float, List<StoredSeriesEntry>> =
+    filter { it.sourceOrder >= 0 }.copyGroups({ it.entry.number }, { it.entry.translatorGroup })
+
+internal fun <T> Iterable<T>.copyGroups(number: (T) -> Float?, group: (T) -> String?): Map<Float, List<T>> = asSequence()
+    .mapNotNull { row -> number(row)?.let { it.chapterKey to row } }
     .groupBy({ it.first }, { it.second })
     .filterValues { rows ->
-        val groups = rows.map { groupLabel(it.entry.translatorGroup) }
+        val groups = rows.map { groupLabel(group(it)) }
         rows.size > 1 && groups.none(String::isEmpty) && groups.toSet().size == rows.size
     }
 

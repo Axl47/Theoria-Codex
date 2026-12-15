@@ -303,6 +303,22 @@ class SeriesReaderTest {
     }
 
     @Test
+    fun `a downloaded chapter its source no longer lists opens from its files, where the base refused it, and one not downloaded still does not (ADR 0027)`() = runTest {
+        val entries = listOf(chapter, StoredSeriesEntry(SeriesEntry("/c2", "Ch. 2"), sourceOrder = 1, firstSeenAtEpochMs = 0))
+        val delisted = object : SeriesRepository by StoredOnly(StoredSeries(Series(id, "Title")), entries) {
+            override suspend fun listedEntry(id: SeriesId, address: String): StoredSeriesEntry? = null
+        }
+        download("/c1")
+        val reader = SeriesReader(dependencies(delisted, { error("No extension may load") }))
+
+        val resolved = checkNotNull(reader.resolve(seriesQueryHash(id), PostId(source, "/c1")))
+
+        assertEquals(pagesOf("/c1").map { it.url }, resolved.media.map { File(checkNotNull(it.localPath)).readText() })
+        val missing = runCatching { reader.resolve(seriesQueryHash(id), PostId(source, "/c2")) }.exceptionOrNull()
+        assertEquals("This entry is no longer listed", missing?.message)
+    }
+
+    @Test
     fun aSessionPicturesDownloadedChaptersByTheirFirstPageWithoutAnExtension() = runTest {
         val entries = listOf(chapter, StoredSeriesEntry(SeriesEntry("/c2", "Ch. 2", number = 2f), sourceOrder = 1, firstSeenAtEpochMs = 0))
         download("/c1")
