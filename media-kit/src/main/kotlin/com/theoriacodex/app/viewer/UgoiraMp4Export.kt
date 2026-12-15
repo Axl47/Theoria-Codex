@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import androidx.core.graphics.scale
 import java.io.FileDescriptor
 import java.io.IOException
+import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -61,14 +62,14 @@ private fun encodeWithCodec(
     checkActive: () -> Unit,
 ) {
     val bufferInfo = MediaCodec.BufferInfo()
+    fun drain(timeoutUs: Long) = drainEncoder(codec, bufferInfo, timeoutUs, output::onFormatChanged, output::onEncodedSample)
     codec.configure(mediaFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
     codec.start()
 
-    val presentationTimeUs = encodeFrames(playback, codec, width, height, frameDurationUs, checkActive) {
-        drainEncoder(codec, bufferInfo, output::onFormatChanged, output::onEncodedSample)
-    }
+    val awaitInput = { awaitInputBuffer(codec, checkActive) { drain(timeoutUs = 0) } }
+    val presentationTimeUs = encodeFrames(playback, codec, width, height, frameDurationUs, checkActive, awaitInput)
 
-    val eosIndex = awaitInputBuffer(codec, checkActive)
+    val eosIndex = awaitInput()
     codec.queueInputBuffer(
         eosIndex,
         0,
@@ -80,12 +81,7 @@ private fun encodeWithCodec(
     var reachedEnd = false
     while (!reachedEnd) {
         checkActive()
-        reachedEnd = drainEncoder(
-            codec = codec,
-            bufferInfo = bufferInfo,
-            onFormatChanged = output::onFormatChanged,
-            onEncodedSample = output::onEncodedSample,
-        )
+        reachedEnd = drain(UGOIRA_CODEC_TIMEOUT_US)
     }
 }
 
@@ -96,10 +92,11 @@ private fun encodeFrames(
     height: Int,
     frameDurationUs: Long,
     checkActive: () -> Unit,
-    drain: () -> Unit,
+    awaitInput: () -> Int,
 ): Long {
     var presentationTimeUs = 0L
     val argb = IntArray(width * height)
+    val yuv = UgoiraYuvFrame(width, height)
     playback.frames.forEach { frame ->
         checkActive()
         val sizedBitmap = if (frame.bitmap.width != width || frame.bitmap.height != height) {
@@ -109,19 +106,13 @@ private fun encodeFrames(
         }
         try {
             sizedBitmap.getPixels(argb, 0, width, 0, 0, width, height)
+            yuv.convert(argb)
             val repeats = delayToFrameRepeat(frame.delayMs)
             repeat(repeats) {
-                val inputIndex = awaitInputBuffer(codec, checkActive)
+                val inputIndex = awaitInput()
                 val inputImage = codec.getInputImage(inputIndex)
                     ?: throw IOException("Video encoder did not return input image")
-                inputImage.use {
-                    writeArgbToImage(
-                        argb = argb,
-                        image = it,
-                        width = width,
-                        height = height,
-                    )
-                }
+                inputImage.use { writeYuvToImage(yuv, it) }
                 codec.queueInputBuffer(
                     inputIndex,
                     0,
@@ -129,9 +120,6 @@ private fun encodeFrames(
                     presentationTimeUs,
                     0,
                 )
-
-                drain()
-
                 presentationTimeUs += frameDurationUs
             }
         } finally {
@@ -146,11 +134,12 @@ private fun encodeFrames(
 private fun drainEncoder(
     codec: MediaCodec,
     bufferInfo: MediaCodec.BufferInfo,
+    timeoutUs: Long,
     onFormatChanged: (MediaFormat) -> Unit,
-    onEncodedSample: (java.nio.ByteBuffer, MediaCodec.BufferInfo) -> Unit,
+    onEncodedSample: (ByteBuffer, MediaCodec.BufferInfo) -> Unit,
 ): Boolean {
     while (true) {
-        val outputIndex = codec.dequeueOutputBuffer(bufferInfo, UGOIRA_CODEC_TIMEOUT_US)
+        val outputIndex = codec.dequeueOutputBuffer(bufferInfo, timeoutUs)
         when {
             outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> return false
             outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
@@ -175,63 +164,69 @@ private fun drainEncoder(
     }
 }
 
-private fun writeArgbToImage(
-    argb: IntArray,
-    image: Image,
-    width: Int,
-    height: Int,
-) {
+private fun writeYuvToImage(frame: UgoiraYuvFrame, image: Image) {
     if (image.planes.size < 3) {
         throw IOException("Video encoder input image is missing YUV planes")
     }
+    frame.planes.zip(image.planes).forEach { (source, plane) ->
+        source.copyTo(plane.buffer, plane.rowStride, plane.pixelStride)
+    }
+}
 
-    val yPlane = image.planes[0]
-    val uPlane = image.planes[1]
-    val vPlane = image.planes[2]
+internal class UgoiraPlane(private val width: Int, height: Int) {
+    val bytes = ByteArray(width * height)
 
-    val yBuffer = yPlane.buffer
-    val uBuffer = uPlane.buffer
-    val vBuffer = vPlane.buffer
-
-    for (y in 0 until height) {
-        val yRowOffset = y * yPlane.rowStride
-        val uvRow = y / 2
-        val uvRowOffsetU = uvRow * uPlane.rowStride
-        val uvRowOffsetV = uvRow * vPlane.rowStride
-
-        for (x in 0 until width) {
-            val color = argb[(y * width) + x]
-            val r = (color shr 16) and 0xFF
-            val g = (color shr 8) and 0xFF
-            val b = color and 0xFF
-
-            val yValue = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
-            val uValue = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
-            val vValue = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
-
-            yBuffer.put(
-                yRowOffset + (x * yPlane.pixelStride),
-                yValue.coerceIn(0, 255).toByte(),
-            )
-
-            if (y % 2 == 0 && x % 2 == 0) {
-                val uvColumn = x / 2
-                uBuffer.put(
-                    uvRowOffsetU + (uvColumn * uPlane.pixelStride),
-                    uValue.coerceIn(0, 255).toByte(),
-                )
-                vBuffer.put(
-                    uvRowOffsetV + (uvColumn * vPlane.pixelStride),
-                    vValue.coerceIn(0, 255).toByte(),
-                )
+    fun copyTo(target: ByteBuffer, rowStride: Int, pixelStride: Int) {
+        val interleavedRow = if (pixelStride == 1) null else ByteArray((width - 1) * pixelStride + 1)
+        for (start in bytes.indices step width) {
+            val rowOffset = start / width * rowStride
+            target.position(rowOffset)
+            if (interleavedRow == null) {
+                target.put(bytes, start, width)
+            } else {
+                target.get(interleavedRow)
+                for (x in 0 until width) interleavedRow[x * pixelStride] = bytes[start + x]
+                target.position(rowOffset)
+                target.put(interleavedRow)
             }
         }
     }
 }
 
-private fun awaitInputBuffer(codec: MediaCodec, checkActive: () -> Unit): Int {
+internal class UgoiraYuvFrame(private val width: Int, private val height: Int) {
+    private val y = UgoiraPlane(width, height)
+    private val u = UgoiraPlane(width / 2, height / 2)
+    private val v = UgoiraPlane(width / 2, height / 2)
+    val planes = listOf(y, u, v)
+
+    fun convert(argb: IntArray) {
+        val luma = y.bytes
+        for (index in luma.indices) {
+            val color = argb[index]
+            val r = (color shr 16) and 0xFF
+            val g = (color shr 8) and 0xFF
+            val b = color and 0xFF
+            luma[index] = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).toByte()
+        }
+        var chroma = 0
+        for (row in 0 until height step 2) {
+            for (index in row * width until (row + 1) * width step 2) {
+                val color = argb[index]
+                val r = (color shr 16) and 0xFF
+                val g = (color shr 8) and 0xFF
+                val b = color and 0xFF
+                u.bytes[chroma] = (((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128).toByte()
+                v.bytes[chroma] = (((112 * r - 94 * g - 18 * b + 128) shr 8) + 128).toByte()
+                chroma++
+            }
+        }
+    }
+}
+
+private fun awaitInputBuffer(codec: MediaCodec, checkActive: () -> Unit, drainOutput: () -> Unit): Int {
     while (true) {
         checkActive()
+        drainOutput()
         val inputIndex = codec.dequeueInputBuffer(UGOIRA_CODEC_TIMEOUT_US)
         if (inputIndex >= 0) {
             return inputIndex
@@ -279,7 +274,7 @@ private class UgoiraMuxerOutput(private val muxer: MediaMuxer) {
         }
     }
 
-    fun onEncodedSample(encodedData: java.nio.ByteBuffer, info: MediaCodec.BufferInfo) {
+    fun onEncodedSample(encodedData: ByteBuffer, info: MediaCodec.BufferInfo) {
         if (!started || trackIndex < 0) return
         if (info.size <= 0) return
         encodedData.position(info.offset)

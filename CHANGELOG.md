@@ -45,6 +45,7 @@
 
 ### Changed
 
+- Saving a Pixiv animation as a video finishes faster, with the same picture and timing.
 - Hitomi searches that narrow results with several tags or excluded tags load each page faster.
 - Clearing History while a source filter is active now asks for confirmation before clearing all sources.
 
