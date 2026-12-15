@@ -167,7 +167,8 @@ class DanbooruSourceAdapter(
     }
 
     override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = sourceCall {
-        tags.map(::normalizeBooruTag).filter(String::isNotBlank).distinct().chunked(TAG_COUNT_BATCH_SIZE).flatMap { names ->
+        val wanted = tags.map(::normalizeBooruTag).filter { it.isNotBlank() && ',' !in it }.distinct()
+        wanted.chunked(TAG_COUNT_BATCH_SIZE).flatMap { names ->
             val response = request(
                 path = "/tags.json",
                 query = mapOf(

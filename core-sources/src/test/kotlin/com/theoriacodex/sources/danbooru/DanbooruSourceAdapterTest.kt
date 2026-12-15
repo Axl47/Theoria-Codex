@@ -33,7 +33,7 @@ class DanbooruSourceAdapterTest {
         }
         val tags = (1..120).map { "tag_$it" }
 
-        val counts = DanbooruSourceAdapter(DanbooruSite.DANBOORU, site).fetchTagCounts(listOf(" Long Hair ", "long_hair", "unknown") + tags)
+        val counts = DanbooruSourceAdapter(DanbooruSite.DANBOORU, site).fetchTagCounts(listOf(" Long Hair ", "long_hair", "unknown", "red, blue") + tags)
 
         assertEquals(tags.associateWith(String::length) + ("long_hair" to 9), counts)
         assertEquals(listOf(100, 22), requests.map { it.getValue("search[name_normalize]").split(',').size })

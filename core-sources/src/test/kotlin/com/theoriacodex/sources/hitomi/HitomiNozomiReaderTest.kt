@@ -34,7 +34,7 @@ class HitomiNozomiReaderTest {
             ): SourceByteResponse {
                 requests += 1
                 val ids = indexes[url] ?: return answers.getValue(url)
-                val start = (range!!.startInclusive / Int.SIZE_BYTES).toInt()
+                val start = (requireNotNull(range).startInclusive / Int.SIZE_BYTES).toInt()
                 val end = ((range.endInclusive + 1) / Int.SIZE_BYTES).toInt().coerceAtMost(ids.size)
                 return partial(start * Int.SIZE_BYTES, ids.size * Int.SIZE_BYTES, *ids.copyOfRange(start, end))
             }
