@@ -94,7 +94,7 @@ private val SHARED_VOCABULARY_BUILT_INS = setOf(
 )
 
 val SourceKey.sharesBooruVocabulary: Boolean
-    get() = isCustom || this in SHARED_VOCABULARY_BUILT_INS
+    get() = isCustomSite || this in SHARED_VOCABULARY_BUILT_INS
 
 private const val FOREIGN_DOCUMENT_FLOOR = 24
 private val CROSS_SOURCE_WHITESPACE_REGEX = Regex("\\s+")

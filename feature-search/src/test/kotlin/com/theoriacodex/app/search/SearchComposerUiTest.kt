@@ -2,8 +2,11 @@ package com.theoriacodex.app.search
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -14,6 +17,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import com.theoriacodex.app.search.omnibox.OmniboxEntry
 import com.theoriacodex.app.search.omnibox.OmniboxKind
 import com.theoriacodex.app.search.state.SearchAction
@@ -32,6 +37,7 @@ import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import com.theoriacodex.domain.model.SortMode
@@ -61,13 +67,14 @@ class SearchComposerUiTest {
         scopes: List<FacetedSearchScope>,
         saved: List<SavedSearchEntry> = emptyList(),
         onOpenSaved: (SavedSearchEntry) -> Unit = {},
+        onPlaySaved: ((SavedSearchEntry) -> Unit)? = null,
         suggestions: SearchSuggestionsUiState = SearchUiState().suggestions,
         onManageSavedTags: () -> Unit = {},
         savedTags: ComposerSavedTags = ComposerSavedTags(emptyList()),
         include: List<SearchTermGroup> = groups,
         omnibox: List<OmniboxEntry> = emptyList(),
         onDismiss: () -> Unit = {},
-        savedSearches: (SearchUiState) -> ComposerSavedSearches = { ComposerSavedSearches(saved, onOpen = onOpenSaved) },
+        savedSearches: (SearchUiState) -> ComposerSavedSearches = { ComposerSavedSearches(saved, onOpen = onOpenSaved, onPlay = onPlaySaved) },
     ) {
         val base = SearchUiState()
         val draft = emptySearchQuery(QueryMode.Source(source)).copy(
@@ -87,17 +94,41 @@ class SearchComposerUiTest {
         }
     }
 
+    private val landscapes = SavedSearchEntry("id", "My landscapes", RecentSearchEntry(emptySearchQuery(), "hash", 1L), 1L)
+
     @Test fun `tapping a quick saved search dispatches that entry`() {
-        val entry = SavedSearchEntry(
-            "id", "My landscapes",
-            RecentSearchEntry(emptySearchQuery(), "hash", 1L),
-            1L,
-        )
         var opened: SavedSearchEntry? = null
-        open(SourceKey.GELBOORU, emptyList(), listOf(entry), onOpenSaved = { opened = it })
+        var played: SavedSearchEntry? = null
+        open(SourceKey.GELBOORU, emptyList(), listOf(landscapes), onOpenSaved = { opened = it }, onPlaySaved = { played = it })
         compose.onNodeWithText("Saved searches").assertExists()
         compose.onNodeWithText("My landscapes").performClick()
-        compose.runOnIdle { assertEquals(entry, opened) }
+        compose.onNodeWithText("Play").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(landscapes, opened)
+            assertNull(played)
+        }
+    }
+
+    @Test fun `long-pressing a quick saved search offers Play and plays that entry`() {
+        var opened: SavedSearchEntry? = null
+        var played: SavedSearchEntry? = null
+        open(SourceKey.GELBOORU, emptyList(), listOf(landscapes), onOpenSaved = { opened = it }, onPlaySaved = { played = it })
+        compose.onNodeWithText("My landscapes")
+            .assert(SemanticsMatcher("long press plays") { it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "Play" })
+            .performTouchInput { longClick() }
+        compose.onNodeWithText("Play").performClick()
+        compose.runOnIdle {
+            assertEquals(landscapes, played)
+            assertNull(opened)
+        }
+    }
+
+    @Test fun `a saved search chip without Play has no long-press action`() {
+        open(SourceKey.GELBOORU, emptyList(), listOf(landscapes))
+        compose.onNodeWithText("My landscapes")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
+            .performTouchInput { longClick() }
+        compose.onNodeWithText("Play").assertDoesNotExist()
     }
 
     private fun editing(state: SearchUiState, id: String?) = state.copy(editingSavedSearchId = id)

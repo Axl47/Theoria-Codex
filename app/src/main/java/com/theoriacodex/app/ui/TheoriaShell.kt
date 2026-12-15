@@ -79,7 +79,6 @@ import com.theoriacodex.app.statistics.statisticsPostKey
 import com.theoriacodex.app.source.SharedPostFix
 import com.theoriacodex.app.source.SiteChecks
 import com.theoriacodex.app.network.AndroidBrowserCookieStore
-import com.theoriacodex.app.source.parseCustomSitePostDeepLink
 import com.theoriacodex.app.source.sharedPostFix
 import com.theoriacodex.app.source.parseExternalPostDeepLink
 import com.theoriacodex.app.source.unaddedBooruPostHost
@@ -347,7 +346,7 @@ internal class TheoriaShell(
     val savedSearches by savedSearches
     val pendingLikePostIds by pendingLikePostIds
     var pendingCreatorProfile by pendingCreatorProfile
-    val creatorOpening = CreatorOpeningWorkflow(sources.registry, sources.httpClient)
+    val creatorOpening = CreatorOpeningWorkflow(sources.registry)
     private val fileCopies = FileCopyLookup(sources.registry, data.fileMirrors::copiesOf)
     val savedSearchActions = SavedSearchActions(owners.savedSearches::rename, owners.savedSearches::remove, ::editSavedSearch, ::playSavedSearch)
     val recentsClearWorkflow = RecentsClearWorkflow(data.recentsRepository)
@@ -571,7 +570,7 @@ internal class TheoriaShell(
     }
 
     fun openOriginalPost(url: String) {
-        val link = parseExternalPostDeepLink(url) ?: parseCustomSitePostDeepLink(url, container.customSites.sites.value)
+        val link = parseExternalPostDeepLink(url, container.customSites.sites.value)
         val adapter = link?.takeIf { it.source in sources.availableSources.value }
             ?.let { sources.registry.adapterFor(it.source) }
         if (link == null || adapter == null) {
@@ -599,18 +598,19 @@ internal class TheoriaShell(
     })
 
     suspend fun openExternalContent(uri: Uri) {
-        if (openShareLink(uri.toString())) return
+        val url = uri.toString()
+        if (openShareLink(url)) return
         val customSites = container.customSites.sites.value
-        val deepLink = parseExternalPostDeepLink(uri) ?: parseCustomSitePostDeepLink(uri.toString(), customSites)
+        val deepLink = parseExternalPostDeepLink(url, customSites)
         if (deepLink != null) {
             openExternalPost(deepLink)
             return
         }
-        val creatorDeepLink = parseExternalCreatorDeepLink(uri)
+        val creatorDeepLink = parseExternalCreatorDeepLink(url, customSites)
         if (creatorDeepLink == null) {
-            val unaddedHost = unaddedBooruPostHost(uri.toString(), customSites)
+            val unaddedHost = unaddedBooruPostHost(url, customSites)
             if (unaddedHost != null) {
-                container.customSites.requestSetup(unaddedHost, linkAfterSetup = uri.toString())
+                container.customSites.requestSetup(unaddedHost, linkAfterSetup = url)
                 owners.settings.onAction(SettingsAction.OpenCustomSites)
             } else {
                 toast("Unsupported URL format")
@@ -684,9 +684,9 @@ internal class TheoriaShell(
         showSearch(scope)
     }
 
-    private fun playSavedSearch(entry: SavedSearchEntry) {
+    fun playSavedSearch(entry: SavedSearchEntry, search: SearchScope = currentSearch) {
         overlays.showSavedSearchManagement = false
-        openSearch(entry.search, play = true)
+        openSearch(entry.search, play = true, scope = search)
     }
 
     private fun RecentSearchEntry.replayScope(): SearchSourceScope = when (kind) {

@@ -100,6 +100,7 @@ fun SearchScreen(
     composerOpen: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
     savedSearches: List<SavedSearchEntry> = emptyList(),
     onOpenSavedSearch: (SavedSearchEntry) -> Unit = {},
+    onPlaySavedSearch: ((SavedSearchEntry) -> Unit)? = null,
     onSaveSearch: (String, RecentSearchEntry) -> Unit = { _, _ -> },
     onUpdateSavedSearch: (SavedSearchEntry, RecentSearchEntry) -> Unit = { _, _ -> },
     onManageSavedSearches: () -> Unit = {},
@@ -152,8 +153,7 @@ fun SearchScreen(
         SearchPostSheet(post, actionPost, state, related, onAction, onRequestSaveToCodex, onAddFavoriteTag, onToggleLike)
     }
     if (chrome.composerOpen) {
-        val update = { saved: SavedSearchEntry, search: RecentSearchEntry -> onUpdateSavedSearch(saved, search); chrome.closeComposer(onAction) }
-        val saved = composerSavedSearches(state, savedSearches, onSaveSearch, update, onManageSavedSearches) { chrome.closeComposer(onAction); onOpenSavedSearch(it) }
+        val saved = composerSavedSearches(state, savedSearches, onSaveSearch, onUpdateSavedSearch, onManageSavedSearches, onOpenSavedSearch, onPlaySavedSearch) { chrome.closeComposer(onAction) }
         SearchComposerDialog(state, feed, chrome, gridState, sourcePicker, applyDraft, onAction, onOpenSourceAccounts, saved,
             favoriteTags, onAddFavoriteTag, onRemoveFavoriteTag, onRenameFavoriteTag, omnibox() + sourceMixCommands(state, chrome, sourceMix, onAction))
     }
@@ -545,12 +545,14 @@ internal fun composerSavedSearches(
     onUpdate: (SavedSearchEntry, RecentSearchEntry) -> Unit,
     onManage: () -> Unit,
     onOpen: (SavedSearchEntry) -> Unit,
+    onPlay: ((SavedSearchEntry) -> Unit)? = null,
+    closeComposer: () -> Unit = {},
 ): ComposerSavedSearches {
     val applied = appliedSearchEntry(state)
     val current = applied?.takeIf { it.query.includeTermGroups.isNotEmpty() }
     val editing = state.editingSavedSearchId?.let { id -> entries.firstOrNull { it.id == id } }
     val action = when {
-        editing != null -> savedSearchUpdate(state, entries, editing, applied, onUpdate)
+        editing != null -> savedSearchUpdate(state, entries, editing, applied) { saved, search -> onUpdate(saved, search); closeComposer() }
         current != null -> ComposerSavedSearchAction.Save(
             suggestedName = recentSearchPresentation(current).title.take(MAX_SAVED_SEARCH_NAME_LENGTH),
             onSave = { name -> onSave(name, current) },
@@ -560,9 +562,10 @@ internal fun composerSavedSearches(
     return ComposerSavedSearches(
         entries = entries,
         currentQueryHash = current?.queryHash,
-        onOpen = onOpen,
+        onOpen = { closeComposer(); onOpen(it) },
         action = action,
         onManage = onManage,
+        onPlay = onPlay?.let { play -> { closeComposer(); play(it) } },
     )
 }
 

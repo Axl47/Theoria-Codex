@@ -35,7 +35,7 @@ fun SourceRunStatus.recovery(
 ): SourceRecovery {
     val accounts = onOpenAccounts?.takeIf { requiresAccount() }
     return when {
-        accounts != null && source.isCustom -> SourceRecovery(ADD_API_KEY_LABEL, false) { health.addKey(source) }
+        accounts != null && source.isCustomSite -> SourceRecovery(ADD_API_KEY_LABEL, false) { health.addKey(source) }
         accounts != null -> SourceRecovery("Source accounts", false, accounts)
         listOf(this).challengedSource(health.issues) != null ->
             SourceRecovery(VERIFY_IN_BROWSER_LABEL, false) { health.verify(source) }
