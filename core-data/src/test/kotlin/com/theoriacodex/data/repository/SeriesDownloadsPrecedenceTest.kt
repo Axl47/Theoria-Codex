@@ -32,13 +32,12 @@ class SeriesDownloadsPrecedenceTest {
         val update = SeriesUpdate(anime, listOf(SeriesEntry("/e1", "1")))
         val off = harness(StoredSeries(anime, followed = true))
         off.downloads.downloadNew(update)
-        assertEquals(emptySet<Boolean>(), off.downloads.queuedLanes().first())
+        assertEquals(emptyList<String>(), off.scheduled)
 
         val on = harness(StoredSeries(anime, followed = true, downloadNewChapters = true))
         on.downloads.downloadNew(update)
 
         assertEquals(listOf("automatic"), on.scheduled)
-        assertEquals(setOf(true), on.downloads.queuedLanes().first())
         assertEquals(DrainResult(downloaded = 1), on.downloads.drain(automatic = true))
     }
 
@@ -66,7 +65,7 @@ class SeriesDownloadsPrecedenceTest {
         val harness = harness(StoredSeries(anime), StoredSeries(Series(elsewhere, "Other")))
         harness.off = setOf(elsewhere.source)
         harness.downloads.download(elsewhere, listOf("/e1"))
-        assertEquals(DrainResult(downloaded = 0, waiting = listOf(QueuedChapter(elsewhere, "/e1"))), harness.downloads.drain(automatic = false))
+        assertEquals(DrainResult(downloaded = 0), harness.downloads.drain(automatic = false))
         harness.downloads.download(id, listOf("/e1"), automatic = true)
 
         assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = true))

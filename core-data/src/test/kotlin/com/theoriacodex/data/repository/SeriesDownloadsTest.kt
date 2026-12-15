@@ -146,16 +146,14 @@ class SeriesDownloadsTest {
         assertFalse(root().walk().any { it.name.startsWith(".pending-") })
     }
 
-    @Test fun `a source that is off holds only its own chapters, which the drain reports as waiting (ADR 0027)`() = runTest {
+    @Test fun `a source that is off holds only its own chapters and asks for no retry (ADR 0027)`() = runTest {
         val elsewhere = SeriesId(SourceKey.parseOrThrow("custom_mihon_8"), "/title/2")
         val harness = Harness(this, others = listOf(StoredSeries(Series(elsewhere, "Other"))))
         harness.off = setOf(source)
         harness.downloads.download(id, listOf("/c1"))
         harness.downloads.download(elsewhere, listOf("/c2"))
 
-        val result = harness.downloads.drain(automatic = false)
-
-        assertEquals(DrainResult(downloaded = 1, waiting = listOf(QueuedChapter(id, "/c1"))), result)
+        assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = false))
         assertEquals(mapOf("/c1" to ChapterDownload.Queued(null)), harness.downloads.states(id).first())
         assertEquals(mapOf("/c2" to ChapterDownload.OnDevice), harness.downloads.states(elsewhere).first())
     }
@@ -333,7 +331,7 @@ class SeriesDownloadsTest {
         launch(start = CoroutineStart.UNDISPATCHED) { reopened.downloads.delete(other, "/c9") }
         cancelled { reopened.downloads.cancelAll() }
         advanceUntilIdle()
-        assertEquals(emptySet<Boolean>(), reopened.downloads.queuedLanes().first())
+        assertEquals(emptyMap<String, ChapterDownload>(), reopened.downloads.states(id).first())
         assertEquals(DrainResult(downloaded = 0), Harness(this).downloads.drain(automatic = false))
         assertEquals(setOf("/c1"), harness.downloads.downloaded(other))
     }

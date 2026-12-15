@@ -162,7 +162,7 @@ import com.theoriacodex.app.series.anyExtensionsToRefresh
 import com.theoriacodex.app.series.anythingToCheck
 import com.theoriacodex.app.series.keepSeriesUpdatesScheduled
 import com.theoriacodex.app.series.SeriesDownloadScheduler
-import com.theoriacodex.app.series.clearIdleWaitingNotices
+import com.theoriacodex.app.series.followDownloadsWaiting
 import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.data.repository.SeriesDownloads
 
@@ -725,8 +725,10 @@ internal class DefaultTheoriaAppContainer(
                     .onFailure { Diagnostics.report("series", "Chapter downloads stopped following source and network changes", it) }
             }
             durableStoreScope.launch {
-                runCatchingPreservingCancellation { series.downloads.queuedLanes().collect { clearIdleWaitingNotices(appContext, it) } }
-                    .onFailure { Diagnostics.report("series", "Waiting download notices stopped following the queue", it) }
+                runCatchingPreservingCancellation {
+                    val waiting = series.downloads.waitingByLane(series.extensions.revision)
+                    followDownloadsWaiting(appContext, waiting) { series.repository.series(it)?.series }
+                }.onFailure { Diagnostics.report("series", "Waiting download notices stopped following the queue", it) }
             }
         }
     }

@@ -99,6 +99,8 @@
 - A download asked for while that series or chapter was being deleted is no longer lost.
 - Videos whose file leaves their length unknown or damaged no longer show a made-up duration, such as 49 days.
 - Some WebM videos that showed no duration now show it.
+- The notification for downloads waiting on an extension now appears as soon as that extension is off and goes away as soon as it is back on. Before, it changed only when a download ran, and could stay after the extension was on again.
+- When a storage problem interrupts downloading, downloads that had already failed are still reported.
 
 ## [2.3.0] - 2026-12-05
 

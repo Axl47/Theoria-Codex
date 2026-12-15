@@ -17,6 +17,7 @@ import com.theoriacodex.domain.series.SeriesSource
 import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 
@@ -56,17 +57,22 @@ internal open class EpisodeDownloadHarness(
     scope: TestScope,
     val transport: FakeSeriesTransport,
     stored: List<StoredSeries> = listOf(StoredSeries(Series(SERIES, "Title"))),
+    repository: SeriesRepository = StoredSeriesFake(stored, entries),
 ) {
     var streams: () -> List<MediaStream> = { emptyList() }
     var mediaCalls = 0
+    var sourceLookups = 0
+    var onLookup: () -> Unit = {}
     var off: Set<SourceKey> = emptySet()
     val scheduled = mutableListOf<String>()
     val store = OfflineMediaStore(root.resolve("downloads"), StandardTestDispatcher(scope.testScheduler))
     val downloads = SeriesDownloads(
         store = store,
         queueFile = root.resolve("queue.json"),
-        repository = StoredSeriesFake(stored, entries),
+        repository = repository,
         source = { key ->
+            sourceLookups++
+            onLookup()
             MediaSource(key) { entry ->
                 mediaCalls++
                 if (entry.address == "/p1") EntryMedia.Pages(listOf(ImageRef(url = "https://video.test/p1.png", localPath = null, mime = null))) else EntryMedia.Streams(streams())
@@ -89,6 +95,8 @@ internal open class EpisodeDownloadHarness(
         downloads.download(SERIES, listOf(entry))
         return downloads.drain(automatic = false, onProgress)
     }
+
+    suspend fun queued(id: SeriesId = SERIES): Set<String> = downloads.states(id).first().filterValues { it is ChapterDownload.Queued }.keys
 
     suspend fun saved(entry: String = "/e1"): Post = checkNotNull(downloads.chapter(SERIES, entry))
 

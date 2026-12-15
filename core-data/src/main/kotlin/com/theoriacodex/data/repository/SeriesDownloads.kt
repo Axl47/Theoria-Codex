@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -62,8 +63,8 @@ data class DrainResult(
     val downloaded: Int,
     val failed: List<ChapterName> = emptyList(),
     val retry: Boolean = false,
-    val waiting: List<QueuedChapter> = emptyList(),
     val noSpace: Boolean = false,
+    val stopped: Exception? = null,
 )
 
 class ChapterUnavailable(message: String) : IOException(message)
@@ -247,10 +248,18 @@ class SeriesDownloads(
         }
     }
 
-    fun queuedLanes(): Flow<Set<Boolean>> = flow {
+    fun waitingByLane(sourcesChanged: Flow<*>): Flow<Map<Boolean, List<QueuedChapter>>> = flow {
         lock.withLock { load() }
-        emitAll(queue.map { chapters -> chapters.mapTo(HashSet()) { it.automatic } }.distinctUntilChanged())
+        emitAll(
+            combine(queue, sourcesChanged.map { }.onStart { emit(Unit) }) { queued, _ ->
+                val off = queued.mapTo(HashSet()) { it.series.source }.filterTo(HashSet()) { isOff(it) }
+                queued.filter { it.series.source in off }.groupBy { it.automatic }
+            }.distinctUntilChanged(),
+        )
     }
+
+    private suspend fun isOff(key: SourceKey): Boolean =
+        runCatchingExceptionsPreservingCancellation { source(key) == null }.getOrDefault(false)
 
     suspend fun delete(id: SeriesId, entry: String) = delete(id, setOf(entry))
 
@@ -281,6 +290,7 @@ class SeriesDownloads(
         val failed = mutableListOf<ChapterName>()
         var noSpace = false
         var yielded = false
+        var stopped: Exception? = null
         try {
             while (!yielded) {
                 yielded = !takesTurn(automatic)
@@ -303,14 +313,17 @@ class SeriesDownloads(
                     Outcome.REMOVED -> Unit
                 }
             }
-            val waiting = lock.withLock { queue.value.filter { it.automatic == automatic && it.series.source in held.off } }
-            return DrainResult(downloaded, failed, retry = yielded || (held.sources - held.off).isNotEmpty(), waiting = waiting, noSpace = noSpace)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            stopped = error
         } finally {
             withContext(NonCancellable) {
                 lock.withLock { draining.remove(automatic, token) }
                 if (!automatic) reschedule(automatic = true, evenDraining = false)
             }
         }
+        return DrainResult(downloaded, failed, retry = yielded || (held.sources - held.off).isNotEmpty(), noSpace = noSpace, stopped = stopped)
     }
 
     private suspend fun takesTurn(automatic: Boolean): Boolean = lock.withLock {

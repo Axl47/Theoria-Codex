@@ -1,10 +1,12 @@
-# 0292. Extension health is stored on the device and refreshed in the background, and a missing extension resolves across every repo's copy
+# 0292. Extension health is stored on the device and refreshed in the background, a missing extension resolves across every repo's copy, and queued downloads follow their source's state
 
 Status: Accepted
 
 ## Context
 
 The badge on the Settings gear ([0221](0221-series-settings-entry.md)) counted updates from the repo listing, so the first open of Series, Library or Settings after a cold start fetched every repo's index, up to 8 MiB each, metered networks included (#612). The listing also keeps one copy of each package, the first repo's ([0063](0063-extension-repos-and-install.md)), and the Missing extensions sheet resolved on that list: when two repos offered a package under different keys, the sheet offered the first repo's copy even though another repo had an update signed with the installed extension's key (#562).
+
+The "downloads waiting" notice was written from three places with different rules: a finished drain posted it, a failed one cleared it, and an emptied queue cleared it. None looked at what it describes, queued chapters whose source is off, so turning an extension on or off changed nothing until a download job ran (#436). A drain that failed partway also lost the chapters it had already found unavailable, which had left the queue and were never reported.
 
 ## Decision
 
@@ -14,10 +16,13 @@ The badge on the Settings gear ([0221](0221-series-settings-entry.md)) counted u
 - `refreshIfStale(metered)` reads again the repos of each signing key whose stored time is at least a day old, or, on a metered network, at least a week old. A failed repo is retried at the next run without reading the fresh ones again; repos that share its key are read with it, because a version is kept per key and a withdrawn one is only dropped when all of them answered. `SeriesUpdateJobService` calls it after `runBackgroundChecks`, with the app's metered rule (`isMediaNetworkMetered`). It returns each repo it could not read with the reason, as `add` and `restore` do, and `refreshExtensionHealth` reports each one to diagnostics, as it does a refresh that throws; neither changes the job's result. It is not in `BackgroundChecks.kt`. The Extensions page still reads the indexes again when it opens.
 - The job stays scheduled for extensions alone: `anythingToCheck` (0250) also counts `ExtensionRepos.tracksUpdates()`, true while a repo is added and an extension that health covers is on the device, read again whenever the extensions or repos change. When the device's packages cannot be read it counts as true, so a passing failure does not cancel a pending job and restart its wait.
 - `RepoListing.offers` holds every repo's copy of every package. The store keeps showing `extensions`, one copy per package; `missingExtensions` resolves on `offers`, so 0063's preference (the copy the device runs, then an update, then an installable copy, then another key) chooses across repos.
+- A source is off when the registry offers none for its key, so `source(key)` answers null. The drain, the followed check, the reader and the waiting notice ask that one lookup; `availability()` only says why (#419). An extension that is installed but does not load is therefore off. A lookup that throws does not make a source off: a drain holds those chapters for later, so they are not waiting.
+- `SeriesDownloads.waitingByLane` derives the waiting chapters of each lane from the queue and that lookup, again whenever either changes, so the notice appears and clears without a download job. An empty queue looks nothing up, so it loads no extension. `followDownloadsWaiting`, collected once by `TheoriaAppContainer`, is the only caller that posts or clears the notice. It touches a lane only when that lane's waiting chapters change, so a notice the user dismissed stays away until then or the next app start; its first reading clears what an earlier process left.
+- A drain that a storage or database failure stops returns what it had, with the failure in `DrainResult.stopped`. `SeriesDownloadJobService` posts the failed notice and then throws that failure, so it is reported and the job asked for again as 0191 decides. A cancellation is still rethrown, so chapters found unavailable in a run the system stops get no notice.
 
 ## Consequences
 
-Amends 0221: opening Series, Library or Settings reads a small file and no repo index, and the update count can be up to a day old (a week on metered networks) unless the Extensions page was opened. When the series update interval is off the job is cancelled, so only the Extensions page refreshes health. A repo that stays unreachable keeps its last stored versions and is asked again, and reported, on every job run. Amends 0063: the store still lists a package two repos offer from the first, but the sheet sees every copy. Debug file extensions get no update count, as before.
+Amends 0221: opening Series, Library or Settings reads a small file and no repo index, and the update count can be up to a day old (a week on metered networks) unless the Extensions page was opened. When the series update interval is off the job is cancelled, so only the Extensions page refreshes health. A repo that stays unreachable keeps its last stored versions and is asked again, and reported, on every job run. Amends 0063: the store still lists a package two repos offer from the first, but the sheet sees every copy. Debug file extensions get no update count, as before. Amends 0027, 0191 and 0207: a download job neither posts nor clears the waiting notice, and a queue that cannot be read leaves it as it was.
 
 ## Applies to
 
@@ -28,6 +33,9 @@ Amends 0221: opening Series, Library or Settings reads a small file and no repo 
 - `app/src/main/java/com/theoriacodex/app/series/SeriesUpdateJobService.kt`: `refreshExtensionHealth`
 - `app/src/main/java/com/theoriacodex/app/series/SeriesUpdateSchedule.kt`: `anythingToCheck`, `anyExtensionsToRefresh`
 - `app/src/main/java/com/theoriacodex/app/extensions/ExtensionSourceHost.kt`: `HEALTH_FILE`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesDownloads.kt`: `waitingByLane`, `isOff`, `DrainResult`, `drain`
+- `app/src/main/java/com/theoriacodex/app/series/SeriesNotifications.kt`: `followDownloadsWaiting`
+- `app/src/main/java/com/theoriacodex/app/series/SeriesDownloadJobService.kt`: `SeriesDownloadJobService`
 
 ## Guarded by
 
@@ -35,4 +43,7 @@ Amends 0221: opening Series, Library or Settings reads a small file and no repo 
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/MissingExtensionsTest.kt`: `a missing series goes to the repo copy the installed extension can update from, though the store lists another repo's copy (ADR 0063, 0292)`, `extension alerts add series missing their extension to extensions with an update, recount when extensions change, keep the last count when a read fails, and read no repo index (ADR 0221, 0292)`
 - `app/src/test/java/com/theoriacodex/app/series/RefreshExtensionHealthTest.kt`: `the job reports each repo its refresh could not read, and a refresh that throws does not fail it (ADR 0292)`
 - `app/src/test/java/com/theoriacodex/app/series/SeriesUpdateScheduleTest.kt`: `an installed extension with a repo alone keeps the check scheduled, also when the device's packages cannot be read (ADR 0292)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/SeriesDownloadsWaitingTest.kt`: `a chapter waits while its source is off, with no drain running, until the source is on or the chapter is cancelled (ADR 0292)`, `turning one lane's source on clears only that lane (ADR 0292)`, `an empty queue looks up no source (ADR 0292)`, `a source whose lookup fails is not off, as a drain holds its chapters for later (ADR 0292)`, `a drain stopped by a storage failure keeps the chapters it found unavailable and says what stopped it (ADR 0292)`
+- `app/src/test/java/com/theoriacodex/app/series/SeriesDownloadsWaitingNoticeTest.kt`: `each lane's notice follows its waiting chapters, one left by an earlier run is cleared, and a dismissed one stays away until its lane changes (ADR 0292)`
+- `app/src/test/java/com/theoriacodex/app/series/SeriesDownloadJobServiceTest.kt`: `a run stopped by a storage failure says which chapter it found unavailable, reports the failure and retries later (ADR 0191, 0292)`
 - Left to prose: that the update job refreshes after its checks is read from the code; that Series, Library and Settings open without a repo request on a real network needs the owner's phone.
