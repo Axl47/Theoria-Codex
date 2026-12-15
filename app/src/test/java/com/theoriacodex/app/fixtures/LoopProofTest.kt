@@ -38,6 +38,12 @@ class LoopProofTest {
     }
 
     @Test
+    fun `a shortened loop that wraps twice between slow polls proves nothing`() {
+        assertNull(proof.loopLengthSeconds(PlayheadReading(5, 0), PlayheadReading(0, 7_000)))
+        assertNull(proof.loopLengthSeconds(PlayheadReading(6, 0), PlayheadReading(0, 6_000)))
+    }
+
+    @Test
     fun `frame clock stamps stay accurate when one tree walk takes a second and a half longer`() {
         val beforeFrame = 100_000L
         val afterFrame = beforeFrame + 3_900

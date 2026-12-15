@@ -7,7 +7,13 @@ data class PlayheadReading(val positionSeconds: Int, val clockMillis: Long)
 class LoopProof(private val fileSeconds: Int) {
     fun loopLengthSeconds(before: PlayheadReading, after: PlayheadReading): Double? {
         val elapsedSeconds = (after.clockMillis - before.clockMillis) / MILLIS_PER_SECOND
-        if (after.positionSeconds >= before.positionSeconds || elapsedSeconds >= fileSeconds) return null
+        if (after.positionSeconds >= before.positionSeconds ||
+            elapsedSeconds <= 0.0 ||
+            elapsedSeconds >= fileSeconds ||
+            elapsedSeconds >= before.positionSeconds
+        ) {
+            return null
+        }
         return before.positionSeconds + elapsedSeconds - after.positionSeconds
     }
 
