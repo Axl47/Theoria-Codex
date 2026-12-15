@@ -185,4 +185,6 @@ class EpisodePlaylistsTest {
     private companion object {
         const val HOST = "https://video.test"
     }
+
+    private fun chooseVariant(playlist: HlsMultivariant, quality: VideoQuality, metered: Boolean) = variantsToTry(playlist, quality, metered) { true }.firstOrNull()
 }

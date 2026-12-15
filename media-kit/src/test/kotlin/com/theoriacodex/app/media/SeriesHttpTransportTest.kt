@@ -6,6 +6,7 @@ import com.theoriacodex.app.viewer.STREAM_FIXTURE_HEADERS
 import com.theoriacodex.app.viewer.StreamFixtureServer
 import com.theoriacodex.data.repository.BodyTooLarge
 import com.theoriacodex.data.repository.ChapterUnavailable
+import com.theoriacodex.data.repository.FetchedText
 import com.theoriacodex.data.repository.HlsInit
 import com.theoriacodex.data.repository.HlsKey
 import com.theoriacodex.data.repository.HlsMedia
@@ -15,6 +16,7 @@ import com.theoriacodex.data.repository.HlsVariant
 import com.theoriacodex.data.repository.HttpStatusException
 import com.theoriacodex.data.repository.NoSpaceLeft
 import com.theoriacodex.data.repository.TransitFailed
+import com.theoriacodex.data.repository.UnsupportedAddress
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -116,6 +118,36 @@ class SeriesHttpTransportTest {
         assertEquals(List<String?>(5) { null } + "bytes=0-99", sent)
     }
 
+    @Test fun `a partial answer that ends at or past the total it declares is refused (ADR 0290)`() = runTest {
+        fun partial(contentRange: String) = SeriesHttpTransport(
+            OkHttpClient.Builder().addInterceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(206).message("Partial")
+                    .header("Content-Range", contentRange).body(ByteArray(100).toResponseBody()).build()
+            }.build(),
+            folder.root,
+        )
+        val segment = 0L until 100L
+
+        val refused = listOf("bytes 0-99/50", "bytes 0-99/99").map { runCatching { partial(it).file("https://video.test/s.ts", emptyMap(), folder.newFile(), range = segment) }.exceptionOrNull() }
+        val kept = listOf("bytes 0-99/100", "bytes 0-99/*").map { runCatching { partial(it).file("https://video.test/s.ts", emptyMap(), folder.newFile(), range = segment) }.exceptionOrNull() }
+
+        refused.forEach { assertTrue(it.toString(), it is TransitFailed) }
+        assertEquals(listOf(null, null), kept)
+    }
+
+    @Test fun `an inline data key is read without a request, within the same size cap (ADR 0290)`() = runTest {
+        val offline = SeriesHttpTransport(OkHttpClient.Builder().addInterceptor { throw IOException("No request was expected") }.build(), folder.root)
+        val address = "data:text/plain;base64,AAECAwQFBgcICQoLDA0ODw=="
+
+        val key = offline.text(address, STREAM_FIXTURE_HEADERS, 64)
+        val large = runCatching { offline.text(address, emptyMap(), 8) }.exceptionOrNull()
+        val malformed = runCatching { offline.text("DATA:text/plain;base64", emptyMap(), 64) }.exceptionOrNull()
+
+        assertArrayEquals(ByteArray(16) { it.toByte() }, key.bytes)
+        assertTrue(large.toString(), large is BodyTooLarge)
+        assertTrue(malformed.toString(), malformed is UnsupportedAddress)
+    }
+
     @Test fun `only network failures count as transit, so a caller's own failure and a page's status pass through untouched (ADR 0255)`() = runTest {
         fun answering(code: Int) = SeriesHttpTransport(
             OkHttpClient.Builder().addInterceptor { chain ->
@@ -182,6 +214,34 @@ class SeriesHttpTransportTest {
             ),
             parsed.audio,
         )
+    }
+
+    @Test fun `audio renditions come from the parsed playlist, so a variable group and a commented-out line read correctly (ADR 0290)`() {
+        val text = """
+            #EXTM3U
+            #EXT-X-DEFINE:NAME="g",VALUE="aud"
+            # #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Old",DEFAULT=YES,URI="audio/old.m3u8"
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="{${'$'}g}",NAME="Japanese",DEFAULT=YES,AUTOSELECT=YES,URI="audio/ja.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,AUDIO="{${'$'}g}"
+            720/index.m3u8
+        """.trimIndent()
+
+        val parsed = transport().playlist(text, "https://cdn.test/show/master.m3u8") as HlsMultivariant
+
+        assertEquals("aud", parsed.variants.single().audioGroup)
+        assertEquals(listOf(HlsRendition("https://cdn.test/show/audio/ja.m3u8", "aud", "Japanese", default = true)), parsed.audio)
+    }
+
+    @Test fun `a child playlist resolves variables imported from its parent (ADR 0290)`() {
+        val parent = FetchedText(
+            "https://cdn.test/show/master.m3u8",
+            "#EXTM3U\n#EXT-X-DEFINE:NAME=\"token\",VALUE=\"abc\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n720/index.m3u8?t={${'$'}token}\n".encodeToByteArray(),
+        )
+        val child = "#EXTM3U\n#EXT-X-DEFINE:IMPORT=\"token\"\n#EXT-X-TARGETDURATION:4\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:4.0,\ns1.ts?t={${'$'}token}\n#EXT-X-ENDLIST\n"
+
+        val parsed = transport().playlist(child, "https://cdn.test/show/720/index.m3u8?t=abc", parent) as HlsMedia
+
+        assertEquals("https://cdn.test/show/720/s1.ts?t=abc", parsed.segments.single().url)
     }
 
     @Test fun `a media playlist resolves segments, keys, init segments and byte ranges against its address`() {

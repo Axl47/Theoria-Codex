@@ -227,6 +227,7 @@ class EpisodeDownloadsTest {
             harness.transport.serve("$HOST/index.m3u8", media(segment("s1.ts"), segment("s2.ts", sequence = 1)))
             harness.transport.bodies["$HOST/s1.ts"] = ByteArray(10) { 1 }
             harness.transport.bodies["$HOST/s2.ts"] = body.encodeToByteArray()
+            harness.transport.segment = { file, _ -> SEGMENT.takeUnless { file.readBytes().contentEquals(body.encodeToByteArray()) } }
             harness.transport.bodies["$HOST/good.mp4"] = FakeSeriesTransport.MP4
             harness.streams = { listOf(hlsStream("$HOST/index.m3u8"), fileStream("$HOST/good.mp4")) }
 
@@ -237,14 +238,21 @@ class EpisodeDownloadsTest {
         }
     }
 
-    @Test fun `a transport stream is named only by sync bytes a packet apart, and an MP4 by its file-type box after any padding boxes`() {
-        val packets = ByteArray(189).also { it[0] = 0x47; it[188] = 0x47 }
+    @Test fun `a later segment that reads only after the first one of its run is judged after it and saved (ADR 0290)`() = runTest {
+        val harness = Harness(this)
+        val run = listOf(segment("a.ts"), segment("b.ts", sequence = 1), segment("c.ts", sequence = 2))
+        val next = listOf(segment("d.ts", sequence = 3), segment("e.ts", sequence = 4)).map { it.copy(discontinuity = 1) }
+        val segments = run + next
+        segments.forEach { harness.transport.bodies[it.url] = it.url.encodeToByteArray() }
+        harness.transport.serve("$HOST/index.m3u8", media(*segments.toTypedArray()))
+        val firsts = run.drop(1).associate { it.url to run.first().url } + next.drop(1).associate { it.url to next.first().url }
+        harness.transport.segment = { file, preceding -> SEGMENT.takeIf { firsts[file.readText()] == preceding?.decodeToString() } }
+        harness.streams = { listOf(hlsStream("$HOST/index.m3u8")) }
 
-        assertEquals("video/mp2t", containerMime(packets))
-        assertNull(containerMime("Gateway Timeout".encodeToByteArray()))
-        assertEquals("video/mp4", containerMime(byteArrayOf(0, 0, 0, 8) + "free".encodeToByteArray() + FakeSeriesTransport.MP4))
-        assertNull(containerMime(byteArrayOf(0, 0, 0, 8) + "junk".encodeToByteArray() + FakeSeriesTransport.MP4))
-        assertNull(containerMime("G".repeat(189).encodeToByteArray().also { it[188] = 'x'.code.toByte() }))
+        assertEquals(DrainResult(downloaded = 1), harness.drain())
+
+        assertEquals(segments.map { it.url }, harness.saved().media.drop(1).map { it.file().readText() })
+        assertEquals(segments.associate { it.url to if (it.url in firsts.values) 2 else 1 }, harness.transport.requests.filter { it.endsWith(".ts") }.groupingBy { it }.eachCount())
     }
 
     @Test fun `a network failure or refusal is never mistaken for a full disk, but a write failure under the margin is (ADR 0255)`() = runTest {
@@ -267,7 +275,7 @@ class EpisodeDownloadsTest {
         harness.transport.serve("$HOST/audio.m3u8", media(segment("a1.ts")))
         harness.transport.bodies["$HOST/a1.ts"] = ByteArray(20) { 3 }
         harness.transport.bodies["$HOST/good.mp4"] = FakeSeriesTransport.MP4
-        harness.transport.tracks = { file -> FileTracks(video = file.length() != 20L, audio = true) }
+        harness.transport.segment = { file, _ -> SEGMENT.copy(video = file.length() != 20L) }
         harness.streams = { listOf(hlsStream("$HOST/audio.m3u8"), fileStream("$HOST/good.mp4")) }
 
         assertEquals(DrainResult(downloaded = 1), harness.drain())
@@ -290,7 +298,7 @@ class EpisodeDownloadsTest {
         val harness = Harness(this)
         harness.transport.bodies["$HOST/silent.mp4"] = NO_VIDEO
         harness.transport.bodies["$HOST/good.mp4"] = FakeSeriesTransport.MP4
-        harness.transport.tracks = { file -> FileTracks(video = file.length() != NO_VIDEO.size.toLong(), audio = true) }
+        harness.transport.recognise = { file -> MediaFile("video/mp4", video = file.length() != NO_VIDEO.size.toLong(), audio = true) }
         harness.streams = { listOf(fileStream("$HOST/silent.mp4"), fileStream("$HOST/good.mp4")) }
         val fractions = mutableListOf<Float?>()
 
@@ -326,7 +334,7 @@ class EpisodeDownloadsTest {
         val harness = Harness(this)
         harness.transport.bodies["$HOST/silent.mp4"] = NO_VIDEO
         harness.transport.bodies["$HOST/good.mp4"] = FakeSeriesTransport.MP4
-        harness.transport.tracks = { file -> FileTracks(video = file.length() != NO_VIDEO.size.toLong(), audio = true) }
+        harness.transport.recognise = { file -> MediaFile("video/mp4", video = file.length() != NO_VIDEO.size.toLong(), audio = true) }
         harness.streams = { listOf(MediaStream("$HOST/dash.mpd", "DASH"), fileStream("$HOST/silent.mp4"), fileStream("$HOST/good.mp4")) }
 
         assertEquals(DrainResult(downloaded = 1), harness.drain())
@@ -342,7 +350,7 @@ class EpisodeDownloadsTest {
         harness.transport.bodies["$HOST/v1.ts"] = ByteArray(20) { 1 }
         harness.transport.bodies["$HOST/v2.ts"] = ByteArray(20) { 2 }
         harness.transport.bodies["$HOST/good.mp4"] = FakeSeriesTransport.MP4
-        harness.transport.tracks = { file -> FileTracks(video = true, audio = file.length() != 20L) }
+        harness.transport.segment = { file, _ -> SEGMENT.copy(audio = file.length() != 20L) }
         val silent = hlsStream("$HOST/video.m3u8").copy(audioTracks = listOf(MediaTrack("$HOST/audio.m3u8", "Japanese")))
         harness.streams = { listOf(silent, fileStream("$HOST/good.mp4")) }
 
@@ -352,13 +360,16 @@ class EpisodeDownloadsTest {
         assertFalse(pendingFolderLeft())
     }
 
-    @Test fun `a direct file the track reader cannot open is saved rather than skipped (ADR 0255)`() = runTest {
+    @Test fun `a direct file Media3 cannot read is skipped for the next stream, where the base saved it (ADR 0290)`() = runTest {
         val harness = Harness(this)
+        harness.transport.bodies["$HOST/unread.mp4"] = NO_VIDEO
         harness.transport.bodies["$HOST/1.mp4"] = FakeSeriesTransport.MP4
-        harness.transport.tracks = { null }
-        harness.streams = { listOf(fileStream("$HOST/1.mp4")) }
+        harness.transport.recognise = { file -> MediaFile("video/mp4", video = true, audio = true).takeUnless { file.length() == NO_VIDEO.size.toLong() } }
+        harness.streams = { listOf(fileStream("$HOST/unread.mp4"), fileStream("$HOST/1.mp4")) }
 
         assertEquals(DrainResult(downloaded = 1), harness.drain())
+
+        assertArrayEquals(FakeSeriesTransport.MP4, harness.saved().media.single().file().readBytes())
     }
 
     @Test fun `a stream whose body is a playlist is saved as HLS whatever its address and type say`() = runTest {
@@ -367,6 +378,7 @@ class EpisodeDownloadsTest {
         harness.transport.bodies["$HOST/play"] = text.encodeToByteArray()
         harness.transport.playlists[text] = media(segment("s1.ts"))
         harness.transport.bodies["$HOST/s1.ts"] = ByteArray(20) { 5 }
+        harness.transport.recognise = { null }
         harness.streams = { listOf(fileStream("$HOST/play")) }
 
         assertEquals(DrainResult(downloaded = 1), harness.drain())
@@ -594,5 +606,6 @@ class EpisodeDownloadsTest {
         const val OVERSIZED_SEGMENTS = 60_000
         val NO_VIDEO = FakeSeriesTransport.MP4 + byteArrayOf(9)
         val VTT = "WEBVTT\n\n00:00.000 --> 00:01.000\nHi\n".encodeToByteArray()
+        val SEGMENT = MediaFile("video/mp2t", video = true, audio = true)
     }
 }
