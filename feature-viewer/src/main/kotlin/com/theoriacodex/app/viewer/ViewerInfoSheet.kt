@@ -30,6 +30,7 @@ import com.theoriacodex.app.tags.PostTagSheetExtras
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import com.theoriacodex.app.comments.AuthorDestination
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import kotlinx.coroutines.delay
 import com.theoriacodex.app.creator.CreatorProfileAction
 import com.theoriacodex.app.creator.creatorProfileActions
@@ -50,7 +51,6 @@ import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.Query
-import com.theoriacodex.domain.model.SourceKey
 
 private const val COMMENT_HIGHLIGHT_MS = 1400L
 
@@ -78,13 +78,13 @@ private fun commentsView(
     collapsed: Boolean,
     onToggleCollapsed: () -> Unit,
     highlightKey: String?,
-    creatorBrowsingSources: Set<SourceKey>,
+    creatorBrowsing: CreatorBrowsing,
     controls: ViewerControls,
     onAction: (ViewerAction) -> Unit,
 ) = CommentsView(
     collapsed, onToggleCollapsed, comments.order, comments.onOrderSelected,
     highlightKey = highlightKey,
-    creatorBrowsingSources = creatorBrowsingSources,
+    creatorBrowsing = creatorBrowsing,
     onOpenAuthor = { destination ->
         when (destination) {
             is AuthorDestination.CreatorPage -> {
@@ -182,7 +182,7 @@ private fun PostInfoSheet(
         PostTagActionSection(
             header = {
                 ViewerInfoActions(
-                    selection, post.id in config.likedPostIds, controls, config.creatorBrowsingSources, onAction, host.onGoToSearch,
+                    selection, post.id in config.likedPostIds, controls, config.creatorBrowsing, onAction, host.onGoToSearch,
                     host.onOpenCreatorFallback, contextActions, librarySimilar,
                 )
             },
@@ -213,7 +213,7 @@ private fun PostInfoSheet(
                     commentsState?.let { state ->
                         val view = commentsView(
                             comments, commentsCollapsed, { commentsCollapsed = !commentsCollapsed }, highlightedComment,
-                            config.creatorBrowsingSources, controls, onAction,
+                            config.creatorBrowsing, controls, onAction,
                         )
                         commentsSection(post, state, commentCount, comments.actions, nowEpochMs, view)
                     }
@@ -234,7 +234,7 @@ private fun ViewerInfoActions(
     selection: ViewerSelection,
     liked: Boolean,
     controls: ViewerControls,
-    creatorBrowsingSources: Set<SourceKey>,
+    creatorBrowsing: CreatorBrowsing,
     onAction: (ViewerAction) -> Unit,
     onGoToSearch: () -> Unit,
     onOpenCreatorFallback: ((Post) -> Unit)?,
@@ -242,7 +242,7 @@ private fun ViewerInfoActions(
     librarySimilar: (() -> Unit)?,
 ) {
     val post = selection.post
-    val creators = if (onOpenCreatorFallback != null) creatorProfileActions(post, creatorBrowsingSources) else emptyList()
+    val creators = if (onOpenCreatorFallback != null) creatorProfileActions(post, creatorBrowsing) else emptyList()
     fun closeThen(action: () -> Unit) {
         action()
         controls.setInfoSheetVisible(false)

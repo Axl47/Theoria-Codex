@@ -94,8 +94,7 @@ internal class AndroidPostDownloadBackend(
 ) : PostDownloadBackend {
     override suspend fun prepare(request: PostDownloadRequest): PreparedPostDownload {
         request.clip?.let { clip -> return prepareClip(request, clip) }
-        if (request.restored && request.post.id.source == com.theoriacodex.domain.model.SourceKey.PIXIV &&
-            AnimationExportDestination(context).findCompleted(request.marker) != null) return PreparedPostDownload.Saved
+        if (request.restored && AnimationExportDestination(context).findCompleted(request.marker) != null) return PreparedPostDownload.Saved
         val settings = readSettings()
         val post = if (request.restored || request.selectedMedia == null && requiresLazyMediaResolution(request.post)) {
             resolvePost(request.post) ?: throw DownloadPreparationException("The provider could not load this post's media.")

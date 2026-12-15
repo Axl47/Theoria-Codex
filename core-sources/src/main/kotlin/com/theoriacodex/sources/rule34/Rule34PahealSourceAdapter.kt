@@ -13,6 +13,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.fileHash
 import com.theoriacodex.sources.common.asStringOrNull
 import com.theoriacodex.sources.common.canonicalPostPage
 import com.theoriacodex.sources.common.getChecked
@@ -254,7 +255,7 @@ private fun pahealPost(
     authorName = tags.firstOrNull(),
     createdAtEpochMs = createdAtEpochMs,
     title = title,
-)
+).let { post -> post.copy(contentHash = post.fileHash) }
 
 private fun pahealThumbnail(url: String) = ImageRef(url = url.ifBlank { null }, localPath = null, mime = PAHEAL_THUMBNAIL_MIME)
 

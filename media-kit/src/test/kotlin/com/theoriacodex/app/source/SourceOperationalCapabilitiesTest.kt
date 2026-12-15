@@ -30,7 +30,13 @@ class SourceOperationalCapabilitiesTest {
             available = setOf(SourceKey.PIXIV, SourceKey.GELBOORU),
         )
 
-        assertEquals(setOf(SourceKey.PIXIV), registry.creatorBrowsingSources())
+        val browsing = registry.creatorBrowsing(setOf(SourceKey.PIXIV, SourceKey.GELBOORU, SourceKey.IWARA))
+
+        assertEquals(
+            listOf(true, false, false),
+            listOf(SourceKey.PIXIV, SourceKey.GELBOORU, SourceKey.IWARA).map { it in browsing },
+        )
+        assertEquals(false, SourceKey.PIXIV in registry.creatorBrowsing(setOf(SourceKey.GELBOORU)))
     }
 }
 

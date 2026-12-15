@@ -408,7 +408,7 @@ class SearchCoordinatorTest {
     }
 
     @Test
-    fun `autocomplete cancellation and pixiv unknown failures preserve typed contracts`() = runTest {
+    fun `autocomplete cancellation stays typed and an unknown failure shows the adapter's own message`() = runTest {
         val cancelling = TestAdapter(SourceKey.PIXIV).apply { autocompleteFailure = CancellationException("changed") }
         val coordinator = coordinator(cancelling)
         coordinator.initializeRoute()
@@ -423,12 +423,12 @@ class SearchCoordinatorTest {
         assertTrue(cancellation is CancellationException)
 
         cancelling.autocompleteFailure = null
-        cancelling.failure = SourceAdapterException(SourceFailureReason.UNKNOWN, "PIXIV_UNKNOWN")
+        cancelling.failure = SourceAdapterException(SourceFailureReason.UNKNOWN, "Temporary error. Try again.")
         val failure = coordinator.executeInitial(
             query(SourceKey.PIXIV, ""),
             SearchSourceScope.Single(SourceKey.PIXIV),
         ) as SearchExecutionResult.Failure
-        assertTrue(failure.message.contains("reset", ignoreCase = true))
+        assertEquals("Temporary error. Try again.", failure.message)
     }
 
     @Test
