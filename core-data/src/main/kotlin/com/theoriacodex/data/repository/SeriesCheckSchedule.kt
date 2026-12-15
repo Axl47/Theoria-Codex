@@ -16,16 +16,16 @@ private const val FEWEST_RELEASES = 3
 
 internal data class ReleaseHistory(val uploads: List<Long>, val firstListedAt: Long, val lastFoundAt: Long)
 
-internal fun List<StoredSeriesEntry>.releaseHistory(kind: SeriesKind): ReleaseHistory? {
-    if (isEmpty()) return null
-    val copies = if (kind == SeriesKind.MANGA) copyGroups().values else emptyList()
-    val single = this - copies.flatten().toSet()
-    val uploads = copies.mapNotNull { rows -> rows.mapNotNull { it.entry.uploadedAtEpochMs }.minOrNull() } +
-        single.mapNotNull { it.entry.uploadedAtEpochMs }
+internal fun List<EntryFacts>.releaseHistory(kind: SeriesKind): ReleaseHistory? {
+    val listed = filter(EntryFacts::listed).ifEmpty { return null }
+    val copies = if (kind == SeriesKind.MANGA) listed.copyGroups(EntryFacts::number, EntryFacts::group).values else emptyList()
+    val single = listed - copies.flatten().toSet()
+    val uploads = copies.mapNotNull { rows -> rows.mapNotNull { it.uploadedAtEpochMs }.minOrNull() } +
+        single.mapNotNull { it.uploadedAtEpochMs }
     return ReleaseHistory(
         uploads.sortedDescending().take(RECENT_RELEASES),
-        firstListedAt = minOf { it.firstSeenAtEpochMs },
-        lastFoundAt = maxOf { it.firstSeenAtEpochMs },
+        firstListedAt = listed.minOf { it.firstSeenAtEpochMs },
+        lastFoundAt = listed.maxOf { it.firstSeenAtEpochMs },
     )
 }
 

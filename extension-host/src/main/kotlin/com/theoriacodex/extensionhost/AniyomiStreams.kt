@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
+import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class AniyomiStreams(
@@ -111,10 +112,10 @@ internal class AniyomiStreams(
             if (outcome.isSuccess && outcome.getOrNull() == null) cutOff = true
         }
 
-        fun streams(): List<MediaStream> {
+        suspend fun streams(): List<MediaStream> {
             val serverOf = IdentityHashMap<Video, Hoster>().apply { found.forEach { (key, video) -> put(video, servers[key.first]) } }
-            val videos = found.values.toList().let { all -> http?.run { all.sortVideos() } ?: all }
-            return videos.sortedByDescending { it.preferred }.map { it.toStream(serverOf[it]) }
+            val (videos, headers) = ordered(found.values.toList())
+            return videos.sortedByDescending { it.preferred }.map { it.toStream(serverOf[it], headers) }
         }
     }
 
@@ -147,11 +148,16 @@ internal class AniyomiStreams(
 
     private fun Video.hasAddress() = videoUrl.isNotBlank() && videoUrl != "null"
 
-    private fun Video.toStream(server: Hoster?): MediaStream = MediaStream(
+    private suspend fun ordered(videos: List<Video>): Pair<List<Video>, Headers?> {
+        val http = http ?: return videos to null
+        return abandoning("ordering streams", limits.serverMs) { http.run { videos.sortVideos() } to http.headers } ?: (videos to null)
+    }
+
+    private fun Video.toStream(server: Hoster?, sourceHeaders: Headers?): MediaStream = MediaStream(
         url = videoUrl,
         label = label(server),
         mime = impliedMime(),
-        headers = (headers?.takeIf { it.size > 0 } ?: http?.headers)?.toMap().orEmpty(),
+        headers = (headers?.takeIf { it.size > 0 } ?: sourceHeaders)?.toMap().orEmpty(),
         subtitles = subtitleTracks.map(Track::toMediaTrack),
         audioTracks = audioTracks.map(Track::toMediaTrack),
     )
@@ -173,7 +179,7 @@ internal class AniyomiStreams(
     }
 
     private suspend fun <T : Any> abandoning(what: String, limitMs: Long, block: suspend () -> T): T? =
-        abandonAfter(limitMs, limits.listMs, host.detached, host.clock, block)
+        host.work.limited(host.detached, limitMs, limits.listMs, block = block)
             .also { if (it == null) host.log("${source.name}: $what took longer than $limitMs ms") }
 
     @Suppress("TooGenericExceptionCaught", "SuspendFunSwallowedCancellation")

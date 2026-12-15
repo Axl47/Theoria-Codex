@@ -2,7 +2,6 @@ package com.theoriacodex.app.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import com.theoriacodex.app.checks.engageSearch
 import com.theoriacodex.app.codex.CodexCoverCandidate
 import com.theoriacodex.app.codex.codexBelongsToProfile
 import com.theoriacodex.app.codex.codexPostCount
@@ -20,7 +19,6 @@ import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.creatorGroupKey
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.membersOf
-import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.app.settings.searchSettingEntries
 import com.theoriacodex.data.repository.SettingToggles
 import com.theoriacodex.data.repository.SettingDestinations
@@ -70,7 +68,7 @@ internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDe
                 }
             saved.mapTo(this) { entry ->
                 OmniboxEntry.Action(OmniboxKind.SAVED_SEARCH, entry.name, recentSearchPresentation(entry.search).title) {
-                    shell.openSavedSearch(entry, search)
+                    shell.openSearch(entry.search, scope = search)
                 }
             }
             recents.mapTo(this) { entry ->
@@ -142,9 +140,4 @@ internal fun recentCreators(
         }
         .take(limit)
         .toList()
-}
-
-internal fun TheoriaShell.openSavedSearch(entry: SavedSearchEntry, search: SearchScope = currentSearch) {
-    container.applicationScope.launch { data.engageSearch(entry.id) }
-    openHistoricalSearch(entry.search, scope = search)
 }

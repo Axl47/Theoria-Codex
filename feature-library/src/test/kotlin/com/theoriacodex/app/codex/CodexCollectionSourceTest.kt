@@ -54,6 +54,7 @@ class CodexCollectionSourceTest {
         var fails = false
         val likeness = object : PictureLikeness {
             override val ready = MutableStateFlow(true)
+            override val revision = MutableStateFlow(0L)
             override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
             override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
             override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()
@@ -80,6 +81,29 @@ class CodexCollectionSourceTest {
         repository.addItem("a", testPost(sourcePostId = "later"))
         runCurrent()
         assertEquals(setOf(PostId(SourceKey.PIXIV, "look-alike")), seen.last()["a"])
+    }
+
+    @Test fun `the cleaning sheet asks for look-alikes again when picture signatures change (ADR 0278)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        listOf("target", "a").forEach { repository.ensureCodex(it, it) }
+        var found = emptySet<PostId>()
+        val likeness = object : PictureLikeness by PictureLikeness.None {
+            override val ready = MutableStateFlow(true)
+            override val revision = MutableStateFlow(0L)
+            override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) =
+                comparisonCodexIds.associateWith { found }
+        }
+        val seen = mutableListOf<Map<String, Set<PostId>>>()
+        backgroundScope.launch {
+            observeCodexCleaningCopies(repository, likeness, "target", listOf("a"), StandardTestDispatcher(testScheduler)).collect { seen += it }
+        }
+        runCurrent()
+        assertEquals(mapOf("a" to emptySet<PostId>()), seen.last())
+
+        found = setOf(PostId(SourceKey.PIXIV, "rehashed"))
+        likeness.revision.value++
+        runCurrent()
+        assertEquals(mapOf("a" to found), seen.last())
     }
 
     @Test fun `the cleaning Review deck shows the exact same posts first, then look-alikes, and nothing else (ADR 0245)`() {
