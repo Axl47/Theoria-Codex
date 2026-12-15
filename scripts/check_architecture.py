@@ -235,6 +235,7 @@ def delivery_plans_ignore_source_names() -> list[str]:
 
 
 WAIT_HELPERS = "ui-kit/src/testFixtures/kotlin/com/theoriacodex/app/testing/ComposeWaitTestSupport.kt"
+DEVICE_WAITS = "app/src/androidTest/java/com/theoriacodex/app/DeviceWaits.kt"
 NON_IDLING_WAIT_FILES = {
     "feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerUgoiraReadyTest.kt",
     "media-kit/src/test/kotlin/com/theoriacodex/app/ui/components/OffMainComputationTest.kt",
@@ -249,22 +250,35 @@ def is_bare_compose_wait(line: str) -> bool:
     return bool(BARE_COMPOSE_WAIT.search(line)) and not WAIT_DECLARATION.search(line)
 
 
+def test_lines(pattern: str, helpers: str):
+    """(file, line number, line) of every Kotlin test source matching [pattern], except the [helpers] file that wraps the waits."""
+    for source in sorted(ROOT.glob(pattern)):
+        if relative(source) != helpers:
+            for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
+                yield relative(source), number, line
+
+
 @rule
 def host_tests_wait_settled() -> list[str]:
     failures = []
-    for source in sorted(ROOT.glob("*/src/test*/**/*.kt")):
-        relative = source.relative_to(ROOT).as_posix()
-        if relative == WAIT_HELPERS:
-            continue
-        for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
-            if is_bare_compose_wait(line):
-                failures.append(f"{relative}:{number} uses a bare waitUntil; use waitUntilSettled (docs/adr/0210-host-test-compose-waits.md)")
-            if NON_IDLING_WAIT.search(line) and relative not in NON_IDLING_WAIT_FILES:
-                failures.append(
-                    f"{relative}:{number} uses waitUntilWithoutIdling, which only the screens listed in "
-                    "docs/adr/0210-host-test-compose-waits.md and NON_IDLING_WAIT_FILES may use"
-                )
+    for source, number, line in test_lines("*/src/test*/**/*.kt", WAIT_HELPERS):
+        if is_bare_compose_wait(line):
+            failures.append(f"{source}:{number} uses a bare waitUntil; use waitUntilSettled (docs/adr/0210-host-test-compose-waits.md)")
+        if NON_IDLING_WAIT.search(line) and source not in NON_IDLING_WAIT_FILES:
+            failures.append(
+                f"{source}:{number} uses waitUntilWithoutIdling, which only the screens listed in "
+                "docs/adr/0210-host-test-compose-waits.md and NON_IDLING_WAIT_FILES may use"
+            )
     return failures
+
+
+@rule
+def device_tests_name_their_waits() -> list[str]:
+    return [
+        f"{source}:{number} uses a bare waitUntil; name the wait with waitFor or waitForValue (docs/adr/0286-emulator-lane-reports-what-it-ran.md)"
+        for source, number, line in test_lines("*/src/androidTest/**/*.kt", DEVICE_WAITS)
+        if is_bare_compose_wait(line)
+    ]
 
 
 VISION_COMMIT = re.compile(r"\bVisionCommit\b")

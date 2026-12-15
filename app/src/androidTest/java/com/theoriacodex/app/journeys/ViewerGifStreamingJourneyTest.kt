@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import com.theoriacodex.app.FRAME_MS
+import com.theoriacodex.app.FrameStepper
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.viewer.BenchMediaServer
 import com.theoriacodex.domain.model.ImageRef
@@ -36,7 +38,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
     private val device by lazy { UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()) }
     private val trace = mutableListOf<String>()
     private val startedAt = SystemClock.uptimeMillis()
-    private var clockAt = startedAt
+    private val frames = FrameStepper(compose)
     private val server = BenchMediaServer(root, bytesPerSecond = BYTES_PER_SECOND, ttfbMs = TTFB_MS, holdUntilReleased = true)
 
     @After
@@ -86,8 +88,8 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         val track = Rect().also { checkNotNull(shownTimeline()).getBoundsInScreen(it) }
         val x = track.left + (track.width() * SCRUB_FRACTION).toInt()
         device.swipe(x, track.centerY(), x + track.width() / SCRUB_NUDGE, track.centerY(), SWIPE_STEPS)
-        clockAt = SystemClock.uptimeMillis()
-        runFrames(FRAME_MS * 2)
+        frames.skipToNow()
+        frames.run(FRAME_MS * 2)
         poll("a drag on the timeline lands before the file has finished") { (positionSeconds() ?: playhead) <= target + 1 }
         assertTrue("the drag landed while the file was still arriving: ${trace.takeLast(TRACE_LENGTH)}", servedBytes() < gifBytes)
         assertFalse("no spinner after the drag", spinnerShown())
@@ -119,7 +121,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
             if (SystemClock.uptimeMillis() > deadline) {
                 fail("Timed out waiting until $what; served ${servedBytes()} of $gifBytes bytes; progress nodes: ${progressSummary()}; labels: ${allNodes().mapNotNull { it.text ?: it.contentDescription }}; positions: ${trace.takeLast(TRACE_LENGTH)}")
             }
-            runFrames(POLL_MS)
+            frames.run(POLL_MS)
         }
     }
 
@@ -150,17 +152,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
 
     private fun tapMedia() {
         device.click(device.displayWidth / 2, device.displayHeight / 2)
-        runFrames(CHROME_SETTLE_MS)
-    }
-
-    private fun runFrames(durationMs: Long) {
-        val until = SystemClock.uptimeMillis() + durationMs
-        while (SystemClock.uptimeMillis() < until) {
-            SystemClock.sleep(FRAME_MS)
-            val now = SystemClock.uptimeMillis()
-            compose.mainClock.advanceTimeBy(now - clockAt)
-            clockAt = now
-        }
+        frames.run(CHROME_SETTLE_MS)
     }
 
     private fun positionSeconds(): Int? = timeLabel()?.first
@@ -267,7 +259,6 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         const val SCRUB_FRACTION = 0.1f
         const val SCRUB_NUDGE = 20
         const val SWIPE_STEPS = 10
-        const val FRAME_MS = 16L
         const val POLL_MS = 480L
         const val CHROME_SETTLE_MS = 500L
         val PROGRESS_CLASSES = setOf("android.widget.ProgressBar", "android.widget.SeekBar")
