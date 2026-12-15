@@ -42,7 +42,11 @@ private fun ViewerUiState.shownHistoryAndAnchor(): Pair<List<PostId>, PostId?> {
     val feedIds = feed.toSet()
     val openedOn = branch.openedOn.takeIf { it in feedIds } ?: branch.anchor
     val history = feed.toMutableList().apply { addAll(indexOf(openedOn) + 1, navigation.history.filterNot { it in feedIds }) }
-    val anchor = if (originId != null && originId in feedIds) openedOn else originId
+    val anchor = if (originId != null && originId in feedIds && (originId in stream || queueAnchor(originId) != branch.anchor)) {
+        openedOn
+    } else {
+        originId
+    }
     return history to anchor
 }
 
