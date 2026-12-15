@@ -584,6 +584,23 @@ def players_image_loaders_and_jobs_have_one_builder() -> list[str]:
     return [failure for pattern, owners, breach in SINGLE_OWNER_BUILDERS for failure in confined(pattern, owners, breach)]
 
 
+POST_ROW_WRITE = re.compile(r"\.\s*(?:insertPost|updatePostPayload|deleteOrphanPost)\s*\(")
+POST_ROW_WRITERS: dict[str, int | None] = {
+    "core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/SharedPosts.kt": 3,
+    # Seeds a legacy payload into a throwaway database no Library snapshot reads.
+    "app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/ReleaseDataAcceptanceActivity.kt": 1,
+}
+
+
+@rule
+def post_rows_are_written_through_shared_posts() -> list[str]:
+    return confined(
+        POST_ROW_WRITE, POST_ROW_WRITERS,
+        "writes post rows past SharedPosts, so the Library snapshot misses the change "
+        "(docs/adr/0296-the-library-is-one-incremental-snapshot.md)",
+    )
+
+
 FEED_COMPUTATION_OVERRIDE = re.compile(r"\bLocalFeedComputationContext\s*(?:\.\s*)?provides")
 
 

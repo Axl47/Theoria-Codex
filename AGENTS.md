@@ -14,6 +14,8 @@ Robolectric tests need Java 21 or newer because the Android SDK 36 sandbox refus
 
 Robolectric runs offline against the Android runtime jar Gradle resolves (`robolectricAndroidAll` in the version catalog), never downloading it at test time. When Robolectric or a `robolectric.properties` sdk changes, set that version to the one the new Robolectric's `DefaultSdkProvider` names, or every Robolectric test fails with "Unable to locate dependency".
 
+On macOS, a Robolectric test that reads two Room results of more than about 16 KB at the same time can freeze its JVM at 100% CPU, deaf to `jstack` and SIGTERM: each such read calls `tmpfile()`, whose signal mask is process-wide on macOS, and two overlapping calls can leave the JVM's own fault signals blocked. Run that test's readers on one `Dispatchers.IO.limitedParallelism(1)`, as `RoomLibrarySnapshotTest` does.
+
 Gradle also needs a JDK 17 installed for the library modules' `jvmToolchain(17)`, and no toolchain download repository is configured. Gradle finds JDKs only in standard locations, so a JDK installed by mise or another version manager must be listed in `org.gradle.java.installations.paths` in `~/.gradle/gradle.properties`, or the check fails with "Cannot find a Java installation ... languageVersion=17".
 
 Screenshot reference images (`app/src/test/screenshots`) are CI's Linux renders; macOS draws text differently, so a Mac can only capture screens to look at (`scripts/screenshots.sh capture`) and never records or compares references. After a UI change fails Verify's screenshots part, `scripts/screenshots.sh record` pulls that run's Linux renders; commit them. Screenshots use fixture posts with solid-color images, never provider media.
