@@ -274,7 +274,7 @@ private fun ViewerUiState.continuing(previous: ViewerUiState, action: ViewerActi
         ),
         related = previous.related.copy(extraPostIds = previous.related.extraPostIds - stream.toSet()),
         visit = previous.visit, blockers = previous.blockers,
-        channel = previous.channel, source = previous.source, queue = ViewerQueueState(),
+        channel = previous.channel, source = previous.source, queue = ViewerQueueState(), closing = previous.closing,
     )
 }
 
@@ -347,11 +347,6 @@ private fun ViewerUiState.hidePanel(panel: ViewerPanel): ViewerUiState =
     if (controls.panel == panel) copy(controls = controls.copy(panel = null)) else this
 
 private fun ViewerControlsState.panelOutsideChrome(): ViewerPanel? = panel?.takeUnless(ViewerPanel::inChrome)
-
-private fun ViewerUiState.prepareDismiss(): ViewerUiState {
-    val paused = setPlaying(false).stopChannel()
-    return paused.copy(controls = paused.controls.copy(panel = null, locked = false), overview = overview.copy(visible = false))
-}
 
 private fun ViewerUiState.reduceResolution(action: ViewerAction): ViewerReduction = when (action) {
     is ViewerAction.ResolutionCancelled -> this.ifCurrentSession(action.session) {
@@ -532,7 +527,7 @@ private fun ViewerUiState.setSlideshow(running: Boolean): ViewerUiState {
     ), blockers = lastingBlockers())
 }
 
-private fun ViewerUiState.setPlaying(playing: Boolean): ViewerUiState {
+internal fun ViewerUiState.setPlaying(playing: Boolean): ViewerUiState {
     if (!controls.playback.available) return this
     if (playing && controls.playback.completed) return restartPlayback()
     return copy(

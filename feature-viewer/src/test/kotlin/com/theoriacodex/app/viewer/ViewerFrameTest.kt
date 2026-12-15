@@ -39,13 +39,14 @@ class ViewerFrameTest {
         val screen = ViewerScreenState()
         val onAction: (ViewerAction) -> Unit = {}
         val uiState = mutableStateOf(ViewerUiState())
+        val closing = mutableStateOf(false)
         val frames = mutableListOf<ViewerFrame>()
         val controls = mutableListOf<ViewerControls>()
         compose.setContent {
             val chromeVisible = rememberUpdatedState(uiState.value.controls.chromeVisible)
             val stage = remember { mutableIntStateOf(0) }
             val frame = rememberViewerFrame(uiState.value, navigation, listOf(post), selection, chromeVisible, stage, false, false, false, false, false)
-            val control = rememberViewerControls(onAction, screen, false, chromeVisible, false, false)
+            val control = rememberViewerControls(onAction, screen, false, chromeVisible, false, false, closing)
             SideEffect {
                 if (frames.lastOrNull() !== frame) frames += frame
                 if (controls.lastOrNull() !== control) controls += control

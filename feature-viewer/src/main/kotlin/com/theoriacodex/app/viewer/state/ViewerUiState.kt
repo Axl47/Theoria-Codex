@@ -160,6 +160,7 @@ data class ViewerUiState(
     val channel: ViewerChannel = ViewerChannel(),
     val source: ViewerSourceFacts = ViewerSourceFacts(),
     val queue: ViewerQueueState = ViewerQueueState(),
+    val closing: Boolean = false,
 ) {
     val currentPage: ViewerPageState?
         get() = pages.getOrNull(currentPageIndex)
