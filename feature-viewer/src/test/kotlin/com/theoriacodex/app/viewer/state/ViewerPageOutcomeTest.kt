@@ -119,6 +119,23 @@ class ViewerPageOutcomeTest {
         assertNull(opened(post("second")).lookupFailed(recoverable = true).act(ViewerAction.SelectPage(1)).mediaError)
     }
 
+    @Test
+    fun `a reselected failed video resumes playback when its reload reports ready, unless the user paused it (ADR 0178)`() {
+        val reselected = opened().act(ViewerAction.SelectPage(1)).failed()
+            .act(ViewerAction.SelectPage(0)).act(ViewerAction.SelectPage(1))
+        assertEquals(error, reselected.mediaError)
+        assertFalse(reselected.controls.playback.playing)
+
+        val recovered = reselected.act(ViewerAction.MediaReady(identity, key, 0L))
+        assertNull(recovered.mediaError)
+        assertTrue(recovered.controls.playback.playing)
+
+        val pausedBeforeFailure = opened().act(ViewerAction.SelectPage(1)).act(ViewerAction.Pause).failed()
+        val pausedRecovered = pausedBeforeFailure.act(ViewerAction.MediaReady(identity, key, 0L))
+        assertNull(pausedRecovered.mediaError)
+        assertFalse(pausedRecovered.controls.playback.playing)
+    }
+
     private fun opened(other: Post = second): ViewerUiState =
         createViewerUiState(identity, listOf(first, other), requiresResolution = { it.id == other.id })
 

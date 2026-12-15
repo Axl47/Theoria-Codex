@@ -35,6 +35,7 @@ internal fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady, now
         val page = pages.getOrNull(pageIndex) ?: return@ifCurrentSession this
         val mediaIndex = page.media.indexOfFirst { media -> media.key == action.key && media.loadGeneration == action.loadGeneration }
         if (mediaIndex < 0) return@ifCurrentSession this
+        val hadError = mediaError != null || page.media[mediaIndex].failure != null
         val readied = if (page.media[mediaIndex].ready == action.ready) this else copy(
             pages = pages.toMutableList().also { updated ->
                 updated[pageIndex] = page.copy(media = page.media.toMutableList().also {
@@ -43,9 +44,14 @@ internal fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady, now
             },
         )
         if (action.ready && currentMedia?.key == action.key && !page.standsInForFailedLookup) {
-            readied.copy(mediaError = null).channelMediaReady(action.key, nowMs)
+            readied.resumingAfterError(hadError).copy(mediaError = null).channelMediaReady(action.key, nowMs)
         } else readied
     }
+
+private fun ViewerUiState.resumingAfterError(hadError: Boolean): ViewerUiState {
+    if (!hadError || !controls.playback.available || controls.playback.playing || channel.paused) return this
+    return copy(controls = controls.copy(playback = controls.playback.copy(playing = true)))
+}
 
 internal fun ViewerUiState.resolutionFailed(action: ViewerAction.ResolutionFailed): ViewerUiState {
     val updated = updateResolution(action.postId) { current ->
