@@ -124,6 +124,30 @@ class CodexSaveRelevanceLoaderTest {
         assertTrue(scores.last().getValue("lookalikes") > scores.last().getValue("target"))
     }
 
+    @Test fun `an open lookup reads the Codices' likeness again when picture signatures change, and scores follow (ADR 0278)`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex("target", "Target")
+        repository.ensureCodex("lookalikes", "Look-alikes")
+        val revision = MutableStateFlow(0L)
+        var close = false
+        val asked = mutableListOf<Boolean>()
+        val loader = CodexSaveRelevanceLoader(
+            repository, backgroundScope, StandardTestDispatcher(testScheduler),
+            likeness = likeness(revision = revision) { analyse -> asked += analyse; if (close) mapOf("lookalikes" to listOf(0.97f)) else emptyMap() },
+        ) { MutableStateFlow(mapOf("target" to saved("cat"), "lookalikes" to listOf(post("dog", "dog")))) }
+        val scores = mutableListOf<Map<String, Double>>()
+
+        backgroundScope.launch { loader.observe(listOf(post("one", "cat")), null).collect { scores += it } }
+        runCurrent()
+        assertEquals(mapOf("target" to match, "lookalikes" to 0.0), scores.last())
+
+        close = true
+        revision.value++
+        runCurrent()
+        assertEquals(listOf(false, false), asked)
+        assertTrue(scores.last().getValue("lookalikes") > scores.last().getValue("target"))
+    }
+
     @Test fun `tags read by the Save entry's analysis rank the post even when no Codex has a vector (ADR 0245)`() = runTest {
         val repository = InMemoryCodexRepository()
         repository.ensureCodex("target", "Target")
@@ -219,8 +243,13 @@ class CodexSaveRelevanceLoaderTest {
         assertEquals(listOf(true, true, true), asked)
     }
 
-    private fun likeness(ready: MutableStateFlow<Boolean> = MutableStateFlow(true), answer: suspend (Boolean) -> Map<String, List<Float>>) = object : PictureLikeness {
+    private fun likeness(
+        ready: MutableStateFlow<Boolean> = MutableStateFlow(true),
+        revision: MutableStateFlow<Long> = MutableStateFlow(0L),
+        answer: suspend (Boolean) -> Map<String, List<Float>>,
+    ) = object : PictureLikeness {
         override val ready = ready
+        override val revision = revision
         override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
         override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
         override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()

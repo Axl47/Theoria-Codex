@@ -91,7 +91,7 @@ class LibraryLikenessTest {
         repeat(3) { signatures.library("p$it", null, vector(1f, it.toFloat())) }
         var active = LIBRARY
         signatures.onRead = { active = LibraryScope("profile-other", setOf("theirs")) }
-        val engine = LibraryLikeness(signatures, ready, { model }, { null }, { analysis }, { active }, kotlinx.coroutines.Dispatchers.Unconfined, pageSize = 1)
+        val engine = LibraryLikeness(signatures, ready, MutableStateFlow(0L), { model }, { null }, { analysis }, { active }, kotlinx.coroutines.Dispatchers.Unconfined, pageSize = 1)
 
         engine.similar(post("seed"), LIBRARY, limit = 10, analyse = false)
 
@@ -217,7 +217,7 @@ class LibraryLikenessTest {
 
     private fun engine(pageSize: Int = 1_000, dispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Unconfined) =
         LibraryLikeness(
-            signatures, ready, { model }, { remembered[it] }, { post -> analysed += post.id; analysis },
+            signatures, ready, MutableStateFlow(0L), { model }, { remembered[it] }, { post -> analysed += post.id; analysis },
             { LibraryScope(MAIN, emptySet()) }, dispatcher, pageSize,
         )
 

@@ -118,6 +118,7 @@ class LibrarySimilarTrailTest {
         val asked = ArrayList<Triple<Post, Set<PostId>, Boolean>>()
         val scopes = ArrayList<LibraryScope>()
         override val ready = MutableStateFlow(true)
+        override val revision = MutableStateFlow(0L)
 
         override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>): LikenessSearch {
             scopes += scope
