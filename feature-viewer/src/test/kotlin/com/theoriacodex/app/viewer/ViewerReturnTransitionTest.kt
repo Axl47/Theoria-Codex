@@ -2,12 +2,16 @@ package com.theoriacodex.app.viewer
 
 import androidx.compose.runtime.mutableStateOf
 import android.app.Application
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -34,6 +38,9 @@ import com.theoriacodex.app.related.RelatedFeedEntry
 import com.theoriacodex.app.related.RelatedFeedProjection
 import com.theoriacodex.app.related.RelatedPostsRequest
 import com.theoriacodex.app.related.RelatedPostsUiState
+import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
+import com.theoriacodex.app.viewer.state.createViewerUiState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -412,6 +419,28 @@ class ViewerReturnTransitionTest {
         }
         compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithTag("viewer").assertDoesNotExist()
+    }
+
+    @Test fun `a Viewer shown again while another Viewer returns to its card stays open (ADR 0220)`() {
+        val transition = ViewerReturnTransition()
+        val actions = mutableListOf<ViewerAction>()
+        val state = createViewerUiState(ViewerSessionIdentity("covered"), listOf(com.theoriacodex.app.testing.testPost()))
+        lateinit var back: OnBackPressedDispatcher
+        transition.openedFrom("creator", post = postId)
+        transition.adopt("second")
+        transition.begin(postId, "second")
+        compose.setContent {
+            back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            CompositionLocalProvider(LocalViewerReturnTransition provides transition, LocalViewerEntryId provides "first") {
+                MaterialTheme { ViewerScreen(uiState = state, host = ViewerScreenHost(onAction = { actions += it })) }
+            }
+        }
+        compose.waitForIdle()
+        assertNotNull(transition.request)
+        compose.onNodeWithContentDescription("Back").assertExists()
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.waitForIdle()
+        assertTrue("Back must close the Viewer that is shown", ViewerAction.PrepareDismiss in actions)
     }
 
     @Test fun `related return positions both the offscreen shelf and its offscreen card`() {

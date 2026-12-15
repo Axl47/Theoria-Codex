@@ -75,7 +75,7 @@ fun ViewerScreen(
     trail: ViewerTrail = ViewerTrail.None,
 ) {
     val returnProgress = rememberViewerReturnProgress()
-    val returning = LocalViewerReturnTransition.current?.request != null
+    val returning = LocalViewerReturnTransition.current?.requestFor(LocalViewerEntryId.current) != null
     val opening by remember(returning, returnProgress) { derivedStateOf { !returning && returnProgress.value > 0f } }
     val dismissDrag = remember { ViewerDismissDrag() }
     val activity = LocalContext.current.viewerActivity()
