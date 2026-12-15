@@ -19,7 +19,7 @@ private val UNDERSCORE_BUILT_INS = setOf(
 )
 
 val SourceKey.tagDialect: TagDialect
-    get() = if (isCustom || this in UNDERSCORE_BUILT_INS) TagDialect.UNDERSCORE else TagDialect.SPACED
+    get() = if (isCustomSite || this in UNDERSCORE_BUILT_INS) TagDialect.UNDERSCORE else TagDialect.SPACED
 
 fun sourceAutocompletePrefix(source: SourceKey, input: String): String = when (source.tagDialect) {
     TagDialect.UNDERSCORE -> normalizeGelbooruToken(input)
@@ -84,6 +84,12 @@ fun sourceTagKey(source: SourceKey, tag: String): String {
         TagDialect.SPACED -> normalizeMatchToken(tag)
     }
 }
+
+fun savedTagKeys(saved: Collection<Pair<SourceKey, String>>): Set<Pair<SourceKey, String>> =
+    saved.mapTo(HashSet()) { (source, tag) -> source to sourceTagKey(source, tag) }
+
+fun isSavedTag(keys: Set<Pair<SourceKey, String>>, source: SourceKey, tag: String): Boolean =
+    (source to sourceTagKey(source, tag)) in keys
 
 fun sourceTagsMatch(source: SourceKey, left: String, right: String): Boolean {
     val normalizedLeft = left.trim()

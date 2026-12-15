@@ -17,7 +17,6 @@ import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerEffect
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaState
-import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.domain.model.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchRequest
@@ -30,6 +29,7 @@ import com.theoriacodex.app.viewer.state.ViewerQueueEntry
 import com.theoriacodex.app.viewer.state.queueOwner
 import com.theoriacodex.app.viewer.state.ViewerReduction
 import com.theoriacodex.app.viewer.state.ViewerSourceFacts
+import com.theoriacodex.app.viewer.state.closingPresentation
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.app.viewer.state.viewerChannelNowMs
 import com.theoriacodex.domain.model.Post
@@ -250,11 +250,11 @@ class ViewerViewModel(
         if (current.sessionId == session.sessionId) onAction(ViewerAction.SourceChanged(current.toViewerSessionIdentity(), facts))
     }
 
-    fun appendSessionPosts(session: ViewerSession, basis: List<ViewerPageState>, posts: List<Post>) {
+    fun appendSessionPosts(session: ViewerSession, basis: List<PostId>, posts: List<Post>) {
         val current = mutableSession.value ?: return
         if (current.sessionId != session.sessionId) return
-        val pages = state.value.pages
-        val added = if (pages === basis) posts else newViewerPosts(pages.map { it.post }, posts)
+        val stream = state.value.stream
+        val added = if (stream === basis) posts else newViewerPosts(stream, posts)
         if (added.isEmpty()) return
         onAction(
             ViewerAction.AppendPosts(
@@ -356,19 +356,7 @@ class ViewerViewModel(
             comments.reset()
             mutableSession.value = null
             val current = mutableState.value
-            mutableState.value = if (retainPresentation) ViewerUiState(
-                series = current.series,
-                pages = current.pages,
-                currentPageIndex = current.currentPageIndex,
-                controls = current.controls.copy(
-                    chromeVisible = false,
-                    panel = null,
-                    slideshow = false,
-                    playback = current.controls.playback.copy(playing = false),
-                ),
-                visit = current.visit,
-                blockers = current.blockers,
-            ) else ViewerUiState.Empty.copy(visit = current.visit, blockers = current.blockers)
+            mutableState.value = if (retainPresentation) current.closingPresentation() else ViewerUiState.Empty.copy(visit = current.visit, blockers = current.blockers)
             noteVisit(mutableState.value)
             clearSavedState()
         }

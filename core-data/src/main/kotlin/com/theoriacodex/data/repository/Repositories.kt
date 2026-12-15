@@ -50,8 +50,12 @@ interface CodexRepository {
         combine(codexIds.sorted().map(::observeCodexItems)) { lists ->
             lists.flatMap { it }.groupBy(CodexItem::postId).mapValues { (_, items) -> items.maxOf(CodexItem::savedAtEpochMs) }
         }
-    fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> = if (scope.codexIds.isEmpty()) flowOf(emptyList()) else
-        combine(combine(scope.codexIds.sorted().map(::observeCodexItems)) { lists -> lists.flatMap { it } }, observeLibraryPosts(scope.codexIds), ::libraryPostsOf)
+    fun observeLibrarySnapshot(scope: LibraryScope): Flow<LibrarySnapshot> = if (scope.codexIds.isEmpty()) flowOf(LibrarySnapshot.Empty) else
+        combine(combine(scope.codexIds.sorted().map(::observeCodexItems)) { lists -> lists.flatMap { it } }, observeLibraryPosts(scope.codexIds)) { items, posts ->
+            LibrarySnapshot.of(items, emptyMap(), posts)
+        }
+    fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> = observeLibrarySnapshot(scope).map { it.posts }.distinctUntilChanged()
+    fun releaseLibrarySnapshot() = Unit
     suspend fun getPost(postId: com.theoriacodex.domain.model.PostId): Post?
     suspend fun addItems(codexId: String, posts: List<Post>): Int
     suspend fun addItem(codexId: String, post: Post) {

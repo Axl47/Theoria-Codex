@@ -4,6 +4,9 @@ name: Device Validation
 # result, weekly to catch drift in the Android images, and on request for a risky change:
 # gh workflow run device-validation.yml --ref <branch>
 # Only the Main and Release callers pass `record`, and only a run on main records the result.
+# To count how often one test fails, probe it instead of running the lane; each API level repeats the class and prints
+# how many runs passed:
+# gh workflow run device-validation.yml --ref <branch> -f owner=app -f test_class=<package.Class> -f repeat=20
 on:
   workflow_call:
     inputs:
@@ -17,18 +20,34 @@ on:
   schedule:
     - cron: '23 07 * * 6'
   workflow_dispatch:
+    inputs:
+      test_class:
+        description: Probe one device test (package.Class or package.Class#method) instead of running the full lane.
+        type: string
+        default: ''
+      owner:
+        description: The test APK that holds the probed class.
+        type: choice
+        options: [app, data, media, viewer]
+        default: app
+      repeat:
+        description: How many times each API level runs the probed class.
+        type: number
+        default: 20
 
 permissions:
   contents: read
 
-# The caller's name keeps a Release fallback from queueing behind (or replacing) Main's run.
+# The caller's name keeps a Release fallback from queueing behind (or replacing) Main's run. Each probe has its own
+# group, because a third queued run replaces the second and would drop its counts.
 concurrency:
-  group: device-validation-${{ github.workflow }}-${{ github.ref }}
+  group: device-validation-${{ github.workflow }}-${{ github.ref }}${{ inputs.test_class && format('-probe-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 jobs:
   connected-tests:
     name: Connected tests (API ${{ matrix.api-level }}, part ${{ matrix.shard }}/2)
+    if: inputs.test_class == ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -43,10 +62,12 @@ jobs:
         shard: [1, 2]
 
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@v7.0.1
 
-      - name: Setup Java
+      - &setup-java
+        name: Setup Java
         uses: actions/setup-java@v6.1.0
         with:
           distribution: temurin
@@ -54,29 +75,35 @@ jobs:
             17
             21
 
-      - name: Setup Gradle
+      - &setup-gradle
+        name: Setup Gradle
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
-      - name: Enable KVM
+      - &enable-kvm
+        name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Free disk space for the emulator
+      - &free-disk
+        name: Free disk space for the emulator
         run: bash scripts/free_ci_disk.sh
 
-      - name: Update Android command-line tools for minor API versions
+      - &update-sdk-tools
+        name: Update Android command-line tools for minor API versions
         run: bash scripts/prepare_ci_android_sdk.sh
 
-      - name: Build isolated test APKs before starting the emulator
+      - &build-test-apks
+        name: Build isolated test APKs before starting the emulator
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :core-data-android:assembleDebugAndroidTest :media-kit:assembleDebugAndroidTest :feature-viewer:assembleDebugAndroidTest --console=plain
 
-      - name: Stop Gradle daemons before starting the emulator
+      - &stop-gradle
+        name: Stop Gradle daemons before starting the emulator
         run: ./gradlew --stop
 
       # The wrapper records a verdict only when the emulator outlives the tests. An attempt without one lost
@@ -99,12 +126,15 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           # swiftshader_indirect kills the API 36 emulator once the Viewer draws its gradient scrims.
-          emulator-options: >-
+          # Android 17's host H.264 decoder cannot read the app's buffers, so that image decodes in software;
+          # Android 16 keeps its host decoder (ADR 0286).
+          emulator-options: &connected-emulator-options >-
             -no-snapshot
             -no-window
             -gpu swangle_indirect
             -noaudio
             -no-boot-anim
+            ${{ matrix.api-level == '37.0' && '-feature -HardwareDecoder' || '' }}
           script: bash scripts/verify_ci_emulator.sh debug
 
       - name: Retry connected device tests on a fresh emulator
@@ -114,7 +144,8 @@ jobs:
         env: *connected-env
         with: *connected-emulator
 
-      # A skip keeps the job green, so each job lists its skips and skip-audit below fails on one that ran nowhere.
+      # A skip would keep the job green, so each job lists its skips and fails on one that is not intended, and
+      # skip-audit below fails on one that ran nowhere.
       - name: Report skipped device tests
         if: always()
         run: python3 scripts/device_test_skips.py summarize --api ${{ matrix.api-level }} --part ${{ matrix.shard }}
@@ -145,6 +176,7 @@ jobs:
 
   release-acceptance:
     name: R8 release acceptance (API ${{ matrix.api-level }})
+    if: inputs.test_class == ''
     runs-on: ubuntu-latest
     timeout-minutes: 75
 
@@ -283,3 +315,54 @@ jobs:
       - name: Record the device result
         continue-on-error: ${{ github.event_name != 'push' }}
         run: python3 scripts/release_gate.py record device
+
+  probe:
+    name: Probe (API ${{ matrix.api-level }})
+    if: inputs.test_class != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: ["36", "37.0"]
+
+    steps:
+      - *checkout
+      - *setup-java
+      - *setup-gradle
+      - *enable-kvm
+      - *free-disk
+      - *update-sdk-tools
+      - *build-test-apks
+      - *stop-gradle
+
+      # The connected tests' emulator. A lost emulator is not retried: only a probe's first attempt counts.
+      - name: Repeat the probed test
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          PROBE_OWNER: ${{ inputs.owner }}
+          PROBE_CLASS: ${{ inputs.test_class }}
+          PROBE_REPEAT: ${{ inputs.repeat }}
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          disk-size: 6G
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: *connected-emulator-options
+          script: bash scripts/verify_ci_emulator.sh probe
+
+      - name: Upload probe reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: probe-api-${{ matrix.api-level }}
+          path: |
+            build/reports/device-probe/
+            build/reports/ci-emulator/
+          if-no-files-found: warn
+          retention-days: 14

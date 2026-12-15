@@ -180,6 +180,20 @@ class SeriesDownloadsTest {
         watching.cancel()
     }
 
+    @Test fun `free space lost during a retry pause fails the entry without asking the source again (ADR 0290)`() = runTest {
+        val harness = Harness(this)
+        var asked = 0
+        harness.mediaOf = {
+            asked++
+            harness.transport.free = 0L
+            throw IOException("Busy")
+        }
+        harness.downloads.download(id, listOf("/c1"))
+
+        assertEquals(DrainResult(downloaded = 0, failed = listOf(ChapterName(id, "Title", "Ch. 1")), noSpace = true), harness.downloads.drain(automatic = false))
+        assertEquals(1, asked)
+    }
+
     @Test fun `an unavailable chapter leaves the queue and the lane goes on (ADR 0027)`() = runTest {
         val harness = Harness(this)
         harness.onFetch = { url -> if ("/c1/" in url) throw ChapterUnavailable("Gone") }

@@ -22,6 +22,7 @@ import coil.imageLoader
 import coil.request.SuccessResult
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.toViewerMediaState
+import com.theoriacodex.app.waitFor
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -57,7 +58,7 @@ class ViewerPageDecodeDeviceTest {
                 )
             }
         }
-        compose.waitUntil(DECODE_TIMEOUT_MS) { slotSized != null && pageSized != null }
+        compose.waitFor("the slot-sized and page-sized strips decode", DECODE_TIMEOUT_MS) { slotSized != null && pageSized != null }
         Log.i(TAG, "viewport=${viewport}px strip=${STRIP_WIDTH}x$STRIP_HEIGHT slotSized=${slotSized.px()} pageSized=${pageSized.px()}")
         val page = requireNotNull(pageSized)
         assertTrue("page decoded ${page.px()} for a ${viewport}px screen", page.width >= viewport || page.height >= MIN_TEXTURE_EDGE_PX)

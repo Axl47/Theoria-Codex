@@ -22,7 +22,7 @@ class TheoriaAppSmokeTest {
             composeRule.activityRule.scenario.state,
         )
 
-        composeRule.waitUntil(timeoutMillis = 30_000) {
+        composeRule.waitFor("the app shows its Search tab", timeoutMillis = 30_000) {
             composeRule.onNodeWithContentDescription("Search").isDisplayed()
         }
         composeRule.onNodeWithContentDescription("Search").assertIsDisplayed()

@@ -53,6 +53,8 @@ class ExtensionCatalogTest {
 
     private val folder = Files.createTempDirectory("installed").toFile()
 
+    private val health = File(Files.createTempDirectory("health").toFile(), "extension_health.json")
+
     private val system = mutableListOf<ExtensionPackage>()
     private var changes = 0
 
@@ -75,6 +77,7 @@ class ExtensionCatalogTest {
         },
         read = { read(it) },
         folder = folder,
+        health = health,
         onChanged = { changes++ },
     )
 
@@ -213,6 +216,7 @@ class ExtensionCatalogTest {
             packages = { emptyList() },
             read = { null },
             folder = folder,
+            health = health,
         )
         store.choices = ExtensionChoices(repos = listOf(ExtensionRepo(repoUrl, "Held", key)))
 

@@ -64,7 +64,7 @@ class ViewerViewModelTest {
         assertEquals(preference, owner.state.value.controls.playbackMode)
         owner.onAction(ViewerAction.SetPlaybackRate(2f))
         owner.onAction(ViewerAction.SetPlaybackMode(com.theoriacodex.app.viewer.state.ViewerPlaybackMode.NEXT))
-        owner.appendSessionPosts(requireNotNull(owner.session.value), owner.state.value.pages, listOf(post("more")))
+        owner.appendSessionPosts(requireNotNull(owner.session.value), owner.state.value.stream, listOf(post("more")))
         assertEquals(com.theoriacodex.app.viewer.state.ViewerPlaybackMode.NEXT, owner.state.value.controls.playbackMode)
         preference = com.theoriacodex.app.viewer.state.ViewerPlaybackMode.NEXT
         owner.clearSession()
@@ -75,7 +75,7 @@ class ViewerViewModelTest {
     }
 
     @Test
-    fun `exit cancels work and clears authority while retaining paused selected media`() = runTest {
+    fun `exit cancels work and clears authority while retaining paused selected media (ADR 0282)`() = runTest {
         val handle = SavedStateHandle()
         var cancelled = false
         val gallery = post("gallery", media = listOf(video("one.mp4"), video("two.mp4")))
@@ -98,6 +98,7 @@ class ViewerViewModelTest {
         assertTrue(handle.keys().isEmpty())
         assertEquals(previous.pages, owner.state.value.pages)
         assertEquals(previous.currentMedia?.key, owner.state.value.currentMedia?.key)
+        assertEquals(previous.currentPage?.post?.id, viewerPostNavigation(owner.state.value).let { it.pages.getOrNull(it.currentIndex) }?.post?.id)
         assertFalse(owner.state.value.controls.playback.playing)
         assertFalse(owner.state.value.controls.chromeVisible)
         val exiting = owner.state.value
@@ -422,7 +423,7 @@ class ViewerViewModelTest {
         runCurrent()
         assertEquals(0, owner.state.value.currentPage?.selectedMediaIndex)
         assertEquals(2, handle.get<Int>(ViewerSavedStateKeys.MEDIA_INDEX))
-        owner.appendSessionPosts(requireNotNull(owner.session.value), owner.state.value.pages, listOf(post("more")))
+        owner.appendSessionPosts(requireNotNull(owner.session.value), owner.state.value.stream, listOf(post("more")))
         resolved.complete(gallery)
         advanceUntilIdle()
         assertEquals(2, owner.state.value.currentPage?.selectedMediaIndex)
@@ -467,7 +468,7 @@ class ViewerViewModelTest {
 
         val resolved = initial.posts[1].copy(title = "Resolved")
         owner.applyResolvedPost(resolved)
-        owner.appendSessionPosts(initial, owner.state.value.pages, listOf(post("third")))
+        owner.appendSessionPosts(initial, owner.state.value.stream, listOf(post("third")))
 
         assertEquals(listOf("first", "second", "third"), owner.state.value.pages.map { it.post.id.sourcePostId })
         assertEquals("Resolved", owner.state.value.pages[1].post.title)
@@ -498,6 +499,7 @@ class ViewerViewModelTest {
         val selected = owner.state.value
 
         owner.onAction(ViewerAction.ResolutionCompleted(oldIdentity, oldPost.copy(title = "stale")))
+        assertEquals(selected, owner.state.value)
         owner.onAction(
             ViewerAction.MediaFailed(
                 currentSession.toViewerSessionIdentity(),
@@ -505,7 +507,7 @@ class ViewerViewModelTest {
             )
         )
 
-        assertEquals(selected, owner.state.value)
+        assertEquals(selected, owner.state.value.copy(pages = selected.pages))
         assertTrue(owner.state.value.controls.playback.playing)
     }
 

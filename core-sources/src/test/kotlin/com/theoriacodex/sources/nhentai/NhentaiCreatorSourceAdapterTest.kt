@@ -82,7 +82,9 @@ class NhentaiCreatorSourceAdapterTest {
         listOf(
             CreatorProfile(SourceKey.PIXIV, "Artist", "123"),
             CreatorProfile(SourceKey.NHENTAI, "Unknown"),
+            CreatorProfile(SourceKey.NHENTAI, "alice", "42", "https://nhentai.net/users/42/alice", uploadsQuery = null),
         ).forEach { creator ->
+            assertEquals(false, adapter.supportsCreator(creator))
             val page = adapter.searchCreatorPosts(creator, null)
             assertTrue(page.items.isEmpty())
             assertNull(page.nextPageToken)

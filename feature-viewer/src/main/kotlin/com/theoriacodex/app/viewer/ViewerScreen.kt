@@ -1,9 +1,8 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.ui.components.rememberTouchExplorationEnabled
-import com.theoriacodex.app.viewer.state.dwellApplies
+import com.theoriacodex.app.viewer.state.advancing
 import com.theoriacodex.app.viewer.state.queueOwner
-import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -84,7 +83,7 @@ fun ViewerScreen(
     val qualityHeight = remember(uiState.currentMedia?.key) { mutableStateOf<Int?>(null) }
     val session = rememberPresentedSession(uiState.session)
     val pendingPostId = remember(session) { mutableStateOf<PostId?>(null) }
-    val navigation = remember(uiState.pages, uiState.currentPageIndex, uiState.related.navigation, uiState.related.extraPostIds, uiState.queue, uiState.queueOwner, pendingPostId.value) {
+    val navigation = remember(uiState.pages, uiState.stream, uiState.currentPageIndex, uiState.related.navigation, uiState.related.extraPostIds, uiState.queue, uiState.queueOwner, pendingPostId.value) {
         viewerPostNavigation(uiState, pendingPostId.value)
     }
     val posts = remember(navigation.pages) { navigation.pages.map { it.post } }
@@ -157,7 +156,7 @@ private fun ViewerLoadedScreen(
     val chromeVisible = viewerChromeVisible(uiState, touchExplorationEnabled, inPictureInPicture, returning, opening, dismissDrag)
     val chromeVisibleState = rememberUpdatedState(chromeVisible)
     val chromeStage = rememberViewerChromeStage(chromeVisible)
-    val controls = rememberViewerControls(onAction, screen, uiState.overview.visible, chromeVisibleState, opening, returning)
+    val controls = rememberViewerControls(onAction, screen, uiState.overview.visible, chromeVisibleState, opening, returning, rememberUpdatedState(uiState.closing))
     val frame = rememberViewerFrame(uiState, navigation, posts, selection, chromeVisibleState, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape)
     val flingVelocity = with(LocalDensity.current) { VIEWER_FLING_VELOCITY.toPx() }
     val swipe = rememberViewerSwipe(frame, postPagerState, config, screen, controls, flingVelocity, scope, videoPositions, onAction)
@@ -191,7 +190,7 @@ private fun ViewerLoadedScreen(
             )
         }
     }
-    val grabber = rememberViewerPictureGrabber(videoPositions, dismissing = returning || screen.pendingDismiss)
+    val grabber = rememberViewerPictureGrabber(videoPositions, dismissing = frame.leaving)
     if (uiState.controls.panel == ViewerPanel.INFO && !inPictureInPicture) {
         ViewerInfoSheet(selection, controls, host, config, uiState.series, videoPositions, saveContext.query, contextActions, comments, trail, grabber)
     }
@@ -260,7 +259,7 @@ private fun rememberViewerChannel(
 ): () -> Unit {
     ViewerChannelEffects(uiState, screen, inPictureInPicture, onAction)
     LaunchedEffect(uiState.controls.slideshow) { if (uiState.controls.slideshow) screen.verticalGalleries.values.forEach { it.resetZoom() } }
-    val waiting = uiState.controls.slideshow && uiState.channel.finishedAtMs != null
+    val waiting = uiState.advancing && uiState.channel.finishedAtMs != null
     val loadMore = rememberViewerLoadMore(source.loaded, source.canLoadMore, source.loading, waiting, onAction)
     LaunchedEffect(waiting, source.loading) { if (waiting) loadMore() }
     return loadMore
@@ -285,15 +284,13 @@ private fun rememberViewerLoadMore(
 
 @Composable
 private fun rememberViewerTouch(screen: ViewerScreenState, uiState: ViewerUiState, onAction: (ViewerAction) -> Unit): (Boolean) -> Unit {
-    val dwellApplies by rememberUpdatedState(uiState.dwellApplies)
-    val channel by rememberUpdatedState(uiState.controls.slideshow)
+    val advancing by rememberUpdatedState(uiState.advancing)
     val dispatch by rememberUpdatedState(onAction)
     return remember(screen) {
         { down ->
             screen.touching = down
             screen.touchSerial += 1
-            if (dwellApplies) dispatch(ViewerAction.RestartDwell(SystemClock.uptimeMillis(), interacting = down))
-            if (channel) dispatch(ViewerAction.SetBlocker(ViewerBlocker.TOUCHING, down))
+            if (advancing) dispatch(ViewerAction.SetBlocker(ViewerBlocker.TOUCHING, down))
         }
     }
 }

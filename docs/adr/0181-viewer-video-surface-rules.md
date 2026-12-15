@@ -29,7 +29,7 @@ Metered checks and cache decisions are cheap and stable per page; episodes and a
 
 ## Guarded by
 
-- `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerVideoResumeJourneyTest.kt`: `aSwipedToVideoShowsItsFrameAtItsResumePointAndKeepsItThroughTheSettle_adr_0181` (skipped on the Android 17 emulator, whose decoder cannot decode; ADR 0109)
+- `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerVideoResumeJourneyTest.kt`: `aSwipedToVideoShowsItsFrameAtItsResumePointAndKeepsItThroughTheSettle_adr_0181`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerResumeFrameTest.kt`: `a page left during a swipe resumes at the frame captured when the swipe committed (ADR 0181)`, `a frame captured too long before the release, or after it, is dropped and the release position kept (ADR 0181)`, `a peek that leaves the page at its frame keeps the frame, and a later move drops it (ADR 0181)`, `a frame copied after its page already released is dropped (ADR 0181)`, `an episode left within its end margin, or reaching it during the settle, keeps no frame since it starts over (ADR 0181)`, `only the most recently left pages keep a frame (ADR 0181)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerPictureGrabTest.kt`: `a frame grab takes the playing episode's own capture and keeps nothing as a resume frame (ADR 0181)`, `no frame comes back without an offer for that episode, or when the capture never answers (ADR 0181)`, `a capture that answers after the player replaced its offer is dropped (ADR 0181)`
 - Left to prose: the stream choice, metered check, quality defaults, lifecycle replay, Picture-in-Picture source hint and subtitle overlay rules depend on device system state no host or journey check here reproduces.

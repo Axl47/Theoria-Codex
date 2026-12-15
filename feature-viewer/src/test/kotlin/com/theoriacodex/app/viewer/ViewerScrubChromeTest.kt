@@ -40,7 +40,7 @@ class ViewerScrubChromeTest {
                     else -> Unit
                 }
             },
-            screen, overviewVisible = false, chromeVisible = chromeVisible, opening = false, returning = false,
+            screen, overviewVisible = false, chromeVisible = chromeVisible, opening = false, returning = false, closing = mutableStateOf(false),
         )
         compose.mainClock.autoAdvance = false
         compose.setContent {

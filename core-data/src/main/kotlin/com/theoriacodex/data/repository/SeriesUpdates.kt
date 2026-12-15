@@ -44,13 +44,21 @@ suspend fun SeriesRepository.refresh(
     source: SeriesSource,
     series: Series,
     onNew: suspend (List<SeriesEntry>) -> Unit = {},
-): List<SeriesEntry> = refreshLocks.getOrPut(source.key, ::Mutex).withLock {
-    val details = source.details(series)
-    val listed = fetchEntries(source, details)
-    withContext(NonCancellable) {
-        store(listed.memoOn(details), listed.entries).also { if (it.isNotEmpty()) onNew(it) }
-    }
+): List<SeriesEntry> = fetchThenStore(
+    source.key,
+    fetch = {
+        val details = source.details(series)
+        details to fetchEntries(source, details)
+    },
+) { (details, listed) ->
+    store(listed.memoOn(details), listed.entries).also { if (it.isNotEmpty()) onNew(it) }
 }
+
+private suspend fun <F, T> fetchThenStore(source: SourceKey, fetch: suspend () -> F, store: suspend (F) -> T): T =
+    refreshLocks.getOrPut(source, ::Mutex).withLock {
+        val fetched = fetch()
+        withContext(NonCancellable) { store(fetched) }
+    }
 
 internal suspend fun SeriesRepository.fetchEntries(source: SeriesSource, series: Series): SeriesEntries =
     source.entries(series, entries(series.id).map(StoredSeriesEntry::entry))
@@ -65,16 +73,14 @@ suspend fun SeriesRepository.checkFollowed(
     onUpdate: suspend (SeriesUpdate) -> Unit = {},
 ): FollowedCheck = coroutineScope {
     val followed = checkFacts().filter { only == null || it.id in only }
-    val verdicts = followed.groupBy { item ->
-        checkVerdict(item.checkedAtEpochMs, item.checkedAtEpochMs, item.id in skipped, runEvery, now) { item.releaseHistory() }
-    }
+    val verdicts = followed.groupBy { it.verdict(it.id in skipped, runEvery, now) }
     val due = verdicts[CheckVerdict.DUE].orEmpty().sortedBy { it.checkedAtEpochMs ?: Long.MIN_VALUE }
     val progress = CheckCounter(due.size, onProgress)
     val checks = due.groupBy { it.id.source }.values.map { sameSource ->
         async {
             sameSource.map { item ->
                 val stored = series(item.id)?.series
-                (if (stored == null) Checked.Skipped else check(source, stored, onUpdate)).also(progress::finished)
+                (if (stored == null) Checked.Skipped else check(source, stored, now, onUpdate)).also(progress::finished)
             }
         }
     }.awaitAll().flatten()
@@ -121,17 +127,20 @@ private sealed interface Checked {
 private suspend fun SeriesRepository.check(
     source: suspend (SourceKey) -> SeriesSource?,
     series: Series,
+    now: Long,
     onUpdate: suspend (SeriesUpdate) -> Unit,
 ): Checked = runCatchingExceptionsPreservingCancellation {
-    refreshLocks.getOrPut(series.id.source, ::Mutex).withLock {
-        val found = source(series.id.source) ?: return@withLock Checked.Skipped
-        val listed = fetchEntries(found, series)
-        withContext(NonCancellable) {
-            val added = storeEntries(series.id, listed.entries, listed.seriesMemo)
-            if (added.isEmpty()) Checked.Unchanged else SeriesUpdate(series, added).also { onUpdate(it) }.let(Checked::Updated)
+    fetchThenStore(series.id.source, fetch = { source(series.id.source)?.let { fetchEntries(it, series) } }) { listed ->
+        val added = listed?.let { storeEntries(series.id, it.entries, it.seriesMemo) }
+        when {
+            added == null -> Checked.Skipped
+            added.isEmpty() -> Checked.Unchanged
+            else -> SeriesUpdate(series, added).also { onUpdate(it) }.let(Checked::Updated)
         }
     }
 }.getOrElse { error ->
     Diagnostics.report("series", "Checking a followed series on ${series.id.source.id} failed", error)
+    runCatchingExceptionsPreservingCancellation { recordCheckAttempt(series.id, now) }
+        .onFailure { Diagnostics.report("series", "Recording a failed check of a followed series failed", it) }
     Checked.Failed(CheckFailure(series, error.failureReason))
 }

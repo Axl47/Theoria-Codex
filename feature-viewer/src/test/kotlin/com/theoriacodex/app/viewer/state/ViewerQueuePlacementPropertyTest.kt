@@ -13,7 +13,7 @@ import org.junit.Test
 class ViewerQueuePlacementPropertyTest {
     private val identity = ViewerSessionIdentity(value = "placement", queryHash = "query")
 
-    @Test fun `random queueing, removing, playing, jumping, paging, hiding and new sessions keep one order with the queue next and played posts where they were shown (ADR 0260)`() {
+    @Test fun `random queueing, removing, playing, jumping, paging, pages holding queued posts, hiding and new sessions keep one order with the queue next, played posts where they were shown and every page in the stream or its extras (ADR 0260, 0282)`() {
         repeat(SEQUENCES) { seed -> Run(seed).play() }
     }
 
@@ -64,6 +64,7 @@ class ViewerQueuePlacementPropertyTest {
                 5 -> appendPage()
                 6 -> newSession()
                 7 -> shared.randomOrNull(random)?.let(::remove)
+                8 -> appendOutsider()
                 else -> {
                     log += if (hidden) "show" else "hide"
                     act(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = !hidden))
@@ -105,6 +106,14 @@ class ViewerQueuePlacementPropertyTest {
             act(ViewerAction.AppendPosts(identity, page))
         }
 
+        private fun appendOutsider() {
+            val joining = outside.filter { post -> post !in stream && state.pages.any { it.post.id == post.id } }.randomOrNull(random) ?: return
+            val page = (later.take(1).also { later.removeAll(it) } + joining).shuffled(random)
+            log += "page with outsider ${page.map { it.id.sourcePostId }}"
+            stream += page
+            act(ViewerAction.AppendPosts(identity, page))
+        }
+
         private fun newSession() {
             identity = identity.copy(value = "placement-${++sessions}")
             val start = random.nextInt(stream.size)
@@ -138,6 +147,7 @@ class ViewerQueuePlacementPropertyTest {
             val untouched = stream.map { it.id }.filterNot { it in queuedEver }
             val where = "seed $seed after ${log.joinToString(", ")}: ${ids.map { it.sourcePostId }}, current ${current?.sourcePostId}"
             assertEquals("a post shows twice, $where", ids.distinct(), ids)
+            checkMembership(where)
             required.forEach { id -> assertTrue("${id.sourcePostId} is missing, $where", id in ids) }
             assertEquals("the queue is not next, $where", pending, ids.drop(navigation.currentIndex + 1).take(pending.size))
             assertEquals("never-queued posts left stream order, $where", untouched, ids.filter { it in untouched })
@@ -150,6 +160,17 @@ class ViewerQueuePlacementPropertyTest {
             val stable = ids.filter { it in before && it !in pendingNow && it !in pendingBefore }
             played.filter { it in stable }.forEach { moved ->
                 assertEquals("played ${moved.sourcePostId} moved among shown posts, $where", before.filter { it in stable }.relativeTo(moved), stable.relativeTo(moved))
+            }
+        }
+
+        private fun checkMembership(where: String) {
+            val pageIds = state.pages.map { it.post.id }
+            assertEquals("a post has two pages, $where", pageIds.distinct(), pageIds)
+            assertEquals("the stream holds a post twice, $where", state.stream.distinct(), state.stream)
+            assertEquals("the stream left feed order, $where", stream.map { it.id }, state.stream)
+            pageIds.forEach { id ->
+                val extra = id in state.queue.extraPostIds || id in state.related.extraPostIds
+                assertTrue("${id.sourcePostId} is both in the stream and an extra, or neither, $where", (id in state.stream) != extra)
             }
         }
 
@@ -189,6 +210,6 @@ class ViewerQueuePlacementPropertyTest {
         const val FIRST_PAGE = 6
         const val LATER_POSTS = 4
         const val OUTSIDE_POSTS = 3
-        const val OPERATIONS = 9
+        const val OPERATIONS = 10
     }
 }

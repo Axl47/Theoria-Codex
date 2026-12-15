@@ -1,5 +1,6 @@
 package com.theoriacodex.domain.model
 
+import com.theoriacodex.domain.series.isExtensionSource
 import com.theoriacodex.domain.source.SiteAddress
 import com.theoriacodex.domain.source.SiteAddressParse
 import com.theoriacodex.domain.source.SiteProfile
@@ -21,7 +22,7 @@ class SourceKeyTest {
         SourceKey.builtIns.forEach { source ->
             assertEquals(source, SourceKey.parse(source.id))
             assertEquals(source.id, source.toString())
-            assertFalse(source.isCustom)
+            assertFalse(source.isCustomSite)
         }
     }
 
@@ -32,7 +33,19 @@ class SourceKeyTest {
 
         val custom = SourceKey.parse(" CUSTOM_SAFEBOORU_ORG ")
         assertEquals("custom_safebooru_org", custom?.id)
-        assertTrue(custom?.isCustom == true)
+        assertTrue(custom?.isCustomSite == true)
+    }
+
+    @Test
+    fun `an extension id parses as a source but is not a Custom Site (ADR 0293)`() {
+        listOf("custom_mihon_123", "custom_aniyomi_2499283573021220255").forEach { id ->
+            val source = SourceKey.parseOrThrow(id)
+
+            assertEquals(id, source.id)
+            assertTrue(id, source.isExtensionSource())
+            assertFalse(id, source.isCustomSite)
+        }
+        assertTrue(SourceKey.parseOrThrow("custom_mihon_example_org").isCustomSite)
     }
 
     @Test

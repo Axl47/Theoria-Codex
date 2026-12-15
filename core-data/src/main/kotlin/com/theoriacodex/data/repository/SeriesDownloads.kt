@@ -52,7 +52,9 @@ sealed interface ChapterDownload {
     data object OnDevice : ChapterDownload
 }
 
-data class QueuedChapter(val series: SeriesId, val entry: String, val automatic: Boolean = false)
+data class QueuedChapter(val series: SeriesId, val entry: String, val automatic: Boolean = false) {
+    internal fun postId() = PostId(series.source, entry)
+}
 
 data class DrainProgress(val series: String, val chapter: String, val seriesId: SeriesId, val number: Int, val of: Int, val fraction: Float?)
 
@@ -176,6 +178,7 @@ class SeriesDownloads(
             load()
             queue.value
         }
+        store.keepPartials(queued.mapTo(HashSet(), QueuedChapter::postId))
         deleteRead()
         queued.map { it.automatic }.distinct().forEach { scheduler.ensureScheduled(it) }
     }
@@ -256,19 +259,19 @@ class SeriesDownloads(
 
     suspend fun delete(id: SeriesId, entries: Set<String>) = withContext(NonCancellable) {
         removals.withLock {
-            remove { it.series == id && it.entry in entries }
+            discard { it.series == id && it.entry in entries }
             (entries intersect downloaded(id)).forEach { store.removeOwner(seriesOfflineOwner(id), PostId(id.source, it)) }
         }
     }
 
     suspend fun deleteSeries(id: SeriesId) = withContext(NonCancellable) {
         removals.withLock {
-            remove { it.series == id }
+            discard { it.series == id }
             store.removeOwner(seriesOfflineOwner(id))
         }
     }
 
-    suspend fun cancelAll() = withContext(NonCancellable) { remove { true } }
+    suspend fun cancelAll() = withContext(NonCancellable) { discard { true } }
 
     suspend fun drain(automatic: Boolean, onProgress: suspend (DrainProgress) -> Unit = {}): DrainResult {
         val token = Any()
@@ -342,6 +345,7 @@ class SeriesDownloads(
                     fetching.value = null
                     if (outcome.leavesQueue) save(queue.value.filterNot { it === chapter })
                 }
+                if (outcome.leavesQueue) store.discardPartials(chapter.postId())
             }
         }
         outcome
@@ -369,13 +373,12 @@ class SeriesDownloads(
         val owner = seriesOfflineOwner(chapter.series)
         if (removals.withLock { store.retain(PostId(chapter.series.source, entry.address), owner) } != null) return
         val source = this.source(chapter.series.source) ?: throw SourceOff()
-        requireSpace(transport)
         val cover = covers.address(series)
         val progress: suspend (Float?) -> Unit = { fraction ->
             fetching.value = chapter to fraction
             onProgress(fraction)
         }
-        val pages = when (val media = attempts { source.media(entry) }) {
+        val pages = when (val media = attempts { requireSpace(transport); source.media(entry) }) {
             is EntryMedia.Pages -> media.pages
             is EntryMedia.Streams -> return episodes.save(
                 EpisodeDownloads.Request(
@@ -384,8 +387,7 @@ class SeriesDownloads(
                     quality = downloadQuality(),
                     metered = metered(),
                     resolve = {
-                        requireSpace(transport)
-                        when (val again = attempts { source.media(entry) }) {
+                        when (val again = attempts { requireSpace(transport); source.media(entry) }) {
                             is EntryMedia.Streams -> again.streams
                             is EntryMedia.Pages -> throw ChapterUnavailable("The entry is no longer an episode")
                         }
@@ -416,15 +418,19 @@ class SeriesDownloads(
         return ChapterName(chapter.series, series, name)
     }
 
-    private suspend fun remove(matches: (QueuedChapter) -> Boolean) {
-        lock.withLock {
+    private suspend fun discard(matches: (QueuedChapter) -> Boolean) {
+        remove(matches).forEach { store.discardPartials(it.postId()) }
+    }
+
+    private suspend fun remove(matches: (QueuedChapter) -> Boolean): List<QueuedChapter> {
+        val (removed, job) = lock.withLock {
             load()
-            if (queue.value.any(matches)) save(queue.value.filterNot(matches))
-            active?.takeIf { matches(it.first) }?.second
-        }?.let { job ->
-            job.cancel()
-            job.join()
+            val removed = queue.value.filter(matches)
+            if (removed.isNotEmpty()) save(queue.value.filterNot(matches))
+            removed to active?.takeIf { matches(it.first) }?.second
         }
+        job?.cancelAndJoin()
+        return removed
     }
 
     private suspend fun load() {

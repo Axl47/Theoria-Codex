@@ -43,6 +43,7 @@ import com.theoriacodex.app.ui.navigation.TrailOpener
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.app.ui.navigation.request
 import com.theoriacodex.app.ui.navigation.trailForks
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SearchTerm
@@ -53,7 +54,7 @@ internal fun ViewerTrailRow(
     post: Post,
     levelPosts: List<Post>,
     trail: ViewerTrail,
-    creatorBrowsingSources: Set<SourceKey>,
+    creatorBrowsing: CreatorBrowsing,
     forks: ViewerTrailForks,
     onInteraction: () -> Unit,
     modifier: Modifier = Modifier,
@@ -64,7 +65,7 @@ internal fun ViewerTrailRow(
     val librarySimilar = rememberLibrarySimilarFork(forks, post, onInteraction)?.takeIf { onlineSimilar }
     val affinity by LocalTagAffinityInputs.current.collectAsStateWithLifecycle()
     val feedShare = remember(levelPosts) { feedTagShare(levelPosts) }
-    val chips = rememberTrailChips(post, trail, creatorBrowsingSources, opener, similarSupported, affinity, feedShare)
+    val chips = rememberTrailChips(post, trail, creatorBrowsing, opener, similarSupported, affinity, feedShare)
     val active = forks.busy ?: forks.failed
     val shown = if (active == null || chips.any { it.key == active.key }) chips else listOf(active) + chips
     val canAdd = opener != TrailOpener.None
@@ -103,14 +104,14 @@ internal fun ViewerTrailRow(
 private fun rememberTrailChips(
     post: Post,
     trail: ViewerTrail,
-    creatorBrowsingSources: Set<SourceKey>,
+    creatorBrowsing: CreatorBrowsing,
     opener: TrailOpener,
     similarSupported: Boolean,
     affinity: TagAffinityInputs,
     feedShare: Map<String, Double>,
-) = remember(post, affinity, feedShare, trail, similarSupported, creatorBrowsingSources, opener) {
+) = remember(post, affinity, feedShare, trail, similarSupported, creatorBrowsing, opener) {
     if (opener == TrailOpener.None) emptyList() else trailForks(
-        creatorProfileActions(post, creatorBrowsingSources).firstNotNullOfOrNull { it.profile },
+        creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile },
         similarSupported,
         tagAffinities(post, affinity, feedShare),
         trail.levelQuery?.includeTags.orEmpty(),
@@ -131,7 +132,7 @@ private fun LazyListState.fullyShows(index: Int): Boolean = layoutInfo.let { inf
 
 @Composable
 private fun ViewerForkChip(chip: TrailFork, source: SourceKey, forks: ViewerTrailForks, more: List<TagChipAction>, onClick: () -> Unit) {
-    val save = (chip as? TrailFork.Tag)?.let { rememberSavedTagAction(source, it.tag) }
+    val save = (chip as? TrailFork.Tag)?.let { rememberSavedTagAction(it.source ?: source, it.tag) }
     val actions = listOfNotNull(save) + more
     val busy = forks.busy?.key == chip.key
     val failed = forks.failed?.key == chip.key
@@ -169,7 +170,8 @@ internal fun ViewerTrailReplay(trail: ViewerTrail, post: Post, forks: ViewerTrai
     val opener = LocalTrailOpener.current
     val tag = trail.replay ?: return
     LaunchedEffect(tag, post.id) {
-        forks.open(TrailFork.Tag(tag.value), post.id) { opener.openTrail(TrailRequest.Tag(tag.value, tag.source, trail.levelQuery, post)) }
+        val chip = TrailFork.Tag(tag.value, tag.source.takeIf { it != post.id.source })
+        forks.open(chip, post.id) { opener.openTrail(chip.request(post, trail.levelQuery)) }
     }
 }
 

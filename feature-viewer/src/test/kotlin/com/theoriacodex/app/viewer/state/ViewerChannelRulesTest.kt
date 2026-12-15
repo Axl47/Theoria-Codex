@@ -87,7 +87,7 @@ class ViewerChannelRulesTest {
     @Test fun `a video moves on at the first loop past five seconds, even in loop mode`() {
         var state = channel(post("a", VIDEO), post("b", IMAGE)).ready()
         assertEquals(ViewerPlaybackMode.LOOP, state.controls.playbackMode)
-        assertTrue(state.repeatsVideo(dwellElapsed = true))
+        assertTrue(state.repeatsVideo)
         now = 3_000L
         assertEquals(0, state.complete(looped = true).currentPageIndex)
         now = 6_000L
@@ -134,6 +134,18 @@ class ViewerChannelRulesTest {
         assertEquals("e", state.currentPage?.post?.id?.sourcePostId)
         assertTrue(state.controls.slideshow)
         assertEquals(3, state.channel.failures)
+    }
+
+    @Test fun `a Channel that arrives on a page that already failed counts it as failed at once (ADR 0259)`() {
+        var state = channel(post("a", IMAGE), post("b", IMAGE), post("c", IMAGE))
+        val next = requireNotNull(state.pages[1].selectedMedia).key
+        state = state.act(ViewerAction.MediaFailed(identity, ViewerMediaError.Recoverable(next, "x"), 0L)).ready()
+        assertEquals(0, state.currentPageIndex)
+        now = 5_000L
+        state = state.due()
+        assertEquals("c", state.currentPage?.post?.id?.sourcePostId)
+        assertEquals(1, state.channel.failures)
+        assertTrue(state.controls.slideshow)
     }
 
     @Test fun `a success resets the failure count`() {
@@ -239,7 +251,7 @@ class ViewerChannelRulesTest {
 
     private fun ViewerUiState.complete(looped: Boolean = false): ViewerUiState {
         val media = requireNotNull(currentMedia)
-        return act(ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, now, looped))
+        return act(ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, looped))
     }
 
     private fun post(id: String, vararg kinds: String): Post {
