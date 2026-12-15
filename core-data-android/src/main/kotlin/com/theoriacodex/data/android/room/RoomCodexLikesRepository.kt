@@ -16,7 +16,7 @@ import com.theoriacodex.data.repository.CodexSummary
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.ProfileLibraryWriteGuard
 import com.theoriacodex.data.repository.CodexSortMode
-import com.theoriacodex.data.repository.LibraryPost
+import com.theoriacodex.data.repository.LibrarySnapshot
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
 import com.theoriacodex.data.repository.SmartRuleCodec
@@ -32,8 +32,10 @@ import com.theoriacodex.domain.model.SmartRuleEdit
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.apply
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -50,11 +52,13 @@ class RoomCodexLikesRepository(
     private val clock: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val writeGuard: ProfileLibraryWriteGuard = ProfileLibraryWriteGuard(),
+    snapshotScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : CodexRepository, LikesRepository, CodexLikesTransactions, SourceLibraryPresence {
     private val dao = database.codexLikesDao()
-    private val sharedPosts = SharedPosts(dao)
+    private val sharedPosts = SharedPosts(database)
     private val retainedPayloads = RetainedPostPayloadCache(LocalPostPayloadCodec::decode)
     private val summaries = RoomCodexSummaryQueries(dao, retainedPayloads)
+    private val librarySnapshots = RoomLibrarySnapshots(database, snapshotScope)
 
     override suspend fun cleanCodex(request: CodexCleaningRequest): CodexCleaningSnapshot = database.withTransaction {
         writeGuard.requireProfileWritable(request.profileId)
@@ -298,13 +302,9 @@ class RoomCodexLikesRepository(
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
-    override fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> {
-        val ids = scope.codexIds.sorted()
-        val key = "library-search:${scope.profileId}\u0000${ids.joinToString("\u0000")}"
-        return dao.observeLibrary(scope.profileId, ids).decodePostRows(retainedPayloads, key, { it.post }) { row, post ->
-            LibraryPost(post, row.firstSavedAtEpochMs, row.lastSavedAtEpochMs)
-        }
-    }
+    override fun observeLibrarySnapshot(scope: LibraryScope): Flow<LibrarySnapshot> = librarySnapshots.observe(scope)
+
+    override fun releaseLibrarySnapshot() = librarySnapshots.releaseIdle()
 
     override suspend fun hasLibraryData(source: SourceKey): Boolean =
         withContext(Dispatchers.IO) { dao.hasPosts(source.id) }

@@ -26,7 +26,7 @@ class RoomProfileBackupStore(
 ) : ProfileBackupStore {
     private val dao = database.codexLikesDao()
     private val recents = database.recentsDao()
-    private val sharedPosts = SharedPosts(dao)
+    private val sharedPosts = SharedPosts(database)
     private val recentsWriter = RecentsWriter(recents, sharedPosts)
     private val series = database.seriesDao()
     private val shelves = database.seriesShelfDao()

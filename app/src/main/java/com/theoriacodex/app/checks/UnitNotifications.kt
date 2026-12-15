@@ -9,6 +9,8 @@ import android.content.Intent
 import android.net.Uri
 import com.theoriacodex.app.R
 import com.theoriacodex.app.applock.postPrivately
+import com.theoriacodex.app.series.NEW_CHAPTERS_CHANNEL
+import com.theoriacodex.app.series.SERIES_NOTIFICATION_ID
 import com.theoriacodex.app.series.SeriesNotificationActivity
 import com.theoriacodex.data.checks.CheckUnitId
 import com.theoriacodex.data.checks.CheckedUnit
@@ -77,12 +79,24 @@ internal fun cancelSkipped(context: Context) {
     context.getSystemService(NotificationManager::class.java).cancel(SKIPPED_NOTIFICATION_ID)
 }
 
-internal fun skippedShowing(context: Context): Boolean =
-    context.getSystemService(NotificationManager::class.java).shows(SKIPPED_NOTIFICATION_ID, SKIPPED_CHANNEL)
-
-internal fun skippedShownCount(context: Context): Int? =
-    context.getSystemService(NotificationManager::class.java).activeNotifications
-        .firstOrNull { it.id == SKIPPED_NOTIFICATION_ID && it.tag == null }?.notification?.extras?.getInt(SKIPPED_COUNT_EXTRA, -1)?.takeIf { it >= 0 }
+internal fun shownNotices(context: Context): List<ShownNotice> =
+    context.getSystemService(NotificationManager::class.java).activeNotifications.mapNotNull { shown ->
+        val kind = when (shown.notification.channelId) {
+            NEW_CHAPTERS_CHANNEL -> NoticeKind.SERIES.takeIf { shown.id == SERIES_NOTIFICATION_ID }
+            NEW_POSTS_CHANNEL -> NoticeKind.NEW_POSTS
+            SKIPPED_CHANNEL -> NoticeKind.SKIPPED
+            else -> null
+        }
+        val extras = shown.notification.extras
+        kind?.let {
+            ShownNotice(
+                it,
+                extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+                extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+                extras.getInt(SKIPPED_COUNT_EXTRA, -1).takeIf { count -> count >= 0 },
+            )
+        }
+    }
 
 private fun inboxNotification(context: Context, channel: String): Notification.Builder {
     val open = PendingIntent.getActivity(

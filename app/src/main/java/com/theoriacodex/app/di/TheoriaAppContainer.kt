@@ -134,7 +134,6 @@ import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
 import com.theoriacodex.sources.http.DefaultSourceHttpClient
-import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
@@ -196,7 +195,6 @@ data class DataDependencies(
 }
 
 data class SourceDependencies(
-    val httpClient: SourceHttpClient,
     val accounts: SourceAccountStore,
     val pixivAuthApi: PixivAuthApi,
     val pixivAuthController: PixivPkceController,
@@ -382,7 +380,7 @@ internal class DefaultTheoriaAppContainer(
     )
 
     private val profileWriteGuard = ProfileLibraryWriteGuard()
-    private val contentRepository = RoomCodexLikesRepository(contentDatabase, writeGuard = profileWriteGuard)
+    private val contentRepository = RoomCodexLikesRepository(contentDatabase, writeGuard = profileWriteGuard, snapshotScope = durableStoreScope)
     private val visualSignatures = RoomVisualSignatureRepository(contentDatabase)
     private val previewReachable: (Post) -> Boolean = { post ->
         postPreviewImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
@@ -550,7 +548,6 @@ internal class DefaultTheoriaAppContainer(
     private val postResolutions = PostResolutionFlights()
 
     override val sources = SourceDependencies(
-        httpClient = sourceHttpClient,
         accounts = accountStore,
         pixivAuthApi = pixivAuthApi,
         pixivAuthController = pixivAuthController,

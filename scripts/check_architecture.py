@@ -213,7 +213,7 @@ GELBOORU_URL_REWRITE_EXCEPTIONS = (
     "if (source == SourceKey.GELBOORU) normalizeGelbooruMediaUrl(location) else location",
     "if (post.id.source != SourceKey.GELBOORU) return ref",
 )
-SOURCE_DECISION = re.compile(r"source\.id\b|isCustom|source\s*[!=]=")
+SOURCE_DECISION = re.compile(r"source\.id\b|isCustomSite|isExtensionSource|source\s*[!=]=")
 
 
 @rule
@@ -228,13 +228,14 @@ def delivery_plans_ignore_source_names() -> list[str]:
          "PostMedia.kt's mediaDeliveryPlan must upgrade quality from hasLighterRenditions()"),
         ("SourceKey." not in decided, "PostMedia.kt's delivery plans must decide from the media, not from SourceKey"),
         (not SOURCE_DECISION.search(decided),
-         "PostMedia.kt's delivery plans must not decide from a source id or isCustom"),
+         "PostMedia.kt's delivery plans must not decide from a source id or kind"),
         (not re.search(r"setOf\(\s*SourceKey", post_media), "PostMedia.kt must not keep a set of SourceKeys"),
     ]
     return [message for passed, message in expectations if not passed]
 
 
 WAIT_HELPERS = "ui-kit/src/testFixtures/kotlin/com/theoriacodex/app/testing/ComposeWaitTestSupport.kt"
+DEVICE_WAITS = "app/src/androidTest/java/com/theoriacodex/app/DeviceWaits.kt"
 NON_IDLING_WAIT_FILES = {
     "feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerUgoiraReadyTest.kt",
     "media-kit/src/test/kotlin/com/theoriacodex/app/ui/components/OffMainComputationTest.kt",
@@ -249,22 +250,35 @@ def is_bare_compose_wait(line: str) -> bool:
     return bool(BARE_COMPOSE_WAIT.search(line)) and not WAIT_DECLARATION.search(line)
 
 
+def test_lines(pattern: str, helpers: str):
+    """(file, line number, line) of every Kotlin test source matching [pattern], except the [helpers] file that wraps the waits."""
+    for source in sorted(ROOT.glob(pattern)):
+        if relative(source) != helpers:
+            for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
+                yield relative(source), number, line
+
+
 @rule
 def host_tests_wait_settled() -> list[str]:
     failures = []
-    for source in sorted(ROOT.glob("*/src/test*/**/*.kt")):
-        relative = source.relative_to(ROOT).as_posix()
-        if relative == WAIT_HELPERS:
-            continue
-        for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
-            if is_bare_compose_wait(line):
-                failures.append(f"{relative}:{number} uses a bare waitUntil; use waitUntilSettled (docs/adr/0210-host-test-compose-waits.md)")
-            if NON_IDLING_WAIT.search(line) and relative not in NON_IDLING_WAIT_FILES:
-                failures.append(
-                    f"{relative}:{number} uses waitUntilWithoutIdling, which only the screens listed in "
-                    "docs/adr/0210-host-test-compose-waits.md and NON_IDLING_WAIT_FILES may use"
-                )
+    for source, number, line in test_lines("*/src/test*/**/*.kt", WAIT_HELPERS):
+        if is_bare_compose_wait(line):
+            failures.append(f"{source}:{number} uses a bare waitUntil; use waitUntilSettled (docs/adr/0210-host-test-compose-waits.md)")
+        if NON_IDLING_WAIT.search(line) and source not in NON_IDLING_WAIT_FILES:
+            failures.append(
+                f"{source}:{number} uses waitUntilWithoutIdling, which only the screens listed in "
+                "docs/adr/0210-host-test-compose-waits.md and NON_IDLING_WAIT_FILES may use"
+            )
     return failures
+
+
+@rule
+def device_tests_name_their_waits() -> list[str]:
+    return [
+        f"{source}:{number} uses a bare waitUntil; name the wait with waitFor or waitForValue (docs/adr/0286-emulator-lane-reports-what-it-ran.md)"
+        for source, number, line in test_lines("*/src/androidTest/**/*.kt", DEVICE_WAITS)
+        if is_bare_compose_wait(line)
+    ]
 
 
 VISION_COMMIT = re.compile(r"\bVisionCommit\b")
@@ -581,6 +595,23 @@ SINGLE_OWNER_BUILDERS: tuple[tuple[re.Pattern[str], dict[str, int | None], str],
 @rule
 def players_image_loaders_and_jobs_have_one_builder() -> list[str]:
     return [failure for pattern, owners, breach in SINGLE_OWNER_BUILDERS for failure in confined(pattern, owners, breach)]
+
+
+POST_ROW_WRITE = re.compile(r"\.\s*(?:insertPost|updatePostPayload|deleteOrphanPost)\s*\(")
+POST_ROW_WRITERS: dict[str, int | None] = {
+    "core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/SharedPosts.kt": 3,
+    # Seeds a legacy payload into a throwaway database no Library snapshot reads.
+    "app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/ReleaseDataAcceptanceActivity.kt": 1,
+}
+
+
+@rule
+def post_rows_are_written_through_shared_posts() -> list[str]:
+    return confined(
+        POST_ROW_WRITE, POST_ROW_WRITERS,
+        "writes post rows past SharedPosts, so the Library snapshot misses the change "
+        "(docs/adr/0296-the-library-is-one-incremental-snapshot.md)",
+    )
 
 
 FEED_COMPUTATION_OVERRIDE = re.compile(r"\bLocalFeedComputationContext\s*(?:\.\s*)?provides")

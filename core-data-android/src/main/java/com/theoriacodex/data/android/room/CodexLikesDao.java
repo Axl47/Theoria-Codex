@@ -1,6 +1,7 @@
 package com.theoriacodex.data.android.room;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.room.ColumnInfo;
 import androidx.room.Dao;
 import androidx.room.Embedded;
@@ -106,7 +107,12 @@ public interface CodexLikesDao {
             + ") GROUP BY source, source_post_id) AS saves "
             + "INNER JOIN posts ON posts.source = saves.source AND posts.source_post_id = saves.source_post_id "
             + "ORDER BY posts.source ASC, posts.source_post_id ASC")
-    Flow<List<LibraryRow>> observeLibrary(String profileId, List<String> codexIds);
+    List<LibraryRow> library(String profileId, List<String> codexIds);
+
+    @Query("SELECT codex_id, source, source_post_id, saved_at_epoch_ms FROM codex_items "
+            + "UNION ALL SELECT NULL AS codex_id, source, source_post_id, liked_at_epoch_ms AS saved_at_epoch_ms "
+            + "FROM liked_posts WHERE profile_id = :profileId")
+    List<MembershipRow> libraryMembership(String profileId);
 
     @Query("SELECT codices.codex_id, "
             + "(SELECT COUNT(*) FROM codex_items WHERE codex_id = codices.codex_id) AS item_count, "
@@ -159,10 +165,13 @@ public interface CodexLikesDao {
 
     @Query("UPDATE posts SET payload_json = :payloadJson "
             + "WHERE source = :source AND source_post_id = :sourcePostId")
-    int updatePost(String source, String sourcePostId, String payloadJson);
+    int updatePostPayload(String source, String sourcePostId, String payloadJson);
 
     @Query("SELECT * FROM posts WHERE source = :source AND source_post_id = :sourcePostId LIMIT 1")
     PostEntity post(String source, String sourcePostId);
+
+    @Query("SELECT * FROM posts WHERE source = :source AND source_post_id IN (:sourcePostIds)")
+    List<PostEntity> postsFor(String source, List<String> sourcePostIds);
 
     @Query("SELECT * FROM posts ORDER BY source ASC, source_post_id ASC")
     List<PostEntity> posts();
@@ -220,6 +229,20 @@ public interface CodexLikesDao {
             this.post = post;
             this.firstSavedAtEpochMs = firstSavedAtEpochMs;
             this.lastSavedAtEpochMs = lastSavedAtEpochMs;
+        }
+    }
+
+    final class MembershipRow {
+        @Nullable @ColumnInfo(name = "codex_id") public final String codexId;
+        @NonNull public final String source;
+        @NonNull @ColumnInfo(name = "source_post_id") public final String sourcePostId;
+        @ColumnInfo(name = "saved_at_epoch_ms") public final long savedAtEpochMs;
+
+        public MembershipRow(@Nullable String codexId, @NonNull String source, @NonNull String sourcePostId, long savedAtEpochMs) {
+            this.codexId = codexId;
+            this.source = source;
+            this.sourcePostId = sourcePostId;
+            this.savedAtEpochMs = savedAtEpochMs;
         }
     }
 

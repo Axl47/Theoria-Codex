@@ -6,6 +6,7 @@ import com.theoriacodex.app.viewer.STREAM_FIXTURE_HEADERS
 import com.theoriacodex.app.viewer.StreamFixtureServer
 import com.theoriacodex.data.repository.BodyTooLarge
 import com.theoriacodex.data.repository.ChapterUnavailable
+import com.theoriacodex.data.repository.FetchedText
 import com.theoriacodex.data.repository.HlsInit
 import com.theoriacodex.data.repository.HlsKey
 import com.theoriacodex.data.repository.HlsMedia
@@ -14,7 +15,10 @@ import com.theoriacodex.data.repository.HlsRendition
 import com.theoriacodex.data.repository.HlsVariant
 import com.theoriacodex.data.repository.HttpStatusException
 import com.theoriacodex.data.repository.NoSpaceLeft
+import com.theoriacodex.data.repository.Opened
+import com.theoriacodex.data.repository.Resume
 import com.theoriacodex.data.repository.TransitFailed
+import com.theoriacodex.data.repository.UnsupportedAddress
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -24,6 +28,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -116,6 +121,100 @@ class SeriesHttpTransportTest {
         assertEquals(List<String?>(5) { null } + "bytes=0-99", sent)
     }
 
+    @Test fun `a partial answer that ends at or past the total it declares is refused (ADR 0290)`() = runTest {
+        fun partial(contentRange: String) = SeriesHttpTransport(
+            OkHttpClient.Builder().addInterceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(206).message("Partial")
+                    .header("Content-Range", contentRange).body(ByteArray(100).toResponseBody()).build()
+            }.build(),
+            folder.root,
+        )
+        val segment = 0L until 100L
+
+        val refused = listOf("bytes 0-99/50", "bytes 0-99/99").map { runCatching { partial(it).file("https://video.test/s.ts", emptyMap(), folder.newFile(), range = segment) }.exceptionOrNull() }
+        val kept = listOf("bytes 0-99/100", "bytes 0-99/*").map { runCatching { partial(it).file("https://video.test/s.ts", emptyMap(), folder.newFile(), range = segment) }.exceptionOrNull() }
+
+        refused.forEach { assertTrue(it.toString(), it is TransitFailed) }
+        assertEquals(listOf(null, null), kept)
+    }
+
+    @Test fun `a resumed request sends Range and If-Range and appends only an exact continuation from the same origin, and anything else is fetched whole (ADR 0298)`() = runTest {
+        val tag = "\"v1\""
+        StreamFixtureServer(mapOf("/v.mp4" to FixtureRoute.Tagged(video, tag))).use { elsewhere ->
+            val routes = mapOf("/v.mp4" to FixtureRoute.Tagged(video, tag), "/moved" to FixtureRoute.Redirect("${elsewhere.base}/v.mp4"))
+            StreamFixtureServer(routes).use { server ->
+                val size = video.size.toLong()
+                suspend fun resumed(resume: Resume, path: String = "/v.mp4"): Long {
+                    server.ranges.clear()
+                    val into = folder.newFile().apply { writeBytes(video.copyOf(2_000)) }
+                    val opened = mutableListOf<Opened>()
+                    val reports = mutableListOf<Long>()
+                    transport().file("${server.base}$path", STREAM_FIXTURE_HEADERS, into, resume = resume, onOpen = { opened += it }) { done, _ -> reports += done }
+                    assertArrayEquals(video, into.readBytes())
+                    assertEquals(opened.single().resumedFrom to size, reports.first() to reports.last())
+                    assertEquals(tag to size, opened.single().validator to opened.single().total)
+                    return opened.single().resumedFrom
+                }
+
+                val exact = Resume(offset = 1_000, validator = tag, total = size, origin = server.base)
+                assertEquals(1_000L, resumed(exact))
+                assertEquals(listOf("bytes=1000-"), server.ranges.toList())
+                assertEquals(tag, server.receivedHeaders.last()["if-range"])
+
+                assertEquals(0L, resumed(exact.copy(validator = "\"v0\"")))
+                assertEquals(listOf("bytes=1000-"), server.ranges.toList())
+
+                for (other in listOf(exact.copy(total = size + 1), exact.copy(offset = size), exact.copy(origin = elsewhere.base))) {
+                    assertEquals(0L, resumed(other))
+                    assertEquals(listOf("bytes=${other.offset}-", null), server.ranges.toList())
+                }
+                assertEquals(0L, resumed(exact, "/moved"))
+                assertEquals(listOf("bytes=1000-", null), server.ranges.toList())
+
+                val segment = folder.newFile()
+                transport().file("${server.base}/v.mp4", STREAM_FIXTURE_HEADERS, segment, range = 1_000L until 5_000L, resume = exact)
+                assertArrayEquals(video.copyOfRange(1_000, 5_000), segment.readBytes())
+                assertNull(server.receivedHeaders.last()["if-range"])
+            }
+        }
+    }
+
+    @Test fun `a strong ETag or a settled Last-Modified is a validator, and a weak ETag or a fresh Last-Modified is not (ADR 0298)`() = runTest {
+        suspend fun validator(vararg headers: Pair<String, String>): String? {
+            val answering = SeriesHttpTransport(
+                OkHttpClient.Builder().addInterceptor { chain ->
+                    Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("Fixture").body(ByteArray(100).toResponseBody())
+                        .apply { headers.forEach { (name, value) -> header(name, value) } }.build()
+                }.build(),
+                folder.root,
+            )
+            var opened: Opened? = null
+            answering.file("https://video.test/e.mp4", emptyMap(), folder.newFile(), onOpen = { opened = it })
+            return checkNotNull(opened).validator
+        }
+        val modified = "Last-Modified" to "Tue, 15 Dec 2026 10:00:00 GMT"
+        val settled = "Date" to "Tue, 15 Dec 2026 10:01:00 GMT"
+        val fresh = "Date" to "Tue, 15 Dec 2026 10:00:59 GMT"
+
+        assertEquals("\"v1\"", validator("ETag" to "\"v1\"", modified, settled))
+        assertEquals(modified.second, validator("ETag" to "W/\"v1\"", modified, settled))
+        assertEquals(modified.second, validator(modified, settled))
+        assertEquals(List<String?>(4) { null }, listOf(validator("ETag" to "W/\"v1\"", modified, fresh), validator(modified, fresh), validator(modified), validator()))
+    }
+
+    @Test fun `an inline data key is read without a request, within the same size cap (ADR 0290)`() = runTest {
+        val offline = SeriesHttpTransport(OkHttpClient.Builder().addInterceptor { throw IOException("No request was expected") }.build(), folder.root)
+        val address = "data:text/plain;base64,AAECAwQFBgcICQoLDA0ODw=="
+
+        val key = offline.text(address, STREAM_FIXTURE_HEADERS, 64)
+        val large = runCatching { offline.text(address, emptyMap(), 8) }.exceptionOrNull()
+        val malformed = runCatching { offline.text("DATA:text/plain;base64", emptyMap(), 64) }.exceptionOrNull()
+
+        assertArrayEquals(ByteArray(16) { it.toByte() }, key.bytes)
+        assertTrue(large.toString(), large is BodyTooLarge)
+        assertTrue(malformed.toString(), malformed is UnsupportedAddress)
+    }
+
     @Test fun `only network failures count as transit, so a caller's own failure and a page's status pass through untouched (ADR 0255)`() = runTest {
         fun answering(code: Int) = SeriesHttpTransport(
             OkHttpClient.Builder().addInterceptor { chain ->
@@ -182,6 +281,34 @@ class SeriesHttpTransportTest {
             ),
             parsed.audio,
         )
+    }
+
+    @Test fun `audio renditions come from the parsed playlist, so a variable group and a commented-out line read correctly (ADR 0290)`() {
+        val text = """
+            #EXTM3U
+            #EXT-X-DEFINE:NAME="g",VALUE="aud"
+            # #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Old",DEFAULT=YES,URI="audio/old.m3u8"
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="{${'$'}g}",NAME="Japanese",DEFAULT=YES,AUTOSELECT=YES,URI="audio/ja.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,AUDIO="{${'$'}g}"
+            720/index.m3u8
+        """.trimIndent()
+
+        val parsed = transport().playlist(text, "https://cdn.test/show/master.m3u8") as HlsMultivariant
+
+        assertEquals("aud", parsed.variants.single().audioGroup)
+        assertEquals(listOf(HlsRendition("https://cdn.test/show/audio/ja.m3u8", "aud", "Japanese", default = true)), parsed.audio)
+    }
+
+    @Test fun `a child playlist resolves variables imported from its parent (ADR 0290)`() {
+        val parent = FetchedText(
+            "https://cdn.test/show/master.m3u8",
+            "#EXTM3U\n#EXT-X-DEFINE:NAME=\"token\",VALUE=\"abc\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n720/index.m3u8?t={${'$'}token}\n".encodeToByteArray(),
+        )
+        val child = "#EXTM3U\n#EXT-X-DEFINE:IMPORT=\"token\"\n#EXT-X-TARGETDURATION:4\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:4.0,\ns1.ts?t={${'$'}token}\n#EXT-X-ENDLIST\n"
+
+        val parsed = transport().playlist(child, "https://cdn.test/show/720/index.m3u8?t=abc", parent) as HlsMedia
+
+        assertEquals("https://cdn.test/show/720/s1.ts?t=abc", parsed.segments.single().url)
     }
 
     @Test fun `a media playlist resolves segments, keys, init segments and byte ranges against its address`() {

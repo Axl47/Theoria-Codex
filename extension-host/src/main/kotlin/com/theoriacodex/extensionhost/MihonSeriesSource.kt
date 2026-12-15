@@ -140,6 +140,6 @@ class MihonSeriesSource(private val source: Source, host: HostServices) : Series
 
     private fun pageImage(chapter: SChapter, page: Page): ImageRef? {
         val address = if (sourceImages != null) sourceImages.pageAddress(chapter, page) else page.imageUrl
-        return address?.let { ImageRef(url = it, localPath = null, mime = null) }
+        return address?.let { ImageRef(url = it, localPath = null, mime = "image/*") }
     }
 }
