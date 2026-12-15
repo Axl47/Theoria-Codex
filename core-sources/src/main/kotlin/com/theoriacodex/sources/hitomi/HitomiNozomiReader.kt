@@ -236,7 +236,7 @@ internal class HitomiNozomiReader(
     }
 
     private companion object {
-        private const val PRIMARY_SCAN_CHUNK_IDS = 64
+        private const val PRIMARY_SCAN_CHUNK_IDS = 2_048
         private const val MAX_PRIMARY_SCAN_IDS_PER_PAGE = 10_000
         private const val MAX_SECONDARY_MEMBERSHIP_IDS = 500_000
         private const val MAX_NOZOMI_RESPONSE_BYTES = 8 * 1024 * 1024

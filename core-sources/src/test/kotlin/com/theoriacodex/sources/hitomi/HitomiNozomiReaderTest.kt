@@ -15,6 +15,8 @@ import org.junit.Test
 
 class HitomiNozomiReaderTest {
     private val answers = mutableMapOf<String, SourceByteResponse>()
+    private val indexes = mutableMapOf<String, IntArray>()
+    private var requests = 0
     private val reader = HitomiNozomiReader(
         httpClient = object : SourceHttpClient {
             override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse =
@@ -29,7 +31,13 @@ class HitomiNozomiReaderTest {
                 headers: Map<String, String>,
                 range: SourceByteRange?,
                 maxBodyBytes: Int,
-            ): SourceByteResponse = answers.getValue(url)
+            ): SourceByteResponse {
+                requests += 1
+                val ids = indexes[url] ?: return answers.getValue(url)
+                val start = (requireNotNull(range).startInclusive / Int.SIZE_BYTES).toInt()
+                val end = ((range.endInclusive + 1) / Int.SIZE_BYTES).toInt().coerceAtMost(ids.size)
+                return partial(start * Int.SIZE_BYTES, ids.size * Int.SIZE_BYTES, *ids.copyOfRange(start, end))
+            }
         },
         knownSizeCacheMaxBytes = 1_024,
         membershipCacheMaxBytes = 1_024,
@@ -75,6 +83,36 @@ class HitomiNozomiReaderTest {
             assertTrue(missing, page.exhausted)
         }
     }
+
+    @Test
+    fun `a filtered search reads a sparse page in one request and the next page continues after its last match (ADR 0043)`() = runTest {
+        val newestFirst = IntArray(5_000) { 5_000 - it }
+        val everyTwentieth = newestFirst.filter { it % 20 == 0 }
+        indexes["primary"] = newestFirst
+
+        val first = scan(offset = 0, secondary = everyTwentieth)
+        assertEquals(1, requests)
+        val second = scan(offset = first.nextOffset, secondary = everyTwentieth)
+
+        assertEquals(2, requests)
+        assertEquals(everyTwentieth.take(50), first.ids.toList() + second.ids.toList())
+        assertEquals(481L, first.nextOffset)
+    }
+
+    @Test
+    fun `a search without matches stops after ten thousand ids (ADR 0043)`() = runTest {
+        indexes["primary"] = IntArray(30_000) { 30_000 - it }
+
+        val scan = scan(offset = 0, secondary = listOf(99_999))
+
+        assertEquals(10_000, scan.scannedIds)
+        assertEquals(10_000L, scan.nextOffset)
+        assertEquals(false, scan.exhausted)
+        assertEquals(5, requests)
+    }
+
+    private suspend fun scan(offset: Long, secondary: List<Int>) =
+        reader.scanMatchingIds(index("primary"), offset, pageSize = 25, listOf(secondary.sorted().toIntArray()), emptyList())
 
     private fun index(url: String) = CompiledIndex(key = url, term = null, newestUrl = url, sortedUrl = url)
 
