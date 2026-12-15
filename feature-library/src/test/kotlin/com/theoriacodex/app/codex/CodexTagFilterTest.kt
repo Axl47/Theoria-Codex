@@ -151,5 +151,18 @@ class CodexTagFilterTest {
         assertTrue(filter(rebuilt, later).canSearchSitesWith(codexSiteSearchOptions(rebuilt.source, sources)))
     }
 
+    @Test fun `Smart Codex Search sites uses only the Codex's members even when the tag index covers the whole Library (ADR 0247)`() {
+        val sources = setOf(SourceKey.PIXIV, SourceKey.DANBOORU)
+        val library = listOf(fog, harbor)
+        val members = listOf(fog)
+        val libraryIndex = CodexTagIndex(CodexSourceTags(library))
+        val options = codexSiteSearchOptions(libraryIndex.source, sources, members)
+        val filter = CodexTagFilter(libraryIndex, emptyList(), {}, sheet = CodexTagSheet.SearchSites, onSheetChange = {}, posts = library)
+
+        assertEquals(listOf(SourceKey.PIXIV), options.sources.map(CodexSearchSourceOption::source))
+        assertTrue(filter.canSearchSitesWith(options, members))
+        assertFalse(filter.canSearchSitesWith(options, library))
+    }
+
     private fun general(tag: String, score: Float) = PredictedTag(tag, score, PredictedTag.Kind.GENERAL)
 }

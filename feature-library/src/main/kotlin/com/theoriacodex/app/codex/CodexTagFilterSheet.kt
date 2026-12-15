@@ -28,6 +28,7 @@ import com.theoriacodex.app.tags.compactTagCount
 import com.theoriacodex.app.tags.normalizedTagFilterText
 import com.theoriacodex.app.tags.tagChipChunks
 import com.theoriacodex.app.ui.components.ExpandedBottomSheet
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +107,7 @@ internal fun CodexTagSheets(
     availableSources: Set<SourceKey>,
     onSearch: ((SourceKey, Query) -> Unit)?,
     phraseSearch: PhraseSearch? = null,
+    memberPosts: List<Post>? = filter.posts,
 ) {
     val onSheetChange = filter.onSheetChange
     when (filter.sheet.takeIf { filter.known }) {
@@ -115,16 +117,21 @@ internal fun CodexTagSheets(
         CodexTagSheet.SearchSites -> {
             val search = onSearch ?: return
             val source = filter.index?.source
-            val options by produceState<CodexSiteSearchOptions?>(null, source, availableSources) {
-                value = source?.let { built -> withContext(Dispatchers.Default) { codexSiteSearchOptions(built, availableSources) } } ?: value
+            val targetPosts = memberPosts ?: source?.posts
+            val options by produceState<CodexSiteSearchOptions?>(null, source, targetPosts, availableSources) {
+                value = if (source != null && targetPosts != null) {
+                    withContext(Dispatchers.Default) { codexSiteSearchOptions(source, availableSources, targetPosts) }
+                } else {
+                    value
+                }
             }
             options?.let { built ->
                 CodexTagSearchSheet(
                     codexName, built.sources, built.terms,
                     onDismiss = { onSheetChange(null) },
-                    onSearch = { source, query -> onSheetChange(null); search(source, query) },
+                    onSearch = { chosen, query -> onSheetChange(null); search(chosen, query) },
                     seeds = filter.searchSeeds,
-                    enabled = filter.canSearchSitesWith(built),
+                    enabled = filter.canSearchSitesWith(built, memberPosts),
                 )
             }
         }
@@ -135,9 +142,14 @@ internal class CodexSiteSearchOptions(
     val sources: List<CodexSearchSourceOption>,
     val terms: Map<SourceKey, CodexSearchTerms>,
     val builtFor: CodexSourceTags,
+    val posts: List<Post> = builtFor.posts,
 )
 
-internal fun codexSiteSearchOptions(built: CodexSourceTags, availableSources: Set<SourceKey>): CodexSiteSearchOptions {
-    val sources = codexSearchSourceOptions(built.posts, availableSources)
-    return CodexSiteSearchOptions(sources, sources.associate { it.source to codexSearchTerms(built.posts, it.source) }, built)
+internal fun codexSiteSearchOptions(
+    built: CodexSourceTags,
+    availableSources: Set<SourceKey>,
+    posts: List<Post> = built.posts,
+): CodexSiteSearchOptions {
+    val sources = codexSearchSourceOptions(posts, availableSources)
+    return CodexSiteSearchOptions(sources, sources.associate { it.source to codexSearchTerms(posts, it.source) }, built, posts)
 }

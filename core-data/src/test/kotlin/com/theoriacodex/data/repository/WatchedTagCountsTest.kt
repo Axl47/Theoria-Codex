@@ -100,6 +100,21 @@ class WatchedTagCountsTest {
     }
 
     @Test
+    fun `restoring a legacy split backup after live rows merged keeps one row and never double counts (ADR 0279)`() {
+        val pixiv = SourceKey.PIXIV
+        val backup = LifetimeStatistics(watchedByTag = counts(pixiv, "cat" to 3L, "Cat" to 5L))
+        val live = backup.recordWatchedTags(pixiv, setOf("sky"))
+
+        val restoredOnce = StatisticsPolicies.mergeRestored(live, backup).recordWatchedTags(pixiv, setOf("sea"))
+        val restoredTwice = StatisticsPolicies.mergeRestored(restoredOnce, backup).recordWatchedTags(pixiv, setOf("fog"))
+
+        assertEquals(8L, restoredOnce.watchedByTag[StatisticsTagKey(pixiv, "Cat")])
+        assertNull(restoredOnce.watchedByTag[StatisticsTagKey(pixiv, "cat")])
+        assertEquals(8L, restoredTwice.watchedByTag[StatisticsTagKey(pixiv, "Cat")])
+        assertNull(restoredTwice.watchedByTag[StatisticsTagKey(pixiv, "cat")])
+    }
+
+    @Test
     fun `an uncapped table keeps its top counts and floors at the largest count that did not fit (ADR 0030)`() {
         val uncapped = LifetimeStatistics(
             watchedByTag = counts(gelbooru, "a" to 9L, "b" to 7L, "c" to 4L, "d" to 4L, "e" to 1L) + counts(SourceKey.PIXIV, "sky" to 1L),

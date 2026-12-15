@@ -112,8 +112,10 @@ private fun List<CreatorProfile>.creatorNames(): Map<SourceKey, Set<String>> = g
     listOfNotNull(member.displayName, member.uploadsQuery?.takeIf(String::isNotBlank)).map(::normalizeMatchToken)
 }.mapValues { (_, names) -> names.flatten().toSet() }
 
-internal fun CodexTagFilter.canSearchSitesWith(options: CodexSiteSearchOptions): Boolean =
-    current && options.builtFor === index?.source
+internal fun CodexTagFilter.canSearchSitesWith(
+    options: CodexSiteSearchOptions,
+    memberPosts: List<Post>? = posts,
+): Boolean = current && options.builtFor === index?.source && memberPosts != null && options.posts === memberPosts
 
 @Composable
 internal fun rememberCodexTagFilter(

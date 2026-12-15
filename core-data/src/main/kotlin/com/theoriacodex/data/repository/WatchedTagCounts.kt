@@ -69,3 +69,41 @@ internal fun LifetimeStatistics.capWatchedTags(limit: Int = WATCHED_TAGS_PER_SOU
     }
     return copy(watchedByTag = kept, watchedTagFloors = floors)
 }
+
+internal fun Map<StatisticsTagKey, Long>.mergeWatchedTags(
+    other: Map<StatisticsTagKey, Long>,
+    combine: (Long, Long) -> Long,
+): Map<StatisticsTagKey, Long> {
+    val left = collapseWatchedSpellings()
+    val right = other.collapseWatchedSpellings()
+    return (left.keys + right.keys).associate { identity ->
+        val mine = left[identity]
+        val theirs = right[identity]
+        when {
+            mine != null && theirs != null -> preferredWatchedKey(mine, theirs) to combine(mine.second, theirs.second)
+            mine != null -> mine
+            else -> requireNotNull(theirs)
+        }
+    }
+}
+
+private fun Map<StatisticsTagKey, Long>.collapseWatchedSpellings(): Map<Pair<SourceKey, String>, Pair<StatisticsTagKey, Long>> {
+    val grouped = HashMap<Pair<SourceKey, String>, MutableList<Pair<StatisticsTagKey, Long>>>()
+    forEach { (key, count) ->
+        grouped.getOrPut(key.source to normalizeMatchToken(key.tag)) { mutableListOf() } += key to count
+    }
+    return grouped.mapValues { (_, entries) ->
+        val kept = entries.minWith(compareByDescending<Pair<StatisticsTagKey, Long>> { it.second }.thenBy { it.first.tag }).first
+        val total = entries.fold(0L) { sum, (_, count) -> sum.saturatingAdd(count) }
+        kept to total
+    }
+}
+
+private fun preferredWatchedKey(
+    mine: Pair<StatisticsTagKey, Long>,
+    theirs: Pair<StatisticsTagKey, Long>,
+): StatisticsTagKey = if (mine.second > theirs.second || (mine.second == theirs.second && mine.first.tag <= theirs.first.tag)) {
+    mine.first
+} else {
+    theirs.first
+}
