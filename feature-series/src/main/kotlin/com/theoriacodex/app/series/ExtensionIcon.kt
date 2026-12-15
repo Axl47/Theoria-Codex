@@ -1,5 +1,6 @@
 package com.theoriacodex.app.series
 
+import android.content.pm.PackageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,7 +55,7 @@ fun ComponentRegistry.Builder.addExtensionIcons(): ComponentRegistry.Builder =
     add(Fetcher.Factory<ApkIcon> { icon, options, _ ->
         Fetcher {
             val packages = options.context.packageManager
-            val app = packages.getPackageArchiveInfo(icon.apk, 0)?.applicationInfo?.takeIf { it.icon != 0 } ?: throw IOException("No icon in ${icon.packageName}")
+            val app = packages.getPackageArchiveInfo(icon.apk, PackageManager.PackageInfoFlags.of(0))?.applicationInfo?.takeIf { it.icon != 0 } ?: throw IOException("No icon in ${icon.packageName}")
             app.sourceDir = icon.apk
             app.publicSourceDir = icon.apk
             val side = options.size.width.pxOrElse { APK_ICON_PX }

@@ -10,7 +10,6 @@ import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchDraftReducer
 import com.theoriacodex.app.search.state.SearchDraftReduction
 import com.theoriacodex.app.search.state.SearchEffect
-import com.theoriacodex.app.search.state.SearchRequest
 import com.theoriacodex.app.search.state.SearchRequestKind
 import com.theoriacodex.app.search.state.SearchRestorationUiState
 import com.theoriacodex.app.search.state.SearchStateChange
@@ -24,12 +23,12 @@ import com.theoriacodex.app.search.state.withResolvedPosts
 import com.theoriacodex.app.search.state.withSuggestionInput
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.search.state.emptySearchQuery
+import com.theoriacodex.app.related.RelatedPostsDiagnostics
 import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
 import com.theoriacodex.app.related.ViewerFeedOwner
 import com.theoriacodex.app.related.ViewerFeedSnapshot
-import com.theoriacodex.app.related.retainedLikedPostIds
 import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.related.requestOrNull
 import com.theoriacodex.app.ui.state.RouteStateOwner
@@ -38,21 +37,12 @@ import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.SourceRuntimeSettings
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.coroutines.SoleJob
-import com.theoriacodex.domain.coroutines.runCatchingUnlessCallerCancelled
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
-import com.theoriacodex.domain.model.SourceKey
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,9 +50,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 
 @Suppress("LargeClass")
 class SearchViewModel internal constructor(
@@ -79,31 +67,8 @@ class SearchViewModel internal constructor(
 ) : ViewModel(), RouteStateOwner<SearchUiState, SearchAction, SearchEffect>, ViewerFeedOwner {
     private val mutableState = MutableStateFlow(initialSearchState(coordinator.availableSources))
     private val effectChannel = Channel<SearchEffect>(capacity = Channel.BUFFERED)
-    private val relatedDiagnostics = com.theoriacodex.app.related.RelatedPostsDiagnostics("Search", this, relatedPostsLog)
-    private val relatedPosts = RelatedPostsRouteController(
-        scope = viewModelScope,
-        loader = relatedPostsLoader,
-        currentState = { mutableState.value.relatedPosts },
-        canonicalPosts = { mutableState.value.content.results },
-        promotePost = { post, insertionIndex ->
-            val current = mutableState.value
-            mutableState.value = current.copy(
-                content = current.content.copy(
-                    results = com.theoriacodex.app.related.promoteRelatedPost(
-                        current.content.results,
-                        post,
-                        insertionIndex,
-                    ),
-                    displayVersion = current.content.displayVersion + 1,
-                ),
-            )
-        },
-        updateState = { related ->
-            relatedDiagnostics.record("state updated", related)
-            mutableState.value = mutableState.value.copy(relatedPosts = related)
-        },
-        onClear = { state, reason -> relatedDiagnostics.record("clear: $reason", state) },
-    )
+    private val relatedDiagnostics = RelatedPostsDiagnostics("Search", this, relatedPostsLog)
+    private val relatedPosts = searchRelatedPosts(viewModelScope, relatedPostsLoader, mutableState, relatedDiagnostics)
 
     override val state: StateFlow<SearchUiState> = mutableState.asStateFlow()
     override val effects: Flow<SearchEffect> = effectChannel.receiveAsFlow()
@@ -112,8 +77,6 @@ class SearchViewModel internal constructor(
     override val viewerFeedChanges: Flow<ViewerFeedSnapshot> = mutableState.map { it.viewerFeed() }.distinctUntilChanged()
     override val related: RelatedPostsRouteController get() = relatedPosts
 
-    private var nextRequestId = 0L
-    private var activeRequestJob: Job? = null
     private val restoring = SoleJob(viewModelScope)
     private var pendingRootSearch: (() -> Unit)? = null
     private var draftStaged = false
@@ -131,8 +94,17 @@ class SearchViewModel internal constructor(
             val current = mutableState.value
             mutableState.value = current.copy(execution = current.execution.copy(liveSearchWaiting = waiting))
         },
-    ) { runDraft(liveKind(), SearchAcceptance.Live) }
+    ) { requests.runDraft(liveKind(), SearchAcceptance.Live) }
     private val settlement = SearchSettlement(mutableState, viewModelScope) { executionService.recordAcceptedSearch(it) }
+    private val requests: SearchRequestRunner = SearchRequestRunner(
+        viewModelScope, mutableState, executionService, persistence, settlement, rootRequestTimeoutMs,
+        sourcesFor = ::sourcesFor,
+        reduce = ::reduce,
+    ) { relatedResetReason ->
+        relatedPosts.clear(relatedResetReason)
+        liveSearch.cancel()
+        firstSearchSuperseded = false
+    }
     init {
         relatedDiagnostics.record("owner created", mutableState.value.relatedPosts)
         addCloseable("related-posts-diagnostics", java.io.Closeable {
@@ -141,7 +113,7 @@ class SearchViewModel internal constructor(
         addCloseable(SEARCH_PERSISTENCE_KEY, persistence)
         viewModelScope.launch {
             reconnections.collect {
-                retrySearchAfterReconnect(mutableState, ::retry) { source -> retrySource(source); activeRequestJob }
+                retrySearchAfterReconnect(mutableState, requests::retry) { source -> requests.retrySource(source); requests.activeRequestJob }
             }
         }
     }
@@ -206,13 +178,13 @@ class SearchViewModel internal constructor(
 
             SearchAction.EndSavedSearchEdit -> endSavedSearchEdit()
 
-            is SearchAction.RetrySource -> retrySource(action.source)
+            is SearchAction.RetrySource -> requests.retrySource(action.source)
 
-            SearchAction.Retry -> retry()
+            SearchAction.Retry -> requests.retry()
 
             SearchAction.LoadNextPage -> loadNextPage()
 
-            SearchAction.CancelActiveRequest -> cancelActiveRequest()
+            SearchAction.CancelActiveRequest -> requests.cancelActiveRequest()
 
             SearchAction.Restore -> restore()
 
@@ -260,7 +232,7 @@ class SearchViewModel internal constructor(
         val step = (if (back) current.history.stepBack(onScreen) else current.history.stepForward(onScreen)) ?: return
         if (!restoreDraft(step.target.query, step.target.sourceScope)) return
         mutableState.value = mutableState.value.copy(history = step.history)
-        runDraft(acceptance = SearchAcceptance.Step(step.target.scrollState))
+        requests.runDraft(acceptance = SearchAcceptance.Step(step.target.scrollState))
     }
 
     private fun applyDraftAction(action: SearchAction.DraftEdit) {
@@ -315,7 +287,7 @@ class SearchViewModel internal constructor(
             commitTagInput(pending)
             if (mutableState.value.query.draft == draftBefore) return
         }
-        runDraft(liveKind())
+        requests.runDraft(liveKind())
     }
 
     private fun liveKind() =
@@ -326,7 +298,7 @@ class SearchViewModel internal constructor(
         val request = current.execution.request
         val runsDraft = current.runsDraft
         val cancelsRequest = request != null && !request.isPage && !runsDraft
-        if (cancelsRequest) cancelActiveRequest()
+        if (cancelsRequest) requests.cancelActiveRequest()
         val supersedesFirstSearch = !current.content.hasExecutedSearch && (cancelsRequest || firstSearchSuperseded)
         if ((current.hasPendingChanges || supersedesFirstSearch) && !runsDraft) {
             firstSearchSuperseded = supersedesFirstSearch
@@ -351,7 +323,7 @@ class SearchViewModel internal constructor(
         }
         mutableState.value = reduction.state
         persistDraftQuery()
-        runDraft()
+        requests.runDraft()
     }
 
     private fun runAfterRestoration(search: () -> Unit) {
@@ -366,7 +338,7 @@ class SearchViewModel internal constructor(
     private fun applyHistoricalQuery(query: Query, sourceScope: SearchSourceScope, play: Boolean = false) {
         endSavedSearchEdit()
         if (!restoreDraft(query, sourceScope)) return
-        runDraft()
+        requests.runDraft()
         if (play) mutableState.value = mutableState.value.let { it.copy(playRequestId = it.execution.activeRequestId) }
     }
 
@@ -389,7 +361,7 @@ class SearchViewModel internal constructor(
         }
         if (!restoreDraft(action.query, scope, editingSavedSearchId = action.id)) return
         effectChannel.trySend(SearchEffect.OpenComposer)
-        runDraft()
+        requests.runDraft()
     }
 
     private fun endSavedSearchEdit() {
@@ -419,7 +391,7 @@ class SearchViewModel internal constructor(
 
     override fun loadNextPage() {
         val current = mutableState.value
-        if (current.content.canLoadMore && current.execution.continuation != null) launchPage()
+        if (current.content.canLoadMore && current.execution.continuation != null) requests.launchPage()
     }
 
     override fun retryPage() = onAction(SearchAction.Retry)
@@ -460,7 +432,7 @@ class SearchViewModel internal constructor(
     private fun scheduleMixedSearch() {
         val current = mutableState.value
         if (!current.hasCommittedSearch) return
-        if (current.execution.request?.isPage == false) cancelActiveRequest()
+        if (current.execution.request?.isPage == false) requests.cancelActiveRequest()
         liveSearch.schedule(singleSource = false)
     }
 
@@ -486,7 +458,7 @@ class SearchViewModel internal constructor(
         persistDraftQuery()
         val requiresRetry = hadExecutedSearch && (settingsChanged || sourcesChanged || draftChanged || appliedChanged)
         if (requiresRetry && scheduleRetry) {
-            rerunApplied(
+            requests.rerunApplied(
                 relatedResetReason = "environment: runtime=$settingsChanged sources=$sourcesChanged " +
                     "draft=$draftChanged applied=$appliedChanged",
             )
@@ -524,191 +496,6 @@ class SearchViewModel internal constructor(
         effectChannel.send(coordinator.directNhentaiGalleryEffect(galleryId, mutableState.value.content.results))
     }
 
-    private fun resumeSearchIfNeeded(keepsDraft: Boolean = false) {
-        val current = mutableState.value
-        if (
-            current.execution.activeRequestId != null ||
-            !current.content.hasExecutedSearch ||
-            (current.hasPendingChanges && !keepsDraft) ||
-            current.content.results.isNotEmpty()
-        ) {
-            return
-        }
-        rerunApplied(paintCachedFirstPage = true)
-    }
-
-    private fun runDraft(
-        kind: SearchRequestKind = SearchRequestKind.REPLACE,
-        acceptance: SearchAcceptance = SearchAcceptance.Settled,
-    ) {
-        val query = mutableState.value.query
-        launchRootSearch(kind, query.draft, query.draftSourceScope, acceptance)
-    }
-
-    private fun rerunApplied(
-        relatedResetReason: String = "root search (${SearchRequestKind.RETRY})",
-        paintCachedFirstPage: Boolean = false,
-    ) {
-        val query = mutableState.value.query
-        launchRootSearch(
-            SearchRequestKind.RETRY, query.applied, query.appliedSourceScope,
-            acceptance = null, relatedResetReason, paintCachedFirstPage,
-        )
-    }
-
-    private fun launchRootSearch(
-        kind: SearchRequestKind,
-        query: Query,
-        sourceScope: SearchSourceScope,
-        acceptance: SearchAcceptance?,
-        relatedResetReason: String = "root search ($kind)",
-        paintCachedFirstPage: Boolean = false,
-    ) {
-        relatedPosts.clear(relatedResetReason)
-        liveSearch.cancel()
-        firstSearchSuperseded = false
-        cancelActiveRequest()
-        val executionKey = searchExecutionKey(query, sourceScope)
-        acceptance?.let {
-            settlement.begin(settle = it == SearchAcceptance.Settled, steppedTo = executionKey.takeIf { _ -> it is SearchAcceptance.Step })
-        }
-        val request = SearchRequest(++nextRequestId, kind, query, sourceScope, executionKey)
-        reduce(SearchStateChange.BeginRequest(request))
-        launchRequest(request, failureMessage = "Search failed", timeoutMessage = ROOT_REQUEST_TIMEOUT_MESSAGE) {
-            if (paintCachedFirstPage) {
-                val posts = executionService.cachedFirstPage(request.executionKey, sourcesFor(request.sourceScope).enabled)
-                reduce(SearchStateChange.ShowCachedFirstPage(request.id, posts))
-            }
-            executeRootRequest(request, acceptance)
-        }
-    }
-
-    private fun launchRequest(
-        request: SearchRequest,
-        failureMessage: String,
-        timeoutMessage: String = failureMessage,
-        block: suspend CoroutineScope.() -> Unit,
-    ) {
-        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            try {
-                runCatchingUnlessCallerCancelled { block() }.onFailure { error ->
-                    val message = if (error is TimeoutCancellationException) timeoutMessage else error.message ?: failureMessage
-                    reduce(SearchStateChange.RequestFailed(request.id, message))
-                }
-            } finally {
-                if (!isActive) reduce(SearchStateChange.RequestCancelled(request.id))
-            }
-        }
-        activeRequestJob = job
-        job.invokeOnCompletion { if (activeRequestJob === job) activeRequestJob = null }
-        job.start()
-    }
-
-    private suspend fun executeRootRequest(request: SearchRequest, acceptance: SearchAcceptance?) =
-        withTimeout(rootRequestTimeoutMs) {
-            val publisher = RootResultPublisher(request, acceptance)
-            val sources = sourcesFor(request.sourceScope)
-            val result = executionService.executeInitial(request.query, request.sourceScope, sources) { partial ->
-                if (mutableState.value.showsPartialResults(request.id, partial) &&
-                    publisher.publish(partial, SearchStateChange.PartialResult(request.id, partial)) && acceptance != null
-                ) {
-                    settlement.partial(partial)
-                }
-            }
-            coroutineContext.ensureActive()
-            if (!mutableState.value.admits(request.id, result.executionKey)) {
-                reduce(SearchStateChange.RequestCancelled(request.id))
-                return@withTimeout
-            }
-            if (!publisher.publish(result, SearchStateChange.RootResult(request.id, result))) return@withTimeout
-            rememberFirstPage(result)
-            persistDraftQuery()
-            if (acceptance != null) settlement.answered(result)
-        }
-
-    private inner class RootResultPublisher(
-        private val request: SearchRequest,
-        acceptance: SearchAcceptance?,
-    ) {
-        private var pendingAcceptance = acceptance
-
-        suspend fun publish(result: SearchExecutionResult, change: SearchStateChange): Boolean {
-            val acceptance = pendingAcceptance
-            if (acceptance != null) persistence.saveAppliedSearch(result)
-            if (!mutableState.value.admits(request.id, result.executionKey)) return false
-            val previous = mutableState.value
-            reduce(change)
-            pendingAcceptance = null
-            if (acceptance != null) showAcceptedSearch(previous, acceptance)
-            return true
-        }
-    }
-
-    private fun rememberFirstPage(result: SearchExecutionResult) {
-        if (result is SearchExecutionResult.Success && result.posts.isNotEmpty()) {
-            viewModelScope.launch { executionService.rememberFirstPage(result.executionKey, result.posts) }
-        }
-    }
-
-    private fun showAcceptedSearch(previous: SearchUiState, acceptance: SearchAcceptance) {
-        persistence.saveAcceptedSearch(mutableState.value.query)
-        settlement.shown(previous, persistence.savedScroll ?: SearchScrollState(0, 0))
-        val restoredPlace = (acceptance as? SearchAcceptance.Step)?.scrollState
-        val scrollState = restoredPlace ?: SearchScrollState(0, 0)
-        persistence.saveScroll(scrollState)
-        reduce(
-            if (restoredPlace != null) SearchStateChange.RouteEntryScrollRestorationRequested(scrollState)
-            else SearchStateChange.ScrollResetRequested,
-        )
-    }
-
-    private fun retry() {
-        val current = mutableState.value
-        if (current.content.error?.requestKind == SearchRequestKind.PAGE) {
-            launchPage(current.execution.pageRetrySource)
-        } else {
-            rerunApplied()
-        }
-    }
-
-    private fun retrySource(source: SourceKey) {
-        val current = mutableState.value
-        if (current.execution.activeRequestId != null || current.content.statuses.none {
-            it.source == source && it.state == com.theoriacodex.domain.orchestration.SourceRunState.FAILED
-        }) return
-        launchPage(source)
-    }
-
-    private fun launchPage(retrySource: SourceKey? = null) {
-        val current = mutableState.value
-        val continuation = current.execution.continuation
-        cancelActiveRequest()
-        val request = SearchRequest(
-            id = ++nextRequestId,
-            kind = SearchRequestKind.PAGE,
-            query = continuation?.query ?: current.query.applied,
-            sourceScope = current.query.appliedSourceScope,
-            executionKey = continuation?.executionKey ?: current.query.appliedQueryHash,
-        )
-        reduce(SearchStateChange.BeginRequest(request, retrySource))
-        launchRequest(request, failureMessage = "Could not load more results") {
-            val result = if (retrySource == null) executionService.executePage(requireNotNull(continuation))
-            else executionService.retrySource(
-                request.query, request.sourceScope, sourcesFor(request.sourceScope), continuation, retrySource,
-            )
-            coroutineContext.ensureActive()
-            reduce(SearchStateChange.PageResult(request.id, result))
-        }
-    }
-
-    private fun cancelActiveRequest() {
-        val requestId = mutableState.value.execution.activeRequestId
-        if (requestId != null) settlement.superseded()
-        activeRequestJob?.cancel(CancellationException("Search route request cancelled"))
-        activeRequestJob = null
-        requestId?.let { reduce(SearchStateChange.RequestCancelled(it)) }
-    }
-
     private fun restore() {
         if (restoring.isBusy) return
         if (mutableState.value.restoration is SearchRestorationUiState.Restored) return
@@ -740,9 +527,9 @@ class SearchViewModel internal constructor(
                 if (pendingSearch != null) {
                     pendingSearch()
                 } else if (environmentChanged) {
-                    rerunApplied()
+                    requests.rerunApplied()
                 } else {
-                    resumeSearchIfNeeded(keepsDraft = true)
+                    requests.resumeSearchIfNeeded(keepsDraft = true)
                 }
             }.onFailure { error ->
                 reduce(
@@ -780,7 +567,7 @@ class SearchViewModel internal constructor(
             draftStaged = false
             runAfterRestoration(::scheduleLiveSearch)
         }
-        resumeSearchIfNeeded()
+        requests.resumeSearchIfNeeded()
     }
 
     private fun requestRouteEntryScrollRestoration() {
@@ -829,19 +616,10 @@ class SearchViewModel internal constructor(
         effectChannel.close()
     }
 
-    private sealed interface SearchAcceptance {
-        data object Live : SearchAcceptance
-
-        data object Settled : SearchAcceptance
-
-        data class Step(val scrollState: SearchScrollState) : SearchAcceptance
-    }
-
     private companion object {
         const val DEFAULT_AUTOCOMPLETE_DELAY_MS = 300L
         const val DEFAULT_ROOT_REQUEST_TIMEOUT_MS = 60_000L
         const val SEARCH_PERSISTENCE_KEY = "search-persistence"
-        const val ROOT_REQUEST_TIMEOUT_MESSAGE = "Search timed out. Check your connection and try again."
     }
 }
 
@@ -858,13 +636,3 @@ private val SearchAction.editsSearch: Boolean
 
         else -> false
     }
-
-private fun SearchUiState.viewerFeed() = ViewerFeedSnapshot(
-    queryHash = query.appliedQueryHash.takeIf(String::isNotBlank),
-    results = content.results,
-    canLoadMore = content.canLoadMore,
-    loadingMore = loadingMore,
-    pageFailed = !loadingMore && content.error?.requestKind == SearchRequestKind.PAGE,
-    retainedLikedPostIds = relatedPosts.retainedLikedPostIds,
-    relatedPosts = relatedPosts,
-)

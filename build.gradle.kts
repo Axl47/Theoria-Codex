@@ -163,7 +163,6 @@ subprojects {
         dependencies.add("detektPlugins", project(":detekt-rules"))
         extensions.configure<DetektExtension> {
             config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-            baseline.set(rootProject.layout.projectDirectory.file("config/detekt/baseline-${project.name}.xml"))
             basePath.set(rootProject.layout.projectDirectory)
             buildUponDefaultConfig.set(true)
             // Kotlin FIR/PSI analysis must not traverse the same source tree concurrently.

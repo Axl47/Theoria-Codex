@@ -104,7 +104,7 @@ class MihonSeriesSource(private val source: Source, host: HostServices) : Series
         return SManga.create().apply {
             url = series.id.address
             title = series.title
-            thumbnail_url = series.coverUrl?.substringBefore(ExtensionImages.FRAGMENT)
+            thumbnail_url = series.coverUrl?.withoutLegacyTag()
             author = series.author
             genre = series.genres.joinToString().takeIf(String::isNotBlank)
             memo = sourceMemo(series.memo)
