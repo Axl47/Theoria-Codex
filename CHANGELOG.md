@@ -71,6 +71,8 @@
 
 ### Fixed
 
+- Playing a queued post while you browse More like this no longer reorders your feed: the next swipe goes on from the post you opened it on. Before, it could go back to posts you had already passed.
+- More like this on a feed post you played from the queue goes on with your feed afterwards. Before, the Viewer could stop at the last related post.
 - TalkBack now reads a failed search's error aloud when it appears. Before, only For You and creator pages did.
 - Closing a post you opened from a creator's page and going Back again at once no longer shows the first Viewer without its controls or ignores the next Back.
 - Pressing Back twice quickly in a Viewer that has no card to return to now goes back two screens. Before, the second press was lost. A Back pressed while the Viewer closes for a search, a creator's page or another post now also waits until it is gone.
