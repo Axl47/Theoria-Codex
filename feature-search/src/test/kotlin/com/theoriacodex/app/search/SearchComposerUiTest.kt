@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -166,6 +167,19 @@ class SearchComposerUiTest {
         compose.onNodeWithText("Update", substring = true).assertDoesNotExist()
     }
 
+    @Config(qualifiers = "w320dp-h470dp")
+    @Test fun `Save asks for a name, suggesting one, before it saves the search on screen`() {
+        var saved: String? = null
+        open(SourceKey.GELBOORU, emptyList(), include = emptyList(), savedSearches = {
+            ComposerSavedSearches(action = ComposerSavedSearchAction.Save("mika", onSave = { saved = it }))
+        })
+        compose.onNodeWithText("Save").performClick()
+        compose.runOnIdle { assertNull(saved) }
+        compose.onAllNodesWithText("Save").onLast().performClick()
+        compose.onNodeWithText("Save search").assertDoesNotExist()
+        compose.runOnIdle { assertEquals("mika", saved) }
+    }
+
     @Test fun `the composer menu opens Filter and sort (ADR 0218)`() {
         var opened = 0
         val state = SearchUiState()
@@ -246,6 +260,32 @@ class SearchComposerUiTest {
         compose.onNodeWithText("Save the “or” group").performClick()
         compose.onNodeWithText("Save").performClick()
         compose.runOnIdle { assertEquals(null, saved?.third) }
+    }
+
+    @Config(qualifiers = "w320dp-h470dp")
+    @Test fun `long-pressing a saved tag removes it, and a group can also be renamed`() {
+        val group = FavoriteTagEntry(SourceKey.GELBOORU, listOf("cat_ears", "dog_ears"))
+        val single = FavoriteTagEntry(SourceKey.GELBOORU, "red_hair")
+        val edits = mutableListOf<String>()
+        open(
+            SourceKey.GELBOORU, emptyList(), include = emptyList(),
+            savedTags = ComposerSavedTags(
+                listOf(single, group),
+                onRemove = { _, tags -> edits += "remove $tags" },
+                onRename = { _, tags, name -> edits += "rename $tags to $name" },
+            ),
+        )
+        compose.onNodeWithText(single.label).performTouchInput { longClick() }
+        compose.onNodeWithText("Rename").assertDoesNotExist()
+        compose.onNodeWithText("Remove from saved tags").performClick()
+
+        compose.onNodeWithText(group.label).performTouchInput { longClick() }
+        compose.onNodeWithText("Rename").performClick()
+        compose.onNodeWithText("Name (optional)").performTextInput("Ears")
+        compose.onNodeWithText("Save").performClick()
+
+        compose.onNodeWithText("Name (optional)").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf("remove [red_hair]", "rename [cat_ears, dog_ears] to Ears"), edits) }
     }
 
     @Test fun `a saved tag matching the typed text leads the suggestions with a star`() {
