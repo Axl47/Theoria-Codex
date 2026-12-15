@@ -640,6 +640,7 @@ internal class TheoriaShell(
                     container.customSites.requestKeyEntry(deepLink.source.id)
                     owners.settings.onAction(SettingsAction.OpenCustomSites)
                 }
+                SharedPostFix.OPEN_SITES -> owners.settings.onAction(SettingsAction.OpenCustomSites)
                 SharedPostFix.VERIFY -> owners.siteChecks.open(deepLink.source) { scope.launch { openExternalPost(deepLink) } }
                 null -> Unit
             }
