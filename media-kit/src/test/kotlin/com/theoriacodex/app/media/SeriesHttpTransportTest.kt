@@ -15,6 +15,8 @@ import com.theoriacodex.data.repository.HlsRendition
 import com.theoriacodex.data.repository.HlsVariant
 import com.theoriacodex.data.repository.HttpStatusException
 import com.theoriacodex.data.repository.NoSpaceLeft
+import com.theoriacodex.data.repository.Opened
+import com.theoriacodex.data.repository.Resume
 import com.theoriacodex.data.repository.TransitFailed
 import com.theoriacodex.data.repository.UnsupportedAddress
 import java.io.IOException
@@ -26,6 +28,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -133,6 +136,70 @@ class SeriesHttpTransportTest {
 
         refused.forEach { assertTrue(it.toString(), it is TransitFailed) }
         assertEquals(listOf(null, null), kept)
+    }
+
+    @Test fun `a resumed request sends Range and If-Range and appends only an exact continuation from the same origin, and anything else is fetched whole (ADR 0298)`() = runTest {
+        val tag = "\"v1\""
+        StreamFixtureServer(mapOf("/v.mp4" to FixtureRoute.Tagged(video, tag))).use { elsewhere ->
+            val routes = mapOf("/v.mp4" to FixtureRoute.Tagged(video, tag), "/moved" to FixtureRoute.Redirect("${elsewhere.base}/v.mp4"))
+            StreamFixtureServer(routes).use { server ->
+                val size = video.size.toLong()
+                suspend fun resumed(resume: Resume, path: String = "/v.mp4"): Long {
+                    server.ranges.clear()
+                    val into = folder.newFile().apply { writeBytes(video.copyOf(2_000)) }
+                    val opened = mutableListOf<Opened>()
+                    val reports = mutableListOf<Long>()
+                    transport().file("${server.base}$path", STREAM_FIXTURE_HEADERS, into, resume = resume, onOpen = { opened += it }) { done, _ -> reports += done }
+                    assertArrayEquals(video, into.readBytes())
+                    assertEquals(opened.single().resumedFrom to size, reports.first() to reports.last())
+                    assertEquals(tag to size, opened.single().validator to opened.single().total)
+                    return opened.single().resumedFrom
+                }
+
+                val exact = Resume(offset = 1_000, validator = tag, total = size, origin = server.base)
+                assertEquals(1_000L, resumed(exact))
+                assertEquals(listOf("bytes=1000-"), server.ranges.toList())
+                assertEquals(tag, server.receivedHeaders.last()["if-range"])
+
+                assertEquals(0L, resumed(exact.copy(validator = "\"v0\"")))
+                assertEquals(listOf("bytes=1000-"), server.ranges.toList())
+
+                for (other in listOf(exact.copy(total = size + 1), exact.copy(offset = size), exact.copy(origin = elsewhere.base))) {
+                    assertEquals(0L, resumed(other))
+                    assertEquals(listOf("bytes=${other.offset}-", null), server.ranges.toList())
+                }
+                assertEquals(0L, resumed(exact, "/moved"))
+                assertEquals(listOf("bytes=1000-", null), server.ranges.toList())
+
+                val segment = folder.newFile()
+                transport().file("${server.base}/v.mp4", STREAM_FIXTURE_HEADERS, segment, range = 1_000L until 5_000L, resume = exact)
+                assertArrayEquals(video.copyOfRange(1_000, 5_000), segment.readBytes())
+                assertNull(server.receivedHeaders.last()["if-range"])
+            }
+        }
+    }
+
+    @Test fun `a strong ETag or a settled Last-Modified is a validator, and a weak ETag or a fresh Last-Modified is not (ADR 0298)`() = runTest {
+        suspend fun validator(vararg headers: Pair<String, String>): String? {
+            val answering = SeriesHttpTransport(
+                OkHttpClient.Builder().addInterceptor { chain ->
+                    Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("Fixture").body(ByteArray(100).toResponseBody())
+                        .apply { headers.forEach { (name, value) -> header(name, value) } }.build()
+                }.build(),
+                folder.root,
+            )
+            var opened: Opened? = null
+            answering.file("https://video.test/e.mp4", emptyMap(), folder.newFile(), onOpen = { opened = it })
+            return checkNotNull(opened).validator
+        }
+        val modified = "Last-Modified" to "Tue, 15 Dec 2026 10:00:00 GMT"
+        val settled = "Date" to "Tue, 15 Dec 2026 10:01:00 GMT"
+        val fresh = "Date" to "Tue, 15 Dec 2026 10:00:59 GMT"
+
+        assertEquals("\"v1\"", validator("ETag" to "\"v1\"", modified, settled))
+        assertEquals(modified.second, validator("ETag" to "W/\"v1\"", modified, settled))
+        assertEquals(modified.second, validator(modified, settled))
+        assertEquals(List<String?>(4) { null }, listOf(validator("ETag" to "W/\"v1\"", modified, fresh), validator(modified, fresh), validator(modified), validator()))
     }
 
     @Test fun `an inline data key is read without a request, within the same size cap (ADR 0290)`() = runTest {

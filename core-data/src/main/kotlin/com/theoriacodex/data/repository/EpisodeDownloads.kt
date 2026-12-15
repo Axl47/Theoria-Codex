@@ -97,14 +97,14 @@ internal class EpisodeDownloads(
             val video = ImageRef(url = null, localPath = null, mime = null, label = stream.label)
             val tasks = IdentityHashMap<ImageRef, suspend (File) -> String>()
             tasks[video] = { file -> progressive(stream, file) }
-            save(listOf(video), subtitles, tasks, parallel = 1)
+            save(PartialSave(directIdentity(stream.url), ::keepsPartial, reuses = { false }), listOf(video), subtitles, tasks, parallel = 1)
         }
 
         private suspend fun progressive(stream: MediaStream, file: File): String {
             val fetched = retried {
-                file.delete()
-                transport.file(stream.url, stream.headers, file) { done, total ->
-                    if (done == 0L && total != null && total + SPACE_MARGIN_BYTES > transport.freeBytes()) throw NoSpaceLeft()
+                val resume = ResumeNote.resume(file)
+                if (resume == null) startOver(file)
+                transport.file(stream.url, stream.headers, file, resume = resume, onOpen = { opened(it, file) }) { done, total ->
                     progress.report(total?.takeIf { it > 0L }?.let { done.toFloat() / it })
                 }
             }
@@ -113,7 +113,18 @@ internal class EpisodeDownloads(
                 val body = FetchedText(fetched.url, file.readBytes())
                 if (transport.playlist(body.text, body.url) != null) throw TurnedOutPlaylist(body)
             }
-            return found.meets(Tracks(video = true, audio = stream.separateAudio())).mime
+            return found.meets(Tracks(video = true, audio = stream.separateAudio())).mime.also { ResumeNote.delete(file) }
+        }
+
+        private fun opened(opened: Opened, file: File) {
+            if (opened.resumedFrom == 0L) startOver(file)
+            if (opened.total != null && opened.total - opened.resumedFrom + SPACE_MARGIN_BYTES > transport.freeBytes()) throw NoSpaceLeft()
+            if (opened.resumedFrom == 0L) ResumeNote.of(opened)?.write(file)
+        }
+
+        private fun startOver(file: File) {
+            file.delete()
+            ResumeNote.delete(file)
         }
 
         private suspend fun saveHls(stream: MediaStream, first: FetchedText) {
@@ -149,7 +160,6 @@ internal class EpisodeDownloads(
             val keys = Keys(stream)
             val preceding = Preceding(stream, keys)
             val done = AtomicInteger()
-            progress.report(0f)
             files.forEachIndexed { index, ref ->
                 val part = layout.files[index]
                 tasks[ref] = { file ->
@@ -164,7 +174,11 @@ internal class EpisodeDownloads(
                     part.mime
                 }
             }
-            save(playlists + files, subtitles, tasks, parallel = PARALLEL_SEGMENTS)
+            val partial = PartialSave(hlsIdentity(stream.label, choice, listOfNotNull(video, audio)), ::keepsPartial, reuses = files.toSet()::contains) { reused ->
+                done.set(reused)
+                progress.report(reused.toFloat() / files.size)
+            }
+            save(partial, playlists + files, subtitles, tasks, parallel = PARALLEL_SEGMENTS)
         }
 
         private suspend fun judged(part: HlsFile.Segment, file: File, preceding: Preceding): MediaFile? {
@@ -229,7 +243,13 @@ internal class EpisodeDownloads(
             throw SubtitleHeld(failure)
         }
 
-        private suspend fun save(media: List<ImageRef>, subtitles: List<Subtitle>, tasks: IdentityHashMap<ImageRef, suspend (File) -> String>, parallel: Int) {
+        private suspend fun save(
+            partial: PartialSave,
+            media: List<ImageRef>,
+            subtitles: List<Subtitle>,
+            tasks: IdentityHashMap<ImageRef, suspend (File) -> String>,
+            parallel: Int,
+        ) {
             val subtitleRefs = subtitles.map { subtitle ->
                 ImageRef(url = null, localPath = null, mime = subtitle.mime, label = subtitle.track.label).also { ref ->
                     tasks[ref] = { file -> file.writeBytes(subtitle.bytes); subtitle.mime }
@@ -239,7 +259,7 @@ internal class EpisodeDownloads(
             val post = request.post(refs)
             if (!store.manifestFits(post, refs, request.owner)) throw NotDownloadable()
             spaceChecked(transport) {
-                store.save(post, refs, request.owner, parallel = parallel) { ref, file -> checkNotNull(tasks[ref]).invoke(file) }
+                store.save(post, refs, request.owner, parallel = parallel, partial = partial) { ref, file -> checkNotNull(tasks[ref]).invoke(file) }
             }
         }
 
@@ -306,8 +326,6 @@ internal class EpisodeDownloads(
 
     private class TurnedOutPlaylist(val body: FetchedText) : IOException("The stream is a playlist")
 
-    private class SubtitleHeld(cause: IOException) : IOException("A subtitle could not be fetched", cause)
-
     companion object {
         const val SPACE_MARGIN_BYTES = 64L * 1024 * 1024
         const val SUBTITLE_MAX_BYTES = 2 * 1024 * 1024
@@ -369,7 +387,7 @@ private fun MediaStream.separateAudio(): Boolean = audioTracks.any { it.url.isNo
 
 private val HLS_MIMES = setOf(HLS_MIME, "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl")
 
-private fun String.addressPath(): String = substringBefore('#').substringBefore('?').lowercase(Locale.ROOT)
+private fun String.addressPath(): String = withoutQuery().lowercase(Locale.ROOT)
 
 fun offlineEntryMedia(media: List<ImageRef>): EntryMedia {
     val playable = media.firstOrNull()?.takeIf { it.isPlayableFile() } ?: return EntryMedia.Pages(media)
