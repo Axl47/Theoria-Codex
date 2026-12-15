@@ -45,6 +45,7 @@
 
 ### Changed
 
+- Saving a Pixiv animation as a video finishes faster, with the same picture and timing.
 - Clearing History while a source filter is active now asks for confirmation before clearing all sources.
 
 - The Viewer's controls and playback menu hide five seconds after your last touch, key press or mouse movement, so they no longer disappear while you use a keyboard or mouse.
