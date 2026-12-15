@@ -153,6 +153,8 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
 
     override fun subtitle(bytes: ByteArray, vararg locations: String): String? = probe.subtitle(bytes, locations)
 
+    override fun webvttSegment(bytes: ByteArray): Boolean = probe.webvttSegment(bytes)
+
     override fun decodable(codecs: String?): Boolean = probe.decodable(codecs)
 
     override fun freeBytes(): Long = storage.apply { mkdirs() }.usableSpace
@@ -291,9 +293,11 @@ private fun HlsMultivariantPlaylist.toModel() = HlsMultivariant(
             audioGroup = variant.audioGroupId,
             codecs = format.codecs,
             resolution = if (format.width > 0 && format.height > 0) "${format.width}x${format.height}" else null,
+            subtitleGroup = variant.subtitleGroupId,
         )
     },
     audio = listOfNotNull(muxedAudioFormat?.muxedRendition()) + audios.map { HlsRendition(it.url.toString(), it.groupId, it.name, it.format.isDefault()) },
+    subtitles = subtitles.map { HlsRendition(it.url?.toString(), it.groupId, it.name, it.format.isDefault(), it.format.language) },
 )
 
 private fun Format.muxedRendition(): HlsRendition? {

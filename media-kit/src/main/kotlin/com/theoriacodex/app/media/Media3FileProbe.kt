@@ -25,6 +25,7 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
+import androidx.media3.extractor.text.webvtt.WebvttParserUtil
 import com.theoriacodex.data.repository.MediaFile
 import com.theoriacodex.domain.model.sniffedSubtitleMimeType
 import com.theoriacodex.domain.model.subtitleMimeType
@@ -87,6 +88,8 @@ internal class Media3FileProbe {
 
     fun subtitle(bytes: ByteArray, locations: Array<out String>): String? =
         (listOf(sniffedSubtitleMimeType(bytes)) + locations.map(::subtitleMimeType)).filterNotNull().distinct().firstOrNull { cued(it, bytes) }
+
+    fun webvttSegment(bytes: ByteArray): Boolean = WebvttParserUtil.isWebvttHeaderLine(ParsableByteArray(bytes))
 
     fun decodable(codecs: String?): Boolean = codecs.orEmpty().split(',').map(String::trim).filter(String::isNotEmpty).all { codec ->
         val mime = MimeTypes.getMediaMimeType(codec)

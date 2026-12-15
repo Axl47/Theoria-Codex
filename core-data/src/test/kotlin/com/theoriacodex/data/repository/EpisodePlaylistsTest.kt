@@ -77,6 +77,39 @@ class EpisodePlaylistsTest {
         assertEquals(listOf("video/mp2t", "video/mp2t", "audio/aac", "audio/aac"), layout.files.map { it.mime })
     }
 
+    @Test fun `the local multivariant list names subtitle renditions with or without separate audio, and numbers playlists before files (ADR 0298)`() {
+        fun subtitles(name: String?, language: String?, vararg segments: String) =
+            HlsSubtitles(HlsRendition("$HOST/subs.m3u8", "text", name, default = true, language), media(*segments.map { segment(it) }.toTypedArray()), segments.map { it.encodeToByteArray() })
+        val renditions = listOf(subtitles("Full \"CC\"", "en", "en1.webvtt", "en2.webvtt"), subtitles(null, "e\"s", "es.webvtt"), subtitles(" ", null, "x.webvtt"))
+        val variant = HlsVariant("$HOST/video.m3u8", 2_000_000, "aud", "avc1.64001f", "1920x1080", subtitleGroup = "text")
+        val audio = HlsRendition("$HOST/audio.m3u8", "aud", "Japanese", true)
+        val choice = chooseVariant(HlsMultivariant(listOf(variant), listOf(audio), renditions.map { it.rendition } + renditions.first().rendition.copy(group = "other")), VideoQuality.BEST, metered = false)
+        assertEquals(renditions.map { it.rendition }, choice?.subtitles)
+
+        val muxed = hlsLayout(choice, media(segment("v1.ts"), segment("v2.ts")), null, renditions)
+
+        val lines = muxed.playlists.first().lines()
+        assertEquals(
+            listOf(
+                "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Full CC\",LANGUAGE=\"en\",DEFAULT=NO,AUTOSELECT=YES,URI=\"2.m3u8\"",
+                "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"es\",LANGUAGE=\"es\",DEFAULT=NO,AUTOSELECT=YES,URI=\"3.m3u8\"",
+                "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Subtitles 3\",DEFAULT=NO,AUTOSELECT=YES,URI=\"4.m3u8\"",
+                "#EXT-X-STREAM-INF:BANDWIDTH=2000000,CODECS=\"avc1.64001f\",RESOLUTION=1920x1080,SUBTITLES=\"subs\"",
+                "1.m3u8",
+            ),
+            lines.drop(2).filter { it.isNotEmpty() },
+        )
+        fun files(playlist: String) = playlist.lines().filterNot { it.startsWith("#") || it.isEmpty() }
+        assertEquals(listOf(listOf("5.ts", "6.ts"), listOf("7.vtt", "8.vtt"), listOf("9.vtt"), listOf("10.vtt")), muxed.playlists.drop(1).map(::files))
+        assertEquals(listOf("en1.webvtt", "en2.webvtt", "es.webvtt", "x.webvtt"), muxed.subtitles.map { it.decodeToString() })
+
+        val separate = hlsLayout(choice, media(segment("v1.ts")), media(segment("a1.aac")), renditions.take(1))
+
+        assertTrue(separate.playlists.first().contains(",AUDIO=\"audio\",SUBTITLES=\"subs\"\n1.m3u8\n"))
+        assertEquals(listOf("URI=\"2.m3u8\"", "URI=\"3.m3u8\""), Regex("URI=\"[^\"]*\"").findAll(separate.playlists.first()).map { it.value }.toList())
+        assertEquals(listOf(listOf("4.ts"), listOf("5.aac"), listOf("6.vtt", "7.vtt")), separate.playlists.drop(1).map(::files))
+    }
+
     @Test fun `the variant's audio group uses its default rendition, else the first, and saves it apart only when it has an address (ADR 0255)`() {
         val variant = HlsVariant("$HOST/v.m3u8", 1_000_000, "aud", null, null)
         val renditions = listOf(

@@ -118,6 +118,8 @@ private class FixturePages(private val write: suspend (String, File) -> String) 
 
     override fun subtitle(bytes: ByteArray, vararg locations: String): String? = null
 
+    override fun webvttSegment(bytes: ByteArray): Boolean = false
+
     override fun decodable(codecs: String?): Boolean = true
 
     override fun freeBytes(): Long = Long.MAX_VALUE
