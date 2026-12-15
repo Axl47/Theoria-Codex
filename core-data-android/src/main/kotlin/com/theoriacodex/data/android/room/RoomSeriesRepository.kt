@@ -14,8 +14,10 @@ import com.theoriacodex.data.repository.SeriesYearActivity
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.carryProgress
+import com.theoriacodex.data.repository.chapterArrivals
 import com.theoriacodex.data.repository.continueChapter
 import com.theoriacodex.data.repository.groupLabel
+import com.theoriacodex.data.repository.release
 import com.theoriacodex.data.repository.unitInput
 import com.theoriacodex.data.repository.withProgress
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -142,29 +144,30 @@ class RoomSeriesRepository(
         val current = entries.distinctBy { it.address }
         val listed = current.mapTo(HashSet()) { it.address }
         val known = dao.allEntries(id.source.id, id.address).map(SeriesEntryEntity::toStored).associateBy { it.entry.address }
-        val moved = movedEntries(current.partition { it.address in known }, known.values.filter { it.entry.address !in listed })
-        val newEntries = current.filter { it.address !in known && it.address !in moved }
+        val unlisted = known.values.filter { it.entry.address !in listed }
+        val moved = movedEntries(current.partition { it.address in known }, unlisted)
+        val before = known.filterKeys { it in listed } + moved
+        val arrivals = chapterArrivals(stored, current, before, unlisted.filter { it !in moved.values })
         val announced = when {
-            newEntries.size != current.size -> newEntries
-            known.isEmpty() -> datedAfterFollowing(stored, newEntries)
+            before.isNotEmpty() -> arrivals.chapters
+            known.isEmpty() -> datedAfterFollowing(stored, arrivals.chapters)
             else -> emptyList()
         }
-        val heldBack = (newEntries - announced.toSet()).mapTo(HashSet()) { it.address }
+        val heldBack = (arrivals.chapters - announced.toSet()).flatten().mapTo(HashSet()) { it.address }
         val earliest = if (known.isEmpty()) stored.followedAtEpochMs ?: now else known.values.minOf { it.firstSeenAtEpochMs }
         val heldBackAt = minOf(now, earliest, stored.followedAtEpochMs?.takeIf { stored.followed } ?: now)
         val rows = current.mapIndexed { order, entry ->
             val kept = known[entry.address]
-            val before = kept ?: moved[entry.address]
             val listed = if (entry.memo == null && kept?.entry?.memo != null) entry.copy(memo = kept.entry.memo) else entry
-            (before?.copy(entry = listed, sourceOrder = order)
-                ?: StoredSeriesEntry(listed, order, firstSeenAtEpochMs = if (entry.address in heldBack) heldBackAt else now))
+            val firstSeen = arrivals.inherited[entry.address] ?: if (entry.address in heldBack) heldBackAt else now
+            before[entry.address]?.copy(entry = listed, sourceOrder = order) ?: StoredSeriesEntry(listed, order, firstSeenAtEpochMs = firstSeen)
         }
-        val dropped = known.values.filter { it.entry.address !in listed && it.sourceOrder != NOT_LISTED }.map { it.copy(sourceOrder = NOT_LISTED) }
+        val dropped = unlisted.filter { it.sourceOrder != NOT_LISTED }.map { it.copy(sourceOrder = NOT_LISTED) }
         val reopened = moved.entries.firstOrNull { it.value.entry.address == stored.lastOpenedEntry }?.key
         dao.upsertSeries(stored.copy(lastOpenedEntry = reopened ?: stored.lastOpenedEntry, checkedAtEpochMs = now).toEntity())
         val changed = (rows + dropped).filter { it != known[it.entry.address] }
         if (changed.isNotEmpty()) dao.upsertEntries(changed.map { it.toEntity(id) })
-        return announced
+        return announced.map { it.first() }
     }
 
     override suspend fun setFollowed(id: SeriesId, followed: Boolean) = update(id) {
@@ -281,9 +284,6 @@ class RoomSeriesRepository(
     }
 }
 
-private data class Release(val number: Float, val translatorGroup: String?, val season: String?)
-
-private val SeriesEntry.release: Release? get() = number?.let { Release(it, translatorGroup, season) }
 
 private fun StoredSeriesEntry.withReadState(targets: Set<String>?, read: Boolean): StoredSeriesEntry? {
     if (targets != null && entry.address !in targets) return null
@@ -301,9 +301,9 @@ private fun movedEntries(listed: Pair<List<SeriesEntry>, List<SeriesEntry>>, dro
     }.toMap()
 }
 
-private fun datedAfterFollowing(stored: StoredSeries, entries: List<SeriesEntry>): List<SeriesEntry> {
+private fun datedAfterFollowing(stored: StoredSeries, chapters: List<List<SeriesEntry>>): List<List<SeriesEntry>> {
     val since = (stored.followedAtEpochMs ?: return emptyList()) - DATE_SLACK_MS
-    return entries.filter { entry -> entry.uploadedAtEpochMs?.let { it > since } == true }
+    return chapters.filter { copies -> copies.mapNotNull { it.uploadedAtEpochMs }.minOrNull()?.let { it > since } == true }
 }
 
 private const val DATE_SLACK_MS = 24 * 60 * 60 * 1_000L
@@ -366,7 +366,7 @@ private fun List<SeriesCheckRow>.toFacts(): List<SeriesCheckFacts> = groupBy { i
         rows.first().attemptedAtEpochMs,
         rows.mapNotNull { row ->
             val firstSeen = row.firstSeenAtEpochMs ?: return@mapNotNull null
-            EntryFacts(row.number, row.translatorGroup, row.uploadedAtEpochMs, firstSeen, row.read == true, (row.sourceOrder ?: 0) >= 0)
+            EntryFacts(row.number, row.translatorGroup, row.uploadedAtEpochMs, firstSeen, row.read == true, (row.sourceOrder ?: 0) >= 0, row.season)
         },
     )
 }

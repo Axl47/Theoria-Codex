@@ -43,6 +43,10 @@ data class StoredSeriesEntry(
     val pageOffset: Float? get() = pageFraction?.takeIf { it.page == position && position > 0 }?.fraction
 }
 
+data class Release(val number: Float, val translatorGroup: String?, val season: String?)
+
+val SeriesEntry.release: Release? get() = number?.let { Release(it, translatorGroup, season) }
+
 data class PageFraction(val page: Long, val fraction: Float) {
     companion object {
         fun of(page: Long, fraction: Float?): PageFraction? = fraction?.takeIf { it.isFinite() }?.let { PageFraction(page, it.coerceIn(0f, 1f)) }

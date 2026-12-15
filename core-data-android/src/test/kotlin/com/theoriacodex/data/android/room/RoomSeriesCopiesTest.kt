@@ -3,6 +3,8 @@ package com.theoriacodex.data.android.room
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.data.checks.SeriesArrival
+import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
@@ -104,6 +106,36 @@ class RoomSeriesCopiesTest {
         }
 
         assertEquals("/o/2", repository.observeResumableSeries().first().firstOrNull()?.entry?.entry?.address)
+    }
+
+    @Test
+    fun `the check inputs count a chapter once across its copies, read once any copy is, also for copies stored before arrivals were shared (ADR 0291)`() = runTest {
+        repository.store(series)
+        repository.setFollowed(id, true)
+        database.seriesDao().upsertEntries(copies.mapIndexed { order, entry -> StoredSeriesEntry(entry, order, firstSeenAtEpochMs = 100L + order).toEntity(id) })
+
+        val unread = repository.observeCheckInputs().first().single()
+        repository.setEntriesRead(id, listOf("/c/2a"), read = true)
+        val read = repository.observeCheckInputs().first().single()
+
+        assertEquals(listOf(SeriesArrival(100L, false), SeriesArrival(101L, false), SeriesArrival(103L, false)), unread.arrivals.sortedBy { it.firstSeenAtEpochMs })
+        assertEquals(listOf(SeriesArrival(100L, false), SeriesArrival(101L, true), SeriesArrival(103L, false)), read.arrivals.sortedBy { it.firstSeenAtEpochMs })
+        assertEquals(1, read.readCount)
+    }
+
+    @Test
+    fun `a chapter read through a copy the source then drops stays read while another group's copy is listed (ADR 0291)`() = runTest {
+        repository.store(series, copies)
+        repository.setFollowed(id, true)
+        repository.setEntriesRead(id, listOf("/c/2a"), read = true)
+        val before = repository.observeCheckInputs().first().single()
+        now = 200L
+
+        repository.store(series, copies - copies[2])
+
+        val after = repository.observeCheckInputs().first().single()
+        assertEquals(2, after.arrivals.count { !it.read })
+        assertEquals(before.readCount, after.readCount)
     }
 
     private val copies = listOf(

@@ -6,6 +6,7 @@ import com.theoriacodex.domain.series.seriesKind
 data class ReadingChapter(val entry: StoredSeriesEntry, val copies: List<StoredSeriesEntry> = listOf(entry)) {
     val done: Boolean get() = copies.any { it.read }
     val addresses: List<String> get() = copies.map { it.entry.address }
+    val arrivedAtEpochMs: Long get() = copies.minOf { it.firstSeenAtEpochMs }
 }
 
 fun List<StoredSeriesEntry>.readingChapters(
@@ -37,6 +38,24 @@ internal fun <T> Iterable<T>.copyGroups(number: (T) -> Float?, group: (T) -> Str
         val groups = rows.map { groupLabel(group(it)) }
         rows.size > 1 && groups.none(String::isEmpty) && groups.toSet().size == rows.size
     }
+
+internal fun <T> List<T>.copiesKnown(delisted: List<T>, number: (T) -> Float?, group: (T) -> String?): Map<Float, List<T>> {
+    val carried = mapNotNullTo(HashSet()) { copyKey(number(it), group(it)) }
+    val named = delisted.distinctBy { copyKey(number(it), group(it)) }.filter { row -> copyKey(number(row), group(row))?.let { it !in carried } == true }
+    return (this + named).copyGroups(number, group)
+}
+
+internal fun <T> List<T>.chapters(copies: Map<Float, List<T>>, number: (T) -> Float?): List<List<T>> {
+    val emitted = HashSet<Float>()
+    return mapNotNull { row ->
+        val key = number(row)?.chapterKey
+        val group = key?.let(copies::get) ?: return@mapNotNull listOf(row)
+        group.takeIf { emitted.add(key) }
+    }
+}
+
+private fun copyKey(number: Float?, group: String?): Pair<Float, String>? =
+    number?.let { key -> groupLabel(group).takeIf(String::isNotEmpty)?.let { key.chapterKey to it } }
 
 private fun List<StoredSeriesEntry>.representative(
     preferredGroup: String?,
