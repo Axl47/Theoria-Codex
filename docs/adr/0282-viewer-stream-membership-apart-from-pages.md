@@ -27,6 +27,7 @@ A queued post the feed later supplies has one page, sits at the feed's position,
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPostNavigation.kt`: `viewerPostNavigation`, `streamAnchor`, `forOriginalNavigation`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSessionCoordinator.kt`: `newViewerPosts`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `appendSessionPosts`, `clearSession`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerLifecycle.kt`: `closingPresentation`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/ViewerRoute.kt`: `appendLiveSourcePosts`
 
 ## Guarded by

@@ -43,8 +43,8 @@ internal class ViewerScreenState {
     var timelineInteractionActive by mutableStateOf(false)
     var chromeShownForScrub by mutableStateOf(false)
     var relatedStripExpanded by mutableStateOf(false)
-    var pendingDismiss by mutableStateOf(false)
     var heldBack = false
+    var dismissAsked = false
 
     val saveFan = ViewerSaveFanState()
 
@@ -79,6 +79,7 @@ internal class ViewerControls(
     private val chromeVisible: State<Boolean>,
     private val opening: Boolean,
     private val returning: Boolean,
+    private val closing: State<Boolean>,
 ) {
     fun setInfoSheetVisible(visible: Boolean) = setPanelOpen(ViewerPanel.INFO, visible)
 
@@ -160,10 +161,12 @@ internal class ViewerControls(
         markInteraction()
     }
 
+    val dismissing: Boolean get() = closing.value || screen.dismissAsked
+
     fun requestDismiss() {
-        if (screen.pendingDismiss) return
+        if (dismissing) return
+        screen.dismissAsked = true
         onAction(ViewerAction.PrepareDismiss)
-        screen.pendingDismiss = true
     }
 }
 
@@ -175,8 +178,9 @@ internal fun rememberViewerControls(
     chromeVisible: State<Boolean>,
     opening: Boolean,
     returning: Boolean,
-): ViewerControls = remember(onAction, screen, overviewVisible, chromeVisible, opening, returning) {
-    ViewerControls(onAction, screen, overviewVisible, chromeVisible, opening, returning)
+    closing: State<Boolean>,
+): ViewerControls = remember(onAction, screen, overviewVisible, chromeVisible, opening, returning, closing) {
+    ViewerControls(onAction, screen, overviewVisible, chromeVisible, opening, returning, closing)
 }
 
 internal class ViewerSelection(
@@ -250,6 +254,10 @@ internal class ViewerFrame(
     val isLandscape: Boolean,
 ) {
     val chromeVisible: Boolean get() = chromeVisibleState.value
+
+    val closing = uiState.closing
+
+    val leaving = closing || returning
 
     val videoRepeats: Boolean = uiState.repeatsVideo
 
