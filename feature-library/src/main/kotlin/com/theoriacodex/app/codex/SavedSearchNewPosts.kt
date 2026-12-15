@@ -12,6 +12,7 @@ import com.theoriacodex.domain.model.SortMode
 class SavedSearchNewPostsChecker(
     private val store: UiRestoreRepository,
     private val savedSearches: suspend () -> List<SavedSearchEntry>,
+    private val clock: () -> Long = System::currentTimeMillis,
     private val firstPage: suspend (SavedSearchEntry) -> List<Post>?,
 ) {
     suspend fun checkIfStale(nowEpochMs: Long, due: (SavedSearchEntry) -> Boolean = { true }) {
@@ -21,6 +22,7 @@ class SavedSearchNewPostsChecker(
         recent.mapConcurrent(concurrency = 2) { entry ->
             if (!due(entry) || !claim(entry.id, saved, nowEpochMs)) return@mapConcurrent
             val ids = firstPage(entry.newestFirst())?.map { it.id.markKey() }
+            val arrivedAt = clock()
             val unchanged = savedSearches().any { it.id == entry.id && it.search == entry.search }
             store.updateSavedSearchNewPosts { state ->
                 when {
@@ -29,7 +31,7 @@ class SavedSearchNewPostsChecker(
                     ids == null -> state
                     else -> {
                         val kept = state.marks.filterKeys { it in saved }
-                        state.copy(marks = kept + (entry.id to (kept[entry.id] ?: NewPostMarks()).checked(ids, nowEpochMs) { it.substringBefore(':') }))
+                        state.copy(marks = kept + (entry.id to (kept[entry.id] ?: NewPostMarks()).checked(ids, arrivedAt) { it.substringBefore(':') }))
                     }
                 }
             }

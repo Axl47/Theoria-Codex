@@ -2,6 +2,7 @@ package com.theoriacodex.app.codex
 
 import com.theoriacodex.app.media.normalizeMediaUrl
 import com.theoriacodex.app.media.previewMediaDeliveryPlan
+import com.theoriacodex.data.repository.postCacheReadKeys
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
@@ -62,16 +63,14 @@ private fun MutableList<CodexCoverCandidate>.addPostCoverCandidates(
     thumbnailDirectory: File,
     thumbnailFiles: List<File>,
 ) {
-    val key = "${post.id.source.id}_${post.id.sourcePostId}"
-    thumbnailFiles
-        .firstOrNull { file ->
-            file.isFile && file.name.startsWith("$key.") && !file.name.endsWith(".url")
-        }
-        ?.let { add(CodexCoverCandidate.LocalFile(it)) }
-
-    val remotePointer = thumbnailDirectory.resolve("$key.url")
-    if (remotePointer.exists()) {
-        runCatching { remotePointer.readText().trim() }
+    val keys = postCacheReadKeys(post.id)
+    keys.forEach { key ->
+        thumbnailFiles
+            .firstOrNull { file -> file.isFile && file.name.startsWith("$key.") && !file.name.endsWith(".url") }
+            ?.let { add(CodexCoverCandidate.LocalFile(it)) }
+    }
+    keys.forEach { key ->
+        runCatching { thumbnailDirectory.resolve("$key.url").takeIf(File::exists)?.readText()?.trim() }
             .getOrNull()
             ?.takeIf(String::isNotBlank)
             ?.let { addLocationCandidate(post.id.source, it) }

@@ -38,7 +38,7 @@ Device lanes cannot reach production data or live providers unless the person ru
 - `app/src/androidTest/java/com/theoriacodex/app/live/LiveDataUsageSessionTest.kt`: `LiveDataUsageSessionTest`
 - `app/src/androidTest/java/com/theoriacodex/app/live/LiveLatencyBenchmarkTest.kt`: `LiveLatencyBenchmarkTest`
 - `app/src/androidTest/java/com/theoriacodex/app/live/ExtensionSourceLiveTest.kt`: `aFollowedSeriesForgetsItsNewestChapter`, `unreadSeries`
-- `app/src/androidTest/java/com/theoriacodex/app/viewer/BenchMediaServer.kt`: `BenchMediaServer`
+- `app/src/sharedTest/kotlin/com/theoriacodex/app/viewer/BenchMediaServer.kt`: `BenchMediaServer`
 - `app/src/androidTest/java/com/theoriacodex/app/viewer/MediaBufferingBenchmarkTest.kt`: `MediaBufferingBenchmarkTest`
 - `app/src/androidTest/java/com/theoriacodex/app/viewer/ViewerPageDecodeDeviceTest.kt`: `stripServer`
 - `app/src/androidTest/java/com/theoriacodex/app/media/PostDownloadProcessRecoveryDeviceTest.kt`: `PostDownloadProcessRecoveryDeviceTest`

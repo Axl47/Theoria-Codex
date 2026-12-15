@@ -72,7 +72,7 @@ class SharedPayloadSavedStateDeviceTest {
 
     @Test
     fun aPictureSharedToARunningAppNeverReachesSavedState_adr_0246() {
-        device.executeShellCommand("am start -W -n $component")
+        start()
         awaitShell()
         share()
         assertEquals(listOf(false), savedAfterLeaving())
@@ -93,9 +93,9 @@ class SharedPayloadSavedStateDeviceTest {
     }
 
     private fun sendText(text: String) {
-        device.executeShellCommand("am start -W -n $component")
+        start()
         awaitShell()
-        device.executeShellCommand("am start -W -n $component -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT $text")
+        start("-a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT $text")
         compose.waitForIdle()
         probe()
     }
@@ -103,11 +103,17 @@ class SharedPayloadSavedStateDeviceTest {
     private fun probe() = instrumentation.runOnMainSync { ViewModelProvider(open.single())[SavedStateProbe::class.java] }
 
     private fun share() {
-        device.executeShellCommand("am start -W -n $component -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM $picture")
+        start("-a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM $picture")
         awaitShell()
         compose.waitUntil(timeoutMillis = 30_000L) { compose.onAllNodesWithContentDescription("Close sheet").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         probe()
+    }
+
+    private fun start(arguments: String = "") {
+        val command = "am start -W -n $component $arguments".trimEnd()
+        val output = device.executeShellCommand(command)
+        assertTrue("$command printed:\n$output", output.lines().any { it.trim() == "Status: ok" })
     }
 
     private fun awaitShell() {

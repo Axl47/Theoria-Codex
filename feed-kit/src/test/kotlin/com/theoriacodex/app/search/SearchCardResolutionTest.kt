@@ -31,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -40,6 +41,7 @@ import org.robolectric.annotation.Config
 @Config(application = FeedCardActivationTest.PlayerApplication::class)
 class SearchCardResolutionTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val folder = TemporaryFolder()
 
     private val resolveCalls = mutableListOf<PostId>()
 
@@ -76,7 +78,10 @@ class SearchCardResolutionTest {
     fun `a failed video card retries when a refresh fixes its MIME at the same address (ADR 0268)`() {
         val pool = ApplicationProvider.getApplicationContext<FeedCardActivationTest.PlayerApplication>()
             .videoPlaybackInfrastructure.feedPreviewPlayerPool
-        val initialVideo = ImageRef("file:///missing/clip", null, "video/mp4")
+        val liveHlsPlaylistWithoutSegments = folder.newFile("clip").apply {
+            writeText("#EXTM3U\n#EXT-X-TARGETDURATION:60\n#EXT-X-MEDIA-SEQUENCE:0\n")
+        }
+        val initialVideo = ImageRef(liveHlsPlaylistWithoutSegments.absolutePath, null, "video/mp4")
         val initialPost = listPost(SourceKey.RULE34VIDEO).copy(
             full = initialVideo,
             media = listOf(initialVideo),

@@ -114,6 +114,11 @@ jobs:
         env: *connected-env
         with: *connected-emulator
 
+      # A skip keeps the job green, so each job lists its skips and skip-audit below fails on one that ran nowhere.
+      - name: Report skipped device tests
+        if: always()
+        run: python3 scripts/device_test_skips.py summarize --api ${{ matrix.api-level }} --part ${{ matrix.shard }}
+
       - name: Fail on connected-test failures
         if: steps.device-tests.outcome == 'failure' && steps.device-tests-retry.outcome == 'skipped'
         run: exit 1
@@ -238,9 +243,29 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  skip-audit:
+    name: Audit skipped device tests
+    needs: connected-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Download connected-test reports
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: connected-tests-api-*
+          path: build/skip-reports
+
+      # Keep the levels in step with connected-tests' api-level matrix.
+      - name: Fail on device tests skipped on every API level
+        run: python3 scripts/device_test_skips.py audit build/skip-reports --api 36 --api 37.0
+
   record:
     name: Record device result
-    needs: [connected-tests, release-acceptance]
+    needs: [connected-tests, release-acceptance, skip-audit]
     if: inputs.record && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5

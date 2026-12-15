@@ -40,6 +40,8 @@ data class FollowedCreator(
         )
 }
 
+data class CheckResult(val posts: List<Post>, val arrivedAtEpochMs: Long)
+
 data class RemovedFollow(val follow: FollowedCreator, val index: Int)
 
 data class RemovedFollows(val items: List<RemovedFollow>)
@@ -105,14 +107,14 @@ class CreatorFollowsRepository(internal val settings: SettingsRepository) {
         return claimed
     }
 
-    suspend fun recordChecks(results: Map<String, List<Post>?>, at: Long) {
+    suspend fun recordChecks(results: Map<String, CheckResult?>, at: Long) {
         if (results.isEmpty()) return
         settings.updateSettings { current -> current.copy(followedCreators = current.followedCreators.map { follow ->
             if (!results.containsKey(follow.membershipId)) return@map follow
             if ((follow.attemptedAtEpochMs ?: 0L) > at) return@map follow
-            val posts = results[follow.membershipId] ?: return@map follow.copy(attemptedAtEpochMs = at)
-            val ids = posts.filter { it.id.source == follow.creator.source }.map { it.id.sourcePostId }
-            follow.withMarks(follow.marks.checked(ids, at))
+            val result = results[follow.membershipId] ?: return@map follow.copy(attemptedAtEpochMs = at)
+            val ids = result.posts.filter { it.id.source == follow.creator.source }.map { it.id.sourcePostId }
+            follow.withMarks(follow.marks.checked(ids, result.arrivedAtEpochMs))
         }) }
     }
 
