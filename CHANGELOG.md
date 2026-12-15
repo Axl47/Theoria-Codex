@@ -38,6 +38,7 @@
 - Tap the left or right edge of a series chapter to turn the page; the centre shows or hides the controls, and a tap while the controls are showing only hides them.
 - A one-page chapter now has the page overview, so its reading mode can be changed.
 - When a video can't be read, the Diagnostics failure log and Media timing say what the site sent instead: its status, content type and whether it was a web page, an image or a cut-short video.
+- Creator links from Danbooru, AIBooru, Iwara and nhentai, and from Danbooru-type sites you added, now open the creator's page in Theoria, as Pixiv, Gelbooru and Hitomi links already did.
 
 ### Changed
 

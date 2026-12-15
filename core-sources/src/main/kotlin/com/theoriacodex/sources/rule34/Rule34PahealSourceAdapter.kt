@@ -283,6 +283,6 @@ private const val PAHEAL_THUMBNAIL_MIME = "image/jpeg"
 private val RULE34PAHEAL_DIMENSION_REGEX = Regex("""(\d+)\s*x\s*(\d+)""")
 private val RULE34PAHEAL_STYLE_WIDTH_REGEX = Regex("""width:\s*(\d+)px""")
 private val RULE34PAHEAL_STYLE_HEIGHT_REGEX = Regex("""height:\s*(\d+)px""")
-private const val RULE34PAHEAL_BASE_URL = "https://rule34.paheal.net"
+internal const val RULE34PAHEAL_BASE_URL = "https://rule34.paheal.net"
 private const val PAHEAL_LABEL = "rule34.paheal.net"
 private val PAHEAL_HEADERS = RULE34_BROWSER_HEADERS + ("Referer" to "$RULE34PAHEAL_BASE_URL/")
