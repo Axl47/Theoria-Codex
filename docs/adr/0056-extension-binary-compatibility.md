@@ -22,7 +22,7 @@ Extension APKs are compiled against Mihon's and Aniyomi's host libraries and cal
 - `asJsoup` is provided here; the library's other helpers (`parseAs`, `parallelMap*`) are inline and compile into each extension.
 - `Injekt` is a read-only stand-in registry bound only by the host runtime. `FullTypeReference` is subclassed anonymously by extensions to keep the type through erasure, and `TypeReference` keeps the name Aniyomi extensions call.
 - Each file under `eu.kanade.tachiyomi` is trimmed to the members extension binaries call; code that only the original apps used is not carried over. `ChapterRecognition` is reduced further, to reading a chapter number from a chapter's name for chapters whose extension leaves the number out.
-- The file-level `@Suppress("PropertyName", "VariableNaming", "FunctionName", "FunctionNaming")` on `SManga`, `SChapter`, `SAnime`, `SEpisode` and `Requests.kt` exists because binaries fix those member names.
+- The file-level `@Suppress("PropertyName")` or `@Suppress("FunctionName")` on `SManga`, `SChapter`, `SAnime`, `SEpisode` and `Requests.kt` exists because binaries fix those member names.
 
 ## Consequences
 

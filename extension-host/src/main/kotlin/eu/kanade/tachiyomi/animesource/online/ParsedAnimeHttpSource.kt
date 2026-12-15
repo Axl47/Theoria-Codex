@@ -11,7 +11,6 @@ import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
-@Suppress("TooManyFunctions")
 abstract class ParsedAnimeHttpSource : AnimeHttpSource() {
     override fun popularAnimeParse(response: Response): AnimesPage =
         listing(response, popularAnimeSelector(), popularAnimeNextPageSelector(), ::popularAnimeFromElement)

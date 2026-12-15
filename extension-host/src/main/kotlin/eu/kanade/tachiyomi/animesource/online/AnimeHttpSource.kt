@@ -21,7 +21,6 @@ import okhttp3.Request
 import okhttp3.Response
 import uy.kohesive.injekt.Injekt
 
-@Suppress("TooManyFunctions")
 abstract class AnimeHttpSource : AnimeCatalogueSource {
     protected val network: NetworkHelper by lazy { Injekt.getInstance(NetworkHelper::class.java) }
 

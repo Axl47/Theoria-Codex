@@ -704,6 +704,52 @@ def robolectric_runtime_matches_its_sdk() -> list[str]:
     ]
 
 
+SUPPRESSION = re.compile(r"\bSuppress\s*\(([^)]*)\)")
+DETEKT_CONFIG = "config/detekt/detekt.yml"
+DETEKT_RULE_SWITCHED_OFF = re.compile(r"^  (\w+):[^\n]*\n(?:(?: {4}[^\n]*)?\n)*? {4}active:\s*false\b", re.MULTILINE)
+# Every id shipped code may suppress. Detekt's naming rules are off as a set, which DETEKT_RULE_SWITCHED_OFF cannot
+# see, so their ids stay off this list.
+ALLOWED_SUPPRESSIONS = {
+    # Kotlin compiler and IDE inspections.
+    "DEPRECATION",
+    "FunctionName",
+    "PropertyName",
+    "UNCHECKED_CAST",
+    "UNUSED_PARAMETER",
+    "unused",
+    # Detekt rules.
+    "IgnoredReturnValue",
+    "ImplicitDefaultLocale",
+    "LargeClass",
+    "StoredJsonUsesDurableJsonRule",
+    "SuspendFunSwallowedCancellation",
+    "SwallowedException",
+}
+
+
+@rule
+def suppressions_name_active_rules() -> list[str]:
+    failures = [
+        f"{DETEKT_CONFIG} switches {name} off, so remove it from ALLOWED_SUPPRESSIONS in scripts/check_architecture.py "
+        "and from every @Suppress"
+        for name in DETEKT_RULE_SWITCHED_OFF.findall(read(DETEKT_CONFIG))
+        if name in ALLOWED_SUPPRESSIONS
+    ]
+    for relative, masked in shipped_sources():
+        if not SUPPRESSION.search(masked):
+            continue
+        source = check_comments.strip_comments(read(relative), kotlin=relative.endswith(".kt"))
+        for suppression in SUPPRESSION.finditer(source):
+            names = [name.strip().strip('"') for name in suppression.group(1).split(",")]
+            failures += [
+                f"{relative}:{line_of(source, suppression.start())} suppresses {name}, which is not in ALLOWED_SUPPRESSIONS "
+                "in scripts/check_architecture.py; add it to the list if its rule is active, or remove it"
+                for name in names
+                if name and name not in ALLOWED_SUPPRESSIONS
+            ]
+    return failures
+
+
 def main() -> int:
     failures = [failure for rule in RULES for failure in rule()]
     for failure in failures:

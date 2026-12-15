@@ -19,7 +19,7 @@ Extension code runs in the app's process with the app's permissions, is often in
 
 ## Consequences
 
-Loaded code cannot be sandboxed or unloaded; this contains failure, not malice. The Suppress annotations on broad catches are deliberate and tied to these rules.
+Loaded code cannot be sandboxed or unloaded; this contains failure, not malice. The broad catches are deliberate and tied to these rules.
 
 ## Applies to
 
