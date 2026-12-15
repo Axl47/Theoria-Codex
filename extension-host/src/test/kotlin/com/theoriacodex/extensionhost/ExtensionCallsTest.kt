@@ -26,7 +26,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExtensionCallsTest {
-    private val calls = ExtensionCalls("Ext") {}
+    private val fatals = mutableListOf<Throwable>()
+    private val calls = ExtensionCalls("Ext", HostServices(ExtensionImages(), fatal = { fatals += it })) {}
 
     @Test
     fun `unseen series addresses must stay on the source's own host (ADR 0240)`() {
@@ -68,15 +69,17 @@ class ExtensionCallsTest {
     }
 
     @Test
-    fun `only a virtual machine error escapes an extension, and every other throwable is its failure (ADR 0060)`() = runBlocking {
-        listOf(OutOfMemoryError("extension"), InternalError("extension"), StackOverflowError("extension")).forEach { thrown ->
+    fun `only a virtual machine error escapes an extension, and every other throwable is its failure (ADR 0060, 0280)`() = runBlocking {
+        val fatal = listOf(OutOfMemoryError("extension"), InternalError("extension"), StackOverflowError("extension"))
+        fatal.forEach { thrown ->
             assertEquals(thrown.javaClass, assertFailsWith<VirtualMachineError> { calls.calling { throw thrown } }.javaClass)
-            assertEquals(thrown.javaClass, assertFailsWith<VirtualMachineError> { failingAsIo { throw thrown } }.javaClass)
+            assertEquals(thrown.javaClass, assertFailsWith<VirtualMachineError> { failingAsIo({ fatals += it }) { throw thrown } }.javaClass)
         }
         listOf(AssertionError("extension"), NotImplementedError("extension"), NoClassDefFoundError("extension"), Throwable("extension")).forEach { thrown ->
             assertEquals(thrown.javaClass, assertFailsWith<SourceAdapterException> { calls.calling { throw thrown } }.cause?.javaClass)
-            assertEquals(thrown.javaClass, assertFailsWith<IOException> { failingAsIo { throw thrown } }.cause?.javaClass)
+            assertEquals(thrown.javaClass, assertFailsWith<IOException> { failingAsIo({ fatals += it }) { throw thrown } }.cause?.javaClass)
         }
+        assertEquals(fatal.flatMap { listOf(it, it) }, fatals)
     }
 
     @Test
@@ -127,7 +130,7 @@ class ExtensionCallsTest {
     fun `an extension call past its deadline is a timeout, its blocked thread is interrupted, and the caller does not wait for it (ADR 0060)`() = runBlocking {
         val interrupted = CountDownLatch(1)
         val never = CountDownLatch(1)
-        val limited = ExtensionCalls("Ext", limitMs = 200) {}
+        val limited = ExtensionCalls("Ext", HostServices(ExtensionImages()), limitMs = 200) {}
         try {
             val started = System.nanoTime()
             val failure = assertFailsWith<SourceAdapterException> {

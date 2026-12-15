@@ -16,7 +16,7 @@ Under Robolectric, `ComposeTestRule.waitUntil` advances Compose frames but does 
 
 ## Consequences
 
-New host tests are correct by default when they use the helper, and the check names the helper when they don't. A screen that never settles fails inside `waitForIdle` rather than at the condition's timeout. Instrumented tests (`src/androidTest`) are not covered; journeys there use `AppJourneyFixture.waitFor`. A project compose rule that overrides `waitUntil` would make the plain call correct and remove the per-call helper.
+New host tests are correct by default when they use the helper, and the check names the helper when they don't. A screen that never settles fails inside `waitForIdle` rather than at the condition's timeout. Instrumented tests (`src/androidTest`) are not covered here; ADR 0286 has them name each wait with `waitFor` or `waitForValue`. A project compose rule that overrides `waitUntil` would make the plain call correct and remove the per-call helper.
 
 ## Applies to
 

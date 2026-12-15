@@ -1,6 +1,6 @@
 # 0217. Auto-advance holds every post for a minimum time, at a play-through's end, and stops on a post reached backwards
 
-Status: Accepted
+Status: Superseded by [0281](0281-play-next-advances-on-the-channels-visit-clock.md)
 
 ## Context
 

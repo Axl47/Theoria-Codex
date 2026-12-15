@@ -69,6 +69,32 @@ class WebmDurationParserTest {
         )
     }
 
+    @Test
+    fun `empty timestamp scale reads as the default scale`() {
+        val info = element(TIMESTAMP_SCALE_ID, byteArrayOf()) + element(DURATION_ID, doubleBytes(5_000.0))
+        val file = EBML_HEADER + element(INFO_ID, info)
+
+        assertEquals(
+            ContainerDurationParseResult.Known(5_000L),
+            parseWebmDuration(listOf(window(file))),
+        )
+    }
+
+    @Test
+    fun `unknown size info settles only at the end of the file`() {
+        val unknownSizeInfo = EBML_HEADER + INFO_ID + byteArrayOf(0xFF.toByte()) +
+            element(TIMESTAMP_SCALE_ID, unsignedBytes(1_000_000))
+        val withDuration = unknownSizeInfo + element(DURATION_ID, doubleBytes(5_000.0))
+        val midFile = { bytes: ByteArray -> MediaByteWindow(bytes, 0L, bytes.size + 1_000L) }
+
+        assertEquals(ContainerDurationParseResult.NeedMoreData, parseWebmDuration(listOf(midFile(unknownSizeInfo))))
+        assertEquals(
+            ContainerDurationParseResult.Unsupported(ContainerDurationUnsupportedReason.MISSING_DURATION),
+            parseWebmDuration(listOf(window(unknownSizeInfo))),
+        )
+        assertEquals(ContainerDurationParseResult.Known(5_000L), parseWebmDuration(listOf(midFile(withDuration))))
+    }
+
     private fun webmFile(durationTicks: Double, timestampScale: Int): ByteArray {
         val info = element(TIMESTAMP_SCALE_ID, unsignedBytes(timestampScale)) +
             element(DURATION_ID, doubleBytes(durationTicks))

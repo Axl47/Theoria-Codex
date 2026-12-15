@@ -59,7 +59,7 @@ class ViewerDockTest {
     @Test
     fun `a focused comment opens the info sheet at the comments, and closing resets it`() {
         val actions = mutableListOf<ViewerAction>()
-        val controls = ViewerControls({ actions += it }, ViewerScreenState(), false, mutableStateOf(true), false, false)
+        val controls = ViewerControls({ actions += it }, ViewerScreenState(), false, mutableStateOf(true), false, false, mutableStateOf(false))
 
         assertEquals(InfoSheetTarget.Top, controls.infoSheetTarget)
         controls.openInfoSheetAtComments()

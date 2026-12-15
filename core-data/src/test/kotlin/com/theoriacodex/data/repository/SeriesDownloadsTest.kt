@@ -61,6 +61,14 @@ class SeriesDownloadsTest {
         assertEquals(mapOf("/c2" to ChapterDownload.OnDevice), Harness(this).downloads.states(id).first())
     }
 
+    @Test fun `a chapter saved while its queue record stays reads as on the device, where the base showed it queued (ADR 0027)`() = runTest {
+        val harness = Harness(this)
+        harness.downloads.download(id, listOf("/c1"))
+        harness.store.saveChapter(id, "/c1")
+
+        assertEquals(mapOf("/c1" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
+    }
+
     @Test fun `the queue downloads in order, one chapter at a time`() = runTest {
         val harness = Harness(this)
         harness.downloads.download(id, listOf("/c1", "/c2", "/c3"))
@@ -138,16 +146,14 @@ class SeriesDownloadsTest {
         assertFalse(root().walk().any { it.name.startsWith(".pending-") })
     }
 
-    @Test fun `a source that is off holds only its own chapters, which the drain reports as waiting (ADR 0027)`() = runTest {
+    @Test fun `a source that is off holds only its own chapters and asks for no retry (ADR 0027)`() = runTest {
         val elsewhere = SeriesId(SourceKey.parseOrThrow("custom_mihon_8"), "/title/2")
         val harness = Harness(this, others = listOf(StoredSeries(Series(elsewhere, "Other"))))
         harness.off = setOf(source)
         harness.downloads.download(id, listOf("/c1"))
         harness.downloads.download(elsewhere, listOf("/c2"))
 
-        val result = harness.downloads.drain(automatic = false)
-
-        assertEquals(DrainResult(downloaded = 1, waiting = listOf(QueuedChapter(id, "/c1"))), result)
+        assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = false))
         assertEquals(mapOf("/c1" to ChapterDownload.Queued(null)), harness.downloads.states(id).first())
         assertEquals(mapOf("/c2" to ChapterDownload.OnDevice), harness.downloads.states(elsewhere).first())
     }
@@ -170,6 +176,20 @@ class SeriesDownloadsTest {
 
         assertEquals(DrainResult(downloaded = 2), harness.downloads.drain(automatic = false))
         watching.cancel()
+    }
+
+    @Test fun `free space lost during a retry pause fails the entry without asking the source again (ADR 0290)`() = runTest {
+        val harness = Harness(this)
+        var asked = 0
+        harness.mediaOf = {
+            asked++
+            harness.transport.free = 0L
+            throw IOException("Busy")
+        }
+        harness.downloads.download(id, listOf("/c1"))
+
+        assertEquals(DrainResult(downloaded = 0, failed = listOf(ChapterName(id, "Title", "Ch. 1")), noSpace = true), harness.downloads.drain(automatic = false))
+        assertEquals(1, asked)
     }
 
     @Test fun `an unavailable chapter leaves the queue and the lane goes on (ADR 0027)`() = runTest {
@@ -311,7 +331,7 @@ class SeriesDownloadsTest {
         launch(start = CoroutineStart.UNDISPATCHED) { reopened.downloads.delete(other, "/c9") }
         cancelled { reopened.downloads.cancelAll() }
         advanceUntilIdle()
-        assertEquals(emptySet<Boolean>(), reopened.downloads.queuedLanes().first())
+        assertEquals(emptyMap<String, ChapterDownload>(), reopened.downloads.states(id).first())
         assertEquals(DrainResult(downloaded = 0), Harness(this).downloads.drain(automatic = false))
         assertEquals(setOf("/c1"), harness.downloads.downloaded(other))
     }
@@ -361,7 +381,7 @@ class SeriesDownloadsTest {
         assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = true))
     }
 
-    @Test fun `the two lanes never fetch at the same time (ADR 0027)`() = runTest {
+    @Test fun `the two lanes never fetch at the same time, and an automatic drain that meets the user's asks to run again (ADR 0027)`() = runTest {
         val harness = Harness(this)
         val held = CompletableDeferred<Unit>()
         harness.onFetch = { url -> if ("/c1/" in url) held.await() }
@@ -371,9 +391,11 @@ class SeriesDownloadsTest {
         val automatic = async { harness.downloads.drain(automatic = true) }
         advanceUntilIdle()
 
+        assertEquals(DrainResult(downloaded = 0, retry = true), automatic.await())
         assertEquals(emptyList<String>(), harness.fetched)
         held.complete(Unit)
-        assertEquals(DrainResult(downloaded = 1) to DrainResult(downloaded = 1), user.await() to automatic.await())
+        assertEquals(DrainResult(downloaded = 1), user.await())
+        assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = true))
     }
 
     @Test fun `lanes are scheduled again when the sources change, and the user's lane, draining too, when the network settings do (ADR 0027, 0028)`() = runTest {
@@ -445,16 +467,6 @@ class SeriesDownloadsTest {
         assertEquals(listOf("/c2", "/c2", "/c3", "/c3"), on.fetched.map { it.substringBeforeLast('/').removePrefix(PAGES) })
     }
 
-    @Test fun `new episodes never download, whatever the anime's setting says (ADR 0027)`() = runTest {
-        val anime = Series(SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/anime/1"), "Anime")
-        val harness = Harness(this, StoredSeries(anime, followed = true, downloadNewChapters = true))
-
-        harness.downloads.downloadNew(SeriesUpdate(anime, listOf(SeriesEntry("/e2", "2"))))
-
-        assertEquals(emptyMap<String, ChapterDownload>(), harness.downloads.states(anime.id).first())
-        assertEquals(emptyList<String>(), harness.scheduled)
-    }
-
     @Test fun `each menu choice picks its chapters oldest first, leaving out those already there`() {
         val entries = (9 downTo 1).mapIndexed { order, number -> chapter(number, order, read = number == 2) }
         val series = StoredSeries(Series(id, "Title"), lastOpenedEntry = "/c2")
@@ -478,6 +490,19 @@ class SeriesDownloadsTest {
         val partway = entries.map { if (it.entry.address == "/c2a") it.copy(read = false, position = 3) else it }
         val there = setOf("/c3b", "/c2b")
         assertEquals(listOf("/c4b"), chaptersToDownload(DownloadChoice.NEXT_UNREAD, series, partway, there, continueEntry(series, partway, there)?.entry?.address))
+    }
+
+    @Test fun `a chapter whose other group's copy is saved while the menu picks is not queued again, where the base queued a second copy (ADR 0253)`() = runTest {
+        val entries = listOf("1b" to "B", "1a" to "A").mapIndexed { order, (name, group) ->
+            StoredSeriesEntry(SeriesEntry("/c$name", "Ch. $name", number = 1f, translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0)
+        }
+        val harness = Harness(this, StoredSeries(Series(id, "Title"), preferredGroup = "B"), entries)
+        harness.onEntries = { harness.store.saveChapter(id, "/c1a") }
+
+        harness.downloads.download(id, DownloadChoice.ALL)
+
+        assertEquals(mapOf("/c1a" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
+        assertEquals(emptyList<String>(), harness.scheduled)
     }
 
     private fun chapter(number: Int, order: Int, read: Boolean = false) =
@@ -506,6 +531,7 @@ class SeriesDownloadsTest {
         val scheduled = mutableListOf<String>()
         val fetched = mutableListOf<String>()
         var onFetch: suspend (String) -> Unit = {}
+        var onEntries: suspend () -> Unit = {}
         var mediaOf: (SeriesEntry) -> EntryMedia = { EntryMedia.Pages(twoPages(it)) }
 
         var off: Set<SourceKey> = emptySet()
@@ -516,10 +542,13 @@ class SeriesDownloadsTest {
                 fetched += url
             }
         }
+        private val catalog = StoredSeriesFake(listOf(stored) + others, entries)
         val downloads = SeriesDownloads(
             store = store,
             queueFile = folder.root.resolve("queue.json"),
-            repository = StoredSeriesFake(listOf(stored) + others, entries),
+            repository = object : SeriesRepository by catalog {
+                override suspend fun entries(id: SeriesId) = catalog.entries(id).also { onEntries() }
+            },
             source = { key -> MediaSource(key) { mediaOf(it) }.takeIf { key !in off } },
             covers = { series -> series.coverUrl?.let { "$it#loadable" } },
             transport = transport,

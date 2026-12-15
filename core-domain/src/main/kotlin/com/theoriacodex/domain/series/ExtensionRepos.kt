@@ -41,7 +41,11 @@ data class RepoExtension(
     }
 }
 
-data class RepoListing(val extensions: List<RepoExtension>, val problems: Map<String, String> = emptyMap())
+data class RepoListing(
+    val extensions: List<RepoExtension>,
+    val problems: Map<String, String> = emptyMap(),
+    val offers: List<RepoExtension> = extensions,
+)
 
 interface ExtensionRepos {
     val changes: Flow<Unit> get() = emptyFlow()
@@ -55,6 +59,12 @@ interface ExtensionRepos {
     suspend fun remove(url: String)
 
     suspend fun available(refresh: Boolean = false): RepoListing
+
+    suspend fun updateCount(): Int = 0
+
+    suspend fun tracksUpdates(): Boolean = false
+
+    suspend fun refreshIfStale(metered: Boolean): Map<String, String> = emptyMap()
 
     suspend fun install(repo: String, packageName: String): String?
 

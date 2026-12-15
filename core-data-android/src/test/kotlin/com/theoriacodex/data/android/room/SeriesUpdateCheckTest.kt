@@ -25,7 +25,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import com.theoriacodex.data.repository.refresh
@@ -44,7 +43,8 @@ import org.robolectric.RobolectricTestRunner
 class SeriesUpdateCheckTest {
     private val database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), TheoriaRoomDatabase::class.java)
         .allowMainThreadQueries().build()
-    private val repository = RoomSeriesRepository(database) { 100L }
+    private var now = 100L
+    private val repository = RoomSeriesRepository(database) { now }
     private val source = FakeSource("custom_mihon_1")
     private val series = Series(SeriesId(source.key, "/series/a"), "Series", coverUrl = "https://cdn.test/a.jpg")
     private val first = SeriesEntry("/c/1", "Chapter 1")
@@ -151,7 +151,10 @@ class SeriesUpdateCheckTest {
         val later = Series(SeriesId(source.key, "/series/b"), "Zeta")
         listOf(series, later).forEach { follow(it) }
         source.chapters[series.id] = listOf(first)
+        source.chapters[later.id] = listOf(first)
         repository.checkFollowed(sourcesOn(source))
+        now = 200
+        repository.checkFollowed(sourcesOn(source), only = setOf(later.id))
 
         source.chapters[series.id] = listOf(second, first)
         source.stopsAt = later.id
@@ -185,9 +188,12 @@ class SeriesUpdateCheckTest {
         runCurrent()
 
         val askedWhileWaiting = mutableListOf<Boolean>()
-        val followed = repository.observeFollowed().first()
+        val facts = repository.checkFacts()
+        val stored = repository.series(series.id)
         val onScheduler = object : SeriesRepository by repository {
-            override fun observeFollowed() = flowOf(followed)
+            override suspend fun checkFacts() = facts
+
+            override suspend fun series(id: SeriesId) = stored
         }
         val check = launch { onScheduler.checkFollowed({ askedWhileWaiting += !pageRefresh.isCompleted; null }) }
         runCurrent()
@@ -249,7 +255,7 @@ class SeriesUpdateCheckTest {
     }
 }
 
-private class FakeSource(id: String, private val fails: Boolean = false, private val failure: Throwable = IllegalStateException("down")) : SeriesSource {
+internal class FakeSource(id: String, private val fails: Boolean = false, private val failure: Throwable = IllegalStateException("down")) : SeriesSource {
     val chapters = mutableMapOf<SeriesId, List<SeriesEntry>>()
 
     var stopsAt: SeriesId? = null
@@ -263,10 +269,14 @@ private class FakeSource(id: String, private val fails: Boolean = false, private
     override suspend fun details(series: Series): Series = checkNotNull(detailsWait) { "A check asks for chapters only" }.await().let { series }
     val handed = mutableListOf<List<SeriesEntry>>()
     var listingMemo: String? = null
-    override suspend fun entries(series: Series, stored: List<SeriesEntry>) = when {
-        fails -> throw failure
-        series.id == stopsAt -> throw CancellationException("stopped")
-        else -> SeriesEntries(chapters[series.id].orEmpty(), listingMemo).also { handed += stored }
+    val asked = mutableListOf<SeriesId>()
+    override suspend fun entries(series: Series, stored: List<SeriesEntry>): SeriesEntries {
+        asked += series.id
+        return when {
+            fails -> throw failure
+            series.id == stopsAt -> throw CancellationException("stopped")
+            else -> SeriesEntries(chapters[series.id].orEmpty(), listingMemo).also { handed += stored }
+        }
     }
     override suspend fun media(entry: SeriesEntry) = EntryMedia.Pages(emptyList())
 }

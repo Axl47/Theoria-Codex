@@ -32,6 +32,7 @@ import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.adapter.UnifiedQueryTranslatingSourceAdapter
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -45,10 +46,8 @@ import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
 import com.theoriacodex.domain.query.SearchTermLimit
-import com.theoriacodex.domain.tags.pixivSearchToken
 import com.theoriacodex.domain.tags.normalizeFavoriteTagForStorage
 import com.theoriacodex.domain.tags.sourceAutocompletePrefix
-import com.theoriacodex.domain.tags.normalizeMatchToken
 import java.util.LinkedHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -236,7 +235,7 @@ class SearchCoordinator(
                 query = sanitized,
                 sourceScope = sourceScope,
                 statuses = thrownStatuses(error, sanitized),
-                message = thrownMessage(error, sanitized, fallback = "Unknown error"),
+                message = thrownMessage(error, fallback = "Unknown error"),
             )
         }
     }
@@ -278,7 +277,7 @@ class SearchCoordinator(
         val next = base.accept(result, enabled)
         if (statuses.none { it.state == SourceRunState.SUCCESS }) {
             return SearchExecutionResult.Failure(base.executionKey, base.query, base.sourceScope, statuses,
-                unifiedFailureMessage(result.items, statuses), next)
+                unifiedFailureMessage(statuses), next)
         }
         if (!listing) listed(result.items)
         return base.found(result.items, statuses, next)
@@ -348,8 +347,7 @@ class SearchCoordinator(
     private fun thrownStatuses(error: Throwable, query: Query): List<SourceRunStatus> =
         (query.mode as? QueryMode.Source)?.let { mode -> listOf(sourceFailureStatus(mode.source, error)) }.orEmpty()
 
-    private fun thrownMessage(error: Throwable, query: Query, fallback: String): String =
-        if (isPixivUnknownError(error, query)) PIXIV_UNKNOWN_RETRY_MESSAGE else error.message ?: fallback
+    private fun thrownMessage(error: Throwable, fallback: String): String = error.message ?: fallback
 
     private fun sourceFailureStatus(source: SourceKey, error: Throwable): SourceRunStatus {
         val reason = (error as? SourceAdapterException)?.reason ?: SourceFailureReason.UNKNOWN
@@ -368,7 +366,7 @@ class SearchCoordinator(
             SearchPageResult.Failure(
                 executionKey = continuation.executionKey,
                 statuses = thrownStatuses(error, continuation.query),
-                message = thrownMessage(error, continuation.query, fallback = "Could not load more results"),
+                message = thrownMessage(error, fallback = "Could not load more results"),
             )
         }
     }
@@ -387,7 +385,7 @@ class SearchCoordinator(
         currentCoroutineContext().ensureActive()
         val statuses = mergeFeedStatuses(excluded, result.statuses)
         if (statuses.none { it.state == SourceRunState.SUCCESS }) {
-            return SearchPageResult.Failure(continuation.executionKey, statuses, unifiedFailureMessage(result.items, statuses))
+            return SearchPageResult.Failure(continuation.executionKey, statuses, unifiedFailureMessage(statuses))
         }
         listed(result.items)
         val next = continuation.accept(result, pageable)
@@ -534,33 +532,14 @@ class SearchCoordinator(
         return restored
     }
 
-    private suspend fun buildUnifiedQueryOverrides(
-        query: Query,
-        enabledSources: Set<SourceKey>,
-    ): Map<SourceKey, Query> {
+    private fun buildUnifiedQueryOverrides(query: Query, enabledSources: Set<SourceKey>): Map<SourceKey, Query> {
         if (query.mode != QueryMode.Unified) return emptyMap()
-        val includeGroups = query.effectiveIncludeTermGroups
-            .filter(SearchTermGroup::isPortableGeneralTagGroup)
-        val exclude = query.excludeTerms.filter(SearchTerm::isPortableGeneralTag)
-        val overrides = mutableMapOf<SourceKey, Query>()
-        if (SourceKey.PIXIV in enabledSources) {
-            val groups = includeGroups.map { group ->
-                SearchTermGroup(
-                    resolvePixivCompatibilityTags(group.terms.map(SearchTerm::value)).map(::SearchTerm)
-                )
-            }
-            overrides[SourceKey.PIXIV] = query.withIncludeTermGroups(groups).copy(
-                excludeTerms = resolvePixivCompatibilityTags(exclude.map(SearchTerm::value)).map(::SearchTerm),
-            )
-        }
-        return overrides
-    }
-
-    private fun resolvePixivCompatibilityTags(tags: List<String>): List<String> {
-        val seen = mutableSetOf<String>()
-        return tags.mapNotNull { raw ->
-            pixivSearchToken(raw).takeIf { it.isNotBlank() && seen.add(normalizeMatchToken(it)) }
-        }
+        val portable = query
+            .withIncludeTermGroups(query.effectiveIncludeTermGroups.filter(SearchTermGroup::isPortableGeneralTagGroup))
+            .copy(excludeTerms = query.excludeTerms.filter(SearchTerm::isPortableGeneralTag))
+        return enabledSources.mapNotNull { source ->
+            (registry.adapterFor(source) as? UnifiedQueryTranslatingSourceAdapter)?.let { source to it.translateUnifiedQuery(portable) }
+        }.toMap()
     }
 
     private fun rememberResolvedPost(post: Post, executionKey: String) {
@@ -610,23 +589,8 @@ class SearchCoordinator(
         }
     }
 
-    private fun unifiedFailureMessage(posts: List<Post>, statuses: List<SourceRunStatus>): String =
-        if (isPixivUnknownFailure(posts, statuses)) PIXIV_UNKNOWN_RETRY_MESSAGE else
-            sourceFailureMessage(statuses, fallback = "These search options are not supported by the selected sources.")
-
-    private fun isPixivUnknownFailure(posts: List<Post>, statuses: List<SourceRunStatus>): Boolean =
-        posts.isEmpty() && statuses.any { status ->
-            status.source == SourceKey.PIXIV && status.state == SourceRunState.FAILED &&
-                (status.failureReason == SourceFailureReason.UNKNOWN ||
-                    status.errorMessage?.contains("PIXIV_UNKNOWN", ignoreCase = true) == true)
-        }
-
-    private fun isPixivUnknownError(error: Throwable, query: Query): Boolean {
-        if (error is SourceAdapterException && error.reason == SourceFailureReason.UNKNOWN) {
-            return query.mode == QueryMode.Source(SourceKey.PIXIV)
-        }
-        return error.message.orEmpty().contains("PIXIV_UNKNOWN", ignoreCase = true)
-    }
+    private fun unifiedFailureMessage(statuses: List<SourceRunStatus>): String =
+        sourceFailureMessage(statuses, fallback = "These search options are not supported by the selected sources.")
 
     private fun isModeAvailable(mode: QueryMode): Boolean = isSearchModeAvailable(mode, registry.availableSources())
 }

@@ -56,12 +56,25 @@ class SmartCodexMembersTest {
                 LikenessSearch.Found(listOf(LibraryMatch(library[5].id, 0.9f), LibraryMatch(library[6].id, 0.84f)))
         }
         val scope = LibraryScope("main", setOf("likes"))
-        assertEquals(setOf(anchor.id, library[5].id), lookAlikeIds(likeness, anchor.id, library, scope, predicted))
-        assertEquals(emptySet<PostId>(), lookAlikeIds(likeness, PostId(SourceKey.PIXIV, "gone"), library, scope, predicted))
-        assertNull(lookAlikeIds(PictureLikeness.None, anchor.id, library, scope, predicted))
-        assertNull(lookAlikeIds(likeness, library[1].id, library, scope, predicted))
-        val members = smartCodexMembers(library, SmartCodexRule(lookAlike = anchor.id), index, setOf(anchor.id, library[5].id))
+        assertEquals(LookAlikes.Found(setOf(anchor.id, library[5].id)), lookAlikeIds(likeness, anchor.id, library, scope, predicted))
+        assertEquals(LookAlikes.Found(emptySet()), lookAlikeIds(likeness, PostId(SourceKey.PIXIV, "gone"), library, scope, predicted))
+        assertEquals(LookAlikes.NotReady, lookAlikeIds(PictureLikeness.None, anchor.id, library, scope, predicted))
+        assertEquals(LookAlikes.NotReady, lookAlikeIds(likeness, library[1].id, library, scope, predicted))
+        val members = smartCodexMembers(library, SmartCodexRule(lookAlike = anchor.id), index, LookAlikes.Found(setOf(anchor.id, library[5].id)))
         assertEquals(listOf(anchor, library[5]), members)
+    }
+
+    @Test fun `a look-alike rule with another condition keeps the copy that passes it (ADR 0257)`() = runTest {
+        val (anchor, still, animated) = Triple(library[0], library[4], library[5])
+        val likeness = object : PictureLikeness by PictureLikeness.None {
+            override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) =
+                LikenessSearch.Found(listOf(LibraryMatch(still.id, 0.9f, listOf(library[8].id, animated.id))))
+        }
+        suspend fun members(rule: SmartCodexRule) =
+            smartCodexMembers(library, rule, index, smartLookAlikes(likeness, rule, library, index, LibraryScope("main", setOf("likes")), predicted))
+
+        assertEquals(listOf(animated), members(SmartCodexRule(animatedOnly = true, lookAlike = anchor.id)))
+        assertEquals(listOf(anchor, still), members(SmartCodexRule(lookAlike = anchor.id)))
     }
 
     @Test fun `a creator rule keeps matching after its creator is linked under another primary (ADR 0257)`() {

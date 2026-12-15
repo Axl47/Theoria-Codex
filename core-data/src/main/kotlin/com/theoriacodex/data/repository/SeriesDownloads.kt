@@ -15,14 +15,13 @@ import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesCovers
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
-import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
-import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.title
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -37,6 +36,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +45,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.SetSerializer
+import kotlinx.serialization.builtins.serializer
 
 sealed interface ChapterDownload {
     data class Queued(val progress: Float?) : ChapterDownload
@@ -52,7 +54,23 @@ sealed interface ChapterDownload {
     data object OnDevice : ChapterDownload
 }
 
-data class QueuedChapter(val series: SeriesId, val entry: String, val automatic: Boolean = false)
+data class QueuedChapter(
+    val series: SeriesId,
+    val entry: String,
+    val automatic: Boolean = false,
+    val attempts: Int = 0,
+    val heldSinceEpochMs: Long? = null,
+) {
+    internal fun postId() = PostId(series.source, entry)
+
+    internal fun heldAgain(nowEpochMs: Long) = copy(attempts = attempts + 1, heldSinceEpochMs = heldSinceEpochMs ?: nowEpochMs)
+
+    internal fun spentAt(nowEpochMs: Long) =
+        attempts >= MAX_HOLDS && heldSinceEpochMs != null && nowEpochMs - heldSinceEpochMs >= MAX_HELD.inWholeMilliseconds
+}
+
+private const val MAX_HOLDS = 5
+private val MAX_HELD = 3.days
 
 data class DrainProgress(val series: String, val chapter: String, val seriesId: SeriesId, val number: Int, val of: Int, val fraction: Float?)
 
@@ -62,8 +80,8 @@ data class DrainResult(
     val downloaded: Int,
     val failed: List<ChapterName> = emptyList(),
     val retry: Boolean = false,
-    val waiting: List<QueuedChapter> = emptyList(),
     val noSpace: Boolean = false,
+    val stopped: Exception? = null,
 )
 
 class ChapterUnavailable(message: String) : IOException(message)
@@ -132,7 +150,9 @@ class SeriesDownloads(
     private val metered: () -> Boolean = { false },
     private val files: AtomicJsonFileStore = AtomicJsonFileStore(),
     private val retryDelay: Duration = 2.seconds,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    private val promisesFile = queueFile.resolveSibling("series_download_removals.json")
     private val lock = Mutex()
     private val removals = Mutex()
     private val episodes = EpisodeDownloads(store, transport, retryDelay)
@@ -143,7 +163,7 @@ class SeriesDownloads(
     private var loaded = false
 
     private val draining = mutableMapOf<Boolean, Any>()
-    private var active: Pair<QueuedChapter, Job>? = null
+    private var active: Fetch? = null
 
     private var sourceChanges = 0
 
@@ -151,10 +171,9 @@ class SeriesDownloads(
         lock.withLock { load() }
         emitAll(
             combine(onDevice(id), queue, fetching) { downloaded, queued, current ->
-                downloaded.associateWith<String, ChapterDownload> { ChapterDownload.OnDevice } +
-                    queued.filter { it.series == id }.associate { chapter ->
-                        chapter.entry to ChapterDownload.Queued(current?.takeIf { it.first == chapter }?.second)
-                    }
+                queued.filter { it.series == id }.associate<QueuedChapter, String, ChapterDownload> { chapter ->
+                    chapter.entry to ChapterDownload.Queued(current?.takeIf { it.first == chapter }?.second)
+                } + downloaded.associateWith { ChapterDownload.OnDevice }
             },
         )
     }
@@ -173,10 +192,12 @@ class SeriesDownloads(
     }.distinctUntilChanged()
 
     suspend fun resume() {
+        keepRemovalPromises()
         val queued = lock.withLock {
             load()
             queue.value
         }
+        store.keepPartials(queued.mapTo(HashSet(), QueuedChapter::postId))
         deleteRead()
         queued.map { it.automatic }.distinct().forEach { scheduler.ensureScheduled(it) }
     }
@@ -214,29 +235,30 @@ class SeriesDownloads(
         }
     }
 
-    suspend fun download(id: SeriesId, entries: List<String>, automatic: Boolean = false): Unit = withContext(NonCancellable) {
-        val onDevice = removals.withLock { downloaded(id) }
-        val schedule = lock.withLock {
-            load()
-            val queued = queue.value.mapTo(HashSet()) { it.series to it.entry }
-            val added = entries.distinct().filter { it !in onDevice && (id to it) !in queued }.map { QueuedChapter(id, it, automatic) }
-            if (added.isEmpty()) return@withContext
-            save(queue.value + added)
-            automatic !in draining
+    suspend fun download(id: SeriesId, entries: List<String>, automatic: Boolean = false) = enqueue(id, automatic) { entries }
+
+    suspend fun download(id: SeriesId, choice: DownloadChoice, within: Set<String>? = null) {
+        val series = repository.series(id) ?: return
+        val all = repository.entries(id)
+        val entries = all.filter { within == null || it.entry.address in within }
+        enqueue(id, automatic = false) { present -> chaptersToDownload(choice, series, entries, present, continueEntry(series, all, present)?.entry?.address) }
+    }
+
+    private suspend fun enqueue(id: SeriesId, automatic: Boolean, pick: (present: Set<String>) -> List<String>): Unit = withContext(NonCancellable) {
+        val schedule = removals.withLock {
+            lock.withLock {
+                load()
+                val present = downloaded(id) + queue.value.filter { it.series == id }.map { it.entry }
+                val added = pick(present).distinct().filter { it !in present }.map { QueuedChapter(id, it, automatic) }
+                if (added.isEmpty()) return@withContext
+                save(queue.value + added)
+                automatic !in draining
+            }
         }
         if (schedule) scheduler.schedule(automatic)
     }
 
-    suspend fun download(id: SeriesId, choice: DownloadChoice, within: Set<String>? = null) {
-        val series = repository.series(id) ?: return
-        val present = removals.withLock { downloaded(id) } + lock.withLock { load(); queue.value.filter { it.series == id }.map { it.entry } }
-        val all = repository.entries(id)
-        val entries = all.filter { within == null || it.entry.address in within }
-        download(id, chaptersToDownload(choice, series, entries, present, continueEntry(series, all, present)?.entry?.address))
-    }
-
     suspend fun downloadNew(update: SeriesUpdate) {
-        if (update.series.id.source.seriesKind != SeriesKind.MANGA) return
         runCatchingExceptionsPreservingCancellation {
             val series = repository.series(update.series.id) ?: return
             if (!series.followed || !series.downloadNewChapters) return
@@ -246,28 +268,61 @@ class SeriesDownloads(
         }
     }
 
-    fun queuedLanes(): Flow<Set<Boolean>> = flow {
+    fun waitingByLane(sourcesChanged: Flow<*>): Flow<Map<Boolean, List<QueuedChapter>>> = flow {
         lock.withLock { load() }
-        emitAll(queue.map { chapters -> chapters.mapTo(HashSet()) { it.automatic } }.distinctUntilChanged())
+        emitAll(
+            combine(queue, sourcesChanged.map { }.onStart { emit(Unit) }) { queued, _ ->
+                val off = queued.mapTo(HashSet()) { it.series.source }.filterTo(HashSet()) { isOff(it) }
+                queued.filter { it.series.source in off }.groupBy { it.automatic }
+            }.distinctUntilChanged(),
+        )
     }
+
+    private suspend fun isOff(key: SourceKey): Boolean =
+        runCatchingExceptionsPreservingCancellation { source(key) == null }.getOrDefault(false)
 
     suspend fun delete(id: SeriesId, entry: String) = delete(id, setOf(entry))
 
     suspend fun delete(id: SeriesId, entries: Set<String>) = withContext(NonCancellable) {
         removals.withLock {
-            remove { it.series == id && it.entry in entries }
+            discard { it.series == id && it.entry in entries }
             (entries intersect downloaded(id)).forEach { store.removeOwner(seriesOfflineOwner(id), PostId(id.source, it)) }
         }
     }
 
     suspend fun deleteSeries(id: SeriesId) = withContext(NonCancellable) {
         removals.withLock {
-            remove { it.series == id }
+            discard { it.series == id }
             store.removeOwner(seriesOfflineOwner(id))
+            clearPromise(id)
         }
     }
 
-    suspend fun cancelAll() = withContext(NonCancellable) { remove { true } }
+    suspend fun promiseRemoval(id: SeriesId) = removals.withLock {
+        files.write(promisesFile, promises() + seriesOfflineOwner(id), PROMISES_SERIALIZER)
+    }
+
+    suspend fun withdrawRemoval(id: SeriesId) = withContext(NonCancellable) { removals.withLock { clearPromise(id) } }
+
+    private suspend fun keepRemovalPromises() {
+        runCatchingExceptionsPreservingCancellation {
+            removals.withLock { promises() }.mapNotNull(::seriesIdOfOfflineOwner).forEach { id ->
+                if (repository.series(id) == null) deleteSeries(id) else withdrawRemoval(id)
+            }
+        }.onFailure { error ->
+            Diagnostics.report("series", "Downloads left by a source switch could not be removed", error)
+        }
+    }
+
+    private suspend fun clearPromise(id: SeriesId) {
+        val promised = promises()
+        val owner = seriesOfflineOwner(id)
+        if (owner in promised) files.write(promisesFile, promised - owner, PROMISES_SERIALIZER)
+    }
+
+    private suspend fun promises(): Set<String> = files.read(promisesFile, emptySet(), PROMISES_SERIALIZER)
+
+    suspend fun cancelAll() = withContext(NonCancellable) { discard { true } }
 
     suspend fun drain(automatic: Boolean, onProgress: suspend (DrainProgress) -> Unit = {}): DrainResult {
         val token = Any()
@@ -279,8 +334,12 @@ class SeriesDownloads(
         var downloaded = 0
         val failed = mutableListOf<ChapterName>()
         var noSpace = false
+        var yielded = false
+        var stopped: Exception? = null
         try {
-            while (true) {
+            while (!yielded) {
+                yielded = !takesTurn(automatic)
+                if (yielded) break
                 val (chapter, outcome) = drains.withLock { fetchNext(automatic, token, held, downloaded + failed.size + 1, onProgress) } ?: break
                 val source = chapter.seriesId.source
                 when (outcome) {
@@ -295,14 +354,26 @@ class SeriesDownloads(
                         held.off += source
                     }
                     Outcome.LATER -> held.sources += source
+                    Outcome.YIELDED -> yielded = true
                     Outcome.REMOVED -> Unit
                 }
             }
-            val waiting = lock.withLock { queue.value.filter { it.automatic == automatic && it.series.source in held.off } }
-            return DrainResult(downloaded, failed, retry = (held.sources - held.off).isNotEmpty(), waiting = waiting, noSpace = noSpace)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            stopped = error
         } finally {
-            withContext(NonCancellable) { lock.withLock { draining.remove(automatic, token) } }
+            withContext(NonCancellable) {
+                lock.withLock { draining.remove(automatic, token) }
+                if (!automatic) reschedule(automatic = true, evenDraining = false)
+            }
         }
+        return DrainResult(downloaded, failed, retry = yielded || (held.sources - held.off).isNotEmpty(), noSpace = noSpace, stopped = stopped)
+    }
+
+    private suspend fun takesTurn(automatic: Boolean): Boolean = lock.withLock {
+        if (!automatic) active?.takeIf { it.chapter.automatic }?.yieldTurn()
+        !automatic || false !in draining
     }
 
     private suspend fun fetchNext(
@@ -329,21 +400,47 @@ class SeriesDownloads(
     private suspend fun fetchQueued(chapter: QueuedChapter, onProgress: suspend (Float?) -> Unit): Outcome = coroutineScope {
         var outcome = Outcome.REMOVED
         val job = launch(start = CoroutineStart.LAZY) { outcome = fetched(chapter, onProgress) }
-        lock.withLock { if (queue.value.any { it === chapter }) active = chapter to job else job.cancel() }
+        val fetch = Fetch(chapter, job)
+        register(fetch)
         job.start()
         try {
             job.join()
         } finally {
             withContext(NonCancellable) {
                 job.cancelAndJoin()
-                lock.withLock {
-                    active = null
-                    fetching.value = null
-                    if (outcome.leavesQueue) save(queue.value.filterNot { it === chapter })
-                }
+                outcome = settled(fetch, outcome)
+                if (outcome.leavesQueue) store.discardPartials(chapter.postId())
             }
         }
         outcome
+    }
+
+    private suspend fun settled(fetch: Fetch, ended: Outcome): Outcome = lock.withLock {
+        active = null
+        fetching.value = null
+        val outcome = when {
+            ended == Outcome.REMOVED && fetch.yielded -> Outcome.YIELDED
+            ended == Outcome.LATER -> held(fetch.chapter)
+            else -> ended
+        }
+        if (outcome.leavesQueue) save(queue.value.filterNot { it === fetch.chapter })
+        outcome
+    }
+
+    private suspend fun held(chapter: QueuedChapter): Outcome {
+        val now = clock()
+        val held = chapter.heldAgain(now)
+        if (held.spentAt(now)) return Outcome.UNAVAILABLE
+        save(queue.value.map { if (it === chapter) held else it })
+        return Outcome.LATER
+    }
+
+    private suspend fun register(fetch: Fetch) = lock.withLock {
+        when {
+            queue.value.none { it === fetch.chapter } -> fetch.job.cancel()
+            fetch.chapter.automatic && false in draining -> fetch.yieldTurn()
+            else -> active = fetch
+        }
     }
 
     private suspend fun fetched(chapter: QueuedChapter, onProgress: suspend (Float?) -> Unit): Outcome = try {
@@ -368,13 +465,12 @@ class SeriesDownloads(
         val owner = seriesOfflineOwner(chapter.series)
         if (removals.withLock { store.retain(PostId(chapter.series.source, entry.address), owner) } != null) return
         val source = this.source(chapter.series.source) ?: throw SourceOff()
-        requireSpace(transport)
         val cover = covers.address(series)
         val progress: suspend (Float?) -> Unit = { fraction ->
             fetching.value = chapter to fraction
             onProgress(fraction)
         }
-        val pages = when (val media = attempts { source.media(entry) }) {
+        val pages = when (val media = attempts { requireSpace(transport); source.media(entry) }) {
             is EntryMedia.Pages -> media.pages
             is EntryMedia.Streams -> return episodes.save(
                 EpisodeDownloads.Request(
@@ -383,8 +479,7 @@ class SeriesDownloads(
                     quality = downloadQuality(),
                     metered = metered(),
                     resolve = {
-                        requireSpace(transport)
-                        when (val again = attempts { source.media(entry) }) {
+                        when (val again = attempts { requireSpace(transport); source.media(entry) }) {
                             is EntryMedia.Streams -> again.streams
                             is EntryMedia.Pages -> throw ChapterUnavailable("The entry is no longer an episode")
                         }
@@ -415,15 +510,19 @@ class SeriesDownloads(
         return ChapterName(chapter.series, series, name)
     }
 
-    private suspend fun remove(matches: (QueuedChapter) -> Boolean) {
-        lock.withLock {
+    private suspend fun discard(matches: (QueuedChapter) -> Boolean) {
+        remove(matches).forEach { store.discardPartials(it.postId()) }
+    }
+
+    private suspend fun remove(matches: (QueuedChapter) -> Boolean): List<QueuedChapter> {
+        val (removed, job) = lock.withLock {
             load()
-            if (queue.value.any(matches)) save(queue.value.filterNot(matches))
-            active?.takeIf { matches(it.first) }?.second
-        }?.let { job ->
-            job.cancel()
-            job.join()
+            val removed = queue.value.filter(matches)
+            if (removed.isNotEmpty()) save(queue.value.filterNot(matches))
+            removed to active?.takeIf { matches(it.chapter) }?.job
         }
+        job?.cancelAndJoin()
+        return removed
     }
 
     private suspend fun load() {
@@ -447,6 +546,7 @@ class SeriesDownloads(
         const val NEXT_UNREAD_COUNT = 5
         private const val PARALLEL_PAGES = 3
         private val QUEUE_SERIALIZER = ListSerializer(QueuedChapterRecord.serializer())
+        private val PROMISES_SERIALIZER = SetSerializer(String.serializer())
     }
 }
 
@@ -456,7 +556,18 @@ private enum class Outcome(val leavesQueue: Boolean) {
     NO_SPACE(true),
     SOURCE_OFF(false),
     LATER(false),
+    YIELDED(false),
     REMOVED(false),
+}
+
+private class Fetch(val chapter: QueuedChapter, val job: Job) {
+    var yielded = false
+        private set
+
+    fun yieldTurn() {
+        yielded = true
+        job.cancel()
+    }
 }
 
 private class Held(var changes: Int) {
@@ -492,10 +603,14 @@ private data class QueuedChapterRecord(
     @SerialName("series") val series: String,
     @SerialName("entry") val entry: String,
     @SerialName("automatic") val automatic: Boolean = false,
+    @SerialName("attempts") val attempts: Int = 0,
+    @SerialName("heldSinceEpochMs") val heldSinceEpochMs: Long? = null,
 ) {
-    fun toDomain() = SourceKey.parse(source)?.let { QueuedChapter(SeriesId(it, series), entry, automatic) }
+    fun toDomain() = SourceKey.parse(source)?.let { QueuedChapter(SeriesId(it, series), entry, automatic, attempts, heldSinceEpochMs) }
 
     companion object {
-        fun fromDomain(chapter: QueuedChapter) = QueuedChapterRecord(chapter.series.source.id, chapter.series.address, chapter.entry, chapter.automatic)
+        fun fromDomain(chapter: QueuedChapter) = QueuedChapterRecord(
+            chapter.series.source.id, chapter.series.address, chapter.entry, chapter.automatic, chapter.attempts, chapter.heldSinceEpochMs,
+        )
     }
 }

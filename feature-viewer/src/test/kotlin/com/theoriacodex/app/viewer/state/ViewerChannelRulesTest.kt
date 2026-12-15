@@ -15,9 +15,8 @@ class ViewerChannelRulesTest {
     private val identity = ViewerSessionIdentity(value = "channel", queryHash = "query")
     private var now = 0L
 
-    @Test fun `a still moves on five seconds after it is ready, and starting hides the chrome`() {
+    @Test fun `a still moves on five seconds after it is ready`() {
         var state = channel(post("a", IMAGE), post("b", IMAGE))
-        assertFalse(state.controls.chromeVisible)
         now = 2_000L
         state = state.ready()
         assertEquals(ViewerDeadline(state.visit, 7_000L, ViewerDeadlineReason.STILL), state.channelDeadline())
@@ -87,7 +86,7 @@ class ViewerChannelRulesTest {
     @Test fun `a video moves on at the first loop past five seconds, even in loop mode`() {
         var state = channel(post("a", VIDEO), post("b", IMAGE)).ready()
         assertEquals(ViewerPlaybackMode.LOOP, state.controls.playbackMode)
-        assertTrue(state.repeatsVideo(dwellElapsed = true))
+        assertTrue(state.repeatsVideo)
         now = 3_000L
         assertEquals(0, state.complete(looped = true).currentPageIndex)
         now = 6_000L
@@ -122,7 +121,6 @@ class ViewerChannelRulesTest {
         state = state.fail()
         assertEquals(4, state.currentPageIndex)
         assertFalse(state.controls.slideshow)
-        assertTrue(state.controls.chromeVisible)
     }
 
     @Test fun `a run of posts whose lookups failed is skipped in one step and the Channel reaches the next good post`() {
@@ -134,6 +132,18 @@ class ViewerChannelRulesTest {
         assertEquals("e", state.currentPage?.post?.id?.sourcePostId)
         assertTrue(state.controls.slideshow)
         assertEquals(3, state.channel.failures)
+    }
+
+    @Test fun `a Channel that arrives on a page that already failed counts it as failed at once (ADR 0259)`() {
+        var state = channel(post("a", IMAGE), post("b", IMAGE), post("c", IMAGE))
+        val next = requireNotNull(state.pages[1].selectedMedia).key
+        state = state.act(ViewerAction.MediaFailed(identity, ViewerMediaError.Recoverable(next, "x"), 0L)).ready()
+        assertEquals(0, state.currentPageIndex)
+        now = 5_000L
+        state = state.due()
+        assertEquals("c", state.currentPage?.post?.id?.sourcePostId)
+        assertEquals(1, state.channel.failures)
+        assertTrue(state.controls.slideshow)
     }
 
     @Test fun `a success resets the failure count`() {
@@ -155,12 +165,10 @@ class ViewerChannelRulesTest {
         assertEquals(0, untimed.due().channel.failures)
     }
 
-    @Test fun `the end of a static list stops the Channel and shows the controls`() {
+    @Test fun `the end of a static list stops the Channel`() {
         val state = channel(post("a", IMAGE)).ready()
         now = 5_000L
-        val ended = state.due()
-        assertFalse(ended.controls.slideshow)
-        assertTrue(ended.controls.chromeVisible)
+        assertFalse(state.due().controls.slideshow)
     }
 
     @Test fun `the end of a live feed waits for the next page, takes it once, and stops after thirty seconds (ADR 0259)`() {
@@ -206,7 +214,6 @@ class ViewerChannelRulesTest {
         val other = identity.copy(value = "played")
         val started = createViewerUiState(identity, listOf(post("a", IMAGE))).act(ViewerAction.ReplaceSession(other, listOf(post("a", IMAGE)), startsChannel = true))
         assertTrue(started.controls.slideshow)
-        assertFalse("the picture opens without the controls over it", started.controls.chromeVisible)
         val stopped = started.act(ViewerAction.SetSlideshow(false))
         assertFalse(stopped.act(ViewerAction.ReplaceSession(other, listOf(post("a", IMAGE)), startsChannel = true)).controls.slideshow)
         val series = ViewerAction.ReplaceSession(identity.copy(value = "series"), listOf(post("a", IMAGE)), series = ViewerSeries.Watching(), startsChannel = true)
@@ -239,7 +246,7 @@ class ViewerChannelRulesTest {
 
     private fun ViewerUiState.complete(looped: Boolean = false): ViewerUiState {
         val media = requireNotNull(currentMedia)
-        return act(ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, now, looped))
+        return act(ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, looped))
     }
 
     private fun post(id: String, vararg kinds: String): Post {

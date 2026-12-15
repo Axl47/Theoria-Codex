@@ -203,13 +203,16 @@ class AniyomiSeriesSourceTest {
     }
 
     @Test
-    fun `a virtual machine error from a server's lookup is not taken for that server's failure (ADR 0060)`() = runBlocking {
+    fun `a virtual machine error from a server's lookup is not taken for that server's failure (ADR 0060, 0280)`() = runBlocking {
         val source = ServerSource(
             servers = listOf(Hoster(hosterName = "Fine"), Hoster(hosterName = "Broken")),
             videos = mapOf("Fine" to { listOf(Video("https://fine.example/v.mp4", "720p")) }, "Broken" to { throw OutOfMemoryError("extension") }),
         )
 
-        assertEquals("extension", assertFailsWith<OutOfMemoryError> { streamsOf(source) }.message)
+        val fatals = mutableListOf<Throwable>()
+
+        assertEquals("extension", assertFailsWith<OutOfMemoryError> { streamsOf(source, fatal = { fatals += it }) }.message)
+        assertEquals(listOf("extension"), fatals.map { it.message })
     }
 
     @Test
@@ -451,8 +454,13 @@ class AniyomiSeriesSourceTest {
         assertEquals(1, source.detailsAsked)
     }
 
-    private suspend fun streamsOf(source: AnimeHttpSource, serverLimitMs: Long = 60_000, onChallenged: (String) -> Unit = {}): List<MediaStream> {
-        val host = HostServices(ExtensionImages(), onChallenged = { _, challenged -> onChallenged(challenged) })
+    private suspend fun streamsOf(
+        source: AnimeHttpSource,
+        serverLimitMs: Long = 60_000,
+        fatal: (Throwable) -> Unit = {},
+        onChallenged: (String) -> Unit = {},
+    ): List<MediaStream> {
+        val host = HostServices(ExtensionImages(), fatal = fatal, onChallenged = { _, challenged -> onChallenged(challenged) })
         val series = AniyomiSeriesSource(source, host, AniyomiStreams.Limits(serverMs = serverLimitMs))
         return (series.media(SeriesEntry("/episode/1", "Episode 1")) as EntryMedia.Streams).streams
     }

@@ -94,8 +94,8 @@ class RoomCollectionStorageTest {
         val posts = (0..11).map { post("post-$it") }
         repository.addItems("selected", posts)
         repository.addItems("other-profile", listOf(post("hidden"), posts.last()))
-        database.codexLikesDao().updatePost("PIXIV", "post-0", "invalid JSON outside cover limit")
-        database.codexLikesDao().updatePost("PIXIV", "hidden", "invalid JSON outside selected profile")
+        database.codexLikesDao().updatePostPayload("PIXIV", "post-0", "invalid JSON outside cover limit")
+        database.codexLikesDao().updatePostPayload("PIXIV", "hidden", "invalid JSON outside selected profile")
 
         val summaries = repository.observeCodexSummaries(setOf("selected", "empty", "missing")).first()
         assertEquals(listOf("selected", "empty"), summaries.map { it.codexId })
@@ -119,7 +119,7 @@ class RoomCollectionStorageTest {
         repository.addItems("a", listOf(first, shared))
         repository.addItems("b", listOf(shared))
         repository.addItems("other-profile", listOf(post("hidden")))
-        database.codexLikesDao().updatePost("PIXIV", "first", "invalid JSON the dates never decode")
+        database.codexLikesDao().updatePostPayload("PIXIV", "first", "invalid JSON the dates never decode")
 
         val dates = repository.observeLibrarySaveDates(setOf("a", "b")).first()
 

@@ -12,7 +12,7 @@ Extensions run third-party code. The app installs them into its own storage so n
 - Extension choices live where Android neither backs them up nor transfers them.
 - Listing an extension that is off reads only package-manager data and runs none of its code; language lists stay empty until it is on. `ExtensionChoices.owners` records which extension offered each source so lookups load only that one.
 - Defaults: `defaultLanguages` matches by language part (`pt-BR` matches `pt-PT`), else English, else the first offered.
-- Ids: `custom_mihon_` and `custom_aniyomi_` prefixes follow the custom-site id grammar; an extension's id is prefix plus number and nothing else, which no site host can be, and each kind has its own prefix so numbers never collide. Mihon and Aniyomi backups resolve to the same ids. `SourceKey.seriesKind` is read from the id alone, so it survives extension removal.
+- Ids: `custom_mihon_` and `custom_aniyomi_` prefixes follow the custom-site id grammar; an extension's id is prefix plus number and nothing else, a shape no Custom Site may take ([0293](0293-source-id-is-builtin-custom-site-or-extension.md)), and each kind has its own prefix so numbers never collide. Mihon and Aniyomi backups resolve to the same ids. `SourceKey.seriesKind` is read from the id alone, so it survives extension removal.
 - Series data: `extensionSeriesStatus` follows Mihon's numbering plus Aniyomi's `UPCOMING`. Memos are stored as given and handed back to the source; longer than `MAX_MEMO_LENGTH` (8192, loaded with every series and entry row) is dropped. `SeriesEntries.seriesMemo`: null keeps the stored memo, an empty object clears it. `entries` receives the stored list because Mihon extensions use it to stop paging.
 - Media: entry media addresses and `MediaStream`s are never stored (they can expire within minutes) and are asked for on every open; a caller that handles only one kind fails on the other. Stream labels (`uniqueLabels`, `playable`) are trimmed, unique and non-blank because the Viewer remembers a choice by label; the first stream is the default. Hosts fill a stream's headers from its source when it has none.
 - Covers go through `SeriesCovers` at load time so the stored cover remains what the source gave.
@@ -31,7 +31,7 @@ Updates signed by the same key stay on; a key change silently turns an extension
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/Extensions.kt`: `ExtensionChoices`, `trusts`, `SeriesExtensions`, `defaultLanguages`, `InstalledExtension`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/Series.kt`: `MAX_MEMO_LENGTH`, `SeriesEntries`, `SeriesSource`, `SeriesCovers`, `UnsupportedEntriesException`, `extensionSeriesStatus`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/SeriesFilter.kt`: `withChoices`
-- `core-domain/src/main/kotlin/com/theoriacodex/domain/series/SeriesKind.kt`: `MIHON_SOURCE_ID_PREFIX`, `ANIYOMI_SOURCE_ID_PREFIX`, `seriesKind`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/series/SeriesKind.kt`: `extensionSourceKey`, `seriesKind`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/SeriesReadingMode.kt`: `seriesReadingMode`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`: `MediaStream`, `playable`, `uniqueLabels`
 

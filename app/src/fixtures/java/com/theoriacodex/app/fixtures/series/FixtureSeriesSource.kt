@@ -2,6 +2,7 @@ package com.theoriacodex.app.fixtures.series
 
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.MediaTrack
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
 import com.theoriacodex.domain.series.Series
@@ -40,9 +41,9 @@ internal fun fixtureMangaSource() = FixtureSeriesSource(
     EntryMedia.Pages(List(chapter.pages) { page -> ImageRef(FixtureSeries.pageUrl(chapter, page), localPath = null, mime = "image/png") })
 }
 
-internal fun fixtureAnimeSource(episodeUrl: String) = FixtureSeriesSource(
+internal fun fixtureAnimeSource(episodeUrl: String, subtitlesUrl: String) = FixtureSeriesSource(
     FixtureSeries.ANIME_SOURCE, "Fixture Anime", FixtureSeries.anime, { if (FixtureSeries.animeInSeasons) FixtureSeries.seasonEpisodes else listOf(FixtureSeries.episode) },
 ) {
     if (FixtureSeries.animeSourceDown) throw IOException("The fixture anime source is down")
-    EntryMedia.Streams(listOf(MediaStream(episodeUrl, "Fixture", mime = "video/mp4")))
+    EntryMedia.Streams(listOf(MediaStream(episodeUrl, "Fixture", mime = "video/mp4", subtitles = listOf(MediaTrack(subtitlesUrl, "English")))))
 }

@@ -86,7 +86,7 @@ class TheoriaApplication :
 
     val challengeBrowsers = ChallengeBrowsers(AndroidBrowserCookieStore, WebViewChallengeBrowser(this))
 
-    private val extensionHost = ExtensionSourceHost().also { it.attach(this, challengeBrowsers) { hostOutages } }
+    private val extensionHost: ExtensionSourceHost = ExtensionSourceHost().also { it.attach(this, challengeBrowsers, { hostOutages }) { httpClients.extensions } }
 
     override val httpClients = AppHttpClients(
         siteCookieBridge.cookieJar,
@@ -210,6 +210,7 @@ class TheoriaApplication :
     private fun releaseMemoryCaches() {
         val state = readiness.state.value as? ApplicationDataState.Ready ?: return
         state.value.sources.pixivUgoiraClient.releaseMemoryCaches()
+        state.value.data.codexRepository.releaseLibrarySnapshot()
         state.value.pictures?.let { pictures -> state.value.applicationScope.launch { pictures.releaseModels() } }
     }
 
