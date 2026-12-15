@@ -63,13 +63,17 @@ class ViewerChannelInterleavingTest {
         assertEquals(1, state.act(state.completion()).currentPageIndex)
     }
 
-    @Test fun `random interleavings never move the page on a stale or blocked event (ADR 0259)`() {
-        repeat(SEEDS) { seed -> interleave(Random(seed), seed) }
+    @Test fun `random interleavings in a Channel and in Play Next never move the page on a stale or blocked event (ADR 0259, 0281)`() {
+        repeat(SEEDS) { seed ->
+            interleave(Random(seed), seed, ViewerAction.SetSlideshow(true))
+            interleave(Random(seed), seed, ViewerAction.SetPlaybackMode(ViewerPlaybackMode.NEXT))
+        }
     }
 
-    private fun interleave(random: Random, seed: Int) {
+    private fun interleave(random: Random, seed: Int, start: ViewerAction) {
         now = 0L
-        var state = channel(post("a", IMAGE), post("b", VIDEO), post("c", GIF), post("d", IMAGE, IMAGE), post("e", WEBP))
+        val posts = listOf(post("a", IMAGE), post("b", VIDEO), post("c", GIF), post("d", IMAGE, IMAGE), post("e", WEBP))
+        var state = createViewerUiState(identity, posts).act(start)
         val inFlight = mutableListOf<ViewerAction>()
         var appended = 0
         repeat(STEPS) { step ->
@@ -86,7 +90,7 @@ class ViewerChannelInterleavingTest {
         val other = state.pages.random(random).media.firstOrNull()
         return when (random.nextInt(20)) {
             0, 1 -> { inFlight += state.completion(looped = random.nextBoolean()); null }
-            2 -> other?.let { inFlight += ViewerAction.PlaybackCompleted(identity, it.key, it.loadGeneration, now); null }
+            2 -> other?.let { inFlight += ViewerAction.PlaybackCompleted(identity, it.key, it.loadGeneration); null }
             3, 4, 5 -> if (inFlight.isEmpty()) null else inFlight.removeAt(random.nextInt(inFlight.size))
             6 -> { inFlight += ViewerAction.AdvanceDue(state.channelDeadline()?.visit ?: state.visit); null }
             7, 8 -> { now += random.nextLong(0L, 40_000L); state.channelDeadline()?.let { ViewerAction.AdvanceDue(it.visit) } }
@@ -112,23 +116,22 @@ class ViewerChannelInterleavingTest {
         assertTrue("$where: failures over the cap", after.channel.failures <= VIEWER_CHANNEL_MAX_FAILURES)
         val sameMedia = !moved && before.currentMedia?.loadGeneration == after.currentMedia?.loadGeneration
         if (sameMedia && after.controls.playback.restartRequest > before.controls.playback.restartRequest) {
-            assertTrue("$where: restarted while paused", after.controls.playback.playing)
+            assertTrue("$where: restarted while paused", after.controls.playback.playing || after.controls.playback.completed)
         }
         if (!moved || action.isUserMove()) return
-        val channelOn = before.controls.slideshow || action == ViewerAction.SetSlideshow(true)
-        assertTrue("$where: moved with no Channel or Play Next", channelOn || before.dwellApplies)
-        if (channelOn) assertTrue("$where: moved behind a closed gate", after.gateOpen)
+        assertTrue("$where: moved with no Channel or Play Next", before.advancing || after.advancing)
+        assertTrue("$where: moved behind a closed gate", after.gateOpen)
+        if (!before.controls.slideshow) assertFalse("$where: Play Next moved while held", before.controls.playNextHeld && action != ViewerAction.SetSlideshow(true))
         when (action) {
-            is ViewerAction.PlaybackCompleted -> assertCompletionEarned(where, before, action, channelOn)
+            is ViewerAction.PlaybackCompleted -> assertCompletionEarned(where, before, action)
             is ViewerAction.AdvanceDue -> assertEquals("$where: stale deadline moved the page", before.visit, action.visit)
-            else -> assertTrue("$where: Play Next moved without a completion", channelOn)
+            else -> Unit
         }
     }
 
-    private fun assertCompletionEarned(where: String, before: ViewerUiState, action: ViewerAction.PlaybackCompleted, channelOn: Boolean) {
+    private fun assertCompletionEarned(where: String, before: ViewerUiState, action: ViewerAction.PlaybackCompleted) {
         val media = requireNotNull(before.currentMedia)
         assertEquals("$where: another media's completion moved the page", media.key to media.loadGeneration, action.key to action.loadGeneration)
-        if (!channelOn) return
         assertTrue("$where: a completion moved media that never got ready", media.ready)
         val anchor = before.channel.readyAtMs ?: before.channel.startedAtMs
         assertTrue("$where: a completion moved the page inside the dwell", now >= anchor + VIEWER_SLIDESHOW_IMAGE_MS)
@@ -150,7 +153,7 @@ class ViewerChannelInterleavingTest {
 
     private fun ViewerUiState.completion(looped: Boolean = false): ViewerAction.PlaybackCompleted {
         val media = requireNotNull(currentMedia)
-        return ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, now, looped)
+        return ViewerAction.PlaybackCompleted(identity, media.key, media.loadGeneration, looped)
     }
 
     private fun post(id: String, vararg kinds: String): Post {

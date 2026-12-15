@@ -83,6 +83,24 @@ class ViewerQueueOrderTest {
         assertEquals("b", state.forOriginalNavigation().currentPage?.post?.id?.sourcePostId)
     }
 
+    @Test fun `a queued post that a later page of the stream contains joins the stream there and stays when it leaves the queue (ADR 0282)`() {
+        val state = opened().queued(entry(1, "x")).act(ViewerAction.AppendPosts(identity, listOf(post("e"), post("x"), post("f")))).queued()
+        assertEquals(listOf("a", "b", "c", "d", "e", "x", "f"), state.order())
+        assertEquals(1, state.pages.count { it.post.id.sourcePostId == "x" })
+    }
+
+    @Test fun `a queued post that was already played stays where it was shown when the stream later supplies it (ADR 0282)`() {
+        val state = opened().queued(entry(1, "x")).select("x").queued().act(ViewerAction.AppendPosts(identity, listOf(post("e"), post("x"), post("f"))))
+        assertEquals(listOf("a", "x", "b", "c", "d", "e", "f"), state.order())
+        assertEquals(1, state.pages.count { it.post.id.sourcePostId == "x" })
+    }
+
+    @Test fun `a waiting queued post the stream supplies is listed once in a related branch's strip (ADR 0282)`() {
+        val state = opened().queued(entry(1, "x")).act(ViewerAction.AppendPosts(identity, listOf(post("e"), post("x")))).related("a").select("r1")
+        assertEquals(listOf("a", "r1", "x", "r2", "b"), state.order())
+        assertEquals(listOf("a", "x", "b", "c", "d", "e"), viewerPostNavigation(state).stripPosts(state, emptyList()).map { it.id.sourcePostId })
+    }
+
     @Test fun `a queued post whose lookup failed is played and skipped in its place, and the Channel goes on with the stream (ADR 0260)`() {
         var state = createViewerUiState(identity, stream.take(2)).act(ViewerAction.SetSlideshow(true)).queued(entry(1, "x"))
         state = state.act(ViewerAction.ResolutionFailed(identity, PostId(SourceKey.PIXIV, "x"), "gone", recoverable = false))
