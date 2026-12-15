@@ -21,6 +21,7 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesSource
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -46,8 +47,10 @@ class SeriesDependencies(
 ) {
     private val checking = Mutex()
 
+    val extensionChanges: Flow<*> = merge(extensions.revision, repos.changes)
+
     val extensionAlerts: StateFlow<ExtensionAlerts> by lazy {
-        observeExtensionAlerts(repository, sources, repos, merge(extensions.revision, repos.changes))
+        observeExtensionAlerts(repository, sources, repos, extensionChanges)
             .stateIn(scope, SharingStarted.WhileSubscribed(ALERTS_KEPT_MS), ExtensionAlerts())
     }
 

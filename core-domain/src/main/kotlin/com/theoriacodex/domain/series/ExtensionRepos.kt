@@ -62,7 +62,9 @@ interface ExtensionRepos {
 
     suspend fun updateCount(): Int = 0
 
-    suspend fun refreshIfStale(metered: Boolean) = Unit
+    suspend fun tracksUpdates(): Boolean = false
+
+    suspend fun refreshIfStale(metered: Boolean): Map<String, String> = emptyMap()
 
     suspend fun install(repo: String, packageName: String): String?
 

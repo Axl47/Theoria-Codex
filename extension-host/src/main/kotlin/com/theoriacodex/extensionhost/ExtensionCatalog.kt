@@ -113,8 +113,9 @@ class ExtensionCatalog(
         changed.tryEmit(Unit)
     }
 
-    override suspend fun available(refresh: Boolean): RepoListing = withContext(Dispatchers.IO) {
-        val repos = repos()
+    override suspend fun available(refresh: Boolean): RepoListing = listing(repos(), refresh)
+
+    private suspend fun listing(repos: List<ExtensionRepo>, refresh: Boolean): RepoListing = withContext(Dispatchers.IO) {
         val read = coroutineScope {
             repos.map { repo -> async { repo to runCatchingPreservingCancellation { index(repo, refresh) } } }.awaitAll()
         }
@@ -130,26 +131,33 @@ class ExtensionCatalog(
         onDevice().values.count { installed -> latest[installed.packageName]?.let { it.signer == installed.signer && it.versionCode > installed.versionCode } == true }
     }
 
-    override suspend fun refreshIfStale(metered: Boolean) {
-        val age = now() - withContext(Dispatchers.IO) { health.read() }.checkedAtEpochMs
-        if (age >= if (metered) STALE_ON_METERED_MS else STALE_MS) available(refresh = true)
+    override suspend fun tracksUpdates(): Boolean = withContext(Dispatchers.IO) { repos().isNotEmpty() && onDevice().isNotEmpty() }
+
+    override suspend fun refreshIfStale(metered: Boolean): Map<String, String> {
+        val checkedAt = withContext(Dispatchers.IO) { health.read() }.checkedAtEpochMsByKey
+        val newestStale = now() - if (metered) STALE_ON_METERED_MS else STALE_MS
+        val stale = repos().filter { (checkedAt[it.signingKey] ?: 0) <= newestStale }
+        return if (stale.isEmpty()) emptyMap() else listing(stale, refresh = true).problems
     }
 
     private suspend fun remember(read: List<Pair<ExtensionRepo, Result<Fetched>>>, onDevice: Map<String, ExtensionPackage>): Boolean {
         val answered = read.mapNotNull { (repo, fetched) -> fetched.getOrNull()?.let { repo to it } }
         if (answered.isEmpty() && read.isNotEmpty()) return false
-        val unread = read.filter { (_, fetched) -> fetched.isFailure }.mapTo(HashSet()) { (repo, _) -> repo.signingKey }
+        val answeredUrls = answered.mapTo(HashSet()) { (repo, _) -> repo.url }
+        val unread = repos().filter { it.url !in answeredUrls }.mapTo(HashSet()) { it.signingKey }
         val best = answered.flatMap { (repo, fetched) -> runnable(fetched.index).map { (it.packageName to repo.signingKey) to it.versionCode } }
             .groupBy({ it.first }, { it.second })
             .mapValues { (_, versions) -> versions.max() }
-        val checkedAt = answered.minOfOrNull { (_, fetched) -> fetched.atEpochMs } ?: now()
+        val checkedAt = answered.filter { (repo, _) -> repo.signingKey !in unread }
+            .groupBy({ (repo, _) -> repo.signingKey }, { (_, fetched) -> fetched.atEpochMs })
+            .mapValues { (_, times) -> times.min() }
         return health.change { stored ->
             val latest = onDevice.values.mapNotNull { installed ->
                 val signer = installed.signer ?: return@mapNotNull null
                 val kept = stored.latest[installed.packageName]?.takeIf { it.signer == signer && signer in unread }?.versionCode
                 listOfNotNull(best[installed.packageName to signer], kept).maxOrNull()?.let { installed.packageName to ExtensionHealth.Offer(signer, it) }
             }
-            ExtensionHealth.Record(latest.toMap(), checkedAt)
+            ExtensionHealth.Record(latest.toMap(), stored.checkedAtEpochMsByKey.filterKeys { it in unread } + checkedAt)
         }
     }
 

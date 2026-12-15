@@ -28,7 +28,7 @@ class SeriesUpdateJobService : JobService() {
                 val runEvery = container.data.settingsRepository.observeSettings().first().seriesUpdateInterval.hours?.hours
                 if (runEvery != null) {
                     runBackgroundChecks(this@SeriesUpdateJobService, container, runEvery)
-                    refreshExtensionHealth(container.series?.repos)
+                    container.series?.repos?.let { refreshExtensionHealth(it, isMediaNetworkMetered()) }
                 }
             }.onFailure { error ->
                 Diagnostics.report("series", "The check for new chapters and episodes failed", error)
@@ -36,11 +36,6 @@ class SeriesUpdateJobService : JobService() {
             jobFinished(params, false)
         }
         return true
-    }
-
-    private suspend fun refreshExtensionHealth(repos: ExtensionRepos?) {
-        runCatchingExceptionsPreservingCancellation { repos?.refreshIfStale(metered = isMediaNetworkMetered()) }
-            .onFailure { error -> Diagnostics.report("extensions", "Refreshing extension updates failed", error) }
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
@@ -52,4 +47,12 @@ class SeriesUpdateJobService : JobService() {
         scope.cancel()
         super.onDestroy()
     }
+}
+
+internal suspend fun refreshExtensionHealth(repos: ExtensionRepos, metered: Boolean) {
+    runCatchingExceptionsPreservingCancellation { repos.refreshIfStale(metered) }
+        .onSuccess { problems ->
+            problems.forEach { (repo, problem) -> Diagnostics.report("extensions", "Reading extension updates from $repo failed: $problem") }
+        }
+        .onFailure { error -> Diagnostics.report("extensions", "Refreshing extension updates failed", error) }
 }

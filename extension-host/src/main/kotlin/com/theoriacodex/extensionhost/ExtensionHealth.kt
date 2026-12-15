@@ -46,7 +46,7 @@ internal class ExtensionHealth(private val file: File) {
     }
 
     @Serializable
-    data class Record(val latest: Map<String, Offer> = emptyMap(), val checkedAtEpochMs: Long = 0)
+    data class Record(val latest: Map<String, Offer> = emptyMap(), val checkedAtEpochMsByKey: Map<String, Long> = emptyMap())
 
     @Serializable
     data class Offer(val signer: String, val versionCode: Long)

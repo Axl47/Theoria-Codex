@@ -14,6 +14,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -123,6 +124,59 @@ class ExtensionHealthTest {
         requests.clear()
         catalog.refreshIfStale(metered = false)
         assertTrue("A failed refresh leaves the stored state as old as it was", requests.isNotEmpty())
+    }
+
+    @Test
+    fun `a repo that fails while another answers keeps its stored versions and their age, and only its key is read again (ADR 0292)`() = runTest {
+        val mirror = "https://mirror.example/anime"
+        store.choices = store.choices.copy(repos = store.choices.repos + ExtensionRepo(mirror, "Mirror", key))
+        serve(first, key, "dex" to 2)
+        serve(mirror, key)
+        serve(second, otherKey, "reel" to 1)
+        device += listOf(installed("dex", key, 1), installed("reel", otherKey, 1))
+        val catalog = catalog()
+        catalog.available()
+
+        clock += WEEK_MS
+        site -= "$first/index.min.json"
+        serve(second, otherKey, "reel" to 2)
+        assertEquals(mapOf(first to "Answered 404"), catalog.refreshIfStale(metered = true))
+        assertEquals("The answering repo's new version joins the kept one", 2, catalog.updateCount())
+
+        serve(first, key, "dex" to 1)
+        requests.clear()
+        assertEquals(emptyMap<String, String>(), catalog().refreshIfStale(metered = true))
+        assertEquals(setOf(first, mirror), requests.mapTo(HashSet()) { it.substringBeforeLast('/') })
+        assertEquals("Once every repo with the key answers, a withdrawn version is gone", 1, catalog().updateCount())
+
+        requests.clear()
+        catalog().refreshIfStale(metered = true)
+        assertEquals(emptyList<String>(), requests)
+    }
+
+    @Test
+    fun `a background refresh names every repo it could not read and why (ADR 0292)`() = runTest {
+        serve(first, otherKey, "dex" to 2)
+        site["$second/repo.json"] = "{not json"
+        site["$second/index.min.json"] = "{not json"
+
+        val problems = catalog().refreshIfStale(metered = false)
+
+        assertEquals(setOf(first, second), problems.keys)
+        assertTrue(problems.getValue(first).startsWith("Now signed with another key"))
+        assertEquals("Not an extension repo", problems.getValue(second))
+    }
+
+    @Test
+    fun `updates are tracked once a repo is added and an installed or private extension is on the device (ADR 0292)`() = runTest {
+        val catalog = catalog()
+        assertFalse(catalog.tracksUpdates())
+        device += installed("dex", key, 1).copy(origin = ExtensionOrigin.FILE)
+        assertFalse("A debug file extension gets no update", catalog.tracksUpdates())
+        device += installed("kelp", key, 1)
+        assertTrue(catalog.tracksUpdates())
+        store.choices = ExtensionChoices()
+        assertFalse(catalog.tracksUpdates())
     }
 
     @Test

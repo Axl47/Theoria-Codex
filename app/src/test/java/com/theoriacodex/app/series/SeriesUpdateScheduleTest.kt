@@ -19,12 +19,14 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.data.repository.SeriesUpdateInterval
 import com.theoriacodex.data.repository.SeriesUpdate
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.ExtensionRepos
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -75,7 +77,7 @@ class SeriesUpdateScheduleTest {
     @Test
     fun `a followed creator or a saved search alone keeps the check scheduled, and removing the last one cancels it (ADR 0250)`() = runTest(UnconfinedTestDispatcher()) {
         val searches = MutableStateFlow(emptyList<SavedSearchEntry>())
-        val keeping = launch { keepSeriesUpdatesScheduled(context, anythingToCheck(followed, settings, searches), settings) }
+        val keeping = launch { keepSeriesUpdatesScheduled(context, anythingToCheck(followed, settings, searches, flowOf(false)), settings) }
         assertNull(job())
 
         searches.value = listOf(SavedSearchEntry("s", "Search", RecentSearchEntry(Query(QueryMode.Unified, listOf("tag"), emptyList(), SortMode.NEWEST, null, null), "s", 1), 1))
@@ -86,6 +88,30 @@ class SeriesUpdateScheduleTest {
         settings.value = AppSettings(followedCreators = listOf(FollowedCreator(CreatorProfile(SourceKey.PIXIV, "Artist", "1", uploadsQuery = "user:1"), "m1")))
         assertTrue(job() != null)
         settings.value = AppSettings()
+        assertNull(job())
+        keeping.cancel()
+    }
+
+    @Test
+    fun `an installed extension with a repo alone keeps the check scheduled, also when the device's packages cannot be read (ADR 0292)`() = runTest(UnconfinedTestDispatcher()) {
+        val tracked = MutableStateFlow(Result.success(false))
+        val repos = object : ExtensionRepos by NoRepos {
+            override suspend fun tracksUpdates() = tracked.value.getOrThrow()
+        }
+        val keeping = launch {
+            keepSeriesUpdatesScheduled(context, anythingToCheck(followed, settings, flowOf(emptyList()), anyExtensionsToRefresh(repos, tracked)), settings)
+        }
+        assertNull(job())
+
+        tracked.value = Result.success(true)
+        assertTrue(job() != null)
+        tracked.value = Result.failure(IllegalStateException("Package manager has died"))
+        assertTrue(job() != null)
+        settings.value = AppSettings(seriesUpdateInterval = SeriesUpdateInterval.OFF)
+        assertNull(job())
+
+        settings.value = AppSettings()
+        tracked.value = Result.success(false)
         assertNull(job())
         keeping.cancel()
     }
