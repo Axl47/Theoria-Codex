@@ -19,6 +19,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.platform.app.InstrumentationRegistry
+import com.theoriacodex.app.waitFor
+import com.theoriacodex.app.waitForValue
 import com.theoriacodex.data.repository.EntryProgressRestore
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTouchInput
@@ -77,8 +79,7 @@ class MissingExtensionsBackDeviceTest {
                 .map { "${it.stateDescription}" }
         }
         val expected = listOf("1 series needs its extension, 2 updates")
-        runCatching { compose.waitUntil(TIMEOUT_MS) { heard() == expected } }
-        assertEquals(expected, heard())
+        compose.waitForValue("the Settings button says what needs attention", expected, actual = heard)
         val shown = nodes(automation.rootInActiveWindow)
         assertEquals(0, shown.count { it.text?.contains("needs its extension") == true })
     }
@@ -95,7 +96,7 @@ class MissingExtensionsBackDeviceTest {
             FollowedCheck(listOf(found), checked = 2)
         }
         compose.setContent { MaterialTheme { SeriesTabScreen(tab, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}) } }
-        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText(TITLE).fetchSemanticsNodes().isNotEmpty() }
+        waitForText(TITLE)
 
         val card = compose.onNodeWithText(TITLE)
         card.performTouchInput {
@@ -110,11 +111,14 @@ class MissingExtensionsBackDeviceTest {
         }
 
         listOf("0 of 2 series checked", "1 of 2 series checked", "2 of 2 series checked", "Refreshed 2 series · 3 new chapters").forEach { shown ->
-            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText(shown).fetchSemanticsNodes().isNotEmpty() }
+            waitForText(shown)
             step.trySend(Unit)
         }
-        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText("Refreshed 2 series · 3 new chapters").fetchSemanticsNodes().isEmpty() }
+        compose.waitFor("the check's result clears") { compose.onAllNodesWithText("Refreshed 2 series · 3 new chapters").fetchSemanticsNodes().isEmpty() }
     }
+
+    private fun waitForText(text: String) =
+        compose.waitFor("\"$text\" shows") { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     private fun nodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> =
         listOf(root) + (0 until root.childCount).mapNotNull(root::getChild).flatMap(::nodes)
@@ -140,17 +144,17 @@ class MissingExtensionsBackDeviceTest {
                 }
             }
         }
-        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText(MISSING).fetchSemanticsNodes().isNotEmpty() }
+        waitForText(MISSING)
         compose.onNodeWithText(MISSING).performClick()
-        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText(TITLE).fetchSemanticsNodes().isNotEmpty() }
+        waitForText(TITLE)
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Switch source").performClick()
         val match = hasText(SOURCE_NAME, substring = true) and hasClickAction()
-        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(match).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitFor("$SOURCE_NAME offers a match") { compose.onAllNodes(match).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(match).performClick()
-        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText("Open").fetchSemanticsNodes().isNotEmpty() }
+        waitForText("Open")
         compose.onNodeWithText("Open").performClick()
-        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText(SERIES_PAGE).fetchSemanticsNodes().isNotEmpty() }
+        waitForText(SERIES_PAGE)
         compose.waitForIdle()
 
         val back = compose.activity.onBackPressedDispatcher
@@ -159,7 +163,7 @@ class MissingExtensionsBackDeviceTest {
         compose.runOnUiThread { back.dispatchOnBackProgressed(BackEventCompat(0f, 0f, GESTURE_PROGRESS, BackEventCompat.EDGE_LEFT)) }
         compose.waitForIdle()
         compose.runOnUiThread { back.onBackPressed() }
-        compose.waitUntil(TIMEOUT_MS) { nav.currentDestination?.route == EXTENSIONS }
+        compose.waitForValue("Back returns to Extensions", EXTENSIONS) { nav.currentDestination?.route }
         compose.waitForIdle()
 
         assertEquals(EXTENSIONS, nav.currentDestination?.route)
@@ -174,7 +178,6 @@ private const val SERIES_PAGE = "Series page"
 private const val MISSING = "Missing extensions"
 private const val TITLE = "Kaiju"
 private const val SOURCE_NAME = "Ink Harbor"
-private const val TIMEOUT_MS = 10_000L
 private const val PULL_STEPS = 4
 private const val GESTURE_PROGRESS = 0.5f
 
