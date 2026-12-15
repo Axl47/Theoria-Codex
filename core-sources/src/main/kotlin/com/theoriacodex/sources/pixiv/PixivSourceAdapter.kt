@@ -16,6 +16,7 @@ import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.adapter.UnifiedQueryTranslatingSourceAdapter
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
@@ -25,8 +26,10 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostComment
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.tags.normalizeMatchToken
 import com.theoriacodex.domain.tags.pixivSearchToken
 import com.theoriacodex.sources.common.canonicalPostPage
 import com.theoriacodex.sources.common.classifyHttpFailure
@@ -64,7 +67,7 @@ class PixivSourceAdapter(
     private val ugoiraMetadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
     private val callContext: CoroutineContext = Dispatchers.Default,
 ) : SourceAdapter, CreatorPostsSourceAdapter, RelatedPostsSourceAdapter, DurationMetadataSourceAdapter,
-    CommentsSourceAdapter, AccountProfileSourceAdapter {
+    CommentsSourceAdapter, AccountProfileSourceAdapter, UnifiedQueryTranslatingSourceAdapter {
     override val sourceKey: SourceKey = SourceKey.PIXIV
 
     override val capabilities: SourceCapabilities = SourceCapabilities(
@@ -79,6 +82,10 @@ class PixivSourceAdapter(
     private val browsePacer = RequestPacer(minRequestIntervalMs)
 
     private val durationPacer = RequestPacer(minRequestIntervalMs)
+
+    override fun translateUnifiedQuery(query: Query): Query = query
+        .withIncludeTermGroups(query.effectiveIncludeTermGroups.map { group -> SearchTermGroup(distinctSearchTokens(group.terms)) })
+        .copy(excludeTerms = distinctSearchTokens(query.excludeTerms))
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> = sourceCall(callContext) {
         val params = offsetPageParams(
@@ -338,6 +345,13 @@ private fun mapHttpFailure(statusCode: Int): SourceFailureReason {
         unauthorizedReason = SourceFailureReason.AUTH_EXPIRED,
         forbiddenReason = SourceFailureReason.AUTH_REQUIRED,
     )
+}
+
+private fun distinctSearchTokens(terms: List<SearchTerm>): List<SearchTerm> {
+    val seen = mutableSetOf<String>()
+    return terms.mapNotNull { term ->
+        pixivSearchToken(term.value).takeIf { it.isNotBlank() && seen.add(normalizeMatchToken(it)) }?.let(::SearchTerm)
+    }
 }
 
 private fun compileTagQuery(query: Query): String {
