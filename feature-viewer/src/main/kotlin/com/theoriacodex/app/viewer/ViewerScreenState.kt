@@ -234,11 +234,9 @@ internal fun rememberViewerFrame(
     }
 }
 
-private fun ViewerUiState.ignoringTransientControls(): ViewerUiState {
-    val stable = if (visit == 0L && blockers.isEmpty() && channel == ViewerChannel() && source == ViewerSourceFacts()) this else
+private fun ViewerUiState.ignoringTransientControls(): ViewerUiState =
+    if (visit == 0L && blockers.isEmpty() && channel == ViewerChannel() && source == ViewerSourceFacts()) this else
         copy(visit = 0L, blockers = emptySet(), channel = ViewerChannel(), source = ViewerSourceFacts())
-    return if (controls.chromeVisible) stable else stable.copy(controls = controls.copy(chromeVisible = true))
-}
 
 internal class ViewerFrame(
     val uiState: ViewerUiState,

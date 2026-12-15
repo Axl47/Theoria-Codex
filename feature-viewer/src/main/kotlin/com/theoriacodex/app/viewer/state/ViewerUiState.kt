@@ -105,7 +105,6 @@ enum class ViewerPanel(
 
 data class ViewerControlsState(
     val playbackMode: ViewerPlaybackMode = ViewerPlaybackMode.LOOP,
-    val chromeVisible: Boolean = true,
     val panel: ViewerPanel? = null,
     val playback: ViewerPlaybackControlsState = ViewerPlaybackControlsState(),
     val slideshow: Boolean = false,

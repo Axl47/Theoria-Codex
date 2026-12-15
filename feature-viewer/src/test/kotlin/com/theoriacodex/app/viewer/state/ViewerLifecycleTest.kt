@@ -53,7 +53,6 @@ class ViewerLifecycleTest {
         assertEquals(shown.blockers, kept.blockers)
         assertTrue(shown.controls.playback.playing)
         assertFalse(kept.controls.playback.playing)
-        assertFalse(kept.controls.chromeVisible)
         assertFalse(kept.controls.slideshow)
         assertNull(kept.controls.panel)
         assertFalse(kept.act(ViewerAction.ReplaceSession(session, posts)).closing)

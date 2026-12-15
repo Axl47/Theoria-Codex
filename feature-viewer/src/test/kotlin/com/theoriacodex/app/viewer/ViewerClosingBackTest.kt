@@ -17,7 +17,6 @@ import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.closingPresentation
 import com.theoriacodex.app.viewer.state.createViewerUiState
-import com.theoriacodex.app.viewer.state.reduceViewerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -33,7 +32,7 @@ import org.robolectric.annotation.Config
 class ViewerClosingBackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val state = mutableStateOf(createViewerUiState(ViewerSessionIdentity("closing"), listOf(testPost())))
+    private val state = ViewerTestState(createViewerUiState(ViewerSessionIdentity("closing"), listOf(testPost())))
     private val viewerShown = mutableStateOf(true)
     private val actions = mutableListOf<ViewerAction>()
     private var backsBehind = 0
@@ -44,7 +43,7 @@ class ViewerClosingBackTest {
 
     private val host = ViewerScreenHost(onAction = { action ->
         actions += action
-        state.value = reduceViewerState(state.value, action).state
+        state.onAction(action)
     })
 
     @Before fun showViewer() {
@@ -52,7 +51,7 @@ class ViewerClosingBackTest {
             BackHandler { backsBehind++ }
             if (viewerShown.value) {
                 CompositionLocalProvider(LocalLifecycleOwner provides destination) {
-                    MaterialTheme { ViewerScreen(uiState = state.value, host = host) }
+                    MaterialTheme { ViewerScreen(uiState = state.value, chrome = state.chrome, host = host) }
                 }
             }
         }

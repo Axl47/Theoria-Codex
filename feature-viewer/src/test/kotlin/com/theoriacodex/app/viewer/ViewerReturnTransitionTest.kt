@@ -424,7 +424,7 @@ class ViewerReturnTransitionTest {
     @Test fun `a Viewer shown again while another Viewer returns to its card stays open (ADR 0220)`() {
         val transition = ViewerReturnTransition()
         val actions = mutableListOf<ViewerAction>()
-        val state = createViewerUiState(ViewerSessionIdentity("covered"), listOf(com.theoriacodex.app.testing.testPost()))
+        val state = ViewerTestState(createViewerUiState(ViewerSessionIdentity("covered"), listOf(com.theoriacodex.app.testing.testPost())))
         lateinit var back: OnBackPressedDispatcher
         transition.openedFrom("creator", post = postId)
         transition.adopt("second")
@@ -432,7 +432,7 @@ class ViewerReturnTransitionTest {
         compose.setContent {
             back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
             CompositionLocalProvider(LocalViewerReturnTransition provides transition, LocalViewerEntryId provides "first") {
-                MaterialTheme { ViewerScreen(uiState = state, host = ViewerScreenHost(onAction = { actions += it })) }
+                MaterialTheme { ViewerScreen(uiState = state.value, chrome = state.chrome, host = ViewerScreenHost(onAction = { actions += it })) }
             }
         }
         compose.waitForIdle()
