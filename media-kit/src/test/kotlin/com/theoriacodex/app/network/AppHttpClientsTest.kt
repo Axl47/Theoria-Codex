@@ -6,8 +6,12 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import okhttp3.CookieJar
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -33,6 +37,16 @@ class AppHttpClientsTest {
             exchange.close()
         }
         start()
+    }
+
+    private val limitedExtension = Interceptor {
+        Response.Builder()
+            .request(Request.Builder().url("https://pictures.test/1.jpg#{\"tiles\":4}").build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(429)
+            .message("Too Many Requests")
+            .body("".toResponseBody())
+            .build()
     }
 
     @After
@@ -67,6 +81,31 @@ class AppHttpClientsTest {
         assertEquals(true, outages.isRateLimited("http://127.0.0.1/"))
         assertEquals(200, status(clients.images, "fine.jpg"))
     }
+
+    @Test
+    fun `a 429 an extension's client answers marks the picture's real host on every media client (ADR 0059, 0102)`() {
+        for (client in listOf(AppHttpClients::images, AppHttpClients::downloads, AppHttpClients::video)) {
+            val outages = HostOutageTracker()
+            val clients = AppHttpClients(CookieJar.NO_COOKIES, extensionMedia = limitedExtension, outages = outages)
+
+            client(clients).newCall(extensionPage().build()).execute().use { assertEquals(429, it.code) }
+
+            assertEquals(client.name, true, outages.isRateLimited("https://pictures.test/2.jpg"))
+            assertEquals(client.name, false, outages.isRateLimited("https://chapter.test/"))
+        }
+    }
+
+    @Test
+    fun `a request that opted out of rate-limit recording stays out when an extension's client answers it (ADR 0102)`() {
+        val outages = HostOutageTracker()
+        val clients = AppHttpClients(CookieJar.NO_COOKIES, extensionMedia = limitedExtension, outages = outages)
+
+        clients.images.newCall(extensionPage().withoutRateLimitRecording().build()).execute().use { assertEquals(429, it.code) }
+
+        assertEquals(false, outages.isRateLimited("https://pictures.test/"))
+    }
+
+    private fun extensionPage() = Request.Builder().url("https://chapter.test/1")
 
     @Test
     fun `a refused media request retries once with the key, and the host then gets it straight away`() {

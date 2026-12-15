@@ -95,6 +95,7 @@
 - Restored Codex source and language filters are no longer cleared while a Codex is still loading.
 - A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
 - A download asked for while that series or chapter was being deleted is no longer lost.
+- A manga or anime source that refuses covers or pages because of too many requests now says so in the source picker, as other sources do.
 
 ## [2.3.0] - 2026-12-05
 
