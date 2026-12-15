@@ -436,7 +436,6 @@ def cleartext_hosts(parent: ElementTree.Element, inherited: bool) -> set[str]:
 OKHTTP_CLIENT_CONSTRUCTION = re.compile(r"\bOkHttpClient\s*(?:\.\s*Builder\s*)?\(\s*\)")
 OKHTTP_CLIENT_OWNERS: dict[str, int | None] = {
     "core-sources/src/main/kotlin/com/theoriacodex/sources/http/DefaultSourceHttpClient.kt": 1,
-    "extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionHost.kt": 1,
     "media-kit/src/main/kotlin/com/theoriacodex/app/network/AppHttpClients.kt": 1,
     "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraClient.kt": 1,
     "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt": 1,

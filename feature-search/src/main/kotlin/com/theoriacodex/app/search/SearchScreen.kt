@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,23 +29,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
-import com.theoriacodex.app.media.AnimatedDurationRange
-import com.theoriacodex.app.media.animatedDurationRangeLabel
 import com.theoriacodex.app.search.state.SearchAction
-import com.theoriacodex.app.search.state.SearchQueryUiState
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.tags.PostTagActionSection
 import com.theoriacodex.app.ui.components.CollapsingSearchChrome
 import com.theoriacodex.app.ui.components.DurationRouteEnvironmentEffect
 import com.theoriacodex.app.ui.components.FeedFilterFab
-import com.theoriacodex.app.ui.components.FeedFilterSheet
 import com.theoriacodex.app.triage.triageSeed
 import com.theoriacodex.app.ui.navigation.rememberTriageAction
 import com.theoriacodex.app.ui.components.FeedPageDemandControl
 import com.theoriacodex.app.ui.components.FeedScrollSignal
-import com.theoriacodex.app.ui.components.FilterChoiceChip
-import com.theoriacodex.app.ui.components.FilterSection
 import com.theoriacodex.app.ui.components.PostActionSheet
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
 import com.theoriacodex.app.ui.components.rememberFeedScrollSignal
@@ -55,22 +48,12 @@ import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.FavoriteTagEntry
 import com.theoriacodex.data.repository.SavedSearchEntry
-import com.theoriacodex.data.repository.replaysAs
-import com.theoriacodex.app.search.state.SearchSourceScope
-import com.theoriacodex.app.recents.recentSearchPresentation
-import com.theoriacodex.data.repository.MAX_SAVED_SEARCH_NAME_LENGTH
-import com.theoriacodex.data.repository.defaultRecentSearchSources
-import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
-import com.theoriacodex.domain.model.DateRange
-import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
-import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
@@ -470,141 +453,6 @@ private class SearchActionPostState {
     }
 }
 
-private class SearchFilterActions(
-    private val state: SearchUiState,
-    private val fabRestoreState: FeedFabRestoreState,
-    private val currentServerFilters: State<SearchServerFilters>,
-    private val onAction: (SearchAction) -> Unit,
-    private val onFabRestoreStateChange: (FeedFabRestoreState) -> Unit,
-) {
-    private fun applyServerFilters(filters: SearchServerFilters) {
-        onAction(SearchAction.SelectSort(filters.sort))
-        onAction(SearchAction.SetMedia(filters.media))
-        onAction(SearchAction.SetDateRange(filters.dateRange))
-        if (filters.fullColor != currentServerFilters.value.fullColor) onAction(SearchAction.SetNhentaiFullColor(filters.fullColor))
-        if (filters.language != currentServerFilters.value.language) onAction(SearchAction.SetNhentaiLanguage(filters.language))
-    }
-
-    fun resetFilterDraft() {
-        applyServerFilters(DEFAULT_SERVER_FILTERS)
-        onFabRestoreStateChange(
-            fabRestoreState.copy(hideLiked = false, hideSaved = false, hideWatched = false)
-                .withSearchAnimationFilter(state.query.draft.mode) { restoreState ->
-                    restoreState.copy(
-                        durationMinBucket = AnimatedDurationRange.Full.normalizedMinBucket,
-                        durationMaxBucket = AnimatedDurationRange.Full.normalizedMaxBucket,
-                    )
-                },
-        )
-    }
-
-    fun clearFilters(previousServerFilters: SearchServerFilters): () -> Unit {
-        val previousFab = fabRestoreState
-        resetFilterDraft()
-        onAction(SearchAction.SettleSearch)
-        return {
-            onFabRestoreStateChange(previousFab)
-            applyServerFilters(previousServerFilters)
-            onAction(SearchAction.SettleSearch)
-        }
-    }
-}
-
-private fun searchFilterLabels(
-    serverFilters: SearchServerFilters,
-    feed: SearchFeed,
-    fabRestoreState: FeedFabRestoreState,
-): List<String> = listOfNotNull(
-    sortModeLabel(serverFilters.sort).takeIf { serverFilters.sort != SortMode.NEWEST },
-    serverFilters.dateRange?.let(::dateRangeLabel),
-    "Animated".takeIf { feed.animatedFilterActive },
-    animatedDurationRangeLabel(feed.animatedDurationRange).takeIf { feed.animatedDurationFilterActive },
-    "Full color".takeIf { serverFilters.fullColor },
-    nhentaiLanguageLabel(serverFilters.language).takeIf { serverFilters.language != NhentaiLanguageFilter.ANY },
-    "Hide liked".takeIf { fabRestoreState.hideLiked },
-    "Hide saved".takeIf { fabRestoreState.hideSaved },
-    "Hide watched".takeIf { fabRestoreState.hideWatched },
-)
-
-private fun activeSearchFilterCount(state: SearchUiState, feed: SearchFeed, fabRestoreState: FeedFabRestoreState): Int =
-    activeSearchFilterCount(
-        appliedQuery = state.query.applied,
-        animatedOnly = feed.animatedFilterActive,
-        animatedDurationActive = feed.animatedDurationFilterActive,
-        hideLiked = fabRestoreState.hideLiked,
-        hideSaved = fabRestoreState.hideSaved,
-        hideWatched = fabRestoreState.hideWatched,
-        fullColor = state.query.nhentaiFullColorFilter,
-        language = state.query.nhentaiLanguageFilter,
-    )
-
-internal fun composerSavedSearches(
-    state: SearchUiState,
-    entries: List<SavedSearchEntry>,
-    onSave: (String, RecentSearchEntry) -> Unit,
-    onUpdate: (SavedSearchEntry, RecentSearchEntry) -> Unit,
-    onManage: () -> Unit,
-    onOpen: (SavedSearchEntry) -> Unit,
-    onPlay: ((SavedSearchEntry) -> Unit)? = null,
-    closeComposer: () -> Unit = {},
-): ComposerSavedSearches {
-    val applied = appliedSearchEntry(state)
-    val current = applied?.takeIf { it.query.includeTermGroups.isNotEmpty() }
-    val editing = state.editingSavedSearchId?.let { id -> entries.firstOrNull { it.id == id } }
-    val action = when {
-        editing != null -> savedSearchUpdate(state, entries, editing, applied) { saved, search -> onUpdate(saved, search); closeComposer() }
-        current != null -> ComposerSavedSearchAction.Save(
-            suggestedName = recentSearchPresentation(current).title.take(MAX_SAVED_SEARCH_NAME_LENGTH),
-            onSave = { name -> onSave(name, current) },
-        )
-        else -> null
-    }
-    return ComposerSavedSearches(
-        entries = entries,
-        currentQueryHash = current?.queryHash,
-        onOpen = { closeComposer(); onOpen(it) },
-        action = action,
-        onManage = onManage,
-        onPlay = onPlay?.let { play -> { closeComposer(); play(it) } },
-    )
-}
-
-private fun appliedSearchEntry(state: SearchUiState): RecentSearchEntry? {
-    val query = state.query
-    val hash = query.appliedQueryHash.takeIf(String::isNotBlank) ?: return null
-    val scope = query.appliedSourceScope
-    return RecentSearchEntry(
-        query = query.applied,
-        queryHash = hash,
-        searchedAtEpochMs = System.currentTimeMillis(),
-        kind = when (scope) {
-            SearchSourceScope.GlobalUnified -> RecentSearchKind.UNIFIED
-            is SearchSourceScope.Single -> RecentSearchKind.SOURCE
-            is SearchSourceScope.Temporary -> RecentSearchKind.MULTI_SEARCH
-        },
-        sources = scope.explicitSources.ifEmpty { query.applied.defaultRecentSearchSources() },
-    )
-}
-
-private fun savedSearchUpdate(
-    state: SearchUiState,
-    entries: List<SavedSearchEntry>,
-    editing: SavedSearchEntry,
-    applied: RecentSearchEntry?,
-    onUpdate: (SavedSearchEntry, RecentSearchEntry) -> Unit,
-): ComposerSavedSearchAction.Update {
-    val conflict = applied?.let { search -> entries.firstOrNull { it.id != editing.id && it.search.replaysAs(search) } }
-    val ready = applied?.takeIf {
-        conflict == null && !state.hasPendingChanges && !state.execution.liveSearchWaiting && !editing.search.replaysAs(it)
-    }
-    return ComposerSavedSearchAction.Update(editing.name, conflict?.name, ready?.let { search -> { onUpdate(editing, search) } })
-}
-
-private fun savedTagSource(state: SearchUiState): SourceKey? =
-    (state.query.draft.mode as? QueryMode.Source)?.source
-        ?: state.query.draftSourceScope.explicitSources.firstOrNull()
-        ?: state.query.availableSources.firstOrNull()
-
 @Composable
 private fun rememberFavoriteTagSections(
     state: SearchUiState,
@@ -654,125 +502,6 @@ private fun SearchFavoriteTags(
         }
     }
 }
-
-@Composable
-private fun SearchFilterSheet(
-    state: SearchUiState,
-    feed: SearchFeed,
-    fabRestoreState: FeedFabRestoreState,
-    onAction: (SearchAction) -> Unit,
-    onFabRestoreStateChange: (FeedFabRestoreState) -> Unit,
-    onReset: () -> Unit,
-    onTriage: (() -> Unit)?,
-    onDismiss: () -> Unit,
-) {
-    val mode = state.query.draft.mode
-    FilterSheet(
-        query = state.query.draft,
-        onAction = onAction,
-        animatedOnly = state.query.draft.media == MediaFilter.ANIMATED,
-        onAnimatedOnlyChange = { enabled ->
-            onAction(SearchAction.SetMedia(if (enabled) MediaFilter.ANIMATED else MediaFilter.ANY))
-        },
-        animatedDurationRange = feed.animatedDurationRange,
-        onAnimatedDurationRangeChange = { range ->
-            onFabRestoreStateChange(
-                fabRestoreState.withSearchAnimationFilter(mode) {
-                    it.copy(durationMinBucket = range.normalizedMinBucket, durationMaxBucket = range.normalizedMaxBucket)
-                },
-            )
-        },
-        showAnimatedOnlyFilter = !feed.isNhentaiSourceMode,
-        hideLiked = fabRestoreState.hideLiked,
-        onHideLikedChange = { enabled -> onFabRestoreStateChange(fabRestoreState.copy(hideLiked = enabled)) },
-        hideSaved = fabRestoreState.hideSaved,
-        onHideSavedChange = { enabled -> onFabRestoreStateChange(fabRestoreState.copy(hideSaved = enabled)) },
-        hideWatched = fabRestoreState.hideWatched,
-        onHideWatchedChange = { enabled -> onFabRestoreStateChange(fabRestoreState.copy(hideWatched = enabled)) },
-        nhentaiFullColorFilter = state.query.nhentaiFullColorFilter,
-        nhentaiLanguageFilter = state.query.nhentaiLanguageFilter,
-        onReset = onReset,
-        onTriage = onTriage,
-        onDismiss = onDismiss,
-    )
-}
-
-@Composable
-private fun FilterSheet(
-    query: Query,
-    onAction: (SearchAction) -> Unit,
-    animatedOnly: Boolean,
-    onAnimatedOnlyChange: (Boolean) -> Unit,
-    animatedDurationRange: AnimatedDurationRange,
-    onAnimatedDurationRangeChange: (AnimatedDurationRange) -> Unit,
-    showAnimatedOnlyFilter: Boolean,
-    hideLiked: Boolean,
-    onHideLikedChange: (Boolean) -> Unit,
-    hideSaved: Boolean,
-    onHideSavedChange: (Boolean) -> Unit,
-    hideWatched: Boolean,
-    onHideWatchedChange: (Boolean) -> Unit,
-    nhentaiFullColorFilter: Boolean,
-    nhentaiLanguageFilter: NhentaiLanguageFilter,
-    onReset: () -> Unit,
-    onTriage: (() -> Unit)?,
-    onDismiss: () -> Unit,
-) {
-    FeedFilterSheet(onDismiss = onDismiss, onReset = onReset, onTriage = onTriage) {
-        FilterSection("Sort") {
-            SortMode.entries.forEach { mode ->
-                FilterChoiceChip(sortModeLabel(mode), query.sort == mode) { onAction(SearchAction.SelectSort(mode)) }
-            }
-        }
-        FilterSection("Show") {
-            if (showAnimatedOnlyFilter) {
-                FilterChoiceChip("Animated only", animatedOnly) { onAnimatedOnlyChange(!animatedOnly) }
-            } else {
-                FilterChoiceChip("Full color", nhentaiFullColorFilter) {
-                    onAction(SearchAction.SetNhentaiFullColor(!nhentaiFullColorFilter))
-                }
-            }
-            FilterChoiceChip("Hide liked", hideLiked) { onHideLikedChange(!hideLiked) }
-            FilterChoiceChip("Hide saved", hideSaved) { onHideSavedChange(!hideSaved) }
-            FilterChoiceChip("Hide watched", hideWatched) { onHideWatchedChange(!hideWatched) }
-        }
-        if (showAnimatedOnlyFilter) {
-            AnimatedDurationRangeControl(range = animatedDurationRange, onRangeChange = onAnimatedDurationRangeChange)
-        } else {
-            FilterSection("Language") {
-                NhentaiLanguageFilter.entries.forEach { filter ->
-                    FilterChoiceChip(nhentaiLanguageLabel(filter), nhentaiLanguageFilter == filter) {
-                        onAction(SearchAction.SetNhentaiLanguage(filter))
-                    }
-                }
-            }
-        }
-        DateRangeFilterSection(
-            range = query.dateRange,
-            onRangeChange = { range -> onAction(SearchAction.SetDateRange(range)) },
-        )
-    }
-}
-
-private fun nhentaiLanguageLabel(filter: NhentaiLanguageFilter): String = when (filter) {
-    NhentaiLanguageFilter.ANY -> "Any"
-    NhentaiLanguageFilter.ENGLISH -> "English"
-    NhentaiLanguageFilter.CHINESE -> "Chinese"
-    NhentaiLanguageFilter.JAPANESE -> "Japanese"
-}
-
-private data class SearchServerFilters(
-    val sort: SortMode,
-    val media: MediaFilter,
-    val dateRange: DateRange?,
-    val fullColor: Boolean,
-    val language: NhentaiLanguageFilter,
-)
-
-private fun SearchQueryUiState.serverFilters() =
-    SearchServerFilters(draft.sort, draft.media, draft.dateRange, nhentaiFullColorFilter, nhentaiLanguageFilter)
-
-private val DEFAULT_SERVER_FILTERS = SearchServerFilters(SortMode.NEWEST, MediaFilter.ANY, null, false, NhentaiLanguageFilter.ANY)
 
 private fun Post.hasActionableTags(): Boolean {
     return canonicalTags.any { tag -> tag.isNotBlank() } ||

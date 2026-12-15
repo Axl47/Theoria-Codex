@@ -43,15 +43,26 @@ internal class OfflinePartials(private val directory: File, private val fileOper
         return Partial(record.owner, id, folder.walkTopDown().filter(File::isFile).sumOf(File::length))
     }
 
+    fun matchTail(folder: File, tail: PartialTail) {
+        val record = File(folder, TAIL_NAME)
+        val wanted = "${tail.from} ${tail.identity}"
+        if (record.isFile && record.readText() == wanted) return
+        folder.listFiles().orEmpty().filter { file -> file.index()?.let { it >= tail.from } == true }.forEach(File::delete)
+        record.writeText(wanted)
+    }
+
     fun finished(folder: File, media: List<ImageRef>, reuses: (ImageRef) -> Boolean): Map<Int, String> {
-        val names = media.withIndex().filter { (_, ref) -> ref.mime != null && reuses(ref) }
-            .associate { (index, ref) -> "$index.${mediaFileExtension(ref.mime, ref.url)}" to index }
+        val (typed, untyped) = media.withIndex().filter { (_, ref) -> reuses(ref) }.partition { (_, ref) -> ref.mime != null }
+        val names = typed.associate { (index, ref) -> "$index.${mediaFileExtension(ref.mime, ref.url)}" to index }
+        val reopened = untyped.mapTo(HashSet()) { it.index }
         val finished = HashMap<Int, String>()
         folder.listFiles().orEmpty().forEach { file ->
             val index = names[file.name]?.takeIf { file.length() > 0L }
             when {
                 index != null -> finished[index] = file.name
-                file.name != RECORD_NAME && !UNFINISHED.matches(file.name) -> file.delete()
+                file.name == RECORD_NAME || file.name == TAIL_NAME || UNFINISHED.matches(file.name) -> Unit
+                file.index() in reopened -> file.renameTo(File(folder, "${file.index()}.part"))
+                else -> file.delete()
             }
         }
         return finished
@@ -64,6 +75,8 @@ internal class OfflinePartials(private val directory: File, private val fileOper
     private fun all(): List<File> = directory.listFiles().orEmpty().filter(::owns)
 
     private fun key(id: PostId) = "$PREFIX${postCacheKey(id)}"
+
+    private fun File.index(): Int? = name.substringBefore('.').toIntOrNull()
 
     private fun File.key() = name.substringBeforeLast('-')
 
@@ -81,6 +94,7 @@ internal class OfflinePartials(private val directory: File, private val fileOper
     private companion object {
         const val PREFIX = ".partial-"
         const val RECORD_NAME = "partial.json"
+        const val TAIL_NAME = "tail"
         const val VERSION = 1
         val UNFINISHED = Regex("""\d+\.part(\..+)?""")
     }

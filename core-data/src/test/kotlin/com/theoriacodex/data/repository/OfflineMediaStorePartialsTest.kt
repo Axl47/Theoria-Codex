@@ -43,7 +43,7 @@ internal class OfflineMediaStorePartialsTest : FileBackedRepositoryTestFixture()
     }
 
     @Test
-    fun `a file the save does not reuse, or whose type is only known once fetched, is asked for again and its leftovers are not kept (ADR 0298)`() = runTest {
+    fun `a file the save does not reuse, or whose type is only known once fetched and so is handed back, is asked for again and its leftovers are not kept (ADR 0298)`() = runTest {
         val directory = tempDir("untyped")
         val typed = episode("1", files = 3).media
         val post = episode("1", files = 2).copy(media = listOf(ImageRef(url = "sub", localPath = null, mime = null)) + typed, mediaCount = 4)
@@ -56,12 +56,38 @@ internal class OfflineMediaStorePartialsTest : FileBackedRepositoryTestFixture()
         val fresh = PartialSave("mirror", keep = { true }, reuses = { it.url != "0.ts" })
         val saved = open(directory).save(post, post.media, OWNER, partial = fresh) { ref, file ->
             asked += ref.url
+            if (ref.url == "sub") assertEquals("first run", file.readText())
             file.writeText("second run")
             ref.mime ?: "application/x-subrip"
         }
 
         assertEquals(listOf("sub", "0.ts", "2.ts"), asked)
         assertEquals(setOf("0.srt", "1.ts", "2.ts", "3.ts"), File(checkNotNull(saved.media.first().localPath)).parentFile.list().orEmpty().toSet())
+    }
+
+    @Test
+    fun `a changed tail drops the files from its start on and keeps the ones before, and an unchanged one keeps them all (ADR 0298)`() = runTest {
+        val directory = tempDir("tail")
+        val post = episode("1", files = 4)
+        suspend fun asked(tail: PartialTail): List<String?> {
+            val asked = mutableListOf<String?>()
+            runCatching {
+                open(directory).save(post, post.media, OWNER, partial = PartialSave("mirror", keep = { true }, tail = tail)) { ref, file ->
+                    asked += ref.url.takeUnless { file.exists() } ?: "${ref.url} continued"
+                    file.writeText("bytes")
+                    if (ref.url == "3.ts") throw TransitFailed(IOException("Lost"))
+                    ref.mime
+                }
+            }
+            return asked
+        }
+
+        assertEquals(listOf("0.ts", "1.ts", "2.ts", "3.ts"), asked(PartialTail(2, "dub")))
+        assertEquals(listOf("3.ts continued"), asked(PartialTail(2, "dub")))
+        assertEquals(listOf("2.ts", "3.ts"), asked(PartialTail(2, "other dub")))
+        assertEquals(listOf("1.ts", "2.ts", "3.ts"), asked(PartialTail(1, "other dub")))
+        open(directory).save(post, post.media, OWNER, partial = partial()) { ref, file -> file.writeText("bytes"); ref.mime }
+        assertEquals(setOf("0.ts", "1.ts", "2.ts", "3.ts"), open(directory).find(post.id)?.media?.first()?.localPath?.let { File(it).parentFile.list()?.toSet() })
     }
 
     @Test

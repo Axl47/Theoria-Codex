@@ -130,23 +130,25 @@ class EpisodeResumeTest {
         assertEquals(listOf("7.vtt"), video().parentFile.list().orEmpty().filter { it.endsWith(".vtt") })
     }
 
-    @Test fun `a playlist is the same one only by its variant, label and segments, and by its queries when paths do not tell the segments apart (ADR 0298)`() {
+    @Test fun `a playlist is the same one only by its variant, label, numbering and segments, and by its queries when paths do not tell the segments apart (ADR 0298)`() {
         fun media(vararg urls: String, key: HlsKey? = null, sequence: Long = 0) =
             listOf(HlsMedia(urls.map { HlsSegment(it, null, 4_000_000, 0, sequence, null, key) }, ended = true, protected = false))
+        fun identity(label: String, choice: HlsChoice?, playlists: List<HlsMedia>, firstFile: Int = 1) = hlsIdentity(label, choice, playlists, firstFile)
         val variant = HlsVariant("$HOST/v.m3u8", 100, null, "avc1", "1920x1080")
         val same = media("$HOST/1.ts?t=a", "$HOST/2.ts?t=a")
-        val identity = hlsIdentity("1080p", HlsChoice(variant, variant.url, null), same)
+        val saved = identity("1080p", HlsChoice(variant, variant.url, null), same)
 
-        assertEquals(identity, hlsIdentity("1080p", HlsChoice(variant.copy(url = "$HOST/v.m3u8?t=b"), "", null), media("$HOST/1.ts?t=b", "$HOST/2.ts?t=b")))
+        assertEquals(saved, identity("1080p", HlsChoice(variant.copy(url = "$HOST/v.m3u8?t=b"), "", null), media("$HOST/1.ts?t=b", "$HOST/2.ts?t=b")))
         for (other in listOf(
-            hlsIdentity("720p", HlsChoice(variant, variant.url, null), same),
-            hlsIdentity("1080p", HlsChoice(variant.copy(resolution = "1280x720"), variant.url, null), same),
-            hlsIdentity("1080p", HlsChoice(variant, variant.url, null), same + same),
-            hlsIdentity("1080p", HlsChoice(variant, variant.url, null), media("$HOST/1.ts", "$HOST/3.ts")),
-            hlsIdentity("1080p", HlsChoice(variant, variant.url, null), media("$HOST/1.ts", "$HOST/2.ts", key = HlsKey("$HOST/k", null))),
-        )) assertNotEquals(identity, other)
-        assertNotEquals(hlsIdentity("", null, media("$HOST/proxy?url=a1", "$HOST/proxy?url=a2")), hlsIdentity("", null, media("$HOST/proxy?url=b1", "$HOST/proxy?url=b2")))
-        assertNotEquals(hlsIdentity("", null, media("$HOST/1.ts", key = HlsKey("$HOST/k", null), sequence = 1)), hlsIdentity("", null, media("$HOST/1.ts", key = HlsKey("$HOST/k", null), sequence = 2)))
+            identity("720p", HlsChoice(variant, variant.url, null), same),
+            identity("1080p", HlsChoice(variant.copy(resolution = "1280x720"), variant.url, null), same),
+            identity("1080p", HlsChoice(variant, variant.url, null), same + same),
+            identity("1080p", HlsChoice(variant, variant.url, null), same, firstFile = 3),
+            identity("1080p", HlsChoice(variant, variant.url, null), media("$HOST/1.ts", "$HOST/3.ts")),
+            identity("1080p", HlsChoice(variant, variant.url, null), media("$HOST/1.ts", "$HOST/2.ts", key = HlsKey("$HOST/k", null))),
+        )) assertNotEquals(saved, other)
+        assertNotEquals(identity("", null, media("$HOST/proxy?url=a1", "$HOST/proxy?url=a2")), identity("", null, media("$HOST/proxy?url=b1", "$HOST/proxy?url=b2")))
+        assertNotEquals(identity("", null, media("$HOST/1.ts", key = HlsKey("$HOST/k", null), sequence = 1)), identity("", null, media("$HOST/1.ts", key = HlsKey("$HOST/k", null), sequence = 2)))
     }
 
     @Test fun `cancelling keeps the partial, and a full disk removes it (ADR 0298)`() = runTest {

@@ -3,6 +3,7 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.data.storage.mediaFileExtension
 import com.theoriacodex.domain.model.VideoQuality
 import com.theoriacodex.domain.model.chooseVideoQuality
+import com.theoriacodex.domain.model.uniqueLabels
 import java.io.File
 import java.io.IOException
 import java.math.BigInteger
@@ -17,6 +18,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 const val HLS_MIME = "application/vnd.apple.mpegurl"
+internal const val HLS_SUBTITLE_MIME = "application/x-hls-webvtt"
 private const val INIT_MIME = "video/mp4"
 private const val FMP4_SEGMENT_MIME = "video/iso.segment"
 private const val TS_MIME = "video/mp2t"
@@ -24,7 +26,7 @@ private const val AAC_MIME = "audio/aac"
 private const val AES_BLOCK = 16
 private const val MICROS_PER_SECOND = 1_000_000.0
 
-internal data class HlsChoice(val variant: HlsVariant?, val video: String, val audio: HlsRendition?)
+internal data class HlsChoice(val variant: HlsVariant?, val video: String, val audio: HlsRendition?, val subtitles: List<HlsRendition> = emptyList())
 
 internal fun variantsToTry(playlist: HlsMultivariant, quality: VideoQuality, metered: Boolean, decodable: (String?) -> Boolean): List<HlsChoice> {
     val left = playlist.variants.filter { !it.audioOnly() && decodable(it.codecs) }.sortedBy { it.bandwidth }.toMutableList()
@@ -32,7 +34,8 @@ internal fun variantsToTry(playlist: HlsMultivariant, quality: VideoQuality, met
     return generateSequence { chooseVideoQuality(left, quality, metered, HlsVariant::height, best)?.also(left::remove) }
         .map { variant ->
             val group = playlist.audio.filter { variant.audioGroup != null && it.group == variant.audioGroup }
-            HlsChoice(variant, variant.url, (group.firstOrNull { it.default } ?: group.firstOrNull())?.takeIf { it.url != null })
+            val subtitles = playlist.subtitles.filter { variant.subtitleGroup != null && it.group == variant.subtitleGroup }
+            HlsChoice(variant, variant.url, (group.firstOrNull { it.default } ?: group.firstOrNull())?.takeIf { it.url != null }, subtitles)
         }
         .toList()
 }
@@ -68,24 +71,29 @@ internal sealed interface HlsFile {
     }
 }
 
-internal class HlsLayout(val playlists: List<String>, val files: List<HlsFile>, val audioStart: Int?) {
+internal class HlsLayout(val playlists: List<String>, val files: List<HlsFile>, val audioStart: Int? = null, val subtitles: List<ByteArray> = emptyList()) {
     fun firstSegment(from: Int): Int = (from until files.size).first { files[it] is HlsFile.Segment }
 }
 
-internal fun hlsLayout(choice: HlsChoice?, video: HlsMedia, audio: HlsMedia?): HlsLayout {
-    val separate = audio != null && choice?.audio != null
-    val first = if (separate) 3 else 1
+internal fun hlsLayout(choice: HlsChoice?, video: HlsMedia, audio: HlsMedia?, subtitles: List<HlsSubtitles> = emptyList()): HlsLayout {
+    if (audio == null && subtitles.isEmpty()) return mediaLayout(video, first = 0)
+    val first = 1 + listOfNotNull(video, audio).size + subtitles.size
     val files = mutableListOf<HlsFile>()
-    val videoNames = mediaFiles(video, first, files)
-    val audioStart = files.size.takeIf { separate }
-    val audioNames = if (separate) mediaFiles(checkNotNull(audio), first, files) else null
-    val videoText = localMediaPlaylist(video, videoNames)
-    val playlists = if (separate) {
-        listOf(localMultivariant(checkNotNull(choice), video = playlistName(1), audio = playlistName(2)), videoText, localMediaPlaylist(checkNotNull(audio), checkNotNull(audioNames)))
-    } else {
-        listOf(videoText)
+    val videoText = localMediaPlaylist(video, mediaFiles(video, first, files))
+    val audioStart = files.size.takeIf { audio != null }
+    val audioText = audio?.let { localMediaPlaylist(it, mediaFiles(it, first, files)) }
+    var next = first + files.size
+    val subtitleTexts = subtitles.map { rendition ->
+        localMediaPlaylist(rendition.playlist, MediaNames(rendition.segments.map { fileName(next++, HLS_SUBTITLE_MIME) }, emptyMap()))
     }
-    return HlsLayout(playlists, files, audioStart)
+    val multivariant = localMultivariant(checkNotNull(choice), separateAudio = audio != null, subtitles)
+    return HlsLayout(listOfNotNull(multivariant, videoText, audioText) + subtitleTexts, files, audioStart, subtitles.flatMap { it.segments })
+}
+
+internal fun mediaLayout(media: HlsMedia, first: Int): HlsLayout {
+    val files = mutableListOf<HlsFile>()
+    val names = mediaFiles(media, first + 1, files)
+    return HlsLayout(listOf(localMediaPlaylist(media, names)), files)
 }
 
 private class MediaNames(val segments: List<String>, val inits: Map<HlsInit, String>)
@@ -94,7 +102,7 @@ private fun mediaFiles(media: HlsMedia, base: Int, files: MutableList<HlsFile>):
     val inits = LinkedHashMap<HlsInit, String>()
     fun add(file: HlsFile): String {
         files += file
-        return "${base + files.lastIndex}.${mediaFileExtension(file.mime, null)}"
+        return fileName(base + files.lastIndex, file.mime)
     }
     var opening: HlsSegment? = null
     val segments = media.segments.map { segment ->
@@ -106,7 +114,7 @@ private fun mediaFiles(media: HlsMedia, base: Int, files: MutableList<HlsFile>):
     return MediaNames(segments, inits)
 }
 
-private fun playlistName(index: Int) = "$index.${mediaFileExtension(HLS_MIME, null)}"
+private fun fileName(index: Int, mime: String) = "$index.${mediaFileExtension(mime, null)}"
 
 private fun segmentMime(segment: HlsSegment): String {
     if (segment.init != null) return FMP4_SEGMENT_MIME
@@ -128,16 +136,30 @@ private fun localMediaPlaylist(media: HlsMedia, names: MediaNames): String = bui
     append("#EXT-X-ENDLIST\n")
 }
 
-private fun localMultivariant(choice: HlsChoice, video: String, audio: String): String = buildString {
+private fun localMultivariant(choice: HlsChoice, separateAudio: Boolean, subtitles: List<HlsSubtitles>): String = buildString {
     val variant = checkNotNull(choice.variant)
-    val name = choice.audio?.name?.replace("\"", "")?.takeIf { it.isNotBlank() } ?: "Audio"
+    var next = 1
+    val video = fileName(next++, HLS_MIME)
     append("#EXTM3U\n#EXT-X-VERSION:7\n")
-    append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"$name\",DEFAULT=YES,AUTOSELECT=YES,URI=\"$audio\"\n")
+    if (separateAudio) {
+        val name = choice.audio?.name.attribute().ifEmpty { "Audio" }
+        append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"$name\",DEFAULT=YES,AUTOSELECT=YES,URI=\"${fileName(next++, HLS_MIME)}\"\n")
+    }
+    val renditions = subtitles.map { it.rendition }
+    val names = uniqueLabels(renditions.map { it.name.attribute().ifEmpty { it.language.attribute() } }) { "Subtitles $it" }
+    renditions.zip(names) { rendition, name ->
+        val language = rendition.language.attribute().takeIf { it.isNotEmpty() }?.let { ",LANGUAGE=\"$it\"" }.orEmpty()
+        append("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"$name\"$language,DEFAULT=NO,AUTOSELECT=YES,URI=\"${fileName(next++, HLS_MIME)}\"\n")
+    }
     append("#EXT-X-STREAM-INF:BANDWIDTH=${variant.bandwidth.coerceAtLeast(1)}")
-    variant.codecs?.replace("\"", "")?.takeIf { it.isNotBlank() }?.let { append(",CODECS=\"$it\"") }
+    variant.codecs.attribute().takeIf { it.isNotEmpty() }?.let { append(",CODECS=\"$it\"") }
     variant.resolution?.let { append(",RESOLUTION=$it") }
-    append(",AUDIO=\"audio\"\n$video\n")
+    if (separateAudio) append(",AUDIO=\"audio\"")
+    if (subtitles.isNotEmpty()) append(",SUBTITLES=\"subs\"")
+    append("\n$video\n")
 }
+
+private fun String?.attribute(): String = orEmpty().filterNot { it == '"' || it.isISOControl() }.trim()
 
 private val HEX_IV = Regex("[0-9A-Fa-f]{1,32}")
 
