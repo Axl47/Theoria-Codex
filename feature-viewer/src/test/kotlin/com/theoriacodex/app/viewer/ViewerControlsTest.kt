@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.theoriacodex.app.viewer.state.ViewerAction
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +25,7 @@ class ViewerControlsTest {
         val returning = mutableStateOf(false)
         lateinit var controls: ViewerControls
         compose.setContent {
-            controls = rememberViewerControls(onAction, screen, false, chromeVisible, opening.value, returning.value)
+            controls = rememberViewerControls(onAction, screen, false, chromeVisible, opening.value, returning.value, mutableStateOf(false))
         }
 
         fun interact(): List<ViewerAction> {
@@ -45,21 +44,21 @@ class ViewerControlsTest {
             returning.value = true
         }
         assertEquals("a returning Viewer keeps chrome closed", emptyList<ViewerAction>(), interact())
-        assertEquals(4, screen.interactionSerial)
+        assertEquals(4, screen.activityClock.ticks)
         actions.clear()
         compose.runOnIdle {
             returning.value = false
             controls.markPassiveInteraction()
         }
         compose.runOnIdle { assertEquals("navigation leaves hidden chrome closed", emptyList<ViewerAction>(), actions.toList()) }
-        assertEquals(5, screen.interactionSerial)
+        assertEquals(5, screen.activityClock.ticks)
     }
 
     @Test fun `a scrub hides again only the chrome it had to show`() {
         val actions = mutableListOf<ViewerAction>()
         val screen = ViewerScreenState()
         fun controls(chromeVisible: Boolean) =
-            ViewerControls({ actions += it }, screen, overviewVisible = false, chromeVisible = mutableStateOf(chromeVisible), opening = false, returning = false)
+            ViewerControls({ actions += it }, screen, overviewVisible = false, chromeVisible = mutableStateOf(chromeVisible), opening = false, returning = false, closing = mutableStateOf(false))
 
         controls(chromeVisible = false).run { beginScrub(); endScrub() }
         assertEquals(listOf(ViewerAction.ToggleChrome, ViewerAction.SetChromeVisible(false)), actions)
@@ -71,7 +70,7 @@ class ViewerControlsTest {
 
     @Test fun `touching the timeline stops a Channel (ADR 0259)`() {
         val actions = mutableListOf<ViewerAction>()
-        val controls = ViewerControls({ actions += it }, ViewerScreenState(), overviewVisible = false, chromeVisible = mutableStateOf(true), opening = false, returning = false)
+        val controls = ViewerControls({ actions += it }, ViewerScreenState(), overviewVisible = false, chromeVisible = mutableStateOf(true), opening = false, returning = false, closing = mutableStateOf(false))
 
         controls.onTimelineInteractionChanged(true)
         controls.onTimelineInteractionChanged(false)
@@ -81,8 +80,7 @@ class ViewerControlsTest {
 
     @Test fun `dismissal closes every surface once`() {
         val actions = mutableListOf<ViewerAction>()
-        val screen = ViewerScreenState()
-        val controls = ViewerControls({ actions += it }, screen, overviewVisible = true, chromeVisible = mutableStateOf(true), opening = false, returning = false)
+        val controls = ViewerControls(actions::add, ViewerScreenState(), overviewVisible = true, chromeVisible = mutableStateOf(true), opening = false, returning = false, closing = mutableStateOf(false))
 
         controls.requestDismiss()
         controls.requestDismiss()
@@ -91,6 +89,5 @@ class ViewerControlsTest {
             listOf<ViewerAction>(ViewerAction.PrepareDismiss),
             actions,
         )
-        assertTrue(screen.pendingDismiss)
     }
 }

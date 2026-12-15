@@ -21,11 +21,11 @@ An animation is downloaded and validated once however many consumers ask. Changi
 
 ## Applies to
 
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraClient.kt`: `PixivUgoiraClient`, `withUgoiraAuthRetry`, `copyArchiveForOffline`, `clearDisposableCache`, `releaseMemoryCaches`, `discardArchive`, `InvalidUgoiraArchive`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraClient.kt`: `PixivUgoiraClient`, `copyArchiveForOffline`, `clearDisposableCache`, `releaseMemoryCaches`, `discardArchive`, `InvalidUgoiraArchive`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraDiskCache.kt`: `readUgoiraFrameMetadata`, `UgoiraCacheIndex`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraArchive.kt`: `checkUgoiraArchiveStructure`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraFrames.kt`: `decodeUgoiraFrames`, `decodeUgoiraFrame`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraTransport.kt`: `PixivUgoiraTransport`, `UgoiraArchiveTooLarge`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraTransport.kt`: `PixivUgoiraTransport`, `withUgoiraAuthRetry`, `UgoiraArchiveTooLarge`
 
 ## Guarded by
 

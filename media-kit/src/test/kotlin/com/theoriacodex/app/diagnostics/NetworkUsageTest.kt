@@ -48,9 +48,10 @@ class NetworkUsageTest {
         read(clients.video)
         read(clients.downloads, times = 3)
         read(clients.sources, times = 4)
+        read(clients.extensions, times = 5)
 
         val stacks = NetworkUsage.snapshot().getJSONObject("stacks")
-        mapOf("image" to 2, "video" to 1, "download" to 3, "source" to 4).forEach { (stack, requests) ->
+        mapOf("image" to 2, "video" to 1, "download" to 3, "source" to 4, "extension" to 5).forEach { (stack, requests) ->
             assertEquals(stack, requests, stacks.getJSONObject(stack).getInt("requests"))
             assertEquals(stack, requests * BODY_BYTES, stacks.getJSONObject(stack).getInt("bytes"))
         }

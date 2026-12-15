@@ -52,6 +52,24 @@ class BareComposeWaitTest(unittest.TestCase):
                 [failure.split(" ", 1)[0] for failure in check_architecture.host_tests_wait_settled()],
             )
 
+    def test_a_bare_wait_in_a_device_test_is_reported_adr_0286(self) -> None:
+        device_tests = "app/src/androidTest/java/com/theoriacodex/app"
+        self.assertIn(check_architecture.device_tests_name_their_waits, check_architecture.RULES)
+        with main_sources({
+            f"{device_tests}/DeviceTest.kt": "compose.waitFor(\"it is ready\") { ready }\ncompose.waitUntil(5_000) { ready }\n",
+            "media-kit/src/androidTest/kotlin/com/theoriacodex/app/PlayerTest.kt": "composeRule.waitUntil { ready }\n",
+            check_architecture.DEVICE_WAITS: "waitUntil(conditionDescription = what) { condition() }\n",
+            "app/src/test/java/com/theoriacodex/app/HostTest.kt": "compose.waitUntil { ready }\n",
+        }):
+            self.assertEqual(
+                [f"{place} uses a bare waitUntil; name the wait with waitFor or waitForValue (docs/adr/0286-emulator-lane-reports-what-it-ran.md)"
+                 for place in [
+                     f"{device_tests}/DeviceTest.kt:2",
+                     "media-kit/src/androidTest/kotlin/com/theoriacodex/app/PlayerTest.kt:1",
+                 ]],
+                check_architecture.device_tests_name_their_waits(),
+            )
+
     def test_allows_the_settled_helpers_and_declarations(self) -> None:
         for line in [
             "compose.waitUntilSettled { ready }",
@@ -79,7 +97,7 @@ class DeliveryPlanTest(unittest.TestCase):
                 self.assertEqual(
                     [
                         "PostMedia.kt's delivery plans must decide from the media, not from SourceKey",
-                        "PostMedia.kt's delivery plans must not decide from a source id or isCustom",
+                        "PostMedia.kt's delivery plans must not decide from a source id or kind",
                     ],
                     check_architecture.delivery_plans_ignore_source_names(),
                 )
@@ -96,7 +114,7 @@ class DeliveryPlanTest(unittest.TestCase):
             "private fun ImageRef.hasLighterRenditions() = true\n"
         )}):
             self.assertEqual(
-                ["PostMedia.kt's delivery plans must not decide from a source id or isCustom"],
+                ["PostMedia.kt's delivery plans must not decide from a source id or kind"],
                 check_architecture.delivery_plans_ignore_source_names(),
             )
 
@@ -123,7 +141,7 @@ class DeliveryPlanTest(unittest.TestCase):
             self.assertEqual(
                 [
                     "PostMedia.kt's delivery plans must decide from the media, not from SourceKey",
-                    "PostMedia.kt's delivery plans must not decide from a source id or isCustom",
+                    "PostMedia.kt's delivery plans must not decide from a source id or kind",
                 ],
                 check_architecture.delivery_plans_ignore_source_names(),
             )

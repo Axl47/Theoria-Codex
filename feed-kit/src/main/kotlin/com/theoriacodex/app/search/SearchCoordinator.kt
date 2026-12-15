@@ -32,6 +32,7 @@ import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.adapter.UnifiedQueryTranslatingSourceAdapter
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -45,10 +46,8 @@ import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
 import com.theoriacodex.domain.query.SearchTermLimit
-import com.theoriacodex.domain.tags.pixivSearchToken
 import com.theoriacodex.domain.tags.normalizeFavoriteTagForStorage
 import com.theoriacodex.domain.tags.sourceAutocompletePrefix
-import com.theoriacodex.domain.tags.normalizeMatchToken
 import java.util.LinkedHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -533,33 +532,14 @@ class SearchCoordinator(
         return restored
     }
 
-    private suspend fun buildUnifiedQueryOverrides(
-        query: Query,
-        enabledSources: Set<SourceKey>,
-    ): Map<SourceKey, Query> {
+    private fun buildUnifiedQueryOverrides(query: Query, enabledSources: Set<SourceKey>): Map<SourceKey, Query> {
         if (query.mode != QueryMode.Unified) return emptyMap()
-        val includeGroups = query.effectiveIncludeTermGroups
-            .filter(SearchTermGroup::isPortableGeneralTagGroup)
-        val exclude = query.excludeTerms.filter(SearchTerm::isPortableGeneralTag)
-        val overrides = mutableMapOf<SourceKey, Query>()
-        if (SourceKey.PIXIV in enabledSources) {
-            val groups = includeGroups.map { group ->
-                SearchTermGroup(
-                    resolvePixivCompatibilityTags(group.terms.map(SearchTerm::value)).map(::SearchTerm)
-                )
-            }
-            overrides[SourceKey.PIXIV] = query.withIncludeTermGroups(groups).copy(
-                excludeTerms = resolvePixivCompatibilityTags(exclude.map(SearchTerm::value)).map(::SearchTerm),
-            )
-        }
-        return overrides
-    }
-
-    private fun resolvePixivCompatibilityTags(tags: List<String>): List<String> {
-        val seen = mutableSetOf<String>()
-        return tags.mapNotNull { raw ->
-            pixivSearchToken(raw).takeIf { it.isNotBlank() && seen.add(normalizeMatchToken(it)) }
-        }
+        val portable = query
+            .withIncludeTermGroups(query.effectiveIncludeTermGroups.filter(SearchTermGroup::isPortableGeneralTagGroup))
+            .copy(excludeTerms = query.excludeTerms.filter(SearchTerm::isPortableGeneralTag))
+        return enabledSources.mapNotNull { source ->
+            (registry.adapterFor(source) as? UnifiedQueryTranslatingSourceAdapter)?.let { source to it.translateUnifiedQuery(portable) }
+        }.toMap()
     }
 
     private fun rememberResolvedPost(post: Post, executionKey: String) {

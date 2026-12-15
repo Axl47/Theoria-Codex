@@ -43,5 +43,6 @@ New players for episodes must be followed through `FollowViewerActiveTracks`. Ch
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoRecovery.kt`: `ViewerVideoRecovery`, `ViewerLoadAttempts`, `ViewerStreamAttempts`, `ViewerEpisodeStreams`, `ViewerVideoKey`, `VIEWER_LINKS_OLD_AFTER_MS`, `VIEWER_RECOVERED_PROGRESS_MS`, `VIEWER_MAX_STREAM_FALLBACKS`, `viewerVideoFailureMessage`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoStreamRecovery`, the `ViewerVideoKey` handling in `ViewerVideoPlayer`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerEpisodeChoice.kt`: `ViewerEpisodeChoice`, `ViewerEpisodeStream`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerStateReducer.kt`: `chooseStream`, `retryMedia`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerStateReducer.kt`: `chooseStream`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerPageOutcome.kt`: `retryMedia`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerUiState.kt`: `ViewerResolutionState.resolvedAtMs`

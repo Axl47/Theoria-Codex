@@ -52,7 +52,6 @@
 0171-viewer-level-controls.md
 0173-viewer-reading-modes-and-navigation.md
 0177-viewer-episode-resume-positions.md
-0178-viewer-session-state-rules.md
 0179-viewer-swipe-and-vertical-gallery.md
 0184-developer-copy-pipeline.md
 0185-device-and-live-test-rules.md
@@ -60,12 +59,10 @@
 0187-app-lock.md
 0188-custom-source-runtime.md
 0190-home-pager-and-tab-navigation.md
-0191-series-background-work.md
 0193-settings-and-search-entry-points.md
 0195-shell-overlays-and-library-surfaces.md
 0196-source-health-and-browser-checks.md
 0197-viewer-launch-and-trail.md
-0198-library-picture-jobs.md
 0200-release-data-acceptance.md
 0201-retained-destination-state.md
 0202-route-screen-wiring-rules.md
@@ -73,7 +70,6 @@
 0205-viewer-route-session-and-effects.md
 0206-vision-acceptance-phases.md
 0207-series-notifications.md
-0208-viewer-holds-back-while-closing.md
 0209-for-you-recent-skips.md
 0213-startup-offline-catalog-and-full-display.md
 0214-for-you-opens-on-its-last-deck.md

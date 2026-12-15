@@ -164,6 +164,17 @@ class VersionedSourceCredentialsStoreTest {
         collector.cancel()
     }
 
+    @Test
+    fun `a key is never stored under an extension's id (ADR 0293)`() = runTest {
+        val envelope = FakeEnvelopeStore(
+            initialReadResult = CredentialEnvelopeReadResult.Success(populatedSnapshot()),
+            snapshot = populatedSnapshot(),
+        )
+
+        assertTrue(runCatching { createStore(envelope).save("custom_mihon_123", SiteCredentials("1", "k")) }.isFailure)
+        assertEquals(populatedSnapshot(), envelope.snapshot)
+    }
+
     private fun kotlinx.coroutines.test.TestScope.createStore(
         envelope: FakeEnvelopeStore,
     ): VersionedSourceCredentialsStore = VersionedSourceCredentialsStore(

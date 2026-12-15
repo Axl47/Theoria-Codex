@@ -10,6 +10,8 @@ import com.theoriacodex.data.repository.FetchedText
 import com.theoriacodex.data.repository.HlsPlaylist
 import com.theoriacodex.data.repository.MediaFile
 import com.theoriacodex.data.repository.OfflineMediaStore
+import com.theoriacodex.data.repository.Opened
+import com.theoriacodex.data.repository.Resume
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesTransport
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -36,7 +38,8 @@ internal class FixtureSeriesStack(
     storageDirectory: File,
     episodeVideo: File,
 ) {
-    private val sources = listOf(fixtureMangaSource(), fixtureAnimeSource(episodeVideo.absolutePath))
+    private val episodeSubtitles = writeSubtitles(episodeVideo.resolveSibling("series-episode.vtt"))
+    private val sources = listOf(fixtureMangaSource(), fixtureAnimeSource(episodeVideo.absolutePath, episodeSubtitles.absolutePath))
     private val repository = RoomSeriesRepository(database)
     private val downloads = SeriesDownloads(
         store = offlineStore,
@@ -73,6 +76,10 @@ internal class FixtureSeriesStack(
         check(result.failed.isEmpty()) { "Fixture chapters did not download: $result" }
     }
 
+    private fun writeSubtitles(file: File): File = file.apply {
+        writeText("WEBVTT\n\n00:01.000 --> 00:05.000\nFirst fixture cue\n\n00:10.000 --> 00:15.000\nSecond fixture cue\n")
+    }
+
     private fun writeSolidPng(file: File, color: Int): String {
         val bitmap = Bitmap.createBitmap(PAGE_WIDTH, PAGE_HEIGHT, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -94,9 +101,12 @@ private class FixturePages(private val write: suspend (String, File) -> String) 
         headers: Map<String, String>,
         into: File,
         range: LongRange?,
+        resume: Resume?,
+        onOpen: suspend (Opened) -> Unit,
         onBytes: suspend (done: Long, total: Long?) -> Unit,
     ): FetchedFile = withContext(Dispatchers.IO) {
         val source = File(url)
+        onOpen(Opened(url, validator = null, total = source.length()))
         onBytes(0L, source.length())
         source.copyTo(into, overwrite = true)
         onBytes(source.length(), source.length())
@@ -112,6 +122,8 @@ private class FixturePages(private val write: suspend (String, File) -> String) 
     override fun segment(file: File, preceding: ByteArray?): MediaFile? = MediaFile("video/mp2t", video = true, audio = true)
 
     override fun subtitle(bytes: ByteArray, vararg locations: String): String? = null
+
+    override fun webvttSegment(bytes: ByteArray): Boolean = false
 
     override fun decodable(codecs: String?): Boolean = true
 

@@ -146,16 +146,14 @@ class SeriesDownloadsTest {
         assertFalse(root().walk().any { it.name.startsWith(".pending-") })
     }
 
-    @Test fun `a source that is off holds only its own chapters, which the drain reports as waiting (ADR 0027)`() = runTest {
+    @Test fun `a source that is off holds only its own chapters and asks for no retry (ADR 0027)`() = runTest {
         val elsewhere = SeriesId(SourceKey.parseOrThrow("custom_mihon_8"), "/title/2")
         val harness = Harness(this, others = listOf(StoredSeries(Series(elsewhere, "Other"))))
         harness.off = setOf(source)
         harness.downloads.download(id, listOf("/c1"))
         harness.downloads.download(elsewhere, listOf("/c2"))
 
-        val result = harness.downloads.drain(automatic = false)
-
-        assertEquals(DrainResult(downloaded = 1, waiting = listOf(QueuedChapter(id, "/c1"))), result)
+        assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = false))
         assertEquals(mapOf("/c1" to ChapterDownload.Queued(null)), harness.downloads.states(id).first())
         assertEquals(mapOf("/c2" to ChapterDownload.OnDevice), harness.downloads.states(elsewhere).first())
     }
@@ -333,7 +331,7 @@ class SeriesDownloadsTest {
         launch(start = CoroutineStart.UNDISPATCHED) { reopened.downloads.delete(other, "/c9") }
         cancelled { reopened.downloads.cancelAll() }
         advanceUntilIdle()
-        assertEquals(emptySet<Boolean>(), reopened.downloads.queuedLanes().first())
+        assertEquals(emptyMap<String, ChapterDownload>(), reopened.downloads.states(id).first())
         assertEquals(DrainResult(downloaded = 0), Harness(this).downloads.drain(automatic = false))
         assertEquals(setOf("/c1"), harness.downloads.downloaded(other))
     }
@@ -383,7 +381,7 @@ class SeriesDownloadsTest {
         assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = true))
     }
 
-    @Test fun `the two lanes never fetch at the same time (ADR 0027)`() = runTest {
+    @Test fun `the two lanes never fetch at the same time, and an automatic drain that meets the user's asks to run again (ADR 0027)`() = runTest {
         val harness = Harness(this)
         val held = CompletableDeferred<Unit>()
         harness.onFetch = { url -> if ("/c1/" in url) held.await() }
@@ -393,9 +391,11 @@ class SeriesDownloadsTest {
         val automatic = async { harness.downloads.drain(automatic = true) }
         advanceUntilIdle()
 
+        assertEquals(DrainResult(downloaded = 0, retry = true), automatic.await())
         assertEquals(emptyList<String>(), harness.fetched)
         held.complete(Unit)
-        assertEquals(DrainResult(downloaded = 1) to DrainResult(downloaded = 1), user.await() to automatic.await())
+        assertEquals(DrainResult(downloaded = 1), user.await())
+        assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = true))
     }
 
     @Test fun `lanes are scheduled again when the sources change, and the user's lane, draining too, when the network settings do (ADR 0027, 0028)`() = runTest {
@@ -465,16 +465,6 @@ class SeriesDownloadsTest {
         on.downloads.downloadNew(update)
         on.downloads.drain(automatic = true)
         assertEquals(listOf("/c2", "/c2", "/c3", "/c3"), on.fetched.map { it.substringBeforeLast('/').removePrefix(PAGES) })
-    }
-
-    @Test fun `new episodes never download, whatever the anime's setting says (ADR 0027)`() = runTest {
-        val anime = Series(SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/anime/1"), "Anime")
-        val harness = Harness(this, StoredSeries(anime, followed = true, downloadNewChapters = true))
-
-        harness.downloads.downloadNew(SeriesUpdate(anime, listOf(SeriesEntry("/e2", "2"))))
-
-        assertEquals(emptyMap<String, ChapterDownload>(), harness.downloads.states(anime.id).first())
-        assertEquals(emptyList<String>(), harness.scheduled)
     }
 
     @Test fun `each menu choice picks its chapters oldest first, leaving out those already there`() {

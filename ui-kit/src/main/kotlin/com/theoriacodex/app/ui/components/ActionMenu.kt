@@ -42,18 +42,24 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExpandedBottomSheet(onDismiss: () -> Unit, dismissible: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+fun ExpandedBottomSheet(
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissible: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val canDismiss by rememberUpdatedState(dismissible)
     ModalBottomSheet(
         onDismissRequest = { if (canDismiss) onDismiss() },
+        modifier = modifier,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || canDismiss }),
         content = content,
     )
 }
 
 @Composable
-fun ActionMenuSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ExpandedBottomSheet(onDismiss) {
+fun ActionMenuSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    ExpandedBottomSheet(onDismiss, modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

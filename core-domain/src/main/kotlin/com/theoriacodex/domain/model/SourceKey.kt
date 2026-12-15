@@ -6,7 +6,7 @@ import java.util.Locale
 
 @JvmInline
 value class SourceKey private constructor(val id: String) : Comparable<SourceKey> {
-    val isCustom: Boolean get() = id.startsWith(CustomSourceIds.PREFIX)
+    val isCustomSite: Boolean get() = id.startsWith(CustomSourceIds.PREFIX) && !CustomSourceIds.isExtension(id)
 
     override fun compareTo(other: SourceKey): Int {
         val left = BUILT_IN_ORDER[id]

@@ -27,9 +27,12 @@ import com.theoriacodex.data.repository.HlsSegment
 import com.theoriacodex.data.repository.HlsVariant
 import com.theoriacodex.data.repository.HttpStatusException
 import com.theoriacodex.data.repository.MediaFile
+import com.theoriacodex.data.repository.Opened
+import com.theoriacodex.data.repository.Resume
 import com.theoriacodex.data.repository.SeriesTransport
 import com.theoriacodex.data.repository.TransitFailed
 import com.theoriacodex.data.repository.UnsupportedAddress
+import com.theoriacodex.data.repository.addressOrigin
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -65,19 +68,37 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         headers: Map<String, String>,
         into: File,
         range: LongRange?,
+        resume: Resume?,
+        onOpen: suspend (Opened) -> Unit,
         onBytes: suspend (done: Long, total: Long?) -> Unit,
     ): FetchedFile = withContext(Dispatchers.IO) {
-        val request = request(url, headers).newBuilder()
-            .apply { range?.let { header("Range", "bytes=${it.first}-${it.last}") } }
-            .build()
-        transit(request) { response ->
-            if (!response.isSuccessful) throw HttpStatusException(response.code, url)
-            val window = window(response, range)
-            own { onBytes(0L, window.total) }
-            val written = copy(response.body.byteStream(), into, window, onBytes)
-            if (written == 0L || window.total != null && written != window.total) throw IOException("The download was incomplete")
-            FetchedFile(response.request.url.toString())
+        val whole = request(url, headers)
+        val continued = resume?.takeIf { range == null }?.let { point ->
+            val rest = whole.newBuilder().header("Range", "bytes=${point.offset}-").header("If-Range", point.validator).build()
+            transit(rest) { response -> resumedWindow(response, point)?.let { receive(response, into, it, onOpen, onBytes) } }
         }
+        val wanted = range?.let { whole.newBuilder().header("Range", "bytes=${it.first}-${it.last}").build() } ?: whole
+        continued ?: transit(wanted) { response ->
+            if (!response.isSuccessful) throw HttpStatusException(response.code, url)
+            receive(response, into, window(response, range), onOpen, onBytes)
+        }
+    }
+
+    private suspend fun receive(
+        response: Response,
+        into: File,
+        window: Window,
+        onOpen: suspend (Opened) -> Unit,
+        onBytes: suspend (Long, Long?) -> Unit,
+    ): FetchedFile {
+        val address = response.request.url.toString()
+        own {
+            onOpen(Opened(address, strongValidator(response), window.total, window.start))
+            onBytes(window.start, window.total)
+        }
+        val length = copy(response.body.byteStream(), into, window, onBytes)
+        if (length == 0L || window.total != null && length != window.total) throw IOException("The download was incomplete")
+        return FetchedFile(address)
     }
 
     override suspend fun text(url: String, headers: Map<String, String>, maxBytes: Int): FetchedText {
@@ -132,6 +153,8 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
 
     override fun subtitle(bytes: ByteArray, vararg locations: String): String? = probe.subtitle(bytes, locations)
 
+    override fun webvttSegment(bytes: ByteArray): Boolean = probe.webvttSegment(bytes)
+
     override fun decodable(codecs: String?): Boolean = probe.decodable(codecs)
 
     override fun freeBytes(): Long = storage.apply { mkdirs() }.usableSpace
@@ -139,9 +162,10 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     private suspend fun copy(body: InputStream, into: File, window: Window, onBytes: suspend (Long, Long?) -> Unit): Long {
         val written = body.use { input ->
             if (window.skip > 0L) input.skipNBytes(window.skip)
-            val output = own { FileOutputStream(into) }
+            val output = own { FileOutputStream(into, window.start > 0L) }
             try {
-                pump(input, output, window.total, onBytes).also { own { output.fd.sync() } }
+                own { output.channel.truncate(window.start) }
+                pump(input, output, window, onBytes).also { own { output.fd.sync() } }
             } finally {
                 own { output.close() }
             }.also { if (window.exact && window.total != null && input.read() != -1) throw IOException("The server sent more than it declared") }
@@ -150,9 +174,10 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         return written
     }
 
-    private suspend fun pump(input: InputStream, output: FileOutputStream, total: Long?, onBytes: suspend (Long, Long?) -> Unit): Long {
-        var written = 0L
-        var reported = 0L
+    private suspend fun pump(input: InputStream, output: FileOutputStream, window: Window, onBytes: suspend (Long, Long?) -> Unit): Long {
+        val total = window.total
+        var written = window.start
+        var reported = written
         val buffer = ByteArray(BUFFER_BYTES)
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -209,6 +234,21 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         return Window(skip = 0L, total = length)
     }
 
+    private fun resumedWindow(response: Response, resume: Resume): Window? {
+        if (response.code == HTTP_OK) return window(response, null)
+        val answered = contentRange(response)?.takeIf { response.code == HTTP_PARTIAL } ?: return null
+        val continues = answered.first == resume.offset && answered.last == resume.total - 1 && answered.size == resume.total
+        if (!continues || addressOrigin(response.request.url.toString()) != resume.origin) return null
+        return Window(skip = 0L, total = resume.total, start = resume.offset)
+    }
+
+    private fun strongValidator(response: Response): String? {
+        response.header("ETag")?.takeIf { tag -> tag.isNotBlank() && !tag.startsWith(WEAK_TAG) && tag.all { it in ' '..'~' } }?.let { return it }
+        val modified = response.headers.getDate(LAST_MODIFIED) ?: return null
+        val answered = response.headers.getDate("Date") ?: return null
+        return response.header(LAST_MODIFIED)?.takeIf { answered.time - modified.time >= SETTLED_MS }
+    }
+
     private fun contentRange(response: Response): ContentRange? {
         val match = CONTENT_RANGE.matchEntire(response.header("Content-Range")?.trim().orEmpty()) ?: return null
         val (first, last, size) = match.destructured
@@ -219,10 +259,14 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
         val consistent: Boolean get() = first <= last && (size == null || last < size)
     }
 
-    private class Window(val skip: Long, val total: Long?, val exact: Boolean = true)
+    private class Window(val skip: Long, val total: Long?, val exact: Boolean = true, val start: Long = 0L)
 
     private companion object {
+        const val HTTP_OK = 200
         const val HTTP_PARTIAL = 206
+        const val WEAK_TAG = "W/"
+        const val LAST_MODIFIED = "Last-Modified"
+        const val SETTLED_MS = 60_000L
         const val BUFFER_BYTES = 64 * 1024
         const val REPORT_BYTES = 512L * 1024
         const val DATA_SCHEME = "data:"
@@ -249,9 +293,11 @@ private fun HlsMultivariantPlaylist.toModel() = HlsMultivariant(
             audioGroup = variant.audioGroupId,
             codecs = format.codecs,
             resolution = if (format.width > 0 && format.height > 0) "${format.width}x${format.height}" else null,
+            subtitleGroup = variant.subtitleGroupId,
         )
     },
     audio = listOfNotNull(muxedAudioFormat?.muxedRendition()) + audios.map { HlsRendition(it.url.toString(), it.groupId, it.name, it.format.isDefault()) },
+    subtitles = subtitles.map { HlsRendition(it.url?.toString(), it.groupId, it.name, it.format.isDefault(), it.format.language) },
 )
 
 private fun Format.muxedRendition(): HlsRendition? {

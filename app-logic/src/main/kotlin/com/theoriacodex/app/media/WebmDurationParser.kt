@@ -12,7 +12,8 @@ fun parseWebmDuration(windows: List<MediaByteWindow>): ContainerDurationParseRes
         sawWebm = sawWebm || window.bytes.indexOfSequence(EBML_ID) >= 0
         var infoOffset = window.bytes.indexOfSequence(INFO_ID)
         while (infoOffset >= 0) {
-            when (val result = parseInfo(window.bytes, infoOffset + INFO_ID.size)) {
+            val reachesFileEnd = window.absoluteStart + window.bytes.size >= window.totalBytes
+            when (val result = parseInfo(window.bytes, infoOffset + INFO_ID.size, reachesFileEnd)) {
                 is ContainerDurationParseResult.Known -> return result
                 ContainerDurationParseResult.NeedMoreData -> needsMoreData = true
                 is ContainerDurationParseResult.Unsupported -> {
@@ -37,7 +38,7 @@ fun parseWebmDuration(windows: List<MediaByteWindow>): ContainerDurationParseRes
     }
 }
 
-private fun parseInfo(bytes: ByteArray, sizeOffset: Int): ContainerDurationParseResult {
+private fun parseInfo(bytes: ByteArray, sizeOffset: Int, reachesFileEnd: Boolean): ContainerDurationParseResult {
     val infoSize = readEbmlSize(bytes, sizeOffset) ?: return ContainerDurationParseResult.NeedMoreData
     val contentStart = sizeOffset + infoSize.length
     val declaredEnd = if (infoSize.unknown) bytes.size.toLong() else contentStart + infoSize.value
@@ -57,7 +58,7 @@ private fun parseInfo(bytes: ByteArray, sizeOffset: Int): ContainerDurationParse
         if (dataEnd > availableEnd) return ContainerDurationParseResult.NeedMoreData
         when (id.value) {
             TIMESTAMP_SCALE_ID -> {
-                timestampScale = readUnsignedInteger(bytes, dataStart, size.value.toInt())
+                timestampScale = readTimestampScale(bytes, dataStart, size.value.toInt())
                     ?: return ContainerDurationParseResult.Unsupported(
                         ContainerDurationUnsupportedReason.OVERFLOW,
                     )
@@ -74,7 +75,7 @@ private fun parseInfo(bytes: ByteArray, sizeOffset: Int): ContainerDurationParse
     return finalizeWebmDuration(
         durationTicks = durationTicks,
         timestampScale = timestampScale,
-        complete = infoSize.unknown || declaredEnd <= bytes.size,
+        complete = if (infoSize.unknown) durationTicks != null || reachesFileEnd else declaredEnd <= bytes.size,
     )
 }
 
@@ -132,6 +133,10 @@ private fun vintLength(first: Int, maximum: Int): Int? {
         if (first and (1 shl (8 - length)) != 0) return length
     }
     return null
+}
+
+private fun readTimestampScale(bytes: ByteArray, offset: Int, size: Int): Long? {
+    return if (size == 0) DEFAULT_TIMESTAMP_SCALE_NS else readUnsignedInteger(bytes, offset, size)
 }
 
 private fun readUnsignedInteger(bytes: ByteArray, offset: Int, size: Int): Long? {
