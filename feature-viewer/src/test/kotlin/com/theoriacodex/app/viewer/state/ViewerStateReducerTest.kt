@@ -334,7 +334,7 @@ class ViewerStateReducerTest {
 
         assertEquals(1, selected.currentMedia?.key?.mediaIndex)
         assertTrue(selected.controls.playback.playing)
-        assertEquals(selected, afterLateFailure)
+        assertEquals(selected, afterLateFailure.copy(pages = selected.pages))
     }
 
     @Test

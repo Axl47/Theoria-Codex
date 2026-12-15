@@ -146,9 +146,9 @@ class TheoriaAppContainerDeviceTest {
         application.registerActivityLifecycleCallbacks(callbacks)
         try {
             ActivityScenario.launch<MainActivity>(launchIntent).use { scenario ->
-                compose.waitUntil("the shell accepts the link once and hands it on", timeoutMillis = 30_000L) { accepted.get() == 1 && scenario.pendingIsEmpty() }
+                compose.waitFor("the shell accepts the link once and hands it on", timeoutMillis = 30_000L) { accepted.get() == 1 && scenario.pendingIsEmpty() }
                 scenario.recreate()
-                compose.waitUntil(timeoutMillis = 30_000L) { compose.onNodeWithContentDescription("Search").isDisplayed() }
+                compose.waitFor("the recreated app shows its Search tab", timeoutMillis = 30_000L) { compose.onNodeWithContentDescription("Search").isDisplayed() }
                 compose.waitForIdle()
                 assertEquals("The recreated Activity handed the link to the shell again", 1, accepted.get())
                 assertTrue(scenario.pendingIsEmpty())

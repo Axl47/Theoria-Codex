@@ -30,6 +30,7 @@
 - Library reopens your last section even when there are new posts. History shows up to three galleries, chapters or episodes in progress from the past two weeks. Hide one without losing your place, or tap it to resume.
 - Link a creator's profiles across sources from ⋮ › Linked profiles on a Creator page. A linked creator opens one page with their posts from every profile, follows and unfollows as one, and shows as one entry in Followed with one new-post count. Unlinking separates the profiles again, and links are kept in backups. The Share icon on a Creator page moved into the same ⋮ menu.
 - Download anime episodes from the Series page, the Following tab's hold menu and the download menu (Next 5 unwatched, All unwatched, All), at your Download quality, with the subtitle files the source offers. If one of the source's streams is down, the next one is used. A downloaded episode plays offline, even with its extension disabled, shows in Library › Offline storage as episodes offline, and counts in the storage chart.
+- An episode download cut off by a lost connection, an expired link or the app closing picks up where it stopped instead of starting over, unless the source changed the file. What is already downloaded counts in the Offline total, and is deleted when you cancel the download.
 - Anime whose extension splits them into seasons now open instead of saying seasons aren't supported. The episode list's header names the season and switches between them, each season keeps its own episode progress under one follow, and the download menu acts on the season you're viewing.
 - Shelves for followed series: hold a series in Following, or use ⋮ › Shelves on its page, to put it on your own shelves or make a new one, then tap the shelf's chip in Following to see only its series; hold a chip to rename or delete it. Shelves are kept in backups.
 - Importing a Mihon, TachiyomiJ2K, Aniyomi or Anikku backup turns its categories into shelves.
@@ -66,6 +67,8 @@
 
 ### Fixed
 
+- Pressing Back twice quickly in a Viewer that has no card to return to now goes back two screens. Before, the second press was lost. A Back pressed while the Viewer closes for a search, a creator's page or another post now also waits until it is gone.
+- In the Viewer, a post that failed to load while you were swiping to it now shows its error, with Retry when it can be tried again, instead of loading forever. A Channel skips such a post at once instead of waiting 30 seconds.
 - More like this on a queued post from another feed shows the related posts right after that post, and the Viewer then goes on with your feed from where you were. Before, the rest of your feed could no longer be reached by swiping.
 - While you browse More like this from a queued post, the Viewer thumbnails show the posts still waiting in your queue right after that post, instead of after the first post of your feed.
 - A queued post from another feed that your feed later loads now takes its place in your feed and stays there. Before, it could disappear from the Viewer once it left the queue.

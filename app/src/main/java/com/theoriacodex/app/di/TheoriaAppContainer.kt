@@ -380,7 +380,7 @@ internal class DefaultTheoriaAppContainer(
     )
 
     private val profileWriteGuard = ProfileLibraryWriteGuard()
-    private val contentRepository = RoomCodexLikesRepository(contentDatabase, writeGuard = profileWriteGuard)
+    private val contentRepository = RoomCodexLikesRepository(contentDatabase, writeGuard = profileWriteGuard, snapshotScope = durableStoreScope)
     private val visualSignatures = RoomVisualSignatureRepository(contentDatabase)
     private val previewReachable: (Post) -> Boolean = { post ->
         postPreviewImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true

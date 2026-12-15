@@ -105,7 +105,7 @@ class SharedPayloadSavedStateDeviceTest {
     private fun share() {
         start("-a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM $picture")
         awaitShell()
-        compose.waitUntil(timeoutMillis = 30_000L) { compose.onAllNodesWithContentDescription("Close sheet").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitFor("the shared picture's sheet opens", timeoutMillis = 30_000L) { compose.onAllNodesWithContentDescription("Close sheet").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         probe()
     }
@@ -117,7 +117,7 @@ class SharedPayloadSavedStateDeviceTest {
     }
 
     private fun awaitShell() {
-        compose.waitUntil(timeoutMillis = 30_000L) { compose.onNodeWithContentDescription("Search").isDisplayed() }
+        compose.waitFor("the app shows its Search tab", timeoutMillis = 30_000L) { compose.onNodeWithContentDescription("Search").isDisplayed() }
         compose.waitForIdle()
     }
 
