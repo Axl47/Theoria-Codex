@@ -54,34 +54,42 @@ class CodexMembersFlowTest {
     private val pictures = object : PictureTags by PictureTags.None {
         override val library = predicted
     }
+    private var looks: Set<Int> = (0 until 40 step 3).toSet()
     private val likeness = object : PictureLikeness by PictureLikeness.None {
         override val ready = MutableStateFlow(true)
+        override val revision = MutableStateFlow(0L)
         override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) =
-            LikenessSearch.Found((0 until 40 step 3).map { LibraryMatch(post(it).id, 0.9f) })
+            LikenessSearch.Found(looks.map { LibraryMatch(post(it).id, 0.9f) })
     }
 
-    @Test fun `tile counts match an independent oracle after every like, removal, rule edit, alias change and picture tag change (ADR 0257)`() = runTest {
+    @Test fun `tile counts match an independent oracle after every like, removal, rule edit, alias change, picture tag change and picture signature change (ADR 0257, 0278)`() = runTest {
         val random = Random(11)
         val repository = InMemoryCodexRepository()
         repository.ensureCodex(likes, "Likes")
         val shelf = repository.ensureCodex(ProfileLibraryIds.codex(profile, "shelf"), "Shelf").codexId
         repository.addItems(likes, (0 until 20).map(::post))
+        repository.addItems(shelf, listOf(post(1)))
         val smart = listOf(
             SmartCodexRule(tags = listOf(normalizeMatchToken("tag 1"))),
             SmartCodexRule(source = SourceKey.NHENTAI, language = CodexLanguageFilter.ENGLISH),
             SmartCodexRule(tags = listOf("creator:${SourceKey.PIXIV.id}:1")),
             SmartCodexRule(lookAlike = post(0).id),
+            SmartCodexRule(lookAlike = post(1).id),
         ).mapIndexed { index, rule -> repository.createSmartCodex(profile, "Smart $index", rule).codexId }
         val latest = collect(repository)
         var next = 100
         repeat(150) { step ->
-            when (random.nextInt(6)) {
+            when (random.nextInt(7)) {
                 0 -> repository.addItems(if (random.nextBoolean()) likes else shelf, listOf(post(next++)))
                 1 -> repository.removeItems(likes, setOf(post(random.nextInt(next)).id))
-                2 -> repository.editSmartRule(smart.random(random), randomEdit(random))
+                2 -> repository.editSmartRule(smart.dropLast(1).random(random), randomEdit(random))
                 3 -> aliases.value = if (aliases.value.isEmpty()) listOf(listOf(creator(1), creator(2))) else emptyList()
                 4 -> predicted.value = PredictedTagIndex((0 until next).filter { random.nextInt(3) == 0 }.associate { post(it).id to listOf(PredictedTag("tag 1", 0.9f, PredictedTag.Kind.GENERAL)) })
-                else -> repository.addItems(shelf, listOf(post(random.nextInt(next))))
+                5 -> repository.addItems(shelf, listOf(post(random.nextInt(next))))
+                else -> {
+                    looks = (0 until next).filterTo(HashSet()) { random.nextInt(3) == 0 }
+                    likeness.revision.value++
+                }
             }
             advanceTimeBy(6_000)
             advanceUntilIdle()
@@ -130,13 +138,13 @@ class CodexMembersFlowTest {
         val codices = repository.observeCodices().first()
         val scope = ProfileLibraryIds.libraryScope(profile, codices.map { it.codexId })
         val library = repository.observeLibrary(scope).first().map(LibraryPost::post)
-        val looks = (0 until 40 step 3).map { post(it).id }.toSet() + post(0).id
+        val lookAlikes = looks.mapTo(HashSet()) { post(it).id }
         return ids.map { id ->
             val rule = codices.first { it.codexId == id }.readableSmartRule ?: return@map 0
             val anchored = rule.lookAlike?.let { anchor -> predicted.value[anchor] != null && library.any { it.id == anchor } }
             val tags = rule.tags.map(aliases.value::currentTagKey)
             library.count { post ->
-                (anchored == null || (anchored && post.id in looks)) &&
+                (anchored == null || (anchored && (post.id in lookAlikes || post.id == rule.lookAlike))) &&
                     filterCodexCollectionPosts(listOf(post), rule.collectionFilters()).isNotEmpty() &&
                     keysOf(post).containsAll(tags)
             }

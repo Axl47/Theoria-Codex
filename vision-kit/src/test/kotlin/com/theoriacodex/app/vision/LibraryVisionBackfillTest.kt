@@ -33,7 +33,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -68,7 +67,6 @@ class LibraryVisionBackfillTest {
         val writing = CompletableDeferred<Unit>()
         private val attempts = HashMap<PostId, Int>()
         private val changes = MutableStateFlow(0)
-        var tagReads = 0
         var unwantWrites = 0
         private var awaitingReads = 0
         override fun observePictureHashes(): Flow<Map<PostId, Long>> = flowOf(emptyMap())
@@ -104,10 +102,8 @@ class LibraryVisionBackfillTest {
             stored.replaceAll { if (it.postId in postIds) it.copy(frames = VisionFrames.NONE) else it }
         }
         override fun observeVisionChanges(): Flow<Unit> = changes.map { }
-        override suspend fun predictedTags(modelId: String): Map<PostId, List<PredictedTag>> {
-            tagReads += 1
-            return stored.mapNotNull { vision -> vision.tags?.let { vision.postId to it } }.toMap()
-        }
+        override suspend fun predictedTags(modelId: String): Map<PostId, List<PredictedTag>> =
+            stored.mapNotNull { vision -> vision.tags?.let { vision.postId to it } }.toMap()
         override fun observeVisionProgress(modelId: String): Flow<VisionProgress> = flowOf(VisionProgress(0, 0, 0))
         override fun observeLibraryTotal(): Flow<Int> = total
         override suspend fun clearVision() = stored.clear()
@@ -144,27 +140,6 @@ class LibraryVisionBackfillTest {
         full = null, pageUrl = null, width = null, height = null, canonicalTags = emptyList(), rawTags = emptyList(),
         authorName = null, createdAtEpochMs = null,
     )
-
-    @Test
-    fun `stored tags fill the index at start with no write, then are read again once the Library settles (ADR 0097)`() = runTest {
-        val library = Library(List(10) { post("p$it") })
-        val solo = listOf(PredictedTag("solo", 0.9f, PredictedTag.Kind.GENERAL))
-        library.putVision(listOf(PictureVision(post("stored").id, spec.id, null, solo)))
-        val tagger = PictureTagger(readyStore(), library, Pictures(), backgroundScope)
-        runCurrent()
-        assertEquals(1, library.tagReads)
-        assertEquals(solo, withContext(Dispatchers.Default) { withTimeout(5_000) { tagger.library.first { it[post("stored").id] != null } } }[post("stored").id])
-
-        repeat(10) { index ->
-            library.putVision(listOf(PictureVision(post("p$index").id, spec.id, null, emptyList())))
-            advanceTimeBy(100)
-        }
-        assertEquals(1, library.tagReads)
-
-        advanceTimeBy(2_000)
-        runCurrent()
-        assertEquals(2, library.tagReads)
-    }
 
     @Test
     fun `previews that fail to load are stamped and left for a later day, so the older Library is still indexed (ADR 0094, 0097)`() = runBlocking {

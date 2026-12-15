@@ -243,7 +243,7 @@ internal object StatisticsPolicies {
         animeMs = op(current.animeMs, other.animeMs),
         watchedPostCount = op(current.watchedPostCount, other.watchedPostCount),
         watchedBySource = current.watchedBySource.mergeWith(other.watchedBySource, op),
-        watchedByTag = current.watchedByTag.mergeWith(other.watchedByTag, op),
+        watchedByTag = current.watchedByTag.mergeWatchedTags(other.watchedByTag, op),
         watchedTagFloors = current.watchedTagFloors.mergeWith(other.watchedTagFloors, ::maxOf),
         searchCount = op(current.searchCount, other.searchCount),
         searchesBySource = current.searchesBySource.mergeWith(other.searchesBySource, op),

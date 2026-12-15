@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerBlocker
 import com.theoriacodex.app.viewer.state.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
@@ -25,19 +26,19 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class ViewerTouchDwellTest {
     @get:Rule val compose = createComposeRule()
-    private val restarts = CopyOnWriteArrayList<Boolean>()
+    private val blocks = CopyOnWriteArrayList<Boolean>()
 
-    @Test fun `a finger going down restarts the dwell once, and letting go restarts it once more (ADR 0217)`() {
+    @Test fun `a finger going down blocks advancing once, and letting go unblocks it once (ADR 0281)`() {
         render()
-        restarts.clear()
+        blocks.clear()
 
         compose.onRoot().performTouchInput { down(center) }
         settle()
-        assertEquals(listOf(true), restarts.toList())
+        assertEquals(listOf(true), blocks.toList())
 
         compose.onRoot().performTouchInput { up() }
         settle()
-        assertEquals(listOf(true, false), restarts.toList())
+        assertEquals(listOf(true, false), blocks.toList())
     }
 
     private fun settle() = repeat(3) { compose.mainClock.advanceTimeByFrame() }
@@ -47,7 +48,7 @@ class ViewerTouchDwellTest {
         val initial = reduceViewerState(ViewerUiState.Empty, launch.toReplaceViewerSessionAction()).state
         val state = mutableStateOf(reduceViewerState(initial, ViewerAction.SetPlaybackMode(ViewerPlaybackMode.NEXT)).state)
         val host = ViewerScreenHost(onAction = { action ->
-            if (action is ViewerAction.RestartDwell) restarts += action.interacting
+            if (action is ViewerAction.SetBlocker && action.blocker == ViewerBlocker.TOUCHING) blocks += action.active
             state.value = reduceViewerState(state.value, action).state
         })
         compose.mainClock.autoAdvance = false

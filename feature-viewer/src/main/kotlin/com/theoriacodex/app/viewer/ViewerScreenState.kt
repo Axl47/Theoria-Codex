@@ -1,9 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import androidx.compose.foundation.pager.PagerState
-import android.os.SystemClock
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -11,12 +9,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import com.theoriacodex.app.viewer.state.ViewerChannel
 import com.theoriacodex.app.viewer.state.ViewerSourceFacts
 import com.theoriacodex.app.viewer.state.ViewerDeadline
-import com.theoriacodex.app.viewer.state.ViewerDwell
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaState
@@ -27,7 +23,6 @@ import com.theoriacodex.app.viewer.state.repeatsVideo
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import kotlinx.coroutines.delay
 
 internal enum class InfoSheetTarget { Top, Comments }
 
@@ -230,31 +225,15 @@ internal fun rememberViewerFrame(
     isLandscape: Boolean,
 ): ViewerFrame {
     val requested = uiState.ignoringTransientControls()
-    val videoRepeats = rememberUpdatedState(rememberViewerVideoRepeats(uiState))
-    return remember(requested, navigation, posts, selection, chromeVisible, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape, videoRepeats) {
-        ViewerFrame(requested, navigation, posts, selection, chromeVisible, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape, videoRepeats)
+    return remember(requested, navigation, posts, selection, chromeVisible, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape) {
+        ViewerFrame(requested, navigation, posts, selection, chromeVisible, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape)
     }
-}
-
-@Composable
-private fun rememberViewerVideoRepeats(uiState: ViewerUiState): Boolean {
-    val dwell = uiState.controls.dwell
-    val startedAtMs = remember(dwell) { SystemClock.uptimeMillis() }
-    var elapsed by remember(dwell) { mutableStateOf(dwell.elapsed(startedAtMs)) }
-    LaunchedEffect(dwell) {
-        val remainingMs = dwell.remainingMs(startedAtMs) ?: return@LaunchedEffect
-        delay(remainingMs)
-        elapsed = true
-    }
-    return uiState.repeatsVideo(elapsed)
 }
 
 private fun ViewerUiState.ignoringTransientControls(): ViewerUiState {
-    val dwell = ViewerDwell(held = controls.dwell.held)
     val stable = if (visit == 0L && blockers.isEmpty() && channel == ViewerChannel() && source == ViewerSourceFacts()) this else
         copy(visit = 0L, blockers = emptySet(), channel = ViewerChannel(), source = ViewerSourceFacts())
-    return if (controls.chromeVisible && controls.dwell == dwell) stable else
-        stable.copy(controls = controls.copy(chromeVisible = true, dwell = dwell))
+    return if (controls.chromeVisible) stable else stable.copy(controls = controls.copy(chromeVisible = true))
 }
 
 internal class ViewerFrame(
@@ -269,11 +248,10 @@ internal class ViewerFrame(
     val inPictureInPicture: Boolean,
     val touchExplorationEnabled: Boolean,
     val isLandscape: Boolean,
-    private val videoRepeatsState: State<Boolean>,
 ) {
     val chromeVisible: Boolean get() = chromeVisibleState.value
 
-    val videoRepeats: Boolean get() = videoRepeatsState.value
+    val videoRepeats: Boolean = uiState.repeatsVideo
 
     val mediaOverviewVisible = uiState.overview.visible && !inPictureInPicture
 

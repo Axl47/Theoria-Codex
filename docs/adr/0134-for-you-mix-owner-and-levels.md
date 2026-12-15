@@ -28,7 +28,8 @@ Changing the hidden tags is cheap and never loses Undo, but the owner carries se
 
 ## Applies to
 
-- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `ForYouDeckViewModel`, `synchronize`, `rebuild`, `dropHidden`, `restoreLanes`, `push`, `level`, `fork`, `focusLane`, `popTo`, `resume`, `record`, `steer`, `warmLanes`, `askForMore`, `retryAfterReconnect`, `leadingWith`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `ForYouDeckViewModel`, `synchronize`, `rebuild`, `dropHidden`, `restoreLanes`, `push`, `fork`, `focusLane`, `popTo`, `resume`, `record`, `steer`, `warmLanes`, `askForMore`, `retryAfterReconnect`, `leadingWith`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouLevelFactory.kt`: `ForYouLevelFactory`, `level`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckModel.kt`: `ForYouDeckWiring`, `ForYouEnvironment`, `ForYouLevel`, `MixInputs`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouCoordinator.kt`: `ForYouCoordinator`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouCardFooter.kt`: `ForYouCardFooter`, `ForYouPillRow`

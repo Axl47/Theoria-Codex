@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import org.json.JSONArray
@@ -51,7 +52,12 @@ internal class BenchMediaServer(
             } catch (_: SocketException) {
                 break
             }
-            workers.execute { serve(socket) }
+            try {
+                workers.execute { serve(socket) }
+            } catch (_: RejectedExecutionException) {
+                socket.close()
+                break
+            }
         }
     }
 
@@ -93,8 +99,8 @@ internal class BenchMediaServer(
 
     override fun close() {
         server.close()
-        workers.shutdownNow()
         acceptor.join(CLOSE_TIMEOUT_MS)
+        workers.shutdownNow()
     }
 
     private fun serve(socket: Socket) {

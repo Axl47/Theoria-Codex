@@ -98,9 +98,10 @@ class FilePreferencesTest {
     }
 
     @Test
-    fun aListenersVirtualMachineErrorIsNotReportedAsItsFailure_adr_0060() {
+    fun aListenersVirtualMachineErrorIsNotReportedAsItsFailure_adr_0060_adr_0280() {
         val reported = mutableListOf<Throwable>()
-        val preferences = FilePreferences(file) { reported += it }
+        val fatals = mutableListOf<Throwable>()
+        val preferences = FilePreferences(file, fatal = { fatals += it }) { reported += it }
         val exhausted = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> throw OutOfMemoryError("listener") }
         preferences.registerOnSharedPreferenceChangeListener(exhausted)
 
@@ -108,6 +109,7 @@ class FilePreferencesTest {
 
         assertEquals("listener", assertFailsWith<OutOfMemoryError> { shadowOf(Looper.getMainLooper()).idle() }.message)
         assertEquals(emptyList<Throwable>(), reported)
+        assertEquals(listOf("listener"), fatals.map { it.message })
     }
 
     @Test

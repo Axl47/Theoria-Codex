@@ -7,7 +7,9 @@ import com.theoriacodex.app.testing.SteppedDispatcher
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerQueueEntry
 import com.theoriacodex.app.viewer.testViewerOwner
+import com.theoriacodex.app.viewer.viewerPostNavigation
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.SourceKey
@@ -45,7 +47,7 @@ class ViewerLiveSourceAppendTest {
         val owner = viewer(this)
         launch { appendLiveSourcePosts(owner, source, background) }
         runCurrent()
-        owner.appendSessionPosts(owner.session.value!!, owner.state.value.pages, listOf(posts[2]))
+        owner.appendSessionPosts(owner.session.value!!, owner.state.value.stream, listOf(posts[2]))
 
         background.drain()
         runCurrent()
@@ -65,6 +67,19 @@ class ViewerLiveSourceAppendTest {
         assertEquals(posts.take(3).map { it.id }, after.pages.map { it.post.id })
         before.forEachIndexed { index, page -> assertSame(page, after.pages[index]) }
         assertEquals(1, after.currentPageIndex)
+    }
+
+    @Test fun `a live page that contains a queued post hands it to the Viewer, which keeps one page for it (ADR 0282)`() = runTest {
+        val owner = viewer(this)
+        owner.onAction(ViewerAction.QueueChanged(listOf(ViewerQueueEntry(1, posts[2]))))
+        launch { appendLiveSourcePosts(owner, source, background) }
+        runCurrent()
+        background.drain()
+        runCurrent()
+        owner.onAction(ViewerAction.QueueChanged(emptyList()))
+
+        assertEquals(posts.take(3).map { it.id }, viewerPostNavigation(owner.state.value).pages.map { it.post.id })
+        assertEquals(1, owner.state.value.pages.count { it.post.id == posts[2].id })
     }
 
     @Test fun `a session replaced during the background work gets nothing appended`() = runTest {
