@@ -360,6 +360,14 @@ class PostMediaTest {
     }
 
     @Test
+    fun `a page its source calls a picture loads even when its address names no file type`() {
+        val page = ref("https://cdn.example/page?id=12", "image/*", absolute = true)
+        val chapter = post(requireNotNull(SourceKey.parse("custom_mihon_example")), page)
+
+        assertEquals("https://cdn.example/page?id=12", viewerMediaDeliveryPlan(chapter, page).primary?.location)
+    }
+
+    @Test
     fun `clipboard tag format deduplicates canonical and raw tags`() {
         val post = post(SourceKey.PIXIV, null).copy(
             canonicalTags = listOf("sky", "-lowres", " sky "),

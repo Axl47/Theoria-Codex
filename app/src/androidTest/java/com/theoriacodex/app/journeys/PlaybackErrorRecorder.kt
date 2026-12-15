@@ -20,5 +20,5 @@ class PlaybackErrorRecorder : ExternalResource() {
         previousSink?.let(Diagnostics::install)
     }
 
-    fun recorded(): Int = errors.size
+    fun report(): String = errors.joinToString("\n") { (message, error) -> "$message\n${error.stackTraceToString()}" }
 }

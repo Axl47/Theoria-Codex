@@ -19,6 +19,7 @@ import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
+import com.theoriacodex.domain.adapter.UnifiedQueryTranslatingSourceAdapter
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -364,19 +365,24 @@ class SearchCoordinatorTest {
     }
 
     @Test
-    fun `unified query overrides map provider-compatible tags without promoting source facets`() = runTest {
-        val pixiv = TestAdapter(SourceKey.PIXIV)
+    fun `any adapter that translates unified queries searches its own spelling of the portable tags (ADR 0010)`() = runTest {
+        val hitomi = TestAdapter(SourceKey.HITOMI)
+        val translating = object : SourceAdapter by hitomi, UnifiedQueryTranslatingSourceAdapter {
+            override fun translateUnifiedQuery(query: Query): Query = query
+                .withIncludeTermsAsRequired(query.includeTerms.map { SearchTerm("${it.value} translated") })
+                .copy(excludeTerms = query.excludeTerms.map { SearchTerm("${it.value} translated") })
+        }
         val gelbooru = TestAdapter(SourceKey.GELBOORU).apply {
             autocompleteByPrefix["cat"] = listOf(TagSuggestion("cat_(animal)", "tag", 1))
         }
-        val coordinator = coordinator(pixiv, gelbooru)
+        val coordinator = testSearchCoordinator(TestRegistry(listOf(translating, gelbooru)))
         coordinator.initializeRoute()
         val query = unifiedQuery("cat").withIncludeTermsAsRequired(listOf(SearchTerm("cat"), SearchTerm("najar", com.theoriacodex.domain.model.SearchFacet.ARTIST, "artist"))).copy(excludeTerms = listOf(SearchTerm("nsfw_(content)")))
 
         coordinator.executeInitial(query, SearchSourceScope.GlobalUnified)
 
-        assertEquals(listOf("cat"), pixiv.searchedTags.single())
-        assertEquals(listOf("nsfw"), pixiv.searchedExclusions.single())
+        assertEquals(listOf("cat translated"), hitomi.searchedTags.single())
+        assertEquals(listOf("nsfw_(content) translated"), hitomi.searchedExclusions.single())
         assertEquals(listOf("cat_(animal)"), gelbooru.searchedTags.single())
         assertEquals(listOf("nsfw_(content)"), gelbooru.searchedExclusions.single())
     }
@@ -408,7 +414,7 @@ class SearchCoordinatorTest {
     }
 
     @Test
-    fun `autocomplete cancellation and pixiv unknown failures preserve typed contracts`() = runTest {
+    fun `autocomplete cancellation stays typed and an unknown failure shows the adapter's own message`() = runTest {
         val cancelling = TestAdapter(SourceKey.PIXIV).apply { autocompleteFailure = CancellationException("changed") }
         val coordinator = coordinator(cancelling)
         coordinator.initializeRoute()
@@ -423,12 +429,12 @@ class SearchCoordinatorTest {
         assertTrue(cancellation is CancellationException)
 
         cancelling.autocompleteFailure = null
-        cancelling.failure = SourceAdapterException(SourceFailureReason.UNKNOWN, "PIXIV_UNKNOWN")
+        cancelling.failure = SourceAdapterException(SourceFailureReason.UNKNOWN, "Temporary error. Try again.")
         val failure = coordinator.executeInitial(
             query(SourceKey.PIXIV, ""),
             SearchSourceScope.Single(SourceKey.PIXIV),
         ) as SearchExecutionResult.Failure
-        assertTrue(failure.message.contains("reset", ignoreCase = true))
+        assertEquals("Temporary error. Try again.", failure.message)
     }
 
     @Test

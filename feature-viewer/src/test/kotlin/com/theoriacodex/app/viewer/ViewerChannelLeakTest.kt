@@ -40,7 +40,7 @@ class ViewerChannelLeakTest {
         owner.replaceSession(session("channel", posts))
         compose.setContent {
             val uiState by owner.state.collectAsState()
-            MaterialTheme { if (shown.value) ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction)) }
+            MaterialTheme { if (shown.value) ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
         }
         compose.runOnIdle { owner.onAction(ViewerAction.SetSlideshow(true)) }
         awaitPost("still")

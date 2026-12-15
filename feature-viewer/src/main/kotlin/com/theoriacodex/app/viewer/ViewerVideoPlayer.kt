@@ -2,14 +2,10 @@
 
 package com.theoriacodex.app.viewer
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.view.PixelCopy
 import android.view.Surface
 import android.view.TextureView
-import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.setValue
@@ -28,20 +24,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.common.Timeline
-import androidx.media3.common.text.Cue
-import androidx.media3.common.text.CueGroup
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
-import androidx.media3.ui.SubtitleView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -70,10 +57,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.runtime.snapshotFlow
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.diagnostics.MediaDebugRef
-import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.mediaDebugRef
-import com.theoriacodex.app.diagnostics.noteMediaDemand
-import com.theoriacodex.app.diagnostics.noteMediaSource
 import kotlin.math.roundToInt
 
 @Composable
@@ -187,90 +171,6 @@ internal fun ViewerVideoState.captureResumeFrame(deliver: (ViewerResumeFrame) ->
     }.onFailure { source.release() }
 }
 
-internal class ViewerVideoState(pending: ViewerRecoveryDecision?, startMs: Long = 0L) {
-    var player by mutableStateOf<ExoPlayer?>(null)
-    var lease by mutableStateOf<VideoPlayerLease?>(null)
-    var view: PlayerView? = null
-    var subtitleView: SubtitleView? = null
-    var subtitleSizePercent: Int? = null
-    var cues: List<Cue> = emptyList()
-    var loading by mutableStateOf(true)
-    var hasRenderedFirstFrame by mutableStateOf(false)
-    var looped by mutableStateOf(false)
-    var pending by mutableStateOf(pending)
-    var bindings by mutableIntStateOf(0)
-    val failed get() = pending == ViewerRecoveryDecision.Fail
-    var started: ViewerStartedPlayback? = null
-    var duration by mutableLongStateOf(0L)
-    var position by mutableLongStateOf(startMs)
-    var bufferedPosition by mutableLongStateOf(0L)
-    var scrubbing by mutableStateOf(false)
-    var actuallyPlaying by mutableStateOf(false)
-    var aspectRatio by mutableStateOf<Float?>(null)
-
-    fun setPlaying(playing: Boolean) {
-        runCatching {
-            player?.playWhenReady = playing
-            if (playing && !failed) player?.play() else player?.pause()
-        }
-    }
-
-    fun updateProgress() {
-        val active = player ?: return
-        runCatching {
-            active.duration.takeIf { it > 0L }?.let { duration = it }
-            active.videoSize.let { size -> viewerAspectRatio(size.displayWidth, size.height) }
-                ?.let { aspectRatio = it }
-            if (!scrubbing) position = active.currentPosition.coerceAtLeast(0L)
-                .let { if (duration > 0L) it.coerceAtMost(duration) else it }
-            bufferedPosition = active.bufferedPosition.coerceAtLeast(0L)
-                .let { if (duration > 0L) it.coerceAtMost(duration) else it }
-        }
-    }
-
-    fun seek(target: Long) {
-        position = target
-        scrubbing = false
-        runCatching { player?.seekTo(target) }
-    }
-
-    fun progress(): ViewerPlaybackProgress? = started?.progress()
-
-    fun follow(decision: ViewerRecoveryDecision, message: String, events: () -> ViewerRendererEvents) {
-        pending = decision
-        loading = decision != ViewerRecoveryDecision.Fail
-        if (decision == ViewerRecoveryDecision.Fail) events().onError(message)
-    }
-
-    fun scrubTo(target: Long) {
-        position = target
-        runCatching { player?.scrubTo(target) }
-    }
-
-    fun release(target: Long, previews: ViewerScrubPreviews?) {
-        if (leaveScrubbingMode() || previews == null) return seek(target)
-        scrubbing = false
-        position = runCatching { previews.seekReleased(target) }.getOrDefault(target)
-    }
-
-    fun cancelScrub() {
-        leaveScrubbingMode()
-        scrubbing = false
-    }
-
-    private fun leaveScrubbingMode(): Boolean = runCatching { player?.endScrub() == true }.getOrDefault(false)
-
-    fun jump(deltaMs: Long) {
-        val active = player ?: return
-        runCatching {
-            val total = active.duration.takeIf { it > 0L } ?: duration
-            val target = (active.currentPosition + deltaMs).coerceAtLeast(0L)
-                .let { if (total > 0L) it.coerceAtMost(total) else it }
-            seek(target)
-        }
-    }
-}
-
 @Composable
 private fun ViewerVideoBinding(
     state: ViewerVideoState,
@@ -325,21 +225,6 @@ private fun ViewerVideoBinding(
     }
 }
 
-internal class ViewerVideoTiming(
-    private val demand: ViewerMediaDemand,
-    episode: Boolean,
-    private val source: String? = null,
-    private val debug: () -> MediaDebugRef?,
-) {
-    private val kind = if (episode) MediaKind.EPISODE else MediaKind.VIDEO
-
-    fun noteAcquired(player: Player, playback: VideoPlaybackRequest) {
-        val moment = demand.claim(playback.readsAheadFreely())
-        player.noteMediaDemand(moment?.demandedAtMs, moment?.resolvedAtMs, kind, debug = debug)
-        source?.let(player::noteMediaSource)
-    }
-}
-
 @Composable
 private fun ViewerVideoSystemBindings(state: ViewerVideoState, active: Boolean, fillScreen: Boolean, events: ViewerRendererEvents) {
     val player = state.player
@@ -358,75 +243,6 @@ private fun ViewerVideoSystemBindings(state: ViewerVideoState, active: Boolean, 
             context.viewerActivity()?.viewerAutoPictureInPicture?.bind(player) { state.view.takeUnless { fillScreen } }
         } else null
         onDispose { pictureInPicture?.close() }
-    }
-}
-
-private fun viewerVideoListener(
-    player: ExoPlayer,
-    state: ViewerVideoState,
-    recovery: ViewerVideoRecovery,
-    events: () -> ViewerRendererEvents,
-): Player.Listener {
-    val firstFrame = FirstFrameTraceGate()
-    return object : Player.Listener {
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            if (state.player !== player) return
-            runCatching {
-                state.loading = playbackState == Player.STATE_IDLE || playbackState == Player.STATE_BUFFERING
-                if (playbackState == Player.STATE_ENDED) events().onPlaybackCompleted()
-                state.updateProgress()
-            }
-        }
-        override fun onPlayerError(error: PlaybackException) {
-            if (state.player !== player) return
-            com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Viewer video error: ${error.errorCodeName}", error)
-            if (state.pending != null) return
-            val decision = recovery.decide(ViewerRecoveryEvent.PlayerError(error.errorCode, player.currentPosition.coerceAtLeast(0L)))
-            state.follow(decision, viewerVideoFailureMessage(error.errorCode, error.message), events)
-        }
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            if (state.player !== player) return
-            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
-            state.looped = true
-            events().onPlaybackLooped()
-        }
-        override fun onRenderedFirstFrame() {
-            if (state.player !== player) return
-            firstFrame.recordOnce(MediaTraceSections.VIEWER_FIRST_FRAME)
-            state.hasRenderedFirstFrame = true
-            events().onReady()
-        }
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
-                events().onPlaybackIntentChanged(false)
-            }
-            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && state.player === player) {
-                events().onPlaybackCompleted()
-            }
-        }
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (state.player !== player) return
-            state.handlePlayingChanged(isPlaying, events)
-        }
-        override fun onCues(cueGroup: CueGroup) {
-            if (state.player !== player) return
-            state.setCues(cueGroup.cues)
-        }
-
-    }
-}
-
-internal fun ViewerVideoState.setCues(rawCues: List<Cue>) {
-    val sanitized = rawCues.map(::sanitizeViewerSubtitleCue)
-    cues = sanitized
-    subtitleView?.setCues(sanitized)
-}
-
-private fun ViewerVideoState.handlePlayingChanged(isPlaying: Boolean, events: () -> ViewerRendererEvents) {
-    actuallyPlaying = isPlaying
-    if (isPlaying) {
-        loading = false
-        events().onReady()
     }
 }
 
@@ -459,103 +275,6 @@ private fun ViewerVideoStreamRecovery(state: ViewerVideoState, recovery: ViewerV
         }
     }
 }
-
-internal class ViewerVideoStart(
-    private val resume: () -> Long,
-    private val settledStart: (positionMs: Long, durationMs: Long) -> Long?,
-) {
-    var underWay = false
-        private set
-
-    fun startMs(): Long = resume().coerceAtLeast(0L)
-
-    fun applyTo(player: Player): ViewerStartedPlayback {
-        val settledStart = settledStart.takeUnless { underWay } ?: { _, _ -> null }
-        return ViewerStartedPlayback(player, startMs(), settledStart) { underWay = true }.also(player::addListener)
-    }
-}
-
-internal class ViewerStartedPlayback(
-    private val player: Player,
-    private val resumeMs: Long,
-    private val settledStart: (positionMs: Long, durationMs: Long) -> Long?,
-    private val arrived: () -> Unit = {},
-) : Player.Listener {
-    private var settled = resumeMs == 0L
-    private var shown = false
-    private var endedAtItemEnd = false
-    var atPosition = false
-        private set
-
-    init {
-        if (!settled) {
-            if (player.currentPosition != resumeMs) player.seekTo(resumeMs)
-            settle()
-        }
-    }
-
-    private fun settle() {
-        val durationMs = player.duration.takeIf { it > 0L } ?: return
-        settledStart(resumeMs, durationMs)?.takeIf { it != resumeMs }?.let { target ->
-            player.seekTo(target)
-            shown = false
-        }
-        settled = true
-        arrive()
-    }
-
-    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-        if (!settled) settle()
-    }
-
-    override fun onRenderedFirstFrame() {
-        shown = true
-        arrive()
-    }
-
-    override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (!isPlaying) return
-        shown = true
-        arrive()
-    }
-
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        endedAtItemEnd = !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
-    }
-
-    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) endedAtItemEnd = false
-    }
-
-    private fun arrive() {
-        if (atPosition || !settled || !shown) return
-        atPosition = true
-        arrived()
-    }
-
-    fun progress(positionMs: Long = player.currentPosition): ViewerPlaybackProgress? =
-        if (atPosition) viewerPlaybackProgress(positionMs, player.duration) else null
-
-    fun releaseProgress(): ViewerPlaybackProgress? = progress(if (ended) player.duration else player.currentPosition)
-
-    fun resumeMs(): Long? = if (!atPosition) null else if (ended) 0L else player.currentPosition.coerceAtLeast(0L)
-
-    private val ended get() = player.playbackState == Player.STATE_ENDED || endedAtItemEnd
-}
-
-internal class ViewerSeekReports(
-    private val started: ViewerStartedPlayback,
-    private val scrubbing: () -> Boolean,
-    private val report: (ViewerPlaybackProgress) -> Unit,
-) : Player.Listener {
-    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-        if (reason != Player.DISCONTINUITY_REASON_SEEK || scrubbing()) return
-        started.progress(newPosition.positionMs)?.let(report)
-    }
-}
-
-private fun viewerPlaybackProgress(positionMs: Long, durationMs: Long): ViewerPlaybackProgress? =
-    durationMs.takeIf { it > 0L }?.let { ViewerPlaybackProgress(positionMs.coerceIn(0L, it), it) }
 
 @Composable
 private fun ReportViewerPlaybackProgress(state: ViewerVideoState, report: ((ViewerPlaybackProgress) -> Unit)?) {
@@ -622,15 +341,6 @@ private fun ViewerVideoProgress(state: ViewerVideoState, events: ViewerRendererE
 private fun TrackViewerLivePosition(state: ViewerVideoState, positions: ViewerVideoPositions, mediaKey: ViewerMediaKey, active: Boolean) {
     LaunchedEffect(state, positions, mediaKey, active) {
         if (active) snapshotFlow { state.position }.collect { positionMs -> positions.noteLive(mediaKey, positionMs) }
-    }
-}
-
-@Composable
-private fun ViewerVideoSubtitleDelay(state: ViewerVideoState, delayMs: Long, playing: Boolean) {
-    LaunchedEffect(state.player, delayMs, playing) {
-        if (!playing) return@LaunchedEffect
-        delay(VIEWER_SUBTITLE_DELAY_SETTLE_MS)
-        runCatching { state.player?.setSubtitleDelay(delayMs) }
     }
 }
 
@@ -740,37 +450,6 @@ private fun ViewerVideoSurface(
     )
 }
 
-private fun viewerSubtitleBottomOverlapPx(parentHeightPx: Int, viewBottomPx: Float, liftPx: Float): Int =
-    (liftPx - (parentHeightPx - viewBottomPx).coerceAtLeast(0f)).roundToInt().coerceAtLeast(0)
-
-internal fun bindViewerSubtitleOverlay(view: PlayerView, state: ViewerVideoState, bottomOverlapPx: Int, sizePercent: Int): SubtitleView {
-    val overlay = view.viewerSubtitleOverlay() ?: view.attachViewerSubtitleView(view.context)
-    val reconnected = state.subtitleView !== overlay
-    if (reconnected || state.subtitleSizePercent != sizePercent) overlay.applyViewerSubtitleStyle(sizePercent)
-    state.subtitleView = overlay
-    state.subtitleSizePercent = sizePercent
-    if (reconnected) overlay.setCues(state.cues)
-    overlay.setPadding(0, 0, 0, bottomOverlapPx)
-    return overlay
-}
-
-private fun PlayerView.viewerSubtitleOverlay(): SubtitleView? {
-    for (index in 0 until childCount) {
-        val child = getChildAt(index)
-        if (child is SubtitleView && child.tag == VIEWER_SUBTITLE_OVERLAY_TAG) return child
-    }
-    return null
-}
-
-private fun PlayerView.attachViewerSubtitleView(context: Context): SubtitleView {
-    subtitleView?.visibility = View.GONE
-    val overlay = SubtitleView(context).apply {
-        tag = VIEWER_SUBTITLE_OVERLAY_TAG
-    }
-    addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    return overlay
-}
-
 @Composable
 private fun ViewerVideoTimelineOverlay(
     state: ViewerVideoState, playback: VideoPlaybackRequest, controls: ViewerRendererControls,
@@ -811,8 +490,6 @@ private fun ViewerVideoMessage(message: String, modifier: Modifier) {
 internal fun viewerVideoTestTag(postId: PostId): String = "viewer_video_${postId.mediaTestTagPart()}"
 
 private const val VIEWER_DIM_BACKDROP_ALPHA = 0.34f
-private const val VIEWER_SUBTITLE_DELAY_SETTLE_MS = 250L
-private const val VIEWER_SUBTITLE_OVERLAY_TAG = "viewer-subtitle-overlay"
 internal const val VIEWER_VIDEO_PLACEHOLDER_TAG = "viewer-video-placeholder"
 internal const val VIEWER_VIDEO_POSTER_TAG = "viewer-video-poster"
 internal const val VIEWER_VIDEO_RESUME_FRAME_TAG = "viewer-video-resume-frame"

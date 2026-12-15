@@ -23,6 +23,7 @@ import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
 import com.theoriacodex.data.repository.ForYouVerdictKind
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
@@ -83,7 +84,7 @@ class ForYouDeckViewModel(
 
     private val hiddenTokens = MutableStateFlow(emptyMap<SourceKey, Set<String>>())
     private var kept: Set<PostId> = emptySet()
-    private var creatorSources: Set<SourceKey> = emptySet()
+    private var creatorBrowsing: CreatorBrowsing = CreatorBrowsing.Empty
     private var grid = false
 
     private var mix: ForYouMix? = null
@@ -181,7 +182,7 @@ class ForYouDeckViewModel(
         this.settings = settings
         kept = environment.kept
         grid = environment.grid
-        creatorSources = environment.creatorBrowsingSources
+        creatorBrowsing = environment.creatorBrowsing
         ui.update {
             it.copy(
                 profiles = settings.recommendationProfiles, activeProfileId = settings.activeProfileId,
@@ -626,7 +627,7 @@ class ForYouDeckViewModel(
 
     private fun askForMore(mix: ForYouMix, post: Post) {
         val animatedOnly = media == ForYouMedia.Animated
-        val creator = creatorProfileActions(post, creatorSources).firstNotNullOfOrNull { it.profile }
+        val creator = creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile }
         val job = workScope.launch(start = CoroutineStart.LAZY) {
             val similar = wiring.trails(TrailRequest.Similar(post), animatedOnly)
             val (spec, origin) = when {

@@ -33,6 +33,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -43,8 +44,19 @@ class SeriesDownloadsInterleavingTest {
     private val id = SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/anime")
     private val entries = (1..ENTRIES).map { "/e$it" }
 
-    @Test fun `queue, copies and staging stay consistent under random interleavings, removals and process death (ADR 0027, 0255)`() {
-        SEEDS.forEach { seed -> runTest { World(this, folder.newFolder("seed$seed"), seed).run() } }
+    @Test fun `queue, copies and staging stay consistent under random interleavings, removals and process death (ADR 0027, 0255, 0298)`() {
+        var resumed = 0
+        var yielded = 0
+        SEEDS.forEach { seed ->
+            runTest {
+                val world = World(this, folder.newFolder("seed$seed"), seed)
+                world.run()
+                resumed += world.resumed
+                yielded += world.yielded
+            }
+        }
+        assertTrue("no interleaving resumed a partial", resumed > 0)
+        assertTrue("no interleaving made an automatic fetch yield", yielded > 0)
     }
 
     private enum class Answer { COMPLETE, TRANSIENT, EXPIRED, DISK_FULL }
@@ -76,14 +88,17 @@ class SeriesDownloadsInterleavingTest {
         private val full = HashMap<String, Long>()
         private var cancelled = 0L
         private val served = HashMap<String, MutableSet<String>>()
-        private val deadStaging = HashSet<String>()
+        var resumed = 0
+            private set
+        var yielded = 0
+            private set
         private var instance = Instance()
 
         private inner class Instance {
             val dispatcher = Freezable(StandardTestDispatcher(scope.testScheduler))
             val gates = mutableListOf<Gate>()
             val ops = mutableListOf<Triple<Job, () -> Unit, String>>()
-            var drain: Job? = null
+            val drains = HashMap<Boolean, Job>()
             var free = Long.MAX_VALUE
             private var resolutions = 0
             val store = OfflineMediaStore(File(root, "store"), dispatcher)
@@ -93,17 +108,24 @@ class SeriesDownloadsInterleavingTest {
                     headers: Map<String, String>,
                     into: File,
                     range: LongRange?,
+                    resume: Resume?,
+                    onOpen: suspend (Opened) -> Unit,
                     onBytes: suspend (done: Long, total: Long?) -> Unit,
                 ): FetchedFile {
                     val body = body(url)
-                    onBytes(0L, body.size.toLong())
-                    append(into, body.copyOfRange(0, body.size / 2))
+                    val total = body.size.toLong()
+                    val start = resume?.takeIf { it.validator == version(url) }?.offset ?: 0L
+                    if (start > 0L) resumed++
+                    onOpen(Opened(url, version(url), total, start))
+                    onBytes(start, total)
+                    val half = (start.toInt() + body.size) / 2
+                    append(into, body.copyOfRange(start.toInt(), half))
                     val gate = Gate(entryOf(url)).also { gates += it }
                     val answer = withContext(NonCancellable) { gate.reply.await() }
                     gates -= gate
                     when (answer) {
-                        Answer.COMPLETE -> append(into, body.copyOfRange(body.size / 2, body.size))
-                        Answer.TRANSIENT -> throw IOException("Connection reset")
+                        Answer.COMPLETE -> append(into, body.copyOfRange(half, body.size))
+                        Answer.TRANSIENT -> throw TransitFailed(IOException("Connection reset"))
                         Answer.EXPIRED -> throw HttpStatusException(403, url)
                         Answer.DISK_FULL -> {
                             free = 0L
@@ -137,9 +159,17 @@ class SeriesDownloadsInterleavingTest {
                 trace += name
             }
 
-            fun idle() = gates.isEmpty() && ops.all { it.first.isCompleted } && drain?.isCompleted != false
+            fun idle() = gates.isEmpty() && ops.all { it.first.isCompleted } && drains.values.all { it.isCompleted }
 
-            fun nextUrl(entry: SeriesEntry) = "https://video.test${entry.address}/${resolutions++}.mp4".also { served.getOrPut(entry.address) { HashSet() } += it }
+            fun draining(automatic: Boolean) = drains[automatic]?.isActive == true
+
+            fun drain(automatic: Boolean, name: String) {
+                if (draining(automatic)) return
+                drains[automatic] = scope.backgroundScope.launch(dispatcher) { downloads.drain(automatic) }
+                trace += name
+            }
+
+            fun nextUrl(entry: SeriesEntry) = "https://video.test${entry.address}/${random.nextInt(MIRRORS)}.mp4?v=${random.nextInt(VERSIONS)}&t=${resolutions++}".also { served.getOrPut(entry.address) { HashSet() } += it }
         }
 
         suspend fun run() {
@@ -154,7 +184,10 @@ class SeriesDownloadsInterleavingTest {
             when {
                 roll < 20 -> {
                     val start = ++clock
-                    live.launch("enqueue $entry", onDone = { enqueued[entry] = maxOf(enqueued[entry] ?: 0L, start) }) { live.downloads.download(id, listOf(entry)) }
+                    val automatic = random.nextBoolean()
+                    live.launch("enqueue $entry, automatic $automatic", onDone = { enqueued[entry] = maxOf(enqueued[entry] ?: 0L, start) }) {
+                        live.downloads.download(id, listOf(entry), automatic)
+                    }
                 }
                 roll < 28 -> {
                     val at = ++clock
@@ -170,11 +203,13 @@ class SeriesDownloadsInterleavingTest {
                     cancelled = ++clock
                     live.launch("cancel all") { live.downloads.cancelAll() }
                 }
-                roll < 46 -> if (live.drain?.isActive != true) {
-                    live.drain = scope.backgroundScope.launch(live.dispatcher) { live.downloads.drain(automatic = false) }
-                    trace += "drain"
+                roll < 40 -> live.drain(automatic = false, "drain")
+                roll < 46 -> live.drain(automatic = true, "automatic drain")
+                roll < 51 -> random.nextBoolean().let { lane -> if (live.draining(lane)) { live.drains.getValue(lane).cancel(); trace += "stop drain, automatic $lane" } }
+                roll < 57 -> if (live.draining(automatic = true) && !live.draining(automatic = false) && live.gates.isNotEmpty()) {
+                    live.drain(automatic = false, "yield")
+                    yielded++
                 }
-                roll < 51 -> live.drain?.takeIf { it.isActive }?.let { it.cancel(); trace += "stop drain" }
                 roll < 97 -> live.gates.randomOrNull(random)?.let { gate ->
                     val answer = when (random.nextInt(100)) {
                         in 0 until 60 -> Answer.COMPLETE
@@ -195,8 +230,7 @@ class SeriesDownloadsInterleavingTest {
             val at = ++clock
             if (instance.ops.any { it.first.isActive }) entries.forEach { uncertain[it] = at }
             instance.dispatcher.frozen = true
-            deadStaging += staging()
-            instance = Instance()
+            instance = Instance().also { live -> live.launch("resume") { live.downloads.resume() } }
         }
 
         private fun settle() {
@@ -207,6 +241,7 @@ class SeriesDownloadsInterleavingTest {
 
         private suspend fun check() {
             val live = instance
+            fail(live.gates.size <= 1, "both lanes fetch at once: ${live.gates.map { it.entry }}")
             val onDevice = live.downloads.downloaded(id)
             onDevice.forEach { entry ->
                 val removedBefore = (removed[entry] ?: 0L) > maxOf(enqueued[entry] ?: 0L, uncertain[entry] ?: 0L)
@@ -222,24 +257,29 @@ class SeriesDownloadsInterleavingTest {
                 val wanted = (enqueued[entry] ?: 0L) > maxOf(deleted[entry] ?: 0L, cancelled, full[entry] ?: 0L, uncertain[entry] ?: 0L)
                 fail(!wanted || entry in onDevice || entry in queued, "a live request for $entry was dropped")
             }
-            if (live.idle()) fail((staging() - deadStaging).isEmpty(), "staging remains while the store is idle: ${staging()}")
+            if (live.idle()) fail(strayStaging(queued).isEmpty(), "staging without a queued entry remains while the store is idle: ${strayStaging(queued)}")
         }
 
         private suspend fun finish() {
             repeat(FINISH_ROUNDS) {
-                if (instance.idle() && instance.drain?.isActive != true) return@repeat
+                if (instance.idle()) return@repeat
                 instance.gates.toList().forEach { it.reply.complete(Answer.COMPLETE) }
                 settle()
             }
-            fail(instance.idle(), "the store never became idle: gates=${instance.gates.map { it.entry }} ops=${instance.ops.filter { it.first.isActive }.map { it.third }} drain=${instance.drain?.isActive}")
+            fail(instance.idle(), "the store never became idle: gates=${instance.gates.map { it.entry }} ops=${instance.ops.filter { it.first.isActive }.map { it.third }} drains=${instance.drains.mapValues { it.value.isActive }}")
             check()
             instance.dispatcher.frozen = true
             instance = Instance()
+            instance.downloads.resume()
             instance.downloads.downloaded(id)
-            fail(staging().isEmpty(), "staging survived a catalog rebuild: ${staging()}")
+            val stray = strayStaging(queueFile().toSet())
+            fail(stray.isEmpty(), "staging without a queued entry survived a restart: $stray")
         }
 
-        private fun staging() = File(root, "store").listFiles().orEmpty().filter { it.name.startsWith(".pending-") }.mapTo(HashSet()) { it.name }
+        private fun strayStaging(queued: Set<String>) = File(root, "store").listFiles().orEmpty().filter { it.name.startsWith(".") }.filter { staged ->
+            val record = File(staged, "partial.json").takeIf { it.isFile } ?: return@filter true
+            Json.parseToJsonElement(record.readText()).jsonObject.getValue("post").jsonPrimitive.content !in queued
+        }
 
         private fun queueFile(): List<String> {
             val file = File(root, "queue.json").takeIf { it.isFile } ?: return emptyList()
@@ -255,12 +295,16 @@ class SeriesDownloadsInterleavingTest {
 
     private fun entryOf(url: String) = url.removePrefix("https://video.test").substringBeforeLast('/')
 
-    private fun body(url: String): ByteArray = FakeSeriesTransport.MP4 + ByteArray(BODY_BYTES) { offset -> (url.hashCode() * 31 + offset).toByte() }
+    private fun version(url: String) = url.substringBefore("&t=")
+
+    private fun body(url: String): ByteArray = FakeSeriesTransport.MP4 + ByteArray(BODY_BYTES) { offset -> (version(url).hashCode() * 31 + offset).toByte() }
 
     private fun append(file: File, bytes: ByteArray) = FileOutputStream(file, true).use { it.write(bytes) }
 
     private companion object {
         const val ENTRIES = 3
+        const val MIRRORS = 2
+        const val VERSIONS = 2
         const val STEPS = 200
         const val BODY_BYTES = 512
         const val SETTLE_MS = 5L

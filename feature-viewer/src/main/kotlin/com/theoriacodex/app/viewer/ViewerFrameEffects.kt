@@ -132,7 +132,7 @@ internal fun ViewerFrameEffects(
 ) {
     val uiState = frame.uiState
     val showInfoSheet = uiState.controls.panel == ViewerPanel.INFO && !frame.inPictureInPicture
-    ViewerSelectionEffects(frame, screen, controls, swipe.settling, onAction)
+    ViewerSelectionEffects(frame, controls, swipe.settling, onAction)
     ViewerBackHandlers(frame, screen, controls, dismissDrag)
     ViewerNavigationEffects(
         frame, swipe, postPagerState, controls, canLoadMoreFromSource, loadingMoreFromSource, loadMoreFromStrip, onAction, onVisiblePostChanged,
@@ -140,7 +140,7 @@ internal fun ViewerFrameEffects(
     )
     ViewerChromeAutoHideEffect(
         chromeVisible = frame.chromeVisible,
-        interactionSerial = screen.interactionSerial,
+        activity = { screen.activityClock.ticks },
         interactionBlocked = frame.clipping || screen.timelineInteractionActive || frame.mediaOverviewVisible || showInfoSheet ||
             uiState.controls.panel?.inChrome == true || screen.relatedStripExpanded || screen.saveFan.holdsChrome ||
             screen.trailForks.busy != null || screen.trailForks.chromeHolds > 0,
@@ -154,7 +154,7 @@ internal fun ViewerFrameEffects(
         if (!frame.chromeVisible || !frame.selection.isSeekable) screen.timelineInteractionActive = false
     }
     ViewerUnlockPeekEffect(frame, screen)
-    ViewerPendingPostEffect(frame, screen, swipe, postPagerState, pendingPostId, config)
+    ViewerPendingPostEffect(frame, swipe, postPagerState, pendingPostId, config)
 }
 
 @Composable
@@ -168,7 +168,7 @@ internal fun viewerKeepsScreenOn(frame: ViewerFrame, screen: ViewerScreenState):
     )
 
 internal fun viewerActivity(frame: ViewerFrame, screen: ViewerScreenState): () -> Any =
-    { listOf(screen.touchSerial, screen.interactionSerial, frame.selection.post.id, frame.selection.mediaIndex) }
+    { listOf(screen.activityClock.ticks, frame.selection.post.id, frame.selection.mediaIndex) }
 
 @Stable
 internal class ViewerPlayingVideos {
@@ -233,15 +233,11 @@ private fun ViewerUnlockPeekEffect(frame: ViewerFrame, screen: ViewerScreenState
 @Composable
 private fun ViewerSelectionEffects(
     frame: ViewerFrame,
-    screen: ViewerScreenState,
     controls: ViewerControls,
     swipeInProgress: Boolean,
     onAction: (ViewerAction) -> Unit,
 ) {
     val uiState = frame.uiState
-    LaunchedEffect(uiState.session) {
-        screen.pendingDismiss = false
-    }
     LaunchedEffect(frame.selection.isSeekable, frame.chromeVisible) {
         if (!frame.selection.isSeekable) controls.setPlaybackSettingsExpanded(false)
         if (!frame.chromeVisible) {
@@ -249,8 +245,9 @@ private fun ViewerSelectionEffects(
             controls.setPlaybackSettingsExpanded(false)
         }
     }
-    LaunchedEffect(screen.pendingDismiss, swipeInProgress, frame.opening) {
-        if (!screen.pendingDismiss || swipeInProgress || frame.opening) return@LaunchedEffect
+    val dismissing = frame.closing && uiState.session != null
+    LaunchedEffect(dismissing, swipeInProgress, frame.opening) {
+        if (!dismissing || swipeInProgress || frame.opening) return@LaunchedEffect
         withFrameNanos { }
         onAction(ViewerAction.Dismiss)
     }
@@ -264,14 +261,15 @@ private fun ViewerBackHandlers(
     dismissDrag: ViewerDismissDrag,
 ) {
     val scope = rememberCoroutineScope()
-    ViewerHeldBackHandler(holding = screen.pendingDismiss || frame.returning, screen)
-    BackHandler(enabled = !screen.pendingDismiss && !frame.returning && frame.locked) {
+    LaunchedEffect(frame.closing, frame.uiState.session) { screen.dismissAsked = false }
+    ViewerHeldBackHandler(holding = frame.leaving, screen)
+    BackHandler(enabled = !frame.leaving && frame.locked) {
         screen.revealUnlock()
     }
-    BackHandler(enabled = !screen.pendingDismiss && !frame.returning && !frame.locked && frame.mediaOverviewVisible, onBack = controls::back)
-    BackHandler(enabled = !screen.pendingDismiss && !frame.returning && frame.clipping) { controls.cancelClip() }
+    BackHandler(enabled = !frame.leaving && !frame.locked && frame.mediaOverviewVisible, onBack = controls::back)
+    BackHandler(enabled = !frame.leaving && frame.clipping) { controls.cancelClip() }
     val backDistance = with(LocalDensity.current) { VIEWER_BACK_DISTANCE.toPx() }
-    PredictiveBackHandler(enabled = !screen.pendingDismiss && !frame.returning && !frame.locked && !frame.clipping && !frame.mediaOverviewVisible) { events ->
+    PredictiveBackHandler(enabled = !frame.leaving && !frame.locked && !frame.clipping && !frame.mediaOverviewVisible) { events ->
         var committed = false
         controls.stopSlideshow()
         try {
@@ -280,7 +278,7 @@ private fun ViewerBackHandlers(
         } finally {
             when {
                 !committed -> scope.launch { dismissDrag.recoil() }
-                screen.pendingDismiss -> screen.heldBack = true
+                controls.dismissing -> screen.heldBack = true
                 else -> controls.requestDismiss()
             }
         }
@@ -375,7 +373,6 @@ private fun ViewerNavigationEffects(
 @Composable
 private fun ViewerPendingPostEffect(
     frame: ViewerFrame,
-    screen: ViewerScreenState,
     swipe: ViewerSwipeController,
     postPagerState: PagerState,
     pendingPostId: MutableState<PostId?>,
@@ -383,13 +380,12 @@ private fun ViewerPendingPostEffect(
 ) {
     val swipeInProgress = swipe.settling
     LaunchedEffect(pendingPostId.value, frame.posts.size, swipeInProgress, frame.opening, frame.uiState.currentPageIndex) {
-        advanceToPendingPost(frame, screen, swipe, swipeInProgress, postPagerState, pendingPostId, config)
+        advanceToPendingPost(frame, swipe, swipeInProgress, postPagerState, pendingPostId, config)
     }
 }
 
 private fun advanceToPendingPost(
     frame: ViewerFrame,
-    screen: ViewerScreenState,
     swipe: ViewerSwipeController,
     swipeInProgress: Boolean,
     postPagerState: PagerState,
@@ -408,7 +404,7 @@ private fun advanceToPendingPost(
         pendingPostId.value = null
         return
     }
-    if (screen.pendingDismiss || frame.returning) return
+    if (frame.leaving) return
     swipe.navigateTo(ViewerHorizontalSwipeTarget(index, config.entryMediaIndex(frame.navigation.pages[index], frame.uiState.series)))
 }
 

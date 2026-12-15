@@ -46,9 +46,7 @@ import com.theoriacodex.app.viewer.state.ViewerEpisodeChoice
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerSubtitleChoice
-import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.createViewerUiState
-import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.SourceKey
@@ -281,18 +279,18 @@ class ViewerEpisodeControlsTest {
     @Test fun `an open episode sheet holds the chrome past its auto-hide, while an emptied track panel closes itself`() {
         compose.mainClock.autoAdvance = false
         val state = watchingScreen()
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.ShowPanel(ViewerPanel.EPISODE_SUBTITLES)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.ShowPanel(ViewerPanel.EPISODE_SUBTITLES)) }
         settleFrames()
         compose.runOnIdle { assertNull(state.value.controls.panel) }
 
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.ShowPanel(ViewerPanel.ACTIONS_MENU)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.ShowPanel(ViewerPanel.ACTIONS_MENU)) }
         settleFrames()
         compose.mainClock.advanceTimeBy(6_500)
         settleFrames()
         compose.onNodeWithTag(VIEWER_EPISODE_CONTROLS_TAG).assertExists()
         compose.runOnIdle { assertEquals(ViewerPanel.ACTIONS_MENU, state.value.controls.panel) }
 
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.HidePanel(ViewerPanel.ACTIONS_MENU)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.HidePanel(ViewerPanel.ACTIONS_MENU)) }
         settleFrames()
         compose.mainClock.advanceTimeBy(6_500)
         settleFrames()
@@ -300,10 +298,10 @@ class ViewerEpisodeControlsTest {
     }
 
     @Test fun `an ordinary post keeps its dock and strip and has no episode controls`() {
-        val state = mutableStateOf(createViewerUiState(ViewerSessionIdentity("feed"), listOf(post("first"), post("second"))))
+        val state = ViewerTestState(createViewerUiState(ViewerSessionIdentity("feed"), listOf(post("first"), post("second"))))
         compose.setContent {
             MaterialTheme {
-                ViewerScreen(uiState = state.value, host = ViewerScreenHost(onAction = { state.value = reduceViewerState(state.value, it).state }))
+                ViewerScreen(uiState = state.value, chrome = state.chrome, host = ViewerScreenHost(onAction = state::onAction))
             }
         }
         compose.onNodeWithTag("viewer-dock").assertExists()
@@ -312,16 +310,16 @@ class ViewerEpisodeControlsTest {
         compose.onNodeWithTag(VIEWER_EPISODE_CENTER_TAG).assertDoesNotExist()
     }
 
-    private fun episodeState(choice: ViewerEpisodeChoice = ViewerEpisodeChoice()) = mutableStateOf(
+    private fun episodeState(choice: ViewerEpisodeChoice = ViewerEpisodeChoice()) = ViewerTestState(
         createViewerUiState(identity, listOf(post("episode", media = listOf(episode))), series = ViewerSeries.Watching())
             .let { it.copy(controls = it.controls.copy(episode = choice)) },
     )
 
-    private fun setControls(state: androidx.compose.runtime.MutableState<ViewerUiState>, tracks: PlaybackTracks = PlaybackTracks()) =
+    private fun setControls(state: ViewerTestState, tracks: PlaybackTracks = PlaybackTracks()) =
         setControls(state) { tracks }
 
-    private fun setControls(state: androidx.compose.runtime.MutableState<ViewerUiState>, tracks: () -> PlaybackTracks) {
-        val onAction: (ViewerAction) -> Unit = { state.value = reduceViewerState(state.value, it).state }
+    private fun setControls(state: ViewerTestState, tracks: () -> PlaybackTracks) {
+        val onAction: (ViewerAction) -> Unit = { state.onAction(it) }
         compose.setContent {
             MaterialTheme {
                 val currentStream = episode.viewerStream(state.value.controls.episode.streamLabel)
@@ -365,17 +363,18 @@ class ViewerEpisodeControlsTest {
         }
     }
 
-    private fun watchingScreen(seriesTitle: String? = null): androidx.compose.runtime.MutableState<ViewerUiState> {
+    private fun watchingScreen(seriesTitle: String? = null): ViewerTestState {
         val prefix = seriesTitle?.let { "$it · " }.orEmpty()
         val episodes = (1..2).map { post("episode-$it", SourceKey.HITOMI, emptyList(), title = "${prefix}Episode $it") }
-        val state = mutableStateOf(
+        val state = ViewerTestState(
             createViewerUiState(identity, episodes, requiresResolution = { true }, series = ViewerSeries.Watching(seriesTitle = seriesTitle)),
         )
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
-                    host = ViewerScreenHost(onAction = { state.value = reduceViewerState(state.value, it).state }),
+                    chrome = state.chrome,
+                    host = ViewerScreenHost(onAction = state::onAction),
                 )
             }
         }

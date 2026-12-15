@@ -131,6 +131,25 @@ class PixivSourceAdapterTest {
     }
 
     @Test
+    fun `a failure of unknown reason says to try again and other failures keep their status`() = runTest {
+        suspend fun failure(status: Int): Pair<SourceFailureReason, String?> {
+            val adapter = PixivSourceAdapter(
+                httpClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = status, body = "{}") },
+                credentialsProvider = FakeCredentialsProvider().apply {
+                    pixivTokens = PixivAuthTokens(accessToken = "access", refreshToken = "refresh", expiresAtEpochMs = Long.MAX_VALUE)
+                },
+                minRequestIntervalMs = 0L,
+            )
+            val error = runCatching { adapter.search(sampleQuery(), pageToken = null) }.exceptionOrNull()
+            require(error is SourceAdapterException)
+            return error.reason to error.message
+        }
+
+        assertEquals(SourceFailureReason.UNKNOWN to "Temporary error. Try again.", failure(400))
+        assertEquals(SourceFailureReason.NETWORK to "Pixiv request failed (503)", failure(503))
+    }
+
+    @Test
     fun `search maps response and next offset`() = runTest {
         val credentials = FakeCredentialsProvider().apply {
             pixivTokens = PixivAuthTokens(

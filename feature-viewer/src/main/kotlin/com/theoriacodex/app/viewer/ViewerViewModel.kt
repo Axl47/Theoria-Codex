@@ -14,6 +14,7 @@ import com.theoriacodex.app.comments.UnsupportedCommentsLoader
 import com.theoriacodex.app.ui.state.AppRouteSavedStateKeys
 import com.theoriacodex.app.ui.state.RouteStateOwner
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerChromeState
 import com.theoriacodex.app.viewer.state.ViewerEffect
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaState
@@ -29,6 +30,8 @@ import com.theoriacodex.app.viewer.state.ViewerQueueEntry
 import com.theoriacodex.app.viewer.state.queueOwner
 import com.theoriacodex.app.viewer.state.ViewerReduction
 import com.theoriacodex.app.viewer.state.ViewerSourceFacts
+import com.theoriacodex.app.viewer.state.closingPresentation
+import com.theoriacodex.app.viewer.state.reduceViewer
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.app.viewer.state.viewerChannelNowMs
 import com.theoriacodex.domain.model.Post
@@ -103,6 +106,8 @@ class ViewerViewModel(
 
     private val mutableState = MutableStateFlow(restoredViewerState(savedStateHandle))
     override val state: StateFlow<ViewerUiState> = mutableState.asStateFlow()
+    private val mutableChrome = MutableStateFlow(ViewerChromeState())
+    val chrome: StateFlow<ViewerChromeState> = mutableChrome.asStateFlow()
     override val effects: Flow<ViewerEffect.Route> = effectChannel.receiveAsFlow()
     private val mutableSession = MutableStateFlow<ViewerSession?>(null)
     @Volatile private var reportingSession: ViewerSession? = null
@@ -148,20 +153,21 @@ class ViewerViewModel(
             return
         }
         if (action is ViewerAction.RequestPageResolution && !mayResolve(action.postId)) return
-        var before = ViewerUiState.Empty
-        val reduction = synchronized(lock) {
+        val before: ViewerUiState
+        val reduction: ViewerReduction
+        synchronized(lock) {
             if (action is ViewerAction.ReplaceSession) resetSessionWork(action)
             val nowMs = viewerChannelNowMs()
             before = mutableState.value
-            val reduced = reduceViewerState(before, action, nowMs)
-            val shared = if (action is ViewerAction.ReplaceSession) queue.entries.value else emptyList()
-            val result = if (action is ViewerAction.ReplaceSession) replacedSession(before, reduced, action, shared, nowMs) else reduced
-            result.also {
-                mutableState.value = result.state
-                noteVisit(result.state)
-                persist(result.state)
-                noteFirstMediaShown(result.state)
+            val step = reduceViewer(before, mutableChrome.value, action, nowMs) { reduced ->
+                if (action is ViewerAction.ReplaceSession) replacedSession(before, reduced, action, queue.entries.value, nowMs) else reduced
             }
+            reduction = step.reduction
+            mutableChrome.value = step.chrome
+            mutableState.value = reduction.state
+            noteVisit(reduction.state)
+            if (reduction.state !== before) persist(reduction.state)
+            noteFirstMediaShown(reduction.state)
         }
         reduction.effects.forEach(::handleEffect)
         if (neighboursMayHaveMoved(action, before, reduction.state)) {
@@ -355,20 +361,8 @@ class ViewerViewModel(
             comments.reset()
             mutableSession.value = null
             val current = mutableState.value
-            mutableState.value = if (retainPresentation) ViewerUiState(
-                series = current.series,
-                pages = current.pages,
-                stream = current.stream,
-                currentPageIndex = current.currentPageIndex,
-                controls = current.controls.copy(
-                    chromeVisible = false,
-                    panel = null,
-                    slideshow = false,
-                    playback = current.controls.playback.copy(playing = false),
-                ),
-                visit = current.visit,
-                blockers = current.blockers,
-            ) else ViewerUiState.Empty.copy(visit = current.visit, blockers = current.blockers)
+            mutableChrome.value = ViewerChromeState(visible = !retainPresentation)
+            mutableState.value = if (retainPresentation) current.closingPresentation() else ViewerUiState.Empty.copy(visit = current.visit, blockers = current.blockers)
             noteVisit(mutableState.value)
             clearSavedState()
         }

@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import com.theoriacodex.sources.http.BrowserAddressDns
 import com.theoriacodex.sources.http.BrowserCookieStore
-import com.theoriacodex.sources.http.ChallengeBrowser
 import com.theoriacodex.sources.http.ChallengeBrowsers
 import com.theoriacodex.sources.http.HostOutageTracker
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -12,7 +11,7 @@ import eu.kanade.tachiyomi.source.sourcePreferences
 import java.io.File
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Request
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,7 +28,7 @@ class ExtensionHostTest {
 
     @Test
     fun `extensions get the app's own application and context, except that every preferences name is a no-backup file of the host's (ADR 0057, 0061)`() {
-        ExtensionHost.install(app, "1.0", 1, NoCookies, ChallengeBrowsers(NoCookies, NoBrowser), HostOutageTracker())
+        ExtensionHost.install(app, "1.0", 1, NoCookies, ChallengeBrowsers(NoCookies, NoBrowser), HostOutageTracker(), ::OkHttpClient)
         val handed = Injekt.getInstance<Application>(Application::class.java)
 
         ConfigurableStub {}.sourcePreferences().edit().putString("address", "https://server.test").commit()
@@ -51,7 +50,7 @@ class ExtensionHostTest {
                 saved += setCookie
             }
         }
-        ExtensionHost.install(app, "1.0", 1, cookies, ChallengeBrowsers(NoCookies, NoBrowser), HostOutageTracker())
+        ExtensionHost.install(app, "1.0", 1, cookies, ChallengeBrowsers(NoCookies, NoBrowser), HostOutageTracker(), ::OkHttpClient)
 
         val client = Injekt.getInstance<NetworkHelper>(NetworkHelper::class.java).client
 
@@ -84,21 +83,5 @@ class ExtensionHostTest {
         file.delete()
         file.mkdir()
         assertEquals(32, ExtensionHost.imageKey(app).size)
-    }
-
-    private object NoCookies : BrowserCookieStore {
-        override fun cookieHeader(url: String): String? = null
-
-        override fun setCookie(url: String, setCookie: String) = Unit
-
-        override fun flush() = Unit
-
-        override fun expire(url: String, name: String?) = Unit
-    }
-
-    private object NoBrowser : ChallengeBrowser {
-        override fun mayWait() = false
-
-        override fun pass(request: Request, passed: () -> Boolean, cancelled: () -> Boolean) = false
     }
 }

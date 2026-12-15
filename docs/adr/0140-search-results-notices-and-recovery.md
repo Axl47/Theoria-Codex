@@ -31,4 +31,5 @@ Users see one notice per outage instead of one per source chip, and offline fail
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchStateComponents.kt`: `SourceOutageNotices`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchFeed.kt`: `SearchFeed`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchFilterControls.kt`: date range picker
-- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchScreen.kt`: `SearchFilterActions`, filter sheet dismissal
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchFilterModel.kt`: `SearchFilterActions`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchScreen.kt`: filter sheet dismissal

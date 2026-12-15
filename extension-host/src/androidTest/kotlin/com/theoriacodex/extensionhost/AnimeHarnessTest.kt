@@ -25,7 +25,7 @@ class AnimeHarnessTest {
 
     @Test
     fun animeExtensionStreamsEndToEnd() = runBlocking {
-        val apkName = harness.apkNamed("animeApk")
+        val apkName = harness.argument("animeApk")
         assumeNotNull(apkName)
         val (_, sources) = harness.load(apkName!!, HostServices(ExtensionImages()) { _, host -> report("source", "challenged at $host") })
         val source = sources.firstOrNull { it.language == "en" } ?: sources.first()
