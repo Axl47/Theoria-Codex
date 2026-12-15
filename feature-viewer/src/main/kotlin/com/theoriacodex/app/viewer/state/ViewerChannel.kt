@@ -73,7 +73,7 @@ internal fun ViewerUiState.channelMediaReady(key: ViewerMediaKey, nowMs: Long): 
 }
 
 internal fun ViewerUiState.stopChannel(): ViewerUiState =
-    if (!controls.slideshow) this else copy(controls = controls.copy(slideshow = false, chromeVisible = true), blockers = lastingBlockers())
+    if (!controls.slideshow) this else copy(controls = controls.copy(slideshow = false), blockers = lastingBlockers())
 
 internal fun ViewerUiState.pauseAdvance(): ViewerUiState = when {
     controls.slideshow -> stopChannel()

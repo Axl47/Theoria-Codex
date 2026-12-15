@@ -42,6 +42,7 @@ class ViewerLinkedPageTest {
             MaterialTheme {
                 ViewerScreen(
                     uiState = owner.state.collectAsState().value,
+                    chrome = owner.chrome.collectAsState(),
                     host = ViewerScreenHost(onAction = owner::onAction),
                 )
             }

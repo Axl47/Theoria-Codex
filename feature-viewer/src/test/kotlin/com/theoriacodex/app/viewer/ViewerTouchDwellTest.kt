@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -46,14 +45,14 @@ class ViewerTouchDwellTest {
     private fun render() {
         val launch = ViewerSession(listOf(testPost(sourcePostId = "still")), ViewerLaunchContext("q", 0, ViewerStreamSource.SEARCH, 0), sessionId = "touch")
         val initial = reduceViewerState(ViewerUiState.Empty, launch.toReplaceViewerSessionAction()).state
-        val state = mutableStateOf(reduceViewerState(initial, ViewerAction.SetPlaybackMode(ViewerPlaybackMode.NEXT)).state)
+        val state = ViewerTestState(reduceViewerState(initial, ViewerAction.SetPlaybackMode(ViewerPlaybackMode.NEXT)).state)
         val host = ViewerScreenHost(onAction = { action ->
             if (action is ViewerAction.SetBlocker && action.blocker == ViewerBlocker.TOUCHING) blocks += action.active
-            state.value = reduceViewerState(state.value, action).state
+            state.onAction(action)
         })
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            MaterialTheme { ViewerScreen(uiState = state.value, host = host, config = ViewerScreenConfig(playbackMode = ViewerPlaybackMode.NEXT)) }
+            MaterialTheme { ViewerScreen(uiState = state.value, chrome = state.chrome, host = host, config = ViewerScreenConfig(playbackMode = ViewerPlaybackMode.NEXT)) }
         }
         compose.mainClock.advanceTimeBy(1_000L)
     }
