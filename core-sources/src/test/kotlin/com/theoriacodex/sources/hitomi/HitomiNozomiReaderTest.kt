@@ -15,6 +15,8 @@ import org.junit.Test
 
 class HitomiNozomiReaderTest {
     private val answers = mutableMapOf<String, SourceByteResponse>()
+    private val indexes = mutableMapOf<String, IntArray>()
+    private var requests = 0
     private val reader = HitomiNozomiReader(
         httpClient = object : SourceHttpClient {
             override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse =
@@ -29,10 +31,16 @@ class HitomiNozomiReaderTest {
                 headers: Map<String, String>,
                 range: SourceByteRange?,
                 maxBodyBytes: Int,
-            ): SourceByteResponse = answers.getValue(url)
+            ): SourceByteResponse {
+                requests += 1
+                val ids = indexes[url] ?: return answers.getValue(url)
+                val start = (requireNotNull(range).startInclusive / Int.SIZE_BYTES).toInt()
+                val end = ((range.endInclusive + 1) / Int.SIZE_BYTES).toInt().coerceAtMost(ids.size)
+                return partial(start * Int.SIZE_BYTES, ids.size * Int.SIZE_BYTES, *ids.copyOfRange(start, end))
+            }
         },
         knownSizeCacheMaxBytes = 1_024,
-        membershipCacheMaxBytes = 1_024,
+        membershipCacheMaxBytes = HitomiSourceAdapter.DEFAULT_MEMBERSHIP_CACHE_BYTES,
     )
 
     @Test
@@ -59,6 +67,22 @@ class HitomiNozomiReaderTest {
     }
 
     @Test
+    fun `two filters of two million ids each are downloaded once, and a larger one asks for another search (ADR 0043)`() = runTest {
+        indexes["first"] = IntArray(2_000_000) { it + 1 }
+        indexes["second"] = IntArray(2_000_000) { it + 1 }
+        indexes["larger"] = IntArray(2_000_001) { it + 1 }
+
+        repeat(2) {
+            assertEquals(2_000_000, reader.membershipFor(index("first")).size)
+            assertEquals(2_000_000, reader.membershipFor(index("second")).size)
+        }
+
+        assertEquals(2, requests)
+        val failure = runCatching { reader.membershipFor(index("larger")) }.exceptionOrNull()
+        assertEquals("A tag in this search is too common to filter by. Remove your broadest tag and try again.", failure?.message)
+    }
+
+    @Test
     fun `a page of the primary index takes a 206 only from the requested offset, and a missing one is empty (ADR 0043)`() = runTest {
         answers["requested"] = partial(8, 16, 3, 4)
         answers["start"] = partial(0, 16, 1, 2)
@@ -75,6 +99,36 @@ class HitomiNozomiReaderTest {
             assertTrue(missing, page.exhausted)
         }
     }
+
+    @Test
+    fun `a filtered search reads a sparse page in one request and the next page continues after its last match (ADR 0043)`() = runTest {
+        val newestFirst = IntArray(5_000) { 5_000 - it }
+        val everyTwentieth = newestFirst.filter { it % 20 == 0 }
+        indexes["primary"] = newestFirst
+
+        val first = scan(offset = 0, secondary = everyTwentieth)
+        assertEquals(1, requests)
+        val second = scan(offset = first.nextOffset, secondary = everyTwentieth)
+
+        assertEquals(2, requests)
+        assertEquals(everyTwentieth.take(50), first.ids.toList() + second.ids.toList())
+        assertEquals(481L, first.nextOffset)
+    }
+
+    @Test
+    fun `a search without matches stops after ten thousand ids (ADR 0043)`() = runTest {
+        indexes["primary"] = IntArray(30_000) { 30_000 - it }
+
+        val scan = scan(offset = 0, secondary = listOf(99_999))
+
+        assertEquals(10_000, scan.scannedIds)
+        assertEquals(10_000L, scan.nextOffset)
+        assertEquals(false, scan.exhausted)
+        assertEquals(5, requests)
+    }
+
+    private suspend fun scan(offset: Long, secondary: List<Int>) =
+        reader.scanMatchingIds(index("primary"), offset, pageSize = 25, listOf(secondary.sorted().toIntArray()), emptyList())
 
     private fun index(url: String) = CompiledIndex(key = url, term = null, newestUrl = url, sortedUrl = url)
 

@@ -46,6 +46,7 @@
 ### Changed
 
 - Saving a Pixiv animation as a video finishes faster, with the same picture and timing.
+- Hitomi searches that narrow results with several tags or excluded tags load each page faster.
 - Clearing History while a source filter is active now asks for confirmation before clearing all sources.
 
 - The Viewer's controls and playback menu hide five seconds after your last touch, key press or mouse movement, so they no longer disappear while you use a keyboard or mouse.
@@ -72,6 +73,8 @@
 
 ### Fixed
 
+- Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
+- The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
 - After the phone's clock was set back, automatic backup could stop, or delete the backup it had just saved. It could also stop after one backup timed out.
 - Settings could show Pixiv as not connected right after you signed in.
 - Playing a queued post while you browse More like this no longer reorders your feed: the next swipe goes on from the post you opened it on. Before, it could go back to posts you had already passed.
