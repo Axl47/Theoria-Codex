@@ -19,6 +19,7 @@ import com.theoriacodex.app.ui.navigation.TrailOpener
 import com.theoriacodex.app.ui.navigation.TrailOutcome
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -60,7 +61,7 @@ class ViewerTrailTagActionsTest {
                 val trail = ViewerTrail(crumbs, levelQuery, { crumbTaps += it }, { removed += it })
                 Column {
                     ViewerTrailPath(trail, "Danbooru", "2 / 3", forks, {})
-                    ViewerTrailRow(shown, emptyList(), trail, emptySet(), forks, {})
+                    ViewerTrailRow(shown, emptyList(), trail, CreatorBrowsing.Empty, forks, {})
                 }
             }
         }

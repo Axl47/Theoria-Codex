@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.components
 
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.CreatorProfile
 import android.content.Context
 import android.content.Intent
@@ -18,7 +19,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.SourceKey
 
 @Immutable
 class PostMenuActions(
@@ -34,7 +34,7 @@ class PostMenuActions(
     val toggleLike: (Post) -> Unit = {},
     val saveToDevice: (Post) -> Unit = {},
     val saveToCodex: (Post) -> Unit = {},
-    val creatorBrowsingSources: State<Set<SourceKey>> = mutableStateOf(emptySet()),
+    val creatorBrowsing: State<CreatorBrowsing> = mutableStateOf(CreatorBrowsing.Empty),
     val queue: PostQueueActions? = null,
 )
 
