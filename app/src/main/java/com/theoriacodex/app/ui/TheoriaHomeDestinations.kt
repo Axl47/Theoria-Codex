@@ -21,7 +21,6 @@ import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.search.state.SearchEffect
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.settings.SettingsAction
-import com.theoriacodex.app.source.creatorBrowsingSources
 import com.theoriacodex.app.ui.components.FOR_YOU_FEED_FAB_CONTEXT
 import com.theoriacodex.app.ui.components.SEARCH_FEED_FAB_CONTEXT
 import com.theoriacodex.app.ui.routes.BrowsingDestinationState
@@ -162,7 +161,7 @@ private fun ForYouDestination(shell: TheoriaShell) {
             config = ForYouRouteConfig(
                 settings = state.settings,
                 availableSources = state.availableSources,
-                creatorBrowsingSources = state.creatorBrowsingSources,
+                creatorBrowsing = state.creatorBrowsing,
                 marks = state.feedMarks(shell.pendingLikePostIds[state.activeProfile.profileId].orEmpty()),
                 resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
                 isSearchSaved = { query -> shell.savedSearches.isTrailSearchSaved(query) },

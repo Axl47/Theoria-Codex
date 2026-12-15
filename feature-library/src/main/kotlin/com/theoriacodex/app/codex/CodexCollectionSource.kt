@@ -3,6 +3,7 @@ package com.theoriacodex.app.codex
 import com.theoriacodex.data.repository.CacheRepository
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.LibrarySnapshot
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.mapLatest
 
 data class CodexCollectionPresentation(
@@ -59,6 +61,17 @@ class CodexCollectionSource(
             members.mapValues { (_, ids) -> ids.mapNotNull(byId::get) }
         }.flowOn(Dispatchers.Default)
     }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun observeSavedLibrary(activeProfileId: Flow<String>, codexIds: Set<String>): Flow<Map<String, List<Post>>> =
+        activeProfileId.flatMapLatest { profileId ->
+            val scope = ProfileLibraryIds.libraryScope(profileId, codexIds)
+            val elsewhere = codexIds.filterTo(linkedSetOf()) { ProfileLibraryIds.holdsItems(it) && it !in scope.codexIds }
+            val active = repository.observeLibrarySnapshot(scope).catch { emit(LibrarySnapshot.Empty) }
+            combine(active, observeSavedLibrary(elsewhere)) { snapshot, others ->
+                codexIds.associateWith { id -> snapshot.postsByCodex[id] ?: others[id].orEmpty() }
+            }
+        }.flowOn(Dispatchers.Default)
 
     fun observeContainingCodexIds(codexIds: Set<String>, posts: List<Post>): Flow<Set<String>> {
         if (codexIds.isEmpty() || posts.isEmpty()) return flowOf(emptySet())

@@ -20,6 +20,7 @@ import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.CommentPage
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.NHENTAI_ARTIST_QUERY_PREFIX
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostComment
 import com.theoriacodex.domain.model.PostId
@@ -133,10 +134,12 @@ class NhentaiSourceAdapter(
     }
 
     override fun supportsCreator(creator: CreatorProfile): Boolean =
-        creator.source == sourceKey && !creator.profileId.isNullOrBlank()
+        creator.source == sourceKey &&
+            !creator.profileId.isNullOrBlank() &&
+            creator.uploadsQuery?.trim()?.startsWith(NHENTAI_ARTIST_QUERY_PREFIX) == true
 
     override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> = sourceCall(callContext) {
-        if (creator.source != sourceKey) return@sourceCall Page(emptyList(), null)
+        if (!supportsCreator(creator)) return@sourceCall Page(emptyList(), null)
         val artist = creator.profileId?.takeIf(String::isNotBlank) ?: return@sourceCall Page(emptyList(), null)
         search(
             query = Query(

@@ -1,6 +1,7 @@
 package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.codex.ChosenCodex
+import com.theoriacodex.app.creator.creatorBrowsingOf
 import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.testing.testPost
@@ -158,7 +159,7 @@ class ForYouDeckViewModelTest {
 
     @Test fun `a save on a source without similar posts asks its creator instead`() {
         trails.creator = listOf(testPost(DECK_SOURCE, "s-1"))
-        val owner = owner(deckEnvironment(creatorBrowsingSources = setOf(DECK_SOURCE)))
+        val owner = owner(deckEnvironment(creatorBrowsing = creatorBrowsingOf(DECK_SOURCE)))
         val saved = owner.decide(TriageChoice.Save(ChosenCodex.Existing("codex-1", "Skies")))
         owner.skip(1)
 
@@ -575,7 +576,7 @@ class ForYouDeckViewModelTest {
         val skipped = testPost(DECK_SOURCE, "t-1")
         verdicts.record(ForYouVerdict(AppSettings().activeProfileId, skipped.id, ForYouVerdictKind.SKIPPED, 1, null))
         trails.creator = listOf(skipped, testPost(DECK_SOURCE, "t-2"))
-        val owner = owner(deckEnvironment(creatorBrowsingSources = setOf(DECK_SOURCE)))
+        val owner = owner(deckEnvironment(creatorBrowsing = creatorBrowsingOf(DECK_SOURCE)))
         val carried = owner.current
         owner.fork(TrailRequest.Creator(checkNotNull(carried.creatorProfile), carried))
         assertEquals(listOf(carried.id, skipped.id, PostId(DECK_SOURCE, "t-2")), owner.posts.map(Post::id))

@@ -151,6 +151,16 @@ class ViewerVerticalGalleryTest {
         assertTrue(actions.any { it is ViewerAction.PrepareDismiss })
     }
 
+    @Test fun `a pull that closes the Viewer leaves the media where it was let go (ADR 0288)`() {
+        show()
+        val page = compose.onNodeWithContentDescription("Page 1")
+        val top = page.fetchSemanticsNode().positionInRoot.y
+        compose.onRoot().performTouchInput { swipeDown(startY = centerY - height / 4f, endY = centerY + height / 4f) }
+        compose.waitForIdle()
+        assertTrue(actions.any { it is ViewerAction.Dismiss })
+        assertTrue(page.fetchSemanticsNode().positionInRoot.y > top)
+    }
+
     @Test fun `a page that fails to load in a vertical gallery is reported to the Viewer`() {
         show()
         compose.runOnIdle { assertEquals(ViewerMediaKey(gallery.id, 0), state.value.mediaError?.mediaKey) }

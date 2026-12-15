@@ -52,6 +52,24 @@ class BareComposeWaitTest(unittest.TestCase):
                 [failure.split(" ", 1)[0] for failure in check_architecture.host_tests_wait_settled()],
             )
 
+    def test_a_bare_wait_in_a_device_test_is_reported_adr_0286(self) -> None:
+        device_tests = "app/src/androidTest/java/com/theoriacodex/app"
+        self.assertIn(check_architecture.device_tests_name_their_waits, check_architecture.RULES)
+        with main_sources({
+            f"{device_tests}/DeviceTest.kt": "compose.waitFor(\"it is ready\") { ready }\ncompose.waitUntil(5_000) { ready }\n",
+            "media-kit/src/androidTest/kotlin/com/theoriacodex/app/PlayerTest.kt": "composeRule.waitUntil { ready }\n",
+            check_architecture.DEVICE_WAITS: "waitUntil(conditionDescription = what) { condition() }\n",
+            "app/src/test/java/com/theoriacodex/app/HostTest.kt": "compose.waitUntil { ready }\n",
+        }):
+            self.assertEqual(
+                [f"{place} uses a bare waitUntil; name the wait with waitFor or waitForValue (docs/adr/0286-emulator-lane-reports-what-it-ran.md)"
+                 for place in [
+                     f"{device_tests}/DeviceTest.kt:2",
+                     "media-kit/src/androidTest/kotlin/com/theoriacodex/app/PlayerTest.kt:1",
+                 ]],
+                check_architecture.device_tests_name_their_waits(),
+            )
+
     def test_allows_the_settled_helpers_and_declarations(self) -> None:
         for line in [
             "compose.waitUntilSettled { ready }",
@@ -571,6 +589,24 @@ class SingleOwnerBuilderTest(unittest.TestCase):
 
 
 class FeedComputationContextRuleTest(unittest.TestCase):
+    def test_reports_post_rows_written_outside_shared_posts_adr_0296(self) -> None:
+        self.assertIn(check_architecture.post_rows_are_written_through_shared_posts, check_architecture.RULES)
+        room = "core-data-android/src/main/kotlin/com/theoriacodex/data/android/room"
+        shared = "dao.insertPost(row)\ndao.updatePostPayload(source, id, json)\ndao.deleteOrphanPost(source, id)\n"
+        files = {
+            f"{room}/SharedPosts.kt": shared,
+            f"{room}/RoomRecentsRepository.kt": "contentDao\n    .updatePostPayload(source, id, json)\n",
+            "core-data-android/src/main/java/com/theoriacodex/data/android/room/CodexLikesDao.java":
+                "long insertPost(PostEntity entity);\nint updatePostPayload(String source);\nint deleteOrphanPost(String source);\n",
+            "app/src/main/java/com/theoriacodex/app/ui/routes/ViewerRouteWorkflow.kt": "codexRepository.updatePost(post)\n",
+            "app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/ReleaseDataAcceptanceActivity.kt":
+                "database.codexLikesDao().insertPost(row)\n",
+        }
+        with main_sources(files):
+            self.assertEqual([f"{room}/RoomRecentsRepository.kt"], flagged(check_architecture.post_rows_are_written_through_shared_posts()))
+            rewrite(f"{room}/SharedPosts.kt", shared + "dao.insertPost(other)\n")
+            self.assertIn(f"{room}/SharedPosts.kt", flagged(check_architecture.post_rows_are_written_through_shared_posts()))
+
     def test_reports_production_code_providing_the_feed_computation_context_adr_0106(self) -> None:
         self.assertIn(check_architecture.only_tests_replace_the_feed_computation_context, check_architecture.RULES)
         with main_sources({

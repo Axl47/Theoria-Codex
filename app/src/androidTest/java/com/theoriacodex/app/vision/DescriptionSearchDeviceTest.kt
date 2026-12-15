@@ -13,6 +13,7 @@ import com.theoriacodex.app.codex.LibrarySearchHeader
 import com.theoriacodex.app.codex.PhraseSearch
 import com.theoriacodex.app.codex.rememberRankedPosts
 import com.theoriacodex.app.viewer.BenchMediaServer
+import com.theoriacodex.app.waitFor
 import com.theoriacodex.data.android.room.RoomCodexLikesRepository
 import com.theoriacodex.data.android.room.RoomDescriptionVectorRepository
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
@@ -111,7 +112,7 @@ class DescriptionSearchDeviceTest {
                 )
             }
         }
-        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText("1 of 3 posts").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitFor("the phrase keeps one of the three posts", TIMEOUT_MS) { compose.onAllNodesWithText("1 of 3 posts").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Remove description search: red fabric").assertExists()
     }
 

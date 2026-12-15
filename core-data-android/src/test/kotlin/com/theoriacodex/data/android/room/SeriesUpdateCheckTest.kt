@@ -25,7 +25,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import com.theoriacodex.data.repository.refresh
@@ -189,9 +188,12 @@ class SeriesUpdateCheckTest {
         runCurrent()
 
         val askedWhileWaiting = mutableListOf<Boolean>()
-        val followed = repository.observeFollowed().first()
+        val facts = repository.checkFacts()
+        val stored = repository.series(series.id)
         val onScheduler = object : SeriesRepository by repository {
-            override fun observeFollowed() = flowOf(followed)
+            override suspend fun checkFacts() = facts
+
+            override suspend fun series(id: SeriesId) = stored
         }
         val check = launch { onScheduler.checkFollowed({ askedWhileWaiting += !pageRefresh.isCompleted; null }) }
         runCurrent()

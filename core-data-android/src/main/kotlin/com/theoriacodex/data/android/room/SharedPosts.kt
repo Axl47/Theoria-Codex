@@ -4,20 +4,26 @@ import com.theoriacodex.data.repository.mergeSparsePost
 import com.theoriacodex.data.storage.PostStorageCodec
 import com.theoriacodex.domain.model.Post
 
-internal class SharedPosts(
-    private val dao: CodexLikesDao,
-) {
+internal class SharedPosts(database: TheoriaRoomDatabase) {
+    private val dao = database.codexLikesDao()
+    private val journal = PostChangeJournal.of(database)
+
     fun upsert(post: Post) {
         merge(post) { stored -> mergeSparsePost(stored, post) }
     }
 
     fun restore(snapshot: Post): Boolean = merge(snapshot) { stored -> mergeSparsePost(snapshot, stored) }
 
-    fun insertIfMissing(post: Post): Boolean =
-        dao.insertPost(PostEntity(post.id.source.id, post.id.sourcePostId, LocalPostPayloadCodec.encode(post))) != -1L
+    fun insertIfMissing(post: Post): Boolean {
+        journal.record(post.id.source.id, post.id.sourcePostId)
+        return dao.insertPost(PostEntity(post.id.source.id, post.id.sourcePostId, LocalPostPayloadCodec.encode(post))) != -1L
+    }
 
     fun releaseIfOrphaned(postIds: List<Pair<String, String>>) {
-        postIds.distinct().forEach { (source, sourcePostId) -> dao.deleteOrphanPost(source, sourcePostId) }
+        postIds.distinct().forEach { (source, sourcePostId) ->
+            journal.record(source, sourcePostId)
+            dao.deleteOrphanPost(source, sourcePostId)
+        }
     }
 
     private fun merge(post: Post, combine: (Post) -> Post): Boolean {
@@ -32,7 +38,8 @@ internal class SharedPosts(
         val existing = LocalPostPayloadCodec.decode(current)
         val merged = PostStorageCodec.encode(combine(existing))
         if (PostStorageCodec.decode(merged) != existing) {
-            check(dao.updatePost(source, sourcePostId, LocalPostPayloadCodec.encode(merged)) == 1) {
+            journal.record(source, sourcePostId)
+            check(dao.updatePostPayload(source, sourcePostId, LocalPostPayloadCodec.encode(merged)) == 1) {
                 "Shared Post disappeared while updating $source:$sourcePostId"
             }
         }

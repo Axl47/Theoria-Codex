@@ -22,4 +22,5 @@ Resume survives player rebuilds, trail forks and far-away episodes, and no rebui
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPositions.kt`: `ViewerVideoPositions`, `VIEWER_EPISODE_END_MARGIN_MS`, `ViewerVideoPositionStore`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoStart`, `ViewerStartedPlayback`, `ViewerSeekReports`, `ViewerVideoBinding`, `ViewerVideoState.release`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `recordPlaybackProgress`, `clearSession`, `reportingSession`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerLifecycle.kt`: `closingPresentation`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSessionCoordinator.kt`: `ViewerSeries.Watching`
