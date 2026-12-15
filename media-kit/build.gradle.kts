@@ -32,7 +32,7 @@ extensions.configure<LibraryExtension> {
         unitTests.isIncludeAndroidResources = true
     }
 
-    // The emulator decoder skip that device tests here and in :app share.
+    // Test fixtures that :app's device tests and :feature-viewer's host tests share.
     testFixtures {
         enable = true
     }

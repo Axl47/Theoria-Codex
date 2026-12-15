@@ -59,6 +59,17 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
                       + " ".join(f"--api {level}" for level in levels), audit)
         self.assertIn("needs: [connected-tests, release-acceptance, skip-audit]", record)
 
+    def test_only_the_android_17_connected_emulator_decodes_video_in_software_adr_0286(self) -> None:
+        connected = self.workflow.split("  connected-tests:", 1)[1].split("  release-acceptance:", 1)[0]
+        acceptance = self.workflow.split("  release-acceptance:", 1)[1].split("  skip-audit:", 1)[0]
+        emulator = connected.split("with: &connected-emulator", 1)[1].split("script:", 1)[0]
+        self.assertIn("\n            ${{ matrix.api-level == '37.0' && '-feature -HardwareDecoder' || '' }}\n", emulator)
+        self.assertIn("with: *connected-emulator", connected)
+        self.assertEqual(1, self.workflow.count("HardwareDecoder"))
+        self.assertNotIn("HardwareDecoder", acceptance)
+        wrapper = (REPOSITORY_ROOT / "scripts/verify_ci_emulator.sh").read_text(encoding="utf-8")
+        self.assertIn('finite_adb shell getprop > "$evidence/getprop.txt"', wrapper)
+
     def test_release_acceptance_artifact_matches_emulator_api(self) -> None:
         self.assertIn("name: R8 release acceptance (API ${{ matrix.api-level }})", self.workflow)
         self.assertIn("name: release-acceptance-api-${{ matrix.api-level }}", self.workflow)

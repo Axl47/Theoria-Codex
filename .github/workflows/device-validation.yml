@@ -99,12 +99,15 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           # swiftshader_indirect kills the API 36 emulator once the Viewer draws its gradient scrims.
+          # Android 17's host H.264 decoder cannot read the app's buffers, so that image decodes in software;
+          # Android 16 keeps its host decoder (ADR 0286).
           emulator-options: >-
             -no-snapshot
             -no-window
             -gpu swangle_indirect
             -noaudio
             -no-boot-anim
+            ${{ matrix.api-level == '37.0' && '-feature -HardwareDecoder' || '' }}
           script: bash scripts/verify_ci_emulator.sh debug
 
       - name: Retry connected device tests on a fresh emulator
@@ -114,7 +117,8 @@ jobs:
         env: *connected-env
         with: *connected-emulator
 
-      # A skip keeps the job green, so each job lists its skips and skip-audit below fails on one that ran nowhere.
+      # A skip would keep the job green, so each job lists its skips and fails on one that is not intended, and
+      # skip-audit below fails on one that ran nowhere.
       - name: Report skipped device tests
         if: always()
         run: python3 scripts/device_test_skips.py summarize --api ${{ matrix.api-level }} --part ${{ matrix.shard }}
