@@ -7,9 +7,11 @@ import com.theoriacodex.app.search.state.SearchSuggestionsUiState
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.search.state.emptySearchQuery
+import com.theoriacodex.app.search.state.queryMode
 import com.theoriacodex.app.tags.TagChipState
 import com.theoriacodex.data.repository.FavoriteTagEntry
 import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
@@ -311,13 +313,63 @@ class SearchComposerModelTest {
         )
     }
 
-    @Test fun `Update waits for the edit to run and change the search, and names the saved search it would duplicate (ADR 0218)`() {
-        val state = SearchUiState().let { base ->
-            val draft = emptySearchQuery(QueryMode.Source(SourceKey.GELBOORU)).copy(includeTermGroups = listOf(artist))
-            val scope = SearchSourceScope.fromQuery(draft)
-            base.copy(query = base.query.copy(draft = draft, applied = draft, appliedQueryHash = "applied",
-                draftSourceScope = scope, appliedSourceScope = scope))
+    private fun searched(scope: SearchSourceScope): SearchUiState {
+        val query = emptySearchQuery(scope.queryMode()).copy(includeTermGroups = listOf(artist))
+        return SearchUiState(query = SearchQueryUiState(
+            draft = query, applied = query, appliedQueryHash = "applied", draftSourceScope = scope, appliedSourceScope = scope,
+        ))
+    }
+
+    @Test fun `saving the search on screen records its kind and sources, and needs a search that ran with tags`() {
+        fun action(state: SearchUiState, onSave: (String, RecentSearchEntry) -> Unit = { _, _ -> }) =
+            composerSavedSearches(state, emptyList(), onSave, { _, _ -> }, {}, {}).action
+        fun saved(scope: SearchSourceScope): RecentSearchEntry {
+            var saved: Pair<String, RecentSearchEntry>? = null
+            val save = action(searched(scope)) { name, search -> saved = name to search } as ComposerSavedSearchAction.Save
+            save.onSave(save.suggestedName)
+            assertEquals("mika", saved?.first)
+            return checkNotNull(saved).second
         }
+        val several = SearchSourceScope.fromSources(listOf(SourceKey.PIXIV, SourceKey.GELBOORU))
+
+        assertEquals(RecentSearchKind.SOURCE to listOf(SourceKey.PIXIV), saved(pixiv).let { it.kind to it.sources })
+        assertEquals(RecentSearchKind.MULTI_SEARCH to several.explicitSources, saved(several).let { it.kind to it.sources })
+        assertEquals(
+            RecentSearchKind.UNIFIED to emptyList<SourceKey>(),
+            saved(SearchSourceScope.GlobalUnified).let { it.kind to it.sources },
+        )
+        val ran = searched(pixiv)
+        assertEquals(null, action(ran.copy(query = ran.query.copy(appliedQueryHash = ""))))
+        assertEquals(null, action(ran.copy(query = ran.query.copy(applied = emptySearchQuery(QueryMode.Source(SourceKey.PIXIV))))))
+    }
+
+    @Test fun `opening or playing a saved search closes the composer before it, updating one closes it after`() {
+        val evening = SavedSearchEntry("evening", "Evening", RecentSearchEntry(emptySearchQuery(), "old", 1L), 1L)
+        val events = mutableListOf<String>()
+        val saved = composerSavedSearches(
+            searched(pixiv).copy(editingSavedSearchId = evening.id), listOf(evening), { _, _ -> },
+            onUpdate = { entry, search -> events += "update ${entry.id} to ${search.queryHash}" }, onManage = {},
+            onOpen = { events += "open ${it.id}" }, onPlay = { events += "play ${it.id}" }, closeComposer = { events += "close" },
+        )
+        saved.onOpen(evening)
+        checkNotNull(saved.onPlay)(evening)
+        checkNotNull((saved.action as ComposerSavedSearchAction.Update).onUpdate)()
+
+        assertEquals(listOf("close", "open evening", "close", "play evening", "update evening to applied", "close"), events)
+    }
+
+    @Test fun `a saved tag belongs to the searched source, else to the first one picked, else to the first available`() {
+        val available = SearchUiState(query = SearchQueryUiState(availableSources = listOf(SourceKey.HITOMI, SourceKey.PIXIV)))
+        val several = SearchSourceScope.fromSources(listOf(SourceKey.PIXIV, SourceKey.GELBOORU))
+
+        assertEquals(SourceKey.PIXIV, savedTagSource(searched(pixiv)))
+        assertEquals(several.explicitSources.first(), savedTagSource(available.copy(query = available.query.copy(draftSourceScope = several))))
+        assertEquals(SourceKey.HITOMI, savedTagSource(available))
+        assertEquals(null, savedTagSource(SearchUiState()))
+    }
+
+    @Test fun `Update waits for the edit to run and change the search, and names the saved search it would duplicate (ADR 0218)`() {
+        val state = searched(SearchSourceScope.Single(SourceKey.GELBOORU))
         var onScreen: RecentSearchEntry? = null
         val save = composerSavedSearches(state, emptyList(), { _, search -> onScreen = search }, { _, _ -> }, {}, {}).action
         (save as ComposerSavedSearchAction.Save).onSave("x")
@@ -333,6 +385,8 @@ class SearchComposerModelTest {
         assertEquals(null, update(state, unchanged, listOf(unchanged)).onUpdate)
         val pending = state.copy(query = state.query.copy(draft = state.query.draft.withIncludeTermsAsRequired(emptyList())))
         assertEquals(null, update(pending, evening, listOf(evening)).onUpdate)
+        val waiting = state.copy(execution = state.execution.copy(liveSearchWaiting = true))
+        assertEquals(null, update(waiting, evening, listOf(evening)).onUpdate)
         val untagged = state.copy(query = state.query.copy(
             draft = state.query.draft.withIncludeTermsAsRequired(emptyList()),
             applied = state.query.applied.withIncludeTermsAsRequired(emptyList()),

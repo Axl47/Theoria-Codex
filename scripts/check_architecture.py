@@ -213,7 +213,7 @@ GELBOORU_URL_REWRITE_EXCEPTIONS = (
     "if (source == SourceKey.GELBOORU) normalizeGelbooruMediaUrl(location) else location",
     "if (post.id.source != SourceKey.GELBOORU) return ref",
 )
-SOURCE_DECISION = re.compile(r"source\.id\b|isCustom|source\s*[!=]=")
+SOURCE_DECISION = re.compile(r"source\.id\b|isCustomSite|isExtensionSource|source\s*[!=]=")
 
 
 @rule
@@ -228,7 +228,7 @@ def delivery_plans_ignore_source_names() -> list[str]:
          "PostMedia.kt's mediaDeliveryPlan must upgrade quality from hasLighterRenditions()"),
         ("SourceKey." not in decided, "PostMedia.kt's delivery plans must decide from the media, not from SourceKey"),
         (not SOURCE_DECISION.search(decided),
-         "PostMedia.kt's delivery plans must not decide from a source id or isCustom"),
+         "PostMedia.kt's delivery plans must not decide from a source id or kind"),
         (not re.search(r"setOf\(\s*SourceKey", post_media), "PostMedia.kt must not keep a set of SourceKeys"),
     ]
     return [message for passed, message in expectations if not passed]

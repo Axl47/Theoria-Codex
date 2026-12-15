@@ -140,7 +140,7 @@ internal fun ViewerFrameEffects(
     )
     ViewerChromeAutoHideEffect(
         chromeVisible = frame.chromeVisible,
-        interactionSerial = screen.interactionSerial,
+        activity = { screen.activityClock.ticks },
         interactionBlocked = frame.clipping || screen.timelineInteractionActive || frame.mediaOverviewVisible || showInfoSheet ||
             uiState.controls.panel?.inChrome == true || screen.relatedStripExpanded || screen.saveFan.holdsChrome ||
             screen.trailForks.busy != null || screen.trailForks.chromeHolds > 0,
@@ -168,7 +168,7 @@ internal fun viewerKeepsScreenOn(frame: ViewerFrame, screen: ViewerScreenState):
     )
 
 internal fun viewerActivity(frame: ViewerFrame, screen: ViewerScreenState): () -> Any =
-    { listOf(screen.touchSerial, screen.interactionSerial, frame.selection.post.id, frame.selection.mediaIndex) }
+    { listOf(screen.activityClock.ticks, frame.selection.post.id, frame.selection.mediaIndex) }
 
 @Stable
 internal class ViewerPlayingVideos {

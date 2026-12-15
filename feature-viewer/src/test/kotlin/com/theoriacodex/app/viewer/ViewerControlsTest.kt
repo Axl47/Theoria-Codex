@@ -44,14 +44,14 @@ class ViewerControlsTest {
             returning.value = true
         }
         assertEquals("a returning Viewer keeps chrome closed", emptyList<ViewerAction>(), interact())
-        assertEquals(4, screen.interactionSerial)
+        assertEquals(4, screen.activityClock.ticks)
         actions.clear()
         compose.runOnIdle {
             returning.value = false
             controls.markPassiveInteraction()
         }
         compose.runOnIdle { assertEquals("navigation leaves hidden chrome closed", emptyList<ViewerAction>(), actions.toList()) }
-        assertEquals(5, screen.interactionSerial)
+        assertEquals(5, screen.activityClock.ticks)
     }
 
     @Test fun `a scrub hides again only the chrome it had to show`() {

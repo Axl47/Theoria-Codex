@@ -15,7 +15,6 @@ internal fun ViewerUiState.closingPresentation(): ViewerUiState = ViewerUiState(
     stream = stream,
     currentPageIndex = currentPageIndex,
     controls = controls.copy(
-        chromeVisible = false,
         panel = null,
         slideshow = false,
         playback = controls.playback.copy(playing = false),

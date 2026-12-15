@@ -36,11 +36,10 @@ fun resolveNamedCodexCoverCandidates(
 ): List<CodexCoverCandidate> {
     val thumbnailDirectory = storageDirectory.resolve("cache/thumbnails")
     val prefix = "${name}_"
-    val customSources = thumbnailFiles.asSequence()
+    val cachedSources = thumbnailFiles.asSequence()
         .filter { file -> file.name.startsWith(prefix) }
         .mapNotNull { file -> SourceKey.parse(file.name.removePrefix(prefix).substringBefore('.')) }
-        .filter(SourceKey::isCustom)
-    val sources = (SourceKey.builtIns.asSequence() + customSources).distinct().sorted().toList()
+    val sources = (SourceKey.builtIns.asSequence() + cachedSources).distinct().sorted().toList()
     return sources.flatMap { source ->
         val key = "$prefix${source.id}"
         buildList {
