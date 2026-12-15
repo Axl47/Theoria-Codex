@@ -39,10 +39,8 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
         openRecentSearch(RECENT_SEARCH)
         val first = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV)[0].id))
         var feedPlayers = 0
-        skippingTheEmulatorDecoder(VideoSurface.FEED, since = 0) {
-            waitFor("the grid's video card autoplays") {
-                first.isDisplayed() && feedPlayerCount().also { feedPlayers = it } > 0
-            }
+        waitFor("the grid's video card autoplays") {
+            first.isDisplayed() && feedPlayerCount().also { feedPlayers = it } > 0
         }
         val viewerPlayers = viewerPlayerCount()
         activate(first)
@@ -62,18 +60,15 @@ class ViewerChannelJourneyTest : AppJourneyFixture() {
         Thread.sleep(STOPPED_MS)
         assertEquals("a stopped Channel stays on its post", stoppedOn, watched().size)
 
-        val beforeBack = playbackErrors.recorded()
         pressSystemBack()
         waitFor("the grid is back and the Viewer's players are released", diagnostics = {
             "viewer ${viewerPlayerCount()} (started $viewerPlayers)"
         }) { first.isDisplayed() && viewerPlayerCount() == viewerPlayers }
-        skippingTheEmulatorDecoder(VideoSurface.FEED, since = beforeBack) {
-            waitFor("the grid has its own players back", diagnostics = {
-                "feed ${feedPlayerCount()} (started $feedPlayers)"
-            }) { feedPlayerCount() == feedPlayers }
-            Thread.sleep(GRID_HOLD_MS)
-            assertEquals("the grid keeps its own players after the Viewer", feedPlayers, feedPlayerCount())
-        }
+        waitFor("the grid has its own players back", diagnostics = {
+            "feed ${feedPlayerCount()} (started $feedPlayers)"
+        }) { feedPlayerCount() == feedPlayers }
+        Thread.sleep(GRID_HOLD_MS)
+        assertEquals("the grid keeps its own players after the Viewer", feedPlayers, feedPlayerCount())
     }
 
     private fun feedPlayerCount(): Int = compose.runOnUiThread { players.feedPreviewPlayerPool.activePlayerCount() }

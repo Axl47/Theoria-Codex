@@ -9,7 +9,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
-import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.diagnostics.MediaStartPath
@@ -18,6 +17,7 @@ import com.theoriacodex.app.diagnostics.MediaTimingEvent
 import com.theoriacodex.app.diagnostics.MediaTimings
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,7 +91,7 @@ class MediaStartTransitionDeviceTest {
                 (lease != null && lease.player.currentMediaItemIndex == (if (rollOn) 1 else 0) && order.count { it.startsWith("firstFrame") } >= 2 &&
                     order.any { it.startsWith("transition") && !it.contains("reason=3") })
         }
-        skipIfTheEmulatorDecoderFailed(first.player)
+        onMain { assertNull(first.player.playerError) }
         val events = onMain {
             val lease = checkNotNull(playing)
             first.player.removeAnalyticsListener(watcher)
@@ -115,10 +115,6 @@ class MediaStartTransitionDeviceTest {
 
     private fun StreamFixtureServer.episode(token: Int) =
         VideoPlaybackRequest("$base/episode?token=$token", STREAM_FIXTURE_HEADERS, mime = "application/vnd.apple.mpegurl", cache = false)
-
-    private fun skipIfTheEmulatorDecoderFailed(player: Player) = onMain {
-        assumeTheEmulatorDecoderWorks((player.playerError?.cause as? MediaCodecDecoderException)?.codecInfo?.name)
-    }
 
     private fun <T> onMain(block: () -> T): T {
         var result: Result<T>? = null

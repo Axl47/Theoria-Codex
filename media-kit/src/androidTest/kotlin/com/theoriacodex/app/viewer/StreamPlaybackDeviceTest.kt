@@ -8,7 +8,6 @@ import android.util.Log
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import androidx.media3.common.text.CueGroup
-import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.domain.model.MediaTrack
@@ -48,14 +47,13 @@ class StreamPlaybackDeviceTest {
             val player = lease.player
             try {
                 awaitOnMain { player.playbackState == Player.STATE_READY || player.playerError != null }
-                skipIfTheEmulatorDecoderFailed(player)
+                onMain { assertNull(player.playerError) }
                 onMain {
                     player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "English" }.id)
                     player.play()
                 }
                 awaitOnMain { player.currentPosition >= 1_500L || player.playerError != null }
                 awaitOnMain { "Fixture cue" in cues || player.playerError != null }
-                skipIfTheEmulatorDecoderFailed(player)
 
                 onMain {
                     assertNull(player.playerError)
@@ -81,7 +79,7 @@ class StreamPlaybackDeviceTest {
                 player.play()
             }
             awaitOnMain { "Early cue" in cues || player.playerError != null }
-            skipIfTheEmulatorDecoderFailed(player)
+            onMain { assertNull(player.playerError) }
             val shownAtMs = cues.getValue("Early cue")
             awaitOnMain { player.currentPosition >= 3_900L || player.playerError != null }
             val nearEnd = System.currentTimeMillis()
@@ -99,7 +97,7 @@ class StreamPlaybackDeviceTest {
         playWithDelayedSubtitles { player, cues ->
             onMain { player.play() }
             awaitOnMain { player.currentPosition >= 300L || player.playerError != null }
-            skipIfTheEmulatorDecoderFailed(player)
+            onMain { assertNull(player.playerError) }
             onMain { player.setSubtitleDelay(-1_000L) }
             awaitOnMain { "Late cue" in cues || player.playerError != null }
             val shownAtMs = cues.getValue("Late cue")
@@ -138,7 +136,7 @@ class StreamPlaybackDeviceTest {
                     player.play()
                 }
                 awaitOnMain { (player.currentPosition >= 1_100L && firstFrames.isNotEmpty()) || player.playerError != null }
-                skipIfTheEmulatorDecoderFailed(player)
+                onMain { assertNull(player.playerError) }
                 val framesBefore = firstFrames.size
                 onMain {
                     earlyShownAt.clear()
@@ -185,7 +183,7 @@ class StreamPlaybackDeviceTest {
             }
             try {
                 awaitOnMain { player.playbackState == Player.STATE_READY || player.playerError != null }
-                skipIfTheEmulatorDecoderFailed(player)
+                onMain { assertNull(player.playerError) }
                 onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "English" }.id) }
                 check(player, cues)
             } finally {
@@ -209,7 +207,7 @@ class StreamPlaybackDeviceTest {
             val player = lease.player
             try {
                 awaitOnMain { player.currentPosition >= 2_000L || player.playerError != null }
-                skipIfTheEmulatorDecoderFailed(player)
+                onMain { assertNull(player.playerError) }
                 onMain {
                     player.seekTo(1_000L)
                     assertTrue(player.currentPosition < 2_000L)
@@ -217,7 +215,6 @@ class StreamPlaybackDeviceTest {
                 awaitOnMain(timeoutMs = 5_000L, describe = { "state=${player.playbackState} playing=${player.isPlaying} position=${player.currentPosition}" }) {
                     player.currentPosition >= 2_000L || player.playerError != null
                 }
-                skipIfTheEmulatorDecoderFailed(player)
                 onMain { assertNull(player.playerError) }
             } finally {
                 onMain { deviceTestInfrastructure.viewerVideoPlayerPool.recycle(lease) }
@@ -245,7 +242,7 @@ class StreamPlaybackDeviceTest {
             val player = lease.player
             try {
                 awaitOnMain { player.currentPosition >= 1_000L || player.playerError != null }
-                skipIfTheEmulatorDecoderFailed(player)
+                onMain { assertNull(player.playerError) }
                 onMain { player.pause() }
                 Thread.sleep(300L)
                 onMain {
@@ -272,10 +269,6 @@ class StreamPlaybackDeviceTest {
                 surface.close()
             }
         }
-    }
-
-    private fun skipIfTheEmulatorDecoderFailed(player: Player) = onMain {
-        assumeTheEmulatorDecoderWorks((player.playerError?.cause as? MediaCodecDecoderException)?.codecInfo?.name)
     }
 
     private fun <T> onMain(block: () -> T): T {
