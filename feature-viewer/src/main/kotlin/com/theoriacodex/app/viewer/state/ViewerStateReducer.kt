@@ -318,6 +318,7 @@ private fun ViewerUiState.includeRelatedPosts(action: ViewerAction.IncludeRelate
         else -> null to navigation?.postIds.orEmpty().let { ids -> ids.take(ids.indexOf(seed) + 1) }
     }
     val anchor = seedAnchor ?: navigation?.anchor ?: return this
+    val openedOn = action.seedId.takeIf { it in streamIds || it in queue.extraPostIds } ?: navigation?.openedOn ?: anchor
     val branchIds = (prefix + action.posts.map { it.id }).filterNot { it == anchor }.distinct()
     val added = newViewerPosts(pages.map { it.post.id }, action.posts)
     return copy(
@@ -325,7 +326,7 @@ private fun ViewerUiState.includeRelatedPosts(action: ViewerAction.IncludeRelate
             post.toNewViewerPageState({ it.id in action.resolutionRequiredPostIds }, action.initialMediaIndices)
         },
         related = ViewerRelatedBranch(
-            navigation = ViewerRelatedNavigation(anchor, branchIds),
+            navigation = ViewerRelatedNavigation(anchor, branchIds, openedOn),
             extraPostIds = related.extraPostIds + added.map { it.id },
         ),
         queue = queue.copy(shown = queue.shown - related.extraPostIds),

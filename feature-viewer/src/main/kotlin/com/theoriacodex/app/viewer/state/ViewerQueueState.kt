@@ -35,10 +35,10 @@ internal fun ViewerUiState.consumingCurrent(previous: ViewerUiState): ViewerUiSt
 
 private fun ViewerUiState.shownHistory(): List<PostId> {
     val navigation = viewerPostNavigation(this)
-    val anchor = navigation.branchAnchor ?: return navigation.history
+    val branch = related.navigation?.takeIf { navigation.branchAnchor != null } ?: return navigation.history
     val feed = stream.inShownOrder(this, null)
     val feedIds = feed.toSet()
-    val openedOn = related.navigation?.postIds?.firstOrNull()?.takeIf { it in feedIds && queueAnchor(it) == anchor } ?: anchor
+    val openedOn = branch.openedOn.takeIf { it in feedIds } ?: branch.anchor
     return feed.toMutableList().apply { addAll(indexOf(openedOn) + 1, navigation.history.filterNot { it in feedIds }) }
 }
 

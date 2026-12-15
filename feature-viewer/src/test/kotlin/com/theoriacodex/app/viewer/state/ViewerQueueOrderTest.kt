@@ -91,11 +91,29 @@ class ViewerQueueOrderTest {
         assertEquals(listOf("s0", "s1", "s2", "x", "s3", "s4", "s5"), shelfWithFeedPost.order())
         val openedOnQueued = longer(on = 4).queued(entry(1, "x")).select("x").queued().related("x").select("r1").queued(entry(2, "y")).select("y").queued()
         assertEquals(listOf("s0", "s1", "s2", "s3", "s4", "x", "y", "s5"), openedOnQueued.order())
+        val relatedOfRelated = longer(on = 4).queued(entry(1, "x")).select("x").queued().related("x").select("r1").related("r1", "r3").select("r3")
+        assertEquals(listOf("s0", "s1", "s2", "s3", "s4", "x", "y", "s5"), relatedOfRelated.queued(entry(2, "y")).select("y").queued().order())
     }
 
     @Test fun `More like this on a played stream post goes on with the post shown after it (ADR 0260)`() {
         val state = longer(on = 4).queued(entry(1, "s1")).select("s1").queued().related("s1").select("r1")
         assertEquals(listOf("s1", "r1", "r2", "s5"), state.order())
+    }
+
+    @Test fun `a queued post played from a branch whose first related post is the next feed post goes on with that post (ADR 0260)`() {
+        val recorded = longer(on = 0).queued(entry(1, "s1")).select("s1").queued().select("s2")
+        assertEquals(listOf("s0", "s1", "s2", "s3", "s4", "s5"), recorded.queue.shown.map { it.sourcePostId })
+        val state = recorded.related("s2", "s3", "r1").select("r1").queued(entry(2, "x")).select("x").queued()
+        assertEquals(listOf("s0", "s1", "s2", "x", "s3", "s4", "s5"), state.order())
+        assertEquals(3, viewerPostNavigation(state).currentIndex)
+    }
+
+    @Test fun `a related branch that holds the next shown post goes on with the first shown post outside it (ADR 0260)`() {
+        val state = opened().queued(entry(1, "c")).select("c").queued().related("c", "r1", "b").select("r1")
+        assertEquals(listOf("c", "r1", "b", "d"), state.order())
+        assertEquals(listOf("c", "r1", "b", "d"), state.select("b").order())
+        val laterFeedPost = opened().queued(entry(1, "c")).select("c").queued().related("c", "d", "r1").select("r1")
+        assertEquals(listOf("c", "d", "r1", "b"), laterFeedPost.order())
     }
 
     @Test fun `a new related branch does not keep the places of an earlier branch's posts (ADR 0260)`() {

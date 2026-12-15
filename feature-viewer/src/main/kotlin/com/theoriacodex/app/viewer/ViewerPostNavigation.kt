@@ -37,8 +37,7 @@ fun viewerPostNavigation(state: ViewerUiState, pendingPostId: PostId? = null): V
     val currentId = state.currentPage?.post?.id
     val branch = state.related.navigation?.takeIf { currentId in it.postIds || pendingPostId in it.postIds }
     val originalIds = originalPosts.map { it.id }
-    val history = (branch?.let { branchDisplayOrder(originalIds.inShownOrder(state, null) - state.queue.extraPostIds, it, pendingPostId) } ?: originalIds)
-        .inShownOrder(state, currentId)
+    val history = branch?.let { state.branchHistory(originalIds, it, pendingPostId) } ?: originalIds.inShownOrder(state, currentId)
     val ids = history.withQueue(state, currentId)
     val indices = ids.mapNotNull(indicesById::get)
     val pages = indices.map(state.pages::get)
@@ -61,14 +60,13 @@ fun ViewerUiState.streamAnchor(): PostId? {
         ?: related.navigation?.anchor
 }
 
-private fun branchDisplayOrder(originals: List<PostId>, branch: ViewerRelatedNavigation, pendingPostId: PostId?): List<PostId> {
-    val anchorIndex = originals.indexOf(branch.anchor)
-    return buildList {
-        add(branch.anchor)
-        addAll(branch.postIds)
-        originals.getOrNull(anchorIndex + 1)?.let(::add)
-        pendingPostId?.let(::add)
-    }.distinct()
+private fun ViewerUiState.branchHistory(originals: List<PostId>, branch: ViewerRelatedNavigation, pendingPostId: PostId?): List<PostId> {
+    val feed = originals.inShownOrder(this, null) - queue.extraPostIds
+    val exit = feed.subList(feed.indexOf(branch.anchor) + 1, feed.size).firstOrNull { it !in branch.postIds }
+    val order = (listOf(branch.anchor) + branch.postIds + listOfNotNull(exit, pendingPostId)).distinct().inShownOrder(this, currentPage?.post?.id)
+    val branchEnd = order.indexOfLast { it in branch.postIds } + 1
+    if (exit == null || order.indexOf(exit) >= branchEnd) return order
+    return order.take(branchEnd) - exit + exit + order.drop(branchEnd)
 }
 
 internal fun ViewerUiState.forOriginalNavigation(): ViewerUiState {
