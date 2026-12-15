@@ -38,7 +38,8 @@ class CreatorProfileActionPresentationTest {
         val browsing = CreatorBrowsing(adapters)
         fun browseable(profile: CreatorProfile) = browseableCreatorProfile(profile, browsing) != null
 
-        assertTrue(browseable(CreatorProfile(SourceKey.NHENTAI, "darkmaya", profileId = "darkmaya")))
+        assertTrue(browseable(CreatorProfile(SourceKey.NHENTAI, "darkmaya", profileId = "darkmaya", uploadsQuery = "artist:darkmaya")))
+        assertFalse(browseable(CreatorProfile(SourceKey.NHENTAI, "alice", profileId = "42", profileUrl = "https://nhentai.net/users/42/alice")))
         assertFalse(browseable(CreatorProfile(SourceKey.NHENTAI, "darkmaya", uploadsQuery = "artist:darkmaya")))
         assertTrue(browseable(CreatorProfile(SourceKey.PIXIV, "Creator", profileId = "42")))
         assertTrue(browseable(CreatorProfile(SourceKey.IWARA, "creator", profileId = "creator")))
