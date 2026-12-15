@@ -87,7 +87,7 @@ class CustomSitesControllerImplTest {
     private fun TestScope.graph(): Graph {
         val scope: CoroutineScope = backgroundScope + UnconfinedTestDispatcher(testScheduler)
         var built: CustomSourceRuntime? = null
-        val runtime = CustomSourceRuntime(profiles, keys, families, NoNetwork, scope) { presentations ->
+        val runtime = CustomSourceRuntime(profiles.observeProfiles(), keys, families, NoNetwork, scope) { presentations ->
             installs += presentations.mapTo(mutableSetOf()) { it.source } to built?.snapshot?.value?.adapters?.keys.orEmpty()
             presentations.forEach { labels[it.source] = it.label }
         }

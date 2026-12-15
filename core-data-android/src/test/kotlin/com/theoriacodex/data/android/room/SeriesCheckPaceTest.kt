@@ -115,6 +115,26 @@ class SeriesCheckPaceTest {
     }
 
     @Test
+    fun `a failed check stamps its attempt and leaves the last successful check alone, and a series with no extension is not stamped (ADR 0287)`() = runTest {
+        val source = PacedSource("custom_mihon_1") { now }
+        val quiet = source.add(Pace.quiet(lastDaysAgo = 300), "quiet")
+        val orphan = Series(SeriesId(SourceKey.parseOrThrow("custom_mihon_2"), "/orphan"), "orphan")
+        follow(quiet)
+        follow(orphan)
+        backgroundRun(source)
+        val checkedAt = repository.series(quiet.id)?.checkedAtEpochMs
+        now += SERIES_CHECK_CEILING.inWholeMilliseconds
+        source.down = true
+
+        assertEquals(1, backgroundRun(source).failed)
+
+        assertEquals(START, checkedAt)
+        assertEquals(checkedAt, repository.series(quiet.id)?.checkedAtEpochMs)
+        assertEquals(now, repository.series(quiet.id)?.attemptedAtEpochMs)
+        assertNull(repository.series(orphan.id)?.attemptedAtEpochMs)
+    }
+
+    @Test
     fun `over four weeks a mixed library needs about half the requests and still hears of every chapter within the ceiling (ADR 0015)`() = runTest {
         val before = simulate(adaptive = false)
         val after = simulate(adaptive = true)

@@ -80,7 +80,10 @@ internal fun JsonObjectBuilder.putId(id: PostId) {
     put("postId", id.sourcePostId)
 }
 
-internal fun JsonObject.backupId() = PostId(SourceKey.parseOrThrow(backupString("source")), backupString("postId"))
+internal fun JsonObject.backupId() = PostId(SourceKey.parseOrThrow(backupString("source")), backupPostId("postId"))
+
+private fun JsonObject.backupPostId(name: String) =
+    backupString(name).also { require(isPortableSourcePostId(it)) { "Invalid backup field: $name" } }
 
 internal fun backupSearch(entry: RecentSearchEntry) = JsonObject(mapOf(
     "queryHash" to JsonPrimitive(entry.queryHash),
@@ -108,7 +111,7 @@ internal fun decodeBackupPost(record: JsonObject): Post {
 
 private fun validateBackupPostRecord(record: JsonObject) {
     SourceKey.parseOrThrow(record.backupString("source"))
-    record.backupString("sourcePostId")
+    record.backupPostId("sourcePostId")
     record.backupStrings("canonicalTags")
     record.backupStrings("rawTags")
     record.backupStrings("previewProgressiveUrls")

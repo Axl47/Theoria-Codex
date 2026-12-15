@@ -1,24 +1,16 @@
 package com.theoriacodex.app.creator
 
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.model.canonicalHitomiArtistIdentity
 
 fun browseableCreatorProfile(
     profile: CreatorProfile?,
-    creatorBrowsingSources: Set<SourceKey>,
-): CreatorProfile? {
-    if (profile == null || profile.source !in creatorBrowsingSources) return null
-    if (profile.uploadsQuery.isNullOrBlank()) return null
-    if (profile.source == SourceKey.HITOMI && profile.canonicalHitomiArtistIdentity() == null) {
-        return null
-    }
-    return profile
-}
+    creatorBrowsing: CreatorBrowsing,
+): CreatorProfile? = profile?.takeIf(creatorBrowsing::supports)
 
-fun creatorButtonLabel(post: Post, creatorBrowsingSources: Set<SourceKey>): String? {
-    return creatorProfileActions(post, creatorBrowsingSources).firstOrNull()?.label
+fun creatorButtonLabel(post: Post, creatorBrowsing: CreatorBrowsing): String? {
+    return creatorProfileActions(post, creatorBrowsing).firstOrNull()?.label
 }
 
 data class CreatorProfileAction(
@@ -31,12 +23,12 @@ data class CreatorProfileAction(
 
 fun creatorProfileActions(
     post: Post,
-    creatorBrowsingSources: Set<SourceKey>,
+    creatorBrowsing: CreatorBrowsing,
 ): List<CreatorProfileAction> {
-    if (post.id.source !in creatorBrowsingSources) return emptyList()
+    if (post.id.source !in creatorBrowsing) return emptyList()
 
     val explicitProfiles = post.creatorProfiles
-        .mapNotNull { profile -> browseableCreatorProfile(profile, creatorBrowsingSources) }
+        .mapNotNull { profile -> browseableCreatorProfile(profile, creatorBrowsing) }
         .distinct()
     if (explicitProfiles.isNotEmpty()) {
         return explicitProfiles.map { profile ->

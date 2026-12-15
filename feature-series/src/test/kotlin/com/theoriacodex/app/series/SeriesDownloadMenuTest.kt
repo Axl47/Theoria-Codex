@@ -11,7 +11,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.theoriacodex.data.repository.ChapterDownload
+import com.theoriacodex.data.repository.StoredSeries
+import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.series.Series
+import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,5 +46,21 @@ class SeriesDownloadMenuTest {
 
         compose.onAllNodesWithText("Delete downloads").assertCountEquals(0)
         assertTrue(deleted.isEmpty())
+    }
+
+    @Test
+    fun `a followed anime can download its new episodes by itself, as a manga does its chapters (ADR 0298)`() {
+        val series = Series(SeriesId(SourceKey.parseOrThrow("custom_aniyomi_7"), "/title/1"), "Title")
+        var state by mutableStateOf(SeriesPageState(kind = SeriesKind.ANIME, stored = StoredSeries(series, followed = true)))
+        val chosen = mutableListOf<Boolean>()
+        compose.setContent { SeriesDownloadMenu(state, { _, _ -> }, {}, { chosen += it }) }
+
+        compose.onNodeWithContentDescription(DOWNLOAD).performClick()
+        compose.onNodeWithText("Download new episodes").performClick()
+        assertEquals(listOf(true), chosen)
+
+        state = state.copy(kind = SeriesKind.MANGA)
+        compose.onNodeWithContentDescription(DOWNLOAD).performClick()
+        compose.onNodeWithText("Download new chapters").assertExists()
     }
 }

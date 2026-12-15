@@ -33,7 +33,8 @@ The first request of a drag no longer pays the 0:00 prepare. Upgrading Media3 ma
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ScrubFrameMatcher.kt`: `ScrubFrameMatcher`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScrubPreview.kt`: `rememberViewerScrubPreviews`, `ViewerScrubPreviews`, `followScrubTargets`, `SCRUB_FRAME_SETTLE_MS`, `SCRUB_FRAME_TIMEOUT_MS`, `SHOWN_FRAME_SEEK`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayerPool.kt`: `scrubPreviewSeekParameters`, `NEAR_FINGER_DECODE_BUDGET_PIXELS`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoState.release`, the `rememberViewerScrubPreviews` call guarded by `previewsScrubFrames`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: the `rememberViewerScrubPreviews` call guarded by `previewsScrubFrames`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayback.kt`: `ViewerVideoState.release`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoMediaSources.kt`: `previewsScrubFrames`
 
 ## Guarded by

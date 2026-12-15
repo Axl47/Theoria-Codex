@@ -1,6 +1,7 @@
 package com.theoriacodex.domain.series
 
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.source.CustomSourceIds
 
 enum class SeriesKind {
     MANGA,
@@ -8,21 +9,14 @@ enum class SeriesKind {
     ANIME,
 }
 
-const val MIHON_SOURCE_ID_PREFIX = "custom_mihon_"
-
-const val ANIYOMI_SOURCE_ID_PREFIX = "custom_aniyomi_"
-
 fun SeriesKind.extensionSourceKey(id: Long): SourceKey = SourceKey.parseOrThrow(
     when (this) {
-        SeriesKind.MANGA -> MIHON_SOURCE_ID_PREFIX
-        SeriesKind.ANIME -> ANIYOMI_SOURCE_ID_PREFIX
+        SeriesKind.MANGA -> CustomSourceIds.MIHON_PREFIX
+        SeriesKind.ANIME -> CustomSourceIds.ANIYOMI_PREFIX
     } + id,
 )
 
 val SourceKey.seriesKind: SeriesKind
-    get() = if (isNumbered(ANIYOMI_SOURCE_ID_PREFIX)) SeriesKind.ANIME else SeriesKind.MANGA
+    get() = if (CustomSourceIds.isNumbered(id, CustomSourceIds.ANIYOMI_PREFIX)) SeriesKind.ANIME else SeriesKind.MANGA
 
-fun SourceKey.isExtensionSource(): Boolean = isNumbered(MIHON_SOURCE_ID_PREFIX) || isNumbered(ANIYOMI_SOURCE_ID_PREFIX)
-
-private fun SourceKey.isNumbered(prefix: String): Boolean =
-    id.length > prefix.length && id.startsWith(prefix) && id.drop(prefix.length).all { it in '0'..'9' }
+fun SourceKey.isExtensionSource(): Boolean = CustomSourceIds.isExtension(id)

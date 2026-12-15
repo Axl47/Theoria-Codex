@@ -8,7 +8,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.domain.model.CodexLanguageFilter
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SmartCodexRule
 import com.theoriacodex.domain.model.SmartRuleEdit
 import com.theoriacodex.domain.model.SourceKey
@@ -38,22 +37,18 @@ fun rememberSmartCodexMembers(
     val ready by likeness.ready.collectAsStateWithLifecycle()
     val predictions by predicted.collectAsStateWithLifecycle()
     val revision by likeness.revision.collectAsStateWithLifecycle()
-    val lookAlikes by produceState<LookAlikes>(LookAlikes.Pending, rule.lookAlike, library, ready, predictions, scope, revision) {
-        val anchor = rule.lookAlike
-        value = if (anchor == null || library == null) LookAlikes.Pending else LookAlikes.Done(lookAlikeIds(likeness, anchor, library, scope, predictions))
+    val lookAlikes by produceState<LookAlikes?>(null, rule, library, index, ready, predictions, scope, revision) {
+        value = library?.let { smartLookAlikes(likeness, rule, it, index, scope, predictions) }
     }
     if (library == null) return SmartCodexMembersState(null, null)
-    val found = (lookAlikes as? LookAlikes.Done)?.ids
-    if (rule.lookAlike != null && lookAlikes is LookAlikes.Done && found == null) {
-        return SmartCodexMembersState(emptyList(), "Picture matching isn't ready yet")
+    val unmatched = when (lookAlikes.takeIf { rule.lookAlike != null }) {
+        LookAlikes.NotReady -> "Picture matching isn't ready yet"
+        LookAlikes.Failed -> "Picture matching failed"
+        is LookAlikes.Found, null -> null
     }
-    val members = remember(library, rule, index, found) { smartCodexMembers(library, rule, index, found) }
+    if (unmatched != null) return SmartCodexMembersState(emptyList(), unmatched)
+    val members = remember(library, rule, index, lookAlikes) { smartCodexMembers(library, rule, index, lookAlikes) }
     return SmartCodexMembersState(members, null)
-}
-
-private sealed interface LookAlikes {
-    data object Pending : LookAlikes
-    data class Done(val ids: Set<PostId>?) : LookAlikes
 }
 
 fun FeedFabRestoreState.withSmartRule(rule: SmartCodexRule?): FeedFabRestoreState = if (rule == null) this else copy(

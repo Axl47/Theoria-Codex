@@ -6,11 +6,12 @@ otherwise go unnoticed.
 
 Subcommands:
   summarize --api <level> --part <k> [--root <repo>]
-      Reads the job's connected-test JUnit XML, writes a table of its skips to $GITHUB_STEP_SUMMARY, warns when
-      any skip is not intended, and saves build/reports/ci-emulator/skips-api-<level>-part-<k>.json. JUnit
+      Reads the job's connected-test JUnit XML, writes a table of its skips to $GITHUB_STEP_SUMMARY, saves
+      build/reports/ci-emulator/skips-api-<level>-part-<k>.json, and fails when any skip is not intended. JUnit
       records no reason, so each comes from the assumption the test runner logged in the job's logcat.
   audit <reports dir> --api <level> [--api <level> ...]
-      Fails when a test outside INTENDED_SKIPS was skipped on every API level, or when a level has no report.
+      Fails when a test outside INTENDED_SKIPS was skipped on every API level, when a level has no report, or
+      when an intended skip lacks its reason or an API_SKIPS entry its issue number.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ REPORTS = pathlib.Path("build/reports/ci-emulator")
 NO_REASON = "no reason recorded"
 ASSUMPTION = re.compile(r"TestRunner: assumption failed: (.+)\(([^()]+)\)\s*$")
 VIOLATION = re.compile(r"AssumptionViolatedException: ?(.*)$")
+ISSUE = re.compile(r"#\d+")
 
 MEDIA_BENCH = "Opt-in benchmark: runs only with -e mediaBench true"
 SERIES_LIVE = "Live provider test: runs only with -e extensionSourceLive true"
@@ -56,10 +58,16 @@ INTENDED_SKIPS = {
     "com.theoriacodex.app.live.LiveDataUsageSessionTest": "Live provider test: runs only with -e theoriaLiveDataUsage true",
     "com.theoriacodex.app.live.LiveLatencyBenchmarkTest": "Live provider test: runs only with -e theoriaLiveLatency true",
 }
+API_SKIPS: dict[str, dict[str, str]] = {}
 
 
 def test_class(test: str) -> str:
     return test.split("#", 1)[0]
+
+
+def is_intended(test: str, api: str) -> bool:
+    scoped = API_SKIPS.get(api, {})
+    return test_class(test) in INTENDED_SKIPS or test in scoped or test_class(test) in scoped
 
 
 def read_results(root: pathlib.Path) -> tuple[list[str], list[str]]:
@@ -100,14 +108,17 @@ def summarize(root: pathlib.Path, api: str, part: str, summary: pathlib.Path | N
     destination = root / REPORTS / f"skips-api-{api}-part-{part}.json"
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    unintended = [entry for entry in report["skipped"] if test_class(entry["test"]) not in INTENDED_SKIPS]
+    unintended = [entry for entry in report["skipped"] if not is_intended(entry["test"], api)]
     if summary is not None:
         with summary.open("a", encoding="utf-8") as output:
             output.write(summary_table(report, len(unintended)))
-    if unintended:
-        print(f"::warning title=Device tests skipped::{len(unintended)} device tests skipped on API {api}, "
-              f"part {part}, are not intended skips; see the job summary.")
     print(f"API {api}, part {part}: {len(ran)} ran, {len(skipped)} skipped, {len(unintended)} not intended.")
+    for entry in unintended:
+        print(f"Not intended: {entry['test']}: {entry['reason']}")
+    if unintended:
+        print(f"::error title=Device tests skipped::{len(unintended)} device tests skipped on API {api}, "
+              f"part {part}, are not intended skips; see the job summary.")
+        return 1
     return 0
 
 
@@ -119,16 +130,22 @@ def summary_table(report: dict, unintended: int) -> str:
         return "\n".join(lines + [f"None of {total} tests skipped.", "", ""])
     lines += [f"{len(skipped)} of {total} tests skipped, {unintended} not intended.", "",
               "| Test | Reason | Intended |", "| --- | --- | --- |"]
-    for entry in sorted(skipped, key=lambda entry: (test_class(entry["test"]) in INTENDED_SKIPS, entry["test"])):
-        intended = "yes" if test_class(entry["test"]) in INTENDED_SKIPS else ""
+    for entry in sorted(skipped, key=lambda entry: (is_intended(entry["test"], report["api"]), entry["test"])):
+        intended = "yes" if is_intended(entry["test"], report["api"]) else ""
         name = f"{test_class(entry['test']).rsplit('.', 1)[-1]}.{entry['test'].split('#', 1)[1]}"
         lines.append(f"| `{name}` | {entry['reason'].replace('|', '/')} | {intended} |")
     return "\n".join(lines + ["", ""])
 
 
+def table_problems(intended: dict[str, str], scoped: dict[str, dict[str, str]]) -> list[str]:
+    problems = [f"Intended skip {name} needs a reason." for name, reason in intended.items() if not reason.strip()]
+    return problems + [f"Intended skip {name} on API {api} must cite its issue as #<number>."
+                       for api, names in scoped.items() for name, reason in names.items() if not ISSUE.search(reason)]
+
+
 def audit(reports: Iterable[dict], levels: list[str], intended: dict[str, str]) -> list[str]:
     reports = list(reports)
-    problems = [f"Intended skip {name} needs a reason." for name, reason in intended.items() if not reason.strip()]
+    problems = []
     ran, skipped = set(), {}
     for level in levels:
         own = [report for report in reports if str(report["api"]) == level]
@@ -159,7 +176,8 @@ def main(argv: list[str] | None = None) -> int:
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         return summarize(args.root, args.api, args.part, pathlib.Path(summary) if summary else None)
     found = sorted(args.reports.rglob("skips-api-*.json"))
-    problems = audit((json.loads(path.read_text(encoding="utf-8")) for path in found), args.api, INTENDED_SKIPS)
+    problems = table_problems(INTENDED_SKIPS, API_SKIPS) + audit(
+        (json.loads(path.read_text(encoding="utf-8")) for path in found), args.api, INTENDED_SKIPS)
     for problem in problems:
         print(problem)
     if problems:

@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.viewer.state.VIEWER_SLIDESHOW_IMAGE_MS
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerQueueEntry
@@ -62,11 +63,11 @@ class ViewerPostNavigationTest {
     @Test fun `next playback mode also respects original order and branch exit`() {
         fun complete(post: Post): ViewerUiState {
             val current = state(session, post).let { it.copy(controls = it.controls.copy(
-                playbackMode = ViewerPlaybackMode.NEXT, playback = it.controls.playback.copy(playing = true),
+                playbackMode = ViewerPlaybackMode.NEXT, playback = it.controls.playback.copy(available = true, playing = true),
             )) }
-            return reduceViewerState(current, ViewerAction.PlaybackCompleted(
-                requireNotNull(current.session), requireNotNull(current.currentMedia).key, current.currentMedia!!.loadGeneration, 0L,
-            )).state
+            val media = requireNotNull(current.currentMedia)
+            val ready = reduceViewerState(current, ViewerAction.MediaReady(requireNotNull(current.session), media.key, media.loadGeneration)).state
+            return reduceViewerState(ready, ViewerAction.PlaybackCompleted(requireNotNull(current.session), media.key, media.loadGeneration), VIEWER_SLIDESHOW_IMAGE_MS).state
         }
         assertEquals(originals[2].id, complete(originals[1]).currentPage?.post?.id)
         assertEquals(originals[2].id, complete(recommendations.last()).currentPage?.post?.id)
@@ -84,6 +85,14 @@ class ViewerPostNavigationTest {
             val navigation = viewerPostNavigation(selected)
             assertEquals(strip, navigation.stripPosts(selected, navigation.pages.map { it.post }))
         }
+    }
+
+    @Test fun `the stream anchor is the post itself, the post a queued post followed, or a branch's anchor (ADR 0282)`() {
+        val queued = ViewerQueueEntry(1, testPost(sourcePostId = "queued"))
+        val opened = launched(ViewerSession(originals, launch.context.copy(startIndex = 2))).queueing(queued)
+        assertEquals(originals[2].id, opened.streamAnchor())
+        assertEquals(originals[2].id, state(opened, queued.post).streamAnchor())
+        assertEquals(originals[1].id, state(session, recommendations.last()).streamAnchor())
     }
 
     private fun launched(session: ViewerSession) = reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state

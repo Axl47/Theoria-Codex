@@ -29,7 +29,7 @@ class ViewerChannelBackTest {
         owner.replaceSession(session("back", listOf(post("a"), post("b"))))
         compose.setContent {
             val uiState by owner.state.collectAsState()
-            MaterialTheme { ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction)) }
+            MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
         }
         compose.runOnIdle { owner.onAction(ViewerAction.SetSlideshow(true)) }
 
@@ -42,7 +42,7 @@ class ViewerChannelBackTest {
         }
         compose.runOnIdle {
             val state = owner.state.value
-            assertEquals(Triple(false, true, "a"), Triple(state.controls.slideshow, state.controls.chromeVisible, state.currentPage?.post?.id?.sourcePostId))
+            assertEquals(Triple(false, true, "a"), Triple(state.controls.slideshow, owner.chrome.value.visible, state.currentPage?.post?.id?.sourcePostId))
         }
     }
 }

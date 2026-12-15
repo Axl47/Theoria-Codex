@@ -1,9 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import androidx.compose.foundation.pager.PagerState
-import android.os.SystemClock
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -11,12 +9,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import com.theoriacodex.app.viewer.state.ViewerChannel
 import com.theoriacodex.app.viewer.state.ViewerSourceFacts
 import com.theoriacodex.app.viewer.state.ViewerDeadline
-import com.theoriacodex.app.viewer.state.ViewerDwell
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaState
@@ -27,12 +23,11 @@ import com.theoriacodex.app.viewer.state.repeatsVideo
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import kotlinx.coroutines.delay
 
 internal enum class InfoSheetTarget { Top, Comments }
 
 @Stable
-internal class ViewerScreenState {
+internal class ViewerScreenState(val activityClock: ViewerActivityClock = ViewerActivityClock()) {
     val imageSession = ViewerImageSession()
     val activeTracks = ViewerActiveTracks()
     val streamAttempts = ViewerStreamAttempts()
@@ -40,16 +35,14 @@ internal class ViewerScreenState {
     val verticalGalleries = mutableStateMapOf<PostId, ViewerVerticalGalleryState>()
     val verticalGalleryPositions = mutableMapOf<PostId, ViewerVerticalGalleryState>()
     val pendingMediaJumpByPost = mutableStateMapOf<PostId, Int>()
-    var interactionSerial by mutableIntStateOf(0)
-    var touchSerial by mutableIntStateOf(0)
     var touching by mutableStateOf(false)
     var channelDeadline by mutableStateOf<ViewerDeadline?>(null)
     val playingVideos = ViewerPlayingVideos()
     var timelineInteractionActive by mutableStateOf(false)
     var chromeShownForScrub by mutableStateOf(false)
     var relatedStripExpanded by mutableStateOf(false)
-    var pendingDismiss by mutableStateOf(false)
     var heldBack = false
+    var dismissAsked = false
 
     val saveFan = ViewerSaveFanState()
 
@@ -84,6 +77,7 @@ internal class ViewerControls(
     private val chromeVisible: State<Boolean>,
     private val opening: Boolean,
     private val returning: Boolean,
+    private val closing: State<Boolean>,
 ) {
     fun setInfoSheetVisible(visible: Boolean) = setPanelOpen(ViewerPanel.INFO, visible)
 
@@ -123,13 +117,11 @@ internal class ViewerControls(
     }
 
     fun markInteraction() {
-        screen.interactionSerial += 1
+        screen.activityClock.tick()
         if (!chromeVisible.value && !opening && !returning) onAction(ViewerAction.ToggleChrome)
     }
 
-    fun markPassiveInteraction() {
-        screen.interactionSerial += 1
-    }
+    fun markPassiveInteraction() = screen.activityClock.tick()
 
     fun beginScrub() {
         screen.chromeShownForScrub = !chromeVisible.value && !opening && !returning
@@ -143,7 +135,7 @@ internal class ViewerControls(
 
     fun toggleChrome() {
         onAction(ViewerAction.ToggleChrome)
-        screen.interactionSerial += 1
+        screen.activityClock.tick()
     }
 
     fun jumpToMedia(postId: PostId, mediaIndex: Int) {
@@ -165,10 +157,12 @@ internal class ViewerControls(
         markInteraction()
     }
 
+    val dismissing: Boolean get() = closing.value || screen.dismissAsked
+
     fun requestDismiss() {
-        if (screen.pendingDismiss) return
+        if (dismissing) return
+        screen.dismissAsked = true
         onAction(ViewerAction.PrepareDismiss)
-        screen.pendingDismiss = true
     }
 }
 
@@ -180,8 +174,9 @@ internal fun rememberViewerControls(
     chromeVisible: State<Boolean>,
     opening: Boolean,
     returning: Boolean,
-): ViewerControls = remember(onAction, screen, overviewVisible, chromeVisible, opening, returning) {
-    ViewerControls(onAction, screen, overviewVisible, chromeVisible, opening, returning)
+    closing: State<Boolean>,
+): ViewerControls = remember(onAction, screen, overviewVisible, chromeVisible, opening, returning, closing) {
+    ViewerControls(onAction, screen, overviewVisible, chromeVisible, opening, returning, closing)
 }
 
 internal class ViewerSelection(
@@ -230,32 +225,14 @@ internal fun rememberViewerFrame(
     isLandscape: Boolean,
 ): ViewerFrame {
     val requested = uiState.ignoringTransientControls()
-    val videoRepeats = rememberUpdatedState(rememberViewerVideoRepeats(uiState))
-    return remember(requested, navigation, posts, selection, chromeVisible, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape, videoRepeats) {
-        ViewerFrame(requested, navigation, posts, selection, chromeVisible, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape, videoRepeats)
+    return remember(requested, navigation, posts, selection, chromeVisible, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape) {
+        ViewerFrame(requested, navigation, posts, selection, chromeVisible, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape)
     }
 }
 
-@Composable
-private fun rememberViewerVideoRepeats(uiState: ViewerUiState): Boolean {
-    val dwell = uiState.controls.dwell
-    val startedAtMs = remember(dwell) { SystemClock.uptimeMillis() }
-    var elapsed by remember(dwell) { mutableStateOf(dwell.elapsed(startedAtMs)) }
-    LaunchedEffect(dwell) {
-        val remainingMs = dwell.remainingMs(startedAtMs) ?: return@LaunchedEffect
-        delay(remainingMs)
-        elapsed = true
-    }
-    return uiState.repeatsVideo(elapsed)
-}
-
-private fun ViewerUiState.ignoringTransientControls(): ViewerUiState {
-    val dwell = ViewerDwell(held = controls.dwell.held)
-    val stable = if (visit == 0L && blockers.isEmpty() && channel == ViewerChannel() && source == ViewerSourceFacts()) this else
+private fun ViewerUiState.ignoringTransientControls(): ViewerUiState =
+    if (visit == 0L && blockers.isEmpty() && channel == ViewerChannel() && source == ViewerSourceFacts()) this else
         copy(visit = 0L, blockers = emptySet(), channel = ViewerChannel(), source = ViewerSourceFacts())
-    return if (controls.chromeVisible && controls.dwell == dwell) stable else
-        stable.copy(controls = controls.copy(chromeVisible = true, dwell = dwell))
-}
 
 internal class ViewerFrame(
     val uiState: ViewerUiState,
@@ -269,11 +246,14 @@ internal class ViewerFrame(
     val inPictureInPicture: Boolean,
     val touchExplorationEnabled: Boolean,
     val isLandscape: Boolean,
-    private val videoRepeatsState: State<Boolean>,
 ) {
     val chromeVisible: Boolean get() = chromeVisibleState.value
 
-    val videoRepeats: Boolean get() = videoRepeatsState.value
+    val closing = uiState.closing
+
+    val leaving = closing || returning
+
+    val videoRepeats: Boolean = uiState.repeatsVideo
 
     val mediaOverviewVisible = uiState.overview.visible && !inPictureInPicture
 
