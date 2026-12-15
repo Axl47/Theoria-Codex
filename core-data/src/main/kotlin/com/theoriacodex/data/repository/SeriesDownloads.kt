@@ -15,9 +15,7 @@ import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesCovers
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
-import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
-import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.title
 import java.io.File
 import java.io.IOException
@@ -145,7 +143,7 @@ class SeriesDownloads(
     private var loaded = false
 
     private val draining = mutableMapOf<Boolean, Any>()
-    private var active: Pair<QueuedChapter, Job>? = null
+    private var active: Fetch? = null
 
     private var sourceChanges = 0
 
@@ -240,7 +238,6 @@ class SeriesDownloads(
     }
 
     suspend fun downloadNew(update: SeriesUpdate) {
-        if (update.series.id.source.seriesKind != SeriesKind.MANGA) return
         runCatchingExceptionsPreservingCancellation {
             val series = repository.series(update.series.id) ?: return
             if (!series.followed || !series.downloadNewChapters) return
@@ -283,8 +280,11 @@ class SeriesDownloads(
         var downloaded = 0
         val failed = mutableListOf<ChapterName>()
         var noSpace = false
+        var yielded = false
         try {
-            while (true) {
+            while (!yielded) {
+                yielded = !takesTurn(automatic)
+                if (yielded) break
                 val (chapter, outcome) = drains.withLock { fetchNext(automatic, token, held, downloaded + failed.size + 1, onProgress) } ?: break
                 val source = chapter.seriesId.source
                 when (outcome) {
@@ -299,14 +299,23 @@ class SeriesDownloads(
                         held.off += source
                     }
                     Outcome.LATER -> held.sources += source
+                    Outcome.YIELDED -> yielded = true
                     Outcome.REMOVED -> Unit
                 }
             }
             val waiting = lock.withLock { queue.value.filter { it.automatic == automatic && it.series.source in held.off } }
-            return DrainResult(downloaded, failed, retry = (held.sources - held.off).isNotEmpty(), waiting = waiting, noSpace = noSpace)
+            return DrainResult(downloaded, failed, retry = yielded || (held.sources - held.off).isNotEmpty(), waiting = waiting, noSpace = noSpace)
         } finally {
-            withContext(NonCancellable) { lock.withLock { draining.remove(automatic, token) } }
+            withContext(NonCancellable) {
+                lock.withLock { draining.remove(automatic, token) }
+                if (!automatic) reschedule(automatic = true, evenDraining = false)
+            }
         }
+    }
+
+    private suspend fun takesTurn(automatic: Boolean): Boolean = lock.withLock {
+        if (!automatic) active?.takeIf { it.chapter.automatic }?.yieldTurn()
+        !automatic || false !in draining
     }
 
     private suspend fun fetchNext(
@@ -333,7 +342,8 @@ class SeriesDownloads(
     private suspend fun fetchQueued(chapter: QueuedChapter, onProgress: suspend (Float?) -> Unit): Outcome = coroutineScope {
         var outcome = Outcome.REMOVED
         val job = launch(start = CoroutineStart.LAZY) { outcome = fetched(chapter, onProgress) }
-        lock.withLock { if (queue.value.any { it === chapter }) active = chapter to job else job.cancel() }
+        val fetch = Fetch(chapter, job)
+        register(fetch)
         job.start()
         try {
             job.join()
@@ -341,6 +351,7 @@ class SeriesDownloads(
             withContext(NonCancellable) {
                 job.cancelAndJoin()
                 lock.withLock {
+                    if (fetch.yielded && outcome == Outcome.REMOVED) outcome = Outcome.YIELDED
                     active = null
                     fetching.value = null
                     if (outcome.leavesQueue) save(queue.value.filterNot { it === chapter })
@@ -349,6 +360,14 @@ class SeriesDownloads(
             }
         }
         outcome
+    }
+
+    private suspend fun register(fetch: Fetch) = lock.withLock {
+        when {
+            queue.value.none { it === fetch.chapter } -> fetch.job.cancel()
+            fetch.chapter.automatic && false in draining -> fetch.yieldTurn()
+            else -> active = fetch
+        }
     }
 
     private suspend fun fetched(chapter: QueuedChapter, onProgress: suspend (Float?) -> Unit): Outcome = try {
@@ -427,7 +446,7 @@ class SeriesDownloads(
             load()
             val removed = queue.value.filter(matches)
             if (removed.isNotEmpty()) save(queue.value.filterNot(matches))
-            removed to active?.takeIf { matches(it.first) }?.second
+            removed to active?.takeIf { matches(it.chapter) }?.job
         }
         job?.cancelAndJoin()
         return removed
@@ -463,7 +482,18 @@ private enum class Outcome(val leavesQueue: Boolean) {
     NO_SPACE(true),
     SOURCE_OFF(false),
     LATER(false),
+    YIELDED(false),
     REMOVED(false),
+}
+
+private class Fetch(val chapter: QueuedChapter, val job: Job) {
+    var yielded = false
+        private set
+
+    fun yieldTurn() {
+        yielded = true
+        job.cancel()
+    }
 }
 
 private class Held(var changes: Int) {

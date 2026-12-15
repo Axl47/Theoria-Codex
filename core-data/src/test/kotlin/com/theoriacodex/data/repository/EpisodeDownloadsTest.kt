@@ -338,7 +338,7 @@ class EpisodeDownloadsTest {
         assertFalse(stagingLeft())
     }
 
-    @Test fun `a playlist with no audio of a stream that offers audio separately is skipped for the next stream that is saved (ADR 0255)`() = runTest {
+    @Test fun `a playlist with no audio of a stream whose separate audio is gone is skipped for the next stream that is saved (ADR 0255)`() = runTest {
         val harness = Harness(this)
         harness.transport.serve("$HOST/video.m3u8", media(segment("v1.ts"), segment("v2.ts", sequence = 1)))
         harness.transport.bodies["$HOST/v1.ts"] = ByteArray(20) { 1 }

@@ -299,6 +299,37 @@ class SeriesHttpTransportTest {
         assertEquals(listOf(HlsRendition("https://cdn.test/show/audio/ja.m3u8", "aud", "Japanese", default = true)), parsed.audio)
     }
 
+    @Test fun `subtitle renditions and each variant's subtitle group come from the parsed playlist (ADR 0298)`() {
+        val text = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="subs/en.m3u8"
+            #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Signs",URI="subs/signs.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=1280x720,SUBTITLES="subs"
+            720/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=640x360
+            360/index.m3u8
+        """.trimIndent()
+
+        val parsed = transport().playlist(text, "https://cdn.test/show/master.m3u8") as HlsMultivariant
+
+        assertEquals(listOf("subs", null), parsed.variants.map { it.subtitleGroup })
+        assertEquals(
+            listOf(
+                HlsRendition("https://cdn.test/show/subs/en.m3u8", "subs", "English", default = true, language = "en"),
+                HlsRendition("https://cdn.test/show/subs/signs.m3u8", "subs", "Signs", default = false),
+            ),
+            parsed.subtitles,
+        )
+    }
+
+    @Test fun `a WebVTT segment needs its header but no cue, and an error page is not one (ADR 0298)`() {
+        fun readable(text: String) = transport().webvttSegment(text.encodeToByteArray())
+
+        assertTrue(readable("\uFEFFWEBVTT - English\nX-TIMESTAMP-MAP=MPEGTS:126000,LOCAL:00:00:00.000\n"))
+        assertFalse(readable("<html>WEBVTT</html>"))
+        assertFalse(readable(""))
+    }
+
     @Test fun `a child playlist resolves variables imported from its parent (ADR 0290)`() {
         val parent = FetchedText(
             "https://cdn.test/show/master.m3u8",

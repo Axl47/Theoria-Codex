@@ -46,8 +46,17 @@ class SeriesDownloadsInterleavingTest {
 
     @Test fun `queue, copies and staging stay consistent under random interleavings, removals and process death (ADR 0027, 0255, 0298)`() {
         var resumed = 0
-        SEEDS.forEach { seed -> runTest { resumed += World(this, folder.newFolder("seed$seed"), seed).run() } }
+        var yielded = 0
+        SEEDS.forEach { seed ->
+            runTest {
+                val world = World(this, folder.newFolder("seed$seed"), seed)
+                world.run()
+                resumed += world.resumed
+                yielded += world.yielded
+            }
+        }
         assertTrue("no interleaving resumed a partial", resumed > 0)
+        assertTrue("no interleaving made an automatic fetch yield", yielded > 0)
     }
 
     private enum class Answer { COMPLETE, TRANSIENT, EXPIRED, DISK_FULL }
@@ -79,14 +88,17 @@ class SeriesDownloadsInterleavingTest {
         private val full = HashMap<String, Long>()
         private var cancelled = 0L
         private val served = HashMap<String, MutableSet<String>>()
-        private var resumed = 0
+        var resumed = 0
+            private set
+        var yielded = 0
+            private set
         private var instance = Instance()
 
         private inner class Instance {
             val dispatcher = Freezable(StandardTestDispatcher(scope.testScheduler))
             val gates = mutableListOf<Gate>()
             val ops = mutableListOf<Triple<Job, () -> Unit, String>>()
-            var drain: Job? = null
+            val drains = HashMap<Boolean, Job>()
             var free = Long.MAX_VALUE
             private var resolutions = 0
             val store = OfflineMediaStore(File(root, "store"), dispatcher)
@@ -147,15 +159,22 @@ class SeriesDownloadsInterleavingTest {
                 trace += name
             }
 
-            fun idle() = gates.isEmpty() && ops.all { it.first.isCompleted } && drain?.isCompleted != false
+            fun idle() = gates.isEmpty() && ops.all { it.first.isCompleted } && drains.values.all { it.isCompleted }
+
+            fun draining(automatic: Boolean) = drains[automatic]?.isActive == true
+
+            fun drain(automatic: Boolean, name: String) {
+                if (draining(automatic)) return
+                drains[automatic] = scope.backgroundScope.launch(dispatcher) { downloads.drain(automatic) }
+                trace += name
+            }
 
             fun nextUrl(entry: SeriesEntry) = "https://video.test${entry.address}/${random.nextInt(MIRRORS)}.mp4?v=${random.nextInt(VERSIONS)}&t=${resolutions++}".also { served.getOrPut(entry.address) { HashSet() } += it }
         }
 
-        suspend fun run(): Int {
+        suspend fun run() {
             repeat(STEPS) { step(); settle(); check() }
             finish()
-            return resumed
         }
 
         private fun step() {
@@ -165,7 +184,10 @@ class SeriesDownloadsInterleavingTest {
             when {
                 roll < 20 -> {
                     val start = ++clock
-                    live.launch("enqueue $entry", onDone = { enqueued[entry] = maxOf(enqueued[entry] ?: 0L, start) }) { live.downloads.download(id, listOf(entry)) }
+                    val automatic = random.nextBoolean()
+                    live.launch("enqueue $entry, automatic $automatic", onDone = { enqueued[entry] = maxOf(enqueued[entry] ?: 0L, start) }) {
+                        live.downloads.download(id, listOf(entry), automatic)
+                    }
                 }
                 roll < 28 -> {
                     val at = ++clock
@@ -181,11 +203,13 @@ class SeriesDownloadsInterleavingTest {
                     cancelled = ++clock
                     live.launch("cancel all") { live.downloads.cancelAll() }
                 }
-                roll < 46 -> if (live.drain?.isActive != true) {
-                    live.drain = scope.backgroundScope.launch(live.dispatcher) { live.downloads.drain(automatic = false) }
-                    trace += "drain"
+                roll < 40 -> live.drain(automatic = false, "drain")
+                roll < 46 -> live.drain(automatic = true, "automatic drain")
+                roll < 51 -> random.nextBoolean().let { lane -> if (live.draining(lane)) { live.drains.getValue(lane).cancel(); trace += "stop drain, automatic $lane" } }
+                roll < 57 -> if (live.draining(automatic = true) && !live.draining(automatic = false) && live.gates.isNotEmpty()) {
+                    live.drain(automatic = false, "yield")
+                    yielded++
                 }
-                roll < 51 -> live.drain?.takeIf { it.isActive }?.let { it.cancel(); trace += "stop drain" }
                 roll < 97 -> live.gates.randomOrNull(random)?.let { gate ->
                     val answer = when (random.nextInt(100)) {
                         in 0 until 60 -> Answer.COMPLETE
@@ -217,6 +241,7 @@ class SeriesDownloadsInterleavingTest {
 
         private suspend fun check() {
             val live = instance
+            fail(live.gates.size <= 1, "both lanes fetch at once: ${live.gates.map { it.entry }}")
             val onDevice = live.downloads.downloaded(id)
             onDevice.forEach { entry ->
                 val removedBefore = (removed[entry] ?: 0L) > maxOf(enqueued[entry] ?: 0L, uncertain[entry] ?: 0L)
@@ -237,11 +262,11 @@ class SeriesDownloadsInterleavingTest {
 
         private suspend fun finish() {
             repeat(FINISH_ROUNDS) {
-                if (instance.idle() && instance.drain?.isActive != true) return@repeat
+                if (instance.idle()) return@repeat
                 instance.gates.toList().forEach { it.reply.complete(Answer.COMPLETE) }
                 settle()
             }
-            fail(instance.idle(), "the store never became idle: gates=${instance.gates.map { it.entry }} ops=${instance.ops.filter { it.first.isActive }.map { it.third }} drain=${instance.drain?.isActive}")
+            fail(instance.idle(), "the store never became idle: gates=${instance.gates.map { it.entry }} ops=${instance.ops.filter { it.first.isActive }.map { it.third }} drains=${instance.drains.mapValues { it.value.isActive }}")
             check()
             instance.dispatcher.frozen = true
             instance = Instance()

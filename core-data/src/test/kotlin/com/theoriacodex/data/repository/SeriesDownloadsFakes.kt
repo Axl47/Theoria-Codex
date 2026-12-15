@@ -50,24 +50,34 @@ internal class StoredSeriesFake(private val stored: List<StoredSeries>, private 
     override suspend fun recordProgress(id: SeriesId, entryAddress: String, position: Long, length: Long?, pageOffset: Float?) = Unit
 }
 
-internal open class EpisodeDownloadHarness(root: File, entries: List<StoredSeriesEntry>, scope: TestScope, val transport: FakeSeriesTransport) {
+internal open class EpisodeDownloadHarness(
+    root: File,
+    entries: List<StoredSeriesEntry>,
+    scope: TestScope,
+    val transport: FakeSeriesTransport,
+    stored: List<StoredSeries> = listOf(StoredSeries(Series(SERIES, "Title"))),
+) {
     var streams: () -> List<MediaStream> = { emptyList() }
     var mediaCalls = 0
+    var off: Set<SourceKey> = emptySet()
+    val scheduled = mutableListOf<String>()
     val store = OfflineMediaStore(root.resolve("downloads"), StandardTestDispatcher(scope.testScheduler))
     val downloads = SeriesDownloads(
         store = store,
         queueFile = root.resolve("queue.json"),
-        repository = StoredSeriesFake(listOf(StoredSeries(Series(SERIES, "Title"))), entries),
+        repository = StoredSeriesFake(stored, entries),
         source = { key ->
             MediaSource(key) { entry ->
                 mediaCalls++
                 if (entry.address == "/p1") EntryMedia.Pages(listOf(ImageRef(url = "https://video.test/p1.png", localPath = null, mime = null))) else EntryMedia.Streams(streams())
-            }
+            }.takeIf { key !in off }
         },
         covers = { null },
         transport = transport,
         scheduler = object : DownloadScheduler {
-            override suspend fun schedule(automatic: Boolean) = Unit
+            override suspend fun schedule(automatic: Boolean) {
+                scheduled += if (automatic) "automatic" else "user"
+            }
 
             override suspend fun ensureScheduled(automatic: Boolean) = Unit
         },
