@@ -150,6 +150,8 @@ private class RecoveringSource(override val sourceKey: SourceKey, var failure: (
         supportsSortTop = true,
         supportsSortRandom = true,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = false,
+        listingOmitsPages = false,
     )
     var searches = 0
     var gate: CompletableDeferred<Unit>? = null
