@@ -172,19 +172,26 @@ class LibraryLikeness(
     }
 
     private fun distinctPictures(ranked: List<Scored>, seedHash: Long?, limit: Int): List<LibraryMatch> {
-        val keptHashes = ArrayList<Long>().apply { seedHash?.let(::add) }
-        val kept = ArrayList<LibraryMatch>(limit)
+        val kept = ArrayList<Kept>(limit)
         for (candidate in ranked) {
             val hash = candidate.hash
-            if (hash != null && keptHashes.any { isSamePicture(it, hash) }) continue
-            hash?.let(keptHashes::add)
-            kept += LibraryMatch(candidate.postId, candidate.likeness)
-            if (kept.size == limit) break
+            if (hash != null && seedHash != null && isSamePicture(seedHash, hash)) continue
+            val picture = hash?.let { kept.firstOrNull { it.isPictureOf(hash) } }
+            when {
+                picture != null -> picture.copies += candidate.postId
+                kept.size < limit -> kept += Kept(candidate)
+            }
         }
-        return kept
+        return kept.map { LibraryMatch(it.match.postId, it.match.likeness, it.copies) }
     }
 
     private class Scored(val postId: PostId, val hash: Long?, val likeness: Float)
+
+    private class Kept(val match: Scored) {
+        val copies = ArrayList<PostId>()
+
+        fun isPictureOf(hash: Long) = match.hash?.let { isSamePicture(it, hash) } == true
+    }
 
     private class Candidate(val postId: PostId, val hash: Long, embedding: ByteArray?) {
         val vector: PictureVector? by lazy { PictureVector.of(embedding) }

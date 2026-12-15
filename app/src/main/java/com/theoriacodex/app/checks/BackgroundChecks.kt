@@ -9,6 +9,7 @@ import com.theoriacodex.data.repository.CreatorChecks
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.FollowedCheck
 import com.theoriacodex.data.repository.FollowedCreator
+import com.theoriacodex.data.repository.SavedSearchNewPosts
 import com.theoriacodex.data.repository.newPostsCheckDue
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
@@ -85,9 +86,10 @@ private suspend fun checkCreators(container: TheoriaAppContainer, now: Long, ski
     )
 }
 
+internal fun searchCheckDue(id: String, skipped: Set<String>, state: SavedSearchNewPosts, now: Long): Boolean =
+    id !in skipped || UnitAlertRules.skippedCheckDue(listOfNotNull(state.marks[id]?.checkedAtEpochMs, state.attempts[id]).maxOrNull(), now)
+
 private suspend fun checkSearches(container: TheoriaAppContainer, now: Long, skipped: Set<String>) {
-    val marks = container.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks
-    savedSearchChecker(container, listingOnly = true).checkIfStale(now) { entry ->
-        entry.id !in skipped || UnitAlertRules.skippedCheckDue(marks[entry.id]?.checkedAtEpochMs, now)
-    }
+    val state = container.data.uiRestoreRepository.observeSavedSearchNewPosts().first()
+    savedSearchChecker(container, listingOnly = true).checkIfStale(now) { entry -> searchCheckDue(entry.id, skipped, state, now) }
 }

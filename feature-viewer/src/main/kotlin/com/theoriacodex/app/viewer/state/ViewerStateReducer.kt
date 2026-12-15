@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer.state
 import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.hasPendingGalleryMedia
+import com.theoriacodex.app.viewer.newViewerPosts
 import com.theoriacodex.app.viewer.viewerOverviewAvailable
 import com.theoriacodex.app.media.isAnimatedImageMediaRef
 import com.theoriacodex.app.media.isGifMediaRef
@@ -29,6 +30,7 @@ fun createViewerUiState(
         session = session,
         series = series,
         pages = pages,
+        stream = posts.map { it.id }.distinct(),
         currentPageIndex = currentPageIndex,
         controls = ViewerControlsState(
             playback = playbackControlsFor(currentPage?.selectedMedia),
@@ -126,7 +128,6 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         is ViewerAction.AppendPosts -> state.ifCurrentSession(action.session) { appendPosts(action) }
         is ViewerAction.IncludeRelatedPosts -> state.ifCurrentSession(action.session) { includeRelatedPosts(action) }
         is ViewerAction.SelectPage, is ViewerAction.SelectMedia, is ViewerAction.Navigate -> state.movedByUser(state.moveTo(action))
-        is ViewerAction.RestartDwell -> state.withControls(state.controls.copy(dwell = ViewerDwell(action.atMs, state.controls.dwell.held, action.interacting)))
         ViewerAction.ToggleChrome -> ViewerReduction(state.toggleChrome())
         is ViewerAction.SetChromeVisible ->
             ViewerReduction(if (action.visible == state.controls.chromeVisible) state else state.toggleChrome())
@@ -136,10 +137,10 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         is ViewerAction.SetPlaybackMode -> state.withControls(state.controls.copy(playbackMode = action.mode))
         is ViewerAction.PlaybackCompleted -> state.completePlayback(action, nowMs)
         is ViewerAction.ChannelAction -> state.reduceChannelAction(action, nowMs)
-        ViewerAction.Play -> ViewerReduction(state.setPlaying(true))
-        ViewerAction.Pause -> ViewerReduction(state.setPlaying(false).stopChannel())
+        ViewerAction.Play -> ViewerReduction(state.setPlaying(true).resumeAdvance())
+        ViewerAction.Pause -> ViewerReduction(state.setPlaying(false).pauseAdvance())
         ViewerAction.TogglePlayback -> ViewerReduction(
-            if (state.controls.playback.playing) state.setPlaying(false).stopChannel() else state.setPlaying(true),
+            if (state.controls.playback.playing) state.setPlaying(false).pauseAdvance() else state.setPlaying(true).resumeAdvance(),
         )
         ViewerAction.RestartPlayback -> ViewerReduction(state.restartPlayback())
         is ViewerAction.SetPlaybackRate -> ViewerReduction(state.setPlaybackRate(action.rate))
@@ -272,7 +273,8 @@ private fun ViewerUiState.continuing(previous: ViewerUiState, action: ViewerActi
             playbackMode = carried.playbackMode, chromeVisible = carried.chromeVisible, slideshow = carried.slideshow,
             locked = carried.locked && watching, fillScreen = carried.fillScreen && watching, episode = carried.episode,
         ),
-        related = previous.related, visit = previous.visit, blockers = previous.blockers,
+        related = previous.related.copy(extraPostIds = previous.related.extraPostIds - stream.toSet()),
+        visit = previous.visit, blockers = previous.blockers,
         channel = previous.channel, source = previous.source, queue = ViewerQueueState(),
     )
 }
@@ -289,31 +291,40 @@ private fun ViewerUiState.starting(previous: ViewerUiState, action: ViewerAction
     return if (action.startsChannel && action.series == null) started.setSlideshow(true) else started
 }
 
-private fun ViewerUiState.appendPosts(action: ViewerAction.AppendPosts): ViewerUiState = copy(
-    pages = pages + action.posts.map { post ->
-        post.toNewViewerPageState({ it.id in action.resolutionRequiredPostIds }, action.initialMediaIndices)
-    },
-    queue = if (queue.shown.isEmpty()) queue else queue.copy(shown = queue.shown + action.posts.map { it.id }),
-)
+private fun ViewerUiState.appendPosts(action: ViewerAction.AppendPosts): ViewerUiState {
+    val added = newViewerPosts(pages.map { it.post.id }, action.posts)
+    val joined = newViewerPosts(stream, action.posts).map { it.id }
+    val joinedIds = joined.toSet()
+    val shownIds = queue.shown.toSet()
+    return copy(
+        pages = pages + added.map { post -> post.toNewViewerPageState({ it.id in action.resolutionRequiredPostIds }, action.initialMediaIndices) },
+        stream = stream + joined,
+        queue = queue.copy(
+            shown = if (queue.shown.isEmpty()) queue.shown else queue.shown + joined.filterNot { it in shownIds },
+            extraPostIds = queue.extraPostIds - joinedIds,
+        ),
+        related = related.copy(extraPostIds = related.extraPostIds - joinedIds),
+    )
+}
 
 private fun ViewerUiState.includeRelatedPosts(action: ViewerAction.IncludeRelatedPosts): ViewerUiState {
-    val unrelatedIds = pages.mapNotNullTo(mutableSetOf()) { page -> page.post.id.takeUnless { it in related.extraPostIds } }
+    val streamIds = stream.toSet()
     val navigation = related.navigation
     val (seedAnchor, prefix) = when (val seed = action.seedId) {
         in queue.extraPostIds -> queueAnchor(seed) to listOf(seed)
-        in unrelatedIds -> seed to emptyList()
+        in streamIds -> seed to emptyList()
         else -> null to navigation?.postIds.orEmpty().let { ids -> ids.take(ids.indexOf(seed) + 1) }
     }
     val anchor = seedAnchor ?: navigation?.anchor ?: return this
     val branchIds = (prefix + action.posts.map { it.id }).filterNot { it == anchor }.distinct()
-    val added = com.theoriacodex.app.viewer.newViewerPosts(pages.map { it.post }, action.posts)
+    val added = newViewerPosts(pages.map { it.post.id }, action.posts)
     return copy(
         pages = pages + added.map { post ->
             post.toNewViewerPageState({ it.id in action.resolutionRequiredPostIds }, action.initialMediaIndices)
         },
         related = ViewerRelatedBranch(
             navigation = ViewerRelatedNavigation(anchor, branchIds),
-            extraPostIds = related.extraPostIds + (action.posts.mapTo(mutableSetOf(), Post::id) - unrelatedIds),
+            extraPostIds = related.extraPostIds + added.map { it.id },
         ),
     )
 }
@@ -500,14 +511,9 @@ private fun ViewerUiState.toggleChrome(): ViewerUiState {
 private fun ViewerUiState.completePlayback(action: ViewerAction.PlaybackCompleted, nowMs: Long): ViewerReduction {
     if (session != action.session || currentMedia?.key != action.key ||
         currentMedia?.loadGeneration != action.loadGeneration || loopsPlayback || controls.clip != null) return ViewerReduction(this)
-    if (controls.slideshow) return ViewerReduction(completeChannelPlayback(action, nowMs))
+    if (advancing) return ViewerReduction(completeChannelPlayback(action, nowMs))
     if (!controls.playback.playing) return ViewerReduction(this)
-    if (controls.playbackMode == ViewerPlaybackMode.NEXT) {
-        if (restartsAtEnd(controls.dwell.elapsed(action.atMs))) {
-            return ViewerReduction(if (action.looped) this else restartPlayback())
-        }
-        advanceInQueue()?.let { return it }
-    }
+    if (controls.playbackMode == ViewerPlaybackMode.NEXT) advanceInQueue()?.let { return it }
     if (action.looped) return ViewerReduction(this)
     return ViewerReduction(copy(controls = controls.copy(playback = controls.playback.copy(playing = false, completed = true))))
 }
@@ -532,7 +538,11 @@ private fun ViewerUiState.movedByUser(moved: ViewerReduction): ViewerReduction {
         else -> return moved
     }
     val state = moved.state
-    return moved.copy(state = state.copy(controls = state.controls.copy(dwell = state.controls.dwell.copy(held = held))))
+    val released = !held && state.controls.playNextHeld
+    return moved.copy(state = state.copy(
+        controls = state.controls.copy(playNextHeld = held),
+        channel = if (released) state.channel.copy(failures = 0) else state.channel,
+    ))
 }
 
 private fun ViewerUiState.queuePosition(order: ViewerUiState): Pair<Int, Int>? {
@@ -554,7 +564,7 @@ private fun ViewerUiState.setSlideshow(running: Boolean): ViewerUiState {
     val started = restartPlayback()
     return started.copy(controls = started.controls.copy(
         slideshow = true, chromeVisible = false, panel = started.controls.panelOutsideChrome(),
-        dwell = started.controls.dwell.copy(held = false),
+        playNextHeld = false,
     ), blockers = lastingBlockers())
 }
 
@@ -579,7 +589,7 @@ internal fun ViewerUiState.restartPlayback(): ViewerUiState {
                 completed = false,
             ),
         ),
-    )
+    ).resumeAdvance()
 }
 
 private fun ViewerUiState.setPlaybackRate(rate: Float): ViewerUiState {
@@ -720,7 +730,7 @@ private fun ViewerUiState.retryMedia(session: ViewerSessionIdentity): ViewerRedu
         pages = updatedPages,
         mediaError = null,
         controls = controls.copy(playback = controls.playback.copy(playing = controls.playback.available)),
-    )
+    ).resumeAdvance()
     if (page.resolution.status == ViewerResolutionStatus.FAILED && page.resolution.recoverable) {
         return retried.requestResolution(session, page.post.id)
     }

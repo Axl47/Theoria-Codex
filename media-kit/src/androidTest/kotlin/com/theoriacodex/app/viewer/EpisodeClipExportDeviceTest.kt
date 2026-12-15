@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.util.Log
-import androidx.media3.transformer.ExportException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.domain.model.MediaStream
@@ -38,7 +37,7 @@ class EpisodeClipExportDeviceTest {
             )
             val output = File(context.cacheDir, "clip-device-test.mp4").apply { delete() }
             val progress = CopyOnWriteArrayList<Int>()
-            val result = skippingTheEmulatorDecoder {
+            val result = runBlocking {
                 exportEpisodeClip(context, deviceTestInfrastructure, stream, EpisodeClipRange(1_000L, 4_000L),
                     EpisodeClipTracks(subtitles = true, subtitleIndex = 0, audioIndex = 0), output) { progress += it }
             }
@@ -68,7 +67,7 @@ class EpisodeClipExportDeviceTest {
                 headers = STREAM_FIXTURE_HEADERS, subtitles = listOf(MediaTrack("${server.base}/subtitles/late.vtt", "English")))
             fun inkAt(tuning: SubtitleTuning, vararg atMs: Long): List<Int> {
                 val output = File(context.cacheDir, "clip-tuning-device-test.mp4").apply { delete() }
-                skippingTheEmulatorDecoder {
+                runBlocking {
                     exportEpisodeClip(context, deviceTestInfrastructure, stream, EpisodeClipRange(1_000L, 4_000L),
                         EpisodeClipTracks(subtitles = true, subtitleIndex = 0, subtitleTuning = tuning), output) {}
                 }
@@ -84,13 +83,6 @@ class EpisodeClipExportDeviceTest {
             assertTrue("plain before $plainBefore, tuned before $tunedBefore", tunedBefore < plainBefore + MIN_CUE_INK)
             assertTrue("plain $plainBefore/$plainDuring, tuned $tunedBefore/$tunedDuring", tunedDuring - tunedBefore > 2 * (plainDuring - plainBefore))
         }
-    }
-
-    private fun <T> skippingTheEmulatorDecoder(export: suspend () -> T): T = try {
-        runBlocking { export() }
-    } catch (failure: EpisodeClipException) {
-        assumeTheEmulatorDecoderWorks((failure.cause as? ExportException)?.codecInfo?.takeIf { it.isDecoder }?.name)
-        throw failure
     }
 
     private fun MediaMetadataRetriever.frameAt(ms: Long): Bitmap =

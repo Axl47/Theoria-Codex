@@ -17,7 +17,6 @@ import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerEffect
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaState
-import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.domain.model.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchRequest
@@ -250,11 +249,11 @@ class ViewerViewModel(
         if (current.sessionId == session.sessionId) onAction(ViewerAction.SourceChanged(current.toViewerSessionIdentity(), facts))
     }
 
-    fun appendSessionPosts(session: ViewerSession, basis: List<ViewerPageState>, posts: List<Post>) {
+    fun appendSessionPosts(session: ViewerSession, basis: List<PostId>, posts: List<Post>) {
         val current = mutableSession.value ?: return
         if (current.sessionId != session.sessionId) return
-        val pages = state.value.pages
-        val added = if (pages === basis) posts else newViewerPosts(pages.map { it.post }, posts)
+        val stream = state.value.stream
+        val added = if (stream === basis) posts else newViewerPosts(stream, posts)
         if (added.isEmpty()) return
         onAction(
             ViewerAction.AppendPosts(
@@ -359,6 +358,7 @@ class ViewerViewModel(
             mutableState.value = if (retainPresentation) ViewerUiState(
                 series = current.series,
                 pages = current.pages,
+                stream = current.stream,
                 currentPageIndex = current.currentPageIndex,
                 controls = current.controls.copy(
                     chromeVisible = false,

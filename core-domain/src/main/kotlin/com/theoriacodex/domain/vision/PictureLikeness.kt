@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class CopyKind { SamePicture, NearCopy }
 
-data class LibraryMatch(val postId: PostId, val likeness: Float)
+data class LibraryMatch(val postId: PostId, val likeness: Float, val copies: List<PostId> = emptyList())
 
 data class LibraryCopy(val postId: PostId, val kind: CopyKind, val likeness: Float?)
 

@@ -18,10 +18,8 @@ internal data class ReleaseHistory(val uploads: List<Long>, val firstListedAt: L
 
 internal fun List<EntryFacts>.releaseHistory(kind: SeriesKind): ReleaseHistory? {
     val listed = filter(EntryFacts::listed).ifEmpty { return null }
-    val copies = if (kind == SeriesKind.MANGA) listed.copyGroups(EntryFacts::number, EntryFacts::group).values else emptyList()
-    val single = listed - copies.flatten().toSet()
-    val uploads = copies.mapNotNull { rows -> rows.mapNotNull { it.uploadedAtEpochMs }.minOrNull() } +
-        single.mapNotNull { it.uploadedAtEpochMs }
+    val copies = if (kind == SeriesKind.MANGA) listed.copyGroups(EntryFacts::number, EntryFacts::group) else emptyMap()
+    val uploads = listed.chapters(copies, EntryFacts::number).mapNotNull { chapter -> chapter.mapNotNull { it.uploadedAtEpochMs }.minOrNull() }
     return ReleaseHistory(
         uploads.sortedDescending().take(RECENT_RELEASES),
         firstListedAt = listed.minOf { it.firstSeenAtEpochMs },

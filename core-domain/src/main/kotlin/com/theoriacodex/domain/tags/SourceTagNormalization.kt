@@ -85,6 +85,12 @@ fun sourceTagKey(source: SourceKey, tag: String): String {
     }
 }
 
+fun savedTagKeys(saved: Collection<Pair<SourceKey, String>>): Set<Pair<SourceKey, String>> =
+    saved.mapTo(HashSet()) { (source, tag) -> source to sourceTagKey(source, tag) }
+
+fun isSavedTag(keys: Set<Pair<SourceKey, String>>, source: SourceKey, tag: String): Boolean =
+    (source to sourceTagKey(source, tag)) in keys
+
 fun sourceTagsMatch(source: SourceKey, left: String, right: String): Boolean {
     val normalizedLeft = left.trim()
     val normalizedRight = right.trim()

@@ -21,7 +21,8 @@ With no hidden tags or no tagger, For You pays nothing for vetting. With both, d
 
 ## Applies to
 
-- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `vet`, `vetOne`, `vetsPictures`, `needsLook`, `shows`, `vetted`, `BLIND_RETRY_MS`, `VET_AHEAD`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouVetting.kt`: `ForYouVetting`, `vet`, `vetOne`, `vetsPictures`, `needsLook`, `vetted`, `BLIND_RETRY_MS`, `VET_AHEAD`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `shows`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouMix.kt`: `MixLane.unvetted`, `MixLane.vetted`, `nextToVet`, `revet`, `passesOver`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/coroutines/SoleJob.kt`: `SoleJob`, `launchIfIdle`
 - `vision-kit/src/main/kotlin/com/theoriacodex/app/vision/PictureTagger.kt`: `analyze`, `looks`

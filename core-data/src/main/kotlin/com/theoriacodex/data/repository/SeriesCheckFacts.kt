@@ -5,6 +5,7 @@ import com.theoriacodex.data.checks.SeriesCheckInput
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.seriesKind
+import kotlin.time.Duration
 
 data class SeriesCheckFacts(
     val id: SeriesId,
@@ -21,21 +22,32 @@ data class EntryFacts(
     val firstSeenAtEpochMs: Long,
     val read: Boolean,
     val listed: Boolean,
+    val moved: Boolean = false,
 )
 
-fun SeriesCheckFacts.unitInput(): SeriesCheckInput = SeriesCheckInput(
-    id,
-    title,
-    entries.count { it.read },
-    entries.map { SeriesArrival(it.firstSeenAtEpochMs, it.read || !it.listed) },
-)
+fun SeriesCheckFacts.unitInput(): SeriesCheckInput {
+    val (listed, delisted) = entries.partition(EntryFacts::listed)
+    val chapters = listed.knownChapters(id.source.seriesKind, delisted, EntryFacts::firstSeenAtEpochMs, EntryFacts::number, EntryFacts::group)
+    return SeriesCheckInput(
+        id,
+        title,
+        listed.count { it.read } + delisted.count { it.read && !it.moved },
+        chapters.map { chapter -> SeriesArrival(chapter.minOf { it.firstSeenAtEpochMs }, chapter.any { it.read }) } +
+            delisted.map { SeriesArrival(it.firstSeenAtEpochMs, read = true) },
+    )
+}
 
 internal fun SeriesCheckFacts.releaseHistory(): ReleaseHistory? = entries.releaseHistory(id.source.seriesKind)
+
+internal fun SeriesCheckFacts.verdict(skipped: Boolean, runEvery: Duration?, now: Long): CheckVerdict =
+    checkVerdict(checkedAtEpochMs, listOfNotNull(checkedAtEpochMs, attemptedAtEpochMs).maxOrNull(), skipped, runEvery, now) { releaseHistory() }
 
 internal suspend fun SeriesRepository.checkFactsOf(series: Series, stored: StoredSeries?): SeriesCheckFacts = SeriesCheckFacts(
     series.id,
     series.title,
     stored?.checkedAtEpochMs,
     stored?.attemptedAtEpochMs,
-    entries(series.id).map { EntryFacts(it.entry.number, it.entry.translatorGroup, it.entry.uploadedAtEpochMs, it.firstSeenAtEpochMs, it.read, it.sourceOrder >= 0) },
+    storedEntries(series.id).map {
+        EntryFacts(it.entry.number, it.entry.translatorGroup, it.entry.uploadedAtEpochMs, it.firstSeenAtEpochMs, it.read, it.sourceOrder >= 0, it.sourceOrder == SERIES_ENTRY_MOVED_ORDER)
+    },
 )

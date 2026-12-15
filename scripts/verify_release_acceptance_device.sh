@@ -9,13 +9,10 @@ readonly script_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly data_activity="com.theoriacodex.app.acceptance.ReleaseDataAcceptanceActivity"
 readonly acceptance_token="$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
 
-adb_command=("${ADB:-adb}")
-if [[ -n "${ANDROID_SERIAL:-}" ]]; then
-  adb_command+=("-s" "$ANDROID_SERIAL")
-fi
+source "$script_directory/device_validation_common.sh"
 
 adb_run() {
-  "${adb_command[@]}" "$@"
+  "${ADB:-adb}" -s "$serial" "$@"
 }
 
 wait_for_process() {
@@ -80,7 +77,8 @@ fi
 
 python3 "$script_directory/verify_device_apk.py" "$apk_path"
 
-adb_run wait-for-device
+serial="$(emulator_target)"
+readonly serial
 adb_run install -r "$apk_path"
 
 package_dump="$(adb_run shell dumpsys package "$package_name")"

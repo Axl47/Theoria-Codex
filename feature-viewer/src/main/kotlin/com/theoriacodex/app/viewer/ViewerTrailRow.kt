@@ -131,7 +131,7 @@ private fun LazyListState.fullyShows(index: Int): Boolean = layoutInfo.let { inf
 
 @Composable
 private fun ViewerForkChip(chip: TrailFork, source: SourceKey, forks: ViewerTrailForks, more: List<TagChipAction>, onClick: () -> Unit) {
-    val save = (chip as? TrailFork.Tag)?.let { rememberSavedTagAction(source, it.tag) }
+    val save = (chip as? TrailFork.Tag)?.let { rememberSavedTagAction(it.source ?: source, it.tag) }
     val actions = listOfNotNull(save) + more
     val busy = forks.busy?.key == chip.key
     val failed = forks.failed?.key == chip.key
@@ -169,7 +169,8 @@ internal fun ViewerTrailReplay(trail: ViewerTrail, post: Post, forks: ViewerTrai
     val opener = LocalTrailOpener.current
     val tag = trail.replay ?: return
     LaunchedEffect(tag, post.id) {
-        forks.open(TrailFork.Tag(tag.value), post.id) { opener.openTrail(TrailRequest.Tag(tag.value, tag.source, trail.levelQuery, post)) }
+        val chip = TrailFork.Tag(tag.value, tag.source.takeIf { it != post.id.source })
+        forks.open(chip, post.id) { opener.openTrail(chip.request(post, trail.levelQuery)) }
     }
 }
 

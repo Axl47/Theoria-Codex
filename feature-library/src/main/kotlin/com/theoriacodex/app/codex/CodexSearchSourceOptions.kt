@@ -6,7 +6,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.autoSaveTags
-import com.theoriacodex.domain.tags.sourceTagKey
+import com.theoriacodex.domain.tags.sourceIdentity
 import kotlin.random.Random
 
 data class CodexSearchSourceOption(
@@ -87,23 +87,17 @@ data class CodexSearchTermOption(val term: SearchTerm, val count: Int)
 internal fun codexSearchTerms(posts: List<Post>, source: SourceKey): CodexSearchTerms {
     val drawPosts = posts.filter { post -> post.id.source == source }.mapNotNull { post ->
         val terms = postActionTerms(post).filterNot { term -> term.value.startsWith("-") }
-        terms.distinctBy { term -> codexTermKey(source, term) }
+        terms.distinctBy { term -> sourceIdentity(source, term) }
             .takeIf(List<SearchTerm>::isNotEmpty)
             ?.let { CodexDrawPost(post.id.sourcePostId, it) }
     }
     val options = drawPosts.flatMap(CodexDrawPost::terms)
-        .groupBy { term -> codexTermKey(source, term) }
+        .groupBy { term -> sourceIdentity(source, term) }
         .values
         .map { terms -> CodexSearchTermOption(terms.first(), terms.size) }
         .sortedWith(compareByDescending<CodexSearchTermOption> { it.count }.thenBy { it.term.value.lowercase() })
     return CodexSearchTerms(options, drawPosts)
 }
-
-private fun codexTermKey(source: SourceKey, term: SearchTerm) = Triple(
-    term.facet,
-    term.sourceNamespace?.lowercase()?.takeUnless { term.isGeneralTag },
-    sourceTagKey(source, term.value),
-)
 
 internal fun drawCodexTerms(posts: List<CodexDrawPost>, amount: Int, random: Random = Random): CodexDraw? {
     val post = posts.randomOrNull(random) ?: return null

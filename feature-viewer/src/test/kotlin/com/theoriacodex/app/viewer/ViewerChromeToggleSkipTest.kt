@@ -40,9 +40,10 @@ class ViewerChromeToggleSkipTest {
 
     @Test fun `a chrome toggle leaves the pages and the overlay host alone (ADR 0166)`() = assertSkips { reduce -> reduce(ViewerAction.ToggleChrome) }
 
-    @Test fun `a dwell restart in Play Next leaves the pages and the overlay host alone (ADR 0217)`() =
+    @Test fun `a touch in Play Next leaves the pages and the overlay host alone (ADR 0281)`() =
         assertSkips(ViewerAction.SetPlaybackMode(com.theoriacodex.app.viewer.state.ViewerPlaybackMode.NEXT)) { reduce ->
-            reduce(ViewerAction.RestartDwell(123_456L, interacting = true))
+            reduce(ViewerAction.SetBlocker(com.theoriacodex.app.viewer.state.ViewerBlocker.TOUCHING, active = true))
+            reduce(ViewerAction.SetBlocker(com.theoriacodex.app.viewer.state.ViewerBlocker.TOUCHING, active = false))
             reduce(ViewerAction.ToggleChrome)
         }
 
