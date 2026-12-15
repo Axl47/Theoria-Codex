@@ -3,6 +3,7 @@ package com.theoriacodex.app.ui
 import androidx.navigation.NavController
 import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.source.mediaLookupSources
 import com.theoriacodex.app.viewer.ViewerLaunchTarget
 import com.theoriacodex.app.viewer.ViewerRelatedBinding
 import com.theoriacodex.app.viewer.ViewerSession
@@ -35,7 +36,7 @@ internal suspend fun TheoriaShell.launchViewer(
     if (currentSearch !== search || !canNavigate()) return false
     if (saveContext && search.id == null) data.uiRestoreRepository.setViewerLaunchContext(session.context)
     if (currentSearch !== search || !canNavigate()) return false
-    viewerSessions.retain(session)
+    viewerSessions.retain(session.copy(mediaLookup = sources.registry.mediaLookupSources()))
     viewerReturn.launching(session.posts.map { it.id }, navController.viewerLaunchTarget(singleTop))
     navController.navigate(AppRoute.Viewer) { launchSingleTop = singleTop }
     return true

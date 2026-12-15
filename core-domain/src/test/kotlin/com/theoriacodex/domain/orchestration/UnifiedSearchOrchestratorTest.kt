@@ -202,24 +202,12 @@ class UnifiedSearchOrchestratorTest {
             adaptersBySource = mapOf(
                 SourceKey.PIXIV to FakeAdapter(
                     sourceKey = SourceKey.PIXIV,
-                    capabilities = SourceCapabilities(
-                        supportsSortNewest = true,
-                        supportsSortPopular = true,
-                        supportsSortTop = false,
-                        supportsSortRandom = true,
-                        supportsExcludeTagsServerSide = true,
-                    ),
+                    capabilities = supportedCapabilities().copy(supportsSortTop = false),
                     posts = listOf(post(SourceKey.PIXIV, "1")),
                 ),
                 SourceKey.GELBOORU to FakeAdapter(
                     sourceKey = SourceKey.GELBOORU,
-                    capabilities = SourceCapabilities(
-                        supportsSortNewest = true,
-                        supportsSortPopular = true,
-                        supportsSortTop = true,
-                        supportsSortRandom = true,
-                        supportsExcludeTagsServerSide = true,
-                    ),
+                    capabilities = supportedCapabilities(),
                     posts = listOf(post(SourceKey.GELBOORU, "2")),
                 ),
             )
@@ -373,13 +361,7 @@ class UnifiedSearchOrchestratorTest {
     fun `applies exclude tags client side when source excludes are unsupported`() = runTest {
         val pixivAdapter = FakeAdapter(
             sourceKey = SourceKey.PIXIV,
-            capabilities = SourceCapabilities(
-                supportsSortNewest = true,
-                supportsSortPopular = true,
-                supportsSortTop = true,
-                supportsSortRandom = true,
-                supportsExcludeTagsServerSide = false,
-            ),
+            capabilities = supportedCapabilities().copy(supportsExcludeTagsServerSide = false),
             posts = listOf(
                 post(SourceKey.PIXIV, "p1", tags = listOf("landscape", "safe")),
                 post(SourceKey.PIXIV, "p2", tags = listOf("landscape", "nsfw")),
@@ -633,6 +615,8 @@ class UnifiedSearchOrchestratorTest {
             supportsSortTop = true,
             supportsSortRandom = true,
             supportsExcludeTagsServerSide = true,
+            mediaLinksExpire = false,
+            listingOmitsPages = false,
         )
     }
 

@@ -120,6 +120,7 @@ class SearchUndoScrollTest {
         override val capabilities = SourceCapabilities(
             supportsSortNewest = true, supportsSortPopular = true, supportsSortTop = true,
             supportsSortRandom = true, supportsExcludeTagsServerSide = true,
+            mediaLinksExpire = false, listingOmitsPages = false,
         )
 
         override suspend fun search(query: Query, pageToken: String?): Page<Post> {

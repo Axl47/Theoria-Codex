@@ -195,7 +195,7 @@ class SearchMetadataHydrationTest {
         private val search: suspend (Query, String?) -> Page<Post>,
         private val resolve: suspend (Post) -> Post? = { error("Unexpected metadata resolution") },
     ) : SourceAdapter, SearchMetadataSourceAdapter {
-        override val capabilities = SourceCapabilities(true, true, true, false, false)
+        override val capabilities = SourceCapabilities(true, true, true, false, false, false, false)
         override suspend fun search(query: Query, pageToken: String?) = search.invoke(query, pageToken)
         override suspend fun resolveSearchMetadata(post: Post) = resolve(post)
         override suspend fun resolvePost(id: PostId): Post? = error("Use metadata capability")

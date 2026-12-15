@@ -53,6 +53,8 @@ class TestAdapter(
         supportsSortTop = true,
         supportsSortRandom = true,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = false,
+        listingOmitsPages = false,
         searchTermLimit = searchTermLimit,
         requiresExactTags = requiresExactTags,
     )

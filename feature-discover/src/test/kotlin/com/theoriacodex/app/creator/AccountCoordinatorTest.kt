@@ -71,6 +71,8 @@ private class FakeAccountAdapter : SourceAdapter, CreatorPostsSourceAdapter, Acc
         supportsSortTop = true,
         supportsSortRandom = true,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = false,
+        listingOmitsPages = false,
     )
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> = Page(emptyList(), null)

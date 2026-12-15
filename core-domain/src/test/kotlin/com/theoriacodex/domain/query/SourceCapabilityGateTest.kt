@@ -29,6 +29,8 @@ class SourceCapabilityGateTest {
                 supportsSortTop = false,
                 supportsSortRandom = true,
                 supportsExcludeTagsServerSide = false,
+                mediaLinksExpire = false,
+                listingOmitsPages = false,
             ),
             SourceKey.GELBOORU to SourceCapabilities(
                 supportsSortNewest = true,
@@ -36,6 +38,8 @@ class SourceCapabilityGateTest {
                 supportsSortTop = true,
                 supportsSortRandom = true,
                 supportsExcludeTagsServerSide = true,
+                mediaLinksExpire = false,
+                listingOmitsPages = false,
             ),
         )
 

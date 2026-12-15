@@ -2,6 +2,7 @@ package com.theoriacodex.app.ui.routes
 
 import com.theoriacodex.app.ui.markViewedNewPost
 import com.theoriacodex.app.source.displayName
+import com.theoriacodex.app.source.mediaLookupSources
 import com.theoriacodex.app.statistics.statisticsCodexId
 import com.theoriacodex.app.statistics.statisticsPostKey
 import com.theoriacodex.app.di.DataDependencies
@@ -169,7 +170,7 @@ internal class ViewerRouteWorkflow(
             return series?.session(
                 id, selectedId.sourcePostId, request.selectedMediaIndex, identity.value,
                 startPositionMs = request.selectedPositionMs, forcePeek = peek,
-            )
+            )?.copy(mediaLookup = sources.registry.mediaLookupSources())
         }
         val restoredContext = data.uiRestoreRepository.observeViewerLaunchContext()
             .first()
@@ -198,6 +199,7 @@ internal class ViewerRouteWorkflow(
             sessionId = identity.value,
             initialMediaIndices = savedMediaIndices(request.recentsSection ?: recentPostSectionForViewer(restoredContext)) +
                 (selectedId to request.selectedMediaIndex),
+            mediaLookup = sources.registry.mediaLookupSources(),
         )
     }
 

@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
+import com.theoriacodex.app.ui.routes.BrowsingDestinationState
 import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
@@ -77,6 +78,7 @@ import com.theoriacodex.app.ui.routes.virtualCodexUi
 import com.theoriacodex.app.ui.trails.forLevel
 import com.theoriacodex.app.ui.trails.isTrailLevel
 import com.theoriacodex.app.ui.trails.rememberViewerLevel
+import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.ViewerCoveredLifecycle
 import com.theoriacodex.app.viewer.ViewerReturnLifetime
 import com.theoriacodex.app.viewer.ViewerReturnOriginLifetime
@@ -375,20 +377,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     viewerQueue = shell.features.viewerQueue,
                     restoreSession = workflow::restoreSession,
                 ),
-                config = ViewerScreenConfig(
-                    playbackMode = state.browsing.settings.viewer.playbackMode,
-                    videoQuality = state.browsing.settings.viewer.videoQuality,
-                    pixivUgoiraClient = shell.sources.pixivUgoiraClient,
-                    invertMultiImageScrollDirection = state.browsing.settings.viewer.invertMultiImageScrollDirection,
-                    instantSeek = state.browsing.settings.viewer.instantSeek,
-                    orientationLock = state.browsing.settings.viewer.orientationLock,
-                    commentOrder = state.browsing.settings.viewer.commentOrder,
-                    subtitleSizePercent = state.browsing.settings.viewer.subtitleSizePercent,
-                    likedPostIds = state.browsing.likedPostIds,
-                    galleryReadingModes = state.browsing.galleryReadingModes,
-                    creatorBrowsing = state.browsing.creatorBrowsing,
-                    playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
-                ).let(forSeries),
+                config = forSeries(state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient)),
                 liveSourceState = viewerLiveSourceState(state, shell.pendingLikePostIds[state.browsing.activeProfile.profileId].orEmpty()),
                 effectCallbacks = effectCallbacks,
                 screenCallbacks = screenCallbacks,
@@ -455,6 +444,22 @@ private fun rememberSeriesViewerConfig(shell: TheoriaShell): (ViewerScreenConfig
 }
 
 private const val SERIES_READER_KEY = "series-reader"
+
+private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: PixivUgoiraClient) = ViewerScreenConfig(
+    playbackMode = settings.viewer.playbackMode,
+    videoQuality = settings.viewer.videoQuality,
+    pixivUgoiraClient = pixivUgoiraClient,
+    invertMultiImageScrollDirection = settings.viewer.invertMultiImageScrollDirection,
+    instantSeek = settings.viewer.instantSeek,
+    orientationLock = settings.viewer.orientationLock,
+    commentOrder = settings.viewer.commentOrder,
+    subtitleSizePercent = settings.viewer.subtitleSizePercent,
+    likedPostIds = likedPostIds,
+    galleryReadingModes = galleryReadingModes,
+    creatorBrowsing = creatorBrowsing,
+    mediaLookup = mediaLookup,
+    playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
+)
 
 private fun viewerLiveSourceState(
     state: ViewerDestinationState,

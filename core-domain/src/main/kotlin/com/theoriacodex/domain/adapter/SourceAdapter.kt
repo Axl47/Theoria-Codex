@@ -171,6 +171,8 @@ data class SourceCapabilities(
     val supportsSortTop: Boolean,
     val supportsSortRandom: Boolean,
     val supportsExcludeTagsServerSide: Boolean,
+    val mediaLinksExpire: Boolean,
+    val listingOmitsPages: Boolean,
     val supportsGroupedIncludeTagsServerSide: Boolean = false,
     val searchTermLimit: SearchTermLimit? = null,
     val requiresExactTags: Boolean = false,

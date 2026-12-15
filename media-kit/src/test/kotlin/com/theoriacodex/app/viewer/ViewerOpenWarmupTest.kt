@@ -49,6 +49,7 @@ class ViewerOpenWarmupTest {
     }
 
     private fun TestScope.warmup(warmed: MutableList<String>) = ViewerOpenWarmup(
+        mediaLookup = { MediaLookupSources(expiringLinks = setOf(SourceKey.RULE34VIDEO, SourceKey.DANBOORU), omittedPages = emptySet()) },
         quality = { VideoQuality.DATA_SAVER },
         capture = { { request -> warmed += request.location } },
         scope = this,

@@ -208,6 +208,8 @@ class ForYouCoordinatorTest {
             supportsSortTop = true,
             supportsSortRandom = true,
             supportsExcludeTagsServerSide = true,
+            mediaLinksExpire = false,
+            listingOmitsPages = false,
         )
         private val post = testPost(source = sourceKey, sourcePostId = "post", canonicalTags = listOf("favorite"), rawTags = listOf("favorite"))
         var lastSearchQuery: Query? = null

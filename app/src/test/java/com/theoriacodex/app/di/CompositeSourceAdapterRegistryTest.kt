@@ -115,6 +115,8 @@ private class FakeAdapter(
         supportsSortTop = false,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = false,
+        mediaLinksExpire = false,
+        listingOmitsPages = false,
     )
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> {

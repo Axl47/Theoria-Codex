@@ -20,13 +20,9 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewerSessionCoordinatorTest {
-    @Test
-    fun `requires lazy media resolution for unresolved gallery and video source posts`() {
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.NHENTAI, full = null, media = emptyList())))
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.HITOMI, full = null, media = emptyList())))
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.IWARA, full = null, media = emptyList()).copy(isVideo = true)))
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.RULE34VIDEO, full = null, media = emptyList()).copy(isVideo = true)))
-        assertTrue(requiresLazyMediaResolution(samplePost(source = SourceKey.RULE34GEN, full = null, media = emptyList()).copy(isVideo = true)))
+    private val customSite = requireNotNull(SourceKey.parse("custom_safebooru_org"))
+    private val session = ViewerOwnerTestData.session("library", emptyList()).let { session ->
+        session.copy(mediaLookup = session.mediaLookup.copy(expiringLinks = session.mediaLookup.expiringLinks + customSite))
     }
 
     @Test
@@ -39,9 +35,9 @@ class ViewerSessionCoordinatorTest {
         })
 
         ViewerStreamSource.entries.forEach { source ->
-            assertTrue(requiresViewerPostResolution(preview, source))
-            assertTrue(requiresViewerPostResolution(incomplete, source))
-            assertFalse(requiresViewerPostResolution(complete, source))
+            assertTrue(session.requiresViewerPostResolution(preview, source))
+            assertTrue(session.requiresViewerPostResolution(incomplete, source))
+            assertFalse(session.requiresViewerPostResolution(complete, source))
         }
     }
 
@@ -50,89 +46,20 @@ class ViewerSessionCoordinatorTest {
         val previewOnly = samplePost(source = SourceKey.HITOMI, full = null, media = emptyList())
 
         assertFalse(requiresPrelaunchViewerPostResolution(previewOnly))
-        assertTrue(requiresViewerPostResolution(previewOnly, ViewerStreamSource.SEARCH))
-    }
-
-    @Test
-    fun `does not require lazy media resolution when playable media already exists`() {
-        assertFalse(
-            requiresLazyMediaResolution(
-                samplePost(
-                    source = SourceKey.NHENTAI,
-                    full = ImageRef(url = "https://i.nhentai.net/galleries/1/1.jpg", localPath = null, mime = "image/jpeg"),
-                    media = emptyList(),
-                ),
-            ),
-        )
-        assertFalse(
-            requiresLazyMediaResolution(
-                samplePost(
-                    source = SourceKey.PIXIV,
-                    full = null,
-                    media = emptyList(),
-                ),
-            ),
-        )
-    }
-
-    @Test
-    fun `a gallery of unknown length resolves lazily whatever its source until it has a media url`() {
-        val listing = samplePost(source = SourceKey.PIXIV).copy(galleryLengthUnknown = true)
-        val opened = listing.copy(full = ImageRef(url = "https://example.com/1.jpg", localPath = null, mime = "image/jpeg"))
-
-        assertTrue(requiresLazyMediaResolution(listing))
-        assertFalse(requiresLazyMediaResolution(opened))
-    }
-
-    @Test
-    fun `requires lazy media resolution for refreshable remote video posts`() {
-        assertTrue(
-            requiresLazyMediaResolution(
-                samplePost(
-                    source = SourceKey.GELBOORU,
-                    full = ImageRef(url = "https://video-cdn.gelbooru.com/video.mp4", localPath = null, mime = "video/mp4"),
-                    media = emptyList(),
-                ),
-            ),
-        )
-        assertTrue(
-            requiresLazyMediaResolution(
-                samplePost(
-                    source = SourceKey.IWARA,
-                    full = null,
-                    media = listOf(
-                        ImageRef(url = "https://files.iwara.tv/video.mp4?expires=123", localPath = null, mime = "video/mp4"),
-                    ),
-                ),
-            ),
-        )
-    }
-
-    @Test
-    fun `does not require lazy media resolution for cached local video posts`() {
-        assertFalse(
-            requiresLazyMediaResolution(
-                samplePost(
-                    source = SourceKey.GELBOORU,
-                    full = ImageRef(url = "https://video-cdn.gelbooru.com/video.mp4", localPath = "/cache/video.mp4", mime = "video/mp4"),
-                    media = emptyList(),
-                ),
-            ),
-        )
+        assertTrue(session.requiresViewerPostResolution(previewOnly, ViewerStreamSource.SEARCH))
     }
 
     @Test
     fun `custom booru posts in the library refresh their remote media like built-in boorus`() {
-        val custom = requireNotNull(SourceKey.parse("custom_safebooru_org"))
         val stalePost = samplePost(
-            source = custom,
+            source = customSite,
             full = ImageRef(url = "https://safebooru.org/images/1.jpg", localPath = null, mime = "image/jpeg"),
             media = emptyList(),
         )
 
-        assertTrue(requiresViewerPostResolution(stalePost, ViewerStreamSource.CODEX))
-        assertFalse(requiresViewerPostResolution(stalePost, ViewerStreamSource.SEARCH))
-        assertFalse(requiresViewerPostResolution(stalePost.copy(id = stalePost.id.copy(source = SourceKey.PIXIV)), ViewerStreamSource.CODEX))
+        assertTrue(session.requiresViewerPostResolution(stalePost, ViewerStreamSource.CODEX))
+        assertFalse(session.requiresViewerPostResolution(stalePost, ViewerStreamSource.SEARCH))
+        assertFalse(session.requiresViewerPostResolution(stalePost.copy(id = stalePost.id.copy(source = SourceKey.PIXIV)), ViewerStreamSource.CODEX))
     }
 
     @Test
@@ -143,17 +70,17 @@ class ViewerSessionCoordinatorTest {
             media = emptyList(),
         )
 
-        assertTrue(requiresViewerPostResolution(staleGelbooruPost, ViewerStreamSource.CODEX))
-        assertTrue(requiresViewerPostResolution(staleGelbooruPost, ViewerStreamSource.RECENTS))
-        assertFalse(requiresViewerPostResolution(staleGelbooruPost, ViewerStreamSource.SEARCH))
+        assertTrue(session.requiresViewerPostResolution(staleGelbooruPost, ViewerStreamSource.CODEX))
+        assertTrue(session.requiresViewerPostResolution(staleGelbooruPost, ViewerStreamSource.RECENTS))
+        assertFalse(session.requiresViewerPostResolution(staleGelbooruPost, ViewerStreamSource.SEARCH))
 
         val staleHitomiPost = samplePost(
             source = SourceKey.HITOMI,
             full = ImageRef(url = "https://w1.gold-usergeneratedcontent.net/stale.webp", localPath = null, mime = "image/webp"),
             media = emptyList(),
         )
-        assertTrue(requiresViewerPostResolution(staleHitomiPost, ViewerStreamSource.CODEX))
-        assertTrue(requiresViewerPostResolution(staleHitomiPost, ViewerStreamSource.RECENTS))
+        assertTrue(session.requiresViewerPostResolution(staleHitomiPost, ViewerStreamSource.CODEX))
+        assertTrue(session.requiresViewerPostResolution(staleHitomiPost, ViewerStreamSource.RECENTS))
     }
 
     @Test
@@ -164,8 +91,8 @@ class ViewerSessionCoordinatorTest {
             media = emptyList(),
         )
 
-        assertTrue(requiresViewerPostResolution(previewOnly, ViewerStreamSource.CODEX))
-        assertTrue(requiresViewerPostResolution(previewOnly, ViewerStreamSource.RECENTS))
+        assertTrue(session.requiresViewerPostResolution(previewOnly, ViewerStreamSource.CODEX))
+        assertTrue(session.requiresViewerPostResolution(previewOnly, ViewerStreamSource.RECENTS))
         assertFalse(requiresPrelaunchViewerPostResolution(previewOnly))
     }
 
@@ -177,7 +104,7 @@ class ViewerSessionCoordinatorTest {
             media = emptyList(),
         )
 
-        assertFalse(requiresViewerPostResolution(cachedGelbooruPost, ViewerStreamSource.CODEX))
+        assertFalse(session.requiresViewerPostResolution(cachedGelbooruPost, ViewerStreamSource.CODEX))
     }
 
     @Test
@@ -203,7 +130,7 @@ class ViewerSessionCoordinatorTest {
 
         assertSame(posts, prepared)
         assertEquals(0, providerCalls)
-        assertTrue(requiresViewerPostResolution(viable, ViewerStreamSource.CODEX))
+        assertTrue(session.requiresViewerPostResolution(viable, ViewerStreamSource.CODEX))
     }
 
     @Test
@@ -254,8 +181,8 @@ class ViewerSessionCoordinatorTest {
         assertTrue(listOf(local, remote, progressive, preview, episode).all(::hasUsableViewerMedia))
         val mediaLess = samplePost(SourceKey.PIXIV, preview = blank, full = null)
         assertFalse(hasUsableViewerMedia(mediaLess))
-        assertTrue(requiresViewerPostResolution(mediaLess, ViewerStreamSource.RECENTS))
-        assertTrue(requiresViewerPostResolution(mediaLess.copy(id = PostId(SourceKey.DANBOORU, "2")), ViewerStreamSource.RECENTS))
+        assertTrue(session.requiresViewerPostResolution(mediaLess, ViewerStreamSource.RECENTS))
+        assertTrue(session.requiresViewerPostResolution(mediaLess.copy(id = PostId(SourceKey.DANBOORU, "2")), ViewerStreamSource.RECENTS))
     }
 
     @Test

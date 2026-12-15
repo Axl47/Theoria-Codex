@@ -49,6 +49,8 @@ class Rule34PahealSourceAdapter(
         supportsSortTop = false,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = false,
+        mediaLinksExpire = true,
+        listingOmitsPages = false,
         animatedTerm = AnimatedSearchTerm(SearchTerm("animated")),
     )
 

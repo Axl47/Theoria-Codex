@@ -89,6 +89,8 @@ private class FakeRelatedAdapter(
         supportsSortTop = false,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = false,
+        mediaLinksExpire = false,
+        listingOmitsPages = false,
     )
 
     override suspend fun relatedPosts(seed: PostId, limit: Int): List<Post> {

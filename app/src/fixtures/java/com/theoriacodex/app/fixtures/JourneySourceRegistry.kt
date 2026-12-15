@@ -34,7 +34,12 @@ class JourneySourceRegistry(
 
     private inner class FixtureAdapter(override val sourceKey: SourceKey, private val posts: List<Post>) :
         SourceAdapter, CreatorPostsSourceAdapter, RelatedPostsSourceAdapter {
-        override val capabilities = SourceCapabilities(true, true, true, true, true, supportsGroupedIncludeTagsServerSide = true)
+        override val capabilities = SourceCapabilities(
+            true, true, true, true, true,
+            mediaLinksExpire = sourceKey != SourceKey.PIXIV && sourceKey != SourceKey.NHENTAI,
+            listingOmitsPages = sourceKey == SourceKey.NHENTAI || sourceKey == SourceKey.HITOMI,
+            supportsGroupedIncludeTagsServerSide = true,
+        )
         override suspend fun search(query: Query, pageToken: String?): Page<Post> {
             requests += Request(sourceKey, query, pageToken)
             if (sourceKey == failingSource) throw java.io.IOException("Fixture source unavailable")

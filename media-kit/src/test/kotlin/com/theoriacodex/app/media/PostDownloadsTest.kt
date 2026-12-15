@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.data.repository.CacheSettings
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +36,7 @@ class PostDownloadsTest {
         ))))
         val scope = CoroutineScope(SupervisorJob())
         try {
-            val downloads = PostDownloads(context, file, scope, { CacheSettings() }, { it }, { _, _ -> Result.success(Unit) }, sourcesReady = {})
+            val downloads = PostDownloads(context, file, scope, { CacheSettings() }, { MediaLookupSources.None }, { it }, { _, _ -> Result.success(Unit) }, sourcesReady = {})
 
             assertTrue(downloads.removeNow(setOf(2), deleteFiles = false))
             assertEquals(listOf(3L), store.load().flatMap { batch -> batch.items.map(PostDownloadItem::id) })
@@ -47,7 +48,7 @@ class PostDownloadsTest {
     @Test fun `enqueuing a post download hides the title and page address when app lock is on`() = runBlocking {
         val prefs = context.getSharedPreferences("app_lock", Context.MODE_PRIVATE)
         val post = testPost(title = "Private Title").copy(pageUrl = "https://example.test/posts/private")
-        val backend = AndroidPostDownloadBackend(context, { CacheSettings() }, { it }, { _, _ -> Result.success(Unit) })
+        val backend = AndroidPostDownloadBackend(context, { CacheSettings() }, { MediaLookupSources.None }, { it }, { _, _ -> Result.success(Unit) })
         val manager = context.getSystemService(DownloadManager::class.java)
 
         prefs.edit(commit = true) { putBoolean("enabled", false) }

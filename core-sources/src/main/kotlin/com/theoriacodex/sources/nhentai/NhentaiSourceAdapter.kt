@@ -67,6 +67,8 @@ class NhentaiSourceAdapter(
         supportsSortTop = true,
         supportsSortRandom = true,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = false,
+        listingOmitsPages = true,
     )
 
     override val supportedSearchScopes: Set<FacetedSearchScope> = NHENTAI_FACETS.searchScopes

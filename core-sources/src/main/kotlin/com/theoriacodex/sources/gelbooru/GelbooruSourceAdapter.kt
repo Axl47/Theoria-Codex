@@ -88,6 +88,8 @@ private class GelbooruFamilyAdapter(
         supportsSortTop = true,
         supportsSortRandom = false,
         supportsExcludeTagsServerSide = true,
+        mediaLinksExpire = true,
+        listingOmitsPages = false,
         supportsGroupedIncludeTagsServerSide = site.orGroup != null,
         requiresExactTags = site.exactTags,
         animatedTerm = AnimatedSearchTerm(SearchTerm("animated")),

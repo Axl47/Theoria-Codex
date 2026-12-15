@@ -11,6 +11,11 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 
 internal object ViewerOwnerTestData {
+    val mediaLookup = MediaLookupSources(
+        expiringLinks = SourceKey.builtIns.toSet() - SourceKey.PIXIV - SourceKey.NHENTAI,
+        omittedPages = setOf(SourceKey.NHENTAI, SourceKey.HITOMI),
+    )
+
     fun request(key: ViewerMediaKey, distance: Int = 2) =
         ViewerPrefetchRequest(key, distance, decode = false)
 
@@ -22,6 +27,7 @@ internal object ViewerOwnerTestData {
         context = ViewerLaunchContext(queryHash = "query:$id", startIndex = startIndex,
             streamSource = ViewerStreamSource.SEARCH, scrollOffsetHint = 0),
         sessionId = id,
+        mediaLookup = mediaLookup,
     )
 
     fun post(
