@@ -9,6 +9,7 @@ import com.theoriacodex.data.repository.SmartRuleCodec
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
+import com.theoriacodex.data.repository.SERIES_ENTRY_MOVED_ORDER
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.storage.RecentSearchPayloadCodec
 import com.theoriacodex.domain.model.Codex
@@ -120,7 +121,12 @@ class RoomProfileBackupStore(
         known.forEach {
             series.mergeRestoredEntry(id.source.id, id.address, it.entry.address, it.read, it.position, it.length, it.lastReadAtEpochMs, it.entry.memo, it.pageOffset, it.entry.season)
         }
-        series.insertEntries(missing.map { (if (onDevice.isEmpty()) it else it.copy(sourceOrder = NOT_LISTED)).toEntity(id) })
+        series.insertEntries(
+            missing.map {
+                val restoredOrder = if (it.sourceOrder == SERIES_ENTRY_MOVED_ORDER) SERIES_ENTRY_MOVED_ORDER else NOT_LISTED
+                (if (onDevice.isEmpty()) it else it.copy(sourceOrder = restoredOrder)).toEntity(id)
+            },
+        )
     }
 
     private fun shelfId(name: String): Long = shelves.shelfNamed(name) ?: shelves.insertShelf(SeriesShelfEntity(0, name))

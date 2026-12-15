@@ -156,6 +156,9 @@ public interface SeriesDao {
     @Query("UPDATE series SET last_opened_entry = NULL WHERE source = :source AND address = :address")
     void clearLastOpenedEntry(String source, String address);
 
+    @Query("UPDATE series SET attempted_at_epoch_ms = :at WHERE source = :source AND address = :address")
+    void markAttempted(String source, String address, long at);
+
     @Upsert void upsertSeries(SeriesEntity entity);
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) void upsertEntries(List<SeriesEntryEntity> entities);

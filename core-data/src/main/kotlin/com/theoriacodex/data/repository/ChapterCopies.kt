@@ -38,6 +38,35 @@ internal fun <T> Iterable<T>.copyGroups(number: (T) -> Float?, group: (T) -> Str
         rows.size > 1 && groups.none(String::isEmpty) && groups.toSet().size == rows.size
     }
 
+internal fun <T> List<T>.copiesKnown(delisted: List<T>, number: (T) -> Float?, group: (T) -> String?): Map<Float, List<T>> {
+    val carried = mapNotNullTo(HashSet()) { copyKey(number(it), group(it)) }
+    val named = delisted.distinctBy { copyKey(number(it), group(it)) }.filter { row -> copyKey(number(row), group(row))?.let { it !in carried } == true }
+    return (this + named).copyGroups(number, group)
+}
+
+internal fun <T> List<T>.chapters(copies: Map<Float, List<T>>, number: (T) -> Float?): List<List<T>> {
+    val emitted = HashSet<Float>()
+    return mapNotNull { row ->
+        val key = number(row)?.chapterKey
+        val group = key?.let(copies::get) ?: return@mapNotNull listOf(row)
+        group.takeIf { emitted.add(key) }
+    }
+}
+
+internal fun <T> List<T>.knownChapters(
+    kind: SeriesKind,
+    delisted: List<T>,
+    firstSeen: (T) -> Long,
+    number: (T) -> Float?,
+    group: (T) -> String?,
+): List<List<T>> {
+    val copies = if (kind == SeriesKind.MANGA) copiesKnown(delisted.sortedBy(firstSeen), number, group) else emptyMap()
+    return chapters(copies, number)
+}
+
+private fun copyKey(number: Float?, group: String?): Pair<Float, String>? =
+    number?.let { key -> groupLabel(group).takeIf(String::isNotEmpty)?.let { key.chapterKey to it } }
+
 private fun List<StoredSeriesEntry>.representative(
     preferredGroup: String?,
     anchored: StoredSeriesEntry?,
