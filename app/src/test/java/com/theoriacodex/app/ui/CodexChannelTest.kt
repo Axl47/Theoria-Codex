@@ -50,7 +50,7 @@ class CodexChannelTest {
         val (posts, context) = launched.last()
         assertEquals("codex:$smartId" to 0, context.queryHash to context.startIndex)
         assertNull(context.removableCodexId())
-        val viewer = testViewerOwner()
+        val viewer = testViewerOwner(scopeOverride = scope)
         viewer.replaceSession(ViewerSession(posts.map(::post), context, startsChannel = true))
         assertTrue(viewer.state.value.controls.slideshow)
         assertEquals(0, viewer.state.value.currentPageIndex)

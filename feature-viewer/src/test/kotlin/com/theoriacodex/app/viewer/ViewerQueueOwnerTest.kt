@@ -9,6 +9,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -23,8 +24,8 @@ class ViewerQueueOwnerTest {
     private val stream = listOf(post("a"), post("b"), post("c"))
 
     @Test fun `a queued post is played once, by the Viewer on top, even with two Viewers open (ADR 0260)`() = runTest {
-        val top = followed(testViewerOwner(queue = queue), "top")
-        val covered = followed(testViewerOwner(queue = queue), "covered")
+        val top = followed(testViewerOwner(scopeOverride = backgroundScope, queue = queue), "top")
+        val covered = followed(testViewerOwner(scopeOverride = backgroundScope, queue = queue), "covered")
         covered.onAction(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = true))
         queue.add(post("x"))
         assertEquals(listOf("a", "b", "c"), covered.order())
@@ -38,7 +39,7 @@ class ViewerQueueOwnerTest {
     }
 
     @Test fun `playing a queued post while the queue reports back at once leaves one consistent order (ADR 0260)`() = runTest {
-        val owner = followed(testViewerOwner(queue = queue), "reentry")
+        val owner = followed(testViewerOwner(scopeOverride = backgroundScope, queue = queue), "reentry")
         queue.add(post("x"))
         queue.add(post("y"))
         owner.onAction(ViewerAction.SelectPage(owner.pageOf("x")))
@@ -48,7 +49,7 @@ class ViewerQueueOwnerTest {
     }
 
     @Test fun `a post queued for the post on screen is taken off the queue without moving`() = runTest {
-        val owner = followed(testViewerOwner(queue = queue), "inplace")
+        val owner = followed(testViewerOwner(scopeOverride = backgroundScope, queue = queue), "inplace")
         queue.playNext(stream[0])
         assertTrue(queue.entries.value.isEmpty())
         assertEquals(listOf("a", "b", "c"), owner.order())
@@ -65,21 +66,21 @@ class ViewerQueueOwnerTest {
         assertTrue("the queued neighbour's lookup started", queued.id in started)
     }
 
-    private fun kotlinx.coroutines.test.TestScope.followed(owner: ViewerViewModel, id: String): ViewerViewModel {
+    private fun TestScope.followed(owner: ViewerViewModel, id: String): ViewerViewModel {
         owner.replaceSession(session(id, stream))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { owner.followQueue() }
         return owner
     }
 
     @Test fun `a Viewer without a session leaves the shared queue alone (ADR 0260)`() = runTest {
-        val empty = testViewerOwner(queue = queue)
+        val empty = testViewerOwner(scopeOverride = backgroundScope, queue = queue)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { empty.followQueue() }
         queue.add(post("x"))
         assertEquals(listOf("x"), queue.entries.value.map { it.post.id.sourcePostId })
     }
 
     @Test fun `a Viewer hidden before its session arrives stays hidden and does not own the queue (ADR 0260)`() {
-        val owner = testViewerOwner(queue = queue)
+        val owner = testViewerOwner(scopeOverride = TestScope(), queue = queue)
         owner.onAction(ViewerAction.SetBlocker(ViewerBlocker.HIDDEN, active = true))
         owner.replaceSession(session("late", stream))
         assertFalse(owner.state.value.queueOwner)

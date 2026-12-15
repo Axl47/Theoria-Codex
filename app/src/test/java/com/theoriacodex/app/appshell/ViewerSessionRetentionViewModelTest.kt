@@ -10,6 +10,7 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import kotlinx.coroutines.test.TestScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,7 +22,7 @@ class ViewerSessionRetentionViewModelTest {
         val holder = ViewerSessionRetentionViewModel()
         val retained = viewerSession(postId = "bridge")
         holder.retain(retained)
-        val owner = testViewerOwner(SavedStateHandle())
+        val owner = testViewerOwner(SavedStateHandle(), scopeOverride = TestScope())
 
         assertTrue(holder.handoffTo(owner, retained.sessionId))
 
@@ -40,8 +41,8 @@ class ViewerSessionRetentionViewModelTest {
         val exitingClaim = exitingSession.sessionId
         holder.retain(exitingSession)
         holder.retain(reentrySession)
-        val exitingOwner = testViewerOwner(SavedStateHandle())
-        val reentryOwner = testViewerOwner(SavedStateHandle())
+        val exitingOwner = testViewerOwner(SavedStateHandle(), scopeOverride = TestScope())
+        val reentryOwner = testViewerOwner(SavedStateHandle(), scopeOverride = TestScope())
 
         assertEquals(false, holder.handoffTo(exitingOwner, exitingClaim))
         assertNull(exitingOwner.session.value)
@@ -66,7 +67,7 @@ class ViewerSessionRetentionViewModelTest {
 
         holder.clear()
         assertNull(holder.session.value)
-        val owner = testViewerOwner(SavedStateHandle())
+        val owner = testViewerOwner(SavedStateHandle(), scopeOverride = TestScope())
         assertEquals(false, holder.handoffTo(owner, initial.sessionId))
         assertNull(owner.session.value)
     }

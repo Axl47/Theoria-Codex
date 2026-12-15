@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.theoriacodex.app.viewer.ViewerViewModel
 import com.theoriacodex.app.viewer.testViewerOwner
+import kotlinx.coroutines.test.TestScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -77,7 +78,7 @@ class RouteOwnerLifecycleTest {
 
     @Test
     fun `the shell's Viewer slot empties when the Viewer's owner is cleared`() {
-        val owner = testViewerOwner(SavedStateHandle())
+        val owner = testViewerOwner(SavedStateHandle(), scopeOverride = TestScope())
         val slot = RouteOwnerSlot<ViewerViewModel>().apply { publish(owner) }
 
         assertSame(owner, slot.current)
