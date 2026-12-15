@@ -11,18 +11,12 @@ import com.theoriacodex.app.comments.CommentsLoading
 import com.theoriacodex.app.comments.PostCommentsController
 import com.theoriacodex.domain.model.keepingListingDataOf
 import com.theoriacodex.app.comments.UnsupportedCommentsLoader
-import com.theoriacodex.app.ui.state.AppRouteSavedStateKeys
 import com.theoriacodex.app.ui.state.RouteStateOwner
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerChromeState
 import com.theoriacodex.app.viewer.state.ViewerEffect
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
-import com.theoriacodex.app.viewer.state.ViewerMediaState
 import com.theoriacodex.domain.model.ViewerPlaybackMode
-import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
-import com.theoriacodex.app.viewer.state.ViewerPrefetchRequest
-import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
-import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
@@ -36,19 +30,13 @@ import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.app.viewer.state.viewerChannelNowMs
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.coroutines.launchRecorded
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
-import com.theoriacodex.app.media.admission.AdmissionConsumer
-import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,40 +59,26 @@ fun interface ViewerPostResolver {
     fun requiresResolution(post: Post): Boolean = false
 }
 
-fun interface ViewerMediaPrefetcher {
-    suspend fun prefetch(
-        session: ViewerSessionIdentity,
-        media: ViewerMediaState,
-        request: ViewerPrefetchRequest,
-        role: StateFlow<AdmissionRole>,
-        hold: suspend () -> Unit,
-    ): ViewerPrefetchResult
-}
-
 class ViewerViewModel(
-    private val savedStateHandle: SavedStateHandle,
+    savedStateHandle: SavedStateHandle,
     private val postResolver: ViewerPostResolver,
-    private val mediaPrefetcher: ViewerMediaPrefetcher,
+    mediaPrefetcher: ViewerMediaPrefetcher,
     private val playbackModeProvider: () -> ViewerPlaybackMode,
     scopeOverride: CoroutineScope? = null,
     commentsLoader: CommentsLoading = UnsupportedCommentsLoader,
-    private val admission: MediaAdmission = MediaAdmission.shared,
+    admission: MediaAdmission = MediaAdmission.shared,
     private val queue: ViewerQueue = ViewerQueue(),
 ) : ViewModel(), RouteStateOwner<ViewerUiState, ViewerAction, ViewerEffect.Route> {
     private val lock = Any()
     private val workScope = scopeOverride ?: viewModelScope
     private val effectChannel = Channel<ViewerEffect.Route>(capacity = Channel.BUFFERED)
-    private val sessionJobs = mutableMapOf<ViewerWorkKey, Job>()
+    private val resolutionJobs = mutableMapOf<PostId, Job>()
     private val recordedVisiblePosts = mutableSetOf<PostId>()
-    private val prefetchConsumers = mutableMapOf<ViewerPrefetchTarget, AdmissionConsumer>()
-    private val spoolRoles = mutableMapOf<ViewerPrefetchTarget, MutableStateFlow<AdmissionRole>>()
-    private var desiredPrefetchTargets = emptySet<ViewerPrefetchTarget>()
-    private val downloadingSpools = mutableMapOf<ViewerMediaKey, Job>()
-    private val prefetchLedger = ViewerPrefetchLedger()
     private val firstMediaShown = MutableStateFlow(false)
     private var lastCurrentPostId: PostId? = null
 
-    private val mutableState = MutableStateFlow(restoredViewerState(savedStateHandle))
+    private val savedState = ViewerSavedState(savedStateHandle)
+    private val mutableState = MutableStateFlow(savedState.restoredViewerState())
     override val state: StateFlow<ViewerUiState> = mutableState.asStateFlow()
     private val mutableChrome = MutableStateFlow(ViewerChromeState())
     val chrome: StateFlow<ViewerChromeState> = mutableChrome.asStateFlow()
@@ -117,6 +91,15 @@ class ViewerViewModel(
     val session: StateFlow<ViewerSession?> = mutableSession.asStateFlow()
 
     val comments = PostCommentsController(commentsLoader, workScope, beforeFirstFetch = ::awaitFirstMediaShown)
+    private val prefetches = ViewerPrefetchCoordinator(
+        lock = lock,
+        mediaPrefetcher = mediaPrefetcher,
+        admission = admission,
+        workScope = workScope,
+        state = mutableState::value,
+        awaitFirstMediaShown = ::awaitFirstMediaShown,
+        awaitCurrentSettled = ::awaitCurrentSettled,
+    )
 
     suspend fun followQueue() {
         queue.entries.collect { entries -> onAction(queueChanged(entries)) }
@@ -130,26 +113,11 @@ class ViewerViewModel(
         get() = state.value.takeIf { current -> current.pages.isEmpty() }?.session
 
     val restorationRequest: ViewerRestorationRequest?
-        get() = pendingRestoration?.let { identity ->
-            ViewerRestorationRequest(
-                session = identity,
-                selectedPostId = decodeViewerPostId(savedStateHandle[ViewerSavedStateKeys.SELECTED_POST]),
-                orderedPostIds = savedStateHandle.get<ArrayList<String>>(ViewerSavedStateKeys.ORDERED_POSTS)
-                    .orEmpty().mapNotNull(::decodeViewerPostId),
-                selectedMediaIndex = savedStateHandle[ViewerSavedStateKeys.MEDIA_INDEX] ?: 0,
-                recentsSection = savedStateHandle.get<String>(ViewerSavedStateKeys.RECENTS_SECTION)?.let { encoded ->
-                    com.theoriacodex.data.repository.RecentPostSection.entries.firstOrNull { it.name == encoded }
-                },
-                selectedPositionMs = savedStateHandle.get<Long>(ViewerSavedStateKeys.POSITION_MS)?.takeIf {
-                    savedStateHandle.get<String>(ViewerSavedStateKeys.POSITION_POST) == savedStateHandle.get<String>(ViewerSavedStateKeys.SELECTED_POST) &&
-                        savedStateHandle.get<String>(ViewerSavedStateKeys.POSITION_SESSION) == identity.value
-                },
-            )
-        }
+        get() = pendingRestoration?.let(savedState::restorationRequest)
 
     override fun onAction(action: ViewerAction) {
         if (action is ViewerAction.QueuePrefetch) {
-            queuePrefetch(action.requests)
+            prefetches.queuePrefetch(action.requests)
             return
         }
         if (action is ViewerAction.RequestPageResolution && !mayResolve(action.postId)) return
@@ -166,7 +134,7 @@ class ViewerViewModel(
             mutableChrome.value = step.chrome
             mutableState.value = reduction.state
             noteVisit(reduction.state)
-            if (reduction.state !== before) persist(reduction.state)
+            if (reduction.state !== before) savedState.persist(reduction.state, mutableSession.value?.context?.recentsSection)
             noteFirstMediaShown(reduction.state)
         }
         reduction.effects.forEach(::handleEffect)
@@ -291,11 +259,8 @@ class ViewerViewModel(
         val listed = state.value.pages.firstOrNull { page -> page.post.id == resolved.id }?.post ?: return
         val post = resolved.keepingListingDataOf(listed)
         synchronized(lock) {
-            val replaced = sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>().filter { it.target.key.postId == post.id }
-            desiredPrefetchTargets -= replaced.map(ViewerWorkKey.Prefetch::target).toSet()
-            admission.batch { replaced.forEach(::cancelPrefetch) }
-            if (recovered) sessionJobs.remove(ViewerWorkKey.Resolution(post.id))?.cancel()
-            prefetchLedger.forget(post.id)
+            prefetches.forget(post.id)
+            if (recovered) resolutionJobs.remove(post.id)?.cancel()
         }
         state.value.session?.let { identity ->
             onAction(ViewerAction.ResolutionCompleted(identity, post, System.currentTimeMillis(), recovered))
@@ -342,7 +307,7 @@ class ViewerViewModel(
         val current = state.value
         if (from != null && from.value != current.session?.value) return
         noteWatchedPoint(post, progress)
-        if (current.currentPage?.post?.id == post.id) current.session?.let { savePosition(it, post.id, progress.positionMs) }
+        if (current.currentPage?.post?.id == post.id) current.session?.let { savedState.savePosition(it, post.id, progress.positionMs) }
         val reporting = reportingSession ?: return
         if (reporting.posts.none { it.id == post.id } && state.value.pages.none { it.post.id == post.id }) return
         workScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -364,7 +329,7 @@ class ViewerViewModel(
             mutableChrome.value = ViewerChromeState(visible = !retainPresentation)
             mutableState.value = if (retainPresentation) current.closingPresentation() else ViewerUiState.Empty.copy(visit = current.visit, blockers = current.blockers)
             noteVisit(mutableState.value)
-            clearSavedState()
+            savedState.clearSavedState()
         }
     }
 
@@ -389,10 +354,10 @@ class ViewerViewModel(
         val desired = setOfNotNull(current.currentPage?.post?.id) + neighbours.map { it.post.id }
         val obsolete = synchronized(lock) {
             val collectingLateServers = current.pages.filter { it.resolution.status == ViewerResolutionStatus.RESOLVED }.mapTo(HashSet()) { it.post.id }
-            sessionJobs.keys.filterIsInstance<ViewerWorkKey.Resolution>().filter { it.postId !in desired && it.postId !in collectingLateServers }
-                .onEach { sessionJobs.remove(it)?.cancel() }
+            resolutionJobs.keys.filter { it !in desired && it !in collectingLateServers }
+                .onEach { resolutionJobs.remove(it)?.cancel() }
         }
-        obsolete.forEach { key -> onAction(ViewerAction.ResolutionCancelled(session, key.postId)) }
+        obsolete.forEach { postId -> onAction(ViewerAction.ResolutionCancelled(session, postId)) }
         requestCurrentPageResolution(current)
         neighbours
             .filter { it.resolution.status == ViewerResolutionStatus.IDLE }
@@ -411,7 +376,7 @@ class ViewerViewModel(
     }
 
     private fun launchResolution(effect: ViewerEffect.ResolvePost) {
-        launchSessionJob(ViewerWorkKey.Resolution(effect.postId)) {
+        workScope.launchSessionJob(lock, resolutionJobs, effect.postId) {
             awaitResolutionTurn(effect.postId)
             onAction(ViewerAction.ResolutionStarted(effect.session, effect.postId))
             val started = TimeSource.Monotonic.markNow()
@@ -467,53 +432,6 @@ class ViewerViewModel(
         return post
     }
 
-    private fun launchPrefetch(
-        session: ViewerSessionIdentity,
-        request: ViewerPrefetchRequest,
-        media: ViewerMediaState,
-    ) {
-        val key = ViewerWorkKey.Prefetch(request.target)
-        if (media.kind != ViewerMediaKind.GIF && prefetchLedger.isDownloaded(request.target)) {
-            launchSessionJob(key, undispatched = true) {
-                awaitFirstMediaShown()
-                runPrefetch(session, request, media, MutableStateFlow(request.role))
-            }
-            return
-        }
-        if (media.kind == ViewerMediaKind.GIF || media.kind == ViewerMediaKind.UGOIRA) {
-            val role = MutableStateFlow(request.role)
-            spoolRoles[request.target] = role
-            launchSessionJob(key, undispatched = true) {
-                if (media.kind == ViewerMediaKind.GIF) {
-                    awaitCurrentSettled()
-                    runSpoolPrefetch(session, request, media, role, ::awaitCurrentSettled)
-                } else {
-                    awaitFirstMediaShown()
-                    runSpoolPrefetch(session, request, media, role)
-                }
-            }.invokeOnCompletion {
-                synchronized(lock) { spoolRoles.remove(request.target, role) }
-            }
-            return
-        }
-        val transfer = admission.transfer()
-        val consumer = transfer.join(request.role)
-        prefetchConsumers[request.target] = consumer
-        launchSessionJob(key, undispatched = true) {
-            awaitFirstMediaShown()
-            transfer.withTurn { runPrefetch(session, request, media, MutableStateFlow(request.role)) }
-        }.invokeOnCompletion {
-            consumer.close()
-            synchronized(lock) { prefetchConsumers.remove(request.target, consumer) }
-        }
-    }
-
-    private fun cancelPrefetch(key: ViewerWorkKey.Prefetch) {
-        prefetchConsumers.remove(key.target)?.close()
-        spoolRoles -= key.target
-        sessionJobs.remove(key)?.cancel()
-    }
-
     private fun noteVisit(state: ViewerUiState) = synchronized(visit) {
         if (visit.value.media != state.currentMedia?.key) startVisit(state.currentMedia?.key)
     }
@@ -534,43 +452,6 @@ class ViewerViewModel(
         }
     }
 
-    private suspend fun runSpoolPrefetch(
-        session: ViewerSessionIdentity,
-        request: ViewerPrefetchRequest,
-        media: ViewerMediaState,
-        role: StateFlow<AdmissionRole>,
-        hold: suspend () -> Unit = {},
-    ) {
-        val job = currentCoroutineContext().job
-        synchronized(lock) { downloadingSpools[request.key] = job }
-        try {
-            runPrefetch(session, request, media, role, hold)
-        } finally {
-            synchronized(lock) { downloadingSpools.remove(request.key, job) }
-        }
-    }
-
-    private suspend fun runPrefetch(
-        session: ViewerSessionIdentity,
-        request: ViewerPrefetchRequest,
-        media: ViewerMediaState,
-        role: StateFlow<AdmissionRole>,
-        hold: suspend () -> Unit = {},
-    ) {
-        currentCoroutineContext().ensureActive()
-        synchronized(lock) {
-            if (request.target !in desiredPrefetchTargets) throw CancellationException("Prefetch superseded")
-        }
-        val result = runCatchingPreservingCancellation {
-            mediaPrefetcher.prefetch(session, media, request, role, hold).also { currentCoroutineContext().ensureActive() }
-        }.getOrElse {
-            ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
-        }
-        synchronized(lock) {
-            if (state.value.session == session) prefetchLedger.record(request.target, result)
-        }
-    }
-
     private suspend fun awaitFirstMediaShown() {
         if (firstMediaShown.value) return
         withTimeoutOrNull(firstMediaWaitMs(state.value.series)) { firstMediaShown.first { shown -> shown } }
@@ -582,114 +463,10 @@ class ViewerViewModel(
         withTimeoutOrNull(firstMediaWaitMs(state.value.series)) { combine(firstMediaShown, mutableState, ::ready).first { it } }
     }
 
-    private fun queuePrefetch(requests: List<ViewerPrefetchRequest>) {
-        synchronized(lock) {
-            val current = state.value
-            val session = current.session ?: return
-            fun mediaFor(key: ViewerMediaKey) = current.pages.firstOrNull { page -> page.post.id == key.postId }
-                ?.media?.getOrNull(key.mediaIndex)?.takeIf { media -> media.key == key }
-            val wanted = requests.asSequence()
-                .filterNot(prefetchLedger::isDone)
-                .distinctBy(ViewerPrefetchRequest::key)
-                .mapNotNull { request -> mediaFor(request.key)?.let { media -> request to media } }
-                .toList()
-            val wantedTargets = wanted.map { (request, _) -> request.target }.toSet()
-            val downloadingKeys = downloadingSpools.filter { (key, job) -> key == current.currentMedia?.key && job.isActive }.keys
-            val prefetches = sessionJobs.keys.filterIsInstance<ViewerWorkKey.Prefetch>()
-            desiredPrefetchTargets = wantedTargets + prefetches.map(ViewerWorkKey.Prefetch::target).filter { target -> target.key in downloadingKeys }
-            val roles = wanted.associate { (request, _) -> request.target to request.role }
-            admission.batch {
-                prefetches.filterNot { key -> key.target in desiredPrefetchTargets }.forEach(::cancelPrefetch)
-                prefetchConsumers.forEach { (target, consumer) -> consumer.role = roles[target] ?: AdmissionRole.ACTIVE }
-                spoolRoles.forEach { (target, role) -> role.value = roles[target] ?: AdmissionRole.ACTIVE }
-                wanted.sortedByDescending { (request, _) -> request.role }.forEach { (request, media) ->
-                    if (ViewerWorkKey.Prefetch(request.target) !in sessionJobs) launchPrefetch(session, request, media)
-                }
-            }
-        }
-    }
-
-    private fun launchSessionJob(
-        key: ViewerWorkKey,
-        undispatched: Boolean = false,
-        block: suspend CoroutineScope.() -> Unit,
-    ): Job =
-        synchronized(lock) {
-            workScope.launchRecorded(
-                record = { job ->
-                    sessionJobs.put(key, job)?.cancel()
-                    job.invokeOnCompletion { synchronized(lock) { sessionJobs.remove(key, job) } }
-                },
-                undispatched = undispatched,
-                block = block,
-            )
-        }
-
     private fun cancelSessionJobs() {
-        desiredPrefetchTargets = emptySet()
-        prefetchLedger.clear()
-        prefetchConsumers.values.toList().forEach(AdmissionConsumer::close)
-        prefetchConsumers.clear()
-        spoolRoles.clear()
-        sessionJobs.values.toList().forEach(Job::cancel)
-        sessionJobs.clear()
-    }
-
-    private fun persist(rendered: ViewerUiState) {
-        val current = rendered.forOriginalNavigation()
-        val session = current.session ?: run {
-            clearSavedState()
-            return
-        }
-        saveIfChanged(AppRouteSavedStateKeys.VIEWER_SESSION_ID, session.value)
-        saveIfChanged(ViewerSavedStateKeys.QUERY_HASH, session.queryHash)
-        saveIfChanged(ViewerSavedStateKeys.STREAM_KEY, session.streamKey)
-        val mediaIndex = current.currentPage?.targetMediaIndex ?: 0
-        saveIfChanged(ViewerSavedStateKeys.MEDIA_INDEX, mediaIndex)
-        current.currentPage?.let { page ->
-            saveIfChanged(ViewerSavedStateKeys.SELECTED_POST, encodeViewerPostId(page.post.id))
-            val positionSaved = savedStateHandle.get<String>(ViewerSavedStateKeys.POSITION_POST) == encodeViewerPostId(page.post.id) &&
-                savedStateHandle.get<String>(ViewerSavedStateKeys.POSITION_SESSION) == session.value
-            if (!positionSaved) {
-                (current.series as? ViewerSeries.Watching)?.startPositionsMs?.get(page.post.id)
-                    ?.let { savePosition(session, page.post.id, it) } ?: clearSavedPosition()
-            }
-            saveIfChanged(
-                ViewerSavedStateKeys.ORDERED_POSTS,
-                ArrayList(viewerRestorationWindow(current.pages, current.currentPageIndex)
-                    .map { encodeViewerPostId(it.post.id) }),
-            )
-            saveIfChanged(ViewerSavedStateKeys.RECENTS_SECTION, mutableSession.value?.context?.recentsSection?.name)
-        }
-    }
-
-    private fun savePosition(session: ViewerSessionIdentity, postId: PostId, positionMs: Long) {
-        saveIfChanged(ViewerSavedStateKeys.POSITION_SESSION, session.value)
-        saveIfChanged(ViewerSavedStateKeys.POSITION_POST, encodeViewerPostId(postId))
-        saveIfChanged(ViewerSavedStateKeys.POSITION_MS, positionMs)
-    }
-
-    private fun clearSavedPosition() {
-        savedStateHandle.remove<String>(ViewerSavedStateKeys.POSITION_SESSION)
-        savedStateHandle.remove<String>(ViewerSavedStateKeys.POSITION_POST)
-        savedStateHandle.remove<Long>(ViewerSavedStateKeys.POSITION_MS)
-    }
-
-    private fun <T> saveIfChanged(key: String, value: T) {
-        if (!savedStateHandle.contains(key) || savedStateHandle.get<T>(key) != value) {
-            savedStateHandle[key] = value
-        }
-    }
-
-    private fun clearSavedState() {
-        savedStateHandle.remove<String>(AppRouteSavedStateKeys.VIEWER_SESSION_ID)
-        savedStateHandle.remove<String>(ViewerSavedStateKeys.QUERY_HASH)
-        savedStateHandle.remove<String>(ViewerSavedStateKeys.STREAM_KEY)
-        savedStateHandle.remove<Int>(ViewerSavedStateKeys.MEDIA_INDEX)
-        savedStateHandle.remove<String>(ViewerSavedStateKeys.SELECTED_POST)
-        savedStateHandle.remove<ArrayList<String>>(ViewerSavedStateKeys.ORDERED_POSTS)
-        savedStateHandle.remove<String>(ViewerSavedStateKeys.RECENTS_SECTION)
-        clearSavedPosition()
+        prefetches.cancelAll()
+        resolutionJobs.values.toList().forEach(Job::cancel)
+        resolutionJobs.clear()
     }
 
     override fun onCleared() {
@@ -721,49 +498,6 @@ class ViewerViewModel(
             }
         }
     }
-
-    private sealed interface ViewerWorkKey {
-        data class Resolution(val postId: PostId) : ViewerWorkKey
-        data class Prefetch(val target: ViewerPrefetchTarget) : ViewerWorkKey
-    }
-}
-
-private data class ViewerPrefetchTarget(val key: ViewerMediaKey, val streamLabel: String?)
-
-private val ViewerPrefetchRequest.target get() = ViewerPrefetchTarget(key, streamLabel)
-
-private val ViewerPrefetchRequest.role: AdmissionRole get() = when {
-    distance <= 0 -> AdmissionRole.ACTIVE
-    distance <= VIEWER_NEXT_SWIPE_DISTANCE -> AdmissionRole.NEXT_SWIPE
-    else -> AdmissionRole.DISTANT_PREFETCH
-}
-
-private class ViewerPrefetchLedger {
-    private val downloaded = mutableSetOf<ViewerPrefetchTarget>()
-    private val decoded = mutableSetOf<ViewerPrefetchTarget>()
-    private val settled = mutableSetOf<ViewerPrefetchTarget>()
-
-    fun isDownloaded(target: ViewerPrefetchTarget) = target in downloaded
-
-    fun isDone(request: ViewerPrefetchRequest) = request.target.let { target ->
-        target in settled || (target in downloaded && !(request.decode && target !in decoded))
-    }
-
-    fun record(key: ViewerPrefetchTarget, result: ViewerPrefetchResult) {
-        when (result.outcome) {
-            ViewerPrefetchOutcome.WARMED -> downloaded += key
-            ViewerPrefetchOutcome.SKIPPED, ViewerPrefetchOutcome.FAILED -> settled += key
-        }
-        if (result.decoded) decoded += key
-    }
-
-    fun forget(postId: PostId) {
-        listOf(downloaded, decoded, settled).forEach { keys -> keys.removeAll { target -> target.key.postId == postId } }
-    }
-
-    fun clear() {
-        listOf(downloaded, decoded, settled).forEach(MutableSet<ViewerPrefetchTarget>::clear)
-    }
 }
 
 internal fun viewerResolutionTimeoutMs(series: ViewerSeries?): Long =
@@ -778,7 +512,6 @@ internal const val VIEWER_NEXT_EPISODE_BUFFER_MS = 50_000L
 internal const val VIEWER_NEXT_EPISODE_MIN_RESOLUTION_MS = 6_000L
 internal const val VIEWER_RESOLUTION_TIMEOUT_MS = 15_000L
 internal const val VIEWER_SERIES_RESOLUTION_TIMEOUT_MS = 60_000L
-internal const val VIEWER_NEXT_SWIPE_DISTANCE = 1
 internal const val VIEWER_PREFETCH_READY_WAIT_MS = 1_500L
 internal const val VIEWER_CHAPTER_READY_WAIT_MS = 30_000L
 internal const val VIEWER_GIF_HOLD_MAX_MS = 30_000L
@@ -810,18 +543,6 @@ private val ViewerUiState.currentMediaSettled: Boolean
 internal fun firstMediaWaitMs(series: ViewerSeries?): Long =
     if (series is ViewerSeries.Reading) VIEWER_CHAPTER_READY_WAIT_MS else VIEWER_PREFETCH_READY_WAIT_MS
 
-internal object ViewerSavedStateKeys {
-    const val QUERY_HASH = "viewer_query_hash"
-    const val STREAM_KEY = "viewer_stream_key"
-    const val MEDIA_INDEX = "viewer_media_index"
-    const val SELECTED_POST = "viewer_selected_post"
-    const val ORDERED_POSTS = "viewer_ordered_posts"
-    const val RECENTS_SECTION = "viewer_recents_section"
-    const val POSITION_SESSION = "viewer_position_session"
-    const val POSITION_POST = "viewer_position_post"
-    const val POSITION_MS = "viewer_position_ms"
-}
-
 internal fun ViewerSession.toViewerSessionIdentity(): ViewerSessionIdentity {
     return ViewerSessionIdentity(
         value = sessionId,
@@ -851,16 +572,3 @@ private fun ViewerSession.resolutionRequiredPostIds(
     .asSequence()
     .filter { post -> requiresResolution(post) || requiresViewerPostResolution(post, context.streamSource) }
     .mapTo(linkedSetOf(), Post::id)
-
-private fun restoredViewerState(savedStateHandle: SavedStateHandle): ViewerUiState {
-    val sessionId = savedStateHandle.get<String>(AppRouteSavedStateKeys.VIEWER_SESSION_ID)
-        ?.takeIf(String::isNotBlank)
-        ?: return ViewerUiState.Empty
-    return ViewerUiState(
-        session = ViewerSessionIdentity(
-            value = sessionId,
-            queryHash = savedStateHandle[ViewerSavedStateKeys.QUERY_HASH],
-            streamKey = savedStateHandle[ViewerSavedStateKeys.STREAM_KEY],
-        ),
-    )
-}

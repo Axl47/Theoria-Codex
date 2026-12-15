@@ -9,6 +9,7 @@ import com.theoriacodex.app.viewer.decodeViewerPostId
 import com.theoriacodex.app.viewer.encodeViewerPostId
 import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.app.viewer.requiresLazyMediaResolution
+import com.theoriacodex.data.repository.HLS_MIME
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.PageFraction
 import com.theoriacodex.data.repository.SeriesRepository
@@ -425,6 +426,19 @@ class SeriesReaderTest {
         assertEquals(emptyMap<String, String>(), offline.headers)
         assertEquals(listOf("English"), offline.subtitles.map { it.label })
         assertTrue(offline.subtitles.single().url.endsWith("1.vtt"))
+    }
+
+    @Test
+    fun aDownloadedEpisodeOpensWithItsExtraAudioTracksWhileItsExtensionIsGone_adr_0298() = runTest {
+        fun saved(mime: String, label: String? = null) = ImageRef(url = null, localPath = null, mime = mime, label = label)
+        val media = listOf(saved("video/mp4", "1080p"), saved(HLS_MIME, "English"), saved("video/mp2t"), saved("audio/mp4", "Audio 2"), saved("text/vtt", "English"))
+        store().save(downloadedEpisodePostOf(media), media, seriesOfflineOwner(anime)) { ref, file -> file.writeText("bytes"); ref.mime }
+        val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(anime, "Title")), listOf(episode(1, 0))), { error("No extension may load") }))
+
+        val offline = checkNotNull(reader.resolve(seriesQueryHash(anime), PostId(anime.source, "/e1"))).media.single().streams.single()
+
+        assertEquals(listOf("English" to "1.m3u8", "Audio 2" to "3.m4a"), offline.audioTracks.map { it.label to it.url.substringAfterLast('/') })
+        assertEquals(listOf("4.vtt"), offline.subtitles.map { it.url.substringAfterLast('/') })
     }
 
     private fun downloadedEpisodePostOf(media: List<ImageRef>) =

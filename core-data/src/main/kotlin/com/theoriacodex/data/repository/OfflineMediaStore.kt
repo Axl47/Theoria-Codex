@@ -194,6 +194,7 @@ class OfflineMediaStore internal constructor(
         var kept = partial.keep(CancellationException("The save was stopped"))
         try {
             val saving = runCatchingExceptionsPreservingCancellation {
+                partial.tail?.let { partials.matchTail(staged, it) }
                 val finished = partials.finished(staged, media, partial.reuses)
                 partial.onReused(finished.size)
                 val stagedMedia = stage(staged, media, parallel, finished) { ref, file -> acquire(ref, file).also { if (file.isFile) partials.sync(file) } }
@@ -530,8 +531,11 @@ class PartialSave(
     val identity: String,
     val keep: (Throwable) -> Boolean,
     val reuses: (ImageRef) -> Boolean = { true },
+    val tail: PartialTail? = null,
     val onReused: suspend (Int) -> Unit = {},
 )
+
+class PartialTail(val from: Int, val identity: String)
 
 class OfflineMediaAdmission internal constructor(
     internal val owner: String,

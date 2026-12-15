@@ -26,6 +26,8 @@ interface SeriesTransport {
 
     fun subtitle(bytes: ByteArray, vararg locations: String): String?
 
+    fun webvttSegment(bytes: ByteArray): Boolean
+
     fun decodable(codecs: String?): Boolean
 
     fun freeBytes(): Long
@@ -73,13 +75,24 @@ class BodyTooLarge(url: String) : IOException("The response from $url is too lar
 
 sealed interface HlsPlaylist
 
-data class HlsMultivariant(val variants: List<HlsVariant>, val audio: List<HlsRendition>) : HlsPlaylist
+data class HlsMultivariant(
+    val variants: List<HlsVariant>,
+    val audio: List<HlsRendition>,
+    val subtitles: List<HlsRendition> = emptyList(),
+) : HlsPlaylist
 
-data class HlsVariant(val url: String, val bandwidth: Int, val audioGroup: String?, val codecs: String?, val resolution: String?) {
+data class HlsVariant(
+    val url: String,
+    val bandwidth: Int,
+    val audioGroup: String?,
+    val codecs: String?,
+    val resolution: String?,
+    val subtitleGroup: String? = null,
+) {
     val height: Int? get() = resolution?.substringAfter('x', "")?.toIntOrNull()
 }
 
-data class HlsRendition(val url: String?, val group: String, val name: String?, val default: Boolean)
+data class HlsRendition(val url: String?, val group: String, val name: String?, val default: Boolean, val language: String? = null)
 
 data class HlsMedia(val segments: List<HlsSegment>, val ended: Boolean, val protected: Boolean, val gaps: Boolean = false) : HlsPlaylist
 

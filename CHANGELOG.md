@@ -32,6 +32,8 @@
 - Link a creator's profiles across sources from ⋮ › Linked profiles on a Creator page. A linked creator opens one page with their posts from every profile, follows and unfollows as one, and shows as one entry in Followed with one new-post count. Unlinking separates the profiles again, and links are kept in backups. The Share icon on a Creator page moved into the same ⋮ menu.
 - Download anime episodes from the Series page, the Following tab's hold menu and the download menu (Next 5 unwatched, All unwatched, All), at your Download quality, with the subtitle files the source offers. If one of the source's streams is down, the next one is used. A downloaded episode plays offline, even with its extension disabled, shows in Library › Offline storage as episodes offline, and counts in the storage chart.
 - An episode download cut off by a lost connection, an expired link or the app closing picks up where it stopped instead of starting over, unless the source changed the file. What is already downloaded counts in the Offline total, and is deleted when you cancel the download.
+- Downloaded episodes keep every audio track and the subtitles built into the stream, not only separate subtitle files, so you can switch between them offline. An episode whose sound is a separate track can now be downloaded.
+- An anime you follow can download its new episodes by itself, on Wi-Fi and other unmetered networks: turn on Download new episodes in its page's download menu. A download you start always goes first, and an episode it interrupts continues afterwards from where it stopped.
 - Anime whose extension splits them into seasons now open instead of saying seasons aren't supported. The episode list's header names the season and switches between them, each season keeps its own episode progress under one follow, and the download menu acts on the season you're viewing.
 - Shelves for followed series: hold a series in Following, or use ⋮ › Shelves on its page, to put it on your own shelves or make a new one, then tap the shelf's chip in Following to see only its series; hold a chip to rename or delete it. Shelves are kept in backups.
 - Importing a Mihon, TachiyomiJ2K, Aniyomi or Anikku backup turns its categories into shelves.
@@ -69,6 +71,11 @@
 
 ### Fixed
 
+- After the phone's clock was set back, automatic backup could stop, or delete the backup it had just saved. It could also stop after one backup timed out.
+- Settings could show Pixiv as not connected right after you signed in.
+- Playing a queued post while you browse More like this no longer reorders your feed: the next swipe goes on from the post you opened it on. Before, it could go back to posts you had already passed.
+- More like this on a feed post you played from the queue goes on with your feed afterwards. Before, the Viewer could stop at the last related post.
+- TalkBack now reads a failed search's error aloud when it appears. Before, only For You and creator pages did.
 - Closing a post you opened from a creator's page and going Back again at once no longer shows the first Viewer without its controls or ignores the next Back.
 - Pressing Back twice quickly in a Viewer that has no card to return to now goes back two screens. Before, the second press was lost. A Back pressed while the Viewer closes for a search, a creator's page or another post now also waits until it is gone.
 - In the Viewer, a post that failed to load while you were swiping to it now shows its error, with Retry when it can be tried again, instead of loading forever. A Channel skips such a post at once instead of waiting 30 seconds.
@@ -94,6 +101,16 @@
 - Restored Codex source and language filters are no longer cleared while a Codex is still loading.
 - A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
 - A download asked for while that series or chapter was being deleted is no longer lost.
+- Play and More like this Codex on a Smart Codex use all of its posts right after the app starts. Before, posts matched by a Picture Tag or as look-alikes could be missing.
+- A Smart Codex of look-alikes now says when picture matching failed, instead of saying it isn't ready yet.
+- A new profile's For You starts from trending tags again, instead of from searches saved in another profile. A saved search shapes a profile's For You once that profile has run it, or has liked or saved a post with its tag.
+- One saved post with a missing save date no longer keeps For You from learning from the rest of your Library.
+- Videos whose file leaves their length unknown or damaged no longer show a made-up duration, such as 49 days.
+- Some WebM videos that showed no duration now show it.
+- The notification for downloads waiting on an extension now appears as soon as that extension is off and goes away as soon as it is back on. Before, it changed only when a download ran, and could stay after the extension was on again.
+- When a storage problem interrupts downloading, downloads that had already failed are still reported.
+- A download that keeps failing for at least three days now stops retrying and is reported as failed. Before, it stayed queued forever. One that waits for an extension you turned off stays queued.
+- If the app closes in the middle of switching a series' source, the old source's downloads are now removed at the next start. Before, they stayed and kept taking up storage.
 
 ## [2.3.0] - 2026-12-05
 

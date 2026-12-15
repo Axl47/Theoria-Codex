@@ -68,7 +68,7 @@ class SeriesDependencies(
     }
 
     suspend fun switchSource(from: SeriesId, source: SeriesSource, to: Series) =
-        repository.switchSource(from, source, to, downloads::deleteSeries)
+        repository.switchSource(from, source, to, downloads::promiseRemoval, downloads::withdrawRemoval, downloads::deleteSeries)
 }
 
 val SeriesDependencies?.extensionAlertsOrNone: StateFlow<ExtensionAlerts>

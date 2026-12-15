@@ -138,7 +138,7 @@ sealed interface ViewerMediaError {
     ) : ViewerMediaError
 }
 
-data class ViewerRelatedNavigation(val anchor: PostId, val postIds: List<PostId>)
+data class ViewerRelatedNavigation(val anchor: PostId, val postIds: List<PostId>, val openedOn: PostId = anchor)
 
 data class ViewerRelatedBranch(
     val navigation: ViewerRelatedNavigation? = null,

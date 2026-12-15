@@ -29,7 +29,8 @@ Edits are cheap and results stay current without a button, at the cost of a dela
 
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/LiveSearchScheduler.kt`: `LiveSearchDelays`, `LiveSearchScheduler`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSettlement.kt`: `SearchSettlement`
-- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchViewModel.kt`: `scheduleLiveSearch`, `scheduleMixedSearch`, `selectMode`, `stageDraftEdit`, `runAfterRestoration`, `applyDraft`, `commitTagInput`, `SearchAcceptance`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchViewModel.kt`: `scheduleLiveSearch`, `scheduleMixedSearch`, `selectMode`, `stageDraftEdit`, `runAfterRestoration`, `applyDraft`, `commitTagInput`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchRequestRunner.kt`: `SearchAcceptance`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchDirectGallery.kt`: `directNhentaiGalleryEffect`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSavedState.kt`: `SearchSavedQueryCodec`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchScreen.kt`: `SearchChromeState`

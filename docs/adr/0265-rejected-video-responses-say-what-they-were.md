@@ -26,7 +26,7 @@ The next export answers "what was the response" without a debugger, for the feed
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoHttpDataSource.kt`: `AbandoningHttpDataSource.responseStatus`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoPlaybackInfrastructure.kt`: `VideoPlaybackInfrastructure.bind`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/search/FeedMediaComponents.kt`: `rememberFeedPreviewPlayerState`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoTiming`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayback.kt`: `ViewerVideoTiming`
 
 ## Guarded by
 

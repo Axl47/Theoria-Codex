@@ -72,7 +72,7 @@ class PictureTagger(
         if (!ready) flowOf(PredictedTagIndex.Empty) else combine(stored(), flow { emit(baseRates()) }, ::PredictedTagIndex)
     }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, PredictedTagIndex.Empty)
 
-    suspend fun loadedLibrary(): PredictedTagIndex {
+    override suspend fun loadedLibrary(): PredictedTagIndex {
         val installation = store.installation.value ?: return PredictedTagIndex.Empty
         val index = library.value.takeIf { it !== PredictedTagIndex.Empty } ?: PredictedTagIndex(signatures.predictedTags(store.id), baseRates())
         return if (store.installation.value == installation) index else PredictedTagIndex.Empty

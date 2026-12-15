@@ -89,7 +89,7 @@ private fun parseMoovDuration(
         }
         val child = readBoxHeader(window, childOffset)
             ?: return ContainerDurationParseResult.Unsupported(ContainerDurationUnsupportedReason.MALFORMED)
-        if (child.type == TYPE_MVHD) return parseMovieHeader(window.bytes, childOffset, child.headerSize)
+        if (child.type == TYPE_MVHD) return parseMovieHeader(window.bytes, childOffset, child)
         val next = childOffset.toLong() + child.size
         if (next <= childOffset) {
             return ContainerDurationParseResult.Unsupported(ContainerDurationUnsupportedReason.MALFORMED)
@@ -107,14 +107,23 @@ private fun parseMoovDuration(
 private fun parseMovieHeader(
     bytes: ByteArray,
     boxOffset: Int,
-    headerSize: Int,
+    header: BoxHeader,
 ): ContainerDurationParseResult {
-    val content = boxOffset + headerSize
+    val content = boxOffset + header.headerSize
     if (content >= bytes.size) return ContainerDurationParseResult.NeedMoreData
-    return when (bytes[content].toInt() and 0xFF) {
-        0 -> parseMovieHeaderVersionZero(bytes, content)
-        1 -> parseMovieHeaderVersionOne(bytes, content)
-        else -> ContainerDurationParseResult.Unsupported(ContainerDurationUnsupportedReason.MALFORMED)
+    val version = bytes[content].toInt() and 0xFF
+    val fieldsSize = when (version) {
+        0 -> MOVIE_HEADER_V0_BYTES
+        1 -> MOVIE_HEADER_V1_BYTES
+        else -> return ContainerDurationParseResult.Unsupported(ContainerDurationUnsupportedReason.MALFORMED)
+    }
+    return when {
+        header.size - header.headerSize < fieldsSize -> {
+            ContainerDurationParseResult.Unsupported(ContainerDurationUnsupportedReason.MALFORMED)
+        }
+        content > bytes.size - fieldsSize -> ContainerDurationParseResult.NeedMoreData
+        version == 0 -> parseMovieHeaderVersionZero(bytes, content)
+        else -> parseMovieHeaderVersionOne(bytes, content)
     }
 }
 
@@ -122,20 +131,24 @@ private fun parseMovieHeaderVersionZero(
     bytes: ByteArray,
     content: Int,
 ): ContainerDurationParseResult {
-    if (content > bytes.size - 20) return ContainerDurationParseResult.NeedMoreData
     val timescale = readUnsignedInt(bytes, content + 12)
-    val duration = BigInteger.valueOf(readUnsignedInt(bytes, content + 16))
-    return scaleDuration(duration, timescale)
+    val duration = readUnsignedInt(bytes, content + 16)
+    if (duration == UNKNOWN_DURATION_V0) {
+        return ContainerDurationParseResult.Unsupported(ContainerDurationUnsupportedReason.MISSING_DURATION)
+    }
+    return scaleDuration(BigInteger.valueOf(duration), timescale)
 }
 
 private fun parseMovieHeaderVersionOne(
     bytes: ByteArray,
     content: Int,
 ): ContainerDurationParseResult {
-    if (content > bytes.size - 32) return ContainerDurationParseResult.NeedMoreData
     val timescale = readUnsignedInt(bytes, content + 20)
-    val duration = BigInteger(1, bytes.copyOfRange(content + 24, content + 32))
-    return scaleDuration(duration, timescale)
+    val durationBytes = bytes.copyOfRange(content + 24, content + 32)
+    if (durationBytes.all { byte -> byte == ALL_BITS_SET }) {
+        return ContainerDurationParseResult.Unsupported(ContainerDurationUnsupportedReason.MISSING_DURATION)
+    }
+    return scaleDuration(BigInteger(1, durationBytes), timescale)
 }
 
 private fun scaleDuration(duration: BigInteger, timescale: Long): ContainerDurationParseResult {
@@ -193,6 +206,10 @@ private data class BoxHeader(
 
 private const val BOX_HEADER_BYTES = 8
 private const val EXTENDED_BOX_HEADER_BYTES = 16
+private const val MOVIE_HEADER_V0_BYTES = 20
+private const val MOVIE_HEADER_V1_BYTES = 32
+private const val UNKNOWN_DURATION_V0 = 0xFFFF_FFFFL
+private const val ALL_BITS_SET = 0xFF.toByte()
 private const val TYPE_FTYP = "ftyp"
 private const val TYPE_MOOV = "moov"
 private const val TYPE_MVHD = "mvhd"

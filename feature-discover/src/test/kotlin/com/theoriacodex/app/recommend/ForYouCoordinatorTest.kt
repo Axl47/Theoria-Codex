@@ -6,6 +6,9 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
 import com.theoriacodex.data.repository.InMemoryLikesRepository
+import com.theoriacodex.data.repository.LifetimeStatistics
+import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
@@ -15,6 +18,7 @@ import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
@@ -92,6 +96,19 @@ class ForYouCoordinatorTest {
         val service = testForYouCoordinator(registryOf(warm), likesRepository = liked(SourceKey.GELBOORU, "cloud"))
         assertEquals(listOf(listOf("cloud")), service.lanes(request(service)).map { it.tags })
         assertEquals(0, warm.trendingRequests)
+    }
+
+    @Test fun `a profile with nothing but the device's saved searches starts from trending lanes (ADR 0297)`() = runTest {
+        val adapter = FakeAdapter(SourceKey.GELBOORU).apply { trendingCandidates = listOf(TagSuggestion("sky", "tag", null)) }
+        val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null, null)
+        val inputs = tagAffinityInputs(
+            likes = emptyList(), libraryPosts = emptyList(), savedTags = emptyList(),
+            savedSearches = listOf(SavedSearchEntry("s", "Rivers", RecentSearchEntry(rivers, "h", 0L), 0L)),
+            statistics = LifetimeStatistics(), nowEpochMs = 0L,
+        )
+        val service = testForYouCoordinator(registryOf(adapter), tagAffinity = inputs)
+
+        assertEquals(listOf(listOf("sky")), service.lanes(request(service)).map { it.tags })
     }
 
     @Test fun `a profile that only keeps Codex posts gets lanes from them, not trending`() = runTest {

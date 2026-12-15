@@ -45,7 +45,7 @@ class ExtensionImagesTest {
 
     @Test
     fun `a page gets the address the source builds for it, tagged with the source`() {
-        assertTrue(Regex("https://cdn\\.test/data/chapter-hash/data/1\\.jpg#mihon=custom_mihon_1\\.[0-9a-f]{32}").matches(serverImages.pageAddress(chapter, page)!!))
+        assertTrue(Regex("https://cdn\\.test/data/chapter-hash/data/1\\.jpg#mihon=custom_mihon_1\\.[0-9a-f]{32}/0").matches(serverImages.pageAddress(chapter, page)!!))
     }
 
     @Test

@@ -30,10 +30,10 @@ internal class MihonImages(
     private val imageUrls = SharedFlights<String, String>()
 
     fun pageAddress(chapter: SChapter, page: Page): String? = if (page.imageUrl != null) {
-        host.images.tag(key, source.imageCall(page).request().url.toString())
+        host.images.tag(key, source.imageCall(page).request().url, "${page.index}")
     } else {
         val names = page.url.takeIf(String::isNotBlank)?.let { it.toHttpUrlOrNull() ?: source.baseUrl.toHttpUrlOrNull()?.resolve(it) }
-        names?.let { host.images.tag(key, it.toString(), "${page.index}/${chapter.url}") }
+        names?.let { host.images.tag(key, it, "${page.index}/${chapter.url}") }
     }
 
     fun remember(address: String, page: Page) {
@@ -41,13 +41,21 @@ internal class MihonImages(
     }
 
     override fun fetch(address: String, url: HttpUrl, data: String?, caller: Call): Response {
-        if (data == null) {
-            val page = pages[address]
-            return (if (page != null) source.imageCall(page) else source.imageCall(url.toString())).executeFor(caller)
-        }
+        if (data == null) return source.imageCall(url).executeFor(caller)
+        if ('/' !in data) return (pages[address]?.let(source::imageCall) ?: forgottenPageCall(url, data.toInt())).executeFor(caller)
         val page = unresolvedPage(address, data, caller)
         val (call, named) = page.imageCall(address, caller)
         return fetched(call, caller) { synchronized(page) { if (page.imageUrl == named) page.imageUrl = null } }
+    }
+
+    private fun forgottenPageCall(url: HttpUrl, index: Int): Call =
+        rebuiltCall(Page(index, imageUrl = url.toString()))?.takeIf { it.request().url == url } ?: source.imageCall(url)
+
+    @Suppress("SwallowedException")
+    private fun rebuiltCall(page: Page): Call? = try {
+        source.imageCall(page)
+    } catch (failure: Exception) {
+        null
     }
 
     private fun unresolvedPage(address: String, data: String, caller: Call): Page = pages[address] ?: run {

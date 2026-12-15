@@ -75,6 +75,8 @@ open class FakeSeriesTransport(
     override fun subtitle(bytes: ByteArray, vararg locations: String): String? =
         if (bytes.isEmpty()) null else sniffedSubtitleMimeType(bytes) ?: locations.firstNotNullOfOrNull(::subtitleMimeType)
 
+    override fun webvttSegment(bytes: ByteArray): Boolean = bytes.decodeToString().startsWith("WEBVTT")
+
     override fun decodable(codecs: String?): Boolean = decodable.invoke(codecs)
 
     override fun freeBytes(): Long = free

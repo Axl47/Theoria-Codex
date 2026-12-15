@@ -17,6 +17,7 @@ import com.theoriacodex.domain.series.SeriesSource
 import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 
@@ -50,35 +51,68 @@ internal class StoredSeriesFake(private val stored: List<StoredSeries>, private 
     override suspend fun recordProgress(id: SeriesId, entryAddress: String, position: Long, length: Long?, pageOffset: Float?) = Unit
 }
 
-internal open class EpisodeDownloadHarness(root: File, entries: List<StoredSeriesEntry>, scope: TestScope, val transport: FakeSeriesTransport) {
+internal class MovingSeriesFake(
+    private val catalog: StoredSeriesFake,
+    private val pause: suspend () -> Unit = {},
+) : SeriesRepository by catalog {
+    val gone = mutableSetOf<SeriesId>()
+    override suspend fun series(id: SeriesId) = catalog.series(id).takeIf { id !in gone }
+    override suspend fun moveSeries(from: SeriesId, to: Series, entries: List<SeriesEntry>): Boolean {
+        pause()
+        gone += from
+        pause()
+        return true
+    }
+}
+
+internal open class EpisodeDownloadHarness(
+    root: File,
+    entries: List<StoredSeriesEntry>,
+    scope: TestScope,
+    val transport: FakeSeriesTransport,
+    stored: List<StoredSeries> = listOf(StoredSeries(Series(SERIES, "Title"))),
+    repository: SeriesRepository = StoredSeriesFake(stored, entries),
+) {
     var streams: () -> List<MediaStream> = { emptyList() }
     var mediaCalls = 0
+    var sourceLookups = 0
+    var onLookup: () -> Unit = {}
+    var now = 0L
+    var off: Set<SourceKey> = emptySet()
+    val scheduled = mutableListOf<String>()
     val store = OfflineMediaStore(root.resolve("downloads"), StandardTestDispatcher(scope.testScheduler))
     val downloads = SeriesDownloads(
         store = store,
         queueFile = root.resolve("queue.json"),
-        repository = StoredSeriesFake(listOf(StoredSeries(Series(SERIES, "Title"))), entries),
+        repository = repository,
         source = { key ->
+            sourceLookups++
+            onLookup()
             MediaSource(key) { entry ->
                 mediaCalls++
                 if (entry.address == "/p1") EntryMedia.Pages(listOf(ImageRef(url = "https://video.test/p1.png", localPath = null, mime = null))) else EntryMedia.Streams(streams())
-            }
+            }.takeIf { key !in off }
         },
         covers = { null },
         transport = transport,
         scheduler = object : DownloadScheduler {
-            override suspend fun schedule(automatic: Boolean) = Unit
+            override suspend fun schedule(automatic: Boolean) {
+                scheduled += if (automatic) "automatic" else "user"
+            }
 
             override suspend fun ensureScheduled(automatic: Boolean) = Unit
         },
         deleteAfterReading = { false },
         files = AtomicJsonFileStore(StandardTestDispatcher(scope.testScheduler)),
+        clock = { now },
     )
 
     suspend fun drain(entry: String = "/e1", onProgress: suspend (DrainProgress) -> Unit = {}): DrainResult {
         downloads.download(SERIES, listOf(entry))
         return downloads.drain(automatic = false, onProgress)
     }
+
+    suspend fun queued(id: SeriesId = SERIES): Set<String> = downloads.states(id).first().filterValues { it is ChapterDownload.Queued }.keys
 
     suspend fun saved(entry: String = "/e1"): Post = checkNotNull(downloads.chapter(SERIES, entry))
 

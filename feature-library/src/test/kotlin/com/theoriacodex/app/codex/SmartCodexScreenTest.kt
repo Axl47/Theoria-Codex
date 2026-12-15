@@ -150,6 +150,23 @@ class SmartCodexScreenTest {
         compose.runOnIdle { assertEquals(listOf(post.id, other.id), members?.map(Post::id)) }
     }
 
+    @Test fun `an open Smart Codex says whether picture matching failed or is not ready (ADR 0257)`() {
+        val likeness = object : PictureLikeness by PictureLikeness.None {
+            override val ready = MutableStateFlow(true)
+        }
+        val predicted = MutableStateFlow(PredictedTagIndex.Empty)
+        var message: String? = null
+        compose.setContent {
+            message = rememberSmartCodexMembers(
+                listOf(post), SmartCodexRule(lookAlike = post.id), predicted, likeness, LibraryScope("main", emptySet()),
+            ).message
+        }
+        compose.runOnIdle { assertEquals("Picture matching isn't ready yet", message) }
+
+        predicted.value = analysed
+        compose.runOnIdle { assertEquals("Picture matching failed", message) }
+    }
+
     @Test fun `the post sheet hides the look-alike entry until matching is ready`() {
         render(entries = SmartCodexEntries(offerSave = false, lookAlikesReady = false) { _, _ -> }, predicted = analysed)
         openPostSheet()
