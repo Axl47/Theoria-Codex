@@ -257,6 +257,7 @@ class ChangedCoverageTest(unittest.TestCase):
             "static method": "    static PostDao create() {\n        return null;\n    }\n",
             "static initializer": "    static final long STARTED = System.nanoTime();\n",
             "implicit interface initializer": "    long STARTED = System.nanoTime();\n",
+            "identifier field initializer": "    long STARTED = VALUE;\n",
             "object field initializer": "    Object LOCK = new Object();\n",
             "nested row class": "    final class Row {\n        public Row(long id) {}\n    }\n",
         }

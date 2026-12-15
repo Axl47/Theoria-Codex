@@ -277,9 +277,9 @@ _JAVA_MEMBER_CODE = re.compile(r"\b(?:default|static)\b")
 _JAVA_CONST_FIELD = re.compile(
     r"^\s*(?:(?:public|final)\s+)*(?:String|boolean|byte|short|int|long|char|float|double)\s+"
     r"[A-Za-z_$][A-Za-z0-9_$]*\s*=\s*"
-    r"(?:(?:\s*[+-]?\s*(?:\"\"|''|true|false|\d[\d_]*(?:\.[\d_]+)?[fFdDlL]?|[A-Za-z_$][A-Za-z0-9_$]*))"
+    r"(?:(?:\s*[+-]?\s*(?:\"\"|''|true|false|\d[\d_]*(?:\.[\d_]+)?[fFdDlL]?))"
     r"(?:\s*(?:\+|-|\*|/|%|\||&|\^|<<|>>|>>>)\s*"
-    r"[+-]?\s*(?:\"\"|''|true|false|\d[\d_]*(?:\.[\d_]+)?[fFdDlL]?|[A-Za-z_$][A-Za-z0-9_$]*))*)\s*$"
+    r"[+-]?\s*(?:\"\"|''|true|false|\d[\d_]*(?:\.[\d_]+)?[fFdDlL]?))*)\s*$"
 )
 
 
