@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import android.graphics.Color
 import android.util.Base64
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
@@ -13,6 +14,7 @@ private const val END_CODE = 257
 private const val CODE_BITS = 9
 private const val LITERAL_RUN = 250
 private const val MAX_SUB_BLOCK = 255
+private const val VIEWER_SAMPLE_X_FRACTION = 0.3f
 
 internal fun twoFrameWebp(): ByteArray = InstrumentationRegistry.getInstrumentation().context.assets
     .open("animated/two-frame.webp.b64").bufferedReader().use { it.readText() }.trim().let { Base64.decode(it, Base64.DEFAULT) }
@@ -65,12 +67,24 @@ internal fun twoFrameGif(): ByteArray {
     return out.toByteArray()
 }
 
+internal fun viewerMediaColour(): Int {
+    val screen = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+    return screen.getPixel((screen.width * VIEWER_SAMPLE_X_FRACTION).toInt(), screen.height / 2).also { screen.recycle() }
+}
+
+internal fun literalGifColour(frame: Int): Int = Color.rgb(frame * 37 and 0xFF, frame * 91 and 0xFF, frame * 151 and 0xFF)
+
 internal fun literalGif(width: Int, height: Int, frames: Int): ByteArray = ByteArrayOutputStream().apply {
     write("GIF89a".toByteArray())
     writeShort(width)
     writeShort(height)
     write(byteArrayOf(0xF7.toByte(), 0, 0))
-    repeat(PALETTE_SIZE) { i -> write(byteArrayOf((i * 37).toByte(), (i * 91).toByte(), (i * 151).toByte())) }
+    repeat(PALETTE_SIZE) { frame ->
+        val colour = literalGifColour(frame)
+        write(Color.red(colour))
+        write(Color.green(colour))
+        write(Color.blue(colour))
+    }
     write(byteArrayOf(0x21, 0xFF.toByte(), 0x0B) + "NETSCAPE2.0".toByteArray() + byteArrayOf(3, 1, 0, 0, 0))
     repeat(frames) { frame ->
         write(byteArrayOf(0x21, 0xF9.toByte(), 4, 4))

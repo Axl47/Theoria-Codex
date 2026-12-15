@@ -6,9 +6,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
@@ -65,17 +62,14 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         val cardTag = searchCardTestTag(posts.getValue(SourceKey.PIXIV)[GIF_POST].id)
         waitFor("the GIF's search card is laid out", timeoutMillis = DOWNLOAD_TIMEOUT_MS) { compose.onAllNodesWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(cardTag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
-        waitFor("the Viewer opens on the GIF post") {
-            compose.onAllNodes(isSelected()).fetchSemanticsNodes()
-                .any { it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull() == "Open post journey-$GIF_POST" }
-        }
-        poll("the loading thumbnail shows while nothing has arrived") { mediaColour() == Color.MAGENTA }
+        waitFor("the Viewer opens on the GIF post") { selectedPost() == "journey-$GIF_POST" }
+        poll("the loading thumbnail shows while nothing has arrived") { viewerMediaColour() == Color.MAGENTA }
         server.release()
         val seen = mutableSetOf<Int>()
         val colours = mutableSetOf<Int>()
         poll("the GIF's pixels and position move while its file is still arriving") {
             positionSeconds()?.let(seen::add)
-            colours += mediaColour()
+            colours += viewerMediaColour()
             seen.size >= MOVING_SAMPLES && colours.size > MOVING_SAMPLES && servedBytes() < gifBytes
         }
         assertFalse("no spinner sits over the playing GIF", spinnerShown())
@@ -117,7 +111,7 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         }
         val afterWrap = mutableSetOf<Int>()
         poll("the GIF's pixels move again after the wrap") {
-            afterWrap += mediaColour()
+            afterWrap += viewerMediaColour()
             afterWrap.size > MOVING_SAMPLES
         }
         assertEquals("the loop plays from the spool without downloading again", requestsWhenComplete, requests())
@@ -175,11 +169,6 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         }
     }
 
-    private fun mediaColour(): Int {
-        val screen = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
-        return screen.getPixel((screen.width * SAMPLE_X_FRACTION).toInt(), screen.height / 2).also { screen.recycle() }
-    }
-
     private fun progressSummary(): List<String> = allNodes().filter { it.className?.toString() in PROGRESS_CLASSES || it.rangeInfo != null }.map { "${it.className} visible=${it.isVisibleToUser} type=${it.rangeInfo?.type} at ${it.rangeInfo?.current} ${Rect().also(it::getBoundsInScreen)}" }
 
     private fun spinnerShown(): Boolean = progressNodes().any { it.indeterminate() }
@@ -202,7 +191,6 @@ class ViewerGifStreamingJourneyTest : AppJourneyFixture() {
         const val LATE_SECONDS = 3
         const val SECONDS_PER_MINUTE = 60
         val TIME_LABEL = Regex("""(\d+):(\d{2}) / (\d+):(\d{2})""")
-        const val SAMPLE_X_FRACTION = 0.3f
         const val BYTES_PER_KB = 1_000L
         const val TRACE_LENGTH = 80
         const val SCRUB_FRACTION = 0.1f

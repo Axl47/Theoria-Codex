@@ -43,6 +43,7 @@ internal class BenchMediaServer(
     private val connections = AtomicLong()
     private val affected = ConcurrentHashMap.newKeySet<String>()
     val affectedCards get() = affected.size
+    private val firstRequests = ConcurrentHashMap<String, Long>()
     private val responses = ConcurrentHashMap<String, CopyOnWriteArrayList<Response>>()
     private val workers = Executors.newCachedThreadPool()
     private val acceptor = thread(name = "media-bench-accept", isDaemon = true) {
@@ -64,6 +65,7 @@ internal class BenchMediaServer(
     val baseUrl = "http://127.0.0.1:${server.localPort}"
 
     fun reset() {
+        firstRequests.clear()
         responses.clear()
         connections.set(0)
     }
@@ -72,7 +74,11 @@ internal class BenchMediaServer(
 
     fun connectionCount(): Long = connections.get()
 
+    fun firstRequestAt(path: String): Long? = firstRequests[path]
+
     fun firstResponseAt(): Long? = responses.values.flatten().minOfOrNull { it.openedAtMs }
+
+    fun firstResponseAt(path: String): Long? = responses[path].orEmpty().minOfOrNull { it.openedAtMs }
 
     fun timeline(path: String, sinceMs: Long): JSONArray = JSONArray().apply {
         responses[path].orEmpty().filter { it.openedAtMs >= sinceMs }.forEach { response ->
@@ -123,6 +129,7 @@ internal class BenchMediaServer(
 
     private fun respond(request: Request, output: OutputStream, connectionBucket: TokenBucket?): Boolean {
         val path = request.target.substringBefore('?')
+        firstRequests.putIfAbsent(path, SystemClock.elapsedRealtime())
         val keepAlive = !request.headers["connection"].equals("close", ignoreCase = true)
         val requested = request.headers["range"]?.takeIf { ranges }
         if (videoHost == VideoHost.CHANGED && requested != null && !requested.startsWith("bytes=0-")) affected += path
@@ -320,6 +327,7 @@ internal class BenchMediaServer(
         private fun contentType(name: String): String = when (name.substringAfterLast('.').lowercase()) {
             "mp4" -> "video/mp4"
             "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
             "gif" -> "image/gif"
             "webp" -> "image/webp"
             "m3u8" -> "application/vnd.apple.mpegurl"
