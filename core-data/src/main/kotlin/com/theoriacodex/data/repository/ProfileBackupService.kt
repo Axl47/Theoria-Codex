@@ -2,13 +2,10 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.data.storage.AtomicJsonFileStore
+import com.theoriacodex.data.storage.deleteOrphanedTempFilesOnce
+import com.theoriacodex.data.storage.deleteRegularFiles
 import java.io.File
-import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
 import com.theoriacodex.domain.series.SourceAvailability
@@ -20,6 +17,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -42,17 +40,16 @@ class ProfileBackupService(
     private val siteProfiles: SiteProfileRepository = InMemorySiteProfileRepository(),
     private val extensionRepos: ExtensionRepos? = null,
     private val extensionSources: suspend () -> SourceAvailability = { SourceAvailability() },
+    private val flushPendingWrites: suspend () -> Unit = {},
 ) {
     private val mutex = Mutex()
+    private val journalStore = AtomicJsonFileStore()
 
     suspend fun export(includeRecents: Boolean = true): ByteArray = withContext(Dispatchers.IO) {
         mutex.withLock {
             check(!journalFile.exists()) { "Finish the pending restore before making a backup" }
             val repos = extensionRepos?.repos().orEmpty()
-            if (includeRecents) {
-                readingPositions.flush()
-                statistics?.flush()
-            }
+            flushPendingWrites()
             repeat(3) {
                 val initialSettings = settings.observeSettings().first()
                 val sites = siteProfiles.observeProfiles().first()
@@ -134,6 +131,8 @@ class ProfileBackupService(
 
     suspend fun recoverPendingRestore(): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
+            deleteOrphanedTempFilesOnce(journalFile)
+            deleteRegularFiles(journalFile.absoluteFile.parentFile, LEGACY_JOURNAL_TEMP_FILE)
             if (!journalFile.exists()) return@withLock false
             finish(readJournal())
             true
@@ -194,28 +193,18 @@ class ProfileBackupService(
         }
     }
 
-    private fun writeJournal(pending: PendingRestore) {
+    private suspend fun writeJournal(pending: PendingRestore) {
         val record = buildJsonObject {
             put("applyPreferences", pending.applyPreferences)
             put("selectImportedProfile", pending.selectImportedProfile)
             put("backup", codec.encodeDocument(pending.backup))
-        }.toString().toByteArray(Charsets.UTF_8)
-        require(record.size <= MAX_JOURNAL_BYTES) { "Backup exceeds the 32 MiB metadata limit" }
-        journalFile.parentFile?.mkdirs()
-        val temporary = File.createTempFile("restore-", ".tmp", journalFile.parentFile)
-        try {
-            FileOutputStream(temporary).use { output -> output.write(record); output.fd.sync() }
-            Files.move(temporary.toPath(), journalFile.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            temporary.delete()
         }
+        journalStore.writeIntent(journalFile, record, JsonObject.serializer(), MAX_JOURNAL_BYTES)
     }
 
     private fun readJournal(): PendingRestore {
         require(journalFile.length() <= MAX_JOURNAL_BYTES) { "Restore journal is too large" }
-        val raw = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(journalFile.readBytes())).toString()
+        val raw = journalFile.readBytes().decodeToString(throwOnInvalidSequence = true)
         checkDocumentDepth(raw)
         val record = parseBackupObject(raw)
         require("operationId" !in record) { "This restore was started by version 1.2 or older and can no longer be finished" }
@@ -255,7 +244,9 @@ private fun <T> Map<String, List<T>>.unionByProfile(imported: Map<String, List<T
         (this[profileId].orEmpty() + imported[profileId].orEmpty()).distinct()
     }
 
-private const val MAX_JOURNAL_BYTES = PROFILE_BACKUP_MAX_BYTES + 4_096L
+private const val MAX_JOURNAL_BYTES = PROFILE_BACKUP_MAX_BYTES + 4_096
+
+private val LEGACY_JOURNAL_TEMP_FILE = Regex("restore--?\\d+\\.tmp")
 
 private fun JsonElement.isTrue() = jsonPrimitive.boolean
 

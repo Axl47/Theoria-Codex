@@ -13,6 +13,7 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import okhttp3.OkHttpClient
 
@@ -156,6 +157,8 @@ internal class InFlightVideoHead(
                 if (count == C.RESULT_END_OF_INPUT) break
                 if (!appendBytes(scratch, count)) return false
             }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Throwable) {
             source.cancelActiveCall()
             recordFailure(error)

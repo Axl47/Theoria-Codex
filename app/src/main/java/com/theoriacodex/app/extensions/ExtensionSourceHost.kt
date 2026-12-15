@@ -69,6 +69,8 @@ internal class ExtensionSourceHost : ExtensionSites {
         override suspend fun update(transform: (ExtensionChoices) -> ExtensionChoices) = choices.await().update(transform)
     }
 
+    private lateinit var noBackup: Lazy<File>
+
     private lateinit var installedFolder: Lazy<File>
 
     private lateinit var images: ExtensionImages
@@ -79,13 +81,22 @@ internal class ExtensionSourceHost : ExtensionSites {
 
     val extensions: SeriesExtensions get() = registry.also { watching.value }
 
-    fun attach(application: Application, browsers: ChallengeBrowsers, outages: () -> HostOutageTracker) {
+    fun attach(application: Application, browsers: ChallengeBrowsers, outages: () -> HostOutageTracker, httpClient: () -> OkHttpClient) {
         imageKey = lazy { ExtensionHost.imageKey(application) }
         images = ExtensionImages(imageKey) { key -> source(key, searchAll = false) }
-        installedFolder = lazy { File(application.noBackupFilesDir, INSTALLED_DIRECTORY) }
+        noBackup = lazy { application.noBackupFilesDir }
+        installedFolder = lazy { File(noBackup.value, INSTALLED_DIRECTORY) }
         packages = ExtensionPackages(application, KINDS, installedFolder::value) { if (BuildConfig.DEBUG) application.getExternalFilesDir(DIRECTORY) else null }
         val loader = lazy {
-            ExtensionLoader.installingHost(application, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, AndroidBrowserCookieStore, browsers, outages()) { packages.read(it) }
+            ExtensionLoader.installingHost(
+                application,
+                BuildConfig.VERSION_NAME,
+                BuildConfig.VERSION_CODE,
+                AndroidBrowserCookieStore,
+                browsers,
+                outages(),
+                httpClient,
+            ) { packages.read(it) }
         }
         registry = ExtensionRegistry(
             packages = packages::list,
@@ -137,6 +148,7 @@ internal class ExtensionSourceHost : ExtensionSites {
         packages = packages::list,
         read = packages::read,
         folder = installedFolder.value,
+        health = File(noBackup.value, HEALTH_FILE),
         onChanged = { registry.recheck() },
     )
 
@@ -167,6 +179,7 @@ internal class ExtensionSourceHost : ExtensionSites {
         const val TAG = "ExtensionHost"
         const val DIRECTORY = "mihon-extensions"
         const val INSTALLED_DIRECTORY = "extensions"
+        const val HEALTH_FILE = "extension_health.json"
         val KINDS = listOf(MihonKind, AniyomiKind)
     }
 }

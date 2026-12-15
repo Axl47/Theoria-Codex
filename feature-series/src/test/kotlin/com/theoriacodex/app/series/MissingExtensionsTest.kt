@@ -2,8 +2,10 @@ package com.theoriacodex.app.series
 
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.domain.series.ExtensionAlerts
+import com.theoriacodex.domain.series.ExtensionRepos
 import com.theoriacodex.domain.series.InstalledExtension
 import com.theoriacodex.domain.series.RepoExtension
+import com.theoriacodex.domain.series.RepoListing
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
@@ -31,23 +33,37 @@ class MissingExtensionsTest {
         val dexElsewhere = extension("dex", RepoExtension.Status.OTHER_KEY, SeriesKind.MANGA, 1, 2, repo = "https://other.example")
         val onsen = extension("onsen", RepoExtension.Status.INSTALLED, SeriesKind.ANIME, 1)
 
-        val groups = missingExtensions(listOf(unknown, animeOne, mangaOne, mangaTwo), listOf(dexElsewhere, onsen, dex))
+        val groups = missingExtensions(listOf(unknown, animeOne, mangaOne, mangaTwo), RepoListing(listOf(dexElsewhere, onsen, dex)))
 
         assertEquals(listOf(dex to listOf(mangaOne, mangaTwo), onsen to listOf(animeOne)), groups.offered.map { it.extension to it.series })
         assertEquals(listOf(unknown), groups.unlisted)
     }
 
     @Test
-    fun `extension alerts add series missing their extension to extensions with an update, recount when extensions change, and keep the last count when a read fails (ADR 0221)`() = runTest {
+    fun `a missing series goes to the repo copy the installed extension can update from, though the store lists another repo's copy (ADR 0063, 0292)`() {
+        val kaiju = series(SeriesKind.MANGA, 1, "Kaiju")
+        val firstRepo = extension("dex", RepoExtension.Status.OTHER_KEY, SeriesKind.MANGA, 1)
+        val secondRepo = extension("dex", RepoExtension.Status.UPDATE, SeriesKind.MANGA, 1, repo = "https://second.example")
+
+        val groups = missingExtensions(listOf(kaiju), RepoListing(extensions = listOf(firstRepo), offers = listOf(firstRepo, secondRepo)))
+
+        assertEquals(listOf(secondRepo to listOf(kaiju)), groups.offered.map { it.extension to it.series })
+    }
+
+    @Test
+    fun `extension alerts add series missing their extension to extensions with an update, recount when extensions change, keep the last count when a read fails, and read no repo index (ADR 0221, 0292)`() = runTest {
         fun followed(id: Long) = FollowedSeries(Series(SeriesId(SeriesKind.MANGA.extensionSourceKey(id), "/$id"), "Series $id"), unreadCount = 0)
         var loaded = listOf("custom_mihon_1")
-        val repos = FakeExtensionRepos().apply {
+        val stored = FakeExtensionRepos().apply {
             offered = listOf(
                 extension("dex", RepoExtension.Status.UPDATE, SeriesKind.MANGA, 2),
                 extension("onsen", RepoExtension.Status.UPDATE, SeriesKind.ANIME, 1),
                 extension("kaiju", RepoExtension.Status.INSTALLED, SeriesKind.MANGA, 1),
                 extension("reel", RepoExtension.Status.AVAILABLE, SeriesKind.ANIME, 2),
             )
+        }
+        val repos = object : ExtensionRepos by stored {
+            override suspend fun available(refresh: Boolean): RepoListing = error("The badge reads no repo index")
         }
         val changed = MutableStateFlow(0)
         val alerts = observeExtensionAlerts(
@@ -57,24 +73,24 @@ class MissingExtensionsTest {
             changed,
         ).stateIn(backgroundScope)
 
-        val both = alerts.first { it.updates > 0 }
+        val both = withTimeout(RECOUNT_MS) { alerts.first { it.updates > 0 } }
         assertEquals(ExtensionAlerts(missing = 2, updates = 2), both)
         assertEquals(4, both.count)
         assertEquals(listOf("2 series need their extension", "2 updates"), both.lines)
 
         loaded = listOf("custom_mihon_1", "custom_mihon_2", "custom_mihon_3")
-        repos.offered = repos.offered.map { if (it.name == "dex") it.copy(status = RepoExtension.Status.INSTALLED) else it }
+        stored.offered = stored.offered.map { if (it.name == "dex") it.copy(status = RepoExtension.Status.INSTALLED) else it }
         changed.value++
         val updateOnly = alerts.first { it.missing == 0 && it.updates == 1 }
         assertEquals(listOf("1 update"), updateOnly.lines)
 
-        repos.failing = true
+        stored.failing = true
         changed.value++
         testScheduler.runCurrent()
         assertEquals(updateOnly, alerts.value)
 
-        repos.failing = false
-        repos.offered = repos.offered.map { it.copy(status = RepoExtension.Status.INSTALLED) }
+        stored.failing = false
+        stored.offered = stored.offered.map { it.copy(status = RepoExtension.Status.INSTALLED) }
         changed.value++
         assertEquals(ExtensionAlerts(), withTimeout(RECOUNT_MS) { alerts.first { it.updates == 0 } })
     }

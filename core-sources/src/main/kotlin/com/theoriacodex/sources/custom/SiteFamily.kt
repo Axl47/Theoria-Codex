@@ -1,6 +1,7 @@
 package com.theoriacodex.sources.custom
 
 import com.theoriacodex.domain.adapter.SourceAdapter
+import com.theoriacodex.domain.links.SourceLinks
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.source.ProbeFailure
 import com.theoriacodex.domain.source.ProtocolFamily
@@ -33,6 +34,8 @@ interface SiteFamily {
     val family: ProtocolFamily
 
     suspend fun probe(address: SiteAddress, context: SiteRequestContext): FamilyProbe
+
+    fun links(baseUrl: String): SourceLinks
 
     fun createAdapter(profile: SiteProfile, source: SourceKey, context: SiteRequestContext): SourceAdapter
 }

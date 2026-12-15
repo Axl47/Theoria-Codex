@@ -52,7 +52,7 @@ internal fun TrailTagSheet(source: SourceKey, onDismiss: () -> Unit, onPick: (St
     val suggestions = answered.second.takeIf { answered.first == asked }.orEmpty()
     val focus = remember { FocusRequester() }
     LaunchedEffect(focus) { focus.requestFocus() }
-    ExpandedBottomSheet(onDismiss) {
+    ExpandedBottomSheet(onDismiss, Modifier.feedsViewerActivity()) {
         OutlinedTextField(
             value = input,
             onValueChange = { input = it },

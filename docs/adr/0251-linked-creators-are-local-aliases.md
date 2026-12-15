@@ -76,7 +76,7 @@ only has to write this list.
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a failed page names only the members still paging, and a malformed token is refused plainly (ADR 0251)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a retry that recovers a member clears its failure and keeps the ones left behind (ADR 0251)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a total failure blames sign-in whichever member comes first (ADR 0251)`
-- `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a source change during a linked refresh replaces that refresh (ADR 0251)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a source change during a linked refresh replaces that refresh (ADR 0251)`
 - `app/src/test/java/com/theoriacodex/app/checks/AnnouncePassTest.kt`: `linking two followed creators changes nothing else yet leaves one unit, one alert and one notification naming the creator once (ADR 0251)`
 - `app/src/test/java/com/theoriacodex/app/checks/AnnouncePassTest.kt`: `a linked creator the owner ignored is one Skipped entry naming it once (ADR 0251)`
 - `app/src/test/java/com/theoriacodex/app/checks/AnnouncePassTest.kt`: `an ignored linked creator shows only a title under the app lock (ADR 0251)`
@@ -89,7 +89,7 @@ only has to write this list.
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/FollowedCodexFiltersTest.kt`: `a linked creator is one author option that selects every member (ADR 0251)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `undo anchors name the group, whichever member is tapped (ADR 0251)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a group follow that would pass the limit follows nobody (ADR 0251)`
-- `app/src/test/java/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a linked page reloads once when its supported members change (ADR 0251)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/CreatorProfileViewModelTest.kt`: `a linked page reloads once when its supported members change (ADR 0251)`
 - `app/src/test/java/com/theoriacodex/app/ui/SearchOmniboxCommandsTest.kt`: `a linked pair is one candidate and one recent, resolved before the limit (ADR 0251)`
 - `app/src/test/java/com/theoriacodex/app/ui/SearchOmniboxCommandsTest.kt`: `seen marks reach only the followed members that are rendered (ADR 0251)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `a partly followed group follows the rest on the next tap (ADR 0251)`

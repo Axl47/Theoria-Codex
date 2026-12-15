@@ -7,6 +7,7 @@ import com.theoriacodex.sources.http.ChallengeBrowsers
 import com.theoriacodex.sources.http.HostOutageTracker
 import dalvik.system.DelegateLastClassLoader
 import java.io.File
+import okhttp3.OkHttpClient
 
 class ExtensionRejectedException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -60,9 +61,10 @@ class ExtensionLoader private constructor(private val context: Context, private 
             cookies: BrowserCookieStore,
             browsers: ChallengeBrowsers,
             outages: HostOutageTracker,
+            base: () -> OkHttpClient,
             read: (File) -> ExtensionPackage?,
         ): ExtensionLoader {
-            ExtensionHost.install(application, versionName, versionCode, cookies, browsers, outages)
+            ExtensionHost.install(application, versionName, versionCode, cookies, browsers, outages, base)
             return ExtensionLoader(application, read)
         }
     }

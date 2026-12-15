@@ -55,13 +55,14 @@ class StatisticsWriteBehindTest {
     fun `a stop flush persists exactly what observers saw (ADR 0215)`() = runTest {
         val directory = temporary.newFolder()
         val storeScope = newDataStoreScope()
-        val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = WriteBehind(writeScope))
+        val pendingWrites = WriteBehind(writeScope)
+        val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = pendingWrites)
         repository.recordWatchedPost(MAIN, SourceKey.GELBOORU, setOf(" padded ", "plain"))
         repository.recordSearch(ALT, setOf(SourceKey.GELBOORU), setOf(SearchTerm("plain")))
         repository.addUsage(MAIN, listOf(DailyUsageDuration(LocalDate.of(2025, 12, 31), UsageDurationDelta(totalMs = 4_000L))))
         val seen = repository.observeAllProfiles().first()
 
-        repository.flush()
+        pendingWrites.flushAll()
         storeScope.closeDataStores()
 
         assertEquals(seen, reopened(directory))
@@ -72,12 +73,13 @@ class StatisticsWriteBehindTest {
         val directory = temporary.newFolder()
         val storeScope = newDataStoreScope()
         val store = openStatisticsDataStore(directory, storeScope, FileStoreRecoveryRegistry())
-        val repository = CellStatisticsRepository(store.writeBehind(WriteBehind(writeScope)))
+        val pendingWrites = WriteBehind(writeScope)
+        val repository = CellStatisticsRepository(store.writeBehind(pendingWrites))
         repository.recordWatchedPost(MAIN, SourceKey.GELBOORU, setOf("plain"))
         repository.recordSearch(MAIN, setOf(SourceKey.GELBOORU), setOf(SearchTerm("plain")))
         val seen = repository.observeAllProfiles().first()
 
-        repository.flush()
+        pendingWrites.flushAll()
 
         assertSame(seen, store.value())
         storeScope.closeDataStores()
@@ -119,9 +121,10 @@ class StatisticsWriteBehindTest {
     fun `cancelling during the delay keeps the last written statistics readable (ADR 0215)`() = runTest {
         val directory = temporary.newFolder()
         val storeScope = newDataStoreScope()
-        val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = WriteBehind(writeScope))
+        val pendingWrites = WriteBehind(writeScope)
+        val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = pendingWrites)
         repository.recordWatchedPost(MAIN, SourceKey.GELBOORU, setOf("first"))
-        repository.flush()
+        pendingWrites.flushAll()
         repository.recordWatchedPost(MAIN, SourceKey.GELBOORU, setOf("second"))
 
         writeScope.cancel()
@@ -151,14 +154,15 @@ class StatisticsWriteBehindTest {
         val directory = temporary.newFolder()
         val storeScope = newDataStoreScope()
         val stoppedScope = CoroutineScope(Job().apply { cancel() })
-        val positions = FileBackedReadingPositionRepository(directory, writeBehind = WriteBehind(stoppedScope))
-        val statistics = DataStoreStatisticsRepository(directory, storeScope, writeBehind = WriteBehind(stoppedScope))
+        val pendingWrites = WriteBehind(stoppedScope)
+        val positions = FileBackedReadingPositionRepository(directory, writeBehind = pendingWrites)
+        val statistics = DataStoreStatisticsRepository(directory, storeScope, writeBehind = pendingWrites)
         positions.record(ReadingPosition(PostId(SourceKey.PIXIV, "book"), RecentPostSection.WATCHED, 4, 400L))
         statistics.recordWatchedPost(MAIN, SourceKey.PIXIV, setOf("tag"))
 
         ProfileBackupService(
             InMemorySettingsRepository(), FakeBackupStore(), InMemorySavedSearchRepository(), positions,
-            directory.resolve("restore.json"), statistics = statistics,
+            directory.resolve("restore.json"), statistics = statistics, flushPendingWrites = pendingWrites::flushAll,
         ).export(includeRecents = true)
         storeScope.closeDataStores()
 

@@ -36,6 +36,8 @@ fun List<SavedSearchEntry>.savedFor(search: RecentSearchEntry): SavedSearchEntry
 
 fun RecentSearchEntry.replaysAs(other: RecentSearchEntry): Boolean = replay() == other.replay()
 
+fun List<SavedSearchEntry>.replaying(search: RecentSearchEntry): List<SavedSearchEntry> = filter { it.search.replaysAs(search) }
+
 private data class SearchReplay(val kind: RecentSearchKind, val query: Query, val sources: List<SourceKey>)
 
 private fun RecentSearchEntry.replay() = SearchReplay(

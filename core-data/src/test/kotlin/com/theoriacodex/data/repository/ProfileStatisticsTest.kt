@@ -140,10 +140,11 @@ class ProfileStatisticsTest {
         val directory = temporary.newFolder()
         val storeScope = newDataStoreScope()
         val stopped = CoroutineScope(Job().apply { cancel() })
-        val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = WriteBehind(stopped))
+        val pendingWrites = WriteBehind(stopped)
+        val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = pendingWrites)
         repository.recordAppOpen(MAIN)
         repository.recordAppOpen(ALT)
-        repository.flush()
+        pendingWrites.flushAll()
 
         repository.deleteProfileStatistics(ALT)
         repository.deleteProfileStatistics(ALT)
@@ -179,7 +180,6 @@ class ProfileStatisticsTest {
         withDataStoreScope { scope ->
             val repository = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2026, 6, 2)))
             repository.recordAppOpen(MAIN)
-            repository.flush()
         }
         withDataStoreScope { scope ->
             val reopened = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2026, 6, 2)))
@@ -198,7 +198,6 @@ class ProfileStatisticsTest {
             val repository = DataStoreStatisticsRepository(directory, scope, clock = oldClock)
             repository.recordAppOpen(MAIN)
             assertEquals(1L, repository.observeLifetime(MAIN).first().appOpenCount)
-            repository.flush()
         }
         withDataStoreScope { scope ->
             val reopened = DataStoreStatisticsRepository(directory, scope, clock = oldClock)
@@ -246,7 +245,6 @@ class ProfileStatisticsTest {
             val repository = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2026, 12, 5)))
             assertTrue(requireNotNull(repository.observeYear(ALT, 2026).first()).coverage.hasUndatedLegacyActivity)
             repository.recordAppOpen(ALT)
-            repository.flush()
             val after = requireNotNull(repository.observeYear(ALT, 2026).first())
             assertEquals(1, after.coverage.recordedDays)
             assertTrue(after.coverage.hasUndatedLegacyActivity)

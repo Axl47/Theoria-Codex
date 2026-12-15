@@ -1,6 +1,9 @@
 package com.theoriacodex.app.search
 
+import com.theoriacodex.data.repository.SEARCHED_TERM_ORDER
 import com.theoriacodex.data.repository.SearchedTagKey
+import com.theoriacodex.data.repository.SearchedTagTotal
+import com.theoriacodex.data.repository.searchedTagTotals
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.SearchTerm
@@ -107,17 +110,16 @@ fun rankSearchedTags(
 ): List<SearchTerm> {
     val normalizedPrefix = normalizeMatchToken(prefix)
     if (limit <= 0 || normalizedPrefix.isBlank()) return emptyList()
-    return searchCounts.entries
-        .filter { (key, _) -> key.source in sources && accepts(key.term) }
-        .mapNotNull { (key, count) ->
-            val token = normalizeMatchToken(key.term.value)
-            token.matchQuality(normalizedPrefix)?.let { quality -> SearchedTag(key.term, token, quality, count) }
-        }
-        .groupBy { searched -> searched.term.tagType to searched.token }
-        .map { (_, spellings) -> spellings.minWith(compareByDescending(SearchedTag::count).then(SEARCHED_TERM_ORDER)) }
-        .sortedWith(compareBy(SearchedTag::quality).thenByDescending(SearchedTag::count).thenBy(SearchedTag::token).then(SEARCHED_TERM_ORDER))
+    return searchedTagTotals(searchCounts.filterKeys { key -> key.source in sources && accepts(key.term) })
+        .mapNotNull { total -> total.token.matchQuality(normalizedPrefix)?.let { quality -> quality to total } }
+        .sortedWith(
+            compareBy<Pair<MatchQuality, SearchedTagTotal>> { (quality, _) -> quality }
+                .thenByDescending { (_, total) -> total.count }
+                .thenBy { (_, total) -> total.token }
+                .thenBy(SEARCHED_TERM_ORDER) { (_, total) -> total.term },
+        )
         .take(limit)
-        .map(SearchedTag::term)
+        .map { (_, total) -> total.term }
 }
 
 fun tagSuggestionMatches(suggestion: TagSuggestion, prefix: String): Boolean =
@@ -150,17 +152,4 @@ private data class RankedSuggestion<T>(
     val suggestion: T,
     val quality: MatchQuality,
     val originalIndex: Int,
-)
-
-private val SEARCHED_TERM_ORDER: Comparator<SearchedTag> =
-    compareBy<SearchedTag> { it.term.value != it.term.value.lowercase() }
-        .thenBy { it.term.value }
-        .thenBy { it.term.facet }
-        .thenBy(nullsFirst()) { it.term.sourceNamespace }
-
-private data class SearchedTag(
-    val term: SearchTerm,
-    val token: String,
-    val quality: MatchQuality,
-    val count: Long,
 )

@@ -32,9 +32,6 @@ class SourceEntryPointCompletenessTest {
         BOUNDARY_CLASSES.forEach { name ->
             assertTrue("$name has no public suspending functions", boundary.any { it.owner == name })
         }
-        BOUNDARY_FUNCTIONS.forEach { name ->
-            assertTrue("$name not found", boundary.any { it.kind == Kind.TOP_LEVEL && it.name == name })
-        }
 
         val violations = boundary.mapNotNull { function -> function.violation()?.let { "${function.where}: $it" } }
         assertEquals("boundary functions not written as `= sourceCall {`", emptyList<String>(), violations)
@@ -86,7 +83,6 @@ class SourceEntryPointCompletenessTest {
             val kind = when {
                 "override" in modifiers && "suspend" in modifiers && name in interfaceNames -> Kind.INTERFACE
                 owner != null && "suspend" in modifiers && isPublic -> Kind.CLASS_MEMBER
-                name in BOUNDARY_FUNCTIONS && match.groupValues[1].isEmpty() && "suspend" in modifiers -> Kind.TOP_LEVEL
                 else -> return@mapNotNull null
             }
             BoundaryFunction(file, kind, owner?.first, name, at, match.range.last, match.groupValues[1])
@@ -97,7 +93,7 @@ class SourceEntryPointCompletenessTest {
         val code = codeOnly(text)
     }
 
-    private enum class Kind { INTERFACE, CLASS_MEMBER, TOP_LEVEL }
+    private enum class Kind { INTERFACE, CLASS_MEMBER }
 
     private class BoundaryFunction(
         val file: SourceFile,
@@ -130,8 +126,6 @@ class SourceEntryPointCompletenessTest {
         const val SOURCE_ADAPTER_FILE = "core-domain/src/main/kotlin/com/theoriacodex/domain/adapter/SourceAdapter.kt"
 
         val BOUNDARY_CLASSES = listOf("PixivAuthApi", "PixivTokenCoordinator", "SiteProber", "SiteHealthCheck")
-
-        val BOUNDARY_FUNCTIONS = setOf("fetchGelbooruProfileOwner")
 
         const val CALL_CONTEXT_DECLARATION = "callContext: CoroutineContext = Dispatchers.Default,"
 

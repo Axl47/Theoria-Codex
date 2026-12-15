@@ -3,8 +3,11 @@ package com.theoriacodex.extensionhost
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.extensionSourceKey
 import com.theoriacodex.domain.series.storedRepoAddress
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -93,6 +96,65 @@ class RepoReaderTest {
     fun `a manga store whose extensions list no sources is still read as manga (ADR 0063)`() = runTest {
         val index = RepoReader.read("https://repo.example/quiet/index.pb") { url -> if (url.endsWith("index.pb")) resource("quiet.pb.gz") else throw IOException("404 $url") }
         assertEquals(listOf(SeriesKind.MANGA to "1.6"), index.extensions.map { it.kind to it.libVersion })
+    }
+
+    @Test
+    fun `a list of extensions at an address that is no index min json is refused`() = runTest {
+        val failure = assertFailsWith<SerializationException> {
+            RepoReader.read("https://repo.example/anime/index.json") { legacyIndex.encodeToByteArray() }
+        }
+
+        assertEquals("A list of extensions, not a repo", failure.message)
+    }
+
+    @Test
+    fun `an index min json address read as given goes through the repo json beside it`() = runTest {
+        val site = mapOf("https://repo.example/anime/repo.json" to legacyRepo, "https://repo.example/anime/index.min.json" to legacyIndex)
+        val requested = mutableListOf<String>()
+
+        val index = RepoReader.read("https://repo.example/anime/index.min.json") { url ->
+            requested += url
+            site[url]?.encodeToByteArray() ?: throw IOException("404 $url")
+        }
+
+        assertEquals("Yūzōnō", index.name)
+        assertEquals(2, index.extensions.size)
+        assertEquals(listOf("index.min.json", "repo.json", "index.min.json"), requested.map { it.substringAfterLast('/') })
+    }
+
+    @Test
+    fun `an HTML error page served as a repo fails instead of reading as a repo`() = runTest {
+        assertFailsWith<IllegalArgumentException> {
+            RepoReader.read("https://repo.example/anime/repo.json") { "<!DOCTYPE html><title>404</title>".encodeToByteArray() }
+        }
+    }
+
+    @Test
+    fun `repos naming each other as their newer index are followed once`() = runTest {
+        fun stub(next: String) = """{"index_v2":"$next","meta":{"name":"Loop","signingKeyFingerprint":"$signingKey"}}"""
+        val first = "https://a.example/repo.json"
+        val second = "https://b.example/anime/repo.json"
+        val site = mapOf(first to stub(second), second to stub(first), "https://b.example/anime/index.min.json" to legacyIndex)
+        val requested = mutableListOf<String>()
+
+        val index = RepoReader.read(first) { url ->
+            requested += url
+            site[url]?.encodeToByteArray() ?: throw IOException("404 $url")
+        }
+
+        assertEquals(listOf(first, second, "https://b.example/anime/index.min.json"), requested)
+        assertEquals("https://b.example/anime/apk/aniyomi-all.animeonsen-v16.12.apk", index.extensions.first().apkUrl)
+    }
+
+    @Test
+    fun `a gzipped index that unpacks past the size limit is refused`() = runTest {
+        val packed = ByteArrayOutputStream().also { output ->
+            GZIPOutputStream(output).use { it.write(ByteArray(MAX_INDEX_BYTES.toInt() + 1)) }
+        }.toByteArray()
+
+        val failure = assertFailsWith<RepoProblem> { RepoReader.read("https://repo.example/store/index.pb") { packed } }
+
+        assertEquals(TOO_LARGE, failure.message)
     }
 
     @Test

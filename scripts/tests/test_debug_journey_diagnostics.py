@@ -16,6 +16,8 @@ class DebugJourneyDiagnosticsTest(unittest.TestCase):
         scripts.mkdir()
         for name in ("verify_debug_device.sh", "device_validation_common.sh"):
             shutil.copyfile(ROOT / "scripts" / name, scripts / name)
+        (repo / "gradle").mkdir()
+        shutil.copyfile(ROOT / "gradle/libs.versions.toml", repo / "gradle/libs.versions.toml")
         (scripts / "verify_device_apk.py").write_text("# Stub packaged-ID verification in this host-only wrapper test.\n")
         gradle = repo / "gradlew"
         gradle.write_text('''#!/bin/bash
@@ -33,7 +35,8 @@ if [[ "$1" == devices ]]; then
 else
   printf '%s\\n' "$*" >> "$FAKE_ADB_LOG"
   case "${*:3}" in
-    "shell getprop ro.kernel.qemu") printf '%s\\n' "${FAKE_QEMU:-}"; exit 0 ;;
+    "shell getprop ro.kernel.qemu") printf '%s\\n' "$FAKE_QEMU"; exit 0 ;;
+    "shell getprop ro.build.version.sdk") echo 37; exit 0 ;;
     "shell settings put global hide_error_dialogs 1") exit 0 ;;
     "shell dumpsys window windows")
       if [[ "${FAKE_DIALOG:-}" == stuck || ( "${FAKE_DIALOG:-}" == open && ! -e "$FAKE_CLOSED" ) ]]; then
@@ -50,7 +53,7 @@ fi
         gradle.chmod(0o755)
         adb.chmod(0o755)
         env = os.environ | {"ADB": str(adb), "ANDROID_SERIAL": "emulator-fixture",
-                            "FAKE_TEST_STATUS": str(test_status), "FAKE_ADB_LOG": str(repo / "adb.log"),
+                            "FAKE_QEMU": "1", "FAKE_TEST_STATUS": str(test_status), "FAKE_ADB_LOG": str(repo / "adb.log"),
                             "FAKE_GRADLE_LOG": str(repo / "gradle.log"),
                             "FAKE_CLOSED": str(repo / "dialogs-closed")} | environment
         return subprocess.run(["bash", str(scripts / "verify_debug_device.sh"), owner],
@@ -80,7 +83,7 @@ fi
     def test_emulator_error_dialog_is_hidden_and_closed_before_tests(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = pathlib.Path(temporary)
-            completed = self.run_wrapper(repo, "app", FAKE_QEMU="1", FAKE_DIALOG="open")
+            completed = self.run_wrapper(repo, "app", FAKE_DIALOG="open")
             self.assertEqual(0, completed.returncode, completed.stderr)
             self.assertIn("-s emulator-fixture shell settings put global hide_error_dialogs 1", (repo / "adb.log").read_text())
             self.assertIn("dialogs-closed-before-tests", (repo / "gradle.log").read_text())
@@ -90,7 +93,7 @@ fi
     def test_emulator_dialog_that_stays_open_stops_before_tests(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = pathlib.Path(temporary)
-            completed = self.run_wrapper(repo, "app", FAKE_QEMU="1", FAKE_DIALOG="stuck")
+            completed = self.run_wrapper(repo, "app", FAKE_DIALOG="stuck")
             self.assertEqual(2, completed.returncode, completed.stderr)
             self.assertIn("restart the emulator", completed.stderr)
             connected = [line for line in (repo / "gradle.log").read_text().splitlines()
@@ -100,18 +103,26 @@ fi
     def test_ci_preparation_is_not_repeated(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = pathlib.Path(temporary)
-            completed = self.run_wrapper(repo, "app", FAKE_QEMU="1", FAKE_DIALOG="stuck", EMULATOR_DIALOGS_PREPARED="1")
+            completed = self.run_wrapper(repo, "app", FAKE_DIALOG="stuck", EMULATOR_DIALOGS_PREPARED="1")
             self.assertEqual(0, completed.returncode, completed.stderr)
             self.assertNotIn("settings put", (repo / "adb.log").read_text())
 
-    def test_physical_device_settings_are_left_untouched(self):
+    def test_physical_device_is_refused_before_any_build_or_device_change_adr_0286(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = pathlib.Path(temporary)
             completed = self.run_wrapper(repo, "app", FAKE_QEMU="0", FAKE_DIALOG="open")
-            self.assertEqual(0, completed.returncode, completed.stderr)
-            adb_log = (repo / "adb.log").read_text()
-            self.assertNotIn("settings put", adb_log)
-            self.assertNotIn("CLOSE_SYSTEM_DIALOGS", adb_log)
+            self.assertEqual(2, completed.returncode, completed.stderr)
+            self.assertEqual("-s emulator-fixture shell getprop ro.kernel.qemu\n", (repo / "adb.log").read_text())
+            self.assertFalse((repo / "gradle.log").exists())
+
+    def test_one_class_can_run_from_any_single_owner(self):
+        for owner, module in (("app", "app"), ("data", "core-data-android"), ("media", "media-kit"), ("viewer", "feature-viewer")):
+            with self.subTest(owner=owner), tempfile.TemporaryDirectory() as temporary:
+                repo = pathlib.Path(temporary)
+                completed = self.run_wrapper(repo, owner, DEVICE_TEST_CLASS="a.b.SomeTest")
+                self.assertEqual(0, completed.returncode, completed.stderr)
+                self.assertIn(f":{module}:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=a.b.SomeTest "
+                              "--continue", (repo / "gradle.log").read_text())
 
     def test_invalid_shard_is_rejected_before_any_build_or_device_access(self):
         for shard in ("0/2", "3/2", "1", "a/b"):

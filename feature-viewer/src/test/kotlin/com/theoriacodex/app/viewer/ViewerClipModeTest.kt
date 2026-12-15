@@ -1,7 +1,6 @@
 package com.theoriacodex.app.viewer
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -15,7 +14,6 @@ import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerEffect
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.createViewerUiState
-import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
 import org.junit.Assert.assertEquals
@@ -36,12 +34,11 @@ class ViewerClipModeTest {
 
     @Test fun `clip mode swaps the episode chrome for its own bar and saves the selected range (ADR 0223)`() {
         val effects = mutableListOf<ViewerEffect>()
-        val state = mutableStateOf(createViewerUiState(identity, listOf(post("e1", media = listOf(episode))), series = ViewerSeries.Watching()))
+        val state = ViewerTestState(createViewerUiState(identity, listOf(post("e1", media = listOf(episode))), series = ViewerSeries.Watching()))
         compose.setContent {
             MaterialTheme {
-                ViewerScreen(uiState = state.value, host = ViewerScreenHost(onAction = {
-                    val reduction = reduceViewerState(state.value, it)
-                    state.value = reduction.state
+                ViewerScreen(uiState = state.value, chrome = state.chrome, host = ViewerScreenHost(onAction = {
+                    val reduction = state.onAction(it)
                     effects += reduction.effects
                 }))
             }
@@ -54,7 +51,7 @@ class ViewerClipModeTest {
         compose.onNodeWithTag(VIEWER_CLIP_SAVE_TAG).assertIsNotEnabled()
 
         val range = EpisodeClipRange(5_000L, 35_000L)
-        compose.runOnIdle { state.value = reduceViewerState(state.value, ViewerAction.SetClipRange(range)).state }
+        compose.runOnIdle { state.onAction(ViewerAction.SetClipRange(range)) }
         compose.onNodeWithTag(VIEWER_CLIP_SAVE_TAG).assertIsEnabled().performClick()
 
         compose.runOnIdle {

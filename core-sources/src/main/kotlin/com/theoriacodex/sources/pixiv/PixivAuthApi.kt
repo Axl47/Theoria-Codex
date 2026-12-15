@@ -8,11 +8,10 @@ import com.theoriacodex.sources.common.isSuccessful
 import com.theoriacodex.sources.common.longValue
 import com.theoriacodex.sources.common.parseJsonObject
 import com.theoriacodex.sources.common.sourceCall
-import com.theoriacodex.sources.common.sourceNetworkFailure
+import com.theoriacodex.sources.common.sourceRequest
 import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.http.SourceHttpClient
-import java.io.IOException
 
 class PixivAuthApi(
     private val httpClient: SourceHttpClient,
@@ -59,13 +58,11 @@ class PixivAuthApi(
     }
 
     private suspend fun requestTokens(step: String, grant: Map<String, String>): PixivAuthTokens {
-        val response = try {
+        val response = sourceRequest("Pixiv token $step") {
             httpClient.postForm(
                 url = TOKEN_URL,
                 form = mapOf("client_id" to PIXIV_CLIENT_ID, "client_secret" to PIXIV_CLIENT_SECRET) + grant,
             )
-        } catch (error: IOException) {
-            sourceNetworkFailure("Pixiv token $step", error)
         }
         if (!response.isSuccessful()) {
             throw SourceAdapterException(

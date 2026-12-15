@@ -23,7 +23,7 @@ class ExtensionHarnessTest {
 
     @Test
     fun extensionBrowsesEndToEnd() = runBlocking {
-        val apkName = harness.apkNamed("extensionApk")
+        val apkName = harness.argument("extensionApk")
         assumeNotNull(apkName)
         val images = ExtensionImages()
         val (_, sources) = harness.load(apkName!!, HostServices(images) { _, host -> report("source", "challenged at $host") })

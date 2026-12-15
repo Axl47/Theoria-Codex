@@ -101,6 +101,18 @@ class CustomSitesTest {
     }
 
     @Test
+    fun `an address or profile whose id would be an extension's is refused (ADR 0293)`() {
+        listOf("https://mihon.123", "https://www.mihon.123/posts", "aniyomi.2499283573021220255").forEach { input ->
+            assertEquals(input, SiteAddressParse.Invalid(SiteAddressError.UNSUPPORTED_HOST), SiteAddress.parse(input))
+        }
+        listOf("https://mihon.123:8443", "https://mihon.123/booru", "https://mihon.example", "https://mihon.123.example").forEach(::valid)
+
+        val address = valid("safebooru.org")
+        assertTrue(runCatching { SiteProfile("custom_mihon_123", address, "Site", "DANBOORU", addedAtEpochMs = 1L) }.isFailure)
+        assertTrue(CustomSourceIds.isValid("custom_mihon_123"))
+    }
+
+    @Test
     fun `host mapping is injective and reversible for labels`() {
         val hosts = listOf("a-b.com", "a.b-com", "ab.com", "a.bcom", "a.b.com", "a-b-com.net")
         val ids = hosts.map { CustomSourceIds.fromAddress(it, port = null, path = "") }

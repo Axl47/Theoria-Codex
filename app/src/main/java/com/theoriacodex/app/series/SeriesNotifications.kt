@@ -25,6 +25,7 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.title
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 internal const val NEW_CHAPTERS_CHANNEL = "new_chapters"
@@ -142,9 +143,22 @@ internal fun clearDownloadsWaiting(context: Context, automatic: Boolean) {
     context.getSystemService(NotificationManager::class.java).cancel(laneTag(automatic), DOWNLOADS_WAITING_NOTIFICATION_ID)
 }
 
-internal fun clearIdleWaitingNotices(context: Context, queuedLanes: Set<Boolean>) {
-    val manager = context.getSystemService(NotificationManager::class.java)
-    listOf(false, true).filter { it !in queuedLanes }.forEach { manager.cancel(laneTag(it), DOWNLOADS_WAITING_NOTIFICATION_ID) }
+internal suspend fun followDownloadsWaiting(
+    context: Context,
+    waitingByLane: Flow<Map<Boolean, List<QueuedChapter>>>,
+    series: suspend (SeriesId) -> Series?,
+) {
+    val shown = HashMap<Boolean, List<QueuedChapter>>()
+    waitingByLane.collect { waiting ->
+        for (automatic in listOf(false, true)) {
+            val chapters = waiting[automatic].orEmpty()
+            if (shown.put(automatic, chapters) == chapters) continue
+            val shared = chapters.map { it.series }.distinct().singleOrNull()?.let { series(it) }
+            postPrivately(context, laneTag(automatic), DOWNLOADS_WAITING_NOTIFICATION_ID) { locked ->
+                showDownloadsWaiting(context, automatic, chapters.size, shared, locked)
+            }
+        }
+    }
 }
 
 internal fun laneTag(automatic: Boolean) = if (automatic) "automatic" else "user"
