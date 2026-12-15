@@ -4,20 +4,30 @@ import com.theoriacodex.app.media.postMediaIsPreviewStandIn
 
 internal fun ViewerUiState.reduceMediaFailed(action: ViewerAction.MediaFailed): ViewerReduction =
     this.ifCurrentSession(action.session) {
-        val failedMediaKey = action.error.mediaKey
-        if ((failedMediaKey != null && failedMediaKey != currentMedia?.key) ||
-            (action.loadGeneration != null && action.loadGeneration != currentMedia?.loadGeneration)
-        ) {
-            this
-        } else {
-            withCurrentMediaReadiness(false).copy(
-                mediaError = action.error,
-                controls = controls.copy(
-                    playback = controls.playback.copy(playing = false),
-                ),
-            )
-        }
+        val key = action.error.mediaKey ?: currentMedia?.key
+        val selected = key == currentMedia?.key
+        val media = pages.firstOrNull { page -> page.post.id == key?.postId }?.media?.firstOrNull { it.key == key }
+        val named = media != null || selected
+        if (!named || (action.loadGeneration != null && action.loadGeneration != media?.loadGeneration)) return@ifCurrentSession this
+        val kept = if (media == null) this else withMedia(media.key, media.loadGeneration) { it.copy(ready = false, failure = action.error) }
+        if (selected) kept.stoppedBy(action.error) else kept
     }
+
+internal fun ViewerUiState.showingSelectedOutcome(): ViewerUiState {
+    val page = currentPage ?: return copy(mediaError = null)
+    page.selectedMedia?.failure?.let { return stoppedBy(it) }
+    return copy(mediaError = page.lookupError().takeIf { page.failedForGood })
+}
+
+internal fun ViewerUiState.withoutCurrentFailure(): ViewerUiState {
+    val media = currentMedia?.takeIf { it.failure != null } ?: return this
+    return withMedia(media.key, media.loadGeneration) { it.copy(failure = null) }
+}
+
+private fun ViewerUiState.stoppedBy(error: ViewerMediaError): ViewerUiState = copy(
+    mediaError = error,
+    controls = controls.copy(playback = controls.playback.copy(playing = false)),
+)
 
 internal fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady, nowMs: Long): ViewerReduction =
     this.ifCurrentSession(action.session) {
@@ -27,21 +37,15 @@ internal fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady, now
         if (mediaIndex < 0) return@ifCurrentSession this
         val readied = if (page.media[mediaIndex].ready == action.ready) this else copy(
             pages = pages.toMutableList().also { updated ->
-                updated[pageIndex] = page.copy(media = page.media.toMutableList().also { it[mediaIndex] = it[mediaIndex].copy(ready = action.ready) })
+                updated[pageIndex] = page.copy(media = page.media.toMutableList().also {
+                    it[mediaIndex] = it[mediaIndex].copy(ready = action.ready, failure = it[mediaIndex].failure.takeUnless { action.ready })
+                })
             },
         )
         if (action.ready && currentMedia?.key == action.key && !page.standsInForFailedLookup) {
             readied.copy(mediaError = null).channelMediaReady(action.key, nowMs)
         } else readied
     }
-
-private fun ViewerUiState.withCurrentMediaReadiness(ready: Boolean): ViewerUiState {
-    val page = currentPage ?: return this
-    val media = currentMedia ?: return this
-    if (media.ready == ready) return this
-    val updatedMedia = page.media.toMutableList().also { it[page.selectedMediaIndex] = media.copy(ready = ready) }
-    return copy(pages = pages.toMutableList().also { it[currentPageIndex] = page.copy(media = updatedMedia) })
-}
 
 internal fun ViewerUiState.resolutionFailed(action: ViewerAction.ResolutionFailed): ViewerUiState {
     val updated = updateResolution(action.postId) { current ->
@@ -53,20 +57,10 @@ internal fun ViewerUiState.resolutionFailed(action: ViewerAction.ResolutionFaile
     }
     if (action.postId != currentPage?.post?.id) return updated
 
-    val failedPage = updated.pages.firstOrNull { page -> page.post.id == action.postId }
-    val mediaKey = failedPage?.selectedMedia?.key
-    if (action.recoverable && failedPage?.selectedMedia?.ready == true && !failedPage.standsInForFailedLookup) return updated
-    val error = if (action.recoverable && mediaKey != null) {
-        ViewerMediaError.Recoverable(
-            mediaKey = mediaKey,
-            message = action.message,
-            retryCount = failedPage.resolution.attempt,
-        )
-    } else {
-        ViewerMediaError.Fatal(mediaKey = mediaKey, message = action.message)
-    }
+    val page = updated.pages.firstOrNull { page -> page.post.id == action.postId } ?: return updated
+    if (action.recoverable && page.showsOwnMedia) return updated
     return updated.copy(
-        mediaError = error,
+        mediaError = page.lookupError(),
         controls = updated.controls.copy(
             playback = updated.controls.playback.copy(
                 playing = action.recoverable && updated.controls.playback.playing,
@@ -74,6 +68,22 @@ internal fun ViewerUiState.resolutionFailed(action: ViewerAction.ResolutionFaile
         ),
     )
 }
+
+private fun ViewerPageState.lookupError(): ViewerMediaError {
+    val key = selectedMedia?.key
+    val message = resolution.message.orEmpty()
+    return if (resolution.recoverable && key != null) {
+        ViewerMediaError.Recoverable(mediaKey = key, message = message, retryCount = resolution.attempt)
+    } else {
+        ViewerMediaError.Fatal(mediaKey = key, message = message)
+    }
+}
+
+private val ViewerPageState.failedForGood: Boolean
+    get() = resolution.status == ViewerResolutionStatus.FAILED && !resolution.recoverable && !showsOwnMedia
+
+private val ViewerPageState.showsOwnMedia: Boolean
+    get() = selectedMedia?.ready == true && !standsInForFailedLookup
 
 private val ViewerPageState.standsInForFailedLookup: Boolean
     get() = resolution.status == ViewerResolutionStatus.FAILED && postMediaIsPreviewStandIn(post)
@@ -88,6 +98,7 @@ internal fun ViewerUiState.retryMedia(session: ViewerSessionIdentity): ViewerRed
     val retriedMedia = page.media[mediaIndex].copy(
         loadGeneration = page.media[mediaIndex].loadGeneration + 1L,
         ready = false,
+        failure = null,
     )
     val updatedMedia = page.media.toMutableList().also { media -> media[mediaIndex] = retriedMedia }
     val updatedPages = pages.toMutableList().also { currentPages ->

@@ -136,6 +136,18 @@ class ViewerChannelRulesTest {
         assertEquals(3, state.channel.failures)
     }
 
+    @Test fun `a Channel that arrives on a page that already failed counts it as failed at once (ADR 0259)`() {
+        var state = channel(post("a", IMAGE), post("b", IMAGE), post("c", IMAGE))
+        val next = requireNotNull(state.pages[1].selectedMedia).key
+        state = state.act(ViewerAction.MediaFailed(identity, ViewerMediaError.Recoverable(next, "x"), 0L)).ready()
+        assertEquals(0, state.currentPageIndex)
+        now = 5_000L
+        state = state.due()
+        assertEquals("c", state.currentPage?.post?.id?.sourcePostId)
+        assertEquals(1, state.channel.failures)
+        assertTrue(state.controls.slideshow)
+    }
+
     @Test fun `a success resets the failure count`() {
         var state = channel(post("a", IMAGE), post("b", IMAGE), post("c", IMAGE)).fail().ready()
         assertEquals(1, state.channel.failures)

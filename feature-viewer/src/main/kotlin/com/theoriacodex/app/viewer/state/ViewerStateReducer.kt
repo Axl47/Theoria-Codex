@@ -245,7 +245,7 @@ private fun ViewerUiState.chooseStream(label: String): ViewerUiState {
     val picked = currentMedia?.key?.let { mapOf(it to ViewerEpisodeStream(label, pickedByHand = true)) }.orEmpty()
     val chosen = chooseEpisodeTracks { copy(streamLabel = label, episodeStreams = picked) }
     val failedHere = mediaError != null && mediaError.mediaKey.let { it == null || it == currentMedia?.key }
-    return chosen.copy(
+    return chosen.withoutCurrentFailure().copy(
         mediaError = mediaError.takeUnless { failedHere },
         controls = chosen.controls.copy(playback = chosen.controls.playback.copy(playing = chosen.controls.playback.available)),
     )
@@ -427,8 +427,7 @@ private fun ViewerUiState.selectPage(pageIndex: Int): ViewerReduction {
                 ),
             ),
             overview = overviewFor(page, series),
-            mediaError = null,
-        ),
+        ).showingSelectedOutcome(),
     )
 }
 
@@ -459,8 +458,7 @@ private fun ViewerUiState.selectMedia(mediaIndex: Int): ViewerReduction {
                 ),
             ),
             overview = overviewFor(updatedPage, series),
-            mediaError = null,
-        ),
+        ).showingSelectedOutcome(),
     )
 }
 
