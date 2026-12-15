@@ -18,6 +18,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.buildRelatedFeedProjection
+import com.theoriacodex.app.search.state.CachedFirstPage
+import com.theoriacodex.app.search.state.SearchRequest
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchContentUiState
 import com.theoriacodex.app.search.state.SearchErrorUiState
@@ -52,6 +54,22 @@ class SearchScrollRestorationTest {
     private val hiddenIndices = mutableStateOf(emptySet<Int>())
     private val visibilityReady = mutableStateOf(true)
     private val gridShown = mutableStateOf(true)
+
+    @Test fun `the cached page restores the saved card without waiting for a slow refresh (ADR 0269)`() {
+        val current = state.value
+        val request = SearchRequest(1, SearchRequestKind.INITIAL, current.query.applied, cachedFirstPage = CachedFirstPage.SHOWN)
+        state.value = current.copy(execution = current.execution.copy(request = request))
+        render()
+        compose.runOnIdle {
+            assertTrue(acknowledgements.isEmpty())
+            state.value = state.value.copy(content = current.content.copy(results = posts))
+        }
+        compose.runOnIdle {
+            assertEquals(22, grid.firstVisibleItemIndex)
+            assertEquals(17, grid.firstVisibleItemScrollOffset)
+            assertEquals(listOf(1L), acknowledgements)
+        }
+    }
 
     @Test fun `filter changes save the new post even when grid coordinates stay unchanged`() {
         state.value = state.value.copy(restoration = SearchRestorationUiState.Restored(false))

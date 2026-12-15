@@ -15,6 +15,7 @@ import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.RecommendationProfile
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -49,12 +50,12 @@ class ForYouDeckWiring(
 
 data class ForYouEnvironment(
     val settings: AppSettings,
-    val selectedSource: SourceKey?,
+    val selectedSources: Set<SourceKey>,
     val sortMode: SortMode,
     val media: ForYouMedia,
     val grid: Boolean,
     val kept: Set<PostId>,
-    val creatorBrowsingSources: Set<SourceKey>,
+    val creatorBrowsing: CreatorBrowsing,
 )
 
 data class ForYouLaneChoice(val laneId: String, val label: String, val cooled: Boolean = false, val softened: Boolean = false)
@@ -70,7 +71,7 @@ data class ForYouDeckUiState(
     val profiles: List<RecommendationProfile> = emptyList(),
     val activeProfileId: String = "",
     val availableSources: List<SourceKey> = emptyList(),
-    val selectedSource: SourceKey? = null,
+    val selectedSources: Set<SourceKey> = emptySet(),
     val lanes: List<ForYouLaneChoice> = emptyList(),
     val failures: List<SourceRunStatus> = emptyList(),
     val mix: ForYouMixState = ForYouMixState.Dealing,
@@ -116,7 +117,7 @@ class ForYouLevel internal constructor(
 internal data class MixInputs(
     val profileId: String,
     val sources: List<SourceKey>,
-    val source: SourceKey?,
+    val selected: Set<SourceKey>,
     val sort: SortMode,
     val media: ForYouMedia,
 )

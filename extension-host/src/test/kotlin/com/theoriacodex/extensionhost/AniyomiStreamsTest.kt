@@ -6,16 +6,19 @@ import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import okhttp3.Headers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AniyomiStreamsTest {
@@ -66,7 +69,7 @@ class AniyomiStreamsTest {
             "Gone" to { delay(100); throw IOException("Gone") },
             "Stuck" to { awaitCancellation() },
         )
-        val streams = AniyomiStreams(source, host(), ExtensionCalls(source.name) {})
+        val streams = streams(source)
 
         val failure = assertFailsWith<SourceAdapterException> { streams.updates(SEpisode.create()).collect {} }
 
@@ -74,13 +77,34 @@ class AniyomiStreamsTest {
         assertEquals(AniyomiStreams.SERVER_LIMIT_MS, currentTime)
     }
 
+    @Test(timeout = 10_000)
+    fun `streams are sent within the server limit, unsorted, when the source's ordering hangs (ADR 0280)`() = runBlocking {
+        val release = CountDownLatch(1)
+        val source = object : ScriptedSource("Only" to { listOf(video("first", "480p"), video("second", "1080p")) }) {
+            override fun List<Video>.sortVideos(): List<Video> = also { awaitIgnoringInterrupts(release) }.reversed()
+        }
+        val host = HostServices(ExtensionImages())
+        try {
+            val started = System.nanoTime()
+
+            val streams = AniyomiStreams(source, host, ExtensionCalls(source.name, host) {}, AniyomiStreams.Limits(serverMs = 200)).of(SEpisode.create())
+
+            assertEquals(listOf("480p · Only", "1080p · Only"), streams.streams.map { it.label })
+            assertTrue(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 2_000)
+        } finally {
+            release.countDown()
+        }
+    }
+
     private suspend fun TestScope.updatesOf(source: ScriptedSource): List<Pair<Long, List<String>>> {
         val seen = mutableListOf<Pair<Long, List<String>>>()
-        AniyomiStreams(source, host(), ExtensionCalls(source.name) {}).updates(SEpisode.create()).collect { media ->
+        streams(source).updates(SEpisode.create()).collect { media ->
             seen += currentTime to media.streams.map { it.label }
         }
         return seen
     }
+
+    private fun TestScope.streams(source: ScriptedSource) = host().let { AniyomiStreams(source, it, ExtensionCalls(source.name, it) {}) }
 
     private fun TestScope.host() = HostServices(
         images = ExtensionImages(),
@@ -90,7 +114,7 @@ class AniyomiStreamsTest {
 
     private fun video(name: String, title: String) = Video("https://$name.example/v.mp4", title)
 
-    private class ScriptedSource(
+    private open class ScriptedSource(
         vararg servers: Pair<String, suspend () -> List<Video>>,
         private val addressDelays: Map<String, Long> = emptyMap(),
     ) : AnimeHttpSource() {

@@ -43,32 +43,30 @@ public interface SeriesDao {
     @Query("SELECT source, address FROM series WHERE followed = 1")
     Flow<List<FollowedKeyRow>> observeFollowedKeys();
 
-    @Query("SELECT series.source AS source, series.address AS address, series.title AS title, "
-            + "series_entries.first_seen_at_epoch_ms AS first_seen_at_epoch_ms, series_entries.read AS is_read, "
-            + "series_entries.source_order AS source_order "
-            + "FROM series LEFT JOIN series_entries ON series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address "
-            + "WHERE series.followed = 1")
-    Flow<List<SeriesArrivalRow>> observeArrivals();
+    String CHECK_INPUTS = "SELECT series.source AS source, series.address AS address, series.title AS title, "
+            + "series.checked_at_epoch_ms AS checked_at_epoch_ms, series.attempted_at_epoch_ms AS attempted_at_epoch_ms, "
+            + "e.number AS number, e.translator_group AS translator_group, e.uploaded_at_epoch_ms AS uploaded_at_epoch_ms, "
+            + "e.first_seen_at_epoch_ms AS first_seen_at_epoch_ms, e.read AS is_read, e.source_order AS source_order "
+            + "FROM series LEFT JOIN series_entries e ON e.source = series.source AND e.series_address = series.address "
+            + "WHERE series.followed = 1";
+
+    @Query(CHECK_INPUTS)
+    Flow<List<SeriesCheckRow>> observeCheckRows();
+
+    @Query(CHECK_INPUTS)
+    List<SeriesCheckRow> checkRows();
 
     String RESUMABLE_SERIES = "SELECT series.source AS source, series.address AS address FROM series WHERE EXISTS "
             + "(SELECT 1 FROM series_entries WHERE series_entries.source = series.source "
             + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0 "
-            + "AND series_entries.last_read_at_epoch_ms IS NOT NULL) "
-            + "AND " + UNREAD_CHAPTERS + " > 0 "
-            + "ORDER BY (SELECT MAX(last_read_at_epoch_ms) FROM series_entries WHERE series_entries.source = series.source "
-            + "AND series_entries.series_address = series.address AND series_entries.source_order >= 0) DESC LIMIT 1";
+            + "AND series_entries.last_read_at_epoch_ms >= :since) AND " + UNREAD_CHAPTERS + " > 0";
 
-    @Query("SELECT * FROM series WHERE (source, address) = (" + RESUMABLE_SERIES + ")")
-    Flow<SeriesEntity> observeResumable();
+    @Query("SELECT * FROM series_entries WHERE source_order >= 0 AND (source, series_address) IN (" + RESUMABLE_SERIES + ") "
+            + "ORDER BY source_order ASC")
+    Flow<List<SeriesEntryEntity>> observeResumableEntries(long since);
 
-    @Query("SELECT series_entries.*, (SELECT last_opened_entry FROM series WHERE series.source = series_entries.source "
-            + "AND series.address = series_entries.series_address) AS opened_entry FROM series_entries "
-            + "WHERE source_order >= 0 AND (source, series_address) = (" + RESUMABLE_SERIES + ") ORDER BY source_order ASC")
-    Flow<List<ResumableEntryRow>> observeResumableEntries();
-
-    @Query("SELECT MAX(last_read_at_epoch_ms) FROM series_entries")
-    Flow<Long> observeLastReadAt();
+    @Query("SELECT * FROM series WHERE (source, address) IN (" + RESUMABLE_SERIES + ")")
+    List<SeriesEntity> resumableSeries(long since);
 
     @Query("SELECT * FROM series WHERE source = :source AND address = :address LIMIT 1")
     Flow<SeriesEntity> observeSeries(String source, String address);
@@ -157,6 +155,9 @@ public interface SeriesDao {
 
     @Query("UPDATE series SET last_opened_entry = NULL WHERE source = :source AND address = :address")
     void clearLastOpenedEntry(String source, String address);
+
+    @Query("UPDATE series SET attempted_at_epoch_ms = :at WHERE source = :source AND address = :address")
+    void markAttempted(String source, String address, long at);
 
     @Upsert void upsertSeries(SeriesEntity entity);
 

@@ -32,6 +32,7 @@ import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.adapter.UnifiedQueryTranslatingSourceAdapter
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -45,10 +46,8 @@ import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
 import com.theoriacodex.domain.query.SearchTermLimit
-import com.theoriacodex.domain.tags.pixivSearchToken
 import com.theoriacodex.domain.tags.normalizeFavoriteTagForStorage
 import com.theoriacodex.domain.tags.sourceAutocompletePrefix
-import com.theoriacodex.domain.tags.normalizeMatchToken
 import java.util.LinkedHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -132,34 +131,30 @@ class SearchCoordinator(
     val availableSources: List<SourceKey>
         get() = registry.availableSources().inPresentationOrder()
 
-    suspend fun initializeRoute(): SearchInitialization {
+    suspend fun initializeRoute(restorePrevious: Boolean = true): SearchInitialization {
         tagSuggestionStore.awaitLoaded()
         val settings = settingsRepository.observeSettings().first()
-        val modes = listOf(QueryMode.Unified) + availableSources.map(QueryMode::Source)
+        val modes = if (restorePrevious) listOf(QueryMode.Unified) + availableSources.map(QueryMode::Source) else emptyList()
         val storedByMode = modes.mapNotNull { mode ->
             queryRepository.observeAppliedQuery(modeKey(mode)).first()
                 ?.takeIf { query -> isModeAvailable(query.mode) }
                 ?.let { query -> modeKey(mode) to query }
         }.toMap()
-        val lastApplied = queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first()
-            ?.takeIf { query -> isModeAvailable(query.mode) }
-        val restored = if (lastApplied != null) {
-            storedByMode[modeKey(lastApplied.mode)] ?: defaultQuery(lastApplied.mode)
-        } else {
-            storedByMode[modeKey(QueryMode.Unified)] ?: defaultQuery()
-        }
-        val sanitized = restored.normalizedForMode(restored.mode)
-        val sourceScope = SearchSourceScope.fromQuery(sanitized.query)
-        val key = searchExecutionKey(sanitized.query, sourceScope)
+        val lastApplied = if (restorePrevious) queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first() else null
+        val target = selectRestoredSearchTarget(
+            lastApplied = lastApplied,
+            storedForMode = { mode -> storedByMode[modeKey(mode)] },
+            availableSources = availableSources.toSet(),
+        )
         return SearchInitialization(
-            query = sanitized.query,
-            sourceScope = sourceScope,
+            query = target.query,
+            sourceScope = target.sourceScope,
             appliedByMode = storedByMode,
             availableSources = availableSources,
-            hasExecutedSearch = storedByMode.containsKey(modeKey(sanitized.query.mode)) ||
-                uiRestoreRepository.getSearchScrollState(key) != null,
+            hasExecutedSearch = restorePrevious && (storedByMode.containsKey(modeKey(target.query.mode)) ||
+                uiRestoreRepository.getSearchScrollState(target.executionKey) != null),
             validationMessage = UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE
-                .takeIf { sanitized.removedSourceOwnedTerms },
+                .takeIf { target.removedSourceOwnedTerms },
             runtime = settings.runtime,
             scopesBySource = searchScopesBySource(),
             exactTagSources = exactTagSources(),
@@ -240,7 +235,7 @@ class SearchCoordinator(
                 query = sanitized,
                 sourceScope = sourceScope,
                 statuses = thrownStatuses(error, sanitized),
-                message = thrownMessage(error, sanitized, fallback = "Unknown error"),
+                message = thrownMessage(error, fallback = "Unknown error"),
             )
         }
     }
@@ -282,7 +277,7 @@ class SearchCoordinator(
         val next = base.accept(result, enabled)
         if (statuses.none { it.state == SourceRunState.SUCCESS }) {
             return SearchExecutionResult.Failure(base.executionKey, base.query, base.sourceScope, statuses,
-                unifiedFailureMessage(result.items, statuses), next)
+                unifiedFailureMessage(statuses), next)
         }
         if (!listing) listed(result.items)
         return base.found(result.items, statuses, next)
@@ -352,8 +347,7 @@ class SearchCoordinator(
     private fun thrownStatuses(error: Throwable, query: Query): List<SourceRunStatus> =
         (query.mode as? QueryMode.Source)?.let { mode -> listOf(sourceFailureStatus(mode.source, error)) }.orEmpty()
 
-    private fun thrownMessage(error: Throwable, query: Query, fallback: String): String =
-        if (isPixivUnknownError(error, query)) PIXIV_UNKNOWN_RETRY_MESSAGE else error.message ?: fallback
+    private fun thrownMessage(error: Throwable, fallback: String): String = error.message ?: fallback
 
     private fun sourceFailureStatus(source: SourceKey, error: Throwable): SourceRunStatus {
         val reason = (error as? SourceAdapterException)?.reason ?: SourceFailureReason.UNKNOWN
@@ -372,7 +366,7 @@ class SearchCoordinator(
             SearchPageResult.Failure(
                 executionKey = continuation.executionKey,
                 statuses = thrownStatuses(error, continuation.query),
-                message = thrownMessage(error, continuation.query, fallback = "Could not load more results"),
+                message = thrownMessage(error, fallback = "Could not load more results"),
             )
         }
     }
@@ -391,7 +385,7 @@ class SearchCoordinator(
         currentCoroutineContext().ensureActive()
         val statuses = mergeFeedStatuses(excluded, result.statuses)
         if (statuses.none { it.state == SourceRunState.SUCCESS }) {
-            return SearchPageResult.Failure(continuation.executionKey, statuses, unifiedFailureMessage(result.items, statuses))
+            return SearchPageResult.Failure(continuation.executionKey, statuses, unifiedFailureMessage(statuses))
         }
         listed(result.items)
         val next = continuation.accept(result, pageable)
@@ -538,33 +532,14 @@ class SearchCoordinator(
         return restored
     }
 
-    private suspend fun buildUnifiedQueryOverrides(
-        query: Query,
-        enabledSources: Set<SourceKey>,
-    ): Map<SourceKey, Query> {
+    private fun buildUnifiedQueryOverrides(query: Query, enabledSources: Set<SourceKey>): Map<SourceKey, Query> {
         if (query.mode != QueryMode.Unified) return emptyMap()
-        val includeGroups = query.effectiveIncludeTermGroups
-            .filter(SearchTermGroup::isPortableGeneralTagGroup)
-        val exclude = query.excludeTerms.filter(SearchTerm::isPortableGeneralTag)
-        val overrides = mutableMapOf<SourceKey, Query>()
-        if (SourceKey.PIXIV in enabledSources) {
-            val groups = includeGroups.map { group ->
-                SearchTermGroup(
-                    resolvePixivCompatibilityTags(group.terms.map(SearchTerm::value)).map(::SearchTerm)
-                )
-            }
-            overrides[SourceKey.PIXIV] = query.withIncludeTermGroups(groups).copy(
-                excludeTerms = resolvePixivCompatibilityTags(exclude.map(SearchTerm::value)).map(::SearchTerm),
-            )
-        }
-        return overrides
-    }
-
-    private fun resolvePixivCompatibilityTags(tags: List<String>): List<String> {
-        val seen = mutableSetOf<String>()
-        return tags.mapNotNull { raw ->
-            pixivSearchToken(raw).takeIf { it.isNotBlank() && seen.add(normalizeMatchToken(it)) }
-        }
+        val portable = query
+            .withIncludeTermGroups(query.effectiveIncludeTermGroups.filter(SearchTermGroup::isPortableGeneralTagGroup))
+            .copy(excludeTerms = query.excludeTerms.filter(SearchTerm::isPortableGeneralTag))
+        return enabledSources.mapNotNull { source ->
+            (registry.adapterFor(source) as? UnifiedQueryTranslatingSourceAdapter)?.let { source to it.translateUnifiedQuery(portable) }
+        }.toMap()
     }
 
     private fun rememberResolvedPost(post: Post, executionKey: String) {
@@ -614,26 +589,48 @@ class SearchCoordinator(
         }
     }
 
-    private fun unifiedFailureMessage(posts: List<Post>, statuses: List<SourceRunStatus>): String =
-        if (isPixivUnknownFailure(posts, statuses)) PIXIV_UNKNOWN_RETRY_MESSAGE else
-            sourceFailureMessage(statuses, fallback = "These search options are not supported by the selected sources.")
+    private fun unifiedFailureMessage(statuses: List<SourceRunStatus>): String =
+        sourceFailureMessage(statuses, fallback = "These search options are not supported by the selected sources.")
 
-    private fun isPixivUnknownFailure(posts: List<Post>, statuses: List<SourceRunStatus>): Boolean =
-        posts.isEmpty() && statuses.any { status ->
-            status.source == SourceKey.PIXIV && status.state == SourceRunState.FAILED &&
-                (status.failureReason == SourceFailureReason.UNKNOWN ||
-                    status.errorMessage?.contains("PIXIV_UNKNOWN", ignoreCase = true) == true)
-        }
+    private fun isModeAvailable(mode: QueryMode): Boolean = isSearchModeAvailable(mode, registry.availableSources())
+}
 
-    private fun isPixivUnknownError(error: Throwable, query: Query): Boolean {
-        if (error is SourceAdapterException && error.reason == SourceFailureReason.UNKNOWN) {
-            return query.mode == QueryMode.Source(SourceKey.PIXIV)
-        }
-        return error.message.orEmpty().contains("PIXIV_UNKNOWN", ignoreCase = true)
-    }
+data class RestoredSearchTarget(
+    val query: Query,
+    val sourceScope: SearchSourceScope,
+    val executionKey: String,
+    val removedSourceOwnedTerms: Boolean,
+)
 
-    private fun isModeAvailable(mode: QueryMode): Boolean = when (mode) {
-        QueryMode.Unified -> true
-        is QueryMode.Source -> mode.source in registry.availableSources()
-    }
+suspend fun restoredSearchTarget(
+    queryRepository: QueryRepository,
+    availableSources: Set<SourceKey>,
+): RestoredSearchTarget {
+    val lastApplied = queryRepository.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first()
+    val targetMode = lastApplied?.mode?.takeIf { isSearchModeAvailable(it, availableSources) } ?: QueryMode.Unified
+    val stored = queryRepository.observeAppliedQuery(modeKey(targetMode)).first()
+    return selectRestoredSearchTarget(lastApplied, { stored }, availableSources)
+}
+
+internal fun selectRestoredSearchTarget(
+    lastApplied: Query?,
+    storedForMode: (QueryMode) -> Query?,
+    availableSources: Set<SourceKey>,
+): RestoredSearchTarget {
+    val active = lastApplied?.takeIf { isSearchModeAvailable(it.mode, availableSources) }
+    val mode = active?.mode ?: QueryMode.Unified
+    val restored = storedForMode(mode)?.takeIf { isSearchModeAvailable(it.mode, availableSources) } ?: defaultQuery(mode)
+    val sanitized = restored.normalizedForMode(restored.mode)
+    val scope = SearchSourceScope.fromQuery(sanitized.query)
+    return RestoredSearchTarget(
+        query = sanitized.query,
+        sourceScope = scope,
+        executionKey = searchExecutionKey(sanitized.query, scope),
+        removedSourceOwnedTerms = sanitized.removedSourceOwnedTerms,
+    )
+}
+
+private fun isSearchModeAvailable(mode: QueryMode, availableSources: Set<SourceKey>): Boolean = when (mode) {
+    QueryMode.Unified -> true
+    is QueryMode.Source -> mode.source in availableSources
 }

@@ -5,7 +5,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
@@ -16,7 +15,6 @@ import androidx.compose.ui.test.swipeUp
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.createViewerUiState
-import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -50,7 +48,7 @@ class ViewerSwipeAnimationTest {
 
     @Test fun `held drag resolves destination without selecting it and cancellation preserves selection`() {
         val posts = slidePosts(gallery = false)
-        val state = mutableStateOf(createViewerUiState(
+        val state = ViewerTestState(createViewerUiState(
             ViewerSessionIdentity("swipe"), posts, requiresResolution = { it.id == posts[1].id },
         ))
         setSlideContent(state, ViewerReturnTransition(), posts.first(), posts, related = false, inverted = false)
@@ -77,7 +75,7 @@ class ViewerSwipeAnimationTest {
     @Test fun `short drag after a completed swipe stays on the selected post`() {
         val first = slidePosts(gallery = false).first()
         val posts = listOf("first", "second", "third").map { first.copy(id = PostId(SourceKey.GELBOORU, it)) }
-        val state = mutableStateOf(createViewerUiState(ViewerSessionIdentity("swipe"), posts, requiresResolution = { false }))
+        val state = ViewerTestState(createViewerUiState(ViewerSessionIdentity("swipe"), posts, requiresResolution = { false }))
         setSlideContent(state, ViewerReturnTransition(), posts.first(), posts, related = false, inverted = false)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Media actions").performTouchInput { swipeLeft() }
@@ -102,7 +100,7 @@ class ViewerSwipeAnimationTest {
     @Test fun `a flick during a settle commits the first post and continues to the next`() {
         val first = slidePosts(gallery = false).first()
         val posts = listOf("first", "second", "third").map { first.copy(id = PostId(SourceKey.GELBOORU, it)) }
-        val state = mutableStateOf(createViewerUiState(ViewerSessionIdentity("swipe"), posts, requiresResolution = { false }))
+        val state = ViewerTestState(createViewerUiState(ViewerSessionIdentity("swipe"), posts, requiresResolution = { false }))
         setSlideContent(state, ViewerReturnTransition(), posts.first(), posts, related = false, inverted = false)
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
@@ -127,12 +125,13 @@ class ViewerSwipeAnimationTest {
     @Test fun `a long pull closes the viewer and a short one returns`() {
         val posts = slidePosts(gallery = false)
         val actions = mutableListOf<com.theoriacodex.app.viewer.state.ViewerAction>()
-        val state = mutableStateOf(createViewerUiState(ViewerSessionIdentity("swipe"), posts, requiresResolution = { false }))
+        val state = ViewerTestState(createViewerUiState(ViewerSessionIdentity("swipe"), posts, requiresResolution = { false }))
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
-                    host = ViewerScreenHost(onAction = { actions += it; state.value = reduceViewerState(state.value, it).state }),
+                    chrome = state.chrome,
+                    host = ViewerScreenHost(onAction = { actions += it; state.onAction(it) }),
                 )
             }
         }
@@ -155,7 +154,7 @@ class ViewerSwipeAnimationTest {
 
     @Test fun `swiping up opens post information`() {
         val posts = slidePosts(gallery = false)
-        val state = mutableStateOf(createViewerUiState(ViewerSessionIdentity("swipe"), posts, requiresResolution = { false }))
+        val state = ViewerTestState(createViewerUiState(ViewerSessionIdentity("swipe"), posts, requiresResolution = { false }))
         setSlideContent(state, ViewerReturnTransition(), posts.first(), posts, related = false, inverted = false)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Media actions").performTouchInput { swipeUp(startY = height * 0.7f, endY = height * 0.2f) }
@@ -166,13 +165,13 @@ class ViewerSwipeAnimationTest {
     private fun checkSlide(gallery: Boolean, opening: Boolean = false, thumbnail: Boolean = false, heldDrag: Boolean = false, cancelled: Boolean = false, related: Boolean = false, inverted: Boolean = false) {
         val posts = slidePosts(gallery)
         val first = posts.first()
-        val state = mutableStateOf(createViewerUiState(ViewerSessionIdentity("swipe"), if (related) posts.take(1) else posts, requiresResolution = { false }))
+        val state = ViewerTestState(createViewerUiState(ViewerSessionIdentity("swipe"), if (related) posts.take(1) else posts, requiresResolution = { false }))
         val transition = ViewerReturnTransition().apply {
             if (opening) openedFrom("feed", Rect(20f, 100f, 220f, 400f), post = first.id)
         }
         setSlideContent(state, transition, first, posts, related, inverted)
         compose.waitForIdle()
-        if (opening) compose.runOnIdle { assertTrue(state.value.controls.chromeVisible) }
+        if (opening) compose.runOnIdle { assertTrue(state.chrome.value.visible) }
         compose.mainClock.autoAdvance = false
         val actions = compose.onNodeWithContentDescription("Media actions")
         val width = actions.fetchSemanticsNode().size.width
@@ -191,7 +190,7 @@ class ViewerSwipeAnimationTest {
     }
 
     private fun setSlideContent(
-        state: androidx.compose.runtime.MutableState<com.theoriacodex.app.viewer.state.ViewerUiState>,
+        state: ViewerTestState,
         transition: ViewerReturnTransition,
         first: Post,
         posts: List<Post>,
@@ -203,11 +202,11 @@ class ViewerSwipeAnimationTest {
                 MaterialTheme {
                     ViewerScreen(
                         uiState = state.value.copy(related = relatedBranch(first, posts, related)),
-                        host = ViewerScreenHost(onAction = { state.value = reduceViewerState(state.value, it).state }),
+                        chrome = state.chrome,
+                        host = ViewerScreenHost(onAction = state::onAction),
                         config = ViewerScreenConfig(invertMultiImageScrollDirection = inverted),
                         relatedShelf = relatedShelf(first, posts, related) {
-                            state.value = reduceViewerState(state.value,
-                                com.theoriacodex.app.viewer.state.ViewerAction.ReplaceSession(ViewerSessionIdentity("swipe"), posts)).state
+                            state.onAction(com.theoriacodex.app.viewer.state.ViewerAction.ReplaceSession(ViewerSessionIdentity("swipe"), posts))
                         },
                     )
                 }

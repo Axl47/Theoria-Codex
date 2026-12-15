@@ -58,7 +58,7 @@ internal class PlayerProbe(val player: ExoPlayer, private val surface: Surface) 
         }
     }
     private val firstFrame = CompletableDeferred<Long>()
-    private val playing = CompletableDeferred<Long>()
+    private var playing = CompletableDeferred<Long>()
     private val firstLoop = CompletableDeferred<Long>()
     var firstLoopRebufferMs = -1L
         private set
@@ -98,6 +98,15 @@ internal class PlayerProbe(val player: ExoPlayer, private val surface: Surface) 
 
     var seekReadyPositionMs = -1L
         private set
+
+    suspend fun seekAndAwaitPlaying(positionMs: Long): Long {
+        val startedAt = withContext(Dispatchers.Main) {
+            check(player.isPlaying && player.bufferedPosition < positionMs)
+            playing = CompletableDeferred()
+            SystemClock.elapsedRealtime().also { player.seekTo(positionMs) }
+        }
+        return awaitPlayingAt() - startedAt
+    }
 
     suspend fun seekAndAwaitReady(positionMs: Long): Long =
         awaitReady(withContext(Dispatchers.Main) { startSeek { player.seekTo(positionMs) } })

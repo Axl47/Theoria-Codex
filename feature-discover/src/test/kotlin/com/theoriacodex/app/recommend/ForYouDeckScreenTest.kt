@@ -36,6 +36,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.creator.creatorBrowsingOf
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.related.testRelatedShelf
 import com.theoriacodex.app.search.searchCardTestTag
@@ -58,6 +59,7 @@ import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
+import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -92,6 +94,7 @@ class ForYouDeckScreenTest {
     private val played = mutableListOf<Triple<String, PostId, () -> Boolean>>()
     private val savedSearches = mutableStateListOf<Query>()
     private val selectedProfiles = mutableListOf<String>()
+    private val selectedSources = mutableListOf<Set<SourceKey>>()
     private var wentToSearch = 0
     private val menuActions = mutableListOf<String>()
     private var sourcesOpened = 0
@@ -99,7 +102,12 @@ class ForYouDeckScreenTest {
 
     @After fun tearDown() = writeScope.cancel()
 
-    private fun environment() = deckEnvironment(settings, grid, creatorBrowsingSources = setOf(DECK_SOURCE))
+    private fun environment() = deckEnvironment(settings, grid, creatorBrowsing = creatorBrowsingOf(DECK_SOURCE))
+
+    private fun switchToGrid() {
+        compose.onNodeWithTag(FOR_YOU_VIEW_OPTIONS_TAG).performClick()
+        compose.onNodeWithTag(FOR_YOU_VIEW_TOGGLE_TAG).assertTextEquals("Switch to grid").performClick()
+    }
 
     private fun render(): ForYouDeckViewModel {
         val owner = ForYouDeckViewModel(engine, deckWiring(writeScope, trails)).also { it.synchronize(environment()) }
@@ -108,7 +116,7 @@ class ForYouDeckScreenTest {
                 CompositionLocalProvider(LocalRelatedPostsSupport provides { true }, LocalHiddenTagsOpener provides HiddenTagsOpener { hiddenTagsOpened++ }) {
                     val callbacks = ForYouDeckCallbacks(
                         onSelectProfile = { selectedProfiles += it },
-                        onSelectSource = {},
+                        onSelectSources = { selectedSources += it },
                         onSelectSort = { sort = it },
                         onAnimatedOnlyChange = { media = if (it) ForYouMedia.Animated else ForYouMedia.Any },
                         onStillsOnlyChange = { media = if (it) ForYouMedia.Stills else ForYouMedia.Any },
@@ -131,7 +139,7 @@ class ForYouDeckScreenTest {
                     )
                     val cards = rememberFeedCardEnvironment(null, liked, emptyMap(), FeedDurations.NONE, {})
                     val config = ForYouScreenConfig(
-                        sort, media, grid, setOf(DECK_SOURCE), FeedDurations.NONE,
+                        sort, media, grid, creatorBrowsingOf(DECK_SOURCE), FeedDurations.NONE,
                         TriageCardSupport(cards, resolvePostById = { null }, recoverPostMedia = { _, _ -> null }),
                         isSearchSaved = { it in savedSearches },
                     )
@@ -163,17 +171,39 @@ class ForYouDeckScreenTest {
         compose.runOnIdle { assertEquals(0, owner.levels.value.single().deck.state.value.index) }
     }
 
+    @Test fun `the source chip applies several chosen sources only when confirmed`() {
+        engine.sources = listOf(DECK_SOURCE, SourceKey.PIXIV, SourceKey.IWARA)
+        render()
+        compose.onNodeWithContentDescription("For You source: Unified").performClick()
+        compose.onNodeWithText("Select several").performClick()
+        compose.onNodeWithContentDescription("Iwara").performClick()
+        compose.runOnIdle { assertEquals(emptyList<Set<SourceKey>>(), selectedSources) }
+
+        compose.onNodeWithText("Use 2 sources").performClick()
+
+        compose.runOnIdle { assertEquals(listOf(setOf(DECK_SOURCE, SourceKey.PIXIV)), selectedSources) }
+    }
+
+    @Test fun `bar chips take their own width until they compete for it`() {
+        assertEquals(listOf(80, 100), sharedWidths(listOf(80, 100), 200))
+        assertEquals(listOf(80, 120), sharedWidths(listOf(80, 150), 200))
+        assertEquals(listOf(100, 100), sharedWidths(listOf(160, 150), 200))
+    }
+
     @Test fun `Refresh builds a fresh Mix, and shows on the Mix only`() {
         trails.creator = listOf(testPost(DECK_SOURCE, "t-1"))
         val owner = render()
         val mix = compose.runOnIdle { owner.levels.value.single().id }
-        compose.onNodeWithTag(FOR_YOU_REFRESH_TAG).assertContentDescriptionEquals("Refresh").performClick()
+        compose.onNodeWithTag(FOR_YOU_VIEW_OPTIONS_TAG).performClick()
+        compose.onNodeWithTag(FOR_YOU_REFRESH_TAG).assertTextEquals("Refresh").performClick()
         compose.runOnIdle {
             assertEquals(2, engine.builds)
             assertNotEquals(mix, owner.levels.value.single().id)
         }
 
         compose.onNodeWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator").performClick()
+        compose.onNodeWithTag(FOR_YOU_VIEW_OPTIONS_TAG).performClick()
+        compose.onNodeWithTag(FOR_YOU_VIEW_TOGGLE_TAG).assertTextEquals("Switch to grid")
         compose.onNodeWithTag(FOR_YOU_REFRESH_TAG).assertDoesNotExist()
     }
 
@@ -280,7 +310,7 @@ class ForYouDeckScreenTest {
 
     @Test fun `a held grid card's menu likes and saves through For You's own actions`() {
         render()
-        compose.onNodeWithContentDescription("Grid").performClick()
+        switchToGrid()
         card("sea-0-0").performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithText("Like").performClick()
         card("sea-0-0").performSemanticsAction(SemanticsActions.OnLongClick)
@@ -291,7 +321,7 @@ class ForYouDeckScreenTest {
 
     @Test fun `a like rebuilds the screen's config but recomposes only the liked grid card (ADR 0216)`() = countCompositions { counter ->
         render()
-        compose.onNodeWithContentDescription("Grid").performClick()
+        switchToGrid()
         card("sea-0-0").assertIsDisplayed()
         counter.reset()
         compose.runOnIdle { liked = setOf(lanePost("sea", 0, 0).id) }
@@ -359,11 +389,10 @@ class ForYouDeckScreenTest {
     @Test fun `the toggle shows the same level as a grid, where a tap opens the Viewer on it`() {
         val owner = render()
         card("fog-0-0").performClick()
-        compose.onNodeWithContentDescription("Grid").performClick()
+        switchToGrid()
 
         compose.onNodeWithTag(FOR_YOU_GRID_TAG).assertExists()
         compose.onNodeWithTag(FOR_YOU_UNDO_TAG).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Deck").assertExists()
         card("sea-0-0").performClick()
         compose.runOnIdle {
             val level = owner.levels.value.single().id
@@ -382,7 +411,7 @@ class ForYouDeckScreenTest {
         }
         val owner = render()
         compose.onNodeWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator").performClick()
-        compose.onNodeWithContentDescription("Grid").performClick()
+        switchToGrid()
         compose.runOnIdle { owner.levels.value.last().loadNextPage() }
 
         compose.onNodeWithTag(FOR_YOU_GRID_TAG).assertExists()
@@ -414,7 +443,7 @@ class ForYouDeckScreenTest {
         trails.tag = (1..60).map { testPost(DECK_SOURCE, "g-$it") }
         val owner = render()
         compose.onNodeWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator").performClick()
-        compose.onNodeWithContentDescription("Grid").performClick()
+        switchToGrid()
         compose.onNodeWithTag(FOR_YOU_GRID_TAG).onChild().performScrollToNode(hasTestTag(searchCardTestTag(PostId(DECK_SOURCE, "t-50"))))
         card("t-1").assertIsNotDisplayed()
 

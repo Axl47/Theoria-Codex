@@ -18,7 +18,7 @@ class SettingsSummaryPresentationTest {
 
         val summary = sourceAccountsSummary(accounts)
 
-        assertEquals("2 of 3 accounts", summary)
+        assertEquals("2 connected", summary)
         assertFalse(summary.contains("secret"))
     }
 

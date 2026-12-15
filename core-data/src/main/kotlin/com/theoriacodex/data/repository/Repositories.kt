@@ -50,8 +50,12 @@ interface CodexRepository {
         combine(codexIds.sorted().map(::observeCodexItems)) { lists ->
             lists.flatMap { it }.groupBy(CodexItem::postId).mapValues { (_, items) -> items.maxOf(CodexItem::savedAtEpochMs) }
         }
-    fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> = if (scope.codexIds.isEmpty()) flowOf(emptyList()) else
-        combine(combine(scope.codexIds.sorted().map(::observeCodexItems)) { lists -> lists.flatMap { it } }, observeLibraryPosts(scope.codexIds), ::libraryPostsOf)
+    fun observeLibrarySnapshot(scope: LibraryScope): Flow<LibrarySnapshot> = if (scope.codexIds.isEmpty()) flowOf(LibrarySnapshot.Empty) else
+        combine(combine(scope.codexIds.sorted().map(::observeCodexItems)) { lists -> lists.flatMap { it } }, observeLibraryPosts(scope.codexIds)) { items, posts ->
+            LibrarySnapshot.of(items, emptyMap(), posts)
+        }
+    fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> = observeLibrarySnapshot(scope).map { it.posts }.distinctUntilChanged()
+    fun releaseLibrarySnapshot() = Unit
     suspend fun getPost(postId: com.theoriacodex.domain.model.PostId): Post?
     suspend fun addItems(codexId: String, posts: List<Post>): Int
     suspend fun addItem(codexId: String, post: Post) {
@@ -331,7 +335,6 @@ interface StatisticsRepository {
     suspend fun mergeRestored(imported: Map<String, ProfileStatisticsSnapshot>)
     suspend fun mergeRestoredLegacy(imported: LifetimeStatistics, allowedProfileIds: Set<String>? = null)
     suspend fun claimOrphanedMainLegacyStatistics(primaryProfileId: String, existingProfileIds: Set<String>) = Unit
-    suspend fun flush()
 }
 
 data class LikedPost(
@@ -639,7 +642,7 @@ data class SearchAnimationFilterRestoreState(
     @SerialName("durationMaxBucket") val durationMaxBucket: Int = 25,
 )
 
-interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore {
+interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore {
     suspend fun setLastTab(route: String)
     suspend fun getLastTab(): String?
 
@@ -654,6 +657,11 @@ interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore {
     suspend fun getFeedFabRestoreStates(): Map<String, FeedFabRestoreState>
     fun observeViewerLaunchContext(): Flow<ViewerLaunchContext?>
     suspend fun setViewerLaunchContext(context: ViewerLaunchContext?)
+}
+
+interface InProgressHiddenStore {
+    fun observeInProgressHidden(): Flow<Map<String, String>>
+    suspend fun updateInProgressHidden(transform: (Map<String, String>) -> Map<String, String>)
 }
 
 interface SwitchSourceSkips {

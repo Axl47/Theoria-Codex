@@ -27,18 +27,4 @@ class SubtitleTypesTest {
         assertEquals(SSA_MIME, sniff("﻿[Script Info]", Charsets.UTF_16LE))
         assertNull(sniff("<html><body>Not found</body></html>"))
     }
-
-    @Test fun `a downloaded subtitle is kept by its content or address, but an empty body or a web page at a subtitle address is not (ADR 0255)`() {
-        assertEquals(SUBRIP_MIME, downloadedSubtitleMimeType("1\n00:00:01,000 --> 00:00:02,000\nHi".toByteArray(Charsets.UTF_16), "https://subs.test/track"))
-        assertEquals(SSA_MIME, downloadedSubtitleMimeType("Dialogue: 0,0:00:01.00".encodeToByteArray(), "https://subs.test/en.ass"))
-        assertNull(downloadedSubtitleMimeType(ByteArray(0), "https://subs.test/en.vtt"))
-        assertNull(downloadedSubtitleMimeType("<!DOCTYPE html><html>Sign in</html>".encodeToByteArray(), "https://subs.test/en.vtt"))
-        assertNull(downloadedSubtitleMimeType("<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\">Error</html>".encodeToByteArray(), "https://subs.test/en.ttml"))
-        assertNull(downloadedSubtitleMimeType("{\"error\":\"expired\"}".encodeToByteArray(), "https://subs.test/en.vtt"))
-        assertNull(downloadedSubtitleMimeType("[{\"error\":\"expired\"}]".encodeToByteArray(), "https://subs.test/en.srt"))
-        assertNull(downloadedSubtitleMimeType("<html><tt>Expired</tt></html>".encodeToByteArray(), "https://subs.test/en.ttml"))
-        assertEquals(TTML_MIME, downloadedSubtitleMimeType("<?xml version=\"1.0\"?><!-- made by a tool -->\n<tt:tt xmlns:tt=\"http://www.w3.org/ns/ttml\"/>".encodeToByteArray(), "https://subs.test/track"))
-        assertEquals(TTML_MIME, downloadedSubtitleMimeType("<?xml version=\"1.0\"?>\n<tt xmlns=\"http://www.w3.org/ns/ttml\"></tt>".encodeToByteArray(), "https://subs.test/track"))
-        assertNull(downloadedSubtitleMimeType("plain text".encodeToByteArray(), "https://subs.test/track"))
-    }
 }

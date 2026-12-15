@@ -10,12 +10,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +40,6 @@ import com.theoriacodex.app.tags.TagChipAction
 import com.theoriacodex.app.ui.components.FeedFilterSheet
 import com.theoriacodex.app.ui.components.FilterChoiceChip
 import com.theoriacodex.app.ui.components.FilterSection
-import com.theoriacodex.app.ui.components.SourceSelector
 import com.theoriacodex.app.ui.navigation.LocalHiddenTagsOpener
 import com.theoriacodex.domain.model.SortMode
 
@@ -55,45 +54,53 @@ internal fun ForYouBar(
 ) {
     val grid = config.grid
     val deck by level.deck.state.collectAsStateWithLifecycle()
-    var showSources by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ForYouProfileChip(state.profiles, state.activeProfileId, callbacks.onSelectProfile)
-        Box(Modifier.weight(1f)) {
-            SourceSelector(
-                selectedSource = state.selectedSource,
-                availableSources = state.availableSources,
-                allSourcesLabel = "Unified",
-                accessibilityLabel = "Select For You source",
-                enabled = true,
-                expanded = showSources,
-                onExpandedChange = { showSources = it },
-                onSourceSelected = { source ->
-                    showSources = false
-                    callbacks.onSelectSource(source)
-                },
-                minimumHeight = 33.dp,
-                verticalPadding = 1.dp,
-            )
+        SharedWidthRow(Modifier.weight(1f)) {
+            ForYouProfileChip(state.profiles, state.activeProfileId, callbacks.onSelectProfile)
+            ForYouSourceChip(state.availableSources, state.selectedSources, callbacks.onSelectSources)
         }
         Row {
-            if (level.fork == null) {
-                IconButton(onRefresh, Modifier.testTag(FOR_YOU_REFRESH_TAG)) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
-                }
-            }
             if (!grid) {
                 IconButton(level.deck::undo, Modifier.testTag(FOR_YOU_UNDO_TAG), enabled = deck.last != null) {
                     Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
                 }
             }
-            IconButton({ callbacks.onGridChange(!grid) }, Modifier.testTag(FOR_YOU_VIEW_TOGGLE_TAG)) {
-                if (grid) Icon(Icons.Filled.Style, contentDescription = "Deck") else Icon(Icons.Filled.GridView, contentDescription = "Grid")
-            }
             FiltersButton(config.filtered, onShowFilters)
+            ViewOptionsButton(grid, callbacks.onGridChange, onRefresh.takeIf { level.fork == null })
+        }
+    }
+}
+
+@Composable
+private fun ViewOptionsButton(grid: Boolean, onGridChange: (Boolean) -> Unit, onRefresh: (() -> Unit)?) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ expanded = true }, Modifier.testTag(FOR_YOU_VIEW_OPTIONS_TAG)) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "View options")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(if (grid) "Switch to deck" else "Switch to grid") },
+                onClick = {
+                    expanded = false
+                    onGridChange(!grid)
+                },
+                modifier = Modifier.testTag(FOR_YOU_VIEW_TOGGLE_TAG),
+            )
+            if (onRefresh != null) {
+                DropdownMenuItem(
+                    text = { Text("Refresh") },
+                    onClick = {
+                        expanded = false
+                        onRefresh()
+                    },
+                    modifier = Modifier.testTag(FOR_YOU_REFRESH_TAG),
+                )
+            }
         }
     }
 }
@@ -173,6 +180,7 @@ private const val COOLED_ALPHA = 0.45f
 
 const val FOR_YOU_MIX_LANE_TAG_PREFIX = "for-you-mix-lane-"
 const val FOR_YOU_REFRESH_TAG = "for-you-refresh"
+const val FOR_YOU_VIEW_OPTIONS_TAG = "for-you-view-options"
 const val FOR_YOU_UNDO_TAG = "for-you-undo"
 const val FOR_YOU_VIEW_TOGGLE_TAG = "for-you-view-toggle"
 const val FOR_YOU_FILTERS_TAG = "for-you-filters"

@@ -2,7 +2,6 @@ package com.theoriacodex.app.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import com.theoriacodex.app.checks.engageSearch
 import com.theoriacodex.app.codex.CodexCoverCandidate
 import com.theoriacodex.app.codex.codexBelongsToProfile
 import com.theoriacodex.app.codex.codexPostCount
@@ -20,7 +19,7 @@ import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.creatorGroupKey
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.membersOf
-import com.theoriacodex.data.repository.SavedSearchEntry
+import com.theoriacodex.app.settings.searchSettingEntries
 import com.theoriacodex.data.repository.SettingToggles
 import com.theoriacodex.data.repository.SettingDestinations
 import com.theoriacodex.domain.model.CreatorProfile
@@ -34,7 +33,7 @@ import kotlinx.coroutines.launch
 private const val RECENT_CREATOR_LIMIT = 20
 
 @Composable
-internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDestinationState): List<OmniboxEntry> {
+internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDestinationState, search: SearchScope): List<OmniboxEntry> {
     val profileId = state.activeProfile.profileId
     val allCodices = rememberRetained("omnibox-codices") { shell.data.codexRepository.observeCodices() }.value.orEmpty()
     val codices = remember(allCodices, profileId) { allCodices.filter { codexBelongsToProfile(it.codexId, profileId) } }
@@ -44,7 +43,7 @@ internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDe
     val saved = shell.savedSearches
     val hiddenTags = LocalHiddenTagsOpener.current
     val series = rememberFollowedSeriesEntries(shell)
-    return remember(shell, codices, collection, series, recents, watched, saved, state.settings, profileId, hiddenTags) {
+    return remember(shell, search, codices, collection, series, recents, watched, saved, state.settings, profileId, hiddenTags) {
         buildList {
             codices.mapTo(this) { codex ->
                 OmniboxEntry.Action(
@@ -69,12 +68,12 @@ internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDe
                 }
             saved.mapTo(this) { entry ->
                 OmniboxEntry.Action(OmniboxKind.SAVED_SEARCH, entry.name, recentSearchPresentation(entry.search).title) {
-                    shell.openSavedSearch(entry)
+                    shell.openSearch(entry.search, scope = search)
                 }
             }
             recents.mapTo(this) { entry ->
                 val presentation = recentSearchPresentation(entry)
-                OmniboxEntry.Action(OmniboxKind.RECENT_SEARCH, presentation.title, presentation.subtitle) { shell.openHistoricalSearch(entry) }
+                OmniboxEntry.Action(OmniboxKind.RECENT_SEARCH, presentation.title, presentation.subtitle) { shell.openHistoricalSearch(entry, scope = search) }
             }
             val hidden = setOfNotNull(
                 SettingDestinations.Diagnostics.id.takeIf { shell.diagnosticsEntry == null },
@@ -141,9 +140,4 @@ internal fun recentCreators(
         }
         .take(limit)
         .toList()
-}
-
-internal fun TheoriaShell.openSavedSearch(entry: SavedSearchEntry) {
-    container.applicationScope.launch { data.engageSearch(entry.id) }
-    openHistoricalSearch(entry.search)
 }

@@ -1,9 +1,8 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.ui.components.rememberTouchExplorationEnabled
-import com.theoriacodex.app.viewer.state.dwellApplies
+import com.theoriacodex.app.viewer.state.advancing
 import com.theoriacodex.app.viewer.state.queueOwner
-import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -38,6 +37,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.comments.ViewerComments
 import com.theoriacodex.app.media.isVideoMediaRef
 import com.theoriacodex.app.viewer.state.ViewerBlocker
+import com.theoriacodex.app.viewer.state.ViewerChromeState
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
@@ -59,11 +61,13 @@ import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
+import kotlinx.coroutines.flow.collectLatest
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ViewerScreen(
     uiState: ViewerUiState,
+    chrome: State<ViewerChromeState>,
     host: ViewerScreenHost,
     config: ViewerScreenConfig = ViewerScreenConfig(),
     saveToCodexQuery: Query? = null,
@@ -76,7 +80,7 @@ fun ViewerScreen(
     trail: ViewerTrail = ViewerTrail.None,
 ) {
     val returnProgress = rememberViewerReturnProgress()
-    val returning = LocalViewerReturnTransition.current?.request != null
+    val returning = LocalViewerReturnTransition.current?.requestFor(LocalViewerEntryId.current) != null
     val opening by remember(returning, returnProgress) { derivedStateOf { !returning && returnProgress.value > 0f } }
     val dismissDrag = remember { ViewerDismissDrag() }
     val activity = LocalContext.current.viewerActivity()
@@ -84,7 +88,7 @@ fun ViewerScreen(
     val qualityHeight = remember(uiState.currentMedia?.key) { mutableStateOf<Int?>(null) }
     val session = rememberPresentedSession(uiState.session)
     val pendingPostId = remember(session) { mutableStateOf<PostId?>(null) }
-    val navigation = remember(uiState.pages, uiState.currentPageIndex, uiState.related.navigation, uiState.related.extraPostIds, uiState.queue, uiState.queueOwner, pendingPostId.value) {
+    val navigation = remember(uiState.pages, uiState.stream, uiState.currentPageIndex, uiState.related.navigation, uiState.related.extraPostIds, uiState.queue, uiState.queueOwner, pendingPostId.value) {
         viewerPostNavigation(uiState, pendingPostId.value)
     }
     val posts = remember(navigation.pages) { navigation.pages.map { it.post } }
@@ -96,9 +100,10 @@ fun ViewerScreen(
     val saveContext = remember(saveToCodexQuery, saveFromForYou) { ViewerSaveContext(saveToCodexQuery, saveFromForYou) }
     CompositionLocalProvider(
         LocalViewerInstantSeek provides config.instantSeek,
+        LocalViewerActivityClock provides rememberViewerActivityClock(activity),
     ) {
         ViewerLoadedScreen(
-            uiState, session, navigation, posts, returnProgress, returning, opening, dismissDrag, activity, quality, qualityHeight, pendingPostId,
+            uiState, chrome, session, navigation, posts, returnProgress, returning, opening, dismissDrag, activity, quality, qualityHeight, pendingPostId,
             videoPositions, host, config, saveContext, canLoadMoreFromSource, loadingMoreFromSource, contextActions,
             relatedShelf, comments, trail,
         )
@@ -115,6 +120,7 @@ private fun rememberPresentedSession(current: ViewerSessionIdentity?): ViewerSes
 @Composable
 private fun ViewerLoadedScreen(
     uiState: ViewerUiState,
+    chrome: State<ViewerChromeState>,
     session: ViewerSessionIdentity?,
     navigation: ViewerPostNavigation,
     posts: List<Post>,
@@ -142,7 +148,8 @@ private fun ViewerLoadedScreen(
     val inPictureInPicture = activity?.viewerPictureInPictureActive == true
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val scope = rememberCoroutineScope()
-    val screen = remember { ViewerScreenState() }
+    val activityClock = LocalViewerActivityClock.current
+    val screen = remember(activityClock) { ViewerScreenState(activityClock) }
     DisposableEffect(screen) { onDispose { screen.trailForks.close() } }
     val postPagerState = key(session, navigation.branchAnchor) {
         rememberPagerState(initialPage = navigation.currentIndex, pageCount = { posts.size })
@@ -154,11 +161,10 @@ private fun ViewerLoadedScreen(
     ViewerTrailReplay(trail, selection.post, screen.trailForks)
     val levelControls = rememberViewerLevelControls(!inPictureInPicture, restoreVolume = selection.media?.let(::isVideoMediaRef) == true && !uiState.overview.visible)
     val touchExplorationEnabled = rememberTouchExplorationEnabled()
-    val chromeVisible = viewerChromeVisible(uiState, touchExplorationEnabled, inPictureInPicture, returning, opening, dismissDrag)
-    val chromeVisibleState = rememberUpdatedState(chromeVisible)
+    val chromeVisible = rememberViewerChromeVisible(chrome, uiState, touchExplorationEnabled, inPictureInPicture, returning, opening, dismissDrag)
     val chromeStage = rememberViewerChromeStage(chromeVisible)
-    val controls = rememberViewerControls(onAction, screen, uiState.overview.visible, chromeVisibleState, opening, returning)
-    val frame = rememberViewerFrame(uiState, navigation, posts, selection, chromeVisibleState, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape)
+    val controls = rememberViewerControls(onAction, screen, uiState.overview.visible, chromeVisible, opening, returning, rememberUpdatedState(uiState.closing))
+    val frame = rememberViewerFrame(uiState, navigation, posts, selection, chromeVisible, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape)
     val flingVelocity = with(LocalDensity.current) { VIEWER_FLING_VELOCITY.toPx() }
     val swipe = rememberViewerSwipe(frame, postPagerState, config, screen, controls, flingVelocity, scope, videoPositions, onAction)
     val source = ViewerSourceSize(navigation.originalPosts.size, canLoadMoreFromSource, loadingMoreFromSource)
@@ -169,32 +175,46 @@ private fun ViewerLoadedScreen(
     )
     SideEffect { screen.activeTracks.choice = uiState.controls.episode }
     val viewerAccent = rememberViewerAccent(selection.post, navigation.currentIndex, posts, postPagerState, enabled = !opening && !returning)
-    val timelineInset = viewerTimelineInset(chromeVisible, frame.watching)
-    val bottomRowHeight = if (frame.watching) VIEWER_EPISODE_CONTROLS_HEIGHT else VIEWER_POST_STRIP_HEIGHT
-    val subtitleBottomLift = viewerFooterHeight(selection, chromeVisible, bottomRowHeight, timelineInset)
     CompositionLocalProvider(
-        LocalViewerTimelineInset provides timelineInset,
-        LocalViewerSubtitleBottomLift provides subtitleBottomLift,
         LocalViewerAccent provides viewerAccent,
         LocalViewerHoldScrub provides remember { ViewerHoldScrub() },
         LocalViewerActiveTracks provides screen.activeTracks.takeIf { frame.watching },
         LocalViewerPlayingVideos provides screen.playingVideos,
     ) {
         ViewerBackdrop(returnProgress, dismissDrag, viewerKeepsScreenOn(frame, screen), onTouch = rememberViewerTouch(screen, uiState, host.onAction)) {
-            ViewerContentSurface(
-                frame, postPagerState, viewerTransform, screen, controls, swipe, dismissDrag, levelControls,
-                readReturnProgress, flingVelocity, quality, qualityHeight, videoPositions, host, config, scope,
-            )
-            ViewerChromeOverlays(
-                frame, postPagerState, screen, controls, swipe, activity, quality, qualityHeight, pendingPostId, host, config,
-                loadMoreFromStrip, relatedShelf, comments, saveContext, trail,
-            )
+            ViewerChromeInsets(selection, frame.watching, chromeVisible) {
+                ViewerContentSurface(
+                    frame, postPagerState, viewerTransform, screen, controls, swipe, dismissDrag, levelControls,
+                    readReturnProgress, flingVelocity, quality, qualityHeight, videoPositions, host, config, scope,
+                )
+                ViewerChromeOverlays(
+                    frame, postPagerState, screen, controls, swipe, activity, quality, qualityHeight, pendingPostId, host, config,
+                    loadMoreFromStrip, relatedShelf, comments, saveContext, trail,
+                )
+            }
         }
     }
-    val grabber = rememberViewerPictureGrabber(videoPositions, dismissing = returning || screen.pendingDismiss)
+    val grabber = rememberViewerPictureGrabber(videoPositions, dismissing = frame.leaving)
     if (uiState.controls.panel == ViewerPanel.INFO && !inPictureInPicture) {
         ViewerInfoSheet(selection, controls, host, config, uiState.series, videoPositions, saveContext.query, contextActions, comments, trail, grabber)
     }
+}
+
+@Composable
+private fun ViewerChromeInsets(
+    selection: ViewerSelection,
+    watching: Boolean,
+    chromeVisible: State<Boolean>,
+    content: @Composable () -> Unit,
+) {
+    val visible = chromeVisible.value
+    val timelineInset = viewerTimelineInset(visible, watching)
+    val bottomRowHeight = if (watching) VIEWER_EPISODE_CONTROLS_HEIGHT else VIEWER_POST_STRIP_HEIGHT
+    CompositionLocalProvider(
+        LocalViewerTimelineInset provides timelineInset,
+        LocalViewerSubtitleBottomLift provides viewerFooterHeight(selection, visible, bottomRowHeight, timelineInset),
+        content = content,
+    )
 }
 
 @Composable
@@ -234,18 +254,21 @@ private fun ViewerContentSurface(
     }
 }
 
-private fun viewerChromeVisible(
+@Composable
+private fun rememberViewerChromeVisible(
+    chrome: State<ViewerChromeState>,
     uiState: ViewerUiState,
     touchExplorationEnabled: Boolean,
     inPictureInPicture: Boolean,
     returning: Boolean,
     opening: Boolean,
     dismissDrag: ViewerDismissDrag,
-): Boolean {
+): State<Boolean> {
     val locked = uiState.controls.locked && uiState.series is ViewerSeries.Watching
     val tuning = uiState.controls.panel == ViewerPanel.SUBTITLE_TUNING
-    val wanted = (uiState.controls.chromeVisible || touchExplorationEnabled || uiState.controls.clip != null) && !locked && !tuning
-    return wanted && !inPictureInPicture && !returning && !opening && !dismissDrag.active
+    val allowed by rememberUpdatedState(!locked && !tuning && !inPictureInPicture && !returning && !opening)
+    val held by rememberUpdatedState(touchExplorationEnabled || uiState.controls.clip != null)
+    return remember(chrome, dismissDrag) { derivedStateOf { allowed && (held || chrome.value.visible) && !dismissDrag.active } }
 }
 
 private class ViewerSourceSize(val loaded: Int, val canLoadMore: Boolean, val loading: Boolean)
@@ -260,7 +283,7 @@ private fun rememberViewerChannel(
 ): () -> Unit {
     ViewerChannelEffects(uiState, screen, inPictureInPicture, onAction)
     LaunchedEffect(uiState.controls.slideshow) { if (uiState.controls.slideshow) screen.verticalGalleries.values.forEach { it.resetZoom() } }
-    val waiting = uiState.controls.slideshow && uiState.channel.finishedAtMs != null
+    val waiting = uiState.advancing && uiState.channel.finishedAtMs != null
     val loadMore = rememberViewerLoadMore(source.loaded, source.canLoadMore, source.loading, waiting, onAction)
     LaunchedEffect(waiting, source.loading) { if (waiting) loadMore() }
     return loadMore
@@ -285,15 +308,13 @@ private fun rememberViewerLoadMore(
 
 @Composable
 private fun rememberViewerTouch(screen: ViewerScreenState, uiState: ViewerUiState, onAction: (ViewerAction) -> Unit): (Boolean) -> Unit {
-    val dwellApplies by rememberUpdatedState(uiState.dwellApplies)
-    val channel by rememberUpdatedState(uiState.controls.slideshow)
+    val advancing by rememberUpdatedState(uiState.advancing)
     val dispatch by rememberUpdatedState(onAction)
     return remember(screen) {
         { down ->
             screen.touching = down
-            screen.touchSerial += 1
-            if (dwellApplies) dispatch(ViewerAction.RestartDwell(SystemClock.uptimeMillis(), interacting = down))
-            if (channel) dispatch(ViewerAction.SetBlocker(ViewerBlocker.TOUCHING, down))
+            screen.activityClock.tick()
+            if (advancing) dispatch(ViewerAction.SetBlocker(ViewerBlocker.TOUCHING, down))
         }
     }
 }
@@ -377,17 +398,20 @@ internal const val VIEWER_CHROME_STAGE_TIMELINE = 2
 internal const val VIEWER_CHROME_STAGE_STRIPS = 3
 
 @Composable
-internal fun rememberViewerChromeStage(visible: Boolean): State<Int> {
-    val revealed = remember { mutableIntStateOf(if (visible) VIEWER_CHROME_STAGE_STRIPS else 0) }
-    val currentVisible = rememberUpdatedState(visible)
+internal fun rememberViewerChromeStage(visible: State<Boolean>): State<Int> {
+    val revealed = remember(visible) {
+        mutableIntStateOf(if (Snapshot.withoutReadObservation { visible.value }) VIEWER_CHROME_STAGE_STRIPS else 0)
+    }
     LaunchedEffect(visible) {
-        if (!visible) revealed.intValue = 0
-        while (visible && revealed.intValue < VIEWER_CHROME_STAGE_STRIPS) {
-            withFrameNanos { }
-            revealed.intValue += 1
+        snapshotFlow { visible.value }.collectLatest { shown ->
+            if (!shown) revealed.intValue = 0
+            while (shown && revealed.intValue < VIEWER_CHROME_STAGE_STRIPS) {
+                withFrameNanos { }
+                revealed.intValue += 1
+            }
         }
     }
-    return remember { derivedStateOf { if (currentVisible.value) revealed.intValue else 0 } }
+    return remember(visible) { derivedStateOf { if (visible.value) revealed.intValue else 0 } }
 }
 
 private const val VIEWER_DISMISS_DIM = 0.7f

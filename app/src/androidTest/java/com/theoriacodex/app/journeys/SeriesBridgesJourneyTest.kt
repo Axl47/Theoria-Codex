@@ -54,6 +54,10 @@ class SeriesBridgesJourneyTest : SeriesJourneyFixture() {
 
         waitFor("Search opens its composer with the title typed in", diagnostics = { "input holds ${editableText("Search query input")}; ${shownLabels()}" }) { editableText("Search query input") == FixtureSeries.TITLE }
         assertEquals("Find art only prepares the search", searchesBefore, container.registry.requests.size)
+        activate(compose.onNodeWithContentDescription("Close search editor"))
+        waitFor("the composer closes") { editableText("Search query input") == null }
+        pressSystemBack()
+        waitFor("Back returns to the series page") { compose.onNodeWithContentDescription("More options").isDisplayed() }
     }
 
     @Test
@@ -70,7 +74,7 @@ class SeriesBridgesJourneyTest : SeriesJourneyFixture() {
     }
 
     @Test
-    fun lookingUpAFrameLeavesAPausedEpisodePausedWhereItWas() = skippingTheEmulatorDecoder {
+    fun lookingUpAFrameLeavesAPausedEpisodePausedWhereItWas() {
         launch()
         openFixtureEpisode()
         waitFor("the episode plays past its start", timeoutMillis = 30_000) { (timelineFraction() ?: 0f) > PLAYED_FRACTION }

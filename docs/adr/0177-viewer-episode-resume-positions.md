@@ -13,13 +13,15 @@ A Viewer player can be rebuilt (stream switch, fresh links, Retry), short-lived 
 - Every position report goes through `progress` (seeks via `ViewerSeekReports`, pauses and periodic reports, release via `releaseProgress` and `resumeMs`). `resumeMs` is 0 for an ended video. A drag's instant seeks while scrubbing are one seek, reported at release; `ViewerVideoState.seek` and `release` clear `scrubbing` before seeking so the player's listener counts the seek.
 - `ViewerVideoBinding` reads the start after the previous binding's disposal saved its final position, and `latestOnRelease` keeps a stream switch's disposal saving to this page's position; the player pool can hand back the same player after a stream switch, so the lease starts with the right loop mode.
 - `ViewerVideoPositionStore` (in the Viewer's ViewModel store) keeps a session's positions while the screen leaves composition on the back stack, so a Viewer level covered by a trail fork resumes its videos. `watching` seeds apply only when the identity starts a new session.
-- `recordPlaybackProgress` still writes for a post that is no longer current, because its player's last report arrives as it is swiped away. `clearSession(retainPresentation = true)` keeps series and pages and leaves controls as they were except pausing, because a closing player reads any change as a command (a dropped stream label rebinds it; a reset replay count seeks it to the start); `reportingSession` stays so retained pages still report as players let go.
+- `recordPlaybackProgress` still writes for a post that is no longer current, because its player's last report arrives as it is swiped away. `clearSession(retainPresentation = true)` keeps series, pages and stream and leaves controls as they were except pausing, because a closing player reads any change as a command (a dropped stream label rebinds it; a reset replay count seeks it to the start); `reportingSession` stays so retained pages still report as players let go.
 
 ## Consequences
 Resume survives player rebuilds, trail forks and far-away episodes, and no rebuilt player can overwrite a real position with its start. Changing when a player counts as started affects every progress writer.
 
 ## Applies to
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPositions.kt`: `ViewerVideoPositions`, `VIEWER_EPISODE_END_MARGIN_MS`, `ViewerVideoPositionStore`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoStart`, `ViewerStartedPlayback`, `ViewerSeekReports`, `ViewerVideoBinding`, `ViewerVideoState.release`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoBinding`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayback.kt`: `ViewerVideoStart`, `ViewerStartedPlayback`, `ViewerSeekReports`, `ViewerVideoState.release`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerViewModel.kt`: `recordPlaybackProgress`, `clearSession`, `reportingSession`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerLifecycle.kt`: `closingPresentation`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSessionCoordinator.kt`: `ViewerSeries.Watching`

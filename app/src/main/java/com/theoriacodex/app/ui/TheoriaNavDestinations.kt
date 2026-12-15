@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
+import com.theoriacodex.app.ui.routes.ViewerRouteWorkflow
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
@@ -76,6 +77,7 @@ import com.theoriacodex.app.ui.routes.virtualCodexUi
 import com.theoriacodex.app.ui.trails.forLevel
 import com.theoriacodex.app.ui.trails.isTrailLevel
 import com.theoriacodex.app.ui.trails.rememberViewerLevel
+import com.theoriacodex.app.viewer.LocalViewerEntryId
 import com.theoriacodex.app.viewer.ViewerCoveredLifecycle
 import com.theoriacodex.app.viewer.ViewerReturnLifetime
 import com.theoriacodex.app.viewer.ViewerReturnOriginLifetime
@@ -120,12 +122,18 @@ internal fun NavGraphBuilder.theoriaDestinations(
     opaqueScreen(AppRoute.LibrarySearch, listOf(navArgument("profileId") { type = NavType.StringType })) { entry ->
         LibrarySearchDestination(shell, entry)
     }
-    opaqueScreen(AppRoute.CreatorProfile) { CreatorDestination(shell) }
+    opaqueScreen(AppRoute.BranchSearch) { entry ->
+        val initial = remember(entry) { entry.branchSearchAction() }
+        SearchDestination(shell, shell.routes.searchFor(entry), initial)
+    }
+    opaqueScreen(AppRoute.CreatorProfile) { entry -> CreatorDestination(shell, shell.routes.searchFor(entry)) }
     composable(AppRoute.Viewer) { entry ->
         val top by shell.navController.currentBackStackEntryAsState()
-        ViewerReturnLifetime(this) { shell.navController.currentDestination?.route != AppRoute.Viewer && !entry.isTrailLevel() }
-        ViewerCoveredLifecycle(covered = top.let { it != null && it.id != entry.id && it.destination.route == AppRoute.Viewer }) {
-            Box(Modifier.padding(screenBottomInsets.asPaddingValues()), propagateMinConstraints = true) { ViewerDestination(shell, entry) }
+        CompositionLocalProvider(LocalViewerEntryId provides entry.id) {
+            ViewerReturnLifetime(this) { shell.navController.currentDestination?.route != AppRoute.Viewer && !entry.isTrailLevel() }
+            ViewerCoveredLifecycle(covered = top.let { it != null && it.id != entry.id && (it.destination.route == AppRoute.Viewer || it.destination.route == AppRoute.BranchSearch) }) {
+                Box(Modifier.padding(screenBottomInsets.asPaddingValues()), propagateMinConstraints = true) { ViewerDestination(shell, entry) }
+            }
         }
     }
     opaqueScreen(AppRoute.Settings) { SettingsScreenDestination(shell) }
@@ -133,7 +141,7 @@ internal fun NavGraphBuilder.theoriaDestinations(
     opaqueScreen(AppRoute.SharedSeries, sharedSeriesArguments) { entry -> SeriesPageDestination(shell, entry) }
     opaqueScreen(AppRoute.Extensions, extensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
     opaqueScreen(AppRoute.SharedExtensions, sharedExtensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
-    opaqueScreen(AppRoute.Triage, triageArguments) { entry -> TriageDestination(shell, entry.triageRequest()) }
+    opaqueScreen(AppRoute.Triage, triageArguments) { entry -> TriageDestination(shell, entry.triageRequest(), shell.routes.searchFor(entry)) }
 }
 
 @Composable
@@ -164,7 +172,7 @@ private fun CodexDetailEntry(
                 onOpenViewer = { codexId, posts, index -> shell.openCodexViewer(codexId, posts, index, SearchVisibilityFilters()) },
                 onOpenCodexActions = shell.overlays::openCollectionActions,
                 resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
-                onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
+                onGoToSearch = { shell.showSearch() },
             )
             CodexOfflineRemovalUndo(Modifier.align(Alignment.BottomCenter))
         } else if (ProfileLibraryIds.isSmartCodex(codexId)) {
@@ -261,7 +269,7 @@ private fun CodexDetailContent(
             shell.transfers.downloads.submitPosts(listOf(post), originLabel = "Codex · ${state.codex?.name ?: "Collection"}")
             shell.transfers.showDownloads = true
         },
-        onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
+        onGoToSearch = { shell.showSearch() },
         onBack = { shell.navController.popBackStack() },
         fabRestoreState = fabRestoreState,
         onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(fabContext, updated) },
@@ -277,7 +285,7 @@ private fun CodexDetailContent(
 }
 
 @Composable
-private fun CreatorDestination(shell: TheoriaShell) {
+private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
     val routes = shell.routes
     val entryCreator by rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf(shell.pendingCreatorProfile) }
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
@@ -319,12 +327,13 @@ private fun CreatorDestination(shell: TheoriaShell) {
                     shell.openFeedViewer(
                         ViewerStreamSource.CREATOR_PROFILE,
                         FeedViewerLaunch(effect.posts, effect.context, effect.liveSearchBinding, effect.visibilityFilters),
+                        search = search,
                         saveContext = false,
                         singleTop = !effect.liveSearchBinding,
                     )
                 },
                 onNavigateBack = { shell.navController.popBackStack() },
-                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.CREATOR_PROFILE)(post) },
+                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.CREATOR_PROFILE, search)(post) },
                 onOpenUrl = { url -> openInBrowser(shell.appContext, url) },
             ),
             onOwnerAvailable = routes.creator::publish,
@@ -337,9 +346,13 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
     val routes = shell.routes
     val level = rememberViewerLevel(shell.navController, entry, shell.viewerSessions.session.value?.sessionId)
     if (!level.isFork) ViewerReturnOriginLifetime(entry.id)
-    val tagActions = remember(shell) { viewerTagSearchActions(shell) }
-    val effectCallbacks = remember(shell, level.isFork, level.feed) { viewerEffectCallbacks(shell, tagActions).forLevel(level) { shell.navController.popBackStack() } }
-    val screenCallbacks = remember(shell) { viewerScreenCallbacks(shell) }
+    val search = remember(entry) { routes.searchFor(entry) }
+    val workflow = remember(shell, search) { shell.viewerWorkflowFor(search) }
+    val tagActions = remember(search) { viewerTagSearchActions(search) }
+    val effectCallbacks = remember(shell, level.isFork, level.feed, workflow) {
+        viewerEffectCallbacks(shell, tagActions, search, workflow).forLevel(level) { shell.navController.popBackStack() }
+    }
+    val screenCallbacks = remember(shell, workflow) { viewerScreenCallbacks(shell, search, workflow) }
     val onOwnerChanged = remember<(ViewerViewModel?) -> Unit>(routes.viewer) {
         var published: ViewerViewModel? = null
         { owner -> if (owner != null) routes.viewer.publish(owner.also { published = it }) else published?.let(routes.viewer::withdraw) }
@@ -350,7 +363,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
     ViewerDestinationStateBoundary(
         data = shell.data,
         sources = shell.sources,
-        feedOwners = routes.feeds + listOfNotNull(level.feed),
+        feedOwners = routes.feeds(search) + listOfNotNull(level.feed),
     ) { state ->
         CompositionLocalProvider(LocalPostTagSearchActions provides tagActions) {
             ViewerRoute(
@@ -358,12 +371,12 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     onCodexUsageTargetChanged = onCodexUsageTargetChanged,
                     sessionRetentionOwner = shell.viewerSessions,
                     canonicalizePost = shell.features.offlineMedia::withoutOfflineLocations,
-                    postResolver = shell.viewerRouteWorkflow,
+                    postResolver = workflow,
                     mediaPrefetcher = viewerMediaPrefetcher(shell.appContext, shell.sources.pixivUgoiraClient) { state.browsing.settings.viewer.videoQuality },
                     mediaDurationCoordinator = shell.features.mediaDurationCoordinator,
                     commentsLoader = shell.features.comments,
                     viewerQueue = shell.features.viewerQueue,
-                    restoreSession = shell.viewerRouteWorkflow::restoreSession,
+                    restoreSession = workflow::restoreSession,
                 ),
                 config = ViewerScreenConfig(
                     playbackMode = state.browsing.settings.viewer.playbackMode,
@@ -376,7 +389,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     subtitleSizePercent = state.browsing.settings.viewer.subtitleSizePercent,
                     likedPostIds = state.browsing.likedPostIds,
                     galleryReadingModes = state.browsing.galleryReadingModes,
-                    creatorBrowsingSources = state.browsing.creatorBrowsingSources,
+                    creatorBrowsing = state.browsing.creatorBrowsing,
                     playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
                 ).let(forSeries),
                 liveSourceState = viewerLiveSourceState(state, shell.pendingLikePostIds[state.browsing.activeProfile.profileId].orEmpty()),
@@ -474,19 +487,23 @@ private suspend fun TheoriaShell.viewerDownloadOrigin(): String {
     }
 }
 
-private fun viewerTagSearchActions(shell: TheoriaShell): PostTagSearchActions {
-    fun stage(edit: SearchAction.DraftEdit) = shell.routes.dispatchOrQueue(SearchAction.StageDraftEdit(edit))
+private fun TheoriaShell.clearViewerContext(search: SearchScope) {
+    if (search === routes.home) scope.launch { features.search.setViewerLaunchContext(null) }
+}
+
+private fun viewerTagSearchActions(search: SearchScope): PostTagSearchActions {
+    fun stage(edit: SearchAction.DraftEdit) = search.dispatchOrQueue(SearchAction.StageDraftEdit(edit))
     return PostTagSearchActions(
         addInclude = { post, term -> stage(SearchAction.AddPostIncludeTerm(post, term)) },
         addExclude = { post, term -> stage(SearchAction.AddPostExcludeTerm(post, term)) },
         removeInclude = { _, term -> stage(SearchAction.RemoveIncludeTerm(term)) },
         removeExclude = { _, term -> stage(SearchAction.RemoveExcludeTerm(term)) },
         addAlternative = { post, groupIndex, term -> stage(SearchAction.AddPostIncludeAlternative(post, groupIndex, term)) },
-        applyDraft = shell.routes.postTagSearchActions.applyDraft,
+        applyDraft = search.postTagSearchActions.applyDraft,
     )
 }
 
-private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearchActions) = ViewerRouteEffectCallbacks(
+private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearchActions, search: SearchScope, workflow: ViewerRouteWorkflow) = ViewerRouteEffectCallbacks(
     onSavePost = { post, context ->
         shell.requestSaveToCodex(
             post = post,
@@ -514,24 +531,24 @@ private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearch
         if (excluded) tagActions.addExclude(post, term.toSearchTerm()) else tagActions.addInclude(post, term.toSearchTerm())
     },
     onRecoverMedia = { post, failedMedia, context, stillApplies ->
-        shell.viewerRouteWorkflow.recoverMedia(post, failedMedia, context.streamSource, context.queryHash, stillApplies)
+        workflow.recoverMedia(post, failedMedia, context.streamSource, context.queryHash, stillApplies)
     },
-    onLoadMore = shell.viewerRouteWorkflow::loadMore,
+    onLoadMore = workflow::loadMore,
     onDismiss = {
-        shell.scope.launch { shell.features.search.setViewerLaunchContext(null) }
+        shell.clearViewerContext(search)
         shell.navController.popBackStack()
     },
     onRestorationUnavailable = {
-        shell.features.search.setViewerLaunchContext(null)
+        shell.clearViewerContext(search)
         shell.toast("Viewer session expired")
         shell.navController.popBackStack()
     },
 )
 
-private fun viewerScreenCallbacks(shell: TheoriaShell) = ViewerScreenCallbacks(
-    onDismissRelatedPosts = shell.viewerRouteWorkflow.relatedShelves::dismiss,
-    onRetryRelatedPosts = shell.viewerRouteWorkflow.relatedShelves::retry,
-    onShowRelatedPosts = shell.viewerRouteWorkflow.relatedShelves::show,
+private fun viewerScreenCallbacks(shell: TheoriaShell, search: SearchScope, workflow: ViewerRouteWorkflow) = ViewerScreenCallbacks(
+    onDismissRelatedPosts = workflow.relatedShelves::dismiss,
+    onRetryRelatedPosts = workflow.relatedShelves::retry,
+    onShowRelatedPosts = workflow.relatedShelves::show,
     onRemoveFromCodex = shell.owners.codexCommands::removePost,
     onPlaybackModeSelected = { shell.owners.settings.onAction(SettingsAction.SetViewerPlaybackMode(it)) },
     onOrientationLockSelected = { shell.owners.settings.onAction(SettingsAction.SetViewerOrientationLock(it)) },
@@ -545,15 +562,15 @@ private fun viewerScreenCallbacks(shell: TheoriaShell) = ViewerScreenCallbacks(
             else shell.data.galleryReadingModes.set(postId, mode)
         }
     },
-    onVisiblePostChanged = shell.viewerRouteWorkflow::recordVisiblePost,
+    onVisiblePostChanged = workflow::recordVisiblePost,
     onVisibleMediaChanged = { post, viewedMediaNumber, pageOffset, session ->
-        shell.viewerRouteWorkflow.recordVisibleMediaProgress(post, viewedMediaNumber, session, pageOffset)
+        workflow.recordVisibleMediaProgress(post, viewedMediaNumber, session, pageOffset)
     },
-    onPlaybackProgress = { post, progress, session -> shell.viewerRouteWorkflow.recordPlaybackProgress(post, progress, session) },
+    onPlaybackProgress = { post, progress, session -> workflow.recordPlaybackProgress(post, progress, session) },
     onOpenUrl = { url -> openInBrowser(shell.appContext, url) },
     onGoToSearch = {
-        shell.scope.launch { shell.features.search.setViewerLaunchContext(null) }
-        shell.navigation.goToTab(TopLevelDestination.Search)
+        shell.clearViewerContext(search)
+        shell.showSearch(search)
     },
     onOpenCreatorFallback = shell::launchOpenCreator,
     onShareSeriesEntry = shell::shareSeriesEntry,

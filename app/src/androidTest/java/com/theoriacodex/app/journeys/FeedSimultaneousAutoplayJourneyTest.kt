@@ -1,0 +1,103 @@
+package com.theoriacodex.app.journeys
+
+import android.graphics.Color
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.platform.app.InstrumentationRegistry
+import com.theoriacodex.app.FrameStepper
+import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.app.viewer.BenchMediaServer
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.SourceKey
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val root = File(instrumentation.targetContext.cacheDir, "journey-autoplay").apply {
+        mkdirs()
+        resolve(Card.GIF.file).writeBytes(literalGif(GIF_SIZE, GIF_SIZE, GIF_FRAMES))
+        resolve(Card.ANIMATED_WEBP.file).writeBytes(twoFrameWebp())
+        val clip = instrumentation.context.assets.open("colour-clip.mp4").use { it.readBytes() }
+        listOf(Card.FIRST_VIDEO, Card.SECOND_VIDEO).forEach { resolve(it.file).writeBytes(clip) }
+    }
+    private val server = BenchMediaServer(root, bytesPerSecond = UNTHROTTLED, ttfbMs = 0L, holdUntilReleased = true)
+
+    @After
+    fun stopServer() {
+        server.close()
+        root.deleteRecursively()
+    }
+
+    override fun customizePost(index: Int, post: Post): Post {
+        val card = Card.entries.getOrNull(index) ?: return post
+        val media = ImageRef("${server.baseUrl}/${card.file}", null, card.mime, isAnimated = true)
+        return post.copy(preview = solidPoster("autoplay-poster", POSTER), full = media, media = listOf(media))
+    }
+
+    @Test
+    fun everyAnimatedCardExceptUgoiraOnScreenAdvancesInTheSameWindow() {
+        openRecentSearch(RECENT_SEARCH)
+        waitFor("the animated cards and the still card are on screen") {
+            (0..STILL_CARD).all { compose.onNodeWithTag(cardTag(it)).isDisplayed() }
+        }
+        waitFor("every animated card shows its poster while its media is held", diagnostics = { describe(colours()) }) {
+            cardsOnTheirPoster() == Card.entries
+        }
+        server.release()
+        waitFor("every animated card replaces its poster", diagnostics = { "still on their poster: ${cardsOnTheirPoster()}" }) {
+            cardsOnTheirPoster().isEmpty()
+        }
+
+        val frames = FrameStepper(compose)
+        val window = List(SHOTS) { shot ->
+            frames.run(SHOT_GAP_MS + shot * SHOT_GAP_DRIFT_MS)
+            colours()
+        }
+
+        val motionless = Card.entries.filter { card -> window.map { it[card.ordinal] }.distinct().size < 2 }
+        val readings = window.joinToString("\n", transform = ::describe)
+        assertEquals("cards that stayed still while the others played\n$readings", emptyList<Card>(), motionless)
+        assertEquals("the still card's readings\n$readings", listOf(List(SAMPLE_POINTS.size) { Color.CYAN }), window.map { it[STILL_CARD] }.distinct())
+    }
+
+    private fun cardsOnTheirPoster(): List<Card> = colours().let { colours ->
+        Card.entries.filter { card -> colours[card.ordinal].any { it == POSTER } }
+    }
+
+    private fun colours(): List<List<Int>> {
+        val bounds = (0..STILL_CARD).map { compose.onNodeWithTag(cardTag(it)).fetchSemanticsNode().boundsInWindow }
+        val screen = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        return bounds.map { card ->
+            SAMPLE_POINTS.map { (x, y) -> screen.getPixel((card.left + card.width * x).toInt(), (card.top + card.width * y).toInt()) }
+        }.also { screen.recycle() }
+    }
+
+    private fun describe(colours: List<List<Int>>): String =
+        colours.withIndex().joinToString { (index, points) -> "${Card.entries.getOrNull(index) ?: "STILL"}=${points.map(Integer::toHexString)}" }
+
+    private fun cardTag(index: Int): String = searchCardTestTag(posts.getValue(SourceKey.PIXIV)[index].id)
+
+    private enum class Card(val file: String, val mime: String) {
+        GIF("card.gif", "image/gif"),
+        FIRST_VIDEO("first.mp4", "video/mp4"),
+        ANIMATED_WEBP("card.webp", "image/webp"),
+        SECOND_VIDEO("second.mp4", "video/mp4"),
+    }
+
+    private companion object {
+        const val RECENT_SEARCH = "journey:autoplay"
+        const val POSTER = Color.MAGENTA
+        const val GIF_SIZE = 160
+        const val GIF_FRAMES = 20
+        const val UNTHROTTLED = 1L shl 40
+        const val SHOTS = 8
+        const val SHOT_GAP_MS = 300L
+        const val SHOT_GAP_DRIFT_MS = 20L
+        val STILL_CARD = Card.entries.size
+        val SAMPLE_POINTS = listOf(0.3f to 0.5f, 0.5f to 0.4f, 0.5f to 0.6f, 0.7f to 0.5f)
+    }
+}

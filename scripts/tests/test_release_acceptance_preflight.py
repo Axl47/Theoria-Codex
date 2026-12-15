@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import textwrap
@@ -42,19 +43,32 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
                 arguments = sys.argv[1:]
                 with open(os.environ["PREFLIGHT_ADB_LOG"], "a") as output:
                     output.write(json.dumps(arguments) + "\\n")
+                if values.get("phone"):
+                    print("List of devices attached\\nphone\\tdevice" if arguments == ["devices"] else "")
+                    sys.exit(0)
                 if not values.get("device"):
                     sys.exit(42)
+                if arguments == ["devices"]:
+                    print("List of devices attached\\nemulator-5554\\tdevice")
+                    sys.exit(0)
+                command = arguments[2:] if arguments[:1] == ["-s"] else arguments
                 passed = pathlib.Path(os.environ["PREFLIGHT_ADB_LOG"] + ".passed")
-                extras = {arguments[i + 1]: arguments[i + 2] for i, word in enumerate(arguments) if word == "--es"}
-                if arguments[:3] == ["shell", "am", "start"]:
+                extras = {command[i + 1]: command[i + 2] for i, word in enumerate(command) if word == "--es"}
+                if command == ["shell", "getprop", "ro.kernel.qemu"]:
+                    print("1")
+                elif command == ["shell", "getprop", "ro.build.version.sdk"]:
+                    print("36")
+                elif command[:3] == ["shell", "am", "start"]:
                     if extras:
                         passed.write_text("PASS:" + extras["token"] + ":" + extras["phase"])
                     print("Status: ok")
-                elif arguments[:2] == ["shell", "dumpsys"]:
+                elif command[:2] == ["shell", "dumpsys"]:
                     print("versionName=" + values["version"])
-                elif arguments[:2] == ["shell", "pidof"]:
+                elif command[:2] == ["shell", "pidof"]:
                     print("4242")
-                elif arguments[:2] == ["logcat", "-d"] and passed.exists():
+                elif command[:4] == ["shell", "cmd", "jobscheduler", "get-job-state"]:
+                    print("waiting")
+                elif command[:2] == ["logcat", "-d"] and passed.exists():
                     print(passed.read_text())
                 sys.exit(0)
             if values.get("fail_tool") == kind:
@@ -115,7 +129,27 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
         self.assertEqual(42, result.returncode, result.stdout + result.stderr)
         self.assertIn("Verified before device access", result.stdout)
         commands = [json.loads(line) for line in self.adb_log.read_text().splitlines()]
-        self.assertEqual([["wait-for-device"]], commands)
+        self.assertEqual([["devices"]], commands)
+
+    def test_a_physical_device_is_refused_before_installing_adr_0286(self) -> None:
+        self.environment.pop("ANDROID_SERIAL", None)
+        result = self.invoke(phone="true")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("phone (not an emulator)", result.stderr)
+        commands = [json.loads(line) for line in self.adb_log.read_text().splitlines()]
+        self.assertEqual([["devices"], ["-s", "phone", "shell", "getprop", "ro.kernel.qemu"]], commands)
+
+    def test_every_package_command_names_only_the_acceptance_package_adr_0250(self) -> None:
+        lines = SCRIPT.read_text().replace("\\\n", " ").splitlines()
+        self.assertIn('readonly package_name="com.theoriacodex.acceptance"', lines)
+        commands = [line for line in lines if re.search(r"\bshell (pm|am|cmd)\b", line)]
+        self.assertTrue(all(any(f"shell {tool} " in line for line in commands) for tool in ["pm", "am", "cmd"]))
+        launcher = 'output="$(adb_run shell am start -W "$@")"'
+        launches = [line for line in lines if re.match(r"\s*assert_clean_launch\s", line)]
+        for line in [line for line in commands if line.strip() != launcher] + launches:
+            with self.subTest(line=line.strip()):
+                self.assertIn('"$package_name', line)
+                self.assertNotIn("com.theoriacodex", line)
 
     def test_versioned_apksigner_output_still_requires_the_matching_certificate(self) -> None:
         result = self.invoke(versioned_signer="true", signature="ab" * 32)
@@ -131,10 +165,16 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
             result = self.invoke(device="true")
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             commands = [json.loads(line) for line in self.adb_log.read_text().splitlines()]
-            launches = [(index, command) for index, command in enumerate(commands) if "--es" in command]
+            launches = [
+                (index, command)
+                for index, command in enumerate(commands)
+                if "--es" in command and any("ReleaseDataAcceptanceActivity" in arg for arg in command)
+            ]
             self.assertEqual(["write", "read"], [command[command.index("phase") + 1] for _, command in launches])
             for index, _ in launches:
-                self.assertEqual(["shell", "am", "force-stop", "com.theoriacodex.acceptance"], commands[index - 1])
+                previous = commands[index - 1]
+                previous_cmd = previous[2:] if previous[:1] == ["-s"] else previous
+                self.assertEqual(["shell", "am", "force-stop", "com.theoriacodex.acceptance"], previous_cmd)
             run_tokens = {command[command.index("token") + 1] for _, command in launches}
             self.assertEqual(1, len(run_tokens))
             tokens += run_tokens

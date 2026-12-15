@@ -25,7 +25,8 @@ class CodexCollectionJourneyTest : AppJourneyFixture() {
         val saved = posts.getValue(SourceKey.PIXIV).take(3)
         launch()
         library(LibrarySection.Codices)
-        activate(compose.onNodeWithContentDescription("Create Codex"))
+        activate(compose.onNodeWithContentDescription("Library actions"))
+        activate(compose.onNodeWithText("New Codex"))
         compose.onNodeWithText("Import").assertExists()
         compose.onNodeWithText("Name").performTextInput("Second collection")
         activate(compose.onNodeWithText("Save"))
@@ -62,7 +63,7 @@ class CodexCollectionJourneyTest : AppJourneyFixture() {
 
         val offer = compose.onNodeWithText("Deleted Journey collection")
         waitFor("Deleted Journey collection offer is displayed") { offer.isDisplayed() }
-        compose.onNodeWithContentDescription("Create Codex").assertExists()
+        compose.onNodeWithContentDescription("Library actions").assertExists()
         assertEquals(original, io { container.content.observeCodexItems(collection.codexId).first() })
         activate(compose.onNodeWithText("Undo"))
         waitFor("Journey collection is listed again after Undo") { compose.onNodeWithText("Journey collection").isDisplayed() }

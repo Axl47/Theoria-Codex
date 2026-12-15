@@ -7,6 +7,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.gelbooru.normalizeGelbooruMediaUrl
+import java.io.File
 
 enum class PostMediaSelectionReason {
     EXPLICIT_MEDIA,
@@ -87,6 +88,13 @@ fun postPreviewImageCandidate(post: Post): PostMediaCandidate? {
     }
 }
 
+fun offlineStillFile(offline: Post): File? =
+    (listOfNotNull(offline.preview, offline.full) + offline.media).firstNotNullOfOrNull { ref ->
+        ref.localPath?.takeUnless { mediaKind(ref) in MOTION_KINDS }?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+    }
+
+private val MOTION_KINDS = setOf(PostMediaKind.VIDEO, PostMediaKind.UGOIRA)
+
 fun postPlaybackMediaCandidate(post: Post): PostMediaCandidate? {
     return post.orderedPlayableRefs().firstNotNullOfOrNull { (ref, reason) ->
         (ref.localPath?.takeIf(String::isNotBlank) ?: ref.url?.takeIf(String::isNotBlank))
@@ -104,7 +112,7 @@ sealed interface PostMotion {
 fun postMotion(post: Post): PostMotion? {
     if (isPixivUgoiraPost(post)) return PostMotion.Ugoira(post.id)
     val video = postPlaybackMediaCandidate(post) ?: return null
-    val location = video.ref.feedPreviewLocation(metered = true)?.takeIf(String::isNotBlank) ?: return null
+    val location = video.ref.feedPreviewLocation(metered = true) ?: return null
     return PostMotion.Video(normalizeMediaUrl(post.id.source, location) ?: location, video.requestHeaders)
 }
 

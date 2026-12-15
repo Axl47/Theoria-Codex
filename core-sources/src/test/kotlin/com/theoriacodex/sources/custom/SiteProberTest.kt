@@ -338,6 +338,8 @@ class SiteProberTest {
             return FamilyProbe.NoMatch
         }
 
+        override fun links(baseUrl: String) = error("unused")
+
         override fun createAdapter(profile: SiteProfile, source: SourceKey, context: SiteRequestContext) = error("unused")
     }
 

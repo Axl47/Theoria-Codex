@@ -2,8 +2,6 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -38,7 +36,7 @@ class ViewerRelatedNavigationTest {
     private val image = ImageRef(null, "/missing/related-order.jpg", "image/jpeg")
     private val originals = listOf("before", "seed", "next", "after").map { testPost(sourcePostId = it).copy(preview = image, full = image, media = listOf(image)) }
     private val related = listOf("r1", "r2").map { originals[1].copy(id = originals[1].id.copy(sourcePostId = it)) }
-    private lateinit var state: MutableState<ViewerUiState>
+    private lateinit var state: ViewerTestState
 
     @Test fun `last recommendation slides forward into the original next post without entering the bottom strip`() {
         showViewer()
@@ -82,17 +80,18 @@ class ViewerRelatedNavigationTest {
 
     private fun showViewer() {
         val initial = ViewerSession(originals, ViewerLaunchContext("query", 1, ViewerStreamSource.SEARCH, 0), sessionId = "screen-order")
-        state = mutableStateOf(reduceViewerState(ViewerUiState.Empty, initial.toReplaceViewerSessionAction()).state)
+        state = ViewerTestState(reduceViewerState(ViewerUiState.Empty, initial.toReplaceViewerSessionAction()).state)
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
-                    host = ViewerScreenHost(onAction = { state.value = reduceViewerState(state.value, it).state }),
+                    chrome = state.chrome,
+                    host = ViewerScreenHost(onAction = state::onAction),
                     relatedShelf = ViewerRelatedShelf(
                         RelatedPostsUiState.Loaded(RelatedPostsRequest(originals[1], 1, 1), related), related,
                         onInclude = {
                             val include = ViewerAction.IncludeRelatedPosts(requireNotNull(state.value.session), originals[1].id, related)
-                            state.value = reduceViewerState(state.value, include).state
+                            state.onAction(include)
                         },
                     ),
                 )

@@ -1,6 +1,7 @@
 package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.codex.ChosenCodex
+import com.theoriacodex.app.creator.creatorBrowsingOf
 import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.testing.testPost
@@ -158,7 +159,7 @@ class ForYouDeckViewModelTest {
 
     @Test fun `a save on a source without similar posts asks its creator instead`() {
         trails.creator = listOf(testPost(DECK_SOURCE, "s-1"))
-        val owner = owner(deckEnvironment(creatorBrowsingSources = setOf(DECK_SOURCE)))
+        val owner = owner(deckEnvironment(creatorBrowsing = creatorBrowsingOf(DECK_SOURCE)))
         val saved = owner.decide(TriageChoice.Save(ChosenCodex.Existing("codex-1", "Skies")))
         owner.skip(1)
 
@@ -261,10 +262,32 @@ class ForYouDeckViewModelTest {
         assertNotEquals(post.id, owner.current.id)
     }
 
-    @Test fun `a selected source that can no longer run reads as every source`() {
-        val owner = owner(deckEnvironment().copy(selectedSource = SourceKey.PIXIV))
-        assertNull(owner.state.value.selectedSource)
-        assertEquals(4, owner.posts.size)
+    @Test fun `selected sources that can no longer run leave the rest, then read as every source`() {
+        engine.sources = listOf(DECK_SOURCE, SourceKey.PIXIV)
+        val chosen = deckEnvironment().copy(selectedSources = setOf(DECK_SOURCE, SourceKey.IWARA))
+        val owner = owner(chosen)
+        assertEquals(setOf(DECK_SOURCE), owner.state.value.selectedSources)
+
+        engine.sources = listOf(SourceKey.PIXIV)
+        owner.synchronize(chosen)
+
+        assertEquals(emptySet<SourceKey>(), owner.state.value.selectedSources)
+        assertEquals(emptySet<SourceKey>(), engine.planned.last().selectedSources)
+    }
+
+    @Test fun `changing the selected sources deals a new Mix without the other selection's cards`() {
+        engine.sources = listOf(DECK_SOURCE, SourceKey.PIXIV)
+        val owner = owner()
+        val mix = owner.top.id
+        assertTrue(owner.posts.isNotEmpty())
+        val gate = CompletableDeferred<Unit>().also { engine.planGate = it }
+
+        owner.synchronize(deckEnvironment().copy(selectedSources = setOf(SourceKey.PIXIV)))
+
+        assertNotEquals(mix, owner.top.id)
+        assertEquals(emptyList<Post>(), owner.posts)
+        gate.complete(Unit)
+        assertEquals(setOf(SourceKey.PIXIV), engine.planned.last().selectedSources)
     }
 
     @Test fun `a lane cooled by skips reads as cooled until its lanes are warmed (ADR 0070)`() {
@@ -553,7 +576,7 @@ class ForYouDeckViewModelTest {
         val skipped = testPost(DECK_SOURCE, "t-1")
         verdicts.record(ForYouVerdict(AppSettings().activeProfileId, skipped.id, ForYouVerdictKind.SKIPPED, 1, null))
         trails.creator = listOf(skipped, testPost(DECK_SOURCE, "t-2"))
-        val owner = owner(deckEnvironment(creatorBrowsingSources = setOf(DECK_SOURCE)))
+        val owner = owner(deckEnvironment(creatorBrowsing = creatorBrowsingOf(DECK_SOURCE)))
         val carried = owner.current
         owner.fork(TrailRequest.Creator(checkNotNull(carried.creatorProfile), carried))
         assertEquals(listOf(carried.id, skipped.id, PostId(DECK_SOURCE, "t-2")), owner.posts.map(Post::id))

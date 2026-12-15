@@ -31,6 +31,7 @@ import com.theoriacodex.app.triage.TriageCardSupport
 import com.theoriacodex.app.ui.components.FeedDurations
 import com.theoriacodex.app.ui.components.FeedPostActionSheet
 import com.theoriacodex.app.ui.components.ForgetRetainedFeedsEffect
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -41,7 +42,7 @@ class ForYouScreenConfig(
     val sortMode: SortMode,
     val media: ForYouMedia,
     val grid: Boolean,
-    val creatorBrowsingSources: Set<SourceKey>,
+    val creatorBrowsing: CreatorBrowsing,
     val durations: FeedDurations,
     val support: TriageCardSupport,
     val isSearchSaved: (Query) -> Boolean = { false },
@@ -53,7 +54,7 @@ typealias ForYouPlayPost = (level: ForYouLevel, post: PostId, owns: () -> Boolea
 
 class ForYouDeckCallbacks(
     val onSelectProfile: (profileId: String) -> Unit,
-    val onSelectSource: (SourceKey?) -> Unit,
+    val onSelectSources: (Set<SourceKey>) -> Unit,
     val onSelectSort: (SortMode) -> Unit,
     val onAnimatedOnlyChange: (Boolean) -> Unit,
     val onStillsOnlyChange: (Boolean) -> Unit,

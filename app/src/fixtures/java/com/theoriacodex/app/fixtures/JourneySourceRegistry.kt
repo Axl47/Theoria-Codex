@@ -13,6 +13,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
 class JourneySourceRegistry(
@@ -23,6 +24,7 @@ class JourneySourceRegistry(
 ) : SourceAdapterRegistry {
     data class Request(val source: SourceKey, val query: Query, val pageToken: String?)
     val requests = CopyOnWriteArrayList<Request>()
+    @Volatile var failingSources: Set<SourceKey> = emptySet()
     val resolveRequests = CopyOnWriteArrayList<PostId>()
     private val adapters: Map<SourceKey, SourceAdapter> = postsBySource.mapValues { (source, posts) ->
         providerShaped[source]?.adapter(source) ?: FixtureAdapter(source, posts)
@@ -36,6 +38,7 @@ class JourneySourceRegistry(
         override val capabilities = SourceCapabilities(true, true, true, true, true, supportsGroupedIncludeTagsServerSide = true)
         override suspend fun search(query: Query, pageToken: String?): Page<Post> {
             requests += Request(sourceKey, query, pageToken)
+            failIfAsked()
             val eligible = posts.filter { post ->
                 val tags = post.canonicalTags.toSet()
                 query.effectiveIncludeTermGroups.all { group -> group.terms.any { it.value in tags } } &&
@@ -43,7 +46,10 @@ class JourneySourceRegistry(
             }
             return page(eligible, pageToken)
         }
-        override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> = page(posts, pageToken)
+        override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> {
+            failIfAsked()
+            return page(posts, pageToken)
+        }
         override suspend fun relatedPosts(seed: PostId, limit: Int) = posts.filterNot { it.id == seed }.take(limit)
         override suspend fun resolvePost(id: PostId): Post? {
             resolveRequests += id
@@ -52,6 +58,9 @@ class JourneySourceRegistry(
         override suspend fun trendingTags(limit: Int) = suggestions().take(limit)
         override suspend fun autocompleteTags(prefix: String, limit: Int) =
             suggestions().filter { it.text.contains(prefix, ignoreCase = true) }.take(limit)
+        private fun failIfAsked() {
+            if (sourceKey in failingSources) throw IOException("Fixture source unavailable")
+        }
         private fun suggestions() = posts.flatMap(Post::canonicalTags).groupingBy { it }.eachCount()
             .map { (tag, count) -> TagSuggestion(tag, "tag", count) }
         private fun page(items: List<Post>, pageToken: String?): Page<Post> {

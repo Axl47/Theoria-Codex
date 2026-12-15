@@ -8,6 +8,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
@@ -17,6 +19,20 @@ val STREAM_FIXTURE_HEADERS = mapOf("X-Fixture-Token" to "episode-secret")
 
 sealed interface FixtureRoute {
     class Body(val bytes: ByteArray, val contentType: String? = null) : FixtureRoute
+    class NoRanges(val bytes: ByteArray, val contentType: String? = null) : FixtureRoute
+    class Tagged(val bytes: ByteArray, val etag: String) : FixtureRoute
+    class Gated(val bytes: ByteArray, val gate: CountDownLatch) : FixtureRoute
+    class GatedTail(
+        val bytes: ByteArray,
+        val prefixBytes: Int,
+        val prefixSent: CountDownLatch,
+        val tailGate: CountDownLatch,
+    ) : FixtureRoute
+    class ShortPartial(val bytes: ByteArray, val sliceBytes: Int) : FixtureRoute
+    class Trickled(val bytes: ByteArray, val stepBytes: Int) : FixtureRoute
+    class UnknownTotalFirstRange(val bytes: ByteArray, val sliceBytes: Int) : FixtureRoute {
+        val served = AtomicInteger()
+    }
     class Redirect(val location: String) : FixtureRoute
     class HeadRangesOnly(val bytes: ByteArray, val tail: TailAnswer = TailAnswer.WHOLE_FILE) : FixtureRoute
     data object Stall : FixtureRoute
@@ -48,6 +64,7 @@ class StreamFixtureServer(
     private val keepAlive: Boolean = false,
     private val acceptDelayMs: Long = 0L,
 ) : Closeable {
+    val receivedHeaders = CopyOnWriteArrayList<Map<String, String>>()
     data class Request(val path: String, val authorised: Boolean)
 
     val requests = CopyOnWriteArrayList<Request>()
@@ -85,15 +102,20 @@ class StreamFixtureServer(
         val path = target.substringBefore('?')
         val authorised = STREAM_FIXTURE_HEADERS.all { (name, value) -> headers[name.lowercase()] == value }
         ranges += headers["range"]
+        receivedHeaders += headers
         requests += Request(path, authorised)
         val output = connection.getOutputStream()
-        fun respond(status: String, extra: String = "", body: ByteArray = ByteArray(0)) {
+        val route = routes[path].takeIf { authorised }
+        fun writeHeaders(status: String, length: Int, extra: String) {
             val connectionHeader = if (keepAlive) "" else "Connection: close\r\n"
-            output.write("HTTP/1.1 $status\r\nContent-Length: ${body.size}\r\n$connectionHeader$extra\r\n".toByteArray())
+            output.write("HTTP/1.1 $status\r\nContent-Length: $length\r\n$connectionHeader$extra\r\n".toByteArray())
+        }
+        fun respond(status: String, extra: String = "", body: ByteArray = ByteArray(0)) {
+            writeHeaders(status, body.size, extra)
             output.write(body)
             output.flush()
         }
-        when (val route = routes[path].takeIf { authorised }) {
+        when (route) {
             null -> respond(if (authorised) "404 Not Found" else "403 Forbidden")
             is FixtureRoute.Redirect -> respond("302 Found", "Location: ${route.location}\r\n")
             FixtureRoute.Stall -> {
@@ -121,6 +143,58 @@ class StreamFixtureServer(
                 }
             }
             is FixtureRoute.Body -> serveRange(route.bytes, headers["range"], ::respond, route.contentType)
+            is FixtureRoute.NoRanges -> respond("200 OK", route.contentType?.let { "Content-Type: $it\r\n" }.orEmpty(), route.bytes)
+            is FixtureRoute.Tagged -> {
+                val unchanged = headers["if-range"].let { it == null || it == route.etag }
+                serveRange(route.bytes, headers["range"].takeIf { unchanged }, { status, extra, body -> respond(status, "${extra}ETag: ${route.etag}\r\n", body) })
+            }
+            is FixtureRoute.Gated -> {
+                if (!route.gate.await(CONNECTION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) return false
+                serveRange(route.bytes, headers["range"], ::respond)
+            }
+            is FixtureRoute.GatedTail -> {
+                val range = headers["range"]?.removePrefix("bytes=")?.split('-')
+                val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
+                val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size) ?: route.bytes.size
+                val length = end - start
+                val prefix = minOf(route.prefixBytes, length)
+                writeHeaders("206 Partial Content", length, "Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n")
+                output.write(route.bytes, start, prefix)
+                output.flush()
+                route.prefixSent.countDown()
+                if (!route.tailGate.await(CONNECTION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) return false
+                output.write(route.bytes, start + prefix, length - prefix)
+                output.flush()
+            }
+            is FixtureRoute.ShortPartial -> {
+                val range = headers["range"]?.removePrefix("bytes=")?.split('-')
+                val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
+                val end = minOf(start + route.sliceBytes, route.bytes.size, range?.getOrNull(1)?.toIntOrNull()?.plus(1) ?: Int.MAX_VALUE)
+                val body = route.bytes.copyOfRange(start, end)
+                respond("206 Partial Content", "Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n", body)
+            }
+            is FixtureRoute.Trickled -> {
+                val range = headers["range"]?.removePrefix("bytes=")?.split('-')
+                val start = range?.getOrNull(0)?.toIntOrNull() ?: 0
+                val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size) ?: route.bytes.size
+                val length = end - start
+                writeHeaders("206 Partial Content", length, "Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n")
+                var pos = start
+                while (pos < end) {
+                    val take = minOf(route.stepBytes, end - pos)
+                    output.write(route.bytes, pos, take)
+                    output.flush()
+                    pos += take
+                }
+            }
+            is FixtureRoute.UnknownTotalFirstRange -> {
+                if (route.served.getAndIncrement() == 0) {
+                    val take = minOf(route.sliceBytes, route.bytes.size)
+                    respond("206 Partial Content", "Content-Range: bytes 0-${take - 1}/*\r\n", route.bytes.copyOf(take))
+                } else {
+                    serveRange(route.bytes, headers["range"], ::respond)
+                }
+            }
             is FixtureRoute.FailFirst -> if (route.failed.getAndIncrement() == 0) {
                 respond("503 Service Unavailable")
             } else {
@@ -133,8 +207,7 @@ class StreamFixtureServer(
                     serveRange(route.bytes, headers["range"], ::respond)
                 } else {
                     val end = range?.getOrNull(1)?.toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size) ?: route.bytes.size
-                    output.write("HTTP/1.1 206 Partial Content\r\nContent-Length: ${end - start}\r\n".toByteArray())
-                    output.write("Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n\r\n".toByteArray())
+                    writeHeaders("206 Partial Content", end - start, "Content-Range: bytes $start-${end - 1}/${route.bytes.size}\r\n")
                     output.write(route.bytes, start, route.servedBytes)
                     output.flush()
                     Thread.sleep(CONNECTION_TIMEOUT_MS.toLong())
@@ -146,9 +219,7 @@ class StreamFixtureServer(
                     serveRange(route.bytes, headers["range"], ::respond)
                 } else {
                     val end = headers.getValue("range").substringAfter('-').toIntOrNull()?.plus(1)?.coerceAtMost(route.bytes.size) ?: route.bytes.size
-                    val connectionHeader = if (keepAlive) "" else "Connection: close\r\n"
-                    output.write("HTTP/1.1 206 Partial Content\r\nContent-Length: $end\r\n$connectionHeader".toByteArray())
-                    output.write("Content-Range: bytes 0-${end - 1}/${route.bytes.size}\r\n\r\n".toByteArray())
+                    writeHeaders("206 Partial Content", end, "Content-Range: bytes 0-${end - 1}/${route.bytes.size}\r\n")
                     output.write(route.bytes, 0, route.servedBytes)
                     output.flush()
                     Thread.sleep(CONNECTION_TIMEOUT_MS.toLong())

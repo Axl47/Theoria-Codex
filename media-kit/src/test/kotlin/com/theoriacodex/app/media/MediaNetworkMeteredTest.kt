@@ -49,6 +49,20 @@ class MediaNetworkMeteredTest {
         assertEquals(null, monitor.metered)
     }
 
+    @Test
+    fun `video dispatch sees metering before the callback arrives (ADR 0275)`() {
+        activeNetwork(ConnectivityManager.TYPE_WIFI)
+        val monitor = NetworkMonitor(RuntimeEnvironment.getApplication())
+        val network = checkNotNull(connectivity().activeNetwork)
+        val system = shadowOf(connectivity())
+        val unmetered = capabilities(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        system.networkCallbacks.single().onCapabilitiesChanged(network, unmetered)
+        assertTrue(monitor.allowsVideoPrefetch())
+        activeNetwork(ConnectivityManager.TYPE_MOBILE)
+        assertFalse(monitor.allowsVideoPrefetch())
+        assertEquals(false, monitor.metered)
+    }
+
     private fun capabilities(vararg extra: Int): NetworkCapabilities = ShadowNetworkCapabilities.newInstance().also { capabilities ->
         (listOf(NetworkCapabilities.NET_CAPABILITY_INTERNET) + extra.toList()).forEach { shadowOf(capabilities).addCapability(it) }
     }

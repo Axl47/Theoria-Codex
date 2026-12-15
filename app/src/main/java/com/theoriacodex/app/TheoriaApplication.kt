@@ -1,6 +1,10 @@
 package com.theoriacodex.app
 
+import android.app.Activity
 import android.net.ConnectivityManager
+import android.os.Bundle
+import android.os.SystemClock
+import androidx.activity.ComponentActivity
 import com.theoriacodex.app.network.ConnectionMemory
 import com.theoriacodex.app.network.SharedPreferencesRecentHostStore
 import android.app.Application
@@ -12,6 +16,7 @@ import com.theoriacodex.app.network.AndroidBrowserCookieStore
 import com.theoriacodex.app.customsites.SiteCookieBridge
 import com.theoriacodex.app.customsites.SiteCookieBridgeOwner
 import com.theoriacodex.app.di.DefaultTheoriaAppContainer
+import com.theoriacodex.app.di.StartupFeedPrefetch
 import com.theoriacodex.app.extensions.ExtensionSourceHost
 import com.theoriacodex.app.series.addExtensionIcons
 import com.theoriacodex.app.di.TheoriaAppContainer
@@ -42,14 +47,13 @@ import com.theoriacodex.app.viewer.VideoPlaybackInfrastructure
 import com.theoriacodex.app.viewer.VideoPlaybackInfrastructureOwner
 import com.theoriacodex.data.storage.ApplicationDataReadiness
 import com.theoriacodex.data.storage.ApplicationDataState
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 class TheoriaApplication :
     Application(),
@@ -72,14 +76,17 @@ class TheoriaApplication :
     override val mediaNetworkMetered: Boolean
         get() = networkMonitor.value.metered ?: true
 
+    override val videoPrefetchAllowed: Boolean
+        get() = networkMonitor.value.allowsVideoPrefetch()
+
     override val mediaNetworkMeteredChanges: Flow<Boolean>
-        get() = networkMonitor.value.meteredChanges.map { it ?: true }.distinctUntilChanged()
+        get() = networkMonitor.value.meteredChanges
 
     private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }) }
 
     val challengeBrowsers = ChallengeBrowsers(AndroidBrowserCookieStore, WebViewChallengeBrowser(this))
 
-    private val extensionHost = ExtensionSourceHost().also { it.attach(this, challengeBrowsers) { hostOutages } }
+    private val extensionHost: ExtensionSourceHost = ExtensionSourceHost().also { it.attach(this, challengeBrowsers, { hostOutages }) { httpClients.extensions } }
 
     override val httpClients = AppHttpClients(
         siteCookieBridge.cookieJar,
@@ -105,8 +112,16 @@ class TheoriaApplication :
     internal var diagnosticReporter: DiagnosticReporter? = null
         private set
 
+    @Volatile
+    var createdAtElapsedMs: Long = 0L
+        private set
+
+    internal val startupFeedPrefetch = StartupFeedPrefetch()
+
     override fun onCreate() {
+        createdAtElapsedMs = SystemClock.elapsedRealtime()
         super.onCreate()
+        registerStartupFeedHostCallbacks()
         if (getProcessName() == packageName) startDiagnostics()
         readiness = ApplicationDataReadiness(
             applicationScope = applicationScope,
@@ -116,7 +131,8 @@ class TheoriaApplication :
                 ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost).also { created ->
                     initializingContainer = created
                 }
-            container.awaitDurableStores()
+            runCatchingPreservingCancellation { container.awaitDurableStores() }
+                .onFailure { startupFeedPrefetch.stop() }.getOrThrow()
             container
         }
         startAppContainerIfAllowed(
@@ -126,6 +142,38 @@ class TheoriaApplication :
             processName = getProcessName(),
             start = ::startAppContainer,
         )
+    }
+
+    private fun registerStartupFeedHostCallbacks() {
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var rotating = false
+
+            override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
+                if (rotating && activity is MainActivity && activity.intent?.hasIncomingPayload() != true) {
+                    rotating = false
+                    return
+                }
+                if (!isStartupFeedHostActivity(activity, savedInstanceState) || !startupFeedPrefetch.hostCreated()) stop()
+            }
+
+            private fun stop() {
+                unregisterActivityLifecycleCallbacks(this)
+                startupFeedPrefetch.stop()
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) {
+                rotating = activity is MainActivity && activity.isChangingConfigurations
+                if (!rotating) stop()
+            }
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) {
+                if (!activity.isChangingConfigurations) stop()
+            }
+        })
     }
 
     private fun startDiagnostics() {
@@ -162,6 +210,7 @@ class TheoriaApplication :
     private fun releaseMemoryCaches() {
         val state = readiness.state.value as? ApplicationDataState.Ready ?: return
         state.value.sources.pixivUgoiraClient.releaseMemoryCaches()
+        state.value.data.codexRepository.releaseLibrarySnapshot()
         state.value.pictures?.let { pictures -> state.value.applicationScope.launch { pictures.releaseModels() } }
     }
 
@@ -188,6 +237,13 @@ class TheoriaApplication :
 
 private const val IMAGE_DISK_CACHE_DIRECTORY = "image_cache"
 private const val IMAGE_DISK_CACHE_MAX_BYTES = 512L * 1024L * 1024L
+
+internal fun isStartupFeedHostActivity(activity: Activity, savedInstanceState: Bundle?): Boolean = when {
+    savedInstanceState != null -> false
+    activity is MainActivity -> activity.intent?.hasIncomingPayload() != true
+    BuildConfig.DEBUG && activity.javaClass == ComponentActivity::class.java -> true
+    else -> false
+}
 
 internal fun shouldStartAppContainer(
     benchmarkFixturesEnabled: Boolean,

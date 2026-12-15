@@ -51,11 +51,11 @@ class SearchUndoScrollTest {
     @get:Rule val compose = createComposeRule()
 
     private val saved = SavedStateHandle()
-    private val owner = SearchViewModel(
-        coordinator = testSearchCoordinator(ViewModelSearchRegistry(PagedAdapter()), computationDispatcher = Dispatchers.Main),
-        savedStateHandle = saved,
-        scrollPersistenceDelayMs = 0L,
+    private val coordinator = testSearchCoordinator(
+        ViewModelSearchRegistry(PagedAdapter()),
+        computationDispatcher = Dispatchers.Main,
     )
+    private val owner = SearchViewModel(coordinator, HomeSearchPersistence(coordinator, saved, scrollDelayMs = 0L))
 
     @Test fun `Undo loads every page up to a deep saved place and returns to it`() {
         compose.setContent {

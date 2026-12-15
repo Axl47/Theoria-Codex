@@ -26,6 +26,7 @@ import com.theoriacodex.app.tags.LocalSeriesTitleSearch
 import com.theoriacodex.app.search.LocalFeedCardPress
 import com.theoriacodex.app.search.LocalPostWatchPresentation
 import com.theoriacodex.app.search.rememberPostWatchPresentation
+import com.theoriacodex.app.TheoriaApplication
 import com.theoriacodex.app.source.LocalSourceHealth
 import com.theoriacodex.app.source.SiteCheckOverlay
 import com.theoriacodex.app.ui.components.LocalPostMenuActions
@@ -39,7 +40,7 @@ import com.theoriacodex.app.ui.routes.browsingMetadataOwner
 import com.theoriacodex.app.viewer.LocalTrailSearchActions
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.ViewerOpenWarmup
-import com.theoriacodex.app.viewer.warmVideoConnection
+import com.theoriacodex.app.viewer.videoPlaybackInfrastructureOrNull
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.series.SeriesCovers
@@ -50,7 +51,9 @@ import kotlinx.coroutines.flow.map
 @Composable
 internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable () -> Unit) {
     val saveRelevanceLoader = rememberCodexSaveRelevanceLoader(shell)
-    val watchPresentation = rememberPostWatchPresentation(shell.data.readingPositions, shell.data.recentsRepository)
+    val watchPresentation = rememberPostWatchPresentation(
+        shell.data.readingPositions, shell.data.recentsRepository, (shell.appContext as? TheoriaApplication)?.startupFeedPrefetch?.watch,
+    )
     val relatedPostsSupport = remember(shell) { shell.features.relatedPosts::supports }
     val libraryLikenessReady = shell.features.pictureLikeness.ready.collectAsStateWithLifecycle().value
     val creatorAliases by remember(shell) {
@@ -91,9 +94,11 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
 @Composable
 private fun rememberCodexSaveRelevanceLoader(shell: TheoriaShell): CodexSaveRelevanceLoader = remember(shell) {
     val source = CodexCollectionSource(shell.data.codexRepository, shell.data.storageDirectory, shell.data.cacheRepository)
+    val activeProfileId = shell.data.settingsRepository.observeSettings().map { it.activeProfileId }.distinctUntilChanged()
     CodexSaveRelevanceLoader(
         shell.data.codexRepository, shell.scope, predicted = shell.features.pictureTags.library,
-        incoming = shell.features.pictureTags::known, likeness = shell.features.pictureLikeness, observeLibrary = source::observeSavedLibrary,
+        incoming = shell.features.pictureTags::known, likeness = shell.features.pictureLikeness,
+        observeLibrary = { codexIds -> source.observeSavedLibrary(activeProfileId, codexIds) },
     )
 }
 
@@ -108,7 +113,7 @@ private fun rememberCodexPostIds(shell: TheoriaShell): State<Set<PostId>> {
 private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remember(shell) {
     ViewerOpenWarmup(
         quality = { shell.data.settingsRepository.observeSettings().first().viewer.videoQuality },
-        warm = shell.appContext::warmVideoConnection,
+        capture = { shell.appContext.videoPlaybackInfrastructureOrNull()?.captureFeedPress() },
         scope = shell.scope,
     )::onPress
 }
