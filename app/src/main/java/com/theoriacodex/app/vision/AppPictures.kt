@@ -7,7 +7,9 @@ import android.graphics.Bitmap
 import com.theoriacodex.app.media.LibraryPictureBackfill
 import com.theoriacodex.app.media.PostMotion
 import com.theoriacodex.app.media.awaitsVideoStream
+import com.theoriacodex.app.media.loadLocalStill
 import com.theoriacodex.app.media.loadPreviewStill
+import com.theoriacodex.app.media.offlineStillFile
 import com.theoriacodex.app.media.postMotion
 import com.theoriacodex.app.media.postPreviewImageCandidate
 import com.theoriacodex.app.viewer.FrameSample
@@ -137,7 +139,12 @@ private class AppPictureSource(
 ) : PictureSource {
     override fun hasStill(post: Post): Boolean = postPreviewImageCandidate(post) != null
 
-    override suspend fun still(post: Post): Bitmap? = postPreviewImageCandidate(post)?.let { loadPreviewStill(context, it, PICTURE_INPUT_PX) }
+    override suspend fun still(post: Post): Bitmap? =
+        offlineStill(post) ?: postPreviewImageCandidate(post)?.let { loadPreviewStill(context, it, PICTURE_INPUT_PX) }
+
+    private suspend fun offlineStill(post: Post): Bitmap? = runCatchingPreservingCancellation {
+        offlineCopy(post.id)?.let(::offlineStillFile)?.let { loadLocalStill(context, it, PICTURE_INPUT_PX) }
+    }.getOrNull()
 
     override fun plays(post: Post): Boolean = postMotion(post) != null || post.awaitsVideoStream
 
