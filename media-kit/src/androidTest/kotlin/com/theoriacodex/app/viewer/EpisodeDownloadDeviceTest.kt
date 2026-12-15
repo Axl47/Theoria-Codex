@@ -115,32 +115,34 @@ class EpisodeDownloadDeviceTest {
     }
 
     @Test
-    fun anInterruptedSegmentedEpisodeResumesAndFetchesOnlyTheMissingParts_adr_0298() = runBlocking {
-        val routes = routes()
-        val gate = CountDownLatch(1)
-        val held = listOf("/hls/audio1.ts", "/hls/audio2.ts")
-        val gated = routes + held.associateWith { FixtureRoute.Gated((routes.getValue(it) as FixtureRoute.Body).bytes, gate) }
-        val streams = { base: String -> listOf(MediaStream("$base/hls/with-audio.m3u8", "1080p", mime = HLS_MIME, headers = STREAM_FIXTURE_HEADERS)) }
-        val episode = StreamFixtureServer(gated).use { server ->
-            val stopped = downloads(server, streams)
-            stopped.download(series, listOf("/e1"))
-            val run = launch(Dispatchers.IO) { stopped.drain(automatic = false) }
-            withTimeout(INTERRUPT_TIMEOUT_MS) { while (stagedSegments().size < FINISHED_SEGMENTS) delay(20L) }
-            run.cancelAndJoin()
-            val finished = stagedSegments()
-            val requested = server.paths().size
-            gate.countDown()
+    fun anInterruptedSegmentedEpisodeResumesAndFetchesOnlyTheMissingParts_adr_0298() {
+        runBlocking {
+            val routes = routes()
+            val gate = CountDownLatch(1)
+            val held = listOf("/hls/audio1.ts", "/hls/audio2.ts")
+            val gated = routes + held.associateWith { FixtureRoute.Gated((routes.getValue(it) as FixtureRoute.Body).bytes, gate) }
+            val streams = { base: String -> listOf(MediaStream("$base/hls/with-audio.m3u8", "1080p", mime = HLS_MIME, headers = STREAM_FIXTURE_HEADERS)) }
+            val episode = StreamFixtureServer(gated).use { server ->
+                val stopped = downloads(server, streams)
+                stopped.download(series, listOf("/e1"))
+                val run = launch(Dispatchers.IO) { stopped.drain(automatic = false) }
+                withTimeout(INTERRUPT_TIMEOUT_MS) { while (stagedSegments().size < FINISHED_SEGMENTS) delay(20L) }
+                run.cancelAndJoin()
+                val finished = stagedSegments()
+                val requested = server.paths().size
+                gate.countDown()
 
-            val resumed = downloads(server, streams)
-            resumed.resume()
-            assertEquals(finished, stagedSegments())
-            assertEquals(DrainResult(downloaded = 1), resumed.drain(automatic = false))
-            assertEquals(held, server.paths().drop(requested).filter { it.endsWith(".ts") }.sorted())
-            savedStream(resumed)
+                val resumed = downloads(server, streams)
+                resumed.resume()
+                assertEquals(finished, stagedSegments())
+                assertEquals(DrainResult(downloaded = 1), resumed.drain(automatic = false))
+                assertEquals(held, server.paths().drop(requested).filter { it.endsWith(".ts") }.sorted())
+                savedStream(resumed)
+            }
+
+            assertEquals(emptyList<String>(), stagedSegments())
+            playOffline(episode, subtitle = null)
         }
-
-        assertEquals(emptyList<String>(), stagedSegments())
-        playOffline(episode, subtitle = null)
     }
 
     @Test
