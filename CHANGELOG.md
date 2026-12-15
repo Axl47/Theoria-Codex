@@ -67,6 +67,7 @@
 
 - More like this on a queued post from another feed shows the related posts right after that post, and the Viewer then goes on with your feed from where you were. Before, the rest of your feed could no longer be reached by swiping.
 - While you browse More like this from a queued post, the Viewer thumbnails show the posts still waiting in your queue right after that post, instead of after the first post of your feed.
+- A queued post from another feed that your feed later loads now takes its place in your feed and stays there. Before, it could disappear from the Viewer once it left the queue.
 - A feed video could get stuck starting if its background download stalled.
 - The feed could keep downloading videos after you opened the Viewer or switched to a metered network.
 - Feed videos could stop loading on sites that send a video in smaller pieces than requested.

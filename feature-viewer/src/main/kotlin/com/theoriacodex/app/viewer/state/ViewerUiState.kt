@@ -147,6 +147,7 @@ data class ViewerUiState(
     val session: ViewerSessionIdentity? = null,
     val series: ViewerSeries? = null,
     val pages: List<ViewerPageState> = emptyList(),
+    val stream: List<PostId> = emptyList(),
     val currentPageIndex: Int = 0,
     val controls: ViewerControlsState = ViewerControlsState(),
     val overview: ViewerOverviewState = ViewerOverviewState(),

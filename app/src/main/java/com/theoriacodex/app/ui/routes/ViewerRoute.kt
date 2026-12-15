@@ -469,9 +469,9 @@ internal suspend fun appendLiveSourcePosts(
     background: CoroutineContext = Dispatchers.Default,
 ) {
     val session = viewerOwner.session.value ?: return
-    val basis = viewerOwner.state.value.pages
+    val basis = viewerOwner.state.value.stream
     val appended = withContext(background) {
-        liveSourceState.visiblePostsFor(session)?.let { incoming -> newViewerPosts(basis.map { it.post }, incoming) }
+        liveSourceState.visiblePostsFor(session)?.let { incoming -> newViewerPosts(basis, incoming) }
     }
     if (!appended.isNullOrEmpty()) viewerOwner.appendSessionPosts(session, basis, appended)
     val snapshot = liveSourceState.matching(session)?.takeIf { session.liveSearchBinding }

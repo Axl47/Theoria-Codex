@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer.state
 import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.hasPendingGalleryMedia
+import com.theoriacodex.app.viewer.newViewerPosts
 import com.theoriacodex.app.viewer.viewerOverviewAvailable
 import com.theoriacodex.app.media.isAnimatedImageMediaRef
 import com.theoriacodex.app.media.isGifMediaRef
@@ -29,6 +30,7 @@ fun createViewerUiState(
         session = session,
         series = series,
         pages = pages,
+        stream = posts.map { it.id }.distinct(),
         currentPageIndex = currentPageIndex,
         controls = ViewerControlsState(
             playback = playbackControlsFor(currentPage?.selectedMedia),
@@ -272,7 +274,8 @@ private fun ViewerUiState.continuing(previous: ViewerUiState, action: ViewerActi
             playbackMode = carried.playbackMode, chromeVisible = carried.chromeVisible, slideshow = carried.slideshow,
             locked = carried.locked && watching, fillScreen = carried.fillScreen && watching, episode = carried.episode,
         ),
-        related = previous.related, visit = previous.visit, blockers = previous.blockers,
+        related = previous.related.copy(extraPostIds = previous.related.extraPostIds - stream.toSet()),
+        visit = previous.visit, blockers = previous.blockers,
         channel = previous.channel, source = previous.source, queue = ViewerQueueState(),
     )
 }
@@ -289,31 +292,40 @@ private fun ViewerUiState.starting(previous: ViewerUiState, action: ViewerAction
     return if (action.startsChannel && action.series == null) started.setSlideshow(true) else started
 }
 
-private fun ViewerUiState.appendPosts(action: ViewerAction.AppendPosts): ViewerUiState = copy(
-    pages = pages + action.posts.map { post ->
-        post.toNewViewerPageState({ it.id in action.resolutionRequiredPostIds }, action.initialMediaIndices)
-    },
-    queue = if (queue.shown.isEmpty()) queue else queue.copy(shown = queue.shown + action.posts.map { it.id }),
-)
+private fun ViewerUiState.appendPosts(action: ViewerAction.AppendPosts): ViewerUiState {
+    val added = newViewerPosts(pages.map { it.post.id }, action.posts)
+    val joined = newViewerPosts(stream, action.posts).map { it.id }
+    val joinedIds = joined.toSet()
+    val shownIds = queue.shown.toSet()
+    return copy(
+        pages = pages + added.map { post -> post.toNewViewerPageState({ it.id in action.resolutionRequiredPostIds }, action.initialMediaIndices) },
+        stream = stream + joined,
+        queue = queue.copy(
+            shown = if (queue.shown.isEmpty()) queue.shown else queue.shown + joined.filterNot { it in shownIds },
+            extraPostIds = queue.extraPostIds - joinedIds,
+        ),
+        related = related.copy(extraPostIds = related.extraPostIds - joinedIds),
+    )
+}
 
 private fun ViewerUiState.includeRelatedPosts(action: ViewerAction.IncludeRelatedPosts): ViewerUiState {
-    val unrelatedIds = pages.mapNotNullTo(mutableSetOf()) { page -> page.post.id.takeUnless { it in related.extraPostIds } }
+    val streamIds = stream.toSet()
     val navigation = related.navigation
     val (seedAnchor, prefix) = when (val seed = action.seedId) {
         in queue.extraPostIds -> queueAnchor(seed) to listOf(seed)
-        in unrelatedIds -> seed to emptyList()
+        in streamIds -> seed to emptyList()
         else -> null to navigation?.postIds.orEmpty().let { ids -> ids.take(ids.indexOf(seed) + 1) }
     }
     val anchor = seedAnchor ?: navigation?.anchor ?: return this
     val branchIds = (prefix + action.posts.map { it.id }).filterNot { it == anchor }.distinct()
-    val added = com.theoriacodex.app.viewer.newViewerPosts(pages.map { it.post }, action.posts)
+    val added = newViewerPosts(pages.map { it.post.id }, action.posts)
     return copy(
         pages = pages + added.map { post ->
             post.toNewViewerPageState({ it.id in action.resolutionRequiredPostIds }, action.initialMediaIndices)
         },
         related = ViewerRelatedBranch(
             navigation = ViewerRelatedNavigation(anchor, branchIds),
-            extraPostIds = related.extraPostIds + (action.posts.mapTo(mutableSetOf(), Post::id) - unrelatedIds),
+            extraPostIds = related.extraPostIds + added.map { it.id },
         ),
     )
 }
