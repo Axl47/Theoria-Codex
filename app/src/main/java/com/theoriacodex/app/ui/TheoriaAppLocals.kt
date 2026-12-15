@@ -94,9 +94,11 @@ internal fun ShellCompositionLocals(shell: TheoriaShell, content: @Composable ()
 @Composable
 private fun rememberCodexSaveRelevanceLoader(shell: TheoriaShell): CodexSaveRelevanceLoader = remember(shell) {
     val source = CodexCollectionSource(shell.data.codexRepository, shell.data.storageDirectory, shell.data.cacheRepository)
+    val activeProfileId = shell.data.settingsRepository.observeSettings().map { it.activeProfileId }.distinctUntilChanged()
     CodexSaveRelevanceLoader(
         shell.data.codexRepository, shell.scope, predicted = shell.features.pictureTags.library,
-        incoming = shell.features.pictureTags::known, likeness = shell.features.pictureLikeness, observeLibrary = source::observeSavedLibrary,
+        incoming = shell.features.pictureTags::known, likeness = shell.features.pictureLikeness,
+        observeLibrary = { codexIds -> source.observeSavedLibrary(activeProfileId, codexIds) },
     )
 }
 
