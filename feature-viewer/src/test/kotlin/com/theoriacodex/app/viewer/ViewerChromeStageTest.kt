@@ -23,7 +23,7 @@ class ViewerChromeStageTest {
     private fun show(initiallyVisible: Boolean) {
         visible.value = initiallyVisible
         compose.mainClock.autoAdvance = false
-        compose.setContent { stage = rememberViewerChromeStage(visible.value).value }
+        compose.setContent { stage = rememberViewerChromeStage(visible).value }
         compose.mainClock.advanceTimeByFrame()
     }
 
@@ -52,7 +52,7 @@ class ViewerChromeStageTest {
         var screenCompositions = 0
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            val chromeStage = rememberViewerChromeStage(visible.value)
+            val chromeStage = rememberViewerChromeStage(visible)
             screenCompositions += 1
             ChromeStageReader(chromeStage)
         }
@@ -60,7 +60,7 @@ class ViewerChromeStageTest {
         setVisible(true)
         repeat(6) { compose.mainClock.advanceTimeByFrame() }
         assertEquals(VIEWER_CHROME_STAGE_STRIPS, stage)
-        assertEquals(2, screenCompositions)
+        assertEquals(1, screenCompositions)
     }
 
     @Composable

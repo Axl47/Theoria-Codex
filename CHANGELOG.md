@@ -45,6 +45,7 @@
 
 - Clearing History while a source filter is active now asks for confirmation before clearing all sources.
 
+- The Viewer's controls and playback menu hide five seconds after your last touch, key press or mouse movement, so they no longer disappear while you use a keyboard or mouse.
 - The Viewer's playback mode that moves to the next post when one ends is now called Next post, so it isn't confused with the new queue.
 - The Settings row that sets how often Theoria checks for new chapters is now Check for updates, under Sources, because it also covers followed creators and saved searches.
 - Updates you have not opened for 30 days after three notifications stop notifying and collect in one Skipped notification and in the Inbox, where Resume updates turns them back on; a return after 60 quiet days always notifies.
@@ -68,6 +69,7 @@
 
 ### Fixed
 
+- Closing a post you opened from a creator's page and going Back again at once no longer shows the first Viewer without its controls or ignores the next Back.
 - Pressing Back twice quickly in a Viewer that has no card to return to now goes back two screens. Before, the second press was lost. A Back pressed while the Viewer closes for a search, a creator's page or another post now also waits until it is gone.
 - In the Viewer, a post that failed to load while you were swiping to it now shows its error, with Retry when it can be tried again, instead of loading forever. A Channel skips such a post at once instead of waiting 30 seconds.
 - More like this on a queued post from another feed shows the related posts right after that post, and the Viewer then goes on with your feed from where you were. Before, the rest of your feed could no longer be reached by swiping.

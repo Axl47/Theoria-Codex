@@ -29,14 +29,13 @@ class ViewerChannelTapTest {
         owner.replaceSession(session("tap", listOf(post("a"), post("b"))))
         compose.setContent {
             val uiState by owner.state.collectAsState()
-            MaterialTheme { ViewerScreen(uiState = uiState, host = ViewerScreenHost(onAction = owner::onAction)) }
+            MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
         }
         compose.runOnIdle { owner.onAction(ViewerAction.SetSlideshow(true)) }
         compose.onRoot().performTouchInput { click(center) }
         compose.mainClock.advanceTimeBy(TAP_SETTLE_MS)
         compose.runOnIdle {
-            val controls = owner.state.value.controls
-            assertEquals(false to true, controls.slideshow to controls.chromeVisible)
+            assertEquals(false to true, owner.state.value.controls.slideshow to owner.chrome.value.visible)
             assertEquals(0, owner.state.value.currentPageIndex)
         }
     }

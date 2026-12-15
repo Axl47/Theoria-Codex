@@ -27,7 +27,7 @@ import com.theoriacodex.domain.model.PostId
 internal enum class InfoSheetTarget { Top, Comments }
 
 @Stable
-internal class ViewerScreenState {
+internal class ViewerScreenState(val activityClock: ViewerActivityClock = ViewerActivityClock()) {
     val imageSession = ViewerImageSession()
     val activeTracks = ViewerActiveTracks()
     val streamAttempts = ViewerStreamAttempts()
@@ -35,8 +35,6 @@ internal class ViewerScreenState {
     val verticalGalleries = mutableStateMapOf<PostId, ViewerVerticalGalleryState>()
     val verticalGalleryPositions = mutableMapOf<PostId, ViewerVerticalGalleryState>()
     val pendingMediaJumpByPost = mutableStateMapOf<PostId, Int>()
-    var interactionSerial by mutableIntStateOf(0)
-    var touchSerial by mutableIntStateOf(0)
     var touching by mutableStateOf(false)
     var channelDeadline by mutableStateOf<ViewerDeadline?>(null)
     val playingVideos = ViewerPlayingVideos()
@@ -119,13 +117,11 @@ internal class ViewerControls(
     }
 
     fun markInteraction() {
-        screen.interactionSerial += 1
+        screen.activityClock.tick()
         if (!chromeVisible.value && !opening && !returning) onAction(ViewerAction.ToggleChrome)
     }
 
-    fun markPassiveInteraction() {
-        screen.interactionSerial += 1
-    }
+    fun markPassiveInteraction() = screen.activityClock.tick()
 
     fun beginScrub() {
         screen.chromeShownForScrub = !chromeVisible.value && !opening && !returning
@@ -139,7 +135,7 @@ internal class ViewerControls(
 
     fun toggleChrome() {
         onAction(ViewerAction.ToggleChrome)
-        screen.interactionSerial += 1
+        screen.activityClock.tick()
     }
 
     fun jumpToMedia(postId: PostId, mediaIndex: Int) {
@@ -234,11 +230,9 @@ internal fun rememberViewerFrame(
     }
 }
 
-private fun ViewerUiState.ignoringTransientControls(): ViewerUiState {
-    val stable = if (visit == 0L && blockers.isEmpty() && channel == ViewerChannel() && source == ViewerSourceFacts()) this else
+private fun ViewerUiState.ignoringTransientControls(): ViewerUiState =
+    if (visit == 0L && blockers.isEmpty() && channel == ViewerChannel() && source == ViewerSourceFacts()) this else
         copy(visit = 0L, blockers = emptySet(), channel = ViewerChannel(), source = ViewerSourceFacts())
-    return if (controls.chromeVisible) stable else stable.copy(controls = controls.copy(chromeVisible = true))
-}
 
 internal class ViewerFrame(
     val uiState: ViewerUiState,
