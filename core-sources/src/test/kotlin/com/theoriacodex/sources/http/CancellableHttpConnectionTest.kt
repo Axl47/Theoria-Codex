@@ -1,13 +1,12 @@
 package com.theoriacodex.sources.http
 
-import com.sun.net.httpserver.HttpServer
-import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.InetSocketAddress
 import java.net.URI
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -17,41 +16,32 @@ import org.junit.Test
 class CancellableHttpConnectionTest {
     @Test
     fun `cancelling the caller returns at once and disconnects a stalled read (ADR 0051)`() = runBlocking {
-        val handlerStarted = CountDownLatch(1)
-        val disconnected = CountDownLatch(1)
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-            createContext("/stalled") { exchange ->
-                exchange.sendResponseHeaders(200, 0L)
-                handlerStarted.countDown()
-                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-                try {
-                    while (System.nanoTime() < deadline) {
-                        exchange.responseBody.write(byteArrayOf(1))
-                        exchange.responseBody.flush()
-                        Thread.sleep(20L)
-                    }
-                } catch (_: IOException) {
-                    disconnected.countDown()
-                } finally {
-                    runCatching { exchange.close() }
-                }
+        val reading = CompletableDeferred<Unit>()
+        val allowDisconnect = CountDownLatch(1)
+        val disconnected = CompletableFuture<Boolean>()
+        val readFinished = CompletableDeferred<Boolean>()
+        val connection = object : HttpURLConnection(URI("http://127.0.0.1").toURL()) {
+            override fun connect() = Unit
+            override fun usingProxy() = false
+            override fun disconnect() {
+                disconnected.complete(allowDisconnect.await(5, TimeUnit.SECONDS))
             }
-            start()
         }
-        val connection = URI("http://127.0.0.1:${server.address.port}/stalled").toURL().openConnection() as HttpURLConnection
-        connection.readTimeout = 10_000
-        val call = launch(Dispatchers.IO) {
-            executeCancellableHttpConnection(connection) { connection.inputStream.use { it.readBytes() } }
+        val call = launch {
+            executeCancellableHttpConnection(connection) {
+                reading.complete(Unit)
+                readFinished.complete(disconnected.join())
+            }
         }
-        val disconnectedInTime = try {
-            assertTrue("the request never reached the server", handlerStarted.await(5L, TimeUnit.SECONDS))
-            withTimeout(1_000L) { call.cancel(); call.join() }
-            disconnected.await(2L, TimeUnit.SECONDS)
+        try {
+            withTimeout(5_000L) { reading.await() }
+            withTimeout(1_000L) { call.cancelAndJoin() }
+            assertTrue(call.isCancelled)
+            allowDisconnect.countDown()
+            assertTrue("disconnect blocked the caller", withTimeout(2_000L) { readFinished.await() })
         } finally {
-            server.stop(0)
+            allowDisconnect.countDown()
+            disconnected.complete(false)
         }
-
-        assertTrue(call.isCancelled)
-        assertTrue("the connection kept reading after its caller was cancelled", disconnectedInTime)
     }
 }
