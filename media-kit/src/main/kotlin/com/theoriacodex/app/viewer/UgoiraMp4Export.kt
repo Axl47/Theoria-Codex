@@ -34,20 +34,15 @@ internal fun encodeUgoiraMp4(
     }
 
     val muxer = MediaMuxer(outputFileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    val output = UgoiraMuxerOutput(muxer)
-    try {
+    UgoiraMuxerOutput(muxer).use { output ->
         val codec = MediaCodec.createEncoderByType(UGOIRA_MP4_MIME_TYPE)
-        try {
-            encodeWithCodec(playback, codec, mediaFormat, output, width, height, frameDurationUs, checkActive)
-        } finally {
-            runCatching { codec.stop() }
-            codec.release()
+        AutoCloseable(codec::release).use {
+            try {
+                encodeWithCodec(playback, codec, mediaFormat, output, width, height, frameDurationUs, checkActive)
+            } finally {
+                runCatching { codec.stop() }
+            }
         }
-    } finally {
-        if (output.started) {
-            runCatching { muxer.stop() }
-        }
-        muxer.release()
     }
 }
 
@@ -261,10 +256,13 @@ private fun String.sanitizeFileComponent(): String {
     return cleaned.ifBlank { "pixiv" }
 }
 
-private class UgoiraMuxerOutput(private val muxer: MediaMuxer) {
-    var started = false
-        private set
+internal class UgoiraMuxerOutput(private val muxer: MediaMuxer) : AutoCloseable {
+    private var started = false
     private var trackIndex = -1
+
+    override fun close() {
+        AutoCloseable(muxer::release).use { muxer.stop() }
+    }
 
     fun onFormatChanged(outputFormat: MediaFormat) {
         if (!started) {

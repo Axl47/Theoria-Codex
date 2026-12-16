@@ -9,6 +9,8 @@ import android.content.ContentResolver
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.Bundle
@@ -17,6 +19,7 @@ import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.MediaLookupSources
+import com.theoriacodex.app.viewer.UgoiraMuxerOutput
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.PostId
@@ -29,6 +32,7 @@ import java.util.UUID
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -37,7 +41,10 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowContentResolver
+import org.robolectric.shadows.ShadowMediaMuxer
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -130,15 +137,34 @@ class AnimationExportDestinationTest {
         assertTrue(provider.includedPending)
     }
 
-    @Test fun `cancelled encoding deletes its pending row without publishing or falling back`() {
+    @Config(shadows = [FailingMuxerStop::class])
+    @Test fun `failed MP4 finalization discards both the pending row and the private fallback (ADR 0300)`() {
         val destination = AnimationExportDestination(context)
-        val result = runCatching {
-            destination.save("cancelled.mp4", marker) {
-                write(it, "partial")
-                throw kotlinx.coroutines.CancellationException()
+        var attempts = 0
+        val failure = assertThrows(IllegalStateException::class.java) {
+            destination.save("incomplete.mp4", marker) { fd ->
+                attempts++
+                startedOutput(fd).use { write(fd, "frames without an index") }
             }
         }
-        assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals("Could not write MP4 index", failure.message)
+        assertEquals(2, attempts)
+        assertEquals(0, provider.rowCount)
+        assertNull(destination.findCompleted(marker))
+    }
+
+    @Config(shadows = [FailingMuxerStop::class])
+    @Test fun `cancellation survives failed MP4 finalization and deletes the pending row (ADR 0300)`() {
+        val destination = AnimationExportDestination(context)
+        val cancellation = assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            destination.save("cancelled.mp4", marker) { fd ->
+                startedOutput(fd).use {
+                    write(fd, "partial")
+                    throw kotlinx.coroutines.CancellationException()
+                }
+            }
+        }
+        assertEquals("Could not write MP4 index", cancellation.suppressed.single().message)
         assertEquals(1, provider.inserts)
         assertEquals(0, provider.rowCount)
         assertTrue(temp.root.listFiles().isNullOrEmpty())
@@ -186,6 +212,13 @@ class AnimationExportDestinationTest {
             mediaLookup = { MediaLookupSources.None }, resolvePost = { post }, exportAnimation = { _, _ -> error("Untracked legacy export must not repeat") })
         assertTrue(runCatching { backend.prepare(PostDownloadRequest(post, restored = true, untrackedPreparation = true)) }
             .exceptionOrNull() is DownloadPreparationException)
+    }
+
+    private fun startedOutput(fd: FileDescriptor): UgoiraMuxerOutput {
+        val muxer = MediaMuxer(fd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        return UgoiraMuxerOutput(muxer).apply {
+            onFormatChanged(MediaFormat.createVideoFormat("video/avc", 16, 16))
+        }
     }
 
     private fun write(fd: FileDescriptor, text: String) {
@@ -240,5 +273,16 @@ class AnimationExportDestinationTest {
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
             ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.parseMode(mode))
         fun file(uri: Uri) = root.resolve("${ContentUris.parseId(uri)}.mp4")
+    }
+}
+
+@Implements(MediaMuxer::class)
+class FailingMuxerStop : ShadowMediaMuxer() {
+    companion object {
+        @JvmStatic
+        @Implementation(methodName = "nativeStop")
+        fun failStop(nativeObject: Long) {
+            throw IllegalStateException("Could not write MP4 index")
+        }
     }
 }

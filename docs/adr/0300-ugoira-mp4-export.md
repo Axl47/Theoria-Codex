@@ -21,6 +21,7 @@ Both versions produced the same decoded frames, byte for byte, and files that di
 - `UgoiraPlane.copyTo` follows the encoder's row and pixel strides. It sets the buffer's position and uses the relative bulk `put`, because Android's absolute bulk `put` copies into a direct buffer one byte at a time (5.7 ms against 0.3 ms for a 600x600 frame). An interleaved chroma row is read, changed and written back whole, which leaves the other chroma plane's bytes as they were.
 - Between frames the export takes whatever output is ready without waiting, every time it asks for an input buffer. It waits only for an input buffer, and for output after the end of the stream. Taking output inside that input loop is required: an encoder whose output is full frees no input.
 - Cancellation is checked before every attempt to get an input buffer, retries included.
+- The export succeeds only after `MediaMuxer.stop()` finishes the MP4 index. The output owns that call and releases the muxer even if it fails. Kotlin's `use` keeps any earlier encoding error or cancellation as the primary failure. This lets the destination discard the pending file and keeps cancellation from triggering a second encode.
 
 ## Consequences
 
@@ -34,6 +35,7 @@ Rejected: an input `Surface`. It removes the conversion but needs an EGL context
 
 ## Guarded by
 
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/AnimationExportDestinationTest.kt`: `failed MP4 finalization discards both the pending row and the private fallback (ADR 0300)`, `cancellation survives failed MP4 finalization and deletes the pending row (ADR 0300)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/UgoiraMp4ExportTest.kt`: `planar and interleaved encoder layouts get limited range BT 601 and keep their padding (ADR 0300)`
 - `media-kit/src/androidTest/kotlin/com/theoriacodex/app/viewer/UgoiraMp4ExportDeviceTest.kt`: `anExportHoldsEachFrameForItsDelayInItsOwnColours_adr_0300`, `anExportCancelledWhileEncodingStops_adr_0300`
 - Left to prose: that no wait happens between frames is a matter of speed, which no test on a shared runner can time reliably.
