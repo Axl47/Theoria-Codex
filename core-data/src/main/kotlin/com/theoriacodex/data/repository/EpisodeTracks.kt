@@ -2,6 +2,7 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.playable
 import com.theoriacodex.domain.model.uniqueLabels
 import java.io.IOException
 import kotlin.time.Duration
@@ -15,12 +16,12 @@ internal class HlsSubtitles(val rendition: HlsRendition, val playlist: HlsMedia,
 
 internal class AudioTrack(val label: String, val url: String, val playlist: HlsMedia?)
 
-internal fun MediaStream.offeredAudio() = audioTracks.filter { it.url.isNotBlank() }
+internal fun MediaStream.offeredAudio() = audioTracks.playable()
 
 internal class EpisodeTracks(private val transport: SeriesTransport, private val retryDelay: Duration, private val reresolved: Boolean) {
     suspend fun subtitles(stream: MediaStream): List<SubtitleFile> {
         var total = 0L
-        return stream.subtitles.filter { it.url.isNotBlank() }.mapNotNull { track ->
+        return stream.subtitles.playable().mapNotNull { track ->
             kept("A subtitle") {
                 val fetched = text(stream, track.url, EpisodeDownloads.SUBTITLE_MAX_BYTES)
                 val mime = transport.subtitle(fetched.bytes, track.url, fetched.url) ?: throw NotDownloadable()

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -49,8 +50,10 @@ internal class ViewerVideoState(pending: ViewerRecoveryDecision?, startMs: Long 
         }
     }
 
+    private val ownPlayer get() = player?.takeUnless { it.playsNextEpisode }
+
     fun updateProgress() {
-        val active = player ?: return
+        val active = ownPlayer ?: return
         runCatching {
             active.duration.takeIf { it > 0L }?.let { duration = it }
             active.videoSize.let { size -> viewerAspectRatio(size.displayWidth, size.height) }
@@ -65,7 +68,7 @@ internal class ViewerVideoState(pending: ViewerRecoveryDecision?, startMs: Long 
     fun seek(target: Long) {
         position = target
         scrubbing = false
-        runCatching { player?.seekTo(target) }
+        runCatching { ownPlayer?.seekTo(target) }
     }
 
     fun progress(): ViewerPlaybackProgress? = started?.progress()
@@ -78,7 +81,7 @@ internal class ViewerVideoState(pending: ViewerRecoveryDecision?, startMs: Long 
 
     fun scrubTo(target: Long) {
         position = target
-        runCatching { player?.scrubTo(target) }
+        runCatching { ownPlayer?.scrubTo(target) }
     }
 
     fun release(target: Long, previews: ViewerScrubPreviews?) {
@@ -92,10 +95,10 @@ internal class ViewerVideoState(pending: ViewerRecoveryDecision?, startMs: Long 
         scrubbing = false
     }
 
-    private fun leaveScrubbingMode(): Boolean = runCatching { player?.endScrub() == true }.getOrDefault(false)
+    private fun leaveScrubbingMode(): Boolean = runCatching { ownPlayer?.endScrub() == true }.getOrDefault(false)
 
     fun jump(deltaMs: Long) {
-        val active = player ?: return
+        val active = ownPlayer ?: return
         runCatching {
             val total = active.duration.takeIf { it > 0L } ?: duration
             val target = (active.currentPosition + deltaMs).coerceAtLeast(0L)
@@ -127,9 +130,10 @@ internal fun viewerVideoListener(
     events: () -> ViewerRendererEvents,
 ): Player.Listener {
     val firstFrame = FirstFrameTraceGate()
+    fun owns() = state.player === player && !player.playsNextEpisode
     return object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (state.player !== player) return
+            if (!owns()) return
             runCatching {
                 state.loading = playbackState == Player.STATE_IDLE || playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_ENDED) events().onPlaybackCompleted()
@@ -137,7 +141,7 @@ internal fun viewerVideoListener(
             }
         }
         override fun onPlayerError(error: PlaybackException) {
-            if (state.player !== player) return
+            if (!owns()) return
             com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Viewer video error: ${error.errorCodeName}", error)
             if (state.pending != null) return
             val decision = recovery.decide(ViewerRecoveryEvent.PlayerError(error.errorCode, player.currentPosition.coerceAtLeast(0L)))
@@ -145,12 +149,17 @@ internal fun viewerVideoListener(
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (state.player !== player) return
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && player.playsNextEpisode) {
+                state.actuallyPlaying = false
+                state.setCues(emptyList())
+                events().onPlaybackRolledOn()
+            }
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
             state.looped = true
             events().onPlaybackLooped()
         }
         override fun onRenderedFirstFrame() {
-            if (state.player !== player) return
+            if (!owns()) return
             firstFrame.recordOnce(MediaTraceSections.VIEWER_FIRST_FRAME)
             state.hasRenderedFirstFrame = true
             events().onReady()
@@ -159,16 +168,16 @@ internal fun viewerVideoListener(
             if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
                 events().onPlaybackIntentChanged(false)
             }
-            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && state.player === player) {
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && owns()) {
                 events().onPlaybackCompleted()
             }
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (state.player !== player) return
+            if (!owns()) return
             state.handlePlayingChanged(isPlaying, events)
         }
         override fun onCues(cueGroup: CueGroup) {
-            if (state.player !== player) return
+            if (!owns()) return
             state.setCues(cueGroup.cues)
         }
 
@@ -179,6 +188,13 @@ internal fun ViewerVideoState.setCues(rawCues: List<Cue>) {
     val sanitized = rawCues.map(::sanitizeViewerSubtitleCue)
     cues = sanitized
     subtitleView?.setCues(sanitized)
+}
+
+internal fun ViewerVideoState.adopt(player: Player, started: ViewerStartedPlayback, events: () -> ViewerRendererEvents) {
+    loading = player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING
+    if (!player.isPlaying) return
+    if (!player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) started.onIsPlayingChanged(true)
+    handlePlayingChanged(true, events)
 }
 
 private fun ViewerVideoState.handlePlayingChanged(isPlaying: Boolean, events: () -> ViewerRendererEvents) {
@@ -259,12 +275,19 @@ internal class ViewerStartedPlayback(
         arrived()
     }
 
-    fun progress(positionMs: Long = player.currentPosition): ViewerPlaybackProgress? =
-        if (atPosition) viewerPlaybackProgress(positionMs, player.duration) else null
+    fun progress(positionMs: Long = player.currentPosition): ViewerPlaybackProgress? {
+        if (!atPosition) return null
+        if (!player.playsNextEpisode) return viewerPlaybackProgress(positionMs, player.duration)
+        return player.currentTimeline.getWindow(0, Timeline.Window()).durationMs.takeIf { it > 0L }?.let { viewerPlaybackProgress(it, it) }
+    }
 
-    fun releaseProgress(): ViewerPlaybackProgress? = progress(if (ended) player.duration else player.currentPosition)
+    fun releaseProgress(): ViewerPlaybackProgress? =
+        if (player.playsNextEpisode) progress() else progress(if (ended) player.duration else player.currentPosition)
 
-    fun resumeMs(): Long? = if (!atPosition) null else if (ended) 0L else player.currentPosition.coerceAtLeast(0L)
+    fun resumeMs(): Long? {
+        if (!atPosition) return null
+        return if (player.playsNextEpisode || ended) 0L else player.currentPosition.coerceAtLeast(0L)
+    }
 
     private val ended get() = player.playbackState == Player.STATE_ENDED || itemEnd.ended
 }

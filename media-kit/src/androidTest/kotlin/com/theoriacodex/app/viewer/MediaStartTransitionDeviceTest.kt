@@ -80,7 +80,7 @@ class MediaStartTransitionDeviceTest {
         onMain {
             first.player.setVideoSurface(surface.surface)
             first.player.addAnalyticsListener(watcher)
-            pool.queueNext(first, next)
+            pool.queueNext(first, next, rollsOn = false)
             if (rollOn) first.player.pauseAtEndOfMediaItems = false
             first.player.play()
             playing = handOff(first, next, false)

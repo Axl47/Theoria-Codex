@@ -121,10 +121,10 @@ internal fun ViewerVideoPlayer(
     }
     ViewerVideoStreamRecovery(state, recovery, episode, events)
     val next = episode?.next
-    val nextPlayback = remember(next, sourceKey, quality, qualityHeight) {
-        next?.media?.viewerPlayback(sourceKey, quality, context.isMediaNetworkMetered(), qualityHeight, next.streamLabel)
+    val nextPlayback = remember(next?.key, next?.media, next?.streamLabel, sourceKey, quality, qualityHeight) {
+        next?.let { it.media.viewerPlayback(sourceKey, quality, context.isMediaNetworkMetered(), qualityHeight, it.streamLabel) }
     }
-    ViewerQueuedEpisode(state, nextPlayback.takeIf { controls.isActive && !controls.repeatsAtEnd && next?.let { positions.position(it.key) } == 0L })
+    ViewerQueuedEpisode(state, nextPlayback.takeIf { controls.isActive && !controls.repeatsAtEnd && next?.let { positions.position(it.key) } == 0L }, next?.rollsOn == true)
     ReportViewerPlaybackProgress(state, events.onPlaybackProgress)
     CountViewerPlayingVideo(state.actuallyPlaying, looping = controls.loopPlayback && state.looped)
     FollowViewerActiveTracks(state.player, controls.isActive, loading = state.loading && !state.failed)
@@ -149,7 +149,7 @@ private fun ViewerResumeFrames(state: ViewerVideoState, positions: ViewerVideoPo
 
 internal fun ViewerVideoState.captureResumeFrame(deliver: (ViewerResumeFrame) -> Unit) {
     val shown = player?.takeIf {
-        hasRenderedFirstFrame && started?.atPosition == true && it.playbackState == Player.STATE_READY && it.currentPosition > 0L
+        !it.playsNextEpisode && hasRenderedFirstFrame && started?.atPosition == true && it.playbackState == Player.STATE_READY && it.currentPosition > 0L
     } ?: return
     val texture = (view?.videoSurfaceView as? TextureView)?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 } ?: return
     val surfaceTexture = texture.surfaceTexture ?: return
@@ -204,13 +204,15 @@ private fun ViewerVideoBinding(
         state.updateProgress()
         state.setCues(player.currentCues.cues)
         state.setPlaying(controls.isActive && controls.isPlaying)
+        state.adopt(player, started) { latestEvents }
         onDispose {
             started.resumeMs()?.let { latestOnRelease(it, started.releaseProgress()) }
+            val handedOn = player.playsNextEpisode
             player.removeListener(started)
             player.removeListener(seeks)
             player.removeListener(listener)
             state.actuallyPlaying = false
-            state.setPlaying(false)
+            if (!handedOn) state.setPlaying(false)
             state.setCues(emptyList())
             if (state.player === player) {
                 state.player = null
@@ -310,8 +312,7 @@ private fun ViewerVideoLifecycle(state: ViewerVideoState, controls: ViewerRender
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, state.player, controls.isActive, controls.isPlaying, state.failed) {
-        state.setPlaying(controls.isActive && controls.isPlaying && !state.failed &&
-            owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        state.setPlaying(controls.isActive && controls.isPlaying && !state.failed && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> state.setPlaying(controls.isActive && controls.isPlaying && !state.failed)

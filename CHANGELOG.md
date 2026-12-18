@@ -50,6 +50,7 @@
 
 ### Changed
 
+- The next episode follows the previous one with almost no pause.
 - Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
 - Tapping a source in the Series tab's search opens its results as their own screen without the bottom bar, like genre results. Back returns to the search, and the results are kept if Android closes the app in the background.
 - With many downloaded chapters or posts, opening the Viewer right after launch no longer waits for the app to re-check every download, and the Offline total, Codex offline rings and Series download states show at once.
@@ -90,6 +91,14 @@
 ### Fixed
 
 - When an episode ends, the next one now plays from what already loaded in the background instead of loading again.
+- A post saved for offline just before the phone lost power no longer comes back as a broken copy.
+- With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch it on while the download runs or after it has finished.
+- With App Lock on, text you copy, such as tags and links, is hidden in Android's clipboard preview.
+- A creator page you left on Favorites reopens on Favorites, at the same spot, when Android closed the app in the background, instead of switching to Uploads.
+- Chapter and episode downloads now wait for a site that answered "too many requests" before asking it again, instead of retrying at once.
+- A Pixiv sign-in that is finishing is no longer lost when you open a link or share a file before it completes.
+- Sharing a picture into the app no longer brings up an update offer over the lookup.
+- A link still opening no longer appears after you have opened something newer while the app was locked or in the background.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
 - A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
 - Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.
@@ -101,7 +110,6 @@
 - When your Library can't be read, the Library and Smart Codices say so instead of looking empty, and show your posts again as soon as a retry reads them, without restarting the app.
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
 - Video lengths and Library picture tagging stop asking a site that answered "too many requests" until its wait is over; tagging picks those videos up afterwards without counting them as failed.
-- With App Lock on, a download you start no longer leaves an Android notification that opens the file without unlocking.
 - With a length filter on, a feed no longer stops loading more posts when it is handed the same results again.
 - A change on the Extensions page or a series' missing-extension sheet (turning an extension on or off, its languages, your reading languages, a source's setting, removing a repo or uninstalling) is no longer lost when you leave while it is still saving. One that cannot be saved says "Change not saved" and is left as it was, instead of closing the app or showing a setting that is gone after a restart.
 - A series page keeps its scroll position when you go back to it after Android closed the app in the background.

@@ -4,8 +4,12 @@ package com.theoriacodex.app.viewer
 
 import android.os.Looper
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.Util
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -127,6 +131,30 @@ class ViewerVideoStartTest {
         assertNull(positions.settledStart(key, 1_438_000L, 1_440_000L))
         positions.save(key, 1_438_000L)
         assertEquals(0L, positions.settledStart(key, 1_438_000L, 1_440_000L))
+    }
+
+    @Test fun `a player taken on while it plays keeps its poster until its picture arrives, unless it has no picture (ADR 0228)`() {
+        listOf(MimeTypes.VIDEO_H264 to false, MimeTypes.AUDIO_AAC to true).forEach { (mime, underWay) ->
+            val start = ViewerVideoStart({ 0L }) { _, _ -> null }
+            val player = PlayingPlayer(mime)
+            val started = start.applyTo(player)
+
+            ViewerVideoState(null).adopt(player, started) { ViewerRendererEvents.feedCard {} }
+
+            assertEquals(mime, underWay, start.underWay)
+        }
+    }
+
+    private class PlayingPlayer(private val mime: String) : SimpleBasePlayer(Looper.getMainLooper()) {
+        override fun getState(): State {
+            val track = Tracks.Group(TrackGroup(Format.Builder().setSampleMimeType(mime).build()), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true))
+            return State.Builder()
+                .setAvailableCommands(Player.Commands.Builder().addAllCommands().build())
+                .setPlaylist(listOf(MediaItemData.Builder("episode").setTracks(Tracks(listOf(track))).build()))
+                .setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                .setPlaybackState(Player.STATE_READY)
+                .build()
+        }
     }
 
     private class EpisodePlayer(private var durationMs: Long = 1_440_000L) : SimpleBasePlayer(Looper.getMainLooper()) {

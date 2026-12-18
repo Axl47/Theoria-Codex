@@ -144,8 +144,9 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0167](../adr/0167-viewer-episode-playback.md)
 - Streams join as they resolve; a joining server keeps the player, fresh links replace it (`ViewerVideoKey`).
   [0228](../adr/0228-episode-fast-start.md)
-- The next episode buffers in the current player's playlist only when it has no saved position, and its page claims
-  the parked player within 2 s (`ViewerEpisodeHandoff`). [0228](../adr/0228-episode-fast-start.md)
+- The next episode buffers in the current player's playlist only when it has no saved position; the player rolls on
+  into it only when the reducer would advance to it and no audio or subtitle track has to be chosen first (`rollsOn`), the old page stops reading a player past its own item
+  (`playsNextEpisode`), and the next page claims it within 2 s (`ViewerEpisodeHandoff`). [0228](../adr/0228-episode-fast-start.md)
 - Subtitle size is a saved setting; the delay lasts the session and shifts only subtitles: the text renderer's clock,
   and, for a subtitle rendition inside an HLS stream, where that rendition loads from.
   [0224](../adr/0224-subtitle-size-and-delay.md)
@@ -239,11 +240,11 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerChapterCard`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
   `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`,
   `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
-  `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,
+  `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`, `rollsOn`,
   `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`, `ViewerChannelEffects`, `ViewerQueue`,
   `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerCoveredLifecycle`, `ViewerSharpLayer`, `ViewerSharpWindows`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`, `trails/`, `TheoriaViewerLaunch.kt`: `ViewerRoute`,
   `ViewerRouteLiveSourceState`, `handleViewerEffect`, `isCurrentFor`, `openTrail`, `stillOver`, `ViewerLevel`,
   `launchViewer`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/comments/`: `PostCommentsController`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/`: `ViewerEpisodeHandoff`, `readsAheadFreely`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/`: `ViewerEpisodeHandoff`, `playsNextEpisode`, `readsAheadFreely`

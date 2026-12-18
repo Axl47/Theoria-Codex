@@ -10,6 +10,7 @@ import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.MediaTrack
 import com.theoriacodex.domain.model.SubtitleTuning
 import com.theoriacodex.domain.model.uniqueLabels
+import com.theoriacodex.domain.model.playable
 
 data class PlaybackTrack(
     val id: String,
@@ -34,10 +35,10 @@ fun EpisodeClipTracks.movedTo(from: MediaStream, to: MediaStream): EpisodeClipTr
 )
 
 private fun sameTrackIndex(from: List<MediaTrack>, to: List<MediaTrack>, index: Int): Int? {
-    val source = from.filter { it.url.isNotBlank() }
+    val source = from.playable()
     val track = source.getOrNull(index) ?: return null
     val before = source.indices.filter { source[it].label == track.label }
-    val after = to.filter { it.url.isNotBlank() }.withIndex().filter { it.value.label == track.label }.map { it.index }
+    val after = to.playable().withIndex().filter { it.value.label == track.label }.map { it.index }
     return if (before.size == after.size) after[before.indexOf(index)] else null
 }
 

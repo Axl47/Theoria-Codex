@@ -252,7 +252,7 @@ private fun ViewerPostPage(
             layout = ViewerMediaLayout(frame.mediaEdgeToEdge, frame.inPictureInPicture, frame.touchExplorationEnabled),
             videoOptions = host.rememberVideoOptions(
                 key, pageState.resolution, frame.uiState.controls.episode, frame.uiState.session, screen, quality, qualityHeight.takeIf { active }, config,
-                next = frame.nextEpisodeAfter(postPage).takeIf { active },
+                next = if (active) frame.nextEpisodeAfter(postPage) else null,
             ),
             videoPositions = videoPositions,
             levelControls = levelControls,

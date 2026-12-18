@@ -34,6 +34,7 @@ import com.theoriacodex.app.media.mediaNetworkMeteredChanges
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.model.playable
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -199,7 +200,7 @@ class VideoPlaybackInfrastructure(
                 SniffingDataSource(playbackSources.createDataSource(), listener::capturingResponse, listener::delivery, listener::noteResponse)
             }
         } ?: playbackSources
-        val separateAudio = request.audioTracks.filter { it.url.isNotBlank() }
+        val separateAudio = request.audioTracks.playable()
         val mediaItem = MediaItem.Builder()
             .setUri(videoLocationToUri(request.location))
             .setMimeType(streamMimeType(request.mime))
@@ -211,7 +212,7 @@ class VideoPlaybackInfrastructure(
             mediaSourceFactory = StreamMediaSourceFactory(
                 dataSourceFactory = dataSourceFactory,
                 audio = separateAudio,
-                subtitles = request.subtitles.filter { it.url.isNotBlank() },
+                subtitles = request.subtitles.playable(),
                 continueLoadingCheckIntervalBytes = FEED_LOAD_CHECK_INTERVAL_BYTES.takeIf { boundedLocks },
                 subtitleDelay = viewerLease?.player?.delayedTextRenderer()?.clock,
             ),
