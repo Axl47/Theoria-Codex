@@ -46,7 +46,7 @@ class SharedCodexFileDeviceTest {
     }
 
     @Test
-    fun aCodexFileOpenedFromAnotherAppAsksBeforeImporting_adr_0243() {
+    fun aCodexFileOpenedFromAnotherAppAsksBeforeImporting() {
         val view = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
             .setDataAndType(file, "application/json")
