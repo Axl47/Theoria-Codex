@@ -88,17 +88,18 @@ class InStreamSubtitleDelayTest {
     }
 
     @Test
-    fun `under a negative delay subtitles keep loading ahead of the video until they cover the shifted clock (ADR 0224)`() {
+    fun `subtitle loaders are paced in playback time, so under a negative delay they load ahead of the video (ADR 0224)`() {
         val clock = SubtitleDelayClock()
         val video = FakeLoader(nextLoadUs = 6_000_000L, busy = true)
         val text = FakeLoader(nextLoadUs = 8_000_000L)
-        val loader = SubtitleLeadingLoaders(clock).create(listOf(video, text), listOf(listOf(C.TRACK_TYPE_VIDEO), listOf(C.TRACK_TYPE_TEXT)))
+        val loader = SubtitleTimeLoaders(clock).create(listOf(video, text), listOf(listOf(C.TRACK_TYPE_VIDEO), listOf(C.TRACK_TYPE_TEXT)))
         val playingAt = LoadingInfo.Builder().setPlaybackPositionUs(4_000_000L).build()
 
         loader.continueLoading(playingAt)
         assertEquals(0, text.loads)
 
         clock.delayUs = -12_000_000L
+        assertEquals(-4_000_000L, loader.nextLoadPositionUs)
         loader.continueLoading(playingAt)
         assertEquals(1, text.loads)
 
@@ -185,6 +186,6 @@ class InStreamSubtitleDelayTest {
         val AUDIO_EN = TrackGroup("en", Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).build())
         val SUBS_EN = TrackGroup("subs-en", Format.Builder().setSampleMimeType(MimeTypes.TEXT_VTT).build())
         val SUBS_SIGNS = TrackGroup("subs-signs", Format.Builder().setSampleMimeType(MimeTypes.TEXT_VTT).build())
-        val CAPTIONS = TrackGroup("cc", Format.Builder().setSampleMimeType(MimeTypes.APPLICATION_CEA608).build())
+        val CAPTIONS = TrackGroup("main:cc:0", Format.Builder().setSampleMimeType(MimeTypes.APPLICATION_CEA608).setPrimaryTrackGroupId("main").build())
     }
 }

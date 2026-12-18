@@ -72,7 +72,7 @@ class InStreamSubtitleDelayDeviceTest {
 
     @Test
     fun aPositiveDelayNeverStartsSubtitlesAcrossAnHlsDiscontinuityButShiftsWithinOne_adr_0224() {
-        playFixture(master = "master-disc.m3u8") { player, shown ->
+        playFixture(master = "master-disc.m3u8", videoSegmentDelayMs = 500L) { player, shown ->
             onMain { player.setSubtitleDelay(3_000L) }
             seekAndPlay(player, 11_000L)
             awaitCue(player, shown, "English 11.5")

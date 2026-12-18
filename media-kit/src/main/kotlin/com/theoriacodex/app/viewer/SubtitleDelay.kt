@@ -22,7 +22,8 @@ import androidx.media3.exoplayer.upstream.BandwidthMeter
 
 internal fun subtitleClockUs(playbackUs: Long, delayUs: Long): Long = playbackUs - delayUs
 
-internal class DelayedTextRenderer(renderer: Renderer, private val clock: SubtitleDelayClock = SubtitleDelayClock()) : ForwardingRenderer(renderer) {
+internal class DelayedTextRenderer(renderer: Renderer) : ForwardingRenderer(renderer) {
+    val clock = SubtitleDelayClock()
     private var playbackPositionUs = C.TIME_UNSET
     private var streamOffsetUs = 0L
     private var periodId: MediaSource.MediaPeriodId? = null
@@ -96,8 +97,11 @@ internal class DelayedTextRenderer(renderer: Renderer, private val clock: Subtit
     }
 }
 
+internal fun ExoPlayer.delayedTextRenderer(): DelayedTextRenderer? =
+    (0 until rendererCount).map(::getRenderer).filterIsInstance<DelayedTextRenderer>().firstOrNull()
+
 fun ExoPlayer.setSubtitleDelay(delayMs: Long) {
-    val renderer = (0 until rendererCount).map(::getRenderer).filterIsInstance<DelayedTextRenderer>().firstOrNull() ?: return
+    val renderer = delayedTextRenderer() ?: return
     if (renderer.requestedDelayMs == delayMs) return
     renderer.requestedDelayMs = delayMs
     createMessage(renderer).setType(MSG_SET_SUBTITLE_DELAY).setPayload(Util.msToUs(delayMs)).send()
@@ -108,10 +112,9 @@ fun ExoPlayer.setSubtitleDelay(delayMs: Long) {
 
 internal class SubtitleReloadingTrackSelector private constructor(
     context: Context,
-    val clock: SubtitleDelayClock,
     private val selections: TextReloadingSelectionFactory,
 ) : DefaultTrackSelector(context, selections) {
-    constructor(context: Context, clock: SubtitleDelayClock) : this(context, clock, TextReloadingSelectionFactory(AdaptiveTrackSelection.Factory()))
+    constructor(context: Context) : this(context, TextReloadingSelectionFactory(AdaptiveTrackSelection.Factory()))
 
     fun reloadText() {
         selections.generation++

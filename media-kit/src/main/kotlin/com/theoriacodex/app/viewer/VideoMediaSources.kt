@@ -122,7 +122,7 @@ internal class StreamMediaSourceFactory(
     private val hlsSources by lazy(LazyThreadSafetyMode.NONE) {
         HlsMediaSource.Factory(dataSourceFactory).setExtractorFactory(
             DefaultHlsExtractorFactory(0, false),
-        ).apply { subtitleDelay?.let { setCompositeSequenceableLoaderFactory(SubtitleLeadingLoaders(it)) } }
+        ).apply { subtitleDelay?.let { setCompositeSequenceableLoaderFactory(SubtitleTimeLoaders(it)) } }
     }
     private val subtitleSources by lazy(LazyThreadSafetyMode.NONE) {
         SingleSampleMediaSource.Factory(dataSourceFactory).setTreatLoadErrorsAsEndOfStream(true)

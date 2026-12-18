@@ -213,7 +213,7 @@ class VideoPlaybackInfrastructure(
                 audio = separateAudio,
                 subtitles = request.subtitles.filter { it.url.isNotBlank() },
                 continueLoadingCheckIntervalBytes = FEED_LOAD_CHECK_INTERVAL_BYTES.takeIf { boundedLocks },
-                subtitleDelay = (viewerLease?.player?.trackSelector as? SubtitleReloadingTrackSelector)?.clock,
+                subtitleDelay = viewerLease?.player?.delayedTextRenderer()?.clock,
             ),
             mediaItem = mediaItem,
         )
@@ -254,11 +254,10 @@ class VideoPlaybackInfrastructure(
         }
 
     internal fun playerBuilder(profile: VideoPlaybackProfile): ExoPlayer.Builder {
-        val subtitleDelay = SubtitleDelayClock()
-        val renderers = SideLoadedSubtitleRenderersFactory(appContext, subtitleDelay)
+        val renderers = SideLoadedSubtitleRenderersFactory(appContext)
             .setEnableDecoderFallback(true)
         return ExoPlayer.Builder(appContext, renderers)
-            .setTrackSelector(SubtitleReloadingTrackSelector(appContext, subtitleDelay))
+            .setTrackSelector(SubtitleReloadingTrackSelector(appContext))
             .setLoadControl(VideoLoadControlFactory.create(profile))
             .setUsePlatformDiagnostics(profile.usesPlatformDiagnostics)
     }

@@ -82,7 +82,7 @@ class SubtitleDelayTest {
 
     @Test
     fun `a delay change reselects only the subtitle track, so video and audio keep their streams (ADR 0224)`() {
-        val selector = SubtitleReloadingTrackSelector(ApplicationProvider.getApplicationContext(), SubtitleDelayClock())
+        val selector = SubtitleReloadingTrackSelector(ApplicationProvider.getApplicationContext())
         selector.init({ selector.onParametersActivated(it) }, DefaultBandwidthMeter.getSingletonInstance(ApplicationProvider.getApplicationContext()))
         val subtitles = TrackGroup(Format.Builder().setSampleMimeType(MimeTypes.TEXT_VTT).build())
         val groups = TrackGroupArray(

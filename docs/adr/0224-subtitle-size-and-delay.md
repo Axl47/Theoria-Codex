@@ -47,7 +47,7 @@ the text renderer reads at most one second ahead of the position it is given.
   `DelayedTextRenderer.isEnded` therefore also reports ended once playback passes the period's duration, at every
   delay. Media3 enters ENDED only on a final period, so episodes end and autoplay on time. The other lost case,
   server-side ad insertion transitions, does not apply, since no source uses it.
-- Subtitles inside an HLS stream: a WebVTT rendition loads in its own loader within the one HLS period, so in a Viewer
+- Subtitles inside an HLS stream: a subtitle rendition loads in its own loader within the one HLS period, so in a Viewer
   player (`InStreamSubtitleDelaySource`) that rendition alone is started at `playback − delay`, the time its renderer
   reads (`subtitleStartUs`). When the rendition gets a new stream (preparing, a delay change, a subtitle switch,
   scrubbing ending) the period is asked twice: first with the rendition off and every other track at the playback
@@ -56,10 +56,12 @@ the text renderer reads at most one second ahead of the position it is given.
   renderer holds (`TextStream`), before the player resets its renderers. The start never crosses an HLS
   discontinuity: chunks past one take their timestamp offset from the first video chunk of that discontinuity, so a
   rendition started in an earlier one than the video would wait for an offset that never comes; there it starts at
-  the playback position and cues from before the boundary are lost. Live playlists are not shifted. Under a negative
-  delay, a subtitle-only loader is also loaded whenever its next segment starts within two seconds past the renderer's
-  clock (`SubtitleLeadingLoaders`), since Media3 otherwise loads it only when it is behind the video's loaded position
-  or playback, which keeps it about one segment ahead of the video. A separate subtitle-only period was rejected: each
+  the playback position, so cues that began within the delay before it can be lost. Live playlists are not shifted.
+  Only a text group without a primary group is shifted: HLS marks every track muxed into a variant (captions, in-band
+  subtitles) with one, and restarting those would restart the video's loader. A subtitle-only loader reports its
+  positions in playback time, its own time plus the delay (`SubtitleTimeLoaders`), since Media3 loads whichever
+  loader is furthest behind: subtitles then keep pace with the video at either sign, and under a negative delay they
+  load ahead of it instead of trailing the video's loaded position. A separate subtitle-only period was rejected: each
   HLS period owns its own timestamp offsets, and WebVTT cue times are mapped through the video's. The renderer, the
   period and the loader read one delay per player (`SubtitleDelayClock`), written on the playback thread.
 - Clips: a clip burns subtitles at the Viewer's size and delay when Save was pressed (`EpisodeClipTracks.subtitleTuning`).
@@ -68,8 +70,8 @@ the text renderer reads at most one second ahead of the position it is given.
 ## Consequences
 
 Sideloaded files have no gap because the whole file is one sample, and HLS subtitle renditions, streamed or
-downloaded, show every cue at its shifted time after a seek, a delay change or a track switch. Cues that began before
-an HLS discontinuity the shifted time would cross are lost; a change of video variant that forces Media3 to restart
+downloaded, show every cue at its shifted time after a seek, a delay change or a track switch. Where the shifted time
+would cross an HLS discontinuity, cues that began within the delay before the playback position can be lost; a change of video variant that forces Media3 to restart
 the video's loader restarts a kept subtitle rendition at the playback position until the next seek or switch; the
 app's controls never cause one. DASH subtitle adaptation sets are not shifted: no source or fixture supplies one. A looping video with a text track and a positive delay over a second
 pauses on its last frame for about the delay minus a second each loop, because Media3 loops only after every
@@ -80,7 +82,7 @@ remembered per series.
 
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/SubtitleTuning.kt`: `SubtitleTuning`, `SubtitleAdjustment`, `subtitleSizePercent`, `subtitleDelayMs`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/SubtitleDelay.kt`: `DelayedTextRenderer`, `setSubtitleDelay`, `subtitleClockUs`, `SubtitleReloadingTrackSelector`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/InStreamSubtitleDelay.kt`: `SubtitleDelayClock`, `InStreamSubtitleDelaySource`, `InStreamSubtitleDelayPeriod`, `subtitleStartUs`, `SubtitleLeadingLoaders`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/InStreamSubtitleDelay.kt`: `SubtitleDelayClock`, `InStreamSubtitleDelaySource`, `InStreamSubtitleDelayPeriod`, `subtitleStartUs`, `SubtitleTimeLoaders`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSubtitleStyle.kt`: `applyViewerSubtitleStyle`, `viewerSubtitleTextFraction`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/EpisodeClipExport.kt`: `clipSubtitleSourceOffsetUs`, `activeAt`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/RepositoryStoreRecords.kt`: `viewerSubtitleSizePercent`
@@ -92,7 +94,7 @@ remembered per series.
 
 - `core-domain/src/test/kotlin/com/theoriacodex/domain/model/SubtitleTuningTest.kt`: `size steps by ten percent within 50 to 200 and reset returns 100 (ADR 0224)`, `delay steps by a tenth of a second in both directions up to thirty seconds and reset returns zero (ADR 0224)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/SubtitleDelayTest.kt`: `the subtitle renderer runs behind playback by a positive delay and ahead of it by a negative one (ADR 0224)`, `subtitles end with the video at any delay, never holding playback past its end (ADR 0224)`, `a clip burns each cue in the delay later, measured from the clip's own start (ADR 0224)`, `a delay change reselects only the subtitle track, so video and audio keep their streams (ADR 0224)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/InStreamSubtitleDelayTest.kt`: `subtitles start the delay behind or ahead of playback but never across an HLS discontinuity (ADR 0224)`, `under any order of seeks, track switches and delay changes only subtitles load from the shifted time (ADR 0224)`, `under a negative delay subtitles keep loading ahead of the video until they cover the shifted clock (ADR 0224)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/InStreamSubtitleDelayTest.kt`: `subtitles start the delay behind or ahead of playback but never across an HLS discontinuity (ADR 0224)`, `under any order of seeks, track switches and delay changes only subtitles load from the shifted time (ADR 0224)`, `subtitle loaders are paced in playback time, so under a negative delay they load ahead of the video (ADR 0224)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/DataStoreRepositoriesTest.kt`: `a stored subtitle size snaps to a supported step and missing means the default (ADR 0224)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/BackupGoldenTest.kt`: `a backup's subtitle size must be within 50 to 200 percent (ADR 0224)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerEpisodeControlsTest.kt`: `the subtitle sheet offers size and delay only while a track is on, and opens their panel (ADR 0224)`, `the size and delay panel steps each value, resets both from one button, and closes on a tap outside it but not on it (ADR 0224)`, `holding a step button repeats until its limit, and letting go adds no extra step (ADR 0224)`

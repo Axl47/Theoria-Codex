@@ -3,7 +3,6 @@
 package com.theoriacodex.app.viewer
 
 import androidx.media3.common.C
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.StreamKey
 import androidx.media3.common.Timeline
 import androidx.media3.decoder.DecoderInputBuffer
@@ -78,7 +77,7 @@ internal class InStreamSubtitleDelayPeriod(
         val chosen = Array(selections.size) { selections[it] }
         val unwrapped = Array(streams.size) { (streams[it] as? TextStream)?.delegate ?: streams[it] }
         val text = chosen.indices.firstOrNull { chosen[it]?.loadsApartFromVideo() == true && (unwrapped[it] == null || !mayRetainStreamFlags[it]) }
-        select(chosen, mayRetainStreamFlags, unwrapped, streamResetFlags, positionUs, text)
+        val selectedUs = select(chosen, mayRetainStreamFlags, unwrapped, streamResetFlags, positionUs, text)
         val previous = textStreams.takeIf { it.size == chosen.size } ?: arrayOfNulls(chosen.size)
         textStreams = Array(chosen.size) { i ->
             unwrapped[i]?.takeIf { chosen[i]?.loadsApartFromVideo() == true }?.let { stream ->
@@ -88,7 +87,7 @@ internal class InStreamSubtitleDelayPeriod(
         unwrapped.indices.forEach { i -> streams[i] = textStreams[i] ?: unwrapped[i] }
         this.selections = chosen
         innerStreams = unwrapped
-        return positionUs
+        return selectedUs
     }
 
     override fun seekToUs(positionUs: Long): Long {
@@ -108,16 +107,16 @@ internal class InStreamSubtitleDelayPeriod(
         streamResetFlags: BooleanArray,
         positionUs: Long,
         text: Int?,
-    ) {
+    ): Long {
         val textStartUs = text?.let { subtitleStartUs(positionUs) } ?: positionUs
         if (text == null || textStartUs == positionUs) {
-            inner.selectTracks(selections, mayRetainStreamFlags, streams, streamResetFlags, positionUs)
-            return
+            return inner.selectTracks(selections, mayRetainStreamFlags, streams, streamResetFlags, positionUs)
         }
         val withoutText = Array(selections.size) { if (it == text) null else selections[it] }
         val dropText = mayRetainStreamFlags.copyOf().also { it[text] = false }
-        inner.selectTracks(withoutText, dropText, streams, streamResetFlags, positionUs)
+        val selectedUs = inner.selectTracks(withoutText, dropText, streams, streamResetFlags, positionUs)
         inner.selectTracks(selections, BooleanArray(selections.size) { it != text }, streams, streamResetFlags, textStartUs)
+        return selectedUs
     }
 
     override fun prepare(callback: MediaPeriod.Callback, positionUs: Long) {
@@ -155,9 +154,10 @@ private class TextStream(var delegate: SampleStream) : SampleStream {
     override fun readData(formatHolder: FormatHolder, buffer: DecoderInputBuffer, readFlags: Int): Int =
         delegate.readData(formatHolder, buffer, readFlags)
     override fun skipData(positionUs: Long): Int = delegate.skipData(positionUs)
+    override fun getFlags(): Int = delegate.flags
 }
 
-internal class SubtitleLeadingLoaders(private val clock: SubtitleDelayClock) : CompositeSequenceableLoaderFactory {
+internal class SubtitleTimeLoaders(private val clock: SubtitleDelayClock) : CompositeSequenceableLoaderFactory {
     private val defaults = DefaultCompositeSequenceableLoaderFactory()
 
     override fun empty(): SequenceableLoader = defaults.empty()
@@ -166,26 +166,21 @@ internal class SubtitleLeadingLoaders(private val clock: SubtitleDelayClock) : C
     override fun createCompositeSequenceableLoader(vararg loaders: SequenceableLoader): SequenceableLoader =
         defaults.createCompositeSequenceableLoader(*loaders)
 
-    override fun create(loaders: List<SequenceableLoader>, loaderTrackTypes: List<List<Int>>): SequenceableLoader {
-        val composite = CompositeSequenceableLoader(loaders, loaderTrackTypes)
-        val text = loaders.filterIndexed { i, _ -> loaderTrackTypes[i].isNotEmpty() && loaderTrackTypes[i].all { it == C.TRACK_TYPE_TEXT } }
-        if (text.isEmpty()) return composite
-        return object : SequenceableLoader by composite {
-            override fun continueLoading(loadingInfo: LoadingInfo): Boolean {
-                var progress = composite.continueLoading(loadingInfo)
-                if (clock.delayUs >= 0L) return progress
-                val neededUs = subtitleClockUs(loadingInfo.playbackPositionUs, clock.delayUs) + SUBTITLE_LEAD_US
-                text.filter { it.nextLoadPositionUs != C.TIME_END_OF_SOURCE && it.nextLoadPositionUs <= neededUs }
-                    .forEach { progress = it.continueLoading(loadingInfo) || progress }
-                return progress
-            }
-        }
-    }
+    override fun create(loaders: List<SequenceableLoader>, loaderTrackTypes: List<List<Int>>): SequenceableLoader =
+        CompositeSequenceableLoader(
+            loaders.mapIndexed { i, loader ->
+                if (loaderTrackTypes[i].isNotEmpty() && loaderTrackTypes[i].all { it == C.TRACK_TYPE_TEXT }) SubtitleTimeLoader(loader, clock) else loader
+            },
+            loaderTrackTypes,
+        )
+}
+
+private class SubtitleTimeLoader(private val loader: SequenceableLoader, private val clock: SubtitleDelayClock) : SequenceableLoader by loader {
+    override fun getBufferedPositionUs(): Long = inPlaybackTime(loader.bufferedPositionUs)
+    override fun getNextLoadPositionUs(): Long = inPlaybackTime(loader.nextLoadPositionUs)
+
+    private fun inPlaybackTime(subtitleUs: Long): Long = if (subtitleUs == C.TIME_END_OF_SOURCE) subtitleUs else subtitleUs + clock.delayUs
 }
 
 private fun ExoTrackSelection.loadsApartFromVideo(): Boolean =
-    trackGroup.type == C.TRACK_TYPE_TEXT && (0 until trackGroup.length).none { trackGroup.getFormat(it).sampleMimeType in VIDEO_CAPTIONS }
-
-internal val VIDEO_CAPTIONS = setOf(MimeTypes.APPLICATION_CEA608, MimeTypes.APPLICATION_MP4CEA608, MimeTypes.APPLICATION_CEA708)
-
-private const val SUBTITLE_LEAD_US = 2_000_000L
+    trackGroup.type == C.TRACK_TYPE_TEXT && (0 until trackGroup.length).all { trackGroup.getFormat(it).primaryTrackGroupId == null }
