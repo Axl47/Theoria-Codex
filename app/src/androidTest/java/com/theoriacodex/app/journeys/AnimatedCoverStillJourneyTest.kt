@@ -62,7 +62,7 @@ class AnimatedCoverStillJourneyTest : AppJourneyFixture() {
                 requests += request
             }
         }).build())
-        openRecentSearch(RECENT_SEARCH, source = SourceKey.GELBOORU)
+        openRecentSearch(RECENT_SEARCH)
         val card = compose.onNodeWithTag(cardTag())
         waitFor("the cover's card is laid out") { card.isDisplayed() }
         assertCardAnimates()
@@ -111,7 +111,7 @@ class AnimatedCoverStillJourneyTest : AppJourneyFixture() {
     private fun describe(request: ImageRequest): String =
         "${request.data.toString().substringAfterLast('/')}[${request.parameters.value<ProgressiveGif>(PROGRESSIVE_GIF_PARAMETER)}]"
 
-    private fun cardTag() = searchCardTestTag(posts.getValue(SourceKey.GELBOORU)[COVER].id)
+    private fun cardTag() = searchCardTestTag(posts.getValue(SourceKey.PIXIV)[COVER].id)
 
     private fun cardBounds(): Rect = compose.onNodeWithTag(cardTag()).fetchSemanticsNode().boundsInWindow.let {
         Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
