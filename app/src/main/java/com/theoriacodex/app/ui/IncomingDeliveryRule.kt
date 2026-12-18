@@ -36,16 +36,17 @@ internal class ShellDeliveries(
         consume(pending)
     }
 
-    suspend fun openLink(pending: PendingIncomingUri, awaitReady: suspend () -> Unit, open: suspend (String) -> Unit) = coroutineScope {
-        launch {
-            if (appShell.openingIncomingUri(pending, coroutineContext.job)) {
-                awaitReady()
-                ensureActive()
-                open(pending.value)
-                consume(pending)
+    suspend fun openLink(pending: PendingIncomingUri, awaitReady: suspend () -> Unit, open: suspend (String) -> Unit) {
+        coroutineScope {
+            launch {
+                if (appShell.openingIncomingUri(pending, coroutineContext.job)) {
+                    awaitReady()
+                    ensureActive()
+                    open(pending.value)
+                    consume(pending)
+                }
             }
         }
-        Unit
     }
 
     fun openPicked(uri: String) {

@@ -24,7 +24,7 @@ every Activity-scoped ViewModel created afterwards as its saved state's starting
 
 The latest delivery wins across both routes, as a second link already replaced a first. An image clears a link or
 Codex file still waiting in the activity, withdraws one the shell has accepted but not opened as soon as it arrives,
-outside App Lock and even while the link is still opening (never a Pixiv sign-in under way), and withdraws a Codex
+even while the app is locked or the link is still opening (never a Pixiv sign-in under way), and withdraws a Codex
 file still being read or awaiting confirmation; a running import is never
 withdrawn. A link or Codex file replaces a waiting image and closes an open lookup sheet (`ImageLookupRequest.Close`),
 and a link also withdraws a Codex file awaiting confirmation. Nothing is queued, and the shell opens a link it has
@@ -54,8 +54,8 @@ shares again.
 Grabbed pictures add no holder: they ride the activity's `IncomingDeliveries` and `IncomingImages` like shares. Latest-wins is enforced across five holders (the activity's `IncomingDeliveries`, `IncomingImages`, the shell's saved
 pending link, the Codex import prompt, and Pixiv sign-in), with known limits, all shared with earlier releases or
 not competing for the screen. A newer link or Codex file replaces an accepted one when the shell takes it over, and that
-cancels a link still opening. A link or file that arrives while the app is locked waits in the activity until
-unlocking, so the older link can open first and the newer delivery then shows over it (#805). A file arriving
+cancels a link still opening. The shell takes a newer link or file over only when it next runs, so an older link
+already opening in a stopped app can still finish first (#805). A file arriving
 while an import is running is dropped. A Pixiv sign-in waiting for credential recovery is never withdrawn, because it
 shows nothing. Locking closes an open lookup.
 Holding the shared picture in code that has a network client or image loader would need this

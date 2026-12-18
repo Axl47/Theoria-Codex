@@ -60,7 +60,7 @@ class DeliveryOrderingTest {
     private inner class App {
         val saved = SavedStateHandle()
         val appShell = AppShellViewModel(saved, scope)
-        val activity = IncomingDeliveries(onPicture = appShell::withdrawIncomingUri)
+        val activity = IncomingDeliveries(withdrawAccepted = appShell::withdrawIncomingUri)
         private val repository = InMemoryCodexRepository()
         val imports = CodexImportViewModel(
             CodexTransferService(repository, InMemoryCodexLikesTransactions(codices = repository), InMemoryCacheRepository(), StubAdapterRegistry(), workerDispatcher = Dispatchers.Unconfined),

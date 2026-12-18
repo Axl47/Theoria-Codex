@@ -49,7 +49,7 @@ class MainActivity : ViewerHostActivity() {
     }
 
     private val appShell: AppShellViewModel by viewModels()
-    private val deliveries = IncomingDeliveries(onPicture = { appShell.withdrawIncomingUri() })
+    private val deliveries = IncomingDeliveries(withdrawAccepted = { appShell.withdrawIncomingUri() })
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { deliveries.image(LookupPicture.Shared(it)) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,7 +85,7 @@ class MainActivity : ViewerHostActivity() {
     }
 }
 
-internal class IncomingDeliveries(private val onPicture: () -> Unit) {
+internal class IncomingDeliveries(private val withdrawAccepted: () -> Unit) {
     var uri by mutableStateOf<Uri?>(null)
         private set
 
@@ -103,7 +103,7 @@ internal class IncomingDeliveries(private val onPicture: () -> Unit) {
     fun image(picture: LookupPicture) {
         uri = null
         IncomingImages.offer(picture)
-        onPicture()
+        withdrawAccepted()
     }
 
     fun consumed(handled: Uri, intent: Intent?) {
