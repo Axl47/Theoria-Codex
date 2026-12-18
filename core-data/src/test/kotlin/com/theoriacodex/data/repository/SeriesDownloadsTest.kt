@@ -146,6 +146,20 @@ class SeriesDownloadsTest {
         assertFalse(root().walk().any { it.name.startsWith(".pending-") })
     }
 
+    @Test fun `a chapter page answered 429 is asked once, and the chapter waits in the queue while its source is held (ADR 0050)`() = runTest {
+        val harness = Harness(this)
+        val attempts = mutableMapOf<String, Int>()
+        harness.onFetch = { url ->
+            attempts.merge(url, 1, Int::plus)
+            if (url == "$PAGES/c1/1") throw HttpStatusException(429, url)
+        }
+        harness.downloads.download(id, listOf("/c1", "/c2"))
+
+        assertEquals(DrainResult(downloaded = 0, retry = true), harness.downloads.drain(automatic = false))
+        assertEquals(mapOf("$PAGES/c1/1" to 1), attempts)
+        assertEquals(mapOf("/c1" to ChapterDownload.Queued(null), "/c2" to ChapterDownload.Queued(null)), harness.downloads.states(id).first())
+    }
+
     @Test fun `a source that is off holds only its own chapters and asks for no retry (ADR 0027)`() = runTest {
         val elsewhere = SeriesId(SourceKey.parseOrThrow("custom_mihon_8"), "/title/2")
         val harness = Harness(this, others = listOf(StoredSeries(Series(elsewhere, "Other"))))

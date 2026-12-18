@@ -56,7 +56,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A post's media is looked up again when it names no address, or when its adapter says remote video links expire or
   listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
-  background work without holding back pictures the user opens, and spool range requests never mark it.
+  background work without holding back pictures the user opens; downloads stand down, and spool range requests never mark it.
   [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md)
 - Video HTTP is HTTP/1.1 only and cancels a half-read response instead of draining it, except that a feed card idle for
   40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
@@ -68,7 +68,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 ### Spool
 
-- A file downloads once to disk, keyed by its URL and headers less unkeyed ones (a rotating token), and every reader
+- A file downloads once to disk, keyed by its URL and headers, and every reader
   joins that one download. [0233](../adr/0233-media-spool.md)
 - Readers see only the contiguous prefix of one transfer through one `SpoolView`; a new transfer id means what they
   read belongs to a dead version, and they start again from byte 0. [0232](../adr/0232-growing-spool-state.md)
@@ -99,7 +99,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 - Downloads take a turn per step (a spool chunk of at most 2 MiB, or one whole prefetch), ordered by each consumer's
   live role, decided again at every chunk. On-screen roles never wait and never count, speculative roles share two
-  turns with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md)
+  turns, each counted for at most a 4 s lease from its grant, with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md) [0339](../adr/0339-admission-lease-starts-at-grant.md)
 - Cancelling a step frees its turn, an abandoned download's turns, steps and reservation leave with it, only the
   download a reservation was made for takes it, and a finished or failed entry's readers lend no priority. [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md) [0318](../adr/0318-admission-reservations-belong-to-their-download.md)
 - A neighbour GIF's download pauses between chunks while the current page is neither ready nor failed, for at most a

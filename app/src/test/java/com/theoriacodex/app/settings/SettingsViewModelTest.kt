@@ -166,43 +166,26 @@ class SettingsViewModelTest {
         owner.onAction(SettingsAction.SetToggle(SettingToggles.KeepMediaOffline, true))
         owner.onAction(SettingsAction.SetToggle(SettingToggles.FindAnimationDurations, false))
         owner.onAction(SettingsAction.SetChoice(SettingChoices.DownloadQuality, VideoQuality.DATA_SAVER))
-        owner.onAction(SettingsAction.SetEnabledSources(setOf(SourceKey.PIXIV, SourceKey.IWARA)))
         runCurrent()
 
         assertTrue(owner.state.value.settings.cache.cacheFullImageOnSave)
         assertFalse(owner.state.value.settings.contentFilters.resolveUnknownAnimatedDurations)
         assertEquals(VideoQuality.DATA_SAVER, owner.state.value.settings.cache.downloadQuality)
-        assertEquals(setOf(SourceKey.PIXIV), owner.state.value.settings.runtime.enabledSources)
     }
 
     @Test
-    fun `late source availability appears and toggle persists from the live source set`() = runTest {
-        val settingsRepository = InMemorySettingsRepository()
+    fun `late source availability appears`() = runTest {
         val availableSources = MutableStateFlow(setOf(SourceKey.PIXIV))
-        val owner = settingsOwner(
-            settingsRepository = settingsRepository,
-            availableSources = availableSources,
-        )
+        val owner = settingsOwner(availableSources = availableSources)
         runCurrent()
         assertEquals(listOf(SourceKey.PIXIV), owner.state.value.availableSources)
 
         availableSources.value = setOf(SourceKey.PIXIV, SourceKey.RULE34XXX)
-        owner.onAction(
-            SettingsAction.SetEnabledSources(setOf(SourceKey.PIXIV, SourceKey.RULE34XXX)),
-        )
         runCurrent()
 
         assertEquals(
             listOf(SourceKey.PIXIV, SourceKey.RULE34XXX),
             owner.state.value.availableSources,
-        )
-        assertEquals(
-            setOf(SourceKey.PIXIV, SourceKey.RULE34XXX),
-            settingsRepository.observeSettings().first().runtime.enabledSources,
-        )
-        assertEquals(
-            setOf(SourceKey.PIXIV, SourceKey.RULE34XXX),
-            owner.state.value.settings.runtime.enabledSources,
         )
     }
 

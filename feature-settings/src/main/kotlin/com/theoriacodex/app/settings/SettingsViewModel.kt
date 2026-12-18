@@ -221,12 +221,6 @@ class SettingsViewModel(
                         settings = settings,
                         activeProfile = activeProfile,
                         openWrapped = openWrapped?.takeIf { it.recap.profileId == activeProfile.profileId },
-                        activeProfileBlacklist = settings.forYouBlacklistByProfile[activeProfile.profileId]
-                            .orEmpty()
-                            .sortedWith(
-                                compareBy<com.theoriacodex.data.repository.ForYouBlacklistEntry> { it.source.id }
-                                    .thenBy { it.tags.joinToString("+") },
-                            ),
                     )
                 }
                 observeLikes(activeProfile.profileId)
@@ -283,12 +277,6 @@ class SettingsViewModel(
             is SettingsAction.RequestRemoveProfile -> updateState { copy(profileDeleteTargetId = action.profileId) }
             SettingsAction.DismissRemoveProfile -> updateState { copy(profileDeleteTargetId = null) }
             SettingsAction.ConfirmRemoveProfile -> removeRequestedProfile()
-            is SettingsAction.RemoveBlacklistEntry -> {
-                val profileId = state.value.activeProfile.profileId
-                launchMutation {
-                    dependencies.settingsRepository.removeForYouBlacklistEntry(profileId, action.source, action.tags)
-                }
-            }
             else -> return false
         }
         return true
@@ -296,11 +284,6 @@ class SettingsViewModel(
 
     private fun handlePreferenceAction(action: SettingsAction): Boolean {
         when (action) {
-            is SettingsAction.SetEnabledSources -> launchMutation {
-                dependencies.settingsRepository.setEnabledSources(
-                    action.sources.intersect(dependencies.availableSources.value),
-                )
-            }
             is SettingsAction.SetSourceWeights -> launchMutation {
                 dependencies.settingsRepository.updateSettings { current ->
                     current.copy(runtime = com.theoriacodex.data.repository.SourceWeightSettings.updateWeights(
