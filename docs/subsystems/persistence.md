@@ -147,7 +147,7 @@ read back, recovered and carried between installs.
   [0024](../adr/0024-profile-backup-format.md)
 - Credentials and extension trust never enter a backup, and the previous release reads every backup this build
   writes at a version that release knows. [0024](../adr/0024-profile-backup-format.md)
-- Restore only adds: it merges by the backup's own identities and deletes nothing on the device. Existing settings
+- Restore only adds: it merges by the backup's own identities and itself deletes nothing on the device. Existing settings
   win, but a newer Recents entry or reading position, an imported pin with the same id, and imported preferences
   (when asked) replace the device's. [0025](../adr/0025-profile-backup-restore.md)
 - The restore journal is written only after the checks recovery would also pass, and startup finishes a pending one
