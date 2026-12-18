@@ -190,8 +190,9 @@ internal class VideoTransfers(
             if ((entries[request.transferKey]?.readers ?: 0) > 0) return true
             reserve(request, VideoDemand.LOOKAHEAD, FEED_VIDEO_PREFETCH_BYTES) ?: return false
         }
-        val outcome = work.awaitResult(VideoDemand.LOOKAHEAD).outcome
-        return outcome == ViewerPrefetchOutcome.WARMED || outcome == ViewerPrefetchOutcome.SKIPPED && request.usesSharedCache()
+        val result = work.awaitResult(VideoDemand.LOOKAHEAD)
+        return result.outcome == ViewerPrefetchOutcome.WARMED && result.complete ||
+            result.outcome == ViewerPrefetchOutcome.SKIPPED && request.usesSharedCache()
     }
 
     suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {

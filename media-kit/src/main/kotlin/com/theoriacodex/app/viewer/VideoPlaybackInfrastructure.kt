@@ -149,7 +149,7 @@ class VideoPlaybackInfrastructure(
     private val speculative = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefetchedVideos = RecentKeys(PREFETCHED_VIDEOS_REMEMBERED)
     private val feedLoad = FeedPlaybackLoad()
-    private val cache = SimpleCache(
+    internal val cache = SimpleCache(
         File(appContext.cacheDir, VIDEO_PLAYBACK_CACHE_DIRECTORY),
         LeastRecentlyUsedCacheEvictor(VIDEO_PLAYBACK_CACHE_MAX_BYTES),
         VideoCacheDatabaseProvider(appContext),
@@ -287,26 +287,29 @@ class VideoPlaybackInfrastructure(
             .setUri(videoLocationToUri(request.location)).setKey(key).setLength(work.bytes)
             .setHttpRequestHeaders(request.headers).setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION).build()
         val head = work.head
-        val written = if (head != null) {
-            head.fetchAndCommit(videoClient, cache, prefetchedVideos::add, hostConnections)
+        val headRead = if (head != null) {
+            if (head.fetchAndCommit(videoClient, cache, prefetchedVideos::add, hostConnections)) CacheRead.READ else CacheRead.SKIPPED
         } else {
             val cached = cache.getCachedLength(key, 0L, work.bytes).coerceAtLeast(0L)
             val ignored = cached > 0L && cache.getContentMetadata(key).get(RANGES_IGNORED_METADATA, 0L) != 0L
-            cached == work.bytes || ignored || readThroughCache(work, spec.subrange(cached))
+            if (cached == work.bytes || ignored) CacheRead.READ else readThroughCache(work, spec.subrange(cached))
         }
-        if (written && work.job.isActive) {
+        val tailRead = if (headRead == CacheRead.READ && work.job.isActive) {
             cachedTrailingMovieSpan(cache, key)?.let { tail ->
                 val tailSpec = spec.buildUpon().setCustomData(MovieTail).setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
-                runCatchingPreservingCancellation { readThroughCache(work, tailSpec) }
+                runCatchingPreservingCancellation { readThroughCache(work, tailSpec) }.getOrNull()
             }
+        } else {
+            null
         }
         val bytes = cache.getCachedBytes(key, 0L, work.bytes)
-        return if (bytes > 0L) ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytes)
+        val complete = headRead != CacheRead.YIELDED && tailRead != CacheRead.YIELDED
+        return if (bytes > 0L) ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytes, complete = complete)
         else ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
     }
 
-    private fun readThroughCache(work: VideoTransfers.Transfer, spec: DataSpec): Boolean {
-        if (!work.job.isActive) return false
+    private fun readThroughCache(work: VideoTransfers.Transfer, spec: DataSpec): CacheRead {
+        if (!work.job.isActive) return CacheRead.SKIPPED
         val source = videoCacheDataSourceFactory(
             cache, VideoChunkSource.Factory { ProgressiveVideoHttp(videoClient, speculative = true, transfer = work) },
             blockOnCache = true, lockChunkBytes = VIDEO_CACHE_CHUNK_BYTES, yieldToWriters = !work.wait,
@@ -314,11 +317,11 @@ class VideoPlaybackInfrastructure(
         source.addTransferListener(NetworkBytes { prefetchedVideos.add(work.key) })
         return try {
             readThrough(source, spec)
-            true
+            CacheRead.READ
         } catch (_: RangeHeldByAnotherWriter) {
-            false
+            CacheRead.YIELDED
         } catch (_: UnusableVideoHead) {
-            false
+            CacheRead.SKIPPED
         }
     }
 
@@ -520,6 +523,8 @@ internal class VideoCacheDatabaseProvider(context: Context) : StandaloneDatabase
         )
     }
 }
+
+private enum class CacheRead { READ, YIELDED, SKIPPED }
 
 private data class SharedVideoFactories(
     val http: DataSource.Factory,
