@@ -87,6 +87,9 @@
 
 ### Fixed
 
+- When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
+- A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
+- Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
 - Video lengths and Library picture tagging stop asking a site that answered "too many requests" until its wait is over; tagging picks those videos up afterwards without counting them as failed.
 - With App Lock on, a download you start no longer leaves an Android notification that opens the file without unlocking.
@@ -103,6 +106,8 @@
 - Saved GIFs, and GIFs that could not be streamed, no longer skip a frame that has no display time, such as the last one.
 - Sharing an episode of an anime split into seasons now opens that episode at the shared time, instead of only the series page.
 - Leaving a GIF or video before it finished downloading no longer sometimes evicts another cached file, which then had to be downloaded again.
+- A GIF or video reopened right after leaving it keeps its place in the download queue instead of waiting behind other preloads.
+- Hitomi galleries with an animated cover show their thumbnail right away and then start playing, instead of staying blank until the whole animation loads.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
 - Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.

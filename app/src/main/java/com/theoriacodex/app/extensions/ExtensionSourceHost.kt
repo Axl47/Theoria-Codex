@@ -118,6 +118,12 @@ internal class ExtensionSourceHost : ExtensionSites {
             addDataScheme("package")
         }
         val rechecks = Channel<Unit>(Channel.CONFLATED)
+        val changes = Channel<String>(Channel.UNLIMITED)
+        scope.launch(Dispatchers.IO) {
+            for (packageName in changes) {
+                if (runCatchingPreservingCancellation { packages.concerns(packageName) }.getOrDefault(true)) rechecks.trySend(Unit)
+            }
+        }
         scope.launch {
             for (change in rechecks) {
                 runCatchingPreservingCancellation { registry.recheck() }.onFailure { Log.w(TAG, "Recheck failed: ${it.javaClass.simpleName}") }
@@ -126,7 +132,7 @@ internal class ExtensionSourceHost : ExtensionSites {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action != Intent.ACTION_PACKAGE_REPLACED && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
-                rechecks.trySend(Unit)
+                intent.data?.schemeSpecificPart?.let(changes::trySend)
             }
         }
         application.registerReceiver(receiver, changed, Context.RECEIVER_NOT_EXPORTED)

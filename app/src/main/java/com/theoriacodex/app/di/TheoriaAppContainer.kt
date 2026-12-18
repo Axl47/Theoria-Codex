@@ -137,6 +137,7 @@ import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
 import com.theoriacodex.sources.http.DefaultSourceHttpClient
+import com.theoriacodex.sources.http.holdingRateLimits
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
@@ -654,7 +655,7 @@ internal class DefaultTheoriaAppContainer(
     override val customSites: CustomSitesController = CustomSitesControllerImpl(
         profiles = siteProfiles,
         credentials = credentialStore,
-        prober = SiteProber(siteFamilies, CustomSiteHttpClient(okHttpClient = httpClients.sources)),
+        prober = SiteProber(siteFamilies, CustomSiteHttpClient(okHttpClient = httpClients.sources.holdingRateLimits(hostOutages))),
         runtime = customSourceRuntime.snapshot,
         settings = settingsRepository,
         library = contentRepository,
