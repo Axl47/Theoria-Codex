@@ -56,6 +56,7 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             golden("kotlinx-gallery.json") to galleryManifest(),
             golden("kotlinx-video.json") to videoManifest(),
             golden("kotlinx-labelled.json") to labelledManifest(),
+            golden("kotlinx-animated-cover.json") to animatedCoverManifest(),
         )
     }
 
@@ -88,6 +89,22 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             ),
         )
         return OfflineManifest(3, episode, episode, listOf("codex:a"), listOf(5L, 5L))
+    }
+
+    private fun animatedCoverManifest(): OfflineManifest {
+        val cover = PostStorageCodec.encode(
+            Post(
+                id = PostId(SourceKey.HITOMI, "13"),
+                preview = ImageRef(
+                    "https://example.test/13.gif", null, "image/gif",
+                    isAnimated = true, thumbnailUrl = "https://example.test/13-thumb.webp",
+                ),
+                full = null, media = emptyList(), pageUrl = "https://example.test/g/13", width = null, height = null,
+                canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+                title = "Animated cover",
+            ),
+        )
+        return OfflineManifest(3, cover, cover, listOf("codex:a"), emptyList())
     }
 
     private fun videoManifest(): OfflineManifest {
