@@ -39,7 +39,7 @@ class InStreamSubtitleDelayTest {
     }
 
     @Test
-    fun `under any order of seeks, track switches and delay changes only subtitles load from the shifted time (ADR 0224)`() {
+    fun `under any order of seeks, track switches, forced resets and delay changes only subtitles load from the shifted time (ADR 0224)`() {
         repeat(SEEDS) { seed ->
             val random = Random(seed)
             val inner = RecordingPeriod()
@@ -59,11 +59,14 @@ class InStreamSubtitleDelayTest {
                             listOf(null, SUBS_EN, SUBS_SIGNS, CAPTIONS).random(random)?.let { FixedTrackSelection(it, 0) },
                         )
                         val retain = BooleanArray(SLOTS) { chosen[it]?.trackGroup == next[it]?.trackGroup && random.nextInt(4) != 0 }
-                        inner.created.clear()
+                        val textBefore = streams[TEXT_SLOT]
+                        inner.touched.clear()
+                        inner.forceReset = random.nextInt(5) == 0
                         assertEquals(context, positionUs, period.selectTracks(next, retain, streams, BooleanArray(SLOTS), positionUs))
-                        inner.created.forEach { (slot, startUs) ->
-                            assertEquals(context, expectedStartUs(next[slot], positionUs, delayUs), startUs)
+                        inner.touched.forEach { slot ->
+                            assertEquals(context, expectedStartUs(next[slot], positionUs, delayUs), inner.startsUs[slot])
                         }
+                        if (textBefore != null && retain[TEXT_SLOT]) assertSame(context, textBefore, streams[TEXT_SLOT])
                         chosen = next
                     }
                     else -> {
@@ -106,6 +109,10 @@ class InStreamSubtitleDelayTest {
         text.nextLoadUs = 19_000_000L
         loader.continueLoading(playingAt)
         assertEquals(1, text.loads)
+
+        text.nextLoadUs = 12_000_000L
+        text.loading = true
+        assertEquals(6_000_000L, loader.nextLoadPositionUs)
     }
 
     private fun expectedStartUs(selection: ExoTrackSelection?, positionUs: Long, delayUs: Long): Long =
@@ -114,7 +121,8 @@ class InStreamSubtitleDelayTest {
     private class RecordingPeriod : MediaPeriod {
         val streams = arrayOfNulls<SampleStream>(SLOTS)
         val startsUs = LongArray(SLOTS)
-        val created = mutableListOf<Pair<Int, Long>>()
+        val touched = mutableSetOf<Int>()
+        var forceReset = false
         var lastAsked: SampleStream? = null
 
         override fun selectTracks(
@@ -124,14 +132,15 @@ class InStreamSubtitleDelayTest {
             streamResetFlags: BooleanArray,
             positionUs: Long,
         ): Long {
+            val resetKept = forceReset.also { forceReset = false }
             selections.indices.forEach { slot ->
                 assertSame(this.streams[slot], streams[slot])
                 if (streams[slot] != null && (selections[slot] == null || !mayRetainStreamFlags[slot])) streams[slot] = null
-                if (selections[slot] != null && streams[slot] == null) {
-                    streams[slot] = RecordingStream(this)
+                if (selections[slot] != null && (streams[slot] == null || resetKept)) {
+                    if (streams[slot] == null) streams[slot] = RecordingStream(this)
                     startsUs[slot] = positionUs
                     streamResetFlags[slot] = true
-                    created += slot to positionUs
+                    touched += slot
                 }
                 this.streams[slot] = streams[slot]
             }
@@ -168,10 +177,11 @@ class InStreamSubtitleDelayTest {
 
     private class FakeLoader(var nextLoadUs: Long, private val busy: Boolean = false) : SequenceableLoader {
         var loads = 0
+        var loading = false
         override fun getBufferedPositionUs() = nextLoadUs
         override fun getNextLoadPositionUs() = nextLoadUs
         override fun continueLoading(loadingInfo: LoadingInfo): Boolean = (!busy).also { if (it) loads++ }
-        override fun isLoading() = false
+        override fun isLoading() = loading
         override fun reevaluateBuffer(positionUs: Long) = Unit
     }
 

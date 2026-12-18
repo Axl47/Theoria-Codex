@@ -76,47 +76,39 @@ internal class InStreamSubtitleDelayPeriod(
     ): Long {
         val chosen = Array(selections.size) { selections[it] }
         val unwrapped = Array(streams.size) { (streams[it] as? TextStream)?.delegate ?: streams[it] }
-        val text = chosen.indices.firstOrNull { chosen[it]?.loadsApartFromVideo() == true && (unwrapped[it] == null || !mayRetainStreamFlags[it]) }
-        val selectedUs = select(chosen, mayRetainStreamFlags, unwrapped, streamResetFlags, positionUs, text)
+        val selectedUs = inner.selectTracks(chosen, mayRetainStreamFlags, unwrapped, streamResetFlags, positionUs)
         val previous = textStreams.takeIf { it.size == chosen.size } ?: arrayOfNulls(chosen.size)
-        textStreams = Array(chosen.size) { i ->
-            unwrapped[i]?.takeIf { chosen[i]?.loadsApartFromVideo() == true }?.let { stream ->
-                previous[i]?.takeIf { it.delegate === stream } ?: TextStream(stream)
-            }
-        }
-        unwrapped.indices.forEach { i -> streams[i] = textStreams[i] ?: unwrapped[i] }
+        val kept = BooleanArray(chosen.size) { i -> previous[i]?.delegate?.let { it === unwrapped[i] } == true }
         this.selections = chosen
         innerStreams = unwrapped
+        textSlot()?.takeIf { streamResetFlags[it] }?.let { restartText(it, selectedUs) }
+        textStreams = Array(chosen.size) { i ->
+            innerStreams[i]?.takeIf { chosen[i]?.loadsApartFromVideo() == true }?.let { stream ->
+                if (kept[i]) checkNotNull(previous[i]).also { it.delegate = stream } else TextStream(stream)
+            }
+        }
+        innerStreams.indices.forEach { i -> streams[i] = textStreams[i] ?: innerStreams[i] }
         return selectedUs
     }
 
     override fun seekToUs(positionUs: Long): Long {
         val seekedUs = inner.seekToUs(positionUs)
-        val text = textStreams.indices.firstOrNull { textStreams[it] != null } ?: return seekedUs
-        if (subtitleStartUs(seekedUs) == seekedUs) return seekedUs
-        val retainOthers = BooleanArray(selections.size) { it != text }
-        select(selections, retainOthers, innerStreams, BooleanArray(selections.size), seekedUs, text)
-        checkNotNull(textStreams[text]).delegate = checkNotNull(innerStreams[text])
+        textSlot()?.let { text ->
+            restartText(text, seekedUs)
+            checkNotNull(textStreams[text]).delegate = checkNotNull(innerStreams[text])
+        }
         return seekedUs
     }
 
-    private fun select(
-        selections: Array<ExoTrackSelection?>,
-        mayRetainStreamFlags: BooleanArray,
-        streams: Array<SampleStream?>,
-        streamResetFlags: BooleanArray,
-        positionUs: Long,
-        text: Int?,
-    ): Long {
-        val textStartUs = text?.let { subtitleStartUs(positionUs) } ?: positionUs
-        if (text == null || textStartUs == positionUs) {
-            return inner.selectTracks(selections, mayRetainStreamFlags, streams, streamResetFlags, positionUs)
-        }
+    private fun textSlot(): Int? = selections.indices.firstOrNull { selections[it]?.loadsApartFromVideo() == true && innerStreams[it] != null }
+
+    private fun restartText(text: Int, positionUs: Long) {
+        val textStartUs = subtitleStartUs(positionUs)
+        if (textStartUs == positionUs) return
+        val othersKept = BooleanArray(selections.size) { it != text }
         val withoutText = Array(selections.size) { if (it == text) null else selections[it] }
-        val dropText = mayRetainStreamFlags.copyOf().also { it[text] = false }
-        val selectedUs = inner.selectTracks(withoutText, dropText, streams, streamResetFlags, positionUs)
-        inner.selectTracks(selections, BooleanArray(selections.size) { it != text }, streams, streamResetFlags, textStartUs)
-        return selectedUs
+        inner.selectTracks(withoutText, othersKept, innerStreams, BooleanArray(selections.size), positionUs)
+        inner.selectTracks(selections, othersKept, innerStreams, BooleanArray(selections.size), textStartUs)
     }
 
     override fun prepare(callback: MediaPeriod.Callback, positionUs: Long) {
@@ -176,10 +168,12 @@ internal class SubtitleTimeLoaders(private val clock: SubtitleDelayClock) : Comp
 }
 
 private class SubtitleTimeLoader(private val loader: SequenceableLoader, private val clock: SubtitleDelayClock) : SequenceableLoader by loader {
-    override fun getBufferedPositionUs(): Long = inPlaybackTime(loader.bufferedPositionUs)
-    override fun getNextLoadPositionUs(): Long = inPlaybackTime(loader.nextLoadPositionUs)
-
-    private fun inPlaybackTime(subtitleUs: Long): Long = if (subtitleUs == C.TIME_END_OF_SOURCE) subtitleUs else subtitleUs + clock.delayUs
+    override fun getNextLoadPositionUs(): Long {
+        val subtitleUs = loader.nextLoadPositionUs
+        if (subtitleUs == C.TIME_END_OF_SOURCE) return subtitleUs
+        val playbackUs = subtitleUs + clock.delayUs
+        return if (loader.isLoading) maxOf(subtitleUs, playbackUs) else playbackUs
+    }
 }
 
 private fun ExoTrackSelection.loadsApartFromVideo(): Boolean =

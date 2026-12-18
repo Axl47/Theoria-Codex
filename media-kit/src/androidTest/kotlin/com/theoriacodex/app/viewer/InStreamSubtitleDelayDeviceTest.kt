@@ -46,6 +46,41 @@ class InStreamSubtitleDelayDeviceTest {
     }
 
     @Test
+    fun aDelayChangeDuringPlaybackReloadsInStreamCuesFromTheShiftedTime_adr_0224() {
+        playFixture { player, shown ->
+            seekAndPlay(player, 10_000L)
+            awaitOnMain { player.currentPosition >= 11_000L || player.playerError != null }
+            onMain { player.setSubtitleDelay(3_000L) }
+            awaitCue(player, shown, "English 08.5")
+            assertShownAt(shown, "English 08.5", 11_500L)
+        }
+    }
+
+    @Test
+    fun aNegativeDelayPlaysAcrossAnHlsDiscontinuityWithoutStallingTheVideo_adr_0224() {
+        playFixture(master = "master-disc.m3u8") { player, shown ->
+            val stalls = java.util.concurrent.CopyOnWriteArrayList<Long>()
+            val listener = object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_BUFFERING) stalls += player.currentPosition
+                }
+            }
+            onMain {
+                player.addListener(listener)
+                player.setSubtitleDelay(-6_000L)
+                player.play()
+            }
+            try {
+                awaitCue(player, shown, "English 16.5")
+                assertShownAt(shown, "English 16.5", 10_500L)
+                assertTrue("stalled at $stalls", stalls.isEmpty())
+            } finally {
+                onMain { player.removeListener(listener) }
+            }
+        }
+    }
+
+    @Test
     fun aSubtitleSwitchUnderADelayStartsTheNewTrackTheDelayBehindPlayback_adr_0224() {
         playFixture { player, shown ->
             onMain { player.setSubtitleDelay(3_000L) }
