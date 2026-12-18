@@ -107,8 +107,9 @@ Adding a custom site:
   requests ask for identity encoding, cancellation disconnects off the caller's thread, and stray runtime exceptions
   become IO failures. [0051](../adr/0051-source-http-transport.md)
 - A 429 is never retried: it becomes a rate limit on the host and its subdomains, lifted only by time, during which
-  every source call to it fails at once and no check or hidden browser runs; pictures the user opens still load.
-  [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
+  every source call to it fails at once, extensions' included, and no check or hidden browser runs; pictures the user
+  opens whose address is known still load. Source clients record a 429 as they settle it; media, warm-up, extension and
+  Custom Site probe clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
 - One outage tracker and one set of challenge browsers serve the whole process, extensions and the app's own clients
   included, so every source shows and clears the same record. [0050](../adr/0050-source-host-outages-and-challenges.md)
 
@@ -152,7 +153,7 @@ Adding a custom site:
   finds its old library rows and asks before reconnecting them. [0004](../adr/0004-custom-site-profiles.md)
   [0067](../adr/0067-custom-sites-controller.md)
 - The add probe is read-only and bounded (`SiteProber`), and a family match counts only once the real adapter reads a
-  page (`verifyWithAdapter`). [0040](../adr/0040-custom-site-probing.md)
+  page (`verifyWithAdapter`); after a 429 it sends that host nothing more. [0040](../adr/0040-custom-site-probing.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
 - A retest that finds another family reports it and never switches to it. [0067](../adr/0067-custom-sites-controller.md)
 - Removing a site clears its keys first, then its profile and opt-in, and never touches library data
   ([library.md](library.md)); Settings › Sites holds the removal back for Undo.
@@ -213,7 +214,7 @@ Adding a custom site:
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/common/`: `sourceCall`, `canonicalPostPage`, `httpsMediaUrl`,
   `sitePageLink`, `htmlFragmentToText`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/http/`: `SourceHttpClient`, `DefaultSourceHttpClient`,
-  `HostOutageTracker.ensureAvailable`, `ChallengePass`, `ChallengeBrowsers`, `SiteHealthCheck`, `RequestPacer`
+  `HostOutageTracker.ensureAvailable`, `RateLimitInterceptor`, `ChallengePass`, `ChallengeBrowsers`, `SiteHealthCheck`, `RequestPacer`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/custom/`: `SiteProber`, `SiteFamilyRegistry`,
   `verifyWithAdapter`, `CustomSiteHttpClient`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/credentials/`, `pixiv/`: `SessionBoundSourceCredentials`,

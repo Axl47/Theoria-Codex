@@ -92,8 +92,8 @@ fun SeriesTabScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
     val open: (Series) -> Unit = { viewModel.open(it, onOpenSeries) }
-    var query by rememberSaveable { mutableStateOf(state.searchQuery) }
-    LaunchedEffect(state.searchQuery) { query = state.searchQuery }
+    var query by rememberSaveable { mutableStateOf(content.searchQuery) }
+    LaunchedEffect(content.searchQuery) { query = content.searchQuery }
     val grids = SeriesGrids(rememberLazyGridState(), rememberLazyGridState(), rememberLazyListState())
     val dedicated = state.dedicated
 
@@ -159,7 +159,7 @@ private fun SeriesTabHomeContent(
     var searchBarDismissed by rememberSaveable { mutableStateOf(false) }
     var focusRequest by remember { mutableIntStateOf(0) }
     val search = searchBinding(state, content, query, onQueryChange, viewModel) { searchBarDismissed = false }
-    val scrollable = grids.shown(content.view, state.search != null)
+    val scrollable = grids.shown(content.view, content.search != null)
 
     SeriesScrollChromeEffect(scrollable = scrollable, onScrollStarted = { searchBarDismissed = true })
     TabBackHandler(enabled = search.searching, onBack = search.onClear)
@@ -229,7 +229,7 @@ private fun searchBinding(
     SeriesView.BROWSE -> SearchBinding(
         query = query,
         placeholder = SEARCH_ALL_SOURCES,
-        searching = state.search != null,
+        searching = content.search != null,
         onQueryChange = onQueryChange,
         onSearch = viewModel::search,
         onClear = {
@@ -280,7 +280,7 @@ private fun SeriesTabViewBody(
             failureTools = failureTools,
         )
         search != null -> GlobalSearchBody(
-            sourcesLoaded = state.sources != null,
+            sourcesLoaded = content.sources != null,
             results = search,
             content = content,
             onChooseKind = viewModel::chooseKind,
@@ -291,10 +291,9 @@ private fun SeriesTabViewBody(
             onMore = viewModel::searchMore,
         )
         else -> BrowseBody(
-            state = state,
             content = content,
             grid = grids.browse,
-            supportsLatest = state.sources?.firstOrNull { it.key == content.browse?.key }?.supportsLatest == true,
+            supportsLatest = content.sources?.firstOrNull { it.key == content.browse?.key }?.supportsLatest == true,
             onBrowse = viewModel::browse,
             onChoose = viewModel::choose,
             onFilter = viewModel::openFilters,

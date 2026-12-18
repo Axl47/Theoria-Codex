@@ -44,13 +44,26 @@ class ExtensionPackages(
 
     private class Archive(val size: Long, val modified: Long, val origin: ExtensionOrigin, val extension: ExtensionPackage?)
 
+    @Volatile
+    private var listedNames: Set<String> = emptySet()
+
+    fun concerns(packageName: String): Boolean = packageName in listedNames || extensionOrGone(packageName)
+
+    private fun extensionOrGone(packageName: String): Boolean = try {
+        kindOf(context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_CONFIGURATIONS.toLong()))) != null
+    } catch (_: PackageManager.NameNotFoundException) {
+        true
+    }
+
     fun list(): List<ExtensionPackage> {
         val owned = apkFiles(private()).mapNotNull { listed(it, ExtensionOrigin.PRIVATE) }.filter { it.apk.nameWithoutExtension == it.packageName }
         val installed = context.packageManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(FLAGS)).mapNotNull { info ->
             info.applicationInfo?.sourceDir?.let { apk -> extension(info, File(apk), ExtensionOrigin.PACKAGE) }
         }
         val files = apkFiles(folder()).mapNotNull { listed(it, ExtensionOrigin.FILE) }
-        return standing(owned, installed).sortedBy(ExtensionPackage::name) + files
+        return (standing(owned, installed).sortedBy(ExtensionPackage::name) + files).also { listed ->
+            listedNames = listed.mapTo(HashSet(), ExtensionPackage::packageName)
+        }
     }
 
     private fun listed(apk: File, origin: ExtensionOrigin): ExtensionPackage? {

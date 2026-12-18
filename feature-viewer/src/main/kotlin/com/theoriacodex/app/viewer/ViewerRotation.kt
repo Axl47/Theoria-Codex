@@ -46,12 +46,10 @@ internal class ViewerRotationOffer(
 internal fun rememberViewerRotation(
     selection: ViewerSelection,
     rotation: ViewerRotationState?,
-    inPictureInPicture: Boolean,
     lock: ViewerOrientation?,
     onLockChange: (ViewerOrientation?) -> Unit,
 ): ViewerRotationOffer? {
     rotation ?: return null
-    if (inPictureInPicture) return null
     val screen = if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
         ViewerOrientation.LANDSCAPE
     } else {
