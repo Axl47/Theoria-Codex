@@ -104,7 +104,7 @@ theoria:
     active: true
   StoredJsonUsesDurableJsonRule:
     active: true
-    excludes: ['**/DurableJson.kt', '**/core-sources/src/**', '**/extension-host/src/**', '**/app/src/releaseAcceptance/**']
+    excludes: ['**/DurableJson.kt', '**/core-sources/src/**', '**/core-stubs/src/**', '**/extension-host/src/**', '**/app/src/releaseAcceptance/**']
   DefaultedCoroutineScopeRule:
     active: true
     includes: ['**/core-data/src/main/**']

@@ -28,23 +28,23 @@ class PixivUgoiraDiscardTest {
     private val damaged = zip.copyOf().also { it[firstEnd - 1] = (it[firstEnd - 1] + 1).toByte() }
 
     @Test
-    fun `an export over its decode budget keeps the archive, which then plays from disk with the host unavailable (ADR 0239)`() = spoolTest {
+    fun `a load over its decode budget keeps the archive, which then plays from disk with the host unavailable (ADR 0239)`() = spoolTest {
         listOf(false, true).forEach { cachedFirst ->
             val host = ScriptedMediaHost(zip)
             val directory = temporaryFolder.newFolder()
             val client = temporaryFolder.fixtureClient(directory, frames = twoFrames, host = host, decode = { source, frames, size, publish ->
-                val budget = if (size == UgoiraSizeBucket.EXPORT) 1L else ugoiraPlaybackBudget(size)
+                val budget = if (size == UgoiraSizeBucket.VIEWER) 1L else ugoiraPlaybackBudget(size)
                 decodeUgoiraFrames(source, frames, size, publish, budget)
             })
-            if (cachedFirst) assertTrue(client.load("export", UgoiraSizeBucket.CARD).isSuccess)
+            if (cachedFirst) assertTrue(client.load("budget", UgoiraSizeBucket.CARD).isSuccess)
 
-            val failure = client.load("export", UgoiraSizeBucket.EXPORT).exceptionOrNull()
+            val failure = client.load("budget", UgoiraSizeBucket.VIEWER).exceptionOrNull()
             assertTrue(failure is IOException)
             assertEquals("Pixiv ugoira decoded frames exceed memory limit", failure?.message)
 
             host.status = HTTP_UNAVAILABLE
             client.releaseMemoryCaches()
-            assertEquals(2, client.load("export", UgoiraSizeBucket.CARD).getOrThrow().frames.size)
+            assertEquals(2, client.load("budget", UgoiraSizeBucket.CARD).getOrThrow().frames.size)
             assertEquals("cached first: $cachedFirst", 1, host.requests.size)
         }
     }

@@ -1,14 +1,15 @@
 package com.theoriacodex.stubs
 
-import com.google.gson.Gson
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 class StubFixtureLoader(
-    private val gson: Gson = Gson(),
     private val rootPath: String = "stubs",
     private val classLoader: ClassLoader = StubFixtureLoader::class.java.classLoader,
 ) {
@@ -19,34 +20,34 @@ class StubFixtureLoader(
             else -> return SearchPageFixture(nextPageToken = null, items = emptyList())
         }
         val path = "$rootPath/${sourceFolder(sourceKey)}/search_page_${pageIndex}.json"
-        return readJson(path, SearchPageFixture::class.java)
+        return readJson(path)
     }
 
     fun loadTrending(sourceKey: SourceKey): TrendingTagsFixture {
         val path = "$rootPath/${sourceFolder(sourceKey)}/trending_tags.json"
-        return readJson(path, TrendingTagsFixture::class.java)
+        return readJson(path)
     }
 
     fun loadFailureScenario(): FailureScenarioFixture {
-        return readJson("$rootPath/scenarios/failures.json", FailureScenarioFixture::class.java)
+        return readJson("$rootPath/scenarios/failures.json")
     }
 
-    private fun <T> readJson(path: String, clazz: Class<T>): T {
+    private inline fun <reified T> readJson(path: String): T {
         val stream = classLoader.getResourceAsStream(path)
             ?: error("Missing stub fixture: $path")
-        return stream.use {
-            gson.fromJson(it.reader(), clazz)
-        }
+        return FIXTURE_JSON.decodeFromString<T>(stream.use { it.reader().readText() })
     }
 
     private fun sourceFolder(sourceKey: SourceKey): String = sourceKey.id.lowercase()
 }
 
+@Serializable
 data class SearchPageFixture(
     val nextPageToken: String?,
     val items: List<SearchPostFixture>,
 )
 
+@Serializable
 data class SearchPostFixture(
     val sourcePostId: String,
     val title: String? = null,
@@ -79,10 +80,12 @@ data class SearchPostFixture(
     }
 }
 
+@Serializable
 data class TrendingTagsFixture(
     val items: List<TrendingTagFixture>,
 )
 
+@Serializable
 data class TrendingTagFixture(
     val text: String,
     val type: String?,
@@ -93,12 +96,17 @@ data class TrendingTagFixture(
     }
 }
 
+@Serializable
 data class FailureScenarioFixture(
     val sources: Map<String, SourceFailureConfig>,
 )
 
+@Serializable
 data class SourceFailureConfig(
     val failSearch: Boolean,
     val failTrending: Boolean,
     val delayMs: Long,
 )
+
+@OptIn(ExperimentalSerializationApi::class)
+private val FIXTURE_JSON = Json { explicitNulls = false }

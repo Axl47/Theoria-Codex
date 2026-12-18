@@ -22,6 +22,12 @@ class DeviceTargetTest(unittest.TestCase):
 if [[ "$1" == devices ]]; then printf 'List of devices attached\\n%b\\n' "$FAKE_DEVICES"; exit 0; fi
 echo "$2 ${*:3}" >> "$FAKE_CALLS"
 case "${*:3}" in
+  "shell getprop debug.theoria.providers") echo "${FAKE_PROVIDERS:-}" ;;
+  "shell id -u") if [[ -f "$FAKE_CALLS.root" ]]; then echo 0; else echo 2000; fi ;;
+  root) [[ -n "${FAKE_NO_ROOT:-}" ]] || touch "$FAKE_CALLS.root" ;;
+  unroot) if [[ -n "${FAKE_UNROOT_FLAKES:-}" && ! -e "$FAKE_CALLS.flaked" ]]; then touch "$FAKE_CALLS.flaked"; exit 1; fi
+          rm -f "$FAKE_CALLS.root" ;;
+  "shell set -e"*) [[ -f "$FAKE_CALLS.root" ]] || exit 1 ;;
   "shell getprop ro.kernel.qemu") if [[ "$2" == emulator-* ]]; then printf '1\\r\\n'; else echo; fi ;;
   "shell getprop ro.build.version.sdk") printf '%s\\r\\n' "$FAKE_SDK" ;;
   "shell dumpsys window windows") if [[ -n "${FAKE_DIALOG:-}" ]]; then echo 'Window{1a2b u0 Application Not Responding: com.android.systemui}'; fi ;;
@@ -30,7 +36,7 @@ esac
         adb.chmod(0o755)
 
     def target(self, *devices: str, prepare: bool = False, **environment: str) -> subprocess.CompletedProcess[str]:
-        env = {name: value for name, value in os.environ.items() if name != "ANDROID_SERIAL"}
+        env = {name: value for name, value in os.environ.items() if name not in ("ANDROID_SERIAL", "CI", "THEORIA_LIVE_PROVIDERS")}
         env |= {"ADB": str(self.directory / "adb"), "FAKE_CALLS": str(self.calls), "FAKE_SDK": str(LATEST),
                 "FAKE_DEVICES": "\\n".join(device if "\\t" in device else f"{device}\\tdevice" for device in devices)} | environment
         return subprocess.run(["bash", str(SCRIPT), *(["--prepare"] if prepare else [])], env=env, capture_output=True, text=True)
@@ -70,6 +76,33 @@ esac
         prepared = self.target("emulator-5554", prepare=True)
         self.assertEqual((0, "emulator-5554\n"), (prepared.returncode, prepared.stdout), prepared.stderr)
         self.assertIn("emulator-5554 shell settings put global hide_error_dialogs 1", self.calls.read_text())
+
+    def provider_calls(self, **environment: str) -> list[str]:
+        self.calls.write_text("")
+        completed = self.target("emulator-5554", prepare=True, **environment)
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        return self.calls.read_text().splitlines()
+
+    def test_prepare_cuts_apps_off_from_providers_and_leaves_adbd_as_it_found_it_adr_0286(self) -> None:
+        calls = self.provider_calls()
+        self.assertIn("emulator-5554 root", calls)
+        self.assertIn("emulator-5554 unroot", calls)
+        self.assertTrue(any("if [ blocked = blocked ]" in line for line in calls), calls)
+        self.assertNotIn("emulator-5554 root", self.provider_calls(FAKE_PROVIDERS="blocked"))
+        self.assertNotIn("emulator-5554 root", self.provider_calls(CI="true"))
+
+    def test_live_providers_are_an_explicit_choice_adr_0286(self) -> None:
+        self.assertNotIn("emulator-5554 root", self.provider_calls(THEORIA_LIVE_PROVIDERS="1"))
+        calls = self.provider_calls(THEORIA_LIVE_PROVIDERS="1", FAKE_PROVIDERS="blocked")
+        self.assertTrue(any("if [ live = blocked ]" in line for line in calls), calls)
+        self.assertIn("emulator-5554 root", self.provider_calls(FAKE_PROVIDERS="changing"))
+        self.assertIn("emulator-5554 root", self.provider_calls(THEORIA_LIVE_PROVIDERS="1", FAKE_PROVIDERS="changing"))
+
+    def test_an_adbd_restart_that_fails_once_is_tried_again_adr_0286(self) -> None:
+        self.assertEqual(2, self.provider_calls(FAKE_UNROOT_FLAKES="1").count("emulator-5554 unroot"))
+
+    def test_prepare_prints_no_serial_when_adb_cannot_become_root_adr_0286(self) -> None:
+        self.assert_refused(self.target("emulator-5554", prepare=True, FAKE_NO_ROOT="1"), "adb root")
 
 
 if __name__ == "__main__":
