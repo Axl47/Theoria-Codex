@@ -299,7 +299,7 @@ class ViewerGifStreamPlaybackTest {
         shown.clear()
         val corrupt = tiny.copyOf().also { bytes -> secondFrameLzwStart(bytes).let { bytes[it] = ALL_BITS; bytes[it + 1] = ALL_BITS } }
         playback(corrupt, holdAt = Long.MAX_VALUE) { _, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) ::retimeGifForMovie) }
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add, decode = ::retimeGifForMovie) }
             until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 2 }
             assertNull(checkNotNull(shown.last()).decodeFrame(1))
 
