@@ -148,6 +148,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - In progress leads History's All view with at most three unfinished items of the last 14 days (`inProgressItems`).
   Hiding one is undone by reading further, and changes neither history nor progress.
   [0248](../adr/0248-continue-strip-and-swipe-new.md)
+- A left swipe in Sort unfiled leaves that Like out of later decks until only such Likes remain. The mark is
+  phone-only. [0248](../adr/0248-continue-strip-and-swipe-new.md)
 - The Library's section is app-wide and stored by enum name (`LibrarySection`).
   [0150](../adr/0150-library-section-persistence.md)
 

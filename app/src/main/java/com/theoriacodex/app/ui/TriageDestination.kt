@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.triage.leaveSkippedUnfiled
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,6 +53,7 @@ internal val triageArguments: List<NamedNavArgument> = listOf(
     navArgument("feedKey") { type = NavType.StringType; defaultValue = "" },
     navArgument("removes") { type = NavType.BoolType; defaultValue = false },
     navArgument("alsoIn") { type = NavType.StringType; defaultValue = "" },
+    navArgument("unfiled") { type = NavType.BoolType; defaultValue = false },
 )
 
 internal fun NavBackStackEntry.triageRequest(): TriageRequest {
@@ -60,7 +62,11 @@ internal fun NavBackStackEntry.triageRequest(): TriageRequest {
     return TriageRequest(
         source = ViewerStreamSource.entries.firstOrNull { it.name == source } ?: ViewerStreamSource.SEARCH,
         feedKey = arguments?.getString("feedKey").orEmpty(),
-        mode = if (arguments?.getBoolean("removes") == true) TriageMode.RemoveFromCodex(alsoIn.toSet()) else TriageMode.Browse,
+        mode = when {
+            arguments?.getBoolean("removes") == true -> TriageMode.RemoveFromCodex(alsoIn.toSet())
+            arguments?.getBoolean("unfiled") == true -> TriageMode.SortUnfiled
+            else -> TriageMode.Browse
+        },
     )
 }
 
@@ -117,7 +123,7 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
         TriageDeckViewModel(
             feed, ShellTriageActions(shell), quickSave, query, handOff.viewModelScope, shell.triageRemoval(request),
             pictures = shell.features.pictureTags,
-            onDecision = shell.markSeenOnDecision(request, seed, handOff.viewModelScope),
+            onDecision = shell.onTriageDecision(request, seed, handOff.viewModelScope),
         )
     }
     val deck by owner.deck.state.collectAsStateWithLifecycle()
@@ -155,6 +161,16 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
             support = support,
             callbacks = shell.triageCallbacks(request, seed, query, owner.deck, LocalNewCodexOpener.current, search),
         )
+    }
+}
+
+private fun TheoriaShell.onTriageDecision(request: TriageRequest, seed: TriageSeed, scope: CoroutineScope): (TriageDecisionEvent) -> Unit {
+    val markSeen = markSeenOnDecision(request, seed, scope)
+    if (request.mode != TriageMode.SortUnfiled) return markSeen
+    val leave = leaveSkippedUnfiled(scope, requireNotNull(request.codexId), data.uiRestoreRepository)
+    return { event ->
+        markSeen(event)
+        leave(event)
     }
 }
 

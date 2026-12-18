@@ -21,4 +21,12 @@ class UnfiledLikesTest {
         assertEquals(listOf("a", "c"), unfiledLikes(likes, setOf(PostId(source, "b"))).map { it.id.sourcePostId })
         assertEquals(likes, unfiledLikes(likes, emptySet()))
     }
+
+    @Test
+    fun `likes left unfiled are not offered again until only those are left, per profile (ADR 0248)`() {
+        val unfiled = listOf(post("a"), post("b"), post("c"))
+        val left = setOf(leftUnfiledKey("likes-a", unfiled[0].id), leftUnfiledKey("likes-b", unfiled[1].id))
+        assertEquals(listOf("b", "c"), unfiledOffer(unfiled, "likes-a", left).map { it.id.sourcePostId })
+        assertEquals(unfiled, unfiledOffer(unfiled, "likes-a", unfiled.map { leftUnfiledKey("likes-a", it.id) }.toSet()))
+    }
 }

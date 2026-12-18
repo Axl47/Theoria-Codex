@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.data.repository.LeftUnfiledStore
+import com.theoriacodex.app.codex.unfiledOffer
 import com.theoriacodex.app.codex.codexCleaningCopies
 import com.theoriacodex.app.codex.codexCleaningReviewPosts
 import com.theoriacodex.app.media.MediaDurationKey
@@ -71,6 +73,7 @@ internal fun TheoriaShell.triageRemoval(request: TriageRequest): TriageRemoval? 
 }
 
 internal suspend fun TheoriaShell.settledTriage(request: TriageRequest, seed: TriageSeed): Pair<TriageRequest, TriageSeed> {
+    if (request.mode == TriageMode.SortUnfiled) return request to seed.offeringUnfiled(request, data.uiRestoreRepository)
     val search = currentSearch.current?.takeIf { request.source == ViewerStreamSource.SEARCH } ?: return request to seed
     search.onAction(SearchAction.SettleSearch)
     val query = search.state.first { state -> !state.loading }.query
@@ -79,6 +82,9 @@ internal suspend fun TheoriaShell.settledTriage(request: TriageRequest, seed: Tr
     val dates = if (sameQuery) seed.filters.dateRange else query.applied.dateRange?.boundsAt(System.currentTimeMillis())
     return settled to seed.settled(sameQuery, dates)
 }
+
+private suspend fun TriageSeed.offeringUnfiled(request: TriageRequest, store: LeftUnfiledStore): TriageSeed =
+    copy(posts = unfiledOffer(posts, requireNotNull(request.codexId), store.observeLeftUnfiled().first()))
 
 private fun ViewerFeedOwner.seededTriageFeed(
     queryHash: String,

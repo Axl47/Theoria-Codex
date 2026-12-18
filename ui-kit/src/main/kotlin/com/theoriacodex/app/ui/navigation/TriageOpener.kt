@@ -28,6 +28,8 @@ data class TriageRequest(
 sealed interface TriageMode {
     data object Browse : TriageMode
 
+    data object SortUnfiled : TriageMode
+
     data class RemoveFromCodex(val alsoIn: Set<String> = emptySet()) : TriageMode
 }
 

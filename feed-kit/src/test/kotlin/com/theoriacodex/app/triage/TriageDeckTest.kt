@@ -1,5 +1,9 @@
 package com.theoriacodex.app.triage
 
+import kotlinx.coroutines.flow.first
+import kotlin.random.Random
+import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
+import com.theoriacodex.app.codex.leftUnfiledKey
 import com.theoriacodex.app.codex.ChosenCodex
 import com.theoriacodex.app.codex.QuickSave
 import com.theoriacodex.app.codex.QuickSaveRecord
@@ -96,6 +100,35 @@ class TriageDeckTest {
         deck.undo()
         assertEquals(listOf(setOf(posts[0].id), setOf(posts[1].id)), marked)
         assertEquals(posts[1].id, deck.state.value.current?.id)
+    }
+
+    @Test fun `left swipes and Undo in any order leave exactly the passed likes unfiled (ADR 0248)`() = runTest {
+        repeat(200) { seed ->
+            val random = Random(seed)
+            val store = InMemoryUiRestoreRepository()
+            val deck = TriageDeck(
+                deckScope, FakeFeed(posts, canLoadMore = false), actions, quickSave, null, false, writeScope,
+                onDecision = leaveSkippedUnfiled(deckScope, "likes", store),
+            )
+            val left = mutableSetOf<String>()
+            var last: Pair<TriageChoice, String>? = null
+            repeat(30) {
+                val post = deck.state.value.current
+                if (post == null || random.nextInt(3) == 0) {
+                    deck.undo()
+                    last?.let { (choice, key) -> if (choice == TriageChoice.Skip) left -= key }
+                    last = null
+                } else {
+                    val choice = if (random.nextBoolean()) TriageChoice.Skip else TriageChoice.Like
+                    deck.decide(choice, post.id)
+                    val key = leftUnfiledKey("likes", post.id)
+                    if (choice == TriageChoice.Skip) left += key
+                    last = choice to key
+                }
+                assertEquals("seed $seed", left, store.observeLeftUnfiled().first())
+            }
+            deck.close()
+        }
     }
 
     @Test fun `like moves on, likes the post once and confirms once committed`() = runTest {
