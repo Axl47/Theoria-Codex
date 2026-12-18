@@ -46,7 +46,7 @@ internal fun FollowedCodexBoundary(
 ) {
     val owner = viewModel<FollowedCodexViewModel>(
         viewModelStoreOwner = savedCodexSessionOwner(),
-        factory = FollowedCodexViewModel.factory(sources.registry, data.cacheRepository, data.fileMirrors),
+        factory = FollowedCodexViewModel.factory(sources.registry, data.cacheRepository, data.fileMirrors, data.keptShelves.followed),
     )
     val selected = remember(settings.followedCreators, filters.followedSources, filters.followedAuthors) {
         selectFollowedCreators(settings.followedCreators, filters.followedSources.toSet(), filters.followedAuthors.toSet())
@@ -63,7 +63,9 @@ internal fun FollowedCodexBoundary(
         followNewMarks = followNewMarks,
         newOnOpen = { savedNewPosts(settings.followedCreators)[FOLLOWED_CODEX_ID].orEmpty() },
         syncKey = selected,
-        synchronize = { available, usage, durations -> owner.synchronize(selected, available, sort, usage, durations) },
+        synchronize = { available, usage, durations ->
+            owner.synchronize(selected, available, sort, usage, durations, settings.activeProfileId)
+        },
     ) { state ->
         content(state.copy(followedOwner = owner, follows = settings.followedCreators, followAliases = settings.creatorAliases))
     }
@@ -85,7 +87,8 @@ internal fun SavedSearchesCodexBoundary(
     val news = rememberRetained("saved-search-new-posts") { data.uiRestoreRepository.observeSavedSearchNewPosts() }.value ?: return
     val owner = viewModel<SavedSearchesCodexViewModel>(
         viewModelStoreOwner = savedCodexSessionOwner(),
-        factory = SavedSearchesCodexViewModel.factory(features.search, data.cacheRepository, features.relatedPosts),
+        factory = SavedSearchesCodexViewModel.factory(features.search, data.cacheRepository, features.relatedPosts,
+            data.keptShelves.savedSearches, data.fileMirrors),
     )
     val selected = remember(entries, filters.excludedSavedSearches) {
         val excluded = filters.excludedSavedSearches.toSet()
@@ -104,7 +107,7 @@ internal fun SavedSearchesCodexBoundary(
         newOnOpen = { savedNewPosts(emptyList(), entries.mapNotNull { news.marks[it.id] })[SAVED_SEARCHES_CODEX_ID].orEmpty() },
         syncKey = selected to settings.runtime,
         synchronize = { available, usage, durations ->
-            owner.synchronize(selected, settings, available, sort, usage, durations)
+            owner.synchronize(selected, settings, available, sort, usage, durations, settings.activeProfileId)
         },
     ) { state ->
         content(state.copy(savedSearchOwner = owner, savedSearches = entries))

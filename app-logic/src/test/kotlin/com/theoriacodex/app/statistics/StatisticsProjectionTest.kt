@@ -5,7 +5,6 @@ import com.theoriacodex.data.repository.DailyUsageDuration
 import com.theoriacodex.data.repository.CodexStatistics
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.ScopedUsageDurationDelta
-import com.theoriacodex.data.repository.SearchedTagKey
 import com.theoriacodex.data.repository.StatisticsCoverage
 import com.theoriacodex.data.repository.StatisticsTagKey
 import com.theoriacodex.data.repository.YearlyStatistics
@@ -16,7 +15,6 @@ import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -103,10 +101,7 @@ class StatisticsProjectionTest {
         assertEquals(2_000L, summary.watchingMs)
         assertEquals(2L, summary.savedPostCount)
         assertEquals(listOf(1L, 1L), summary.savedSources.map { row -> row.count })
-        assertEquals("First", summary.mostUsedCodex?.name)
-        assertEquals(3L, summary.mostUsedCodex?.entryCount)
-        assertEquals("Second", summary.leastUsedCodex?.name)
-        assertEquals(0L, summary.leastUsedCodex?.entryCount)
+        assertEquals(3L, summary.codices.single { row -> row.codexId == first.codexId }.entries)
     }
 
     @Test
@@ -169,16 +164,6 @@ class StatisticsProjectionTest {
     }
 
     @Test
-    fun `empty Codex collection has explicit null rankings`() {
-        val summary = StatisticsProjection.build(LifetimeStatistics())
-
-        assertEquals(0L, summary.savedPostCount)
-        assertNull(summary.mostUsedCodex)
-        assertNull(summary.leastUsedCodex)
-        assertEquals(emptyList<SourceStatistic>(), summary.topCodexSources)
-    }
-
-    @Test
     fun `a past year keeps every recorded day and only that year's live usage (ADR 0086)`() {
         val days = (0L until 364L).associate { LocalDate.of(2026, 1, 1).plusDays(it) to DailyActivity(totalForegroundMs = 10L) }
         val live = UsageDurationDelta(totalMs = 70L, readingMs = 70L, dailyUsage = listOf(
@@ -191,17 +176,17 @@ class StatisticsProjectionTest {
             StatisticsCoverage(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 30), recordedDays = 364),
         )
 
-        val summary = StatisticsProjection.buildYear(yearly, liveUsage = ScopedUsageDurationDelta("profile-alt", live))
-        val mismatched = StatisticsProjection.buildYear(yearly, liveUsage = ScopedUsageDurationDelta("profile-main", live))
+        val summary = yearly.withLiveUsage(ScopedUsageDurationDelta("profile-alt", live))
+        val mismatched = yearly.withLiveUsage(ScopedUsageDurationDelta("profile-main", live))
 
-        assertEquals(365, summary.history.size)
+        assertEquals(365, summary.statistics.history.size)
         assertEquals(LocalDate.of(2026, 12, 31), summary.coverage.lastDatedActivity)
         assertEquals(365, summary.coverage.recordedDays)
-        assertEquals(30L, summary.history.last().totalForegroundMs)
-        assertEquals(listOf(3_670L, 30L), listOf(summary.totalForegroundMs, summary.readingMs))
+        assertEquals(30L, summary.statistics.history.getValue(LocalDate.of(2026, 12, 31)).totalForegroundMs)
+        assertEquals(listOf(3_670L, 30L), listOf(summary.statistics.totalForegroundMs, summary.statistics.readingMs))
         assertEquals("profile-alt", summary.profileId)
-        assertEquals(364, mismatched.history.size)
-        assertEquals(3_640L, mismatched.totalForegroundMs)
+        assertEquals(364, mismatched.statistics.history.size)
+        assertEquals(3_640L, mismatched.statistics.totalForegroundMs)
     }
 
     @Test
@@ -222,44 +207,12 @@ class StatisticsProjectionTest {
     }
 
     @Test
-    fun `a year ranks watched and searched tags and carries floors, thumbnails and coverage`() {
-        val coverage = StatisticsCoverage(recordedDays = 3, hasUndatedLegacyActivity = true)
-        val yearly = YearlyStatistics("profile-main", 2026, LifetimeStatistics(
-            watchedPostCount = 4L,
-            watchedByTag = (1..12).associate { StatisticsTagKey(SourceKey.PIXIV, "tag-$it") to it.toLong() },
-            watchedTagFloors = mapOf(SourceKey.PIXIV to 1L),
-            searchCount = 4L,
-            searchesByTag = mapOf(
-                SearchedTagKey(SourceKey.PIXIV, SearchTerm("wolf")) to 1L,
-                SearchedTagKey(SourceKey.GELBOORU, SearchTerm("fox")) to 3L,
-            ),
-            thumbnails = mapOf("PIXIV:1" to "thumb"),
-        ), coverage)
-
-        val summary = StatisticsProjection.buildYear(yearly)
-
-        assertEquals(10, summary.topWatchedTags.size)
-        assertEquals("tag-12", summary.topWatchedTags.first().key.tag)
-        assertEquals(listOf("fox" to 75, "wolf" to 25), summary.topSearchedTags.map { it.key.term.value to it.percentage })
-        assertEquals(mapOf(SourceKey.PIXIV to 1L), summary.watchedTagFloors)
-        assertEquals(mapOf("PIXIV:1" to "thumb"), summary.thumbnails)
-        assertEquals(coverage, summary.coverage)
-        assertEquals(1, StatisticsProjection.buildYear(yearly, topTagLimit = 1).topSearchedTags.size)
-    }
-
-    @Test
     fun `live usage reaches only the summary of its own profile (ADR 0086)`() {
         val live = UsageDurationDelta(totalMs = 50L)
         val summary = StatisticsProjection.build(LifetimeStatistics(), profileId = "profile-main")
 
         assertEquals(summary, summary.withLiveUsage(ScopedUsageDurationDelta("profile-alt", live)))
         assertEquals(50L, summary.withLiveUsage(ScopedUsageDurationDelta("profile-main", live)).totalForegroundMs)
-    }
-
-    @Test
-    fun `duration format is stable and zero safe`() {
-        assertEquals("0h 00m 00s", formatStatisticsDuration(-1L))
-        assertEquals("27h 03m 09s", formatStatisticsDuration(97_389_000L))
     }
 
     private fun codex(id: String, name: String): Codex {

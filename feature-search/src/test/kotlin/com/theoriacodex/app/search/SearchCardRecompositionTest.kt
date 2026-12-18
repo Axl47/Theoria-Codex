@@ -18,6 +18,7 @@ import com.theoriacodex.app.search.state.SearchRequest
 import com.theoriacodex.app.search.state.SearchRequestKind
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.testing.FEED_POST_CARD
+import com.theoriacodex.app.testing.ScreenPostActions
 import com.theoriacodex.app.testing.countCompositions
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.components.FeedMarks
@@ -40,6 +41,7 @@ class SearchCardRecompositionTest {
         SearchUiState(content = SearchContentUiState(results = shown, hasExecutedSearch = true, canLoadMore = true)),
     )
 
+    private val screen = ScreenPostActions()
     private val marks = mutableStateOf(FeedMarks.NONE)
 
     private fun post(index: Int) = testPost(SourceKey.PIXIV, "post-$index").copy(
@@ -50,10 +52,11 @@ class SearchCardRecompositionTest {
         compose.setContent {
             MaterialTheme {
                 Box(Modifier.size(400.dp, 700.dp)) {
-                    SearchScreen(
-                        state.value, testRelatedShelf(), {}, resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
-                        marks = marks.value, onToggleLike = {}, onRequestSaveToCodex = {},
-                    )
+                    screen.Provide {
+                        SearchScreen(
+                            state.value, testRelatedShelf(), {}, resolvePostById = { null }, recoverPostMedia = { _, _ -> null }, marks = marks.value,
+                        )
+                    }
                 }
             }
         }
@@ -84,7 +87,10 @@ class SearchCardRecompositionTest {
     @Test fun `a like recomposes only the liked card (ADR 0216)`() = countCompositions { counter ->
         render()
         counter.reset()
-        compose.runOnIdle { marks.value = FeedMarks(liked = setOf(shown.first().id)) }
+        compose.runOnIdle {
+            screen.liked.value = setOf(shown.first().id)
+            marks.value = FeedMarks(liked = setOf(shown.first().id))
+        }
         compose.waitForIdle()
         assertEquals(1, counter.count(FEED_POST_CARD))
     }

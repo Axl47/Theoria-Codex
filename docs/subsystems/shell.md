@@ -82,7 +82,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 ### Incoming deliveries
 
 - One pending link, and a sign-in callback beside it, survive recreation and process death in saved state; the payload
-  leaves the intent so it is never delivered twice. [0194](../adr/0194-shell-activity-owned-state.md)
+  leaves the intent so it is never delivered twice. A sign-in exchange outlives the activity. [0194](../adr/0194-shell-activity-owned-state.md)
 - A delivery is recorded at once, in arrival order; what a content-address one is gets looked up off the main thread and
   only fills in the pending value it was asked for.
   [0243](../adr/0243-custom-site-links-carry-only-an-address-and-codex-imports-confirm.md)
@@ -154,7 +154,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - The lock choice lives outside the settings store, so a backup restore never switches it, and while it is on,
   notifications name no post, series, chapter or episode. [0187](../adr/0187-app-lock.md)
 - A notification that hands content to another app, such as sharing a saved clip, asks for the device owner first
-  while the lock is on. The system's download notice cannot ask, so downloads, old ones too, show only progress; copies stay out of previews. [0187](../adr/0187-app-lock.md)
+  while the lock is on. The system's download notice cannot ask, so downloads, old ones too, show only progress; copies, bar the share sheet's own, stay out of previews. [0187](../adr/0187-app-lock.md)
 
 ### Tests, benchmarks and docs
 

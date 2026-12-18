@@ -40,6 +40,7 @@ class TagSuggestionStoreGoldenTest {
     fun `a sparse legacy cache keeps what Gson kept (ADR 0034)`() = runTest {
         withStore("legacy.json") { store ->
             assertEquals(listOf(TagSuggestion("legacy", "trending", 9)), store.get(SourceKey.GELBOORU, 10))
+            assertEquals(null, store.namesSeries(SourceKey.GELBOORU, "legacy"))
             assertEquals(emptyList<TagSuggestion>(), store.get(SourceKey.DANBOORU, 10))
         }
     }
@@ -50,7 +51,22 @@ class TagSuggestionStoreGoldenTest {
             mapOf("GELBOORU" to listOf(TagStoreEntry("a & b", "ARTIST", "artist", "artist", 3, "A <b>", listOf("SEEN", "TRENDING")))),
             mapOf("GELBOORU" to 1_700_000_000_000L),
         )
-        assertStoredFormat(golden("full.json") to full)
+        val series = TagStoreSnapshot(
+            mapOf("GELBOORU" to listOf(TagStoreEntry("touhou", "TAG", null, "tag_count_lookup", 822584, null, listOf("COUNT_LOOKUP"), namesSeries = true))),
+            emptyMap(),
+        )
+        assertStoredFormat(golden("full.json") to full, golden("series-flag.json") to series)
+    }
+
+    @Test
+    fun `a count answer's series flag is saved and read back, and a later suggestion without one keeps it (ADR 0034, 0326)`() = runTest {
+        withStore("series-flag.json") { store ->
+            assertEquals(true, store.namesSeries(SourceKey.GELBOORU, "touhou"))
+            store.put(SourceKey.GELBOORU, listOf(TagSuggestion("touhou", "tag", 822590)), TagSuggestionOrigin.AUTOCOMPLETE)
+            store.put(SourceKey.GELBOORU, listOf(TagSuggestion("sky", "tag_count_lookup", 40, namesSeries = false)), TagSuggestionOrigin.COUNT_LOOKUP)
+            assertEquals(true, store.namesSeries(SourceKey.GELBOORU, "touhou"))
+            assertEquals(false, store.namesSeries(SourceKey.GELBOORU, "sky"))
+        }
     }
 
     private fun golden(name: String) = checkNotNull(javaClass.getResource("/golden/tag-suggestions/$name")).readText()

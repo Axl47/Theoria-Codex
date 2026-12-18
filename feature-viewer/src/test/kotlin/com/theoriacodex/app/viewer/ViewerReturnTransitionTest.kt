@@ -135,9 +135,6 @@ class ViewerReturnTransitionTest {
         assertTrue(transition.mediaSettling)
         transition.finishLanding()
         assertTrue(!transition.mediaSettling)
-        transition.begin(postId)
-        transition.clear()
-        assertTrue(!transition.mediaSettling)
     }
 
     @Test fun `only the originating grid and current post can supply a positioned target`() {
@@ -152,9 +149,6 @@ class ViewerReturnTransitionTest {
         assertNull(transition.targetBounds)
         transition.positioned("origin", postId)
         assertEquals(target, transition.targetBounds)
-        transition.clear()
-        assertNull(transition.request)
-        assertNull(transition.targetBounds)
     }
 
     @Test fun `a target in a gap between visible cards is above the viewport`() {
@@ -289,7 +283,7 @@ class ViewerReturnTransitionTest {
                         .toMutableList<RelatedFeedEntry>()
                     if (projected) {
                         entries.add(5, RelatedFeedEntry.ShelfEntry(
-                            RelatedPostsUiState.Loading(RelatedPostsRequest(posts[4], 4, 1)), 4,
+                            RelatedPostsUiState.Loading(RelatedPostsRequest(posts[4], 4, 1)),
                         ))
                     }
                     TwoColumnProjectedPostStaggeredGrid(
@@ -451,7 +445,7 @@ class ViewerReturnTransitionTest {
         val loaded = RelatedPostsUiState.Loaded(RelatedPostsRequest(seed, 29, 1), related)
         val regular = listOf(target) + (1..60).map { post("regular-$it") }
         val entries = regular.mapIndexed { index, post -> RelatedFeedEntry.PostEntry(post, index, index) }.toMutableList<RelatedFeedEntry>()
-        entries.add(30, RelatedFeedEntry.ShelfEntry(loaded, 29))
+        entries.add(30, RelatedFeedEntry.ShelfEntry(loaded))
         val projection = RelatedFeedProjection(entries)
         var origin: String? = null
         var viewport = Rect.Zero

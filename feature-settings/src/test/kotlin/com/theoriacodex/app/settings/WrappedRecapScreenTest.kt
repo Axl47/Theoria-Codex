@@ -119,7 +119,7 @@ class WrappedRecapScreenTest {
         var shown by mutableStateOf(recap(coverage = WrappedCoverage.Since(LocalDate.of(2026, 11, 2))))
         compose.setContent {
             MaterialTheme {
-                val environment = rememberFeedCardEnvironment(null, emptySet(), emptyMap(), FeedDurations.NONE, null)
+                val environment = rememberFeedCardEnvironment(null, emptyMap(), FeedDurations.NONE, showCardLike = false)
                 WrappedRecapScreen(shown, environment, { _, _ -> }, {}, {}, onBack = {})
             }
         }
@@ -192,7 +192,7 @@ class WrappedRecapScreenTest {
     ) {
         compose.setContent {
             MaterialTheme {
-                val environment = rememberFeedCardEnvironment(null, emptySet(), emptyMap(), FeedDurations.NONE, null)
+                val environment = rememberFeedCardEnvironment(null, emptyMap(), FeedDurations.NONE, showCardLike = false)
                 WrappedRecapScreen(recap, environment, onOpenPosts, onOpenCreator, onCompareYear, onBack = {}, canOpenCreator = canOpenCreator)
             }
         }
@@ -220,7 +220,7 @@ class WrappedRecapScreenTest {
                     1_248, 300, 3,
                     WrappedBookends(featured("first"), LocalDate.of(2026, 2, 3), featured("last"), LocalDate.of(2026, 12, 1)),
                     List(12) { it * 3 }, Month.DECEMBER, WrappedDayCount(LocalDate.of(2026, 3, 14), 38),
-                    WrappedStreak(LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 13), 12), streakFromPartialDailyHistory = true,
+                    WrappedStreak(12), streakFromPartialDailyHistory = true,
                 ),
                 WrappedSlide.MediaMix(listOf(WrappedFormatShare(PostFormat.STILL, 1_248, 100, featured("mix", "Quiet shore"))), totalGalleryPages = 0),
                 WrappedSlide.TopCodex(codex, listOf(secondCodex)),
@@ -236,7 +236,7 @@ class WrappedRecapScreenTest {
                     topPostsBySource = listOf(WrappedSourceHighlight(SourceKey.GELBOORU, featured("src-1", "Shore"), 900, 86L)),
                 ),
                 WrappedSlide.Tags(
-                    listOf(WrappedTag("seascape", SourceKey.GELBOORU, 40)),
+                    listOf(WrappedTag("seascape", 40)),
                     WrappedCreator("ink_painter", 18, SourceKey.GELBOORU, creatorProfile),
                     listOf(WrappedQuarterTag(1, "seascape", 9)),
                 ),

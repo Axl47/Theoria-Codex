@@ -23,23 +23,12 @@ import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal fun viewerGifPageRole(current: Boolean): AdmissionRole = if (current) AdmissionRole.ACTIVE else AdmissionRole.NEXT_SWIPE
-
-suspend fun loadRemoteViewerGifBytes(context: Context, source: SourceKey, location: String, current: Flow<Boolean>): ByteArray =
-    coroutineScope {
-        val role = current.map(::viewerGifPageRole).stateIn(this)
-        readRemoteViewerGif(context, source, location, role, hold = {}) { file -> file.readBytes() }.also { coroutineContext.cancelChildren() }
-    }
 
 suspend fun warmRemoteViewerGif(
     context: Context,
@@ -105,7 +94,7 @@ internal suspend fun viewerSpool(context: Context): MediaSpool = withContext(Dis
     }
 }
 
-fun readViewerGifWithinLimits(input: InputStream, size: Long?, limits: GifLimits = GifLimits()): ByteArray {
+internal fun readViewerGifWithinLimits(input: InputStream, size: Long?, limits: GifLimits = GifLimits()): ByteArray {
     val knownSize = size?.takeIf { it >= 0L }
     if (knownSize != null && knownSize > MAX_VIEWER_GIF_BYTES) throw gifTooLarge(knownSize)
     val bytes = if (knownSize == null) {
@@ -117,20 +106,14 @@ fun readViewerGifWithinLimits(input: InputStream, size: Long?, limits: GifLimits
     return bytes
 }
 
-fun readViewerGifWithinLimits(file: File): ByteArray {
-    val size = file.length()
-    if (size > MAX_VIEWER_GIF_BYTES) throw gifTooLarge(size)
-    return file.inputStream().use { readViewerGifWithinLimits(it, size) }
-}
-
-internal fun readViewerGifWithinLimitsOrNull(file: File): ByteArray? =
+internal fun readViewerGifWithinLimitsOrNull(input: InputStream, size: Long): ByteArray? =
     try {
-        readViewerGifWithinLimits(file)
+        readViewerGifWithinLimits(input, size)
     } catch (_: GifDecodeException) {
         null
     }
 
-private fun gifTooLarge(size: Long) = GifDecodeException(Reason.LIMIT_EXCEEDED, "GIF of $size bytes exceeds $MAX_VIEWER_GIF_BYTES bytes")
+internal fun gifTooLarge(size: Long) = GifDecodeException(Reason.LIMIT_EXCEEDED, "GIF of $size bytes exceeds $MAX_VIEWER_GIF_BYTES bytes")
 
 private val spools = linkedMapOf<File, MediaSpool>()
 const val MAX_VIEWER_GIF_BYTES = 64L * 1024L * 1024L

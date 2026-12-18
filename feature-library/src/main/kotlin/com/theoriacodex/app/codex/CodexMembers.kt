@@ -123,7 +123,7 @@ class CodexMembers(
     }
 
     fun summaries(profileId: String): Flow<Map<String, SmartCodexSummary>> =
-        repository.observeCodices()
+        repository.observeCodices().retryingLibraryRead()
             .map { codices -> SmartScope.of(profileId, codices) }
             .distinctUntilChanged()
             .flatMapLatest { smart -> if (smart.rules.isEmpty()) flowOf(emptyMap()) else evaluate(smart) }

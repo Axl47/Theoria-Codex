@@ -1,10 +1,14 @@
 package com.theoriacodex.extensionhost
 
 import androidx.preference.PreferenceScreen
+import com.theoriacodex.domain.diagnostics.DiagnosticSink
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.series.ExtensionChoiceStore
 import com.theoriacodex.domain.series.ExtensionChoices
+import com.theoriacodex.domain.series.ExtensionSetting
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -13,6 +17,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,6 +75,38 @@ class ExtensionRegistryWorkTest {
 
         assertEquals("loading", registry.installed().single().problem)
         assertEquals(emptyList<Throwable>(), handed)
+    }
+
+    @Test
+    fun `a failed load or listing is logged as skipped, and a failed change is left to its caller (ADR 0280, 0319)`() = runBlocking {
+        val logged = mutableListOf<String>()
+        val before = Diagnostics.install { _, message, _ -> logged += message }
+        try {
+            val source = Configurable(1)
+            val registry = registry(sources = listOf(source)) { error("Broken settings") }
+            registry.sources()
+
+            assertThrows(IOException::class.java) {
+                runBlocking { registry.change("/a.apk", "custom_mihon_1", ExtensionSetting.Toggle("k", "", null, enabled = true, on = true)) }
+            }
+            assertEquals(emptyList<String>(), logged)
+
+            registry.settings("/a.apk")
+            assertEquals(listOf("Skipped ${source.name} settings"), logged)
+
+            logged.clear()
+            ExtensionRegistry(
+                packages = { listOf(extension()) },
+                load = { _, _ -> error("Broken load") },
+                choices = store,
+                images = ExtensionImages(),
+                settings = { error("No settings") },
+                deviceLanguages = { listOf("en") },
+            ).installed()
+            assertEquals(listOf("Skipped a"), logged)
+        } finally {
+            Diagnostics.install(before ?: DiagnosticSink { _, _, _ -> })
+        }
     }
 
     private fun registry(sources: List<Any>, settings: (SettingsHook) -> SourceSettings) = ExtensionRegistry(
