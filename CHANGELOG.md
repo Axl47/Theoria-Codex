@@ -109,6 +109,7 @@
 - Restoring a backup with "Also apply global preferences" now also restores "Delete finished downloads". When the backup has it on, chapters and episodes finished on this phone or in the backup are deleted the next time the app starts or you close the reader, keeping the last one opened in each series.
 - Subtitle delay now works for subtitles that come inside an episode's stream, downloaded episodes included: after a seek, a delay change or a subtitle track switch, the lines that began within the delay are no longer skipped, and a delay that shows subtitles earlier no longer shows them late or drops them right after a seek.
 - If the settings file is damaged and reset, profiles that still hold Codices or likes come back, instead of disappearing and making backups fail.
+- After such a reset, a renamed Main or Alt profile comes back under its own name instead of Main or Alt, and its Likes Codex keeps that name.
 - A feed card whose post turns out to be a video while it is on screen, or a saved video that lists its type but no address, now looks up its video and plays like it does in the Viewer.
 - In the Viewer, the videos next to the one you are watching now play in full quality once Wi-Fi returns, instead of staying on Data saver.
 - Saved GIFs, and GIFs that could not be streamed, no longer skip a frame that has no display time, such as the last one.
