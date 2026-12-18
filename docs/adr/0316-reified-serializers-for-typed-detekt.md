@@ -8,7 +8,7 @@ Detekt's typed tasks (`detektDebug`, `detektMain`) analyse source with the Kotli
 plugins, so the `Foo.serializer()` that the kotlinx-serialization plugin generates does not exist for them. Every
 such call was a compiler error, and so was everything typed from its result: 269 errors across seven modules,
 where rules that need types (such as `UnnecessarySafeCall` and `SuspendFunSwallowedCancellation`) silently found
-nothing. Detekt cannot load compiler plugins as of 2.0.0-alpha.8 (detekt/detekt#7531), and passing the plugin
+nothing. Detekt cannot load compiler plugins, neither the pinned 2.0.0-alpha.6 nor alpha.8 (detekt/detekt#7531), and passing the plugin
 with `-Xplugin` changes nothing.
 
 ## Decision
@@ -19,7 +19,8 @@ plugin compiles it to the same direct companion call. A serializer for a generic
 the same way (`serializer<ProtoStore<E>>()` inside an inline function with a reified `E`). Only a class from
 another module would resolve in the old form, from its compiled jar, but one rule is easier to follow than one
 that depends on where the class lives, and moving a record between modules then changes nothing.
-`String.serializer()` and other built-ins are library functions and stay as they are.
+`String.serializer()` and other built-ins are library functions and stay as they are. kotlinx's reified helpers,
+such as `decodeFromString<Foo>()`, resolve the same way and are equally fine.
 
 ## Consequences
 
