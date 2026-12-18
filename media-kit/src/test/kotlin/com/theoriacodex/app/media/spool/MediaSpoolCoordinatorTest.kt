@@ -199,7 +199,7 @@ class MediaSpoolCoordinatorTest {
     }
 
     @Test
-    fun `the last close of a complete entry whose driver has not exited gives back its turns at once (ADR 0236, 0301)`() = spoolTest {
+    fun `the last close of a complete entry whose driver has not exited gives back its turns at once (ADR 0236, 0307)`() = spoolTest {
         val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1, stepLeaseMs = LONG_DRAIN_MS)
         val host = ScriptedMediaHost(gif(MIB), bytesPerSecond = PACED_BYTES_PER_S).apply {
             holdWholeAfter = HELD

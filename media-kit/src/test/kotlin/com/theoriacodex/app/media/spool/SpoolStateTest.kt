@@ -399,7 +399,7 @@ class SpoolStateTest {
     }
 
     @Test
-    fun `a claim computed before the last reader left is never recorded after the next one arrives (ADR 0301)`() {
+    fun `a claim computed before the last reader left is never recorded after the next one arrives (ADR 0307)`() {
         val entry = MutableStateFlow(SpoolState.start(policy).attach())
         val before = entry.value
         val late = before.claimNext(1).first

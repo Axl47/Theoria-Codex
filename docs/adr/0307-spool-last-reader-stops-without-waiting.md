@@ -1,4 +1,4 @@
-# 0301. The last reader leaving stops a spool download without waiting for its driver
+# 0307. The last reader leaving stops a spool download without waiting for its driver
 
 Status: Accepted
 
@@ -29,9 +29,9 @@ An open never waits for the download its key's last reader left. A stuck driver 
 
 ## Guarded by
 
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolLockScopeTest.kt`: `a reopen right after the last reader left resumes the partial without waiting for a driver stuck in its body (ADR 0233, 0301)`, `a reopen of a key whose only request is stuck before it answers starts again at once (ADR 0301)`, `the last close gives back at once the turns of ranges that ignore cancellation (ADR 0234, 0236, 0301)`, `retiring an entry waits for its writer outside the spool lock, and neither another key nor a reopen of that key waits for it (ADR 0233, 0236, 0301)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolStateTest.kt`: `a claim computed before the last reader left is never recorded after the next one arrives (ADR 0301)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolCoordinatorTest.kt`: `the last close of a complete entry whose driver has not exited gives back its turns at once (ADR 0236, 0301)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolOwnershipTest.kt`: `a detach never waits for a driver that ignores cancellation, another key attaches, and the abandoned writer adds nothing to the kept partial (ADR 0233, 0301)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolStressTest.kt`: `random opens and reopens, role changes, holds, cancellations, stuck lookups, version changes, stalls and 429s leave no stranded claim, reservation, response or part file, and the next open completes (ADR 0233, 0234, 0301)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolOwnershipTest.kt`: `a resumable entry whose driver ignores cancellation is resumed beside it, so reopening it completes while the old body is still blocked (ADR 0233, 0301)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolLockScopeTest.kt`: `a reopen right after the last reader left resumes the partial without waiting for a driver stuck in its body (ADR 0233, 0307)`, `a reopen of a key whose only request is stuck before it answers starts again at once (ADR 0307)`, `the last close gives back at once the turns of ranges that ignore cancellation (ADR 0234, 0236, 0307)`, `retiring an entry waits for its writer outside the spool lock, and neither another key nor a reopen of that key waits for it (ADR 0233, 0236, 0307)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolStateTest.kt`: `a claim computed before the last reader left is never recorded after the next one arrives (ADR 0307)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolCoordinatorTest.kt`: `the last close of a complete entry whose driver has not exited gives back its turns at once (ADR 0236, 0307)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolOwnershipTest.kt`: `a detach never waits for a driver that ignores cancellation, another key attaches, and the abandoned writer adds nothing to the kept partial (ADR 0233, 0307)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolStressTest.kt`: `random opens and reopens, role changes, holds, cancellations, stuck lookups, version changes, stalls and 429s leave no stranded claim, reservation, response or part file, and the next open completes (ADR 0233, 0234, 0307)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolOwnershipTest.kt`: `a resumable entry whose driver ignores cancellation is resumed beside it, so reopening it completes while the old body is still blocked (ADR 0233, 0307)`

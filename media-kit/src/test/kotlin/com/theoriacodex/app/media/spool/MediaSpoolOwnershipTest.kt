@@ -106,7 +106,7 @@ class MediaSpoolOwnershipTest {
     }
 
     @Test
-    fun `a resumable entry whose driver ignores cancellation is resumed beside it, so reopening it completes while the old body is still blocked (ADR 0233, 0301)`() = spoolTest {
+    fun `a resumable entry whose driver ignores cancellation is resumed beside it, so reopening it completes while the old body is still blocked (ADR 0233, 0307)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB), protocol = Protocol.HTTP_2).apply {
             holdWholeAfter = HELD.toLong()
             ignoresCancel = true
@@ -125,7 +125,7 @@ class MediaSpoolOwnershipTest {
     }
 
     @Test
-    fun `a detach never waits for a driver that ignores cancellation, another key attaches, and the abandoned writer adds nothing to the kept partial (ADR 0233, 0301)`() = spoolTest {
+    fun `a detach never waits for a driver that ignores cancellation, another key attaches, and the abandoned writer adds nothing to the kept partial (ADR 0233, 0307)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply {
             holdWholeAfter = HELD.toLong()
             ignoresCancel = true

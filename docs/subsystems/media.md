@@ -85,7 +85,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - The state lock guards only the map, per-key ops and retention, never suspends, and is never held during seeds,
   drains, fences or deletions; slow per-key work runs as spool-owned ops a caller's cancellation cannot half-finish,
   and a last reader's download is cancelled without waiting for it. [0236](../adr/0236-spool-lock-scope.md)
-  [0301](../adr/0301-spool-last-reader-stops-without-waiting.md)
+  [0307](../adr/0307-spool-last-reader-stops-without-waiting.md)
 - A file that fails to decode is discarded: deleted when no reader holds it, otherwise doomed until its last reader
   closes while the next open downloads beside it. A file from an earlier run is adopted at most once.
   [0237](../adr/0237-spool-discard.md)

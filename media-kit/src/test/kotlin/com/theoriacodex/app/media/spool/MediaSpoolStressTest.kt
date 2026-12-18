@@ -32,7 +32,7 @@ class MediaSpoolStressTest {
     private val request = SpoolRequest(URL, emptyMap())
 
     @Test
-    fun `random opens and reopens, role changes, holds, cancellations, stuck lookups, version changes, stalls and 429s leave no stranded claim, reservation, response or part file, and the next open completes (ADR 0233, 0234, 0301)`() {
+    fun `random opens and reopens, role changes, holds, cancellations, stuck lookups, version changes, stalls and 429s leave no stranded claim, reservation, response or part file, and the next open completes (ADR 0233, 0234, 0307)`() {
         repeat(RUNS) { run ->
             val seed = FIRST_SEED + run
             try {
