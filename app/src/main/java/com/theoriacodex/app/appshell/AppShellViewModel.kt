@@ -21,6 +21,7 @@ import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,6 +78,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private val incomingUriWorkflow = IncomingUriWorkflow(savedStateHandle)
     private val typeLookup = SoleJob(workScope)
     private var lookedUpArrival: Long? = null
+    private var openingLink: Job? = null
     private var externalEntry = incomingUriWorkflow.pending.value != null
     private val mutableState = MutableStateFlow(AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value))
     private val effectChannel = Channel<AppShellEffect>(capacity = Channel.BUFFERED)
@@ -87,6 +89,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
     override fun onAction(action: AppShellAction) {
         when (action) {
             is AppShellAction.AcceptIncomingUri -> {
+                openingLink?.cancel()
                 val pending = incomingUriWorkflow.accept(
                     uri = action.uri,
                     isPixivAuthorizationCallback = action.isPixivAuthorizationCallback,
@@ -102,6 +105,19 @@ internal class AppShellViewModel @JvmOverloads constructor(
             }
             AppShellAction.ExternalEntry -> withdrawOfferForExternalEntry()
         }
+    }
+
+    fun openingIncomingUri(incoming: PendingIncomingUri, opening: Job): Boolean {
+        if (incomingUriWorkflow.pending.value != incoming) return false
+        openingLink = opening
+        return true
+    }
+
+    fun withdrawIncomingUri() {
+        val pending = incomingUriWorkflow.pending.value
+        if (pending == null || pending.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK) return
+        openingLink?.cancel()
+        onAction(AppShellAction.ConsumeIncomingUri(pending))
     }
 
     fun classifyIncomingUri(incoming: PendingIncomingUri, isCodexImport: suspend () -> Boolean) {

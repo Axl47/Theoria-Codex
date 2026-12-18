@@ -23,8 +23,9 @@ system redelivers to a restored Activity leaves it during restoration, because A
 every Activity-scoped ViewModel created afterwards as its saved state's starting values. An `image/*` share without a picture goes nowhere.
 
 The latest delivery wins across both routes, as a second link already replaced a first. An image clears a link or
-Codex file still waiting in the activity, withdraws one the shell has accepted but not opened (never a Pixiv sign-in
-under way), and withdraws a Codex file still being read or awaiting confirmation; a running import is never
+Codex file still waiting in the activity, withdraws one the shell has accepted but not opened as soon as it arrives,
+outside App Lock and even while the link is still opening (never a Pixiv sign-in under way), and withdraws a Codex
+file still being read or awaiting confirmation; a running import is never
 withdrawn. A link or Codex file replaces a waiting image and closes an open lookup sheet (`ImageLookupRequest.Close`),
 and a link also withdraws a Codex file awaiting confirmation. Nothing is queued, and the shell opens a link it has
 accepted without checking for a waiting image. Handing a link to the shell clears the activity's slot only if the slot
@@ -52,20 +53,12 @@ shares again.
 
 Grabbed pictures add no holder: they ride the activity's `IncomingDeliveries` and `IncomingImages` like shares. Latest-wins is enforced across five holders (the activity's `IncomingDeliveries`, `IncomingImages`, the shell's saved
 pending link, the Codex import prompt, and Pixiv sign-in), with known limits, all shared with earlier releases or
-not competing for the screen. The activity's slot knows a delivery by its address alone (the shell's pending
-value also numbers each arrival, ADR 0243) and the shell's steps run in Compose effects, so work an older delivery
-already started can still finish under the latest one. A slow post, creator, or series link can
-finish after an image arrives but before the lookup sheet takes it, and open its page or show an error under the
-sheet. A link the
-shell accepted before App Lock and an image that waits for unlock both land: the lookup sheet is shown and the link
-may open underneath it. A link restored in the first frame after unlocking can finish opening before a file
-that arrived meanwhile shows its confirmation on top, as with two links before. If the app relocks while a link is
-still opening, an image arrives and the process dies before unlocking, the image is gone and the link opens again;
-every link that can return this way only opens a page, a form or a prompt (site → Add site, Codex file → Import,
-extension repository → Add repository, series, post or creator → its page) and acts only on a tap. A file arriving
+not competing for the screen. A newer link or Codex file replaces an accepted one when the shell takes it over, and that
+cancels a link still opening. A link or file that arrives while the app is locked waits in the activity until
+unlocking, so a link restored in the first frame after unlocking can finish opening before a file that arrived
+meanwhile shows its confirmation on top, as with two links before. A file arriving
 while an import is running is dropped. A Pixiv sign-in waiting for credential recovery is never withdrawn, because it
-shows nothing. Locking closes an open lookup. One owner for every delivery, checking each delivery's identity after every
-suspension, would remove the timing limits (#805).
+shows nothing. Locking closes an open lookup.
 Holding the shared picture in code that has a network client or image loader would need this
 record revisited. Moving the lookup into a module with no network dependency would make the boundary a compile-time one;
 it was not needed for this feature.
@@ -74,6 +67,7 @@ it was not needed for this feature.
 
 - `app/src/main/java/com/theoriacodex/app/MainActivity.kt`: `IncomingDeliveries`, `imagePicker`, `onDestroy`
 - `app/src/main/java/com/theoriacodex/app/ui/IncomingDeliveryRule.kt`: `ShellDeliveries`
+- `app/src/main/java/com/theoriacodex/app/appshell/AppShellViewModel.kt`: `withdrawIncomingUri`, `openingIncomingUri`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `IncomingImages`, `ImageLookupRequest`, `isImageShare`, `sharedImageUri`, `readIncomingPicture`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `ImageLookupViewModel`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `LookupPicture`
@@ -92,6 +86,7 @@ it was not needed for this feature.
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `whatever order images, grabbed pages or frames, links and Codex files arrive in, around App Lock, only the latest is shown (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `the review's orders end on the latest delivery alone (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `an image withdraws an accepted link as it arrives, even behind App Lock or while the link is opening (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `a restored activity takes its waiting link from saved state and clears what the system redelivers (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `handing off one link never clears a newer one that arrived meanwhile (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `the latest delivery wins across images, site links, Codex files and other links, whatever arrives in between (ADR 0246)`

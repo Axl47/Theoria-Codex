@@ -74,6 +74,7 @@
 
 ### Fixed
 
+- A link you opened just before sharing a picture to Theoria Codex no longer opens underneath the picture, or comes back after you unlock or reopen the app.
 - Opening a file from another app no longer freezes Theoria Codex while that app is slow to answer.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.

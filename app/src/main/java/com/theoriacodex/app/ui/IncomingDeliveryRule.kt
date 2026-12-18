@@ -7,6 +7,10 @@ import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.transfer.CodexImportViewModel
 import com.theoriacodex.app.imagelookup.ImageLookupRequest
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 
 internal class ShellDeliveries(
     private val appShell: AppShellViewModel,
@@ -15,7 +19,6 @@ internal class ShellDeliveries(
     fun present(request: ImageLookupRequest, lookup: ImageLookupViewModel) {
         when (request) {
             is ImageLookupRequest.Open -> {
-                supersedePending()
                 imports.withdrawPrompt()
                 lookup.start(request.picture)
             }
@@ -34,27 +37,26 @@ internal class ShellDeliveries(
         consume(pending)
     }
 
-    suspend fun openLink(pending: PendingIncomingUri, awaitReady: suspend () -> Unit, open: suspend (String) -> Unit) {
-        if (!isPending(pending)) return
-        awaitReady()
-        if (isPending(pending)) {
-            open(pending.value)
-            consume(pending)
+    suspend fun openLink(pending: PendingIncomingUri, awaitReady: suspend () -> Unit, open: suspend (String) -> Unit) = coroutineScope {
+        launch {
+            if (appShell.openingIncomingUri(pending, coroutineContext.job)) {
+                awaitReady()
+                ensureActive()
+                open(pending.value)
+                consume(pending)
+            }
         }
+        Unit
     }
 
     fun openPicked(uri: String) {
-        supersedePending()
+        appShell.withdrawIncomingUri()
         imports.start(uri)
     }
 
     private fun isPending(pending: PendingIncomingUri): Boolean = appShell.state.value.pendingIncomingUri == pending
 
     private fun consume(pending: PendingIncomingUri) = appShell.onAction(AppShellAction.ConsumeIncomingUri(pending))
-
-    private fun supersedePending() {
-        appShell.state.value.pendingIncomingUri?.takeIf { it.kind != IncomingUriKind.PIXIV_AUTH_CALLBACK }?.let(::consume)
-    }
 }
 
 internal val TheoriaShell.deliveries: ShellDeliveries
