@@ -1,20 +1,17 @@
 package com.theoriacodex.app.ui.routes
 
 import android.app.Application
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.showJourney
 import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
@@ -70,8 +67,6 @@ class ForYouDealsWhenShownTest {
 
     private fun app(test: (JourneyAppContainer) -> Unit) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val show = mutableStateOf(true)
-        var owners: ViewModelStoreOwner? = null
         val media = ImageRef(null, "/nonexistent/post.jpg", "image/jpeg")
         val posts = List(8) { index ->
             testPost(SourceKey.PIXIV, "post-$index").copy(preview = media, full = media, width = 160, height = 160, canonicalTags = listOf("sea", "fog"))
@@ -80,17 +75,14 @@ class ForYouDealsWhenShownTest {
             JourneyAppContainer(ApplicationProvider.getApplicationContext(), temporary.newFolder(), mapOf(SourceKey.PIXIV to posts), scope)
                 .also { it.awaitReady() }
         }
+        var hideApp = {}
         try {
-            compose.setContent {
-                val owner = LocalViewModelStoreOwner.current
-                SideEffect { owners = owner }
-                if (show.value) TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>())
-            }
+            hideApp = compose.showJourney { TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>()) }
             compose.waitUntilSettled(15_000) { compose.onAllNodesWithContentDescription("Library").fetchSemanticsNodes().isNotEmpty() }
             test(graph)
         } finally {
             compose.mainClock.autoAdvance = true
-            compose.tearDownJourney(graph, scope) { show.value = false; owners?.viewModelStore?.clear() }
+            compose.tearDownJourney(graph, scope, hideApp)
         }
     }
 }

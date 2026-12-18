@@ -8,8 +8,6 @@ import com.theoriacodex.app.ui.components.codexFeedFabContext
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.app.library.librarySectionTag
 import com.theoriacodex.app.library.LibrarySection
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -35,13 +33,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.swipeDown
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.showJourney
 import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.testing.testPost
@@ -87,7 +84,7 @@ class SavedSearchesCodexJourneyTest {
         }
         var hideApp = {}
         try {
-            hideApp = showApp(graph)
+            hideApp = compose.showJourney { TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>()) }
             openMergedSearches()
             val first = searchCardTestTag(posts[0].id)
             val second = searchCardTestTag(posts[1].id)
@@ -145,7 +142,7 @@ class SavedSearchesCodexJourneyTest {
         }
         var hideApp = {}
         try {
-            hideApp = showApp(graph, retention)
+            hideApp = compose.showJourney { TheoriaAppContent(graph, retention, viewModel<AppShellViewModel>()) }
             openSavedShelves()
             val animated = searchCardTestTag(posts[0].id)
             compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(animated).fetchSemanticsNodes().isNotEmpty() }
@@ -174,7 +171,7 @@ class SavedSearchesCodexJourneyTest {
         }
         var hideApp = {}
         try {
-            hideApp = showApp(graph)
+            hideApp = compose.showJourney { TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>()) }
             openSavedShelves()
             compose.waitUntilSettled(10_000) {
                 compose.onAllNodesWithTag(searchCardTestTag(posts[0].id)).fetchSemanticsNodes().isNotEmpty()
@@ -191,17 +188,6 @@ class SavedSearchesCodexJourneyTest {
         } finally {
             compose.tearDownJourney(graph, scope, hideApp)
         }
-    }
-
-    private fun showApp(graph: JourneyAppContainer, retention: ViewerSessionRetentionViewModel? = null): () -> Unit {
-        val show = mutableStateOf(true)
-        var owners: ViewModelStoreOwner? = null
-        compose.setContent {
-            val owner = LocalViewModelStoreOwner.current
-            SideEffect { owners = owner }
-            if (show.value) TheoriaAppContent(graph, retention ?: viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>())
-        }
-        return { show.value = false; owners?.viewModelStore?.clear() }
     }
 
     private fun openMergedSearches(): Unit {
