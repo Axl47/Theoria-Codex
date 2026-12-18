@@ -35,7 +35,7 @@ The Library header stays the same size when progress changes. Unfollowed series 
 - `app-logic/src/main/kotlin/com/theoriacodex/app/codex/UnfiledLikes.kt`: `unfiledOffer`, `leftUnfiledKey`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/Repositories.kt`: `LeftUnfiledStore`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexDetailChips.kt`: `rememberSortUnfiledAction`
-- `app/src/main/java/com/theoriacodex/app/ui/NewPostsEffects.kt`: `newPostsSeenHandler`, `newPostsDecisionHandler`
+- `app/src/main/java/com/theoriacodex/app/ui/NewPostsEffects.kt`: `newPostsDecisionHandler`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SavedCodex.kt`: `standsForUnread`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`: `groupedByFile`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/LiveCodexFeed.kt`: `LiveCodexFeedState`

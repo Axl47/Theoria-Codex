@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import kotlinx.coroutines.runBlocking
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
@@ -47,6 +49,34 @@ class SeenPostsTest {
         compose.runOnIdle { assertEquals(listOf(posts[2].id), written.toList()) }
     }
 
+    @Test fun `a post marked unread again during the visit is written again (ADR 0152)`() {
+        var eligible by mutableStateOf(setOf(posts[2].id))
+        compose.setContent { Grid(eligible) { written += it } }
+        compose.waitForIdle()
+
+        compose.runOnIdle { eligible = emptySet() }
+        compose.waitForIdle()
+        compose.runOnIdle { eligible = setOf(posts[2].id) }
+
+        compose.runOnIdle { assertEquals(listOf(posts[2].id, posts[2].id), written.toList()) }
+    }
+
+    @Test fun `a post marked unread again while scrolled away is written again on return (ADR 0152)`() {
+        var eligible by mutableStateOf(setOf(posts[0].id))
+        lateinit var grid: LazyStaggeredGridState
+        compose.setContent { grid = Grid(eligible, offset = 0.dp) { written += it } }
+        compose.waitForIdle()
+
+        compose.runOnIdle { runBlocking { grid.scrollToItem(4) } }
+        compose.runOnIdle { eligible = emptySet() }
+        compose.waitForIdle()
+        compose.runOnIdle { eligible = setOf(posts[0].id) }
+        compose.waitForIdle()
+        compose.runOnIdle { runBlocking { grid.scrollToItem(0) } }
+
+        compose.runOnIdle { assertEquals(listOf(posts[0].id, posts[0].id), written.toList()) }
+    }
+
     @Test fun `a card taller than the viewport counts once it fills at least half of it (ADR 0152)`() {
         compose.setContent { Grid(eligible = posts.map { it.id }.toSet(), cardHeight = 600.dp) { written += it } }
 
@@ -66,12 +96,16 @@ class SeenPostsTest {
     }
 
     @Composable
-    private fun Grid(eligible: Set<PostId>, cardHeight: Dp = 100.dp, onSeen: suspend (Set<PostId>) -> Unit) {
-        val offset = with(LocalDensity.current) { 70.dp.roundToPx() }
-        val grid = rememberLazyStaggeredGridState(initialFirstVisibleItemScrollOffset = offset)
+    private fun Grid(
+        eligible: Set<PostId>, cardHeight: Dp = 100.dp, offset: Dp = 70.dp, onSeen: suspend (Set<PostId>) -> Unit,
+    ): LazyStaggeredGridState {
+        val grid = rememberLazyStaggeredGridState(
+            initialFirstVisibleItemScrollOffset = with(LocalDensity.current) { offset.roundToPx() },
+        )
         SeenPostsEffect(grid, eligible, onSeen)
         LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.height(260.dp), state = grid) {
             items(posts, key = { feedPostItemKey(it.id) }) { Box(Modifier.height(cardHeight)) }
         }
+        return grid
     }
 }
