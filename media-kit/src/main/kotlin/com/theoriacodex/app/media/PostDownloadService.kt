@@ -17,7 +17,7 @@ object PostDownloadService {
         selected: SelectedDownloadMedia?,
         settings: com.theoriacodex.data.repository.CacheSettings,
         marker: String? = null,
-        appLocked: () -> Boolean = { false },
+        appLocked: () -> Boolean,
     ): Long? {
         val candidate = if (selected == null) postDownloadMediaCandidate(post) ?: return null else null
         val media = (selected?.media ?: requireNotNull(candidate).ref)
@@ -77,7 +77,7 @@ object PostDownloadService {
         description: String,
         settings: com.theoriacodex.data.repository.CacheSettings,
         marker: String? = null,
-        appLocked: () -> Boolean = { false },
+        appLocked: () -> Boolean,
     ): Long? {
         val tracked = if (marker == null) url.toUri() else url.toUri().buildUpon().fragment(downloadRequestMarker(marker)).build()
         val request = DownloadManager.Request(tracked)
