@@ -1,5 +1,10 @@
 package com.theoriacodex.app.media
 
+import com.theoriacodex.app.media.gif.ByteArrayGifInput
+import com.theoriacodex.app.media.gif.FixtureFrame
+import com.theoriacodex.app.media.gif.FixtureGif
+import com.theoriacodex.app.media.gif.GifBlockWalker
+import com.theoriacodex.app.media.gif.GifToken
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -29,6 +34,37 @@ class GifFrameDelaysTest {
         val expected = fixture.bytes.copyOf().also { bytes -> fixture.tinyDelayOffsets.forEach { bytes[it] = 10 } }
         assertArrayEquals(expected, file.readBytes())
         assertEquals(listOf(10, 10, 2, 10), delaysOf(file))
+    }
+
+    @Test
+    fun `Movie's input gives every frame the time the streamed timeline gives it (ADR 0238)`() {
+        val frames = listOf(20 to true, 0 to true, 0 to false, 1 to true, 0 to false).map { (delay, controlled) ->
+            FixtureFrame(0, 0, 2, 2, ByteArray(4), delayCentiseconds = delay, graphicControl = controlled)
+        }
+        val source = FixtureGif(2, 2, frames, globalPalette = intArrayOf(0x00FF00, 0xFF0000)).encode()
+
+        assertEquals(listOf(20, 10, 10, 10, 10), declaredDelays(retimeGifForMovie(source)).map { it.single() })
+    }
+
+    @Test
+    fun `Movie's input follows the streamed timeline through long control blocks and repeated ones (ADR 0238)`() {
+        val frames = List(2) { FixtureFrame(0, 0, 2, 2, ByteArray(4), delayCentiseconds = 7) }
+        val plain = FixtureGif(2, 2, frames, globalPalette = intArrayOf(0x00FF00, 0xFF0000)).encode()
+        val last = plain.indices.last { plain[it] == 0x21.toByte() && plain[it + 1] == 0xF9.toByte() }
+        val earlier = byteArrayOf(0x21, 0xF9.toByte(), 4, 0, 30, 0, 0, 0)
+        val longAndZero = byteArrayOf(0x21, 0xF9.toByte(), 5, 0, 0, 0, 0, 0, 0)
+        val source = plain.copyOf(last) + earlier + longAndZero + plain.copyOfRange(last + earlier.size, plain.size)
+
+        assertEquals(listOf(listOf(7), listOf(10, 10)), declaredDelays(retimeGifForMovie(source)))
+    }
+
+    @Test
+    fun `Movie's input is the file itself for a still, and when every frame already has an honoured delay (ADR 0238)`() {
+        val timed = tinyDelayGif(delays = listOf(5, 7)).bytes
+        val still = FixtureGif(2, 2, listOf(FixtureFrame(0, 0, 2, 2, ByteArray(4), graphicControl = false)), intArrayOf(0, 1)).encode()
+
+        assertArrayEquals(timed.copyOf(), retimeGifForMovie(timed))
+        assertArrayEquals(still.copyOf(), retimeGifForMovie(still))
     }
 
     @Test
@@ -131,6 +167,21 @@ class GifFrameDelaysTest {
         assertEquals(listOf(true, true), results)
         assertEquals(1, patches.get())
         assertEquals(listOf(10, 10, 2, 10), delaysOf(file))
+    }
+
+    private fun declaredDelays(bytes: ByteArray): List<List<Int>> {
+        val walker = GifBlockWalker(ByteArrayGifInput(bytes))
+        val frames = mutableListOf<List<Int>>()
+        var delays = emptyList<Int>()
+        while (true) {
+            when (walker.next(bytes.size.toLong())) {
+                GifToken.GRAPHIC_CONTROL -> delays = delays + walker.delayCentiseconds
+                GifToken.IMAGE -> frames.add(delays).also { delays = emptyList() }
+                GifToken.TRAILER -> return frames
+                GifToken.NEED_DATA -> error("The GIF ends before its trailer")
+                else -> Unit
+            }
+        }
     }
 
     private fun delaysOf(file: File): List<Int> {

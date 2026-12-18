@@ -14,12 +14,9 @@ import kotlinx.coroutines.runInterruptible
 
 internal class PreparedGifFile(val file: File, val playsFromFile: Boolean)
 
-internal suspend fun SpoolLease.prepareGif(file: File, preparedFiles: PreparedGifFiles = sharedPreparedGifFiles): Boolean =
-    runInterruptible(Dispatchers.IO) { preparedFiles.prepare(file, entry.final.parentFile) }
-
 internal suspend fun SpoolLease.awaitPreparedGif(preparedFiles: PreparedGifFiles = sharedPreparedGifFiles): PreparedGifFile {
     val file = awaitComplete()
-    return PreparedGifFile(file, prepareGif(file, preparedFiles))
+    return PreparedGifFile(file, runInterruptible(Dispatchers.IO) { preparedFiles.prepare(file, entry.final.parentFile) })
 }
 
 internal suspend fun <T> SpoolLease.timingFirstBytes(start: MediaStart?, block: suspend () -> T): T = coroutineScope {

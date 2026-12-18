@@ -141,6 +141,7 @@ fun CodexDetailScreen(
     onTagSheetRequestHandled: () -> Unit = {},
     liveOwner: LiveCodexFeedOwner? = null,
     onNewPostsSeen: (suspend (Set<PostId>) -> Unit)? = null,
+    covered: () -> Boolean = { false },
     predictedTags: StateFlow<PredictedTagIndex> = PictureTags.None.library,
     usageSorts: Boolean = true,
     smart: CodexSmartMode? = null,
@@ -196,7 +197,7 @@ fun CodexDetailScreen(
             padding, codexId, codexName, posts, feed, related, viewFilters.isActive || (smart == null && tagFilter.selected.isNotEmpty()), chips, customHeader, customFiltersActive,
             editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, loading || !tagFilter.ready || feedPosts == null, gridState,
             pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it }, emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack, onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove },
-            liveOwner, onNewPostsSeen, unreadPostIds,
+            liveOwner, onNewPostsSeen, unreadPostIds, { covered() || overlays.covers() || (tagFilter.known && tagFilter.sheet != null) },
         )
     }
     overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
@@ -298,6 +299,7 @@ private fun CodexDetailBody(
     liveOwner: LiveCodexFeedOwner?,
     onNewPostsSeen: (suspend (Set<PostId>) -> Unit)?,
     unreadPostIds: Set<PostId>,
+    covered: () -> Boolean,
 ) {
     val focusManager = LocalFocusManager.current
     Column(
@@ -328,7 +330,7 @@ private fun CodexDetailBody(
                 onEditSelectionChange, onOpenPostActions, emptyMessage, related,
             )
         }
-        onNewPostsSeen?.let { SeenPostsEffect(gridState, unreadPostIds, it) }
+        onNewPostsSeen?.let { SeenPostsEffect(gridState, unreadPostIds, it, covered) }
         if (liveOwner == null) {
             grid()
         } else {
