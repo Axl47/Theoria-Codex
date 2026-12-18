@@ -60,7 +60,10 @@ class ViewerEpisodeScreenTest {
             }
         }
 
-        compose.waitUntilSettled(10_000) { owner.state.value.currentPageIndex == 1 && "two.wav" in first.played }
+        compose.waitUntilSettled(10_000) {
+            owner.state.value.currentPageIndex == 1 && "two.wav" in first.played &&
+                player()?.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav")
+        }
 
         assertEquals(listOf("one.wav", "two.wav"), first.played.distinct())
         assertEquals(2, first.mostItems)
