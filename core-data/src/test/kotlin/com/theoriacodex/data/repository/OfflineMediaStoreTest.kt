@@ -90,7 +90,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
             }
             override fun syncDirectory(directory: File) {
                 super.syncDirectory(directory)
-                events += "sync folder holding ${File(directory, "manifest.json").isFile}"
+                events += if (directory.name.startsWith(".pending-")) "sync staging folder" else "sync folder holding ${File(directory, "manifest.json").isFile}"
             }
         }
         val post = gallery()
@@ -98,7 +98,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
             .save(post, post.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null }
         assertEquals(
             listOf(
-                "sync folder holding false", "sync manifest.pending", "move manifest.json", "sync folder holding true", "move $OFFLINE_CATALOG_INDEX",
+                "sync staging folder", "sync manifest.pending", "move manifest.json", "sync folder holding true", "move $OFFLINE_CATALOG_INDEX",
             ),
             events,
         )
