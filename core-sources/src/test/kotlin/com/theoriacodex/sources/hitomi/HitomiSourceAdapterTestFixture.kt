@@ -55,6 +55,7 @@ internal abstract class HitomiSourceAdapterTestFixture {
         hydrationConcurrency: Int = 4,
         globalIndexCacheMaxBytes: Long = HitomiGlobalIndexCache.DEFAULT_MAX_BYTES,
         randomSnapshotCacheMaxBytes: Long = HitomiRandomSnapshotCache.DEFAULT_MAX_BYTES,
+        membershipNowMillis: () -> Long = System::currentTimeMillis,
         mediaCalls: AtomicInteger = AtomicInteger(0),
         candidateProvider: (suspend (HitomiMediaFile) -> List<HitomiMediaCandidate>)? = null,
         callContext: CoroutineContext = Dispatchers.Default,
@@ -65,6 +66,7 @@ internal abstract class HitomiSourceAdapterTestFixture {
             hydrationConcurrency = hydrationConcurrency,
             globalIndexCacheMaxBytes = globalIndexCacheMaxBytes,
             randomSnapshotCacheMaxBytes = randomSnapshotCacheMaxBytes,
+            membershipNowMillis = membershipNowMillis,
             mediaCandidates = candidateProvider ?: { file ->
                 mediaCalls.incrementAndGet()
                 listOf(
