@@ -52,6 +52,41 @@ class ProfileRenamesTest {
         assertEquals("Main", settings.observeSettings().first().recommendationProfiles.first().name)
     }
 
+    @Test fun `a settings write that changes nothing puts the Likes Codex name back (ADR 0324)`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val codices = InMemoryCodexRepository()
+        codices.ensureCodex(MAIN_LIKES, "Likes")
+        val refusing = object : SettingsRepository by settings {
+            override suspend fun renameRecommendationProfile(profileId: String, name: String): Boolean = false
+        }
+
+        assertEquals(false, refusing.renameProfileAndLikes(codices, DEFAULT_MAIN_PROFILE_ID, "Me"))
+
+        assertEquals("Likes", codices.observeCodex(MAIN_LIKES).first()?.name)
+    }
+
+    @Test fun `leaving the screen mid-rename still writes the settings (ADR 0324)`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val codices = InMemoryCodexRepository()
+        codices.ensureCodex(MAIN_LIKES, "Likes")
+        val settingsWrite = CompletableDeferred<Unit>()
+        val slow = object : SettingsRepository by settings {
+            override suspend fun renameRecommendationProfile(profileId: String, name: String): Boolean {
+                settingsWrite.await()
+                return settings.renameRecommendationProfile(profileId, name)
+            }
+        }
+        val rename = launch { slow.renameProfileAndLikes(codices, DEFAULT_MAIN_PROFILE_ID, "Me") }
+        runCurrent()
+
+        rename.cancel()
+        settingsWrite.complete(Unit)
+        rename.join()
+
+        assertEquals("Me", settings.observeSettings().first().recommendationProfiles.first().name)
+        assertEquals("Likes (Me)", codices.observeCodex(MAIN_LIKES).first()?.name)
+    }
+
     @Test fun `renaming a profile renames its Likes Codex and creates none (ADR 0324)`() = runTest {
         val settings = InMemorySettingsRepository()
         val codices = InMemoryCodexRepository()

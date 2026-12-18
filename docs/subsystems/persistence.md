@@ -140,8 +140,8 @@ read back, recovered and carried between installs.
   (`ProfileLibraryWriteGuard.reinstate`). [0026](../adr/0026-profile-deletion-journal.md)
   [0025](../adr/0025-profile-backup-restore.md)
 - After pending restores and deletions, startup recreates a missing profile still named by stored Codices or likes,
-  and a profile still under its default name takes its Likes Codex's name, which a profile rename sets first and
-  only activating a renamed profile changes. [0324](../adr/0324-profiles-with-stored-content-come-back.md)
+  and a profile still under its default name takes its Likes Codex's name, which a profile rename sets first.
+  [0324](../adr/0324-profiles-with-stored-content-come-back.md)
 
 ### Backup and restore
 
