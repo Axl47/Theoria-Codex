@@ -99,7 +99,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 
 ### Lookups and prefetch
 
-- Prefetch warms the page's own request; only neighbours one page away are decoded into memory.
+- Prefetch warms the page's own request at the location the page reads first; only neighbours one page away are decoded into memory.
   [0170](../adr/0170-viewer-image-loading-and-prefetch.md)
 - Speculative work (prefetch, neighbour lookups, first comment pages) waits for the first media to show, or 1.5 s.
   [0170](../adr/0170-viewer-image-loading-and-prefetch.md) [0076](../adr/0076-post-comments-controller.md)
