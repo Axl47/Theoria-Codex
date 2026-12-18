@@ -29,7 +29,7 @@ internal class VideoConnectionWarmer(
         rateLimited: Boolean = true,
     ): Boolean {
         val url = location.toHttpUrlOrNull() ?: return false
-        if (!rateLimited) return runCatchingPreservingCancellation { exchange(url, headers, transfer) }.isSuccess
+        if (!rateLimited) return runCatchingPreservingCancellation { exchange(url, headers, transfer) }.getOrDefault(false)
         val origin = url.origin()
         val at = now()
         if (warmedAt.size > WARMED_ORIGINS_KEPT) warmedAt.values.removeIf { last -> at - last >= WARM_UP_REPEAT_MS }
@@ -46,23 +46,24 @@ internal class VideoConnectionWarmer(
         return try {
             val result = runCatchingPreservingCancellation { exchange(url, headers, transfer) }
             finished = result.exceptionOrNull() !is RevokedVideoTransfer
-            result.isSuccess
+            result.getOrDefault(false)
         } finally {
             if (!finished) warmedAt.remove(origin, at)
             inFlight.release()
         }
     }
 
-    private suspend fun exchange(url: HttpUrl, headers: Map<String, String>, transfer: VideoTransfers.Transfer?) {
+    private suspend fun exchange(url: HttpUrl, headers: Map<String, String>, transfer: VideoTransfers.Transfer?): Boolean {
         val request = Request.Builder().url(url).headers(headers.toHeaders()).header("Range", "bytes=0-0")
-            .tag(VideoTransfers.Transfer::class.java, transfer).build()
+            .tag(VideoTransfers.Transfer::class.java, transfer).standingDownFor(transfer).build()
         val call = client.newCall(request)
         if (transfer?.attach(call) == false) throw CancellationException("Video warm-up revoked")
-        call.await { response ->
+        return call.await { response ->
             val body = response.body
             val length = body.contentLength()
             val small = length in 0..WARM_UP_DRAIN_LIMIT_BYTES || length < 0 && !body.source().request(WARM_UP_DRAIN_LIMIT_BYTES + 1)
             if (small) body.source().readAll(blackholeSink()) else call.cancel()
+            response.isSuccessful
         }
     }
 
