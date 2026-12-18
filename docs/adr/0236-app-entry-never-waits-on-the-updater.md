@@ -22,6 +22,7 @@ Cold launch no longer pays for the feed's latency or timeout, and links open on 
 
 ## Applies to
 
+- `app/src/main/java/com/theoriacodex/app/MainActivity.kt`: `IncomingDeliveries`, `incomingDeliveries`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaApp.kt`: `TheoriaAppShellContent`, `ShellDialogs`
 - `app/src/main/java/com/theoriacodex/app/ui/ShellUpdateHost.kt`: `ShellUpdateHost`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`: `rememberTheoriaShell`, `awaitNavGraph`

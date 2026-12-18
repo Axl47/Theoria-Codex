@@ -287,10 +287,12 @@ class DeliveryOrderingTest {
     }
 
     @Test
-    fun `an image withdraws an accepted link as it arrives, even behind App Lock or while the link is opening (ADR 0246)`() {
+    fun `a newer delivery withdraws an accepted link as it arrives, even behind App Lock or while the link is opening (ADR 0246)`() {
         val picture = Intent(Intent.ACTION_SEND).setType("image/png")
             .putExtra(Intent.EXTRA_STREAM, "content://com.example.chat/shared/1".toUri())
         val link = "https://example.test/post/1"
+        val newerLink = Intent(Intent.ACTION_VIEW, "https://example.test/post/9".toUri())
+        val newerFile = Intent(Intent.ACTION_VIEW).setDataAndType("content://files/codex.json".toUri(), "application/json")
 
         val locked = App()
         locked.shell.accept(link)
@@ -312,6 +314,8 @@ class DeliveryOrderingTest {
             { deliver(Intent(picture)) },
             { shell.accept("https://example.test/post/2") },
             { shell.openPicked("content://files/picked.json") },
+            { lock(); deliver(Intent(newerLink)) },
+            { lock(); deliver(Intent(newerFile)) },
         ).forEach { newer ->
             val app = App()
             app.shell.accept(link)
@@ -328,8 +332,6 @@ class DeliveryOrderingTest {
             assertEquals(null, app.navigated)
         }
 
-        val newerLink = Intent(Intent.ACTION_VIEW, "https://example.test/post/9".toUri())
-        val newerFile = Intent(Intent.ACTION_VIEW).setDataAndType("content://files/codex.json".toUri(), "application/json")
         listOf(newerLink, newerFile).forEach { newer ->
             val app = App()
             app.shell.accept(link)
@@ -337,7 +339,15 @@ class DeliveryOrderingTest {
             app.deliver(Intent(newer))
             assertEquals(null, AppShellViewModel(app.saved, scope).state.value.pendingIncomingUri)
         }
+    }
 
+    @Test
+    fun `a sign-in callback is not a delivery, so it replaces nothing and nothing replaces it, locked or not (ADR 0246)`() {
+        val picture = Intent(Intent.ACTION_SEND).setType("image/png")
+            .putExtra(Intent.EXTRA_STREAM, "content://com.example.chat/shared/1".toUri())
+        val link = "https://example.test/post/1"
+        val newerLink = Intent(Intent.ACTION_VIEW, "https://example.test/post/9".toUri())
+        val newerFile = Intent(Intent.ACTION_VIEW).setDataAndType("content://files/codex.json".toUri(), "application/json")
         val callback = "$CALLBACK&step=1"
         val redirect = Intent(Intent.ACTION_VIEW, callback.toUri())
         val signingIn = App()

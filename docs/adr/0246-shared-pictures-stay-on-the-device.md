@@ -88,7 +88,8 @@ it was not needed for this feature.
 - `app/src/test/java/com/theoriacodex/app/imagelookup/ImageLookupIntakeTest.kt`: `a shared image goes to the image lookup, not to the link or Codex import routes (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `whatever order images, grabbed pages or frames, links and Codex files arrive in, around App Lock, only the latest is shown (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `the review's orders end on the latest delivery alone (ADR 0246)`
-- `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `an image withdraws an accepted link as it arrives, even behind App Lock or while the link is opening (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `a newer delivery withdraws an accepted link as it arrives, even behind App Lock or while the link is opening (ADR 0246)`
+- `app/src/test/java/com/theoriacodex/app/ui/DeliveryOrderingTest.kt`: `a sign-in callback is not a delivery, so it replaces nothing and nothing replaces it, locked or not (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `a restored activity takes its waiting link from saved state and clears what the system redelivers (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `handing off one link never clears a newer one that arrived meanwhile (ADR 0246)`
 - `app/src/test/java/com/theoriacodex/app/IncomingDeliveryRuleTest.kt`: `the latest delivery wins across images, site links, Codex files and other links, whatever arrives in between (ADR 0246)`

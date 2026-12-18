@@ -58,10 +58,9 @@ internal data class AppShellUiState(
 
 internal sealed interface AppShellAction {
     data class AcceptIncomingUri(val uri: String) : AppShellAction
+    data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
     data class AcceptSignInCallback(val uri: String) : AppShellAction
     data class ConsumeSignInCallback(val uri: String) : AppShellAction
-
-    data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
     data object ExternalEntry : AppShellAction
 }
 
