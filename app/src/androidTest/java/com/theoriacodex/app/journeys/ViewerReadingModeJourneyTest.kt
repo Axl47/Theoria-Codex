@@ -54,6 +54,7 @@ class ViewerReadingModeJourneyTest : AppJourneyFixture() {
     @Test
     fun aTapOnTheEdgeOfAFeedGalleryTurnsItsPage() {
         openGallery()
+        waitFor("the Viewer shows its controls") { controlsShown() }
         tapAt(CENTRE)
         waitFor("a centre tap hides the controls") { !controlsShown() }
         tapAt(RIGHT_EDGE)
