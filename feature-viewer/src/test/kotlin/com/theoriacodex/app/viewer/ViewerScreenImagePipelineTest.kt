@@ -37,6 +37,15 @@ class ViewerScreenImagePipelineTest {
     }
 
     @Test
+    fun `an animated cover shows its still thumbnail while the Viewer loads, never the animation (ADR 0105)`() {
+        val animated = ImageRef("https://example.test/a.webp", null, "image/webp", isAnimated = true)
+        val poster = animated.copy(thumbnailUrl = "https://example.test/a-t.webp")
+
+        assertEquals(poster.thumbnailUrl, viewerLoadingPreviewLocation(samplePost(SourceKey.HITOMI, poster, null, emptyList()), poster))
+        assertEquals(null, viewerLoadingPreviewLocation(samplePost(SourceKey.HITOMI, animated, null, emptyList()), animated))
+    }
+
+    @Test
     fun `prefetch warms a remote page thumbnail only when it differs from the page`() {
         val page = ImageRef("https://example.test/2.webp", null, "image/webp", thumbnailUrl = "https://example.test/2t.webp")
 
