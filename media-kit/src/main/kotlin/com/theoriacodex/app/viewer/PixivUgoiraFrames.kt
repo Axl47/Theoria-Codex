@@ -76,14 +76,17 @@ internal suspend fun decodeUgoiraFrames(
 internal class UgoiraFrameDecoding {
     private var expandedBytes = 0L
 
-    fun decode(bytes: ByteArray, vararg configs: Bitmap.Config, sampleSize: (width: Int, height: Int) -> Int = { _, _ -> 1 }): Bitmap {
+    fun decode(bytes: ByteArray, vararg configs: Bitmap.Config, sampleSize: (width: Int, height: Int) -> Int = { _, _ -> 1 }): Bitmap =
+        decodeOrNull(bytes, *configs, sampleSize = sampleSize) ?: throw IOException("Pixiv ugoira frame could not be decoded")
+
+    fun decodeOrNull(bytes: ByteArray, vararg configs: Bitmap.Config, sampleSize: (width: Int, height: Int) -> Int): Bitmap? {
         expandedBytes += bytes.size
         if (expandedBytes > UGOIRA_MAX_TOTAL_EXPANDED_BYTES) throw IOException("Pixiv ugoira archive exceeds expanded-byte limit")
         val bounds = ugoiraFrameBounds(bytes)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         checkUgoiraFrameDimensions(bounds.outWidth, bounds.outHeight)
         val sample = sampleSize(bounds.outWidth, bounds.outHeight)
         return configs.firstNotNullOfOrNull { config -> decodeUgoiraFrame(bytes, sample, config) }
-            ?: throw IOException("Pixiv ugoira frame could not be decoded")
     }
 }
 
@@ -125,14 +128,15 @@ internal suspend fun sampleUgoiraFrames(archive: File, specs: List<UgoiraFrameSp
     if (specs.isEmpty() || count <= 0) return emptyList()
     val picked = ugoiraSampleIndices(specs, count)
     val context = currentCoroutineContext()
+    val decoding = UgoiraFrameDecoding()
     return openCheckedUgoiraZip(archive, specs).use { zip ->
         val decoded = picked.distinct().associateWith { index ->
             val entry = zip.getEntry(specs[index].fileName) ?: return@associateWith null
-            val bytes = readUgoiraFrame(zip, entry, verify) { context.ensureActive() }
-            val bounds = ugoiraFrameBounds(bytes)
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= sizePx) sample *= 2
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            decoding.decodeOrNull(readUgoiraFrame(zip, entry, verify) { context.ensureActive() }, Bitmap.Config.ARGB_8888) { width, height ->
+                var sample = 1
+                while (maxOf(width, height) / (sample * 2) >= sizePx) sample *= 2
+                sample
+            }
         }
         picked.mapNotNull { decoded[it] }
     }
