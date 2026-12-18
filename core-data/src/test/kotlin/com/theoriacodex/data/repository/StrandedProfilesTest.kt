@@ -19,15 +19,15 @@ class StrandedProfilesTest {
         )
     }
 
-    @Test fun `a recorded name is read without its padding (ADR 0324)`() = runTest {
+    @Test fun `a generated name never repeats a recorded one, padded or later in order (ADR 0324)`() = runTest {
         val settings = InMemorySettingsRepository()
 
         settings.reclaimStrandedProfiles(
-            listOf(Codex(ProfileLibraryIds.likes("a"), "Likes ( Recovered profile )", 0)), listOf("b"),
+            listOf(Codex(ProfileLibraryIds.likes("b"), "Likes ( Recovered profile )", 0)), listOf("a"),
         )
 
         assertEquals(
-            listOf("Recovered profile", "Recovered profile 2"),
+            listOf("Recovered profile 2", "Recovered profile"),
             settings.observeSettings().first().recommendationProfiles.takeLast(2).map { it.name },
         )
     }

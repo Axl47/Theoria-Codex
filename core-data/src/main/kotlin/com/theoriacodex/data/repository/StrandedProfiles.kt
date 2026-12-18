@@ -15,8 +15,10 @@ suspend fun SettingsRepository.reclaimStrandedProfiles(codices: List<Codex>, lik
         }
         val known = renamed.mapTo(hashSetOf()) { it.profileId }
         val stranded = owners.filter(String::isNotBlank).distinct().filterNot(known::contains).sorted()
+        val recorded = stranded.mapNotNull(::recordedName)
         current.copy(recommendationProfiles = stranded.fold(renamed) { profiles, profileId ->
-            profiles + RecommendationProfile(profileId, recordedName(profileId) ?: recoveredName(profiles.map { it.name }))
+            val name = recordedName(profileId) ?: recoveredName(profiles.map { it.name } + recorded)
+            profiles + RecommendationProfile(profileId, name)
         })
     }
 }
