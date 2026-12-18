@@ -5,6 +5,7 @@ import java.net.URI
 import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -63,10 +64,10 @@ class HostOutageTracker(
     }
 
     private fun refuseIfRateLimited(host: String) {
-        rateLimitingSite(host)?.let { throw HostUnavailableException(it, HostOutageKind.RATE_LIMITED) }
+        if (rateLimitedUntil(host) != null) throw HostUnavailableException(host, HostOutageKind.RATE_LIMITED)
     }
 
-    fun isRateLimited(url: String): Boolean = hostKey(url)?.let(::rateLimitingSite) != null
+    fun isRateLimited(url: String): Boolean = hostKey(url)?.let(::rateLimitedUntil) != null
 
     fun isSiteRateLimited(url: String): Boolean {
         val site = hostKey(url) ?: return false
@@ -78,11 +79,21 @@ class HostOutageTracker(
 
     fun holdsOffChallengePass(url: String): Boolean = isChallenged(url) || isRateLimited(url)
 
-    private fun rateLimitingSite(host: String): String? {
+    suspend fun awaitRateLimitLifted(host: String, whileHeld: () -> Unit = {}) {
+        while (true) {
+            val until = rateLimitedUntil(host) ?: return
+            whileHeld()
+            delay(minOf(until - clock(), LIFT_CHECK_MS))
+        }
+    }
+
+    private fun rateLimitedUntil(host: String): Long? {
         val now = clock()
-        return state.value.entries.firstOrNull { (site, outage) ->
-            outage.kind == HostOutageKind.RATE_LIMITED && outage.untilEpochMs > now && hostBelongsToSite(host, site)
-        }?.key
+        var until: Long? = null
+        for ((site, outage) in state.value) {
+            if (outage.isActiveRateLimit(now) && hostBelongsToSite(host, site)) until = maxOf(until ?: 0L, outage.untilEpochMs)
+        }
+        return until
     }
 
     fun recordResponse(url: String, statusCode: Int, headers: Map<String, List<String>>): HostOutageKind? =
@@ -199,6 +210,7 @@ class HostOutageTracker(
         const val DEFAULT_OUTAGE_MS = 10 * 60 * 1000L
         private const val MAX_RATE_LIMIT_MS = 60 * 60 * 1000L
         private const val DNS_MISS_MIN_GAP_MS = 5_000L
+        private const val LIFT_CHECK_MS = 5_000L
         private const val DNS_MISS_WINDOW_MS = 2 * 60 * 1000L
         private const val PASS_BUFFER = 16
 

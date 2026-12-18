@@ -464,7 +464,7 @@ internal fun ActiveProfileCoordinationEffect(
     val settingsFlow = remember(settingsRepository) { settingsRepository.observeSettings() }
     val settings = settingsFlow.collectAsStateWithLifecycle(initialValue = null).value ?: return
     val profile = settings.activeRecommendationProfile()
-    LaunchedEffect(profile.profileId, profile.name) { onProfileChanged(profile) }
+    LaunchedEffect(profile.profileId) { onProfileChanged(profile) }
 }
 
 internal fun AppSettings.activeRecommendationProfile(): RecommendationProfile {

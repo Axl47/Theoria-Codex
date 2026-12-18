@@ -113,13 +113,14 @@ class SettingsProfileWorkflowTest {
         val transactions = InMemoryCodexLikesTransactions()
         val sync = LikesCodexSyncService(transactions, transactions.codices, transactions.likes)
         sync.toggle(second, testPost(sourcePostId = "keep"), listOf("landscape"))
-        val owner = settingsOwner(settingsRepository = settings,
+        val owner = settingsOwner(settingsRepository = settings, codexRepository = transactions.codices,
             profileMutations = profileMutations(settings, transactions))
         runCurrent()
         owner.onAction(SettingsAction.RenameProfile(second.profileId, "Painting"))
         runCurrent()
         assertEquals(second.copy(name = "Painting"), owner.state.value.activeProfile)
         assertEquals(1, transactions.likes.observeLikedPostIds(second.profileId).first().size)
+        assertEquals("Likes (Painting)", transactions.codices.observeCodex(likesCodexIdForProfile(second.profileId)).first()?.name)
     }
 
     @Test
