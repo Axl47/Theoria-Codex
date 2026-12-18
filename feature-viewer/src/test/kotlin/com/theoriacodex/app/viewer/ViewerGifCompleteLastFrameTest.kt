@@ -29,7 +29,8 @@ import org.robolectric.annotation.GraphicsMode
 class ViewerGifCompleteLastFrameTest {
     @get:Rule val compose = createComposeRule()
 
-    private val renderer = ViewerGifFrameRenderer(8, 8) { bitmap, positionMs ->
+    private val lane = ViewerGifLane()
+    private val renderer = ViewerGifFrameRenderer(8, 8, lane = lane) { bitmap, positionMs ->
         bitmap.eraseColor(if (positionMs < DURATION_MS - LAST_FRAME_MS) Color.RED else Color.BLUE)
         0
     }
@@ -38,7 +39,7 @@ class ViewerGifCompleteLastFrameTest {
     private var playing by mutableStateOf(false)
 
     @After
-    fun releaseRenderThread() = release.countDown()
+    fun releaseLane() = release.countDown()
 
     @Test
     fun `a complete-file Play-once GIF completes only after its last frame is drawn (ADR 0238)`() {
@@ -59,7 +60,7 @@ class ViewerGifCompleteLastFrameTest {
             }
         }
         stepUntil("the first frame was never drawn") { renderer.painted }
-        viewerGifRenderThread().execute { release.await() }
+        lane.execute { release.await() }
         playing = true
 
         repeat(PAST_THE_END) { step() }
