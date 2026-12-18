@@ -32,7 +32,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 5. A video card or page leases a pooled player; `VideoPlaybackInfrastructure.bind` builds its source over the shared
    video cache (progressive web files only) and `videoHttpClient`, and claims the video for playback.
 6. Ahead of demand, a cold start and each grid fetch the first 1 MiB of the visible cards' videos, the look-ahead fills
-   the next cards' while every player is idle, a touch-down warms the connection and the Viewer prefetches neighbours.
+   the next cards' (or only warms their connections), a touch-down warms one and the Viewer prefetches neighbours.
 7. A Pixiv ugoira downloads its ZIP through the ugoira spool and decodes frames from the part that has arrived.
 8. Each start of one item writes one `MediaTimingEvent` into an in-memory ring that the diagnostics report reads.
 
@@ -142,12 +142,12 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A placed grid fetches the heads of at most six visible videos, each once per appearance; a head waits up to 40 ms for
   a connection a paused card is about to free, unless a player already wants it.
   [0271](../adr/0271-feed-open-visible-video-head-prefetch.md)
-- The look-ahead fetches one card at a time, only while every feed player is idle and no stronger admission step waits.
-  Leaving the grid, opening the Viewer or moving to a metered network cancels all feed prefetch and warm-ups; the
-  Viewer's own neighbour prefetch goes on. [0263](../adr/0263-feed-video-lookahead-prefetch.md)
-  [0275](../adr/0275-speculative-video-transfers.md)
-- A warm-up is one single-byte range request on playback's own client, capped in flight and per origin, and ends with
-  the press, grid or Viewer request that asked for it.
+- The look-ahead fetches one card at a time, only while every feed player is idle and no stronger admission step waits,
+  and otherwise only warms the next two cards' connections. [0311](../adr/0311-next-row-connection-warm-up.md) Leaving
+  the grid, opening the Viewer or a metered network cancels feed prefetch and warm-ups, not the Viewer's own prefetch.
+  [0263](../adr/0263-feed-video-lookahead-prefetch.md) [0275](../adr/0275-speculative-video-transfers.md)
+- A warm-up is one single-byte range request on playback's own client, capped in flight and per origin (the next row's
+  only by the look-ahead), and ends with the press, grid or Viewer request that asked for it.
   [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md) [0275](../adr/0275-speculative-video-transfers.md)
 - Prefetch reads a bounded head once from its first missing byte, plus a small trailing movie box accepted only as the
   exact 206 for that span. [0117](../adr/0117-video-cache-bounded-locks.md)

@@ -48,6 +48,7 @@
 ### Changed
 
 - Tapping a genre on a series page opens the results on top of it, so Back returns to the page where you left it.
+- On a slower connection, feed videos that scroll into view start a little sooner while the ones already on screen are still loading.
 - For You: after liking or saving many cards inside a focus, the Mix adds similar posts for the last three only, once you return to it, instead of for every one.
 - GIFs you scroll back to are loaded again far less often: up to 256 of them, 512 MB in all, stay on the phone, up from 64 and 128 MB.
 - Touching a gallery that will open on a saved video page starts connecting for that page, not only for its first one.
