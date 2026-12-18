@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -98,7 +99,7 @@ internal class SpoolTransfer(
 
     private fun launchClaims(connections: Int) {
         while (true) {
-            val (claimed, claim) = entry.step { it.claimNext(connections) }
+            val (claimed, claim) = entry.step { if (driver.isActive) it.claimNext(connections) else it to null }
             if (claim == null) return
             val head = claimed.head
             workers[claim.id] = driver.launch(start = CoroutineStart.ATOMIC) { work(claim, head) }

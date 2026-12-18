@@ -112,6 +112,12 @@ internal class ScriptedMediaHost(
 
     val wholeRequests: Int get() = synchronized(requests) { requests.count { it.header("Range") == null } }
 
+    @Synchronized
+    fun publish(next: ByteArray, tag: String) {
+        bytes = next
+        etag = tag
+    }
+
     fun release() = released.countDown()
 
     private fun serve(request: Request, call: Call, readTimeoutMs: Long): Response {
@@ -120,34 +126,35 @@ internal class ScriptedMediaHost(
         onRequest(request, rangeIndex)
         val redirected = redirect(request, rangeIndex)
         val answered = redirected?.let { request.newBuilder().url(it.url).build() } ?: request
-        status?.let { code -> return response(answered, call, code, ByteArray(0), Pacing()) }
+        val (published, tag) = synchronized(this) { bytes to etag }
+        status?.let { code -> return response(answered, call, code, ByteArray(0), Pacing(), tag = tag) }
         val stall = synchronized(this) { (stalls > 0).also { if (it) stalls-- } }
         val pacing = if (stall) Pacing(stallAt = stallAfter, readTimeoutMs = readTimeoutMs) else Pacing()
         val range = request.header("Range")?.removePrefix("bytes=")?.split('-')?.map(String::toInt)
-        if (range != null && failRanges) return response(answered, call, HTTP_UNAVAILABLE, ByteArray(0), pacing)
+        if (range != null && failRanges) return response(answered, call, HTTP_UNAVAILABLE, ByteArray(0), pacing, tag = tag)
         if (range != null && (throttleRanges || throttleRange(rangeIndex))) {
             throttledRanges.incrementAndGet()
-            return response(answered, call, HTTP_TOO_MANY_REQUESTS, ByteArray(0), pacing)
+            return response(answered, call, HTTP_TOO_MANY_REQUESTS, ByteArray(0), pacing, tag = tag)
         }
-        val current = redirected?.bytes ?: bytes
+        val current = redirected?.bytes ?: published
         val ifRange = request.header("If-Range")
-        if (range == null || !acceptsRanges || ifRange != null && ifRange != (etag ?: lastModified) && !ignoresIfRange) {
-            return response(answered, call, HTTP_OK, current, pacing.copy(holdAt = holdWholeAfter, whole = true))
+        if (range == null || !acceptsRanges || ifRange != null && ifRange != (tag ?: lastModified) && !ignoresIfRange) {
+            return response(answered, call, HTTP_OK, current, pacing.copy(holdAt = holdWholeAfter, whole = true), tag = tag)
         }
         val (start, end) = range
         val part = current.copyOfRange(start, end + 1)
         val held = pacing.copy(holdAt = if (holdRanges) 0 else Long.MAX_VALUE)
-        return response(answered, call, HTTP_PARTIAL, part, held, "bytes $start-$end/${current.size}")
+        return response(answered, call, HTTP_PARTIAL, part, held, "bytes $start-$end/${current.size}", tag)
     }
 
-    private fun response(request: Request, call: Call, code: Int, body: ByteArray, pacing: Pacing, contentRange: String? = null) =
+    private fun response(request: Request, call: Call, code: Int, body: ByteArray, pacing: Pacing, contentRange: String? = null, tag: String?) =
         Response.Builder()
             .request(request)
             .protocol(protocol)
             .code(code)
             .message("")
             .header("Content-Type", "image/gif")
-            .apply { etag?.let { header("ETag", it) } }
+            .apply { tag?.let { header("ETag", it) } }
             .apply { lastModified?.let { header("Last-Modified", it) } }
             .apply { date?.let { header("Date", it) } }
             .apply { if (acceptsRanges) header("Accept-Ranges", "bytes") }

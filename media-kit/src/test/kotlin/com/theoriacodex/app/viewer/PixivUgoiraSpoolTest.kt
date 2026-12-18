@@ -7,16 +7,16 @@ import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.MediaSpool
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolRequest
-import com.theoriacodex.sources.credentials.PixivAuthTokens
-import com.theoriacodex.sources.credentials.SourceCredentialsProvider
+import com.theoriacodex.sources.pixiv.PixivAuthApi
+import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -33,7 +33,11 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertArrayEquals
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -562,52 +566,29 @@ class PixivUgoiraSpoolTest {
     }
 
     @Test
-    fun `the bearer token is sent with the archive request but never keys, names or enters a spool file (ADR 0239)`() = spoolTest {
-        val zip = frameZip("0001.png")
-        val host = ScriptedMediaHost(zip)
-        val directory = temporaryFolder.newFolder()
-        val client = temporaryFolder.fixtureClient(directory, host = host, credentials = TokenCredentials(SECRET_TOKEN))
+    fun `the archive request carries no token and keys as it did when it sent one, so cached archives stay found (ADR 0239)`() = spoolTest {
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val client = temporaryFolder.fixtureClient(host = host)
 
-        assertTrue(client.load("secret", UgoiraSizeBucket.CARD).isSuccess)
+        assertTrue(client.load("open", UgoiraSizeBucket.CARD).isSuccess)
 
-        assertEquals("Bearer $SECRET_TOKEN", host.requests.single().header("Authorization"))
-        assertEquals(ugoiraArchiveRequest(FIXTURE_ZIP_URL, SECRET_TOKEN).key, ugoiraArchiveRequest(FIXTURE_ZIP_URL, "rotated").key)
-        assertEquals(SpoolRequest(FIXTURE_ZIP_URL, ugoiraRequestHeaders("") - "Authorization").key, ugoiraArchiveRequest(FIXTURE_ZIP_URL, SECRET_TOKEN).key)
-        val files = directory.walkTopDown().filter(File::isFile).toList()
-        assertTrue(files.isNotEmpty())
-        assertTrue(files.none { file -> SECRET_TOKEN in file.path || SECRET_TOKEN.toByteArray().containedIn(file.readBytes()) })
+        assertNull(host.requests.single().header("Authorization"))
+        val keyedSince0239 = mapOf("Referer" to "https://www.pixiv.net/", "User-Agent" to "Mozilla/5.0")
+        assertEquals(SpoolRequest(FIXTURE_ZIP_URL, keyedSince0239).key, ugoiraArchiveRequest(FIXTURE_ZIP_URL).key)
     }
 
     @Test
-    fun `a token revoked mid-download is refreshed, and the reopened download stores the refreshed answer's bytes (ADR 0239)`() = spoolTest {
-        val old = frameZip("0001.png", "0002.png")
-        val replacement = buildZip(listOf(ZipPart("0001.png", pngFrame(color = REPLACED_COLOR)), ZipPart("0002.png", pngFrame(color = REPLACED_COLOR))))
-        val revoked = CompletableDeferred<Unit>()
-        val host = ScriptedMediaHost(old).apply {
-            truncateAt = firstFrameEnd(old).toInt()
-            onRequest = { request, _ ->
-                val token = request.header("Authorization")
-                status = if (token == "Bearer access" && revoked.isCompleted) HTTP_UNAUTHORIZED else null
-                if (token == "Bearer access") revoked.complete(Unit)
-                if (token == "Bearer fresh") {
-                    bytes = replacement
-                    truncateAt = null
-                }
-            }
-        }
-        val directory = temporaryFolder.newFolder()
-        val client = temporaryFolder.fixtureClient(directory, frames = twoFrames, host = host, credentials = SavingCredentialsProvider(), httpClient = RefreshingHttpClient)
+    fun `the frame list request still carries the bearer token (ADR 0239)`() = spoolTest {
+        val seen = mutableListOf<Request>()
+        val answering = OkHttpClient.Builder().addInterceptor { chain ->
+            seen += chain.request()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body("{}".toResponseBody()).build()
+        }.build()
+        val coordinator = PixivTokenCoordinator(FixedCredentialsProvider, PixivAuthApi(UnusedHttpClient))
 
-        val playback = client.load("revoked", UgoiraSizeBucket.CARD).getOrThrow()
+        PixivUgoiraTransport(answering, coordinator).fetchMetadata("1", SECRET_TOKEN)
 
-        assertEquals(2, playback.frames.size)
-        val tokens = host.requests.map { it.header("Authorization") }
-        assertEquals("Bearer access", tokens.first())
-        assertTrue(tokens.count { it == "Bearer access" } >= 2)
-        assertEquals("Bearer fresh", tokens.last())
-        assertNull(host.requests.last().header("Range"))
-        val archive = File(directory, "archives").listFiles().orEmpty().single { it.isFile }
-        assertArrayEquals(replacement, archive.readBytes())
+        assertEquals("Bearer $SECRET_TOKEN", seen.single().header("Authorization"))
     }
 
     @Test
@@ -648,23 +629,13 @@ class PixivUgoiraSpoolTest {
         return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
-    private fun ByteArray.containedIn(haystack: ByteArray): Boolean =
-        (0..haystack.size - size).any { start -> indices.all { haystack[start + it] == this[it] } }
-
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 
     private suspend fun until(condition: suspend () -> Boolean) {
         while (!condition()) delay(POLL_MS)
     }
 
-    private class TokenCredentials(private val token: String) : SourceCredentialsProvider {
-        override suspend fun getPixivTokens() = PixivAuthTokens(token, "refresh", Long.MAX_VALUE)
-        override suspend fun savePixivTokens(tokens: PixivAuthTokens) = Unit
-        override suspend fun clearPixivTokens() = Unit
-    }
-
     private companion object {
-        const val HTTP_UNAUTHORIZED = 401
         const val TRICKLE_BYTES_PER_SECOND = 16L * 1024
         const val TRICKLE_WINDOW_MS = 100L
         const val OLD_PX = 600
@@ -681,7 +652,6 @@ class PixivUgoiraSpoolTest {
         const val OVERSIZED_RESPONSE_CHARS = 70_000
         const val LISTED_PX = 4
         const val LOCAL_HEADER_BYTES = 30
-        const val REPLACED_COLOR = 0xFF993366.toInt()
         const val POLL_MS = 10L
         const val TIMEOUT_MS = 20_000L
     }

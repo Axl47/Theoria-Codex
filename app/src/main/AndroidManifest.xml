@@ -157,6 +157,11 @@
         <activity android:name=".series.SeriesNotificationActivity"
             android:exported="false" android:theme="@android:style/Theme.NoDisplay"
             android:taskAffinity="" android:excludeFromRecents="true" />
+        <!-- Its own empty task, so tapping a clip's notice never brings the app forward. -->
+        <activity android:name=".media.ClipShareActivity"
+            android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|uiMode"
+            android:taskAffinity="" android:excludeFromRecents="true" />
         <service android:name=".series.SeriesUpdateJobService"
             android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".series.SeriesDownloadJobService"

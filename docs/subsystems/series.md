@@ -11,7 +11,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - The extension host: repos, trust, loading and calling Mihon and Aniyomi extensions (`ExtensionCatalog`,
   `ExtensionRegistry`, `ExtensionCalls`), and the extension API reproduced under
   `extension-host/src/main/kotlin/eu/kanade/tachiyomi/`.
-- Extension choices, per-source settings, and the image tags that send covers and pages to a source's own client
+- Extension choices, reading languages, per-source settings, and the image tags that send covers and pages to a source's own client
   (`DeviceExtensionChoices`, `FilePreferences`, `ExtensionImages`).
 - Stored series and their entries: listings, progress, Continue, seasons, other groups' copies, shelves and source
   switches (`SeriesRepository`, `SeriesShelfRepository`, `carryProgress`).
@@ -35,6 +35,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
    change (`watchPackages`) lists the device again, and a changed offer reloads the Series tab and Extensions page.
 3. The Series tab and page call sources through `ExtensionCalls.calling`; a refresh stores the entries it lists
    (`storeEntries`). Covers and pages are tagged addresses the app's media client answers through the source.
+   A genre on the series page opens that source's results above it, so Back returns there.
 4. Opening an entry builds a session over the stored entries (`SeriesReader.session`). Each open asks
    `SeriesReader.resolve` for fresh pages or streams, or reads the offline copy, and progress comes back through
    `SeriesReader.record`.
@@ -65,6 +66,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Extension choices and settings, installed APKs, the image key and the download queue are never backed up or
   transferred; of these, a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md)
   [0061](../adr/0061-extension-preferences-storage.md)
+- Saved reading languages set the defaults of extensions turned on afterwards; ones already on keep theirs, without being loaded. [0310](../adr/0310-saved-reading-languages.md)
 - Nothing loads at startup. A lookup loads only the source's recorded owner; only an unknown source, or one its
   owner no longer offers, loads every extension that is on, an image lookup never does, and the offer changes only
   when a listing completes. [0062](../adr/0062-extension-registry-loading.md)
@@ -97,8 +99,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   loads no extension, and an image loads only its source's recorded owner. A page no longer held is rebuilt from its
   tag through the source's own image request. [0059](../adr/0059-extension-image-tags.md)
 - Media addresses and streams expire within minutes, so they are never stored: they are asked for at each open and
-  when a download fetch starts. [0007](../adr/0007-series-sources-and-extensions.md)
-  [0027](../adr/0027-series-download-queue.md)
+  when a download fetch starts. [0007](../adr/0007-series-sources-and-extensions.md) [0027](../adr/0027-series-download-queue.md)
 - Every stream server is asked at once, within `SERVER_LIMIT_MS` each and `LIST_LIMIT_MS` for the list, and
   downloads resolve through the same lookup as playback. [0055](../adr/0055-aniyomi-stream-resolution.md)
 - Only the extension's details decide whether an anime has seasons. A seasonal episode's address is its season's,
@@ -111,8 +112,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   [0287](../adr/0287-followed-checks-read-one-projection.md)
 - A listing reports new entries only against a stored list it matches, or on a first listing those dated after the
   follow; otherwise it is a baseline. A new address continues a dropped entry only when its release is unambiguous,
-  and refreshes of one source store in fetch order.
-  [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
+  and refreshes of one source store in fetch order. [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
 - Memos are stored as the source gave them and handed back; one over `MAX_MEMO_LENGTH` is stored empty. A listing
   without a memo keeps the stored one, an empty memo clears it, and details only add.
   [0064](../adr/0064-extension-source-state.md)

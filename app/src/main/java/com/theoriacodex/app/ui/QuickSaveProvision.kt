@@ -1,7 +1,10 @@
 package com.theoriacodex.app.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withStarted
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.codex.CodexCollectionSource
 import com.theoriacodex.app.codex.CodexSaveRelevanceLoader
@@ -14,6 +17,7 @@ import com.theoriacodex.app.codex.SaveSuggestions
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -33,14 +37,22 @@ internal fun rememberQuickSave(shell: TheoriaShell, loader: CodexSaveRelevanceLo
             isBeingDeleted = shell.owners.codexCommands.pendingDeletes.let { pending -> { codexId -> codexId in pending.value } },
         )
     }
-    return remember(owner, shell, loader) {
-        val searchSaves = shell.pendingSave.searchSaves
-        val deleting = shell.owners.codexCommands.pendingDeletes.map { it.keys }.distinctUntilChanged()
-        val suggestions = SaveSuggestionSource(
+    val suggestions = remember(shell, loader) {
+        SaveSuggestionSource(
             data.codexRepository, data.settingsRepository,
             CodexCollectionSource(data.codexRepository, data.storageDirectory, data.cacheRepository),
-            loader, searchSaves, shell.scope,
+            loader, shell.pendingSave.searchSaves, shell.scope,
         )
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(suggestions, lifecycle) {
+        delay(SUGGESTION_WARM_DELAY_MS)
+        lifecycle.withStarted {}
+        suggestions.warm()
+    }
+    return remember(owner, shell, suggestions) {
+        val searchSaves = shell.pendingSave.searchSaves
+        val deleting = shell.owners.codexCommands.pendingDeletes.map { it.keys }.distinctUntilChanged()
         object : QuickSave {
             override val lastQuickSave: StateFlow<QuickSaveRecord?> = owner.lastQuickSave
             override suspend fun quickSave(post: Post, codexId: String, query: Query?, fromForYou: Boolean) =
@@ -60,3 +72,5 @@ internal fun rememberQuickSave(shell: TheoriaShell, loader: CodexSaveRelevanceLo
         }
     }
 }
+
+private const val SUGGESTION_WARM_DELAY_MS = 3_000L

@@ -1,6 +1,7 @@
 package com.theoriacodex.sources
 
 import com.theoriacodex.domain.diagnostics.OffMainChecker
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.source.ProtocolFamily
@@ -51,7 +52,7 @@ class SourceMainSafetyContractTest {
 
     @Before
     fun installChecker() {
-        previousChecker = OffMainWork.install { label -> record(label) }
+        previousChecker = OffMainWork.install { label -> record(label.toString()) }
     }
 
     @After
@@ -135,7 +136,7 @@ class SourceMainSafetyContractTest {
 
     private fun assertOffCallerEvents(row: String) {
         val seen = events.toList()
-        assertTrue("$row: no marked parse ran", seen.any { it.kind == OffMainWork.SOURCE_PARSE })
+        assertTrue("$row: no marked parse ran", seen.any { it.kind == OffMainLabel.SOURCE_PARSE.toString() })
         assertEquals("$row: work ran on the calling thread", emptyList<Event>(), seen.filter { it.thread === standInThread.get() })
     }
 

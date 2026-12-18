@@ -32,7 +32,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 5. A video card or page leases a pooled player; `VideoPlaybackInfrastructure.bind` builds its source over the shared
    video cache (progressive web files only) and `videoHttpClient`, and claims the video for playback.
 6. Ahead of demand, a cold start and each grid fetch the first 1 MiB of the visible cards' videos, the look-ahead fills
-   the next cards' while every player is idle, a touch-down warms the connection and the Viewer prefetches neighbours.
+   the next cards' (or only warms their connections), a touch-down warms one and the Viewer prefetches neighbours.
 7. A Pixiv ugoira downloads its ZIP through the ugoira spool and decodes frames from the part that has arrived.
 8. Each start of one item writes one `MediaTimingEvent` into an in-memory ring that the diagnostics report reads.
 
@@ -83,8 +83,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   A request silent for 5 s fails and the transfer resumes from the prefix; four failures in a row fail the entry, and
   so does, with no retry, a download bringing under 64 KiB in 120 s of reads. [0233](../adr/0233-media-spool.md)
 - The state lock guards only the map, per-key ops and retention, never suspends, and is never held during seeds,
-  drains, fences or deletions; slow per-key work runs as spool-owned ops a caller's cancellation cannot half-finish.
-  [0236](../adr/0236-spool-lock-scope.md)
+  drains, fences or deletions; slow per-key work runs as spool-owned ops a caller's cancellation cannot half-finish,
+  and a last reader's download is cancelled without waiting for it. [0236](../adr/0236-spool-lock-scope.md)
+  [0308](../adr/0308-spool-last-reader-stops-without-waiting.md)
 - A file that fails to decode is discarded: deleted when no reader holds it, otherwise doomed until its last reader
   closes while the next open downloads beside it. A file from an earlier run is adopted at most once.
   [0237](../adr/0237-spool-discard.md)
@@ -98,10 +99,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 - Downloads take a turn per step (a spool chunk of at most 2 MiB, or one whole prefetch), ordered by each consumer's
   live role, decided again at every chunk. On-screen roles never wait and never count, speculative roles share two
-  turns with bounded overtaking, and Media3 playback never goes through admission.
-  [0234](../adr/0234-media-download-priority-admission.md)
-- Cancelling a step frees its turn, and a worker stuck past its drain limit has its turn released as abandoned.
-  [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md)
+  turns with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md)
+- Cancelling a step frees its turn, a stuck or abandoned worker's is released, and a finished or failed spool entry's
+  readers lend no priority. [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md)
 - A neighbour GIF's download pauses between chunks while the current page is neither ready nor failed, for at most a
   capped time per visit, and is never cancelled for it. [0226](../adr/0226-viewer-gif-bandwidth.md)
 
@@ -142,12 +142,12 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A placed grid fetches the heads of at most six visible videos, each once per appearance; a head waits up to 40 ms for
   a connection a paused card is about to free, unless a player already wants it.
   [0271](../adr/0271-feed-open-visible-video-head-prefetch.md)
-- The look-ahead fetches one card at a time, only while every feed player is idle and no stronger admission step waits.
-  Leaving the grid, opening the Viewer or moving to a metered network cancels all feed prefetch and warm-ups; the
-  Viewer's own neighbour prefetch goes on. [0263](../adr/0263-feed-video-lookahead-prefetch.md)
-  [0275](../adr/0275-speculative-video-transfers.md)
-- A warm-up is one single-byte range request on playback's own client, capped in flight and per origin, and ends with
-  the press, grid or Viewer request that asked for it.
+- The look-ahead fetches one card at a time, only while every feed player is idle and no stronger admission step waits,
+  and otherwise only warms the next two cards' connections. [0311](../adr/0311-next-row-connection-warm-up.md) Leaving
+  the grid, opening the Viewer or a metered network cancels feed prefetch and warm-ups, not the Viewer's own prefetch.
+  [0263](../adr/0263-feed-video-lookahead-prefetch.md) [0275](../adr/0275-speculative-video-transfers.md)
+- A warm-up is one single-byte range request on playback's own client, capped in flight and per origin (the next row's
+  only by the look-ahead), and ends with the press, grid or Viewer request that asked for it.
   [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md) [0275](../adr/0275-speculative-video-transfers.md)
 - Prefetch reads a bounded head once from its first missing byte, plus a small trailing movie box accepted only as the
   exact 206 for that span. [0117](../adr/0117-video-cache-bounded-locks.md)
@@ -170,8 +170,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Ugoira archives hold per-frame and total limits on declared and inflated bytes, publish frames in list order, start
   again on a transfer restart, and pass the central-directory check before playback completes.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0239](../adr/0239-ugoira-streams-from-the-spool.md)
-- The ugoira bearer token never reaches a spool key or file; a 401 or 403 refreshes it once, and only the spool retries
-  the archive's 429 and 5xx. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
+- A ugoira archive request carries no token, so a cached archive depends on no account, and only the spool retries
+  its 429 and 5xx. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
 - A cached ugoira archive is discarded only on proof its bytes are bad, offline archives are never touched, and display
   frames decode to hardware bitmaps. [0112](../adr/0112-pixiv-ugoira-playback.md)
 - Ugoira exports decode and convert one frame at a time and publish only after MP4 finalization. [0300](../adr/0300-ugoira-mp4-export.md)

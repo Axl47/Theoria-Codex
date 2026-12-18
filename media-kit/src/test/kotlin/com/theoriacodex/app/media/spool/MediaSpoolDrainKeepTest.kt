@@ -40,7 +40,7 @@ class MediaSpoolDrainKeepTest {
     fun tearDown() = scope.cancel()
 
     @Test
-    fun `a finished download whose driver outlives the drain limit stays the key's entry, untouched by that driver, until a rejection of it (ADR 0236, 0237)`() =
+    fun `a finished download whose driver outlives its last reader stays the key's entry, untouched by that driver, until a rejection of it (ADR 0236, 0237)`() =
         spoolTest {
             val good = gif(MIB, seed = 1)
             val late = gif(MIB, seed = 2)
@@ -55,9 +55,9 @@ class MediaSpoolDrainKeepTest {
                     lease.awaitComplete()
                     Triple(lease.entry, lease.view.transferId, checkNotNull(lease.entry.transfer))
                 }
-                assertFalse("the drain gave up on a driver that was still running", driver.isCompleted)
+                assertFalse("the last close left the driver running", driver.isCompleted)
                 assertSame("the finished entry stayed the key's entry", entry, spool.audit().entries[request.key])
-                assertTrue("the abandoned turns came back", admission.idle)
+                until { admission.idle }
                 val sent = host.requests.size
                 val kept = entry.state.value
 
@@ -94,64 +94,7 @@ class MediaSpoolDrainKeepTest {
         }
 
     @Test
-    fun `a rejection that arrives while the drain is waiting discards the finished entry the drain keeps (ADR 0237)`() = spoolTest {
-        val repaired = gif(MIB, seed = 3)
-        val host = rangeStuckPastCompletion(gif(MIB, seed = 1), gif(MIB, seed = 2))
-        val paused = CompletableDeferred<Unit>()
-        val resume = CountDownLatch(1)
-        val requested = CompletableDeferred<Unit>()
-        val retiredByDiscard = CompletableDeferred<Pair<SpoolEntry?, Boolean>>()
-        lateinit var spool: MediaSpool
-        spool = spool(temporary.newFolder(), host, MediaAdmission()) { site, _, _ ->
-            if (site == SpoolLockSite.DISCARD) requested.complete(Unit)
-            if (site == SpoolLockSite.DRAIN) {
-                paused.complete(Unit)
-                resume.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            }
-            val audit = if (site == SpoolLockSite.FENCE) spool.audit() else null
-            if (audit?.ops?.get(request.key) == "DISCARD") {
-                val held = audit.opEntries[request.key]
-                retiredByDiscard.complete(held to (held?.final?.isFile == true))
-            }
-        }
-        try {
-            val completed = CompletableDeferred<Pair<SpoolEntry, Long>>()
-            val reader = scope.async {
-                spool.open(request, AdmissionRole.ACTIVE) { lease ->
-                    until { host.heldBodies.get() > 0 }
-                    lease.awaitComplete()
-                    completed.complete(lease.entry to lease.view.transferId)
-                }
-            }
-            val (entry, transferId) = completed.await()
-            paused.await()
-            entry.reject(transferId)
-            val discard = scope.async { spool.discard(entry, transferId) }
-            requested.await()
-            assertNull("the discard waits for the drain that holds its entry", withTimeoutOrNull(QUIET_MS) { discard.await() })
-            resume.countDown()
-            discard.await()
-            reader.await()
-
-            assertTrue("the drain left the entry to the discard", retiredByDiscard.isCompleted)
-            assertEquals("the discard took the entry with its file still there", entry to true, retiredByDiscard.await())
-            assertNull(spool.audit().entries[request.key])
-            assertFalse("the discard deleted the kept file", entry.final.exists())
-            host.bytes = repaired
-            host.holdRanges = false
-            host.throttleRange = { false }
-            spool.open(request, AdmissionRole.ACTIVE) { lease ->
-                assertEquals(SpoolOrigin.STARTED, lease.origin)
-                assertArrayEquals(repaired, lease.awaitComplete().readBytes())
-            }
-        } finally {
-            resume.countDown()
-            host.release()
-        }
-    }
-
-    @Test
-    fun `a finished download still being published when the drain gives up is attached to, not downloaded again (ADR 0236, 0237)`() = spoolTest {
+    fun `a finished download still being published when its last reader leaves is attached to, not downloaded again (ADR 0236, 0237)`() = spoolTest {
         val bytes = gif(SMALL)
         val host = ScriptedMediaHost(bytes, acceptsRanges = false, declaresLength = false).apply { holdWholeAfter = bytes.size.toLong() }
         val spool = spool(temporary.newFolder(), host, MediaAdmission())
@@ -176,7 +119,7 @@ class MediaSpoolDrainKeepTest {
             }
             val closed = withTimeoutOrNull(BLOCKED_MS) { first.await() }
             val (entry, driver) = requireNotNull(closed) { "the last close waited for the held publication" }
-            assertFalse("the drain gave up during the publication", driver.isCompleted)
+            assertFalse("the publication was still running after the last close", driver.isCompleted)
             assertNull(entry.finalFile.value)
             assertSame(entry, spool.audit().entries[request.key])
 
@@ -228,7 +171,6 @@ class MediaSpoolDrainKeepTest {
         directory: File,
         host: ScriptedMediaHost,
         admission: MediaAdmission,
-        observer: SpoolLockObserver = SpoolLockObserver.None,
     ) = MediaSpool(
         directory,
         host.client,
@@ -236,7 +178,6 @@ class MediaSpoolDrainKeepTest {
         stallMs = LONG_MS,
         admission = admission,
         drainMs = DRAIN_MS,
-        observer = observer,
     )
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }

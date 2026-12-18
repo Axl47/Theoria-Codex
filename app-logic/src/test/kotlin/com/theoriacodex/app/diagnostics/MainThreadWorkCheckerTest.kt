@@ -1,6 +1,7 @@
 package com.theoriacodex.app.diagnostics
 
 import com.theoriacodex.domain.diagnostics.OffMainChecker
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,7 +30,7 @@ class MainThreadWorkCheckerTest {
         onMain = false
         firstSite()
 
-        assertEquals(0L, checker.mainThreadRuns(OffMainWork.SOURCE_PARSE))
+        assertEquals(0L, checker.mainThreadRuns(OffMainLabel.SOURCE_PARSE))
         assertTrue(reports.isEmpty())
     }
 
@@ -38,7 +39,7 @@ class MainThreadWorkCheckerTest {
         repeat(3) { firstSite() }
         secondSite()
 
-        assertEquals(4L, checker.mainThreadRuns(OffMainWork.SOURCE_PARSE))
+        assertEquals(4L, checker.mainThreadRuns(OffMainLabel.SOURCE_PARSE))
         val sites = reports.map { (it as MainThreadWorkReport.CallSite).frames.first().methodName }
         assertEquals(listOf("firstSite", "secondSite"), sites)
     }
@@ -51,23 +52,23 @@ class MainThreadWorkCheckerTest {
 
             firstSite()
 
-            assertEquals(1L, failing.mainThreadRuns(OffMainWork.SOURCE_PARSE))
+            assertEquals(1L, failing.mainThreadRuns(OffMainLabel.SOURCE_PARSE))
         }
     }
 
     @Test
     fun `one call path noting two labels is reported once for each label (ADR 0073)`() {
-        listOf(OffMainWork.SOURCE_PARSE, OffMainWork.SELF_TEST).forEach { note(it) }
+        listOf(OffMainLabel.SOURCE_PARSE, OffMainLabel.SELF_TEST).forEach { note(it) }
 
         assertEquals(
-            listOf(OffMainWork.SOURCE_PARSE, OffMainWork.SELF_TEST),
+            listOf(OffMainLabel.SOURCE_PARSE, OffMainLabel.SELF_TEST),
             reports.map { (it as MainThreadWorkReport.CallSite).label },
         )
     }
 
-    private fun note(label: String) = OffMainWork.note(label)
+    private fun note(label: OffMainLabel) = OffMainWork.note(label)
 
-    private fun firstSite() = OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    private fun firstSite() = OffMainWork.note(OffMainLabel.SOURCE_PARSE)
 
-    private fun secondSite() = OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    private fun secondSite() = OffMainWork.note(OffMainLabel.SOURCE_PARSE)
 }
