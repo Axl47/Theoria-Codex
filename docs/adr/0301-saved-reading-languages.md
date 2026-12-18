@@ -12,7 +12,7 @@ An extension whose languages the reader never touched had no stored choice: whic
 - `setReadingLanguages` first stores, for every extension that is on at that moment with no language choice of its own, the languages it has on. Those stay; only extensions turned on afterwards start from the new set.
 - Copies of one package (installed and from a file) share one stored choice, so it holds every language any of them had on.
 - An extension whose code did not load offers no language list, so nothing is stored for it: an empty choice would leave it with no source once it loads.
-- An extension that is off when the set changes has nothing stored either, so turning it on starts from the new set.
+- An extension that is off when the set changes gets nothing stored either. With no language choice of its own, turning it on starts from the new set.
 
 ## Consequences
 
