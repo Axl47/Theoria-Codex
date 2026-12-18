@@ -18,18 +18,19 @@ The startup benchmark also measured only time to initial display, the spinner's 
   - Series downloads read through `load` and `scannedSnapshots`.
   - The Offline sheet reads as refreshing, and `codexStates` (with `LocalCodexOfflineStates`) stays null, which hides Codex offline rings and the Codex menu's offline row until the copies are known.
 - `recoverPendingJobs` stays on the readiness gate. It reads only the small queue file, and it must register every recovered owner before a screen can start a job whose checkpoint would overwrite that file. Its jobs wait for sources, and their store calls wait for the scan.
-- The launch reports full display through `ReportsLaunchContent` in `HomePager`. It holds one `ReportDrawnWhen` lock until the pager rests on the tab restored at startup and that tab has called `ReportLaunchContent`. A single lock at the pager survives the pages composed before the restored tab is shown, which per-page locks would release too early. Each tab reports what it renders, never a hidden state:
-  - Search: results, even while slower sources load; the start screen when no search was left; or a settled error or empty result. A search kept from re-running by an edited draft counts as settled.
-  - For You: cards, the failure tile, or the end of the deck. Cards kept from the last session count (ADR 0214), as Search's cached first page counts as results.
+- The launch reports full display through `ReportsLaunchContent` in `HomePager`. It holds one `ReportDrawnWhen` lock until the pager rests on the tab restored at startup, taken once from the page the pager first rests on, and that tab has called `ReportLaunchContent`. A single lock at the pager survives the pages composed before the restored tab is shown, which per-page locks would release too early.
+- A tab calls `ReportLaunchContent` from the branch that renders its content, an empty result or a failure, never from the one that renders its full-screen loader, so the report waits for nothing the screen itself does not wait for. A "Resolving durations…" or "Loading more pages…" message over an otherwise finished screen counts:
+  - Search: past its loader, including the start screen, once restoration has finished or failed. The screen draws the start screen before restoration has run, so that one condition is checked. `SearchViewModel.restore` starts the restored search in the same main-thread step that marks restoration finished, so no frame shows an empty result first; a suspension added between the two would report early.
+  - For You: a card, the failure tile, or the end of the deck or grid. Cards kept from the last session count (ADR 0214), as Search's cached first page counts as results.
   - Library: Codices, History, or the first Saved shelf that draws. A live shelf counts only once it shows posts or errors, because it reads as not loading before its first fetch. Likes always settles.
-  - Series: the shown view's first listing. The decision comes from one `SeriesTabContent` emission.
+  - Series: the shown view's follows, a listing card, "nothing found" or a source's failure.
 - The startup benchmarks wait for the system's "Fully drawn" line, allowing `FULLY_DRAWN_TIMEOUT_MS` so a restored search can reach its error state within its request timeout. The benchmark contract tracks `timeToFullDisplayMs` from version v3 on.
 
 ## Consequences
 
 Startup no longer grows with downloads. For a moment after launch, the Offline sheet shows its progress bar, and Settings' one-line storage summary can read zero offline bytes. A Viewer opened during the scan waits for it.
 
-A new reader of the offline catalog must handle the null snapshot or call `load`. A new home tab must call `ReportLaunchContent`, or launches restored onto it never report full display.
+A new reader of the offline catalog must handle the null snapshot or call `load`. A new home tab must call `ReportLaunchContent`, or launches restored onto it never report full display. A launch that moves to another tab before the restored one has drawn (a notification, a link that opens Search) reports only if it comes back.
 
 ## Applies to
 
@@ -41,8 +42,18 @@ A new reader of the offline catalog must handle the null snapshot or call `load`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/ViewerRouteWorkflow.kt`: `requiresResolution`, `restoreSession`, `preparePostsForLaunch`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/media/OfflineStorageViewModel.kt`: `state`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/media/CodexOfflineRing.kt`: `LocalCodexOfflineStates`
-- `app/src/main/java/com/theoriacodex/app/ui/LaunchContent.kt`: `ReportsLaunchContent`, `ReportLaunchContent`
+- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/LaunchContent.kt`: `ReportsLaunchContent`, `ReportLaunchContent`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaHomeDestinations.kt`: `HomePager`
-- `app/src/main/java/com/theoriacodex/app/ui/routes/SearchRoute.kt`, `ForYouRoute.kt`, `SavedCodexRoute.kt`, `app/src/main/java/com/theoriacodex/app/ui/LibraryDestination.kt`, `app/src/main/java/com/theoriacodex/app/series/SeriesDestinations.kt`: their `ReportLaunchContent` calls
+- `app/src/main/java/com/theoriacodex/app/ui/routes/SavedCodexRoute.kt`, `app/src/main/java/com/theoriacodex/app/ui/LibraryDestination.kt`, `app/src/main/java/com/theoriacodex/app/series/SeriesDestinations.kt`: their `ReportLaunchContent` calls
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchResultsBody.kt`: `ReportSearchDrawn`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckBody.kt`: `ReportForYouDrawn`
+- `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesTabScreen.kt`: `ReportSeriesDrawn`
 - `macrobenchmark/src/main/java/com/theoriacodex/macrobenchmark/TheoriaMacrobenchmark.kt`: `measureStartup`, `awaitFullyDrawn`
 - `scripts/benchmark_results.py`: `default_contract`
+
+## Guarded by
+
+- `app/src/test/java/com/theoriacodex/app/ui/LaunchContentTest.kt`: `the launch reports once, and only for the tab restored at startup (ADR 0213)`
+- `feature-search/src/test/kotlin/com/theoriacodex/app/search/SearchLaunchContentTest.kt`: `Search counts as drawn once restored and past its loader, whatever it then shows (ADR 0213)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouDeckScreenTest.kt`: `the deck counts as drawn once it deals a card (ADR 0213)`, `the grid counts as drawn once its first page lands (ADR 0213)`, `a deck whose sources all fail counts as drawn (ADR 0213)`, `a grid with nothing to show counts as drawn (ADR 0213)`
+- `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesLaunchContentTest.kt`: `browsing and searching count as drawn only once a listing answers (ADR 0213)`, `a failed or empty Series view counts as drawn, and unread follows do not (ADR 0213)`

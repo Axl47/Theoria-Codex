@@ -92,6 +92,8 @@ read back, recovered and carried between installs.
 - Every file, Room payload and export uses `DurableJson` (its record names the exceptions), which accepts only strict
   JSON, and one malformed list entry is dropped (`decodeEachOrSkip`) while its neighbours still load.
   [0033](../adr/0033-durable-json-configuration.md)
+- A store gets its record's serializer with serializer\<Foo\>(), never Foo.serializer(), which typed Detekt
+  cannot resolve. [0316](../adr/0316-reified-serializers-for-typed-detekt.md)
 - Golden files are bytes a real build wrote. Never regenerate one to make a change pass: add a new golden, since
   `assertStoredFormat` fails for any declared property no golden holds.
   [0034](../adr/0034-golden-files-pin-stored-formats.md)
@@ -195,7 +197,7 @@ read back, recovered and carried between installs.
 - Atomic JSON files: reading positions, gallery reading modes, pinned searches, the query store, tag suggestions,
   For You lane dials, the offline and download queues, and the restore and profile-removal journals.
 - Disposable: the search first page ([feed.md](feed.md)) and the For You deck in the cache directory. Statistics
-  thumbnails are private files outside it.
+  thumbnails are private files outside it, and saved rate limits are in no-backup storage ([sources.md](sources.md)).
 - An unreadable file is kept beside the original under a name holding its size and SHA-256.
 - Backups are documents in a folder the person picks; the daily backup's schedule stays in device-local preferences.
 - Never in a backup: credentials, extension trust, verdicts, picture signatures, series pages, downloads and offline

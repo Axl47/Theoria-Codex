@@ -28,7 +28,8 @@ internal fun composerSavedSearches(
     val action = when {
         editing != null -> savedSearchUpdate(state, entries, editing, applied) { saved, search -> onUpdate(saved, search); closeComposer() }
         saveable != null -> ComposerSavedSearchAction.Save(
-            suggestedName = recentSearchPresentation(saveable).title.take(MAX_SAVED_SEARCH_NAME_LENGTH),
+            suggestedName = entries.firstOrNull { it.search.replaysAs(saveable) }?.name
+                ?: recentSearchPresentation(saveable).title.take(MAX_SAVED_SEARCH_NAME_LENGTH),
             onSave = { name -> onSave(name, saveable) },
         )
         else -> null

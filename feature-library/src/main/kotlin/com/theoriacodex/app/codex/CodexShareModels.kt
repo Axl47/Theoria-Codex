@@ -25,6 +25,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.serializer
 
 @Serializable
 data class CodexShareFile(
@@ -143,7 +144,7 @@ internal fun buildCodexShareFile(title: String, posts: List<Post>): CodexShareFi
 }
 
 fun encodeCodexShareFile(title: String, posts: List<Post>): String =
-    DurableJson.encodeToString(CodexShareFile.serializer(), buildCodexShareFile(title, posts))
+    DurableJson.encodeToString(serializer<CodexShareFile>(), buildCodexShareFile(title, posts))
 
 sealed interface CodexShareRead {
     data class Parsed(val file: CodexShareFile) : CodexShareRead
