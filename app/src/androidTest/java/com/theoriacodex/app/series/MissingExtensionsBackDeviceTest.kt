@@ -225,7 +225,7 @@ private object NoExtensions : SeriesExtensions {
     override suspend fun change(id: String, sourceId: String, setting: ExtensionSetting) = emptyList<ExtensionSourceSettings>()
 }
 
-private object NoRepos : ExtensionRepos {
+internal object NoRepos : ExtensionRepos {
     override suspend fun repos() = emptyList<ExtensionRepo>()
     override suspend fun add(repos: List<NewExtensionRepo>) = emptyMap<String, String>()
     override suspend fun restore(repos: List<ExtensionRepo>) = emptyMap<String, String>()

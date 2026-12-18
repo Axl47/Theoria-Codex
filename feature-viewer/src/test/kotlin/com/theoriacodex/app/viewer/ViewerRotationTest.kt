@@ -102,7 +102,7 @@ class ViewerRotationTest {
         chrome.value = chromeVisible
         compose.setContent {
             Box(Modifier.fillMaxSize()) {
-                val offer = rememberViewerRotation(selection.value, rotation, inPictureInPicture = false, lock.value) { lock.value = it }
+                val offer = rememberViewerRotation(selection.value, rotation, lock.value) { lock.value = it }
                 ViewerRotationLockButton(selection.value, offer, chrome.value, suppressed = false, Alignment.BottomStart)
                 ViewerRotateButton(selection.value, offer, chrome.value, suppressed = false, slot = 1)
             }

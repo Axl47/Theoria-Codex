@@ -11,9 +11,12 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import com.theoriacodex.domain.series.ExtensionSetting
 import com.theoriacodex.domain.series.ExtensionSettingOption
+import java.io.File
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,6 +61,42 @@ class SourceSettingsTest {
 
         assertTrue(store.getBoolean("nsfw", false))
         assertEquals(setOf("a"), store.getStringSet("ratings", null))
+    }
+
+    @Test
+    fun `a change the store could not write is reported and not kept (ADR 0319)`() {
+        val notAFolder = File.createTempFile("not-a-folder", null)
+        val unwritable = FilePreferences(File(notAFolder, "source_7.json"))
+        val settings = SourceSettings(context, SettingsHook({ unwritable }) { screen -> screen.addPreference(SwitchPreferenceCompat(screen.context).apply { key = "data" }) })
+        val data = settings.list().single() as ExtensionSetting.Toggle
+
+        assertThrows(IOException::class.java) { settings.change(data.copy(on = true)) }
+
+        assertEquals(data, settings.list().single())
+    }
+
+    @Test
+    fun `a change a listener saved itself but the store could not write is reported and not kept (ADR 0319)`() {
+        val savesItself = listOf<(SharedPreferences, Boolean) -> Boolean>(
+            { preferences, on -> preferences.edit().putBoolean("data", on).apply(); true },
+            { preferences, on -> preferences.edit().putBoolean("data", on).commit() },
+        )
+        savesItself.forEach { save ->
+            val unwritable = FilePreferences(File(File.createTempFile("not-a-folder", null), "source_7.json"))
+            val settings = SourceSettings(context, SettingsHook({ unwritable }) { screen ->
+                screen.addPreference(
+                    SwitchPreferenceCompat(screen.context).apply {
+                        key = "data"
+                        onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, value -> save(unwritable, value as Boolean) }
+                    },
+                )
+            })
+            val data = settings.list().single() as ExtensionSetting.Toggle
+
+            assertThrows(IOException::class.java) { settings.change(data.copy(on = true)) }
+
+            assertEquals(data, settings.list().single())
+        }
     }
 
     @Test

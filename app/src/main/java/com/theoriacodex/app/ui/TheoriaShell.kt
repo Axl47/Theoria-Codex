@@ -330,6 +330,9 @@ internal class TheoriaShell(
     val navController get() = navigation.navController
     val currentSearch get() = routes.searchFor(navController.currentBackStackEntry)
     suspend fun awaitNavGraph() { navController.currentBackStackEntryFlow.first() }
+
+    fun coversCollection(): Boolean = overlays.showFollowedCreators || overlays.showSavedSearchManagement ||
+        overlays.codexActionTargetId != null || pendingSave.visible || transfers.showDownloads
     val viewerReturn = ViewerReturnTransition()
 
     fun flushPendingWrites() {

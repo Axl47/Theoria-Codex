@@ -15,4 +15,10 @@ internal class BoundedLruCache<Key, Value>(private val maxEntries: Int) {
             if (entries.size > maxEntries) entries.remove(entries.keys.first())
         }
     }
+
+    fun removeIf(key: Key, predicate: (Value) -> Boolean) {
+        synchronized(entries) {
+            if (entries[key]?.let(predicate) == true) entries.remove(key)
+        }
+    }
 }
