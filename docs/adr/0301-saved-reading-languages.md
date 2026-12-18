@@ -31,6 +31,6 @@ Storing each extension's worked-out list as its choice needs every extension loa
 
 ## Guarded by
 
-- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryTest.kt`: `saved reading languages decide what a newly turned on extension offers and leave the installed ones alone (ADR 0301)`, `every copy of an extension that is on keeps its languages, and one turned off starts from the new set (ADR 0301)`, `an extension that fails to load while the languages are saved keeps the ones it had (ADR 0301)`
+- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryLanguagesTest.kt`: `saved reading languages decide what a newly turned on extension offers and leave the installed ones alone (ADR 0301)`, `every copy of an extension that is on keeps its languages, and one turned off starts from the new set (ADR 0301)`, `an extension that fails to load while the languages are saved keeps the ones it had (ADR 0301)`
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/ExtensionsScreenTest.kt`: `saved languages show while extensions are still loading, beside the device's (ADR 0301)`, `a language ticked in the dialog stays ticked when a slow repo listing adds another (ADR 0301)`
 - `app/src/test/java/com/theoriacodex/app/di/DeviceExtensionChoicesTest.kt`: `a file written before reading languages were saved keeps every choice and reads none (ADR 0301)`

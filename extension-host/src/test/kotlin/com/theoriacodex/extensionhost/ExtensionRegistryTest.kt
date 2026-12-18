@@ -14,7 +14,6 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.MangasPage
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -609,64 +608,6 @@ class ExtensionRegistryTest {
     }
 
     @Test
-    fun `saved reading languages decide what a newly turned on extension offers and leave the installed ones alone (ADR 0301)`() = runBlocking {
-        onDevice = listOf(extension("a", signer = "key-1"), extension("b", signer = "key-1"))
-        sourcesOf = {
-            val first = if (it.packageName == "a") 1L else 4L
-            listOf(StubSource(first, "en"), StubSource(first + 1, "es"), StubSource(first + 2, "ko"))
-        }
-        registry.setOn("/a.apk", "key-1", true)
-
-        registry.setReadingLanguages(setOf("es", "ko"))
-        registry.setOn("/b.apk", "key-1", true)
-
-        assertEquals(setOf("es", "ko"), registry.readingLanguages())
-        assertEquals(listOf("custom_mihon_1", "custom_mihon_5", "custom_mihon_6"), registry.sources().map { it.key.id })
-        registry.setLanguage("/b.apk", "en", true)
-        assertEquals(setOf("en", "es", "ko"), store.choices.languages["b"])
-
-        registry.setReadingLanguages(emptySet())
-        assertEquals(listOf("custom_mihon_1", "custom_mihon_4", "custom_mihon_5", "custom_mihon_6"), registry.sources().map { it.key.id })
-    }
-
-    @Test
-    fun `every copy of an extension that is on keeps its languages, and one turned off starts from the new set (ADR 0301)`() = runBlocking {
-        val installed = extension("a", signer = "key-1")
-        val file = extension("a", signer = "key-1", apk = "/debug/a.apk", origin = ExtensionOrigin.FILE)
-        onDevice = listOf(installed, file, extension("b", signer = "key-1"))
-        sourcesOf = {
-            when {
-                it.packageName == "b" -> listOf(StubSource(7, "en"), StubSource(8, "es"))
-                it.origin == ExtensionOrigin.FILE -> listOf(StubSource(2, "es"))
-                else -> listOf(StubSource(1, "en"))
-            }
-        }
-        registry.setOn(installed.id, "key-1", true)
-        registry.setOn(file.id, "key-1", true)
-        registry.setOn("/b.apk", "key-1", true)
-        registry.setOn("/b.apk", "key-1", false)
-
-        registry.setReadingLanguages(setOf("es"))
-        registry.setOn("/b.apk", "key-1", true)
-
-        assertEquals(listOf("custom_mihon_1", "custom_mihon_2", "custom_mihon_8"), registry.sources().map { it.key.id })
-    }
-
-    @Test
-    fun `an extension that fails to load while the languages are saved keeps the ones it had (ADR 0301)`() = runBlocking {
-        onDevice = listOf(extension("a", signer = "key-1"))
-        sourcesOf = { error("Broken") }
-        registry.setOn("/a.apk", "key-1", true)
-
-        registry.setReadingLanguages(setOf("es"))
-        sourcesOf = { listOf(StubSource(1, "en"), StubSource(2, "es")) }
-        registry.setOn("/a.apk", "key-1", true)
-
-        assertEquals(listOf("custom_mihon_1"), registry.sources().map { it.key.id })
-        assertTrue(store.choices.languages.isEmpty())
-    }
-
-    @Test
     fun `an extension that is off, or a language that is, is told apart from a source no extension offers (ADR 0062)`() = runBlocking {
         onDevice = listOf(extension("a", signer = "key-1"), extension("b", signer = "key-1"), extension("c", signer = "key-1"))
         sourcesOf = { listOf(StubSource(it.packageName[0].code.toLong(), "en"), StubSource(it.packageName[0].code + 100L, "es")) }
@@ -742,9 +683,4 @@ class ExtensionRegistryTest {
 
     private fun hosted(extension: ExtensionPackage, host: HostServices): List<HostedSource> =
         sourcesOf(extension).flatMap { checkNotNull(extension.kind.adapt(it, host)) }
-
-    private fun extension(name: String, signer: String?, apk: String = "/$name.apk", origin: ExtensionOrigin = ExtensionOrigin.PACKAGE) = ExtensionPackage(
-        packageName = name, name = name, versionName = "1.0", versionCode = 1, signer = signer, apk = File(apk), origin = origin,
-        kind = MihonKind, sourceClasses = listOf(".Source"),
-    )
 }
