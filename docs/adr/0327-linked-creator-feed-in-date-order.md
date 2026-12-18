@@ -24,7 +24,8 @@ posts are shown at once, after the dated ones of their batch. A refresh, opening
 clears the results drop the held posts. Equal dates keep the order the members' pages arrived in. A member whose
 reach is already below the floor is not asked for its next page (`membersBelowFloor`, passed as
 `CreatorEffect.LoadPage.resting`): its cursor stays as it was until the others reach back that far, since every
-post it could send now would only be held.
+post it could send now would only be held. If the members asked all fail while others rest, the page still loads:
+the failed members drop out of the cursor as in any partial failure, so the resting members page again.
 
 ## Consequences
 
@@ -40,5 +41,5 @@ drops out of the cursor and so stops holding posts back.
 
 ## Guarded by
 
-- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a linked group's feed stays newest first across pages and ends with every post once (ADR 0327)`, `a linked member already below the date floor keeps its place without fetching until the others reach it (ADR 0327)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a linked group's feed stays newest first across pages and ends with every post once (ADR 0327)`, `a linked member already below the date floor keeps its place without fetching until the others reach it (ADR 0327)`, `a member that fails while the others wait below the floor drops out and lets them show (ADR 0327)`
 - Left to prose: the emulator journey `CreatorLinkJourneyTest.aLinkedGroupOpensOnItsNewestPostWhicheverProfilePostedIt` runs only after merge to `main`.
