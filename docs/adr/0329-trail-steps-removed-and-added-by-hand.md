@@ -1,4 +1,4 @@
-# 0217. A trail tag step can be removed by re-running the steps after it, and a typed tag is a new step
+# 0329. A trail tag step can be removed by re-running the steps after it, and a typed tag is a new step
 
 Status: Accepted
 
@@ -44,15 +44,15 @@ Re-running reloads each later step's first page, so removing an early step in a 
 
 ## Guarded by
 
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `removing a middle step goes back before it and re-runs the later steps in order (ADR 0217)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `a tag's trail moves are Start without a trail, then Add or Remove with Start a new trail (ADR 0217)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `a step matches its tag as the source spells it, past a first crumb with the same tag (ADR 0217)`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/tags/TagForkChipTest.kt`: `holding a forking chip offers its trail moves (ADR 0217)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `the re-run ends before a creator or Similar step (ADR 0217)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `holding a step opens its menu without going back to it, and Remove removes that step (ADR 0217)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `the trail sheet and a step menu each keep the chrome from hiding while open (ADR 0217)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `a tag picked from the add sheet opens as the next step of this level (ADR 0217)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `a short window wraps the suggestions as chips side by side (ADR 0217)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `a tall window lists the suggestions one under another (ADR 0217)`
-- `app/src/test/java/com/theoriacodex/app/ui/trails/TrailReplayTest.kt`: `the replayed step's level gets the rest of the path, and the plan holds until the open ends (ADR 0217)`
-- `app/src/test/java/com/theoriacodex/app/ui/trails/TrailReplayTest.kt`: `opening anything else from the level drops the planned replay (ADR 0217)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `removing a middle step goes back before it and re-runs the later steps in order (ADR 0329)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `a tag's trail moves are Start without a trail, then Add or Remove with Start a new trail (ADR 0329)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `a step matches its tag as the source spells it, past a first crumb with the same tag (ADR 0329)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/tags/TagForkChipTest.kt`: `holding a forking chip offers its trail moves (ADR 0329)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTest.kt`: `the re-run ends before a creator or Similar step (ADR 0329)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `holding a step opens its menu without going back to it, and Remove removes that step (ADR 0329)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `the trail sheet and a step menu each keep the chrome from hiding while open (ADR 0329)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `a tag picked from the add sheet opens as the next step of this level (ADR 0329)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `a short window wraps the suggestions as chips side by side (ADR 0329)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailTagActionsTest.kt`: `a tall window lists the suggestions one under another (ADR 0329)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/TrailReplayTest.kt`: `the replayed step's level gets the rest of the path, and the plan holds until the open ends (ADR 0329)`
+- `app/src/test/java/com/theoriacodex/app/ui/trails/TrailReplayTest.kt`: `opening anything else from the level drops the planned replay (ADR 0329)`

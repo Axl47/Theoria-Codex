@@ -16,7 +16,7 @@ import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancell
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.model.distinctByFile
+import com.theoriacodex.domain.model.groupedByFile
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import kotlinx.coroutines.CoroutineDispatcher
@@ -26,19 +26,21 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 data class SavedSearchBranch(
     val entry: SavedSearchEntry,
-    val parts: List<SavedSearchQueryBranch> = emptyList(),
+    val part: SavedSearchQueryBranch? = null,
     val requestError: String? = null,
 ) : LiveCodexBranch {
     override val id get() = entry.id
-    override val posts get() = parts.flatMap { it.posts }.distinctByFile()
-    override val canLoadMore get() = requestError == null && parts.any { it.canLoadMore }
-    override val error get() = requestError ?: parts.mapNotNull { it.error }.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    override val posts get() = part?.posts.orEmpty()
+    override val folded get() = part?.folded.orEmpty()
+    override val canLoadMore get() = requestError == null && part?.canLoadMore == true
+    override val error get() = requestError ?: part?.error
 }
 
 data class SavedSearchQueryBranch(
     val query: Query,
     val scope: SearchSourceScope,
     val posts: List<Post> = emptyList(),
+    val folded: List<Post> = emptyList(),
     val continuation: SearchContinuation? = null,
     val started: Boolean = false,
     val failures: Map<SourceKey, String> = emptyMap(),
@@ -46,6 +48,8 @@ data class SavedSearchQueryBranch(
 ) {
     val canLoadMore get() = requestError == null && continuation?.canLoadMore == true
     val error get() = requestError ?: failures.values.takeIf { it.isNotEmpty() }?.joinToString("; ")
+
+    fun withPosts(found: List<Post>): SavedSearchQueryBranch = found.groupedByFile().let { copy(posts = it.kept, folded = it.folded) }
 }
 
 class SavedSearchFeedLoader(
@@ -64,18 +68,16 @@ class SavedSearchFeedLoader(
     private fun sourcesFor(scope: SearchSourceScope) = SearchSources.of(runtime, scope, availableSources)
 
     fun sourcesOf(entries: List<SavedSearchEntry>): Set<SourceKey> =
-        entries.flatMapTo(HashSet()) { entry -> plans(entry).flatMap { sourcesFor(it.scope).enabled } }
+        entries.flatMapTo(HashSet()) { entry -> sourcesFor(plan(entry).scope).enabled }
 
     suspend fun load(branch: SavedSearchBranch, retry: Boolean): SavedSearchBranch = withContext(dispatcher) {
         runCatchingExceptionsPreservingCancellation {
             withTimeoutOrNull(15_000L) {
-                val parts = branch.parts.ifEmpty { plans(branch.entry) }
-                branch.copy(parts = parts.mapConcurrent(concurrency = 2) { part ->
-                    when {
-                        retry && (part.error != null || branch.requestError != null) -> retry(part)
-                        !retry && (!part.started || part.canLoadMore) -> advance(part)
-                        else -> part
-                    }
+                val part = branch.part ?: plan(branch.entry)
+                branch.copy(part = when {
+                    retry && (part.error != null || branch.requestError != null) -> retry(part)
+                    !retry && (!part.started || part.canLoadMore) -> advance(part)
+                    else -> part
                 }, requestError = null)
             } ?: branch.copy(requestError = "Saved search timed out")
         }.getOrElse { error ->
@@ -83,12 +85,12 @@ class SavedSearchFeedLoader(
         }
     }
 
-    private fun plans(entry: SavedSearchEntry): List<SavedSearchQueryBranch> {
+    private fun plan(entry: SavedSearchEntry): SavedSearchQueryBranch {
         val search = entry.newestFirst().search
-        return listOf(SavedSearchQueryBranch(search.query,
+        return SavedSearchQueryBranch(search.query,
             if (search.kind == RecentSearchKind.MULTI_SEARCH) SearchSourceScope.fromSources(search.sources)
             else SearchSourceScope.fromQuery(search.query),
-        ))
+        )
     }
 
     private suspend fun advance(part: SavedSearchQueryBranch): SavedSearchQueryBranch {
@@ -97,9 +99,9 @@ class SavedSearchFeedLoader(
             val sources = sourcesFor(part.scope)
             when (val result = if (listingOnly) coordinator.listInitial(part.query, part.scope, sources) else coordinator.executeInitial(part.query, part.scope, sources)) {
                 is SearchExecutionResult.Success -> part.copy(
-                    posts = result.posts.keptByMedia(part.query).distinctByFile(), continuation = result.continuation,
+                    continuation = result.continuation,
                     started = true, failures = failures(emptyMap(), result.statuses), requestError = null,
-                )
+                ).withPosts((result.posts + result.folded).keptByMedia(part.query))
                 is SearchExecutionResult.Failure -> part.copy(
                     continuation = result.continuation, started = result.continuation != null,
                     failures = failures(part.failures, result.statuses), requestError = result.message,
@@ -139,8 +141,8 @@ class SavedSearchFeedLoader(
                         failedSources = before.failedSources - retriedSource,
                     )
                 }
-                copy(posts = (posts + result.posts.keptByMedia(query)).distinctByFile(), continuation = next,
-                    failures = failures(failures, result.statuses), requestError = null)
+                copy(continuation = next, failures = failures(failures, result.statuses), requestError = null)
+                    .withPosts(posts + folded + (result.posts + result.folded).keptByMedia(query))
             }
         }
 

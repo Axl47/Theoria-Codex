@@ -132,7 +132,7 @@ A Triage deck:
 
 ### Cards and autoplay
 
-- Every visible animated or video card autoplays. Media is visible while placed and partly inside both its feed
+- Every visible animated or video card autoplays, except a Pixiv animation whose frame list waits out a rate limit ([0112](../adr/0112-pixiv-ugoira-playback.md)). Media is visible while placed and partly inside both its feed
   viewport and the window. [0216](../adr/0216-feed-cards-skip-parent-passes.md) [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md)
 - Card video uses TextureView, not SurfaceView. [0307](../adr/0307-feed-cards-stay-on-textureview.md)
 - While a card's video plays in a feed that stands still, the window asks for 60 Hz until any input or another window takes focus. [0317](../adr/0317-standing-feed-asks-for-60-hz.md)

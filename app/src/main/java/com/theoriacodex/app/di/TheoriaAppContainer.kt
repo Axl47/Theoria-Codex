@@ -336,6 +336,7 @@ internal class DefaultTheoriaAppContainer(
         metadataCache = pixivUgoiraMetadataCache,
         downloadClient = httpClients.downloads,
         retiredArchiveDirectory = File(appContext.cacheDir, "theoria_codex/pixiv/ugoira"),
+        outages = hostOutages,
     )
     private val allPotentialSourceRegistry = RealAdapterRegistry(
         credentialsProvider = accountStore,

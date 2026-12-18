@@ -1,6 +1,7 @@
 package com.theoriacodex.app.ui
 
 import com.theoriacodex.app.imagelookup.ImageLookupHost
+import com.theoriacodex.data.repository.unitNewCount
 import android.net.Uri
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -222,7 +223,7 @@ private fun ShellOverlaySheets(shell: TheoriaShell) {
                 shell.savedSearches, restore, { shell.feedFabRestoreRegistry.update(context, it) },
                 shell.savedSearchActions,
                 onDismiss = { overlays.showSavedSearchManagement = false },
-                newCounts = news.marks.mapValues { it.value.newPostCount },
+                newCounts = news.marks.mapValues { it.value.unitNewCount() },
             )
         }
     }

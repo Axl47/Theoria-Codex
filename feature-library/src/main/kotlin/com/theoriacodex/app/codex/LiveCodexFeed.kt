@@ -37,7 +37,7 @@ data class LiveCodexFeedState(
     val refreshFailedOnly: Boolean = false,
     val generation: Long = 0,
     val loadedAtEpochMs: Long? = null,
-    val represents: Map<PostId, Set<PostId>> = emptyMap(),
+    val copies: Map<PostId, Set<PostId>> = emptyMap(),
     val kept: CachedFirstPage = CachedFirstPage.NONE,
 )
 
@@ -83,6 +83,7 @@ interface LiveCodexFeedOwner {
 internal interface LiveCodexBranch {
     val id: String
     val posts: List<Post>
+    val folded: List<Post> get() = emptyList()
     val canLoadMore: Boolean
     val error: String?
 }
@@ -320,7 +321,7 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
             refreshFailedOnly = errors.isNotEmpty(),
             generation = generation,
             loadedAtEpochMs = loadedAt,
-            represents = grouped.folded,
+            copies = grouped.copies,
             kept = kept.page,
         )
     }
@@ -344,7 +345,8 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
         val left = kept.left.associateBy(Post::id)
         val fresh = branches.values.flatMap { it.posts }.map { post -> left[post.id]?.let(post::withPictureHashOf) ?: post }
         val freshIds = fresh.mapTo(HashSet(), Post::id)
-        val grouped = (fresh + kept.left.filter { it.id !in freshIds && kept.allows(it) }).sortedBy { shown[it.id] ?: Int.MAX_VALUE }.groupedByFile()
+        val listed = (fresh + kept.left.filter { it.id !in freshIds && kept.allows(it) }).sortedBy { shown[it.id] ?: Int.MAX_VALUE }
+        val grouped = (listed + branches.values.flatMap { it.folded }).groupedByFile()
         val posts = grouped.kept
         posts.forEach { post -> slots.getOrPut(post.id) { FeedSlot(batch, post.createdAtEpochMs) } }
         if (posts.isNotEmpty()) kept.end()
@@ -360,7 +362,7 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
             refreshFailedOnly = loadErrors.isEmpty() && errors.isNotEmpty() && errors.keys.all(loadedOnce::contains),
             generation = generation,
             loadedAtEpochMs = loadedAt,
-            represents = grouped.folded,
+            copies = grouped.copies,
         )
     }
 
