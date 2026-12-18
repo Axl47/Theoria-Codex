@@ -52,7 +52,6 @@ import com.theoriacodex.domain.series.languageName
 
 @Composable
 internal fun BrowseBody(
-    state: SeriesTabState,
     content: SeriesTabContent,
     grid: LazyGridState,
     supportsLatest: Boolean,
@@ -74,7 +73,7 @@ internal fun BrowseBody(
             if (browse != null) {
                 BrowseHeader(
                     browse = browse,
-                    kind = state.browseKind,
+                    kind = content.browseKind,
                     latest = supportsLatest,
                     onPick = { picking = true },
                     onChoose = onChoose,
