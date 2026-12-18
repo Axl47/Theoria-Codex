@@ -172,6 +172,7 @@ private fun CodexDetailEntry(
                 onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
                 onOpenViewer = shell::openCodexViewer,
                 onOpenCodexActions = shell.overlays::openCollectionActions,
+                onMoreLike = shell::moreLikeCodex,
                 resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
                 onGoToSearch = { shell.showSearch() },
             )

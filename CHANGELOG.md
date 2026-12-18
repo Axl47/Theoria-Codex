@@ -17,7 +17,7 @@
 - For You now favours what you did lately: likes, saves and searches fade over about two months, so a tag liked three times lately now scores higher than one liked ten times six months ago. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
 - Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, without hiding the tag. It applies to the cards still to come.
 - Stills only in For You's Filters shows pictures without animation, next to Animated only.
-- More like this Codex, in any Codex's actions and on the Followed and Searches pages, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike when it is a saved Codex.
+- More like this Codex, in any Codex's actions, on the Followed and Searches pages and as More like this behind ⋮ on their Saved shelves, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike when it is a saved Codex.
 - Tap the Viewer title to revisit earlier trail steps. Save search and Open in Search sit beside the title. Back from Search returns to the same trail or series page.
 - Choose Select several to search a group of sites without changing your defaults. If only some sites respond, tap the source count to retry the ones that failed.
 - Followed creators and saved searches are now checked in the background together with your series, and the Inbox button in Library › Saved lists everything new in one place, with a single "New posts" notification for creators and searches.
