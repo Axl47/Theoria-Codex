@@ -262,7 +262,7 @@ class PixivUgoiraClientTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `decoded playbacks past the cache's bytes evict the least recently used one`() = runIo {
-        val client = sizedPlaybackClient(mapOf("a" to 2, "b" to 2, "c" to 2), maxBytes = 2 * frameBytes(2) + frameBytes(2) / 2)
+        val client = sizedPlaybackClient(mapOf("a" to 2, "b" to 2, "c" to 2, "d" to 3), maxBytes = 2 * frameBytes(2) + frameBytes(2) / 2)
         client.load("a", UgoiraSizeBucket.CARD).getOrThrow()
         client.load("b", UgoiraSizeBucket.CARD).getOrThrow()
         assertNotNull(client.cached("a", UgoiraSizeBucket.CARD))
@@ -273,6 +273,13 @@ class PixivUgoiraClientTest {
         assertNull(client.cached("b", UgoiraSizeBucket.CARD))
         assertNotNull(client.cached("c", UgoiraSizeBucket.CARD))
         assertEquals(2 * frameBytes(2), client.cachedDecodedBytes())
+
+        client.load("d", UgoiraSizeBucket.CARD).getOrThrow()
+
+        assertNull(client.cached("a", UgoiraSizeBucket.CARD))
+        assertNull(client.cached("c", UgoiraSizeBucket.CARD))
+        assertNotNull(client.cached("d", UgoiraSizeBucket.CARD))
+        assertEquals(frameBytes(3), client.cachedDecodedBytes())
     }
 
     @Test
@@ -287,6 +294,10 @@ class PixivUgoiraClientTest {
         assertNull(client.cached("large", UgoiraSizeBucket.CARD))
         assertNotNull(client.cached("small", UgoiraSizeBucket.CARD))
         assertEquals(frameBytes(2), client.cachedDecodedBytes())
+
+        val fitting = sizedPlaybackClient(mapOf("large" to 8), maxBytes = frameBytes(8))
+        fitting.load("large", UgoiraSizeBucket.CARD).getOrThrow()
+        assertNotNull(fitting.cached("large", UgoiraSizeBucket.CARD))
     }
 
     private fun frameBytes(sidePx: Int): Long = sidePx.toLong() * sidePx * 4
