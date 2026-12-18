@@ -95,6 +95,7 @@
 - A Pixiv animation paused while Pixiv says "too many requests" now starts by itself once the wait is over, without scrolling away and back.
 - Searches: swiping through a saved search's new posts now also clears the copies of the same picture that the search had folded into each card, so they no longer stay new.
 - Searches: an Animated saved search no longer drops an animated post because a still copy of the same picture was found first and then hidden.
+- A GIF downloading over several connections no longer fails when the network drops them all at once.
 - Opening or saving a saved video post again from search no longer replaces its saved video with the site's short preview clip.
 - Saving a video from the Viewer before its full version has loaded saves the full video, not the short preview clip some sites list in its place.
 - Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.
