@@ -17,7 +17,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
@@ -48,21 +47,15 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 
-internal data class ViewerPageShape(val aspectRatio: Float, val moves: Boolean)
-
 internal class ViewerImageSession {
     val loadedLocations = mutableSetOf<String>()
     val recoveryRequests = mutableSetOf<String>()
     val stills = mutableStateSetOf<ImageRef>()
-    val shapes = mutableStateMapOf<ImageRef, ViewerPageShape>()
-    val failedImages = mutableStateSetOf<ImageRef>()
-
-    fun record(media: ImageRef, shape: ViewerPageShape) {
-        if (shapes[media] != shape) shapes[media] = shape
-    }
 
     fun isAnimated(kind: ViewerMediaKind, media: ImageRef): Boolean = kind.animated && media !in stills
 }
+
+import kotlin.math.roundToInt
 
 @Composable
 internal fun ViewerImageRenderer(
@@ -98,13 +91,13 @@ internal fun ViewerImageRenderer(
     }
     ViewerImageUpgrade(candidates, state, post.id.source, imageSession, pageWidthPx)
     val onReady = { state.ready(location, imageSession, events) }
-    val onError = { error: Throwable -> state.failed(error, post, media, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
+    val onError = { error: Throwable -> state.failed(error, post, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!state.visible) ViewerLoadingPreview(post, media, mediaModifier)
         key(generation) {
             when {
                 animated && location != null -> {
-                    val decoded = rememberDecodedMotion(key, media, imageSession, onDecodedMotion)
+                    val decoded = rememberDecodedMotion(key, events, onDecodedMotion)
                     ViewerAnimatedWebPPlayer(
                         sourceKey = post.id.source, location = location,
                         contentDescription = description,
@@ -116,7 +109,7 @@ internal fun ViewerImageRenderer(
                     )
                 }
                 model != null -> {
-                    val decoded = rememberDecodedMotion(key, media, imageSession, onDecodedMotion)
+                    val decoded = rememberDecodedMotion(key, events, onDecodedMotion)
                     AsyncImage(
                         model = model, contentDescription = description,
                         modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
@@ -143,7 +136,7 @@ internal fun ViewerImageRenderer(
 
 @Composable
 private fun rememberDecodedMotion(
-    key: ViewerMediaKey, media: ImageRef, session: ViewerImageSession, onDecodedMotion: (Boolean?) -> Unit,
+    key: ViewerMediaKey, events: ViewerRendererEvents, onDecodedMotion: (Boolean?) -> Unit,
 ): (Drawable) -> Unit {
     var moves by remember(key.toString()) { mutableStateOf<Boolean?>(null) }
     val report by rememberUpdatedState(onDecodedMotion)
@@ -154,10 +147,12 @@ private fun rememberDecodedMotion(
     return {
         moves = it is Animatable
         if (it.intrinsicWidth > 0 && it.intrinsicHeight > 0) {
-            session.record(media, ViewerPageShape(it.intrinsicWidth.toFloat() / it.intrinsicHeight, it is Animatable))
+            events.onDecodedShape(roundedRatio(it.intrinsicWidth, it.intrinsicHeight), it is Animatable)
         }
     }
 }
+
+private fun roundedRatio(width: Int, height: Int): Float = (width * 1000f / height).roundToInt() / 1000f
 
 private class ViewerImageState {
     var index by mutableIntStateOf(0)
@@ -172,7 +167,7 @@ private class ViewerImageState {
     }
 
     fun failed(
-        error: Throwable, post: Post, media: ImageRef, key: ViewerMediaKey, candidate: MediaDeliveryCandidate?, count: Int,
+        error: Throwable, post: Post, key: ViewerMediaKey, candidate: MediaDeliveryCandidate?, count: Int,
         session: ViewerImageSession, onRecovery: ((Post, ImageRef) -> Unit)?, events: ViewerRendererEvents,
     ) {
         val recoveryKey = "${post.id.source.id}:${post.id.sourcePostId}:${key.mediaIndex}:${candidate?.location}"
@@ -183,7 +178,6 @@ private class ViewerImageState {
         if (!visible && index < count - 1) index += 1
         else if (!visible) {
             com.theoriacodex.domain.diagnostics.Diagnostics.report("viewer-image", "${post.id.source.id} image failed to load", error)
-            session.failedImages += media
             events.onError(error.message ?: "Could not load image")
         }
     }

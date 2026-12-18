@@ -217,9 +217,9 @@ private fun ViewerPostPage(
         return ViewerVerticalPostPage(postPage, pageState, frame, screen, controls, swipe, dismissDrag, readReturnProgress, host, config)
     }
     val knownDurationMs by remember(post, host.durations) { host.durations.observe(post) }.collectAsStateWithLifecycle(null)
-    val units = rememberViewerUnits(pageState, config.shownPageLayout(post.id, frame), screen.imageSession, swipe.settling || swipe.dragging)
+    val units = rememberViewerUnits(pageState, config.shownPageLayout(post.id, frame), swipe.settling || swipe.dragging)
     val plan = config.mediaPagerPlan(pageState, units, postPage, frame, screen)
-    val mediaPagerState = rememberMediaPager(screen, post.id, units, plan)
+    val mediaPagerState = rememberMediaPager(screen, post.id, units, plan, swiping = swipe.settling || swipe.dragging)
     ViewerPostPageEffects(postPage, post, pageState, units, plan.restingPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
     val pageTurn = rememberViewerPageTurn(config.readingModeOf(pageState, frame.uiState.series), pageState.media.size, frame, swipe)
     HorizontalPager(
@@ -227,6 +227,7 @@ private fun ViewerPostPage(
         userScrollEnabled = false,
         reverseLayout = pageTurn.mode.reversed,
         modifier = Modifier.fillMaxSize(),
+        key = units::leadOf,
     ) { unit ->
         val mediaPage = units.leadOf(unit)
         if (mediaPage >= pageState.media.size) return@HorizontalPager ViewerChapterCardPage(
@@ -240,7 +241,12 @@ private fun ViewerPostPage(
         ViewerMediaPage(
             post = post,
             media = media,
-            partner = host.rememberSpreadPartner(frame, post, pageState, units.partnerOf(unit), controls),
+            spread = units.partnerOf(unit)?.let { partner ->
+                ViewerSpread(
+                    host.rememberSpreadPartner(frame, post, pageState, partner, controls), spreadRatios(pageState, mediaPage, partner),
+                    pageTurn.mode.reversed,
+                )
+            },
             returnProgress = if (active) readReturnProgress else restingReturnProgress,
             dismissDrag = dismissDrag.takeIf { active },
             mediaIndex = mediaPage,
@@ -276,10 +282,9 @@ private fun ViewerScreenHost.rememberSpreadPartner(
     frame: ViewerFrame,
     post: Post,
     pageState: ViewerPageState,
-    index: Int?,
+    index: Int,
     controls: ViewerControls,
-): ViewerSpreadPartner? {
-    if (index == null) return null
+): ViewerSpreadPartner {
     val media = pageState.media[index]
     val key = ViewerMediaKey(post.id, index)
     val events = rememberPageEvents(frame, key, media.loadGeneration, controls, post, media.ref)
@@ -290,11 +295,16 @@ private fun ViewerScreenConfig.shownPageLayout(postId: PostId, frame: ViewerFram
     pageLayouts[postId]?.takeIf { frame.isLandscape } ?: PageLayout.SINGLE
 
 @Composable
-private fun rememberMediaPager(screen: ViewerScreenState, postId: PostId, units: ViewerUnits, plan: ViewerMediaPagerPlan): PagerState {
+private fun rememberMediaPager(screen: ViewerScreenState, postId: PostId, units: ViewerUnits, plan: ViewerMediaPagerPlan, swiping: Boolean): PagerState {
     val state = rememberPagerState(
         initialPage = screen.pendingMediaJumpByPost[postId]?.let(units::unitOf) ?: plan.restingPage,
         pageCount = { plan.pageCount },
     )
+    val pagedBy = remember(state) { arrayOf(units) }
+    if (pagedBy[0] != units) {
+        pagedBy[0] = units
+        if (!swiping) state.requestScrollToPage(plan.restingPage)
+    }
     DisposableEffect(postId, state, units) {
         val shown = ViewerMediaPager(state, units)
         screen.mediaPagers[postId] = shown

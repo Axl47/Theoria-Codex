@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerMediaError
+import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
@@ -79,6 +82,54 @@ class ViewerSpreadTest {
         val first = compose.onNodeWithContentDescription("spreads, page 1").fetchSemanticsNode().boundsInRoot
         val second = compose.onNodeWithContentDescription("spreads, page 2").fetchSemanticsNode().boundsInRoot
         assertTrue("$first $second", first.left >= second.right - 1f)
+    }
+
+    @Test
+    fun `pages stay paired under the finger until the turn ends (ADR 0328)`() {
+        show(widths = listOf(40, 40, 40, 40), layout = PageLayout.SPREAD)
+        assertShown(selected = 0, label = "1–2 / 4")
+        compose.onRoot().performTouchInput {
+            down(Offset(width * 0.8f, centerY))
+            moveTo(Offset(width * 0.4f, centerY))
+        }
+        settle()
+        fail(page = 3)
+        compose.onNodeWithContentDescription("spreads, page 4").assertExists()
+        compose.onRoot().performTouchInput {
+            moveTo(Offset(width * 0.2f, centerY))
+            up()
+        }
+        settle()
+        assertShown(selected = 2, label = "3 / 4")
+    }
+
+    @Test
+    fun `a page that has failed stays single after a retry and a refreshed address (ADR 0328)`() {
+        show(widths = listOf(40, 40), layout = PageLayout.SPREAD)
+        assertShown(selected = 0, label = "1–2 / 2")
+        fail(page = 1)
+        assertShown(selected = 0, label = "1 / 2")
+        turn(forward = true)
+        compose.runOnIdle { state.onAction(ViewerAction.RetryMedia) }
+        turn(forward = false)
+        assertShown(selected = 0, label = "1 / 2")
+        compose.runOnIdle {
+            val post = state.value.currentPage!!.post
+            val moved = post.media.map { it.copy(localPath = null, url = File(it.localPath!!).toURI().toString()) }
+            state.onAction(ViewerAction.ResolutionCompleted(state.value.session!!, post.copy(media = moved, full = moved.first())))
+        }
+        settle()
+        assertShown(selected = 0, label = "1 / 2")
+    }
+
+    private fun fail(page: Int) {
+        compose.runOnIdle {
+            val key = ViewerMediaKey(id, page)
+            val generation = state.value.currentPage!!.media[page].loadGeneration
+            val error = ViewerMediaError.Recoverable(key, "Could not load this page")
+            state.onAction(ViewerAction.MediaFailed(state.value.session!!, error, generation))
+        }
+        settle()
     }
 
     private fun turn(forward: Boolean) {

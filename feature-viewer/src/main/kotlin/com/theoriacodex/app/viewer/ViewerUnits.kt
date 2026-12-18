@@ -3,10 +3,7 @@ package com.theoriacodex.app.viewer
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.structuralEqualityPolicy
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaState
 import com.theoriacodex.app.viewer.state.ViewerPageState
@@ -41,24 +38,15 @@ internal fun unitsOf(page: ViewerPageState?): ViewerUnits = viewerUnits(page?.me
 
 private const val PORTRAIT_MAX_ASPECT_RATIO = 1f
 
-private fun pairable(media: ViewerMediaState, session: ViewerImageSession): Boolean {
-    if (media.kind != ViewerMediaKind.IMAGE || media.failure != null || media.ref in session.failedImages) return false
-    val shape = session.shapes[media.ref] ?: return true
+private fun pairable(media: ViewerMediaState): Boolean {
+    if (media.kind != ViewerMediaKind.IMAGE || media.everFailed || media.failure != null) return false
+    val shape = media.shape ?: return true
     return !shape.moves && shape.aspectRatio <= PORTRAIT_MAX_ASPECT_RATIO
 }
 
 @Composable
-internal fun rememberViewerUnits(
-    page: ViewerPageState,
-    layout: PageLayout,
-    session: ViewerImageSession,
-    held: Boolean,
-): ViewerUnits {
-    val current by remember(page.media, layout) {
-        derivedStateOf(structuralEqualityPolicy()) {
-            viewerUnits(page.media.size, layout) { pairable(page.media[it], session) }
-        }
-    }
+internal fun rememberViewerUnits(page: ViewerPageState, layout: PageLayout, held: Boolean): ViewerUnits {
+    val current = remember(page.media, layout) { viewerUnits(page.media.size, layout) { pairable(page.media[it]) } }
     val shown = remember(layout) { arrayOf(current) }
     if (!held || shown[0].mediaCount != page.media.size) shown[0] = current
     return shown[0]

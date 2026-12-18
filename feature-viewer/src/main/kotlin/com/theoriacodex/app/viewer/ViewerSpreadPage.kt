@@ -10,6 +10,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
+import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 
@@ -19,8 +20,8 @@ internal class ViewerSpread(val partner: ViewerSpreadPartner, val aspectRatios: 
     val aspectRatio: Float get() = aspectRatios.sum()
 }
 
-internal fun ViewerSpreadPartner.spreadWith(media: ImageRef, session: ViewerImageSession, pageTurn: ViewerPageTurn?) =
-    ViewerSpread(this, listOf(media, this.media).map { session.shapes[it]?.aspectRatio ?: UNKNOWN_PAGE_ASPECT_RATIO }, pageTurn?.mode?.reversed == true)
+internal fun spreadRatios(page: ViewerPageState, first: Int, second: Int): List<Float> =
+    listOf(first, second).map { page.media[it].shape?.aspectRatio ?: UNKNOWN_PAGE_ASPECT_RATIO }
 
 private const val UNKNOWN_PAGE_ASPECT_RATIO = 0.7f
 

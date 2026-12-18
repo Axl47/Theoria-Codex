@@ -20,6 +20,8 @@ enum class ViewerMediaKind(
     UNKNOWN,
 }
 
+data class ViewerPageShape(val aspectRatio: Float, val moves: Boolean)
+
 data class ViewerMediaState(
     val key: ViewerMediaKey,
     val ref: ImageRef,
@@ -30,6 +32,8 @@ data class ViewerMediaState(
     val durationMs: Long? = null,
     val decodedStill: Boolean = false,
     val failure: ViewerMediaError? = null,
+    val shape: ViewerPageShape? = null,
+    val everFailed: Boolean = false,
 ) {
     init {
         require(loadGeneration >= 0L) { "Viewer media load generation must not be negative" }

@@ -117,7 +117,7 @@ internal fun ViewerMediaPage(
     dismissDrag: ViewerDismissDrag? = null,
     onPassiveInteraction: () -> Unit = {},
     pageTurn: ViewerPageTurn? = null,
-    partner: ViewerSpreadPartner? = null,
+    spread: ViewerSpread? = null,
 ) {
     val key = ViewerMediaKey(post.id, mediaIndex)
     val kind = remember(post, media, pixivUgoiraClient != null) { viewerRendererMediaKind(post, media, pixivUgoiraClient != null) }
@@ -129,7 +129,6 @@ internal fun ViewerMediaPage(
     DisposableEffect(holdScrub) { onDispose { holdScrub?.abandon() } }
     val transformModifier = remember(transform) { viewerContentTransform(transform) }
     var pageSize by remember { mutableStateOf(IntSize.Zero) }
-    val spread = partner?.spreadWith(media, imageSession, pageTurn)
     val transformAspectRatio = if (controls.fillScreen) null else spread?.aspectRatio ?: viewerMediaAspectRatio(post, media)
     val overlayAspectRatio = if (controls.fillScreen) null else spread?.aspectRatio ?: viewerAspectRatio(post)
     val transformBounds = with(LocalDensity.current) {

@@ -47,6 +47,7 @@ data class ViewerRendererEvents(
     val onPlaybackLooped: () -> Unit = {},
     val onClipRangeChanged: (EpisodeClipRange) -> Unit = {},
     val onDecodedStill: () -> Unit = {},
+    val onDecodedShape: (aspectRatio: Float, moves: Boolean) -> Unit = { _, _ -> },
 ) {
     companion object {
         fun feedCard(onDurationKnown: (Long) -> Unit) = ViewerRendererEvents(
