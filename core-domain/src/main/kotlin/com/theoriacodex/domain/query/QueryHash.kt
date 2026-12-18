@@ -4,15 +4,14 @@ import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
-import com.theoriacodex.domain.model.RetiredQueryField
 import com.theoriacodex.domain.model.SearchTerm
 import java.util.Locale
 
 object QueryHash {
     private const val VERSION = "v3"
+    private const val RETIRED_SCORE = "none"
     private val whitespace = Regex("\\s+")
 
-    @OptIn(RetiredQueryField::class)
     fun from(query: Query): String {
         val mode = when (val modeValue = query.mode) {
             QueryMode.Unified -> "unified"
@@ -35,8 +34,7 @@ object QueryHash {
             is DateRange.Between -> "${range.fromEpochMs ?: "-"}:${range.toEpochMs ?: "-"}"
             is DateRange.LastDays -> "last:${range.days}d"
         }
-        val score = query.minScore?.toString() ?: "none"
-        val parts = listOf(VERSION, mode, terms, query.sort.name, date, score)
+        val parts = listOf(VERSION, mode, terms, query.sort.name, date, RETIRED_SCORE)
         val media = if (query.media == MediaFilter.ANIMATED) listOf("media=animated") else emptyList()
         return (parts + media).joinToString("|")
     }

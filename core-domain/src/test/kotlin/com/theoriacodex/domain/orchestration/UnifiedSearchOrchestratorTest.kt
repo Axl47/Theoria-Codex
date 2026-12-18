@@ -196,7 +196,6 @@ class UnifiedSearchOrchestratorTest {
             excludeTerms = emptyList(),
             sort = SortMode.TOP,
             dateRange = null,
-            minScore = null,
         )
         val orchestrator = testOrchestrator(
             adaptersBySource = mapOf(
@@ -343,7 +342,6 @@ class UnifiedSearchOrchestratorTest {
             ),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
 
         orchestrator.search(
@@ -376,7 +374,6 @@ class UnifiedSearchOrchestratorTest {
             excludeTerms = listOf(SearchTerm("nsfw")),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
 
         val result = orchestrator.search(
@@ -589,7 +586,6 @@ class UnifiedSearchOrchestratorTest {
             excludeTerms = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 

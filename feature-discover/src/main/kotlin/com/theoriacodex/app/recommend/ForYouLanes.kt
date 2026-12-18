@@ -136,7 +136,7 @@ private fun List<LaneSeed>.inTurnBySource(): List<LaneSeed> {
 
 private fun forYouBaseQuery(sort: SortMode): Query = Query(
     mode = QueryMode.Unified, includeTags = emptyList(), excludeTags = emptyList(),
-    sort = sort, dateRange = null, minScore = null,
+    sort = sort, dateRange = null,
 )
 
 private const val LANE_LIMIT = 6
