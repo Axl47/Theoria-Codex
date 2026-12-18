@@ -46,6 +46,7 @@
 
 ### Changed
 
+- A feed standing still while its videos play now refreshes the screen 60 times a second instead of 120, so it does about half the drawing; touching the screen brings back the full rate at once, and videos play as before.
 - For You: after liking or saving many cards inside a focus, the Mix adds similar posts for the last three only, once you return to it, instead of for every one.
 - GIFs you scroll back to are loaded again far less often: up to 256 of them, 512 MB in all, stay on the phone, up from 64 and 128 MB.
 - Touching a gallery that will open on a saved video page starts connecting for that page, not only for its first one.
