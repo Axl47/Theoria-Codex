@@ -4,7 +4,11 @@ import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
+import java.lang.reflect.Modifier
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,6 +35,8 @@ class ProviderHealthReportJsonTest {
                     checkName = "newest-search",
                     status = ProviderHealthStatus.OK,
                     latencyMs = 1L,
+                    failureReason = SourceFailureReason.PARSE,
+                    message = "odd",
                     checkedAtEpochMs = 2L,
                     includeTags = listOf("a"),
                     includeTerms = listOf(SearchTerm("najar", SearchFacet.ARTIST, "artist"), SearchTerm("b")),
@@ -47,13 +53,22 @@ class ProviderHealthReportJsonTest {
              "results":[{"source":"HITOMI","checkName":"source-probe","status":"FAILED","latencyMs":12,
                "failureReason":"NETWORK","message":"failed=1 <x>","checkedAtEpochMs":3}],
              "probeResults":[{"source":"HITOMI","checkName":"newest-search","status":"OK","latencyMs":1,
-               "checkedAtEpochMs":2,"includeTags":["a"],
+               "failureReason":"PARSE","message":"odd","checkedAtEpochMs":2,"includeTags":["a"],
                "includeTerms":[{"value":"najar","facet":"ARTIST","sourceNamespace":"artist"},{"value":"b","facet":"TAG"}],
                "autocompletePrefix":"na","itemCount":4,"samplePostId":"7","requestUrl":"https://x/?a=1&b=2"}]}
         """
 
-        assertEquals(Json.parseToJsonElement(expected), Json.parseToJsonElement(providerHealthReportJson(report)))
+        val written = Json.parseToJsonElement(providerHealthReportJson(report)).jsonObject
+        assertEquals(Json.parseToJsonElement(expected), written)
+        assertEquals(fieldNames(ProviderHealthReport::class.java), written.keys)
+        assertEquals(fieldNames(ProviderHealthCheckResult::class.java), written.firstKeys("results"))
+        assertEquals(fieldNames(ProviderProbeStepResult::class.java), written.firstKeys("probeResults"))
     }
+
+    private fun fieldNames(type: Class<*>): Set<String> =
+        type.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }.map { it.name }.toSet()
+
+    private fun JsonObject.firstKeys(name: String): Set<String> = getValue(name).jsonArray.first().jsonObject.keys
 
     @Test
     fun `probe cases ignore unknown keys and take nulls and missing keys as their defaults`() {
