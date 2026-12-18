@@ -20,7 +20,7 @@ adb_run() {
 # A force-stop's PACKAGE_RESTARTED broadcast cancels the package's jobs and notifications whenever it is delivered,
 # which on a freshly booted emulator can be seconds later, after the next launch has scheduled them.
 wait_for_broadcasts() {
-  adb_run shell am wait-for-broadcast-barrier --flush-broadcast-loopers > /dev/null
+  adb_run shell am wait-for-broadcast-barrier --flush-broadcast-loopers --flush-application-threads > /dev/null
 }
 
 wait_for_process() {
