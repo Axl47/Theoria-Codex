@@ -7,6 +7,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.sources.http.SourceByteRange
 import com.theoriacodex.sources.http.SourceByteResponse
 import com.theoriacodex.sources.http.SourceHttpClient
+import com.theoriacodex.sources.http.isRateLimitHold
 import kotlin.coroutines.cancellation.CancellationException
 
 class BoundedMediaDurationProbe(
@@ -37,7 +38,8 @@ class BoundedMediaDurationProbe(
             throw cancelled
         } catch (_: DurationProbeThrottled) {
             retryable(MediaDurationFailureReason.RATE_LIMITED)
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure.isRateLimitHold) throw failure
             retryable(MediaDurationFailureReason.TRANSPORT_FAILURE)
         }
     }

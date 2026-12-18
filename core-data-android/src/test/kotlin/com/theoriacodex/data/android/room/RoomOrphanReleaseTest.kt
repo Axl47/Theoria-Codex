@@ -78,7 +78,7 @@ class RoomOrphanReleaseTest {
                 repository.addItems("other", listOf(post("p")))
                 sign(post("p"))
                 val cleaned = repository.cleanCodex(CodexCleaningRequest(profile, "kept", setOf("other")))
-                repository.deleteCodexForUndo("other")
+                repository.deleteCodex("other")
                 suspend { repository.restoreCleanedCodex(cleaned) }
             },
             {

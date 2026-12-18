@@ -363,10 +363,10 @@ class BenchmarkResultsTest(unittest.TestCase):
         with self.assertRaisesRegex(benchmark.EvidenceError, "Archived report changed"):
             benchmark.load_run(candidate)
 
-    def test_default_contract_requires_all_nine_full_scenarios_and_cost_dimensions(self) -> None:
+    def test_default_contract_requires_all_ten_full_scenarios_and_cost_dimensions(self) -> None:
         contract = benchmark.default_contract()
         benchmark.validate_contract(contract)
-        self.assertEqual(9, len(contract["scenarios"]))
+        self.assertEqual(10, len(contract["scenarios"]))
         aged = {metric["name"] for metric in contract["scenarios"]["agedStatisticsViewerSwipes"]["metrics"]}
         self.assertTrue({"frameDurationCpuMsFixture", "frameOverrunMsFixture", "memoryFixtureRssAnonMaxKb", "statisticsWriteCount"}.issubset(aged))
         self.assertEqual(10, contract["scenarios"]["coldStartup"]["iterations"])

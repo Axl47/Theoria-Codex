@@ -10,6 +10,10 @@ import com.theoriacodex.app.media.gif.decodeAll
 import com.theoriacodex.app.media.gif.randomGif
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import java.io.IOException
+import kotlin.random.Random
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,6 +48,45 @@ class StreamedViewerGifTest {
         assertTrue(complete.complete)
         assertFalse(complete.stalled(complete.durationMs - 1, playing = true))
         (8 until played.size).forEach { assertFrame(gif, it) }
+    }
+
+    @Test
+    fun `releasing the player at any moment among offers and draws, on any thread, ends drawing for good (ADR 0238)`() {
+        val random = Random(746)
+        val frameDrawers = Executors.newSingleThreadExecutor()
+        try {
+            repeat(RELEASE_ROUNDS) {
+                val source = FakeSpool(bytes)
+                val gif = source.gif(MediaMotionStart.INSTANT)
+                val duringADraw = random.nextBoolean()
+                source.arrive(if (duringADraw) bytes.size.toLong() else random.nextLong(1L, bytes.size + 1L))
+                gif.offer(source.view, current = true)
+                val frames = IntArray(DRAWS) { random.nextInt(played.size) }
+                val releaseAfter = random.nextInt(DRAWS)
+                val reading = CountDownLatch(1)
+                val released = CountDownLatch(1)
+                if (duringADraw) source.onRead = { reading.countDown(); released.await() }
+                val draws = frameDrawers.submit {
+                    frames.forEachIndexed { draw, frame ->
+                        val pixels = gif.decodeFrame(frame)
+                        if (pixels != null) assertArrayEquals("frame $frame", played[frame].pixels, pixels)
+                        if (!duringADraw && draw == releaseAfter) gif.release()
+                    }
+                }
+                if (duringADraw) {
+                    assertTrue(reading.await(DRAW_TIMEOUT_S, TimeUnit.SECONDS))
+                    gif.release()
+                    released.countDown()
+                }
+                draws.get(DRAW_TIMEOUT_S, TimeUnit.SECONDS)
+                source.onRead = {}
+                source.arrive(bytes.size.toLong(), SpoolOutcome.Complete)
+                gif.offer(source.view, current = true)
+                played.indices.forEach { assertNull(gif.decodeFrame(it)) }
+            }
+        } finally {
+            frameDrawers.shutdownNow()
+        }
     }
 
     @Test
@@ -212,6 +255,9 @@ class StreamedViewerGifTest {
     }
 
     private companion object {
+        const val RELEASE_ROUNDS = 200
+        const val DRAWS = 24
+        const val DRAW_TIMEOUT_S = 10L
         const val STEADY_FRAMES = 12
         const val STEADY_DELAY_CS = 25
         const val UNKNOWN_BLOCK: Byte = 0x55

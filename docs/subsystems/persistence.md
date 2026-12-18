@@ -92,6 +92,8 @@ read back, recovered and carried between installs.
 - Every file, Room payload and export uses `DurableJson` (its record names the exceptions), which accepts only strict
   JSON, and one malformed list entry is dropped (`decodeEachOrSkip`) while its neighbours still load.
   [0033](../adr/0033-durable-json-configuration.md)
+- A store gets its record's serializer with serializer\<Foo\>(), never Foo.serializer(), which typed Detekt
+  cannot resolve. [0316](../adr/0316-reified-serializers-for-typed-detekt.md)
 - Golden files are bytes a real build wrote. Never regenerate one to make a change pass: add a new golden, since
   `assertStoredFormat` fails for any declared property no golden holds.
   [0034](../adr/0034-golden-files-pin-stored-formats.md)
@@ -137,6 +139,8 @@ read back, recovered and carried between installs.
 - `ProfileLibraryWriteGuard` blocks a removed profile until the process exits or a restore brings it back
   (`ProfileLibraryWriteGuard.reinstate`). [0026](../adr/0026-profile-deletion-journal.md)
   [0025](../adr/0025-profile-backup-restore.md)
+- A profile that stored Codices or likes still name is recreated at startup, after pending restores and deletions.
+  [0324](../adr/0324-profiles-with-stored-content-come-back.md)
 
 ### Backup and restore
 
@@ -145,7 +149,7 @@ read back, recovered and carried between installs.
   [0024](../adr/0024-profile-backup-format.md)
 - Credentials and extension trust never enter a backup, and the previous release reads every backup this build
   writes at a version that release knows. [0024](../adr/0024-profile-backup-format.md)
-- Restore only adds: it merges by the backup's own identities and deletes nothing on the device. Existing settings
+- Restore only adds: it merges by the backup's own identities and itself deletes nothing on the device. Existing settings
   win, but a newer Recents entry or reading position, an imported pin with the same id, and imported preferences
   (when asked) replace the device's. [0025](../adr/0025-profile-backup-restore.md)
 - The restore journal is written only after the checks recovery would also pass, and startup finishes a pending one
@@ -154,7 +158,8 @@ read back, recovered and carried between installs.
   never the one just written even after the clock was set back, and a run's result is dropped if the folder changed.
   [0155](../adr/0155-settings-backup.md)
 - Developer copy reads production through a read-only connection, never Room's writable helper, and fails if
-  production commits mid-read. [0184](../adr/0184-developer-copy-pipeline.md)
+  production commits mid-read. It carries everything a backup does; a new store is added to both its ends.
+  [0184](../adr/0184-developer-copy-pipeline.md)
 
 ### Statistics
 
@@ -193,7 +198,7 @@ read back, recovered and carried between installs.
 - Atomic JSON files: reading positions, gallery reading modes, pinned searches, the query store, tag suggestions,
   For You lane dials, the offline and download queues, and the restore and profile-removal journals.
 - Disposable: the search first page ([feed.md](feed.md)) and the For You deck in the cache directory. Statistics
-  thumbnails are private files outside it.
+  thumbnails are private files outside it, and saved rate limits are in no-backup storage ([sources.md](sources.md)).
 - An unreadable file is kept beside the original under a name holding its size and SHA-256.
 - Backups are documents in a folder the person picks; the daily backup's schedule stays in device-local preferences.
 - Never in a backup: credentials, extension trust, verdicts, picture signatures, series pages, downloads and offline

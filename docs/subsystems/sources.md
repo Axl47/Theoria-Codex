@@ -187,7 +187,9 @@ Adding a custom site:
 - The Pixiv PKCE attempt is stored encrypted until its callback is consumed.
 - A verified built-in site's browser agent is kept per host (`BuiltInAgentStore`); cookies stay in the WebView's store,
   and `SiteCookieBridge.forget` drops a removed site's.
-- Not saved: outages and rate limits, challenge state, latched fork quirks, and Hitomi's page tokens and caches.
+- Active rate limits (host and expiry) are kept in no-backup storage and restored before any startup source request, with
+  their original expiry (`persistRateLimits`). [0315](../adr/0315-rate-limits-survive-restart.md)
+- Not saved: other outages, challenge state, latched fork quirks, and Hitomi's page tokens and caches.
 
 ## More decisions
 
@@ -213,8 +215,7 @@ Adding a custom site:
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/common/`: `sourceCall`, `canonicalPostPage`, `httpsMediaUrl`,
   `sitePageLink`, `htmlFragmentToText`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/http/`: `SourceHttpClient`, `DefaultSourceHttpClient`,
-  `HostOutageTracker.ensureAvailable`, `RateLimitInterceptor`, `ChallengePass`, `ChallengeBrowsers`, `SiteHealthCheck`,
-  `RequestPacer`
+  `HostOutageTracker.ensureAvailable`, `RateLimitInterceptor`, `ChallengePass`, `ChallengeBrowsers`, `SiteHealthCheck`, `RequestPacer`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/custom/`: `SiteProber`, `SiteFamilyRegistry`,
   `verifyWithAdapter`, `CustomSiteHttpClient`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/credentials/`, `pixiv/`: `SessionBoundSourceCredentials`,
@@ -231,8 +232,8 @@ Adding a custom site:
 - `extension-host/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor.kt`:
   `CloudflareInterceptor`
 - `app/src/main/java/com/theoriacodex/app/di/CustomSourceRuntime.kt`, `CompositeSourceAdapterRegistry.kt`,
-  `CustomSitesControllerImpl.kt`: `CustomSourceRuntime.awaitFirstBuild`, `CompositeSourceAdapterRegistry`,
-  `CustomSitesControllerImpl`
+  `CustomSitesControllerImpl.kt`, `PersistedRateLimits.kt`: `CustomSourceRuntime.awaitFirstBuild`,
+  `CompositeSourceAdapterRegistry`, `CustomSitesControllerImpl`, `persistRateLimits`
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`, `ui/SiteCheckTargets.kt`, `ui/TheoriaApp.kt`:
   `TheoriaApplication`, `siteCheckTarget`, `rememberSourceHealth`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/customsites/`, `diagnostics/`: `CustomSitesController`,

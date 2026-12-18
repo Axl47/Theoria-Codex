@@ -1,10 +1,11 @@
 package com.theoriacodex.sources.custom
 
-import com.google.gson.JsonElement
-import com.google.gson.JsonParser
-import com.theoriacodex.domain.diagnostics.OffMainLabel
-import com.theoriacodex.domain.diagnostics.OffMainWork
 import com.theoriacodex.domain.source.ProbeFailure
+import com.theoriacodex.sources.common.asBooleanOrNull
+import com.theoriacodex.sources.common.asIntOrNull
+import com.theoriacodex.sources.common.optionalJsonObject
+import com.theoriacodex.sources.common.parseJsonOrNull
+import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.gelbooru.looksLikeGelbooruAuthFailure
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostUnavailableException
@@ -14,22 +15,22 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 internal fun SourceHttpResponse.isDanbooruCounts(): Boolean =
-    statusCode == HTTP_OK && jsonBody()?.takeIf(JsonElement::isJsonObject)?.asJsonObject
-        ?.get("counts")?.takeIf(JsonElement::isJsonObject)?.asJsonObject?.has("posts") == true
+    statusCode == HTTP_OK && jsonObjectBody()?.optionalJsonObject("counts")?.containsKey("posts") == true
 
 internal fun SourceHttpResponse.isDanbooruAuthRefusal(): Boolean {
     if (statusCode != HTTP_UNAUTHORIZED && statusCode != HTTP_FORBIDDEN) return false
-    val envelope = jsonBody()?.takeIf(JsonElement::isJsonObject)?.asJsonObject ?: return false
-    val success = envelope.get("success")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }
-    return success?.asBoolean == false && envelope.get("error")?.isJsonPrimitive == true
+    val envelope = jsonObjectBody() ?: return false
+    return envelope.unquoted("success").asBooleanOrNull() == false && envelope.stringValue("error") != null
 }
 
 internal fun SourceHttpResponse.danbooruTagQueryLimit(): Int? =
-    takeIf { statusCode == HTTP_OK }?.jsonBody()?.takeIf(JsonElement::isJsonObject)?.asJsonObject
-        ?.get("tag_query_limit")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
-        ?.asInt?.takeIf { it > 0 }
+    takeIf { statusCode == HTTP_OK }?.jsonObjectBody()?.unquoted("tag_query_limit").asIntOrNull()?.takeIf { it > 0 }
 
 internal fun SourceHttpResponse.isGelbooruPostsEnvelope(): Boolean =
     statusCode == HTTP_OK && GELBOORU_POSTS_ENVELOPE.containsMatchIn(body.take(ENVELOPE_SCAN_CHARS))
@@ -42,8 +43,8 @@ internal fun SourceHttpResponse.isGelbooruAuthRefusal(): Boolean = when {
 
 internal fun SourceHttpResponse.isMoebooruPostList(): Boolean {
     if (statusCode != HTTP_OK) return false
-    val first = jsonBody()?.takeIf(JsonElement::isJsonArray)?.asJsonArray?.firstOrNull() ?: return false
-    return first.isJsonObject && first.asJsonObject.has("md5") && first.asJsonObject.has("file_url")
+    val first = (jsonBody() as? JsonArray)?.firstOrNull() as? JsonObject ?: return false
+    return "md5" in first && "file_url" in first
 }
 
 internal fun SourceHttpResponse.isVerificationChallenge(): Boolean {
@@ -69,10 +70,11 @@ internal fun probeFailureOf(error: IOException): ProbeFailure = when (error) {
     else -> ProbeFailure.HTTP_ERROR
 }
 
-private fun SourceHttpResponse.jsonBody(): JsonElement? = body.takeIf(String::isNotBlank)?.let {
-    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
-    runCatching { JsonParser.parseString(it) }.getOrNull()
-}
+private fun SourceHttpResponse.jsonBody(): JsonElement? = body.takeIf(String::isNotBlank)?.let(::parseJsonOrNull)
+
+private fun SourceHttpResponse.jsonObjectBody(): JsonObject? = jsonBody() as? JsonObject
+
+private fun JsonObject.unquoted(name: String): JsonPrimitive? = (get(name) as? JsonPrimitive)?.takeUnless { it.isString }
 
 private fun SourceHttpResponse.looksLikeHtml(): Boolean {
     val start = body.trimStart().take(HTML_SNIFF_CHARS).lowercase()

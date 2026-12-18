@@ -1,5 +1,6 @@
 package com.theoriacodex.app.media
 
+import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.domain.adapter.DurationMetadataSourceResult
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
@@ -7,7 +8,12 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.sources.http.DefaultSourceHttpClient
+import com.theoriacodex.sources.http.HostOutageTracker
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -57,26 +63,60 @@ class MediaDurationAcquisitionEngineTest {
     }
 
     @Test
-    fun `a provider rate limit is treated as throttling`() = runTest {
+    fun `a provider rate limit ends the lookup at once, since its host is held (ADR 0104)`() = runTest {
         var attempts = 0
         val engine = MediaDurationAcquisitionEngine(
             hasProviderDurationResolver = { true },
             resolveProviderDuration = {
                 attempts += 1
-                if (attempts == 1) throw SourceAdapterException(SourceFailureReason.RATE_LIMITED, "429")
-                DurationMetadataSourceResult.Known(9_000L)
+                throw SourceAdapterException(SourceFailureReason.RATE_LIMITED, "429")
             },
             probeDuration = { error("Probe should not run") },
+            clock = { 1L },
+            retryDelayMs = 10L,
             traceRecorder = NoOpMediaDurationTraceRecorder,
             pacer = DurationRequestPacer(clock = { testScheduler.currentTime }, startIntervalMs = { 0L }, cooldownMs = 15_000L),
         )
 
         assertEquals(
-            MediaDurationState.Known(9_000L, MediaDurationProvenance.PROVIDER),
+            MediaDurationState.RetryableFailure(11L, MediaDurationFailureReason.RATE_LIMITED),
             engine.acquire(post("ugoira").copy(full = null, media = emptyList())),
         )
-        assertEquals(2, attempts)
-        assertEquals(15_000L, testScheduler.currentTime)
+        assertEquals(1, attempts)
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `a 429 from the media host ends the lookup after one request, and the next lookup sends none and waits for no pause (ADR 0104)`() = runBlocking {
+        val hits = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                hits.incrementAndGet()
+                exchange.sendResponseHeaders(429, -1)
+                exchange.close()
+            }
+            start()
+        }
+        try {
+            val probe = BoundedMediaDurationProbe(DefaultSourceHttpClient(outages = HostOutageTracker()), clock = { 1L }, retryDelayMs = 10L)
+            var probes = 0
+            val engine = MediaDurationAcquisitionEngine(
+                hasProviderDurationResolver = { false },
+                resolveProviderDuration = { DurationMetadataSourceResult.Unsupported },
+                probeDuration = { probes += 1; probe.probe(it) },
+                clock = { 1L },
+                retryDelayMs = 10L,
+                traceRecorder = NoOpMediaDurationTraceRecorder,
+                pacer = DurationRequestPacer(startIntervalMs = { 0L }, cooldownMs = 60_000L),
+            )
+            val clip = post("clip").let { it.copy(full = it.full!!.copy(url = "http://127.0.0.1:${server.address.port}/clip.mp4")) }
+
+            withTimeout(10_000L) { repeat(2) { assertEquals(rateLimited().copy(retryAtEpochMs = 11L), engine.acquire(clip)) } }
+
+            assertEquals(listOf(1, 2), listOf(hits.get(), probes))
+        } finally {
+            server.stop(0)
+        }
     }
 
     @Test

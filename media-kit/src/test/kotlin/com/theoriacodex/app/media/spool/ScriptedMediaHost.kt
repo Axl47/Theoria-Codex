@@ -97,6 +97,8 @@ internal class ScriptedMediaHost(
 
     @Volatile var stallAfter = 0L
 
+    @Volatile var endDelayMs = 0L
+
     private val released = CountDownLatch(1)
 
     val outages = HostOutageTracker()
@@ -192,6 +194,7 @@ internal class ScriptedMediaHost(
             bytesPerSecond?.let { rate -> Thread.sleep(maxOf(1L, chunk * MILLIS_PER_SECOND / rate)) }
             if (call.isCanceled() && !ignoresCancel) cancel()
             return super.read(sink, chunk).also { read ->
+                if (read < 0) Thread.sleep(endDelayMs)
                 if (read > 0) position += read
                 if (read > 0 && pacing.whole) lastWholeByteAt = System.nanoTime()
             }
