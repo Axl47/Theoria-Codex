@@ -1,36 +1,13 @@
 package com.theoriacodex.app.media
 
-import android.app.DownloadManager
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import com.theoriacodex.data.repository.CacheSettings
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 
-@RunWith(RobolectricTestRunner::class)
 class PostDownloadServiceTest {
-    @Test
-    fun `with App Lock on, no completion notice is asked for, since tapping it opens the file past the lock (ADR 0187)`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val visibility = listOf(false, true).map { locked ->
-            val id = PostDownloadService.enqueuePostDownloadId(context, samplePost("Sunset", SourceKey.PIXIV), null, CacheSettings()) { locked }
-            shadowOf(shadowOf(manager).getRequest(checkNotNull(id))).notificationVisibility
-        }
-
-        assertEquals(
-            listOf(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED, DownloadManager.Request.VISIBILITY_VISIBLE),
-            visibility,
-        )
-    }
-
     @Test
     fun `download file name uses sanitized title and url extension`() {
         val post = samplePost(title = "Blue Sky / Sunset?", source = SourceKey.GELBOORU)

@@ -35,5 +35,5 @@ An owner without a screen lock gets no protection and no lockout. A cancelled pr
 
 ## Guarded by
 
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PostDownloadServiceTest.kt`: `with App Lock on, no completion notice is asked for, since tapping it opens the file past the lock (ADR 0187)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PostDownloadsTest.kt`: `with app lock on, a download hides the title and page address and asks for no completion notice (ADR 0187)`
 - Left to prose: that Android removes a progress-only notice when the download ends and that tapping it opens nothing; checked on an emulator, never in a test.
