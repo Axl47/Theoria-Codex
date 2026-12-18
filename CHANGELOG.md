@@ -81,7 +81,7 @@
 
 ### Fixed
 
-- Adding or retesting a custom site that answers "too many requests" now says so and stops there, instead of trying every site type and calling it an error.
+- Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
 - Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.

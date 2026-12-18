@@ -56,8 +56,7 @@ internal fun SourceHttpResponse.unclaimed(): FamilyProbe = when {
     isVerificationChallenge() -> FamilyProbe.Failed(ProbeFailure.BLOCKED)
     (statusCode == HTTP_FORBIDDEN || statusCode == HTTP_UNAVAILABLE) && looksLikeHtml() ->
         FamilyProbe.Failed(ProbeFailure.BLOCKED)
-    statusCode == HTTP_TOO_MANY_REQUESTS -> FamilyProbe.Failed(ProbeFailure.RATE_LIMITED)
-    statusCode >= HTTP_SERVER_ERROR -> FamilyProbe.Failed(ProbeFailure.HTTP_ERROR)
+    statusCode >= HTTP_SERVER_ERROR || statusCode == HTTP_TOO_MANY_REQUESTS -> FamilyProbe.Failed(ProbeFailure.HTTP_ERROR)
     else -> FamilyProbe.NoMatch
 }
 

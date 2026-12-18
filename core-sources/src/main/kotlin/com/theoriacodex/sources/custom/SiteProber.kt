@@ -12,6 +12,7 @@ import com.theoriacodex.domain.source.SiteProfile
 import com.theoriacodex.sources.common.parseHtml
 import com.theoriacodex.sources.common.sourceCall
 import com.theoriacodex.sources.danbooru.DanbooruSite
+import com.theoriacodex.sources.http.HostUnavailableException
 import com.theoriacodex.sources.gelbooru.GelbooruSite
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
@@ -57,7 +58,7 @@ class SiteProber(
                 is FamilyProbe.Match -> return supported(address, anonymous, family.family, result, keyed = false)
                 FamilyProbe.NoMatch -> Unit
                 is FamilyProbe.Failed -> {
-                    if (result.reason == ProbeFailure.RATE_LIMITED) return SiteProbeResult.Unreachable(address, ProbeFailure.RATE_LIMITED)
+                    if (result.isRateLimited) return rateLimited(address)
                     failure = failure ?: result.reason
                 }
                 FamilyProbe.NeedsCredentials ->
@@ -80,12 +81,13 @@ class SiteProber(
             when (val result = family.probe(address, keyed)) {
                 is FamilyProbe.Match -> {
                     val withoutKeys = if (knownFamily == null) family.probe(address, anonymous) else null
+                    if (withoutKeys?.isRateLimited == true) return rateLimited(address)
                     val match = withoutKeys as? FamilyProbe.Match ?: result
                     return supported(address, anonymous, family.family, match, keyed = withoutKeys?.refusesAnonymousUse() == true)
                 }
                 FamilyProbe.NoMatch -> Unit
                 is FamilyProbe.Failed -> {
-                    if (result.reason == ProbeFailure.RATE_LIMITED) return SiteProbeResult.Unreachable(address, ProbeFailure.RATE_LIMITED)
+                    if (result.isRateLimited) return rateLimited(address)
                     failure = failure ?: result.reason
                 }
                 FamilyProbe.NeedsCredentials ->
@@ -98,14 +100,23 @@ class SiteProber(
     private fun FamilyProbe.refusesAnonymousUse(): Boolean =
         this == FamilyProbe.NeedsCredentials || this == FamilyProbe.Failed(ProbeFailure.BLOCKED)
 
+    private val FamilyProbe.isRateLimited: Boolean
+        get() = this == FamilyProbe.Failed(ProbeFailure.RATE_LIMITED)
+
+    private fun rateLimited(address: SiteAddress) = SiteProbeResult.Unreachable(address, ProbeFailure.RATE_LIMITED)
+
     private suspend fun unclaimedResult(
         address: SiteAddress,
         anonymous: SiteRequestContext,
         refused: SiteProbeResult.CredentialsRequired?,
         failure: ProbeFailure?,
     ): SiteProbeResult {
-        registry.unsupported.firstOrNull { it.matches(address, anonymous) }
-            ?.let { return SiteProbeResult.UnsupportedFamily(address, it.displayName) }
+        val unsupported = try {
+            registry.unsupported.firstOrNull { it.matches(address, anonymous) }
+        } catch (held: HostUnavailableException) {
+            return SiteProbeResult.Unreachable(address, probeFailureOf(held))
+        }
+        unsupported?.let { return SiteProbeResult.UnsupportedFamily(address, it.displayName) }
         return refused
             ?: failure?.let { SiteProbeResult.Unreachable(address, it) }
             ?: SiteProbeResult.NotABooru(address)

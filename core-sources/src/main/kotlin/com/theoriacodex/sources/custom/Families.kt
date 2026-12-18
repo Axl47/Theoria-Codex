@@ -19,6 +19,7 @@ import com.theoriacodex.sources.gelbooru.GelbooruLinks
 import com.theoriacodex.sources.gelbooru.GelbooruSite
 import com.theoriacodex.sources.gelbooru.GelbooruSourceAdapter
 import com.theoriacodex.sources.gelbooru.GelbooruTagList
+import com.theoriacodex.sources.http.HostUnavailableException
 import java.io.IOException
 
 object DanbooruFamily : SiteFamily {
@@ -100,6 +101,8 @@ object MoebooruSignature : UnsupportedFamilySignature {
 
     override suspend fun matches(address: SiteAddress, context: SiteRequestContext): Boolean = try {
         context.get(address, "/post.json", mapOf("limit" to "1")).isMoebooruPostList()
+    } catch (held: HostUnavailableException) {
+        throw held
     } catch (_: IOException) {
         false
     }
