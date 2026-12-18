@@ -96,6 +96,20 @@ class FileMirrorIndexTest {
     }
 
     @Test
+    fun `a listing learned as one picture and then as a gallery stops matching by its cover (ADR 0125)`() {
+        val index = FileMirrorIndex()
+        val listed = testPost(SourceKey.NHENTAI, "1").copy(pictureHash = PICTURE)
+        index.learn(listOf(listed))
+
+        index.learn(listOf(listed.copy(mediaCount = 20)))
+
+        val coverRepost = testPost(SourceKey.DANBOORU, "2").copy(pictureHash = PICTURE xor 0b1)
+        assertEquals(setOf(coverRepost.id), index.copiesOf(coverRepost))
+        index.learn(listOf(coverRepost))
+        assertEquals(0, index.links.value)
+    }
+
+    @Test
     fun `galleries that share a cover, and a single picture of that cover, are never copies of each other (ADR 0006, 0125)`() {
         val index = FileMirrorIndex()
         val likedEnglish = testPost(SourceKey.NHENTAI, "1").copy(mediaCount = 24)
@@ -108,7 +122,8 @@ class FileMirrorIndexTest {
         index.learn(listOf(savedChinese), stored = true)
 
         assertEquals(0, index.links.value)
-        assertEquals(setOf(likedEnglish.id, savedChinese.id), index.withCopies(setOf(likedEnglish.id, savedChinese.id)))
+        assertEquals(setOf(likedEnglish.id), index.withCopies(setOf(likedEnglish.id)))
+        assertEquals(setOf(savedChinese.id), index.withCopies(setOf(savedChinese.id)))
         assertEquals(setOf(listedKorean.id), index.copiesOf(listedKorean))
         assertEquals(setOf(coverRepost.id), index.copiesOf(coverRepost))
         assertFalse(index.isCopy(listedKorean, likedEnglish))
