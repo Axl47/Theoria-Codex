@@ -104,13 +104,17 @@ class RoomSeriesSeasonsTest {
 
     @Test
     fun `a regrouped episode at a new address keeps its progress only by a number no other episode shares (ADR 0015, 0256)`() = runTest {
-        repository.store(series, listOf(SeriesEntry("/e2", "Episode 2", 2f), SeriesEntry("/e1", "Episode 1", 1f)))
+        val flat = listOf(SeriesEntry("/e2", "Episode 2", 2f), SeriesEntry("/e1", "Episode 1", 1f))
+        repository.store(series, listOf(SeriesEntry("/e9", "Episode 9", 9f)) + flat)
+        repository.store(series, flat)
         repository.recordProgress(id, "/e1", position = 1, length = 5)
         repository.recordProgress(id, "/e2", position = 2, length = 5)
         val continued = listOf(SeriesEntry("/s2\n/x2", "Episode 2", 2f, season = "Season 2"), SeriesEntry("/s1\n/x1", "Episode 1", 1f, season = "Season 1"))
 
         repository.store(series, continued)
         assertEquals(listOf(2L, 1L), repository.entries(id).filter { it.sourceOrder >= 0 }.map { it.position })
+        val ninth = SeriesEntry("/s2\n/x9", "Episode 9", 9f, season = "Season 2")
+        assertEquals(listOf(ninth), repository.store(series, listOf(ninth) + continued))
 
         val other = series.copy(id = SeriesId(id.source, "/anime/b"))
         repository.store(other, listOf(SeriesEntry("/e2", "Episode 2", 2f), SeriesEntry("/e1", "Episode 1", 1f)))

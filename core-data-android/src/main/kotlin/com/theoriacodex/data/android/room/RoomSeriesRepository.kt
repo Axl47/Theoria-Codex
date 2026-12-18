@@ -155,7 +155,7 @@ class RoomSeriesRepository(
         val unlisted = known.values.filter { it.entry.address !in listed }
         val shown = known.values.filter { it.sourceOrder >= 0 }
         val regrouped = shown.isNotEmpty() && shown.any { it.entry.inSeason } != current.any(SeriesEntry::inSeason)
-        val stillHeld = current.partition { known[it.address]?.sourceOrder?.let { order -> order != SERIES_ENTRY_MOVED_ORDER } == true }
+        val stillHeld = current.partition { known[it.address]?.let { row -> row.sourceOrder != SERIES_ENTRY_MOVED_ORDER } == true }
         val moved = movedEntries(stillHeld, unlisted.filter { it.sourceOrder != SERIES_ENTRY_MOVED_ORDER })
         val before = known.filterKeys { it in listed } + moved
         val arrivals = chapterArrivals(stored, current, before, unlisted.filter { it !in moved.values })
@@ -323,7 +323,7 @@ private fun movedEntries(listed: Pair<List<SeriesEntry>, List<SeriesEntry>>, dro
 private fun regroupedEntries(kept: List<SeriesEntry>, added: List<SeriesEntry>, dropped: List<StoredSeriesEntry>): Map<String, StoredSeriesEntry> {
     val byAddress = pairedOnce(kept, added, dropped) { it.addressInSeason }
     val paired = byAddress.values.toHashSet()
-    val numbered = dropped.filter { it !in paired && it.entry.release != null }
+    val numbered = dropped.filter { it !in paired && it.sourceOrder >= 0 && it.entry.release != null }
     val byNumber = pairedOnce(kept, added.filter { it.address !in byAddress }, numbered) { it.release?.copy(season = null) }
     return byAddress + byNumber.takeIf { it.size == numbered.size }.orEmpty()
 }
@@ -336,9 +336,9 @@ private fun <K : Any> pairedOnce(
 ): Map<String, StoredSeriesEntry> {
     val taken = kept.mapNotNullTo(HashSet(), key)
     val droppedBy = dropped.groupBy { key(it.entry) }
-    return added.groupBy(key).mapNotNull { (release, entries) ->
-        val before = droppedBy[release]?.singleOrNull()
-        if (release == null || release in taken || before == null) null else entries.singleOrNull()?.let { it.address to before }
+    return added.groupBy(key).mapNotNull { (shared, entries) ->
+        val before = droppedBy[shared]?.singleOrNull()
+        if (shared == null || shared in taken || before == null) null else entries.singleOrNull()?.let { it.address to before }
     }.toMap()
 }
 
