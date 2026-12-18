@@ -487,7 +487,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `a moved archive is asked for again at its new address, and a gone one still fails`() = runIo {
+    fun `a moved archive is asked for again at its new address, and a gone one still fails (ADR 0112)`() = runIo {
         fun movedHost() = ScriptedMediaHost(frameZip("0001.png")).apply {
             onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
         }
@@ -518,7 +518,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `callers racing on a moved archive all end at the new address`() = runIo {
+    fun `callers racing on a moved archive all end at the new address (ADR 0112)`() = runIo {
         val random = kotlin.random.Random(1069)
         repeat(8) { round ->
             val host = ScriptedMediaHost(frameZip("0001.png")).apply {
