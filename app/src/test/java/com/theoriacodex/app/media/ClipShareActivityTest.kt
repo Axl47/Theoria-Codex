@@ -119,6 +119,7 @@ class ClipShareActivityTest {
 
     private fun assertSharesTheClip(shared: Intent?) {
         assertEquals(Intent.ACTION_CHOOSER, shared?.action)
+        assertTrue(checkNotNull(shared).flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
         val send = shared?.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
         assertEquals(file.uri, send?.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
     }
