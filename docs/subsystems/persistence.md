@@ -62,7 +62,7 @@ read back, recovered and carried between installs.
 ### Room
 
 - The database upgrades only through explicit, tested migrations and never falls back to wiping; it migrates at
-  startup before anything writes, and a library older than schema 12 is refused and left intact.
+  startup before anything writes, and a library older than schema 25 is refused and left intact.
   [0012](../adr/0012-room-explicit-migrations.md)
 - A post is stored once; a like commits together with its system-Codex membership, and an unlike leaves no stale
   item. [0016](../adr/0016-shared-post-storage.md)
