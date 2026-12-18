@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.serializer
 
 class DataStoreSettingsRepository private constructor(
     store: JsonDataStore<AppSettings>,
@@ -35,7 +36,7 @@ class DataStoreSettingsRepository private constructor(
             logicalStore = "Settings",
             schemaVersion = SETTINGS_DATASTORE_SCHEMA_VERSION,
             defaultValue = SettingsDataStoreFile(),
-            serializer = SettingsDataStoreFile.serializer(),
+            serializer = serializer<SettingsDataStoreFile>(),
             scope = scope,
             validate = SettingsDataStoreFile::validate,
             recoveries = recoveryRegistry,
@@ -177,7 +178,7 @@ class DataStoreUiRestoreRepository(
         logicalStore = "Last screen",
         schemaVersion = UI_RESTORE_DATASTORE_SCHEMA_VERSION,
         defaultValue = UiRestoreDataStoreFile(),
-        serializer = UiRestoreDataStoreFile.serializer(),
+        serializer = serializer<UiRestoreDataStoreFile>(),
         scope = scope,
         validate = UiRestoreDataStoreFile::validate,
         recoveries = recoveryRegistry,

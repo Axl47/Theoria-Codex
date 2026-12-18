@@ -92,6 +92,8 @@ read back, recovered and carried between installs.
 - Every file, Room payload and export uses `DurableJson` (its record names the exceptions), which accepts only strict
   JSON, and one malformed list entry is dropped (`decodeEachOrSkip`) while its neighbours still load.
   [0033](../adr/0033-durable-json-configuration.md)
+- A store gets its record's serializer with serializer\<Foo\>(), never Foo.serializer(), which typed Detekt
+  cannot resolve. [0316](../adr/0316-reified-serializers-for-typed-detekt.md)
 - Golden files are bytes a real build wrote. Never regenerate one to make a change pass: add a new golden, since
   `assertStoredFormat` fails for any declared property no golden holds.
   [0034](../adr/0034-golden-files-pin-stored-formats.md)
