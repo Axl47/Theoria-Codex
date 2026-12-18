@@ -149,6 +149,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   [0187](../adr/0187-app-lock.md)
 - The lock choice lives outside the settings store, so a backup restore never switches it, and while it is on,
   notifications name no post, series, chapter or episode. [0187](../adr/0187-app-lock.md)
+- A notification that hands content to another app, such as sharing a saved clip, asks for the device owner first
+  while the lock is on. [0187](../adr/0187-app-lock.md)
 
 ### Tests, benchmarks and docs
 
