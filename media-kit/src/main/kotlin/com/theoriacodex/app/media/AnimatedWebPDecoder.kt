@@ -44,16 +44,16 @@ class AnimatedWebPDecoder(
         val webPDrawable = WebPDrawable(animatedWebPByteBufferLoader(mapped))
         val intrinsicWidth = webPDrawable.intrinsicWidth
         val intrinsicHeight = webPDrawable.intrinsicHeight
+        if (webPDrawable.frameSeqDecoder.frameCount == 0) {
+            webPDrawable.stop()
+            throw UndecodableImageException("Animated WebP did not parse into any frame")
+        }
         if (intrinsicWidth != header.width || intrinsicHeight != header.height) {
             webPDrawable.stop()
-            throw UndecodableImageException(
+            throw IOException(
                 "Animated WebP decoded ${intrinsicWidth}x$intrinsicHeight instead of " +
                     "${header.width}x${header.height}",
             )
-        }
-        if (webPDrawable.frameSeqDecoder.frameCount == 0) {
-            webPDrawable.stop()
-            throw UndecodableImageException("Animated WebP holds no frames")
         }
 
         when (mode) {
@@ -67,11 +67,10 @@ class AnimatedWebPDecoder(
     private fun decodeFirstFrame(drawable: WebPDrawable): DecodeResult {
         val frame = try {
             drawable.frameSeqDecoder.getFrameBitmap(0)
-        } catch (failure: IOException) {
-            throw UndecodableImageException("Animated WebP first frame did not parse", failure)
+                ?: throw IOException("Animated WebP did not decode a first frame")
         } finally {
             drawable.stop()
-        } ?: throw UndecodableImageException("Animated WebP did not decode a first frame")
+        }
         try {
             val scaledFrame = frame.scaledToward(options)
             val isSampled = scaledFrame !== frame

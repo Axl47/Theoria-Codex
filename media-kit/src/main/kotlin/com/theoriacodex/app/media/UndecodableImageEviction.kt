@@ -16,7 +16,7 @@ fun interface UndecodableFetch {
     fun discardUndecodable()
 }
 
-class UndecodableImageException(message: String, cause: Throwable? = null) : IOException(message, cause)
+class UndecodableImageException(message: String) : IOException(message)
 
 class UndecodableImageEviction private constructor(private val diskCache: DiskCache) : EventListener {
     private var fetched: UndecodableFetch? = null
