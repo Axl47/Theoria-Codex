@@ -151,6 +151,17 @@ class Rule34PahealSourceAdapterTest {
     }
 
     @Test
+    fun `autocomplete reads a body that starts with a byte order mark`() = runTest {
+        val httpClient = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(statusCode = 200, body = "\uFEFF[\"a\", [\"ab\"]]")
+        }
+
+        val suggestions = Rule34PahealSourceAdapter(httpClient = httpClient).autocompleteTags("a", limit = 10)
+
+        assertEquals(listOf("ab"), suggestions.map { it.text })
+    }
+
+    @Test
     fun `autocomplete returns nothing without a suggestion list and fails on a body that is not an array`() = runTest {
         val httpClient = FakeHttpClient()
         val adapter = Rule34PahealSourceAdapter(httpClient = httpClient)

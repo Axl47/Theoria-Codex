@@ -18,7 +18,7 @@ internal fun parseJsonObject(body: String, errorLabel: String): JsonObject =
 
 private fun parseJsonOrNull(body: String): JsonElement? {
     OffMainWork.note(OffMainWork.SOURCE_PARSE)
-    return runCatching { Json.parseToJsonElement(body) }.getOrNull()
+    return runCatching { Json.parseToJsonElement(body.removePrefix(BYTE_ORDER_MARK)) }.getOrNull()
 }
 
 private fun malformedJson(message: String): Nothing =
@@ -40,3 +40,5 @@ internal fun JsonElement?.asIntOrNull(): Int? {
             ?.takeIf { value -> value >= Int.MIN_VALUE && value <= Int.MAX_VALUE }
             ?.toInt()
 }
+
+private const val BYTE_ORDER_MARK = "\uFEFF"
