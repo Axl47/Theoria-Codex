@@ -244,7 +244,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   `StreamMediaSourceFactory`, `viewerPlayback`, `feedPreviewPlayback`, `VideoTransfers`, `InFlightVideoHead`,
   `ProgressiveVideoHttp`, `IdleChunkSession`, `requiresLazyMediaResolution`, `VideoConnectionWarmer`,
   `FeedVideoLookahead`, `loadStreamedViewerGif`, `PixivUgoiraClient`, `withUgoiraAuthRetry`, `copyArchiveForOffline`,
-  `checkUgoiraArchiveStructure`, `UgoiraZipIndex`, `viewerPageDecodeBounds`, `encodeUgoiraMp4`, `ViewerRegionImage`, `viewerSharpWindow`
+  `checkUgoiraArchiveStructure`, `UgoiraZipIndex`, `viewerPageDecodeBounds`, `encodeUgoiraMp4`, `ViewerRegionImage`, `viewerSharpWindow`, `readViewerImageSize`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/`: `DiagnosticLogStore`, `DiagnosticReporter`,
   `NetworkUsage`, `MediaStart`, `MediaStartListener`, `MediaTimingLog`, `MediaTimingEvent`, `SniffingDataSource`
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `TheoriaApplication.newImageLoader`, `IMAGE_DISK_CACHE_MAX_BYTES`

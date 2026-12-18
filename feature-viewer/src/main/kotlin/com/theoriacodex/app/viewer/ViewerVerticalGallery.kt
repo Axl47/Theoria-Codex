@@ -36,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -150,10 +149,10 @@ internal fun ViewerVerticalGallery(
         screen.verticalGalleries[post.id] = gallery
         onDispose { if (screen.verticalGalleries[post.id] === gallery) screen.verticalGalleries.remove(post.id) }
     }
-    val shapes = remember(post.id, pageState.hasPendingGalleryMedia()) { HashMap<Int, MutableFloatState>() }
-    val latestShape = remember(post.id) { object { var value = viewerAspectRatio(post) ?: DEFAULT_PAGE_SHAPE } }
-    val painted = { index: Int -> !shapes.getOrPut(index) { mutableFloatStateOf(Float.NaN) }.floatValue.isNaN() }
-    VerticalGalleryEffects(post, pageState, gallery, isCurrentPost, frame.uiState.series is ViewerSeries.Reading, painted, screen, host)
+    val fallbackShape = remember(post.id) { viewerAspectRatio(post) ?: DEFAULT_PAGE_SHAPE }
+    val shapes = remember(post.id, pageState.hasPendingGalleryMedia()) { VerticalPageShapes(fallbackShape) }
+    VerticalPageSizes(post, pages, pageState.selectedMediaIndex, shapes)
+    VerticalGalleryEffects(post, pageState, gallery, isCurrentPost, frame.uiState.series is ViewerSeries.Reading, shapes::known, screen, host)
     val session = frame.uiState.session
     val selectedEvents = { key: ViewerMediaKey, generation: Long ->
         viewerRendererEvents(
@@ -173,9 +172,8 @@ internal fun ViewerVerticalGallery(
             .verticalGalleryTaps(gallery, controls, frame.touchExplorationEnabled, actions),
     ) {
         items(pages.size, key = { index -> index }) { index ->
-            val placeholder = remember { latestShape.value }
-            val painted = remember(shapes, index) { shapes.getOrPut(index) { mutableFloatStateOf(Float.NaN) } }
-            val shape = painted.floatValue.takeUnless { it.isNaN() } ?: placeholder
+            val placeholder = remember { shapes.latest }
+            val shape = shapes.shape(index) ?: placeholder
             VerticalGalleryPage(
                 post, pageState, index, shape, gallery, screen.imageSession,
                 current = isCurrentPost,
@@ -183,12 +181,7 @@ internal fun ViewerVerticalGallery(
                 selectedEvents = selectedEvents,
                 sharedError = frame.uiState.mediaError?.takeIf { isCurrentPost && it.mediaKey == ViewerMediaKey(post.id, index) },
                 onRetry = { host.onAction(ViewerAction.RetryMedia) },
-                onPainted = { width, height ->
-                    if (width > 0f && height > 0f) {
-                        painted.floatValue = width / height
-                        latestShape.value = width / height
-                    }
-                },
+                onPainted = { width, height -> shapes.painted(index, width, height) },
                 onRequestMediaRecovery = host.onRequestMediaRecovery,
                 assistive = assistive,
             )
@@ -236,7 +229,7 @@ private fun VerticalGalleryEffects(
     gallery: ViewerVerticalGalleryState,
     isCurrentPost: Boolean,
     reportsPageOffset: Boolean,
-    painted: (Int) -> Boolean,
+    sized: (Int) -> Boolean,
     screen: ViewerScreenState,
     host: ViewerScreenHost,
 ) {
@@ -246,8 +239,8 @@ private fun VerticalGalleryEffects(
     val resuming = pageState.pendingMediaIndex != null
     var aligned by remember(list) { mutableStateOf(false) }
     VerticalGalleryScrollSelection(list, pageCount, selected, enabled = isCurrentPost && aligned, host)
-    VerticalGalleryPageReport(post, gallery, selected, isCurrentPost && aligned, reportsPageOffset, painted, host)
-    VerticalGalleryOffsetRestore(gallery, selected, isCurrentPost && aligned && !pageState.hasPendingGalleryMedia(), painted)
+    VerticalGalleryPageReport(post, gallery, selected, isCurrentPost && aligned, reportsPageOffset, sized, host)
+    VerticalGalleryOffsetRestore(gallery, selected, isCurrentPost && aligned && !pageState.hasPendingGalleryMedia(), sized)
     LaunchedEffect(selected, pageCount, resuming) {
         if (resuming || selected !in 0 until pageCount) {
             aligned = false
@@ -266,7 +259,7 @@ private fun VerticalGalleryPageReport(
     selected: Int,
     enabled: Boolean,
     reportsPageOffset: Boolean,
-    painted: (Int) -> Boolean,
+    sized: (Int) -> Boolean,
     host: ViewerScreenHost,
 ) {
     val list = gallery.list
@@ -276,12 +269,12 @@ private fun VerticalGalleryPageReport(
         if (!reportsPageOffset) return@LaunchedEffect
         snapshotFlow { list.isScrollInProgress || gallery.pendingPageFraction != null }
             .filter { busy -> !busy }
-            .collect { report(post, selected + 1, list.pageFraction(selected).takeUnless { it.isNaN() || !painted(selected) }) }
+            .collect { report(post, selected + 1, list.pageFraction(selected).takeUnless { it.isNaN() || !sized(selected) }) }
     }
 }
 
 @Composable
-private fun VerticalGalleryOffsetRestore(gallery: ViewerVerticalGalleryState, selected: Int, ready: Boolean, painted: (Int) -> Boolean) {
+private fun VerticalGalleryOffsetRestore(gallery: ViewerVerticalGalleryState, selected: Int, ready: Boolean, sized: (Int) -> Boolean) {
     val list = gallery.list
     LaunchedEffect(gallery, ready, selected) {
         val (target, fraction) = gallery.pendingPageFraction?.takeIf { ready } ?: return@LaunchedEffect
@@ -291,9 +284,9 @@ private fun VerticalGalleryOffsetRestore(gallery: ViewerVerticalGalleryState, se
         }
         fun position() = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
         val start = position()
-        snapshotFlow { painted(target) || list.isScrollInProgress }.first { it }
+        snapshotFlow { sized(target) || list.isScrollInProgress }.first { it }
         repeat(LAYOUT_FRAMES) { withFrameNanos { } }
-        if (painted(target) && !list.isScrollInProgress && start == position()) list.scrollToPageFraction(target, fraction)
+        if (sized(target) && !list.isScrollInProgress && start == position()) list.scrollToPageFraction(target, fraction)
         gallery.pendingPageFraction = null
     }
 }
