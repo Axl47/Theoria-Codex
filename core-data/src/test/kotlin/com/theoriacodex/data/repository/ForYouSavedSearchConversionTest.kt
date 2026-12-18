@@ -108,7 +108,7 @@ class ForYouSavedSearchConversionTest {
         name = name,
         search = RecentSearchEntry(
             query = Query(QueryMode.Unified, tags.values.flatten().filter(String::isNotBlank), emptyList(),
-                SortMode.TOP, null, null).copy(media = MediaFilter.ANIMATED),
+                SortMode.TOP, null).copy(media = MediaFilter.ANIMATED),
             queryHash = "for_you:$id",
             searchedAtEpochMs = 100,
             kind = RecentSearchKind.UNIFIED,
@@ -119,5 +119,5 @@ class ForYouSavedSearchConversionTest {
     )
 
     private fun sourceQuery(source: SourceKey, tags: List<String>) =
-        Query(QueryMode.Source(source), tags, emptyList(), SortMode.TOP, null, null).copy(media = MediaFilter.ANIMATED)
+        Query(QueryMode.Source(source), tags, emptyList(), SortMode.TOP, null).copy(media = MediaFilter.ANIMATED)
 }

@@ -194,7 +194,7 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
     @Test
     fun recentsDispatchesExactMultiSearchThroughNavigation() {
         val multi = query(listOf("multi"), SortMode.POPULAR)
-        val previous = Query(QueryMode.Source(SourceKey.PIXIV), listOf("green"), emptyList(), SortMode.NEWEST, null, null)
+        val previous = Query(QueryMode.Source(SourceKey.PIXIV), listOf("green"), emptyList(), SortMode.NEWEST, null)
         io {
             container.data.queryRepository.upsertAppliedQuery("source:PIXIV", previous)
             container.data.recentsRepository.recordSearch(multi, "journey:multi", RecentSearchKind.MULTI_SEARCH,

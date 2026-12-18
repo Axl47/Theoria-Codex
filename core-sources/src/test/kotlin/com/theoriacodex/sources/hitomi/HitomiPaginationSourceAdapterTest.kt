@@ -3,6 +3,7 @@ package com.theoriacodex.sources.hitomi
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -194,7 +195,7 @@ internal class HitomiPaginationSourceAdapterTest : HitomiSourceAdapterTestFixtur
         }
         val adapter = adapter(http, pageSize = 1)
         val first = adapter.search(query(sort = SortMode.RANDOM), null)
-        val second = adapter.search(query(sort = SortMode.RANDOM).copy(minScore = 1), null)
+        val second = adapter.search(query(sort = SortMode.RANDOM).copy(dateRange = DateRange.Between(0L, null)), null)
 
         assertTrue(
             decodeRandomSeed(requireNotNull(first.nextPageToken)) !=
@@ -292,7 +293,7 @@ internal class HitomiPaginationSourceAdapterTest : HitomiSourceAdapterTestFixtur
         http.binaryRequestStarted[all] = loadStarted
         http.binaryRequestRelease[all] = releaseLoad
         val freshWalk = async {
-            adapter.search(originalQuery.copy(minScore = 1), null)
+            adapter.search(originalQuery.copy(dateRange = DateRange.Between(0L, null)), null)
         }
         loadStarted.await()
         val continuation = async {

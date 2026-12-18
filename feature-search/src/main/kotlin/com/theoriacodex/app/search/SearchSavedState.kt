@@ -4,7 +4,6 @@ import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
-import com.theoriacodex.domain.model.RetiredQueryField
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
@@ -23,13 +22,12 @@ object SearchSavedQueryCodec {
     private const val NULL = "~"
     private const val LAST_DAYS = "last:"
 
-    @OptIn(RetiredQueryField::class)
     fun encode(query: Query): String {
         return listOf(
             encodeMode(query.mode),
             query.sort.name,
             *encodeDateRange(query.dateRange),
-            query.minScore?.toString() ?: NULL,
+            NULL,
             encodeGroups(query.effectiveIncludeTermGroups),
             encodeTerms(query.excludeTerms),
             query.media.name,
@@ -46,7 +44,6 @@ object SearchSavedQueryCodec {
                 excludeTerms = decodeTerms(parts[6]),
                 sort = SortMode.valueOf(parts[1]),
                 dateRange = decodeDateRange(parts[2], parts[3]),
-                minScore = parts[4].takeUnless { it == NULL }?.toInt(),
                 includeTermGroups = decodeGroups(parts[5]),
             ).copy(media = parts.getOrNull(7)?.let(MediaFilter::valueOf) ?: MediaFilter.ANY)
         }.getOrNull()

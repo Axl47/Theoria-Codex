@@ -66,7 +66,7 @@ class TrailSpecsTest {
 
     @Test
     fun `a tag from a Unified level searches everywhere with that level's sort, else only the post's source`() {
-        val unified = Query(QueryMode.Unified, listOf("cat"), emptyList(), SortMode.POPULAR, null, null)
+        val unified = Query(QueryMode.Unified, listOf("cat"), emptyList(), SortMode.POPULAR, null)
 
         val everywhere = trailTagQuery("dog", SourceKey.DANBOORU, unified)
         assertEquals(QueryMode.Unified to SortMode.POPULAR, everywhere.mode to everywhere.sort)
@@ -94,7 +94,7 @@ class TrailSpecsTest {
 
     @Test
     fun `a single-source tag trail drops exclusions its source has no room for`() {
-        val level = Query(QueryMode.Source(SourceKey.DANBOORU), emptyList(), listOf("comic"), SortMode.TOP, null, null)
+        val level = Query(QueryMode.Source(SourceKey.DANBOORU), emptyList(), listOf("comic"), SortMode.TOP, null)
 
         val fork = trailTagQuery("dog", SourceKey.DANBOORU, level, termLimit = SearchTermLimit(maxTerms = 2, rankedSortUsesTerm = true))
 
@@ -103,7 +103,7 @@ class TrailSpecsTest {
 
     @Test
     fun `a tag the level already searches is not added twice, and forking again narrows again`() {
-        val level = Query(QueryMode.Unified, listOf("cat", "dog"), emptyList(), SortMode.NEWEST, null, null)
+        val level = Query(QueryMode.Unified, listOf("cat", "dog"), emptyList(), SortMode.NEWEST, null)
 
         assertEquals(listOf("dog", "cat"), trailTagQuery("DOG", SourceKey.DANBOORU, level).includeTags.map(String::lowercase))
 
@@ -115,7 +115,7 @@ class TrailSpecsTest {
     @Test
     fun `a typed term of the same name is another constraint, so the trail keeps it`() {
         val artist = SearchTerm("foo", SearchFacet.ARTIST)
-        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("foo"), emptyList(), SortMode.NEWEST, null, null)
+        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("foo"), emptyList(), SortMode.NEWEST, null)
             .withIncludeTermGroups(listOf(SearchTermGroup.single(artist)))
             .copy(excludeTerms = listOf(SearchTerm("foo", SearchFacet.CHARACTER)))
 
@@ -127,7 +127,7 @@ class TrailSpecsTest {
 
     @Test
     fun `a narrowed trail over a limit keeps the tag, then the level's tags in order, then exclusions`() {
-        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("cat", "dog"), listOf("comic"), SortMode.NEWEST, null, null)
+        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("cat", "dog"), listOf("comic"), SortMode.NEWEST, null)
 
         val two = trailTagQuery("blush", SourceKey.DANBOORU, level, termLimit = SearchTermLimit(maxTerms = 2))
         assertEquals(listOf("blush", "cat") to emptyList<String>(), two.includeTags to two.excludeTags)

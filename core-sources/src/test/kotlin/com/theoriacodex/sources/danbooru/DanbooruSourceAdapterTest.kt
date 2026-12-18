@@ -266,7 +266,6 @@ class DanbooruSourceAdapterTest {
         excludeTags = listOf("comic"),
         sort = sort,
         dateRange = null,
-        minScore = null,
     )
 
     private companion object {

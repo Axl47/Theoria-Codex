@@ -20,7 +20,7 @@ class GroupedSearchMatchingTest {
             full = null, pageUrl = null, width = null, height = null, canonicalTags = emptyList(),
             rawTags = listOf(tag), authorName = null, createdAtEpochMs = 0,
         ).matchesIncludeTermGroups(
-            Query(QueryMode.Unified, listOf(SearchTermGroup.single(SearchTerm(term))), emptyList(), SortMode.NEWEST, null, null),
+            Query(QueryMode.Unified, listOf(SearchTermGroup.single(SearchTerm(term))), emptyList(), SortMode.NEWEST, null),
         )
 
         assertEquals(

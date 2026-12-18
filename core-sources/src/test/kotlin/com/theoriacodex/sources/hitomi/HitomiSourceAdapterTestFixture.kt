@@ -101,7 +101,6 @@ internal abstract class HitomiSourceAdapterTestFixture {
         excludeTerms = exclude,
         sort = sort,
         dateRange = null,
-        minScore = null,
     )
 
     protected fun randomLanguageQuery(language: String): Query {

@@ -172,7 +172,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         repository.recordWatchedPost(watchedPost, ViewerStreamSource.SEARCH, "search:restore")
         repository.recordWatchedPost(codexPost, ViewerStreamSource.CODEX, "codex:restore")
@@ -217,7 +216,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         repository.recordWatchedPost(post, ViewerStreamSource.SEARCH, "q", RecentPostSection.WATCHED)
         repository.recordWatchedPost(post, ViewerStreamSource.CODEX, "c", RecentPostSection.CODEX)
@@ -683,7 +681,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.TOP,
             dateRange = DateRange.Between(fromEpochMs = 100L, toEpochMs = 200L),
-            minScore = 20,
         )
     }
 }

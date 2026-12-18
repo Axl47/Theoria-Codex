@@ -673,7 +673,7 @@ internal fun backup(): ProfileBackup {
 private fun forYouPin(id: String, tags: Map<SourceKey, List<String>>) = SavedSearchEntry(
     id, id,
     RecentSearchEntry(
-        Query(QueryMode.Unified, tags.values.flatten().filter(String::isNotBlank), emptyList(), SortMode.TOP, null, null),
+        Query(QueryMode.Unified, tags.values.flatten().filter(String::isNotBlank), emptyList(), SortMode.TOP, null),
         "for_you:$id", 5L, kind = RecentSearchKind.UNIFIED, sources = tags.keys.toList(), sourceTags = tags,
     ),
     5L,

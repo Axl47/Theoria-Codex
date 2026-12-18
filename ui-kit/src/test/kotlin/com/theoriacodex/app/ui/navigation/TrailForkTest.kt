@@ -46,7 +46,7 @@ class TrailForkTest {
     @Test
     fun `a tag fork searches its tag where the level searched, from the post's source`() {
         val from = testPost(source = SourceKey.DANBOORU, sourcePostId = "p")
-        val level = Query(QueryMode.Source(SourceKey.PIXIV), listOf("cat"), emptyList(), SortMode.NEWEST, null, null)
+        val level = Query(QueryMode.Source(SourceKey.PIXIV), listOf("cat"), emptyList(), SortMode.NEWEST, null)
 
         assertEquals(TrailRequest.Tag("long_hair", SourceKey.DANBOORU, level, from), TrailFork.Tag("long_hair").request(from, level))
         assertEquals("long hair", TrailFork.Tag("long_hair").label)
