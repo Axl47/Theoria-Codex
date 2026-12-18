@@ -37,11 +37,11 @@ class CodexLaneLauncherTest {
         showForYou = { showed++ },
     )
 
-    private fun request(codexId: String, displayed: List<Post>? = null) =
-        CodexLaneRequest("profile", codexId, codexId, displayed, selectedSourceIds = emptySet())
+    private fun request(codexId: String, displayed: List<Post>? = null, selected: Set<String> = emptySet()) =
+        CodexLaneRequest("profile", codexId, codexId, displayed, selectedSourceIds = selected)
 
-    private fun post(id: String, tag: String) = Post(
-        id = PostId(SourceKey.GELBOORU, id), preview = ImageRef(null, null, null), full = null, pageUrl = null, width = null, height = null,
+    private fun post(id: String, tag: String, source: SourceKey = SourceKey.GELBOORU) = Post(
+        id = PostId(source, id), preview = ImageRef(null, null, null), full = null, pageUrl = null, width = null, height = null,
         canonicalTags = listOf(tag), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     )
 
@@ -80,6 +80,17 @@ class CodexLaneLauncherTest {
         scope.runCurrent()
 
         assertEquals(listOf("Not enough tags to match"), toasts)
+        assertEquals(0, showed)
+    }
+
+    @Test
+    fun `a Codex whose sources For You leaves out says so instead of blaming its tags`() {
+        launcher.launch(request("codex", displayed = listOf(post("off", "tag", SourceKey.PIXIV))))
+        scope.runCurrent()
+        launcher.launch(request("codex", displayed = listOf(post("untagged", "", SourceKey.PIXIV))))
+        scope.runCurrent()
+
+        assertEquals(listOf("This Codex's sources are off in For You", "Not enough tags to match"), toasts)
         assertEquals(0, showed)
     }
 
