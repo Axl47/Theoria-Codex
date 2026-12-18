@@ -57,8 +57,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
   background work without holding back pictures the user opens; downloads stand down, and spool range requests never mark it.
-  The player retries a 429 once, after a short wait, and the Viewer then tries another stream, not fresh links.
-  [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
+  The player retries a 429 once, then the Viewer tries another stream. [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
 - Video HTTP is HTTP/1.1 only and cancels a half-read response instead of draining it, except that a feed card idle for
   40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
   [0118](../adr/0118-video-http-transport.md)
