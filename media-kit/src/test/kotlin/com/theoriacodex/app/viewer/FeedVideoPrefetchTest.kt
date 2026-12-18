@@ -68,6 +68,7 @@ class FeedVideoPrefetchTest {
         val pool = infrastructure.feedPreviewPlayerPool
         val started = System.nanoTime()
         grid.adjacent(emptyList())
+        until { cached(stalling) > 0L }
         val lease = pool.acquire(stalling.location, stalling.headers)
         assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofSeconds(1))
         lease.player.playWhenReady = true
