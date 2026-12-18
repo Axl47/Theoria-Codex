@@ -3,6 +3,9 @@ package com.theoriacodex.sources.http
 import java.io.IOException
 import java.net.URI
 import java.net.UnknownHostException
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -48,6 +51,8 @@ class HostOutageTracker(
 
     private val firstDnsMiss = ConcurrentHashMap<String, Long>()
 
+    private val longestRateLimitMs = maxOf(outageMs, MAX_RATE_LIMIT_MS)
+
     fun ensureAvailable(url: String) {
         val host = hostKey(url) ?: return
         rateLimitingSite(host)?.let { throw HostUnavailableException(it, HostOutageKind.RATE_LIMITED) }
@@ -77,11 +82,41 @@ class HostOutageTracker(
 
     fun recordResponse(url: String, statusCode: Int, headers: Map<String, List<String>>): HostOutageKind? =
         outageKindOf(statusCode, headers)?.also { kind ->
-            val longestMs = maxOf(outageMs, MAX_RATE_LIMIT_MS)
-            val retryAfterMs = headers.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(0L, longestMs / 1_000L)?.times(1_000L)
+            val retryAfterMs = retryAfterMs(headers.header("Retry-After")?.trim())
             val holdMs = if (kind == HostOutageKind.RATE_LIMITED) maxOf(outageMs, retryAfterMs ?: 0L) else outageMs
             record(url, kind, holdMs = holdMs)
         }
+
+    private fun retryAfterMs(value: String?): Long? = when {
+        value.isNullOrEmpty() -> null
+        value.all(Char::isDigit) -> (value.toLongOrNull() ?: Long.MAX_VALUE).coerceAtMost(longestRateLimitMs / 1_000L) * 1_000L
+        else -> try {
+            (ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - clock())
+                .coerceIn(0L, longestRateLimitMs)
+        } catch (_: DateTimeParseException) {
+            null
+        }
+    }
+
+    fun rateLimits(): Map<String, Long> {
+        val now = clock()
+        return state.value.filterValues { it.isActiveRateLimit(now) }.mapValues { it.value.untilEpochMs }
+    }
+
+    fun restoreRateLimits(stored: Map<String, Long>) {
+        val now = clock()
+        val latest = now + longestRateLimitMs
+        val holds = stored.mapNotNull { (host, until) ->
+            hostKey("https://$host/")?.takeIf { it == host && until > now }?.let { it to minOf(until, latest) }
+        }
+        if (holds.isEmpty()) return
+        state.update { recorded ->
+            holds.fold(recorded) { merged, (host, until) ->
+                val limit = merged[host]?.takeIf { it.isActiveRateLimit(now) }
+                merged + (host to HostOutage(HostOutageKind.RATE_LIMITED, maxOf(until, limit?.untilEpochMs ?: until)))
+            }
+        }
+    }
 
     fun recordFailure(url: String, error: IOException) {
         if (error !is UnknownHostException || !isOnline()) return

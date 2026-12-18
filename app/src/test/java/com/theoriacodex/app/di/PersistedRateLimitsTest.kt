@@ -1,0 +1,81 @@
+package com.theoriacodex.app.di
+
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostOutageTracker
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PersistedRateLimitsTest {
+    private val directory = Files.createTempDirectory("rate-limits").toFile()
+    private val file = File(directory, "rate_limit_holds.json")
+    private var now = 1_700_000_000_000L
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    @After fun tearDown() {
+        scopes.forEach { it.cancel() }
+        directory.deleteRecursively()
+    }
+
+    private suspend fun start(tracker: HostOutageTracker = HostOutageTracker(clock = { now })): HostOutageTracker {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also(scopes::add)
+        PersistedRateLimits(file, tracker, scope).awaitRestored()
+        return tracker
+    }
+
+    private suspend fun awaitFile(expected: String) = withTimeout(5_000L) {
+        while (!file.exists() || !file.readText().contains(expected)) delay(10L)
+    }
+
+    @Test fun `a hold outlives the process with its original expiry`() = runBlocking {
+        start().recordResponse("https://nhentai.net/api", 429, mapOf("Retry-After" to listOf("1800")))
+        awaitFile("nhentai.net")
+        scopes.forEach { it.cancel() }
+        now += 600_000L
+
+        val restarted = start()
+
+        assertTrue(restarted.isRateLimited("https://i.nhentai.net/1.jpg"))
+        assertEquals(mapOf("nhentai.net" to 1_700_000_000_000L + 1_800_000L), restarted.rateLimits())
+    }
+
+    @Test fun `a missing or corrupt file means no holds, and the next hold replaces it`() = runBlocking {
+        file.writeText("{not json")
+        val tracker = start()
+        assertTrue(tracker.rateLimits().isEmpty())
+
+        tracker.recordResponse("https://iwara.tv/", 429, emptyMap())
+        awaitFile("iwara.tv")
+        file.delete()
+        assertTrue(start(HostOutageTracker(clock = { now })).rateLimits().isEmpty())
+    }
+
+    @Test fun `stored holds are merged with a limit that arrived first and are never overwritten by an empty start`() = runBlocking {
+        file.writeText("""{"stored.test":${now + 1_200_000L}}""")
+        val tracker = HostOutageTracker(clock = { now })
+        tracker.recordResponse("https://early.test/", 429, emptyMap())
+
+        start(tracker)
+        awaitFile("early.test")
+
+        assertTrue(file.readText().contains("stored.test"))
+        assertEquals(setOf("stored.test", "early.test"), tracker.rateLimits().keys)
+    }
+
+    @Test fun `an ordinary start with nothing held writes nothing`() = runBlocking {
+        start().record("https://down.test/", HostOutageKind.MAINTENANCE)
+        delay(200L)
+        assertFalse(file.exists())
+    }
+}

@@ -282,6 +282,7 @@ internal class DefaultTheoriaAppContainer(
     private val storageDirectory = File(appContext.filesDir, "theoria_codex")
     private val durableStoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeBehind = WriteBehind(durableStoreScope)
+    private val rateLimits = PersistedRateLimits(File(appContext.noBackupFilesDir, "rate_limit_holds.json"), hostOutages, durableStoreScope)
     override val applicationScope: CoroutineScope get() = durableStoreScope
 
     override suspend fun awaitSources() = sourceReadiness.await()
@@ -682,6 +683,7 @@ internal class DefaultTheoriaAppContainer(
         val contentReady = async { openProfileLibrary(contentDatabase) }
         val imageKeyReady = async { extensionHost?.warmImageKey() }
         val accountsReady = async { runCatchingPreservingCancellation { refreshAccountAvailability() } }
+        rateLimits.awaitRestored()
         scheduleStartupFeedPrefetch(settingsReady, uiRestoreReady, imageKeyReady, accountsReady)
         settingsReady.await()
         statisticsReady.await()
