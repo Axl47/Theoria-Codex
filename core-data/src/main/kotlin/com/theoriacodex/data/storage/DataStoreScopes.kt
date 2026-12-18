@@ -6,34 +6,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-
-fun newDataStoreScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-suspend fun CoroutineScope.closeDataStores(timeout: Duration = DATASTORE_CLOSE_TIMEOUT) {
-    check(tryCloseDataStores(timeout)) { "DataStore scope did not close within $timeout" }
-}
 
 suspend fun <T> withDataStoreScope(
     closeTimeout: Duration = DATASTORE_CLOSE_TIMEOUT,
     block: suspend (CoroutineScope) -> T,
 ): T {
-    val scope = newDataStoreScope()
+    val job = SupervisorJob()
     var completed = false
     try {
-        return block(scope).also { completed = true }
+        return block(CoroutineScope(job + Dispatchers.IO)).also { completed = true }
     } finally {
-        val released = scope.tryCloseDataStores(closeTimeout)
-        check(released || !completed) { "DataStore scope did not close within $closeTimeout" }
+        val closed = CompletableDeferred<Unit>()
+        job.invokeOnCompletion { closed.complete(Unit) }
+        job.cancel()
+        val released = withContext(NonCancellable + Dispatchers.IO) { withTimeoutOrNull(closeTimeout) { closed.await() } }
+        check(released != null || !completed) { "DataStore scope did not close within $closeTimeout" }
     }
-}
-
-private suspend fun CoroutineScope.tryCloseDataStores(timeout: Duration): Boolean {
-    val owner = coroutineContext.job
-    val released = CompletableDeferred<Unit>()
-    owner.invokeOnCompletion { released.complete(Unit) }
-    owner.cancel()
-    return withContext(NonCancellable + Dispatchers.IO) { withTimeoutOrNull(timeout) { released.await() } != null }
 }
