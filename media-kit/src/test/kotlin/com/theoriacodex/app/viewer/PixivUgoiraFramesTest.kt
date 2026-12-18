@@ -64,7 +64,8 @@ class PixivUgoiraFramesTest {
         val notAnImage = archive("not-an-image.zip", ByteArray(64) { it.toByte() })
         assertEquals(2, sampleUgoiraFrames(notAnImage, specs, count = 3, sizePx = 8, verify = true).size)
         val oversized = archive("oversized.zip", png(1, 9_000))
-        assertTrue(runCatching { sampleUgoiraFrames(oversized, specs, count = 3, sizePx = 8, verify = true) }.exceptionOrNull() is IOException)
+        val refused = runCatching { sampleUgoiraFrames(oversized, specs, count = 3, sizePx = 8, verify = true) }.exceptionOrNull()
+        assertTrue("$refused", refused is IOException && refused !is UgoiraArchiveDamaged)
     }
 
     private fun png(width: Int, height: Int): ByteArray = ByteArrayOutputStream().also { output ->
