@@ -81,7 +81,7 @@ class SavedSearchJourneyTest : AppJourneyFixture() {
 
     @Test
     fun aTrailFromAShelfKeepsThatCodexsAnimatedOnly() {
-        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
         io {
             container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1))
             container.data.uiRestoreRepository.setFeedFabRestoreState(
