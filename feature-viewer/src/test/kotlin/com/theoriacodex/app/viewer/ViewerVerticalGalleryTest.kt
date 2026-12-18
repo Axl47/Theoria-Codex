@@ -47,6 +47,7 @@ import androidx.test.core.app.ApplicationProvider
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import java.io.File
 import kotlin.math.abs
 import com.theoriacodex.app.testing.waitUntilSettled
 import kotlinx.coroutines.CompletableDeferred
@@ -542,6 +543,23 @@ class ViewerVerticalGalleryTest {
         compose.waitUntilSettled(5_000) { state.value.currentPage?.media?.get(3)?.ready == true }
         compose.waitForIdle()
         assertEquals(before, shown())
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a page whose file lands while the reader stays put is sized before it paints (ADR 0345)`() {
+        val late = File(folder.root, "late.png")
+        val pages = gallery.copy(media = listOf(page.copy(localPath = late.path, mime = "image/png")) + gallery.media.drop(1))
+        state.value = createViewerUiState(ViewerSessionIdentity("late"), listOf(pages, next))
+        installGatedLoader(width = 10, height = 10)
+        show()
+        val bitmap = Bitmap.createBitmap(600, 200, Bitmap.Config.ARGB_8888)
+        late.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        compose.waitUntilSettled(5_000) {
+            val size = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode().size
+            abs(size.height - size.width / 3) <= 1
+        }
+        assertEquals(0, state.value.currentPage?.selectedMediaIndex)
     }
 
     @Test fun `the selected page offers TalkBack the gallery's zoom and information`() {

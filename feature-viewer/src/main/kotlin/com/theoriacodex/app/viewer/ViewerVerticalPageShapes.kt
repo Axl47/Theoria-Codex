@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -17,10 +16,10 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
-@Stable
 internal class VerticalPageShapes(fallback: Float) {
     private val shapes = HashMap<Int, MutableFloatState>()
 
@@ -52,10 +51,8 @@ internal fun VerticalPageSizes(post: Post, pages: List<ViewerMediaState>, select
     LaunchedEffect(shapes, post, refs) {
         val locations = withContext(Dispatchers.IO) { refs.map { ref -> viewerPageLocations(post, ref) } }
         val untried = locations.indices.toMutableSet()
-        snapshotFlow { centre }.collectLatest { centre ->
-            val prefetched = (centre - VIEWER_PREFETCH_LEFT_COUNT)..(centre + VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT)
-            val due = (untried + prefetched.filter { it in locations.indices }).sortedBy { abs(it - centre) }
-            for (index in due) {
+        suspend fun read(indices: List<Int>) {
+            for (index in indices) {
                 if (!shapes.known(index)) {
                     val size = withContext(Dispatchers.IO) { readViewerPageSize(context, locations[index]) }
                     size?.let { shapes.measured(index, it.width, it.height) }
@@ -63,11 +60,25 @@ internal fun VerticalPageSizes(post: Post, pages: List<ViewerMediaState>, select
                 untried -= index
             }
         }
+        snapshotFlow { centre }.collectLatest { target ->
+            val window = ((target - VIEWER_PREFETCH_LEFT_COUNT)..(target + VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT)).filter { it in locations.indices }
+            read((untried + window).sortedBy { abs(it - target) })
+            repeat(WINDOW_REREADS) {
+                delay(WINDOW_REREAD_MS)
+                read(window.filterNot(shapes::known).sortedBy { abs(it - target) })
+            }
+        }
     }
 }
 
-private fun viewerPageLocations(post: Post, ref: ImageRef): List<String> =
-    viewerMediaDeliveryPlan(post, ref).candidates.filterNot { it.previewFallback }.map { it.location }
+private fun viewerPageLocations(post: Post, ref: ImageRef): List<String> {
+    val candidates = viewerMediaDeliveryPlan(post, ref).candidates
+    val own = candidates.firstOrNull()?.ref
+    return candidates.filter { it.ref == own && !it.previewFallback }.map { it.location }
+}
 
 private fun readViewerPageSize(context: Context, locations: List<String>) =
     locations.firstNotNullOfOrNull { location -> readViewerImageSize(context, location) }
+
+private const val WINDOW_REREADS = 10
+private const val WINDOW_REREAD_MS = 1_000L
