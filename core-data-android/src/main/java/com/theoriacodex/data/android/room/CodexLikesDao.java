@@ -176,11 +176,10 @@ public interface CodexLikesDao {
     @Query("SELECT * FROM posts ORDER BY source ASC, source_post_id ASC")
     List<PostEntity> posts();
 
-    @Query("SELECT EXISTS(SELECT 1 FROM posts WHERE source = :source)")
+    @Query("SELECT EXISTS(SELECT 1 FROM posts WHERE source = :source AND NOT (" + UNREFERENCED + "))")
     boolean hasPosts(String source);
 
-    @Query("DELETE FROM posts WHERE source = :source AND source_post_id = :sourcePostId AND "
-            + "NOT EXISTS (SELECT 1 FROM codex_items "
+    String UNREFERENCED = "NOT EXISTS (SELECT 1 FROM codex_items "
             + "WHERE codex_items.source = posts.source "
             + "AND codex_items.source_post_id = posts.source_post_id) "
             + "AND NOT EXISTS (SELECT 1 FROM liked_posts "
@@ -188,8 +187,13 @@ public interface CodexLikesDao {
             + "AND liked_posts.source_post_id = posts.source_post_id) "
             + "AND NOT EXISTS (SELECT 1 FROM recent_watched "
             + "WHERE recent_watched.source = posts.source "
-            + "AND recent_watched.source_post_id = posts.source_post_id)")
+            + "AND recent_watched.source_post_id = posts.source_post_id)";
+
+    @Query("DELETE FROM posts WHERE source = :source AND source_post_id = :sourcePostId AND " + UNREFERENCED)
     int deleteOrphanPost(String source, String sourcePostId);
+
+    @Query("SELECT source, source_post_id FROM posts WHERE " + UNREFERENCED)
+    List<PostIdentityRow> unreferencedPosts();
 
     @Query("SELECT * FROM liked_posts WHERE profile_id = :profileId "
             + "ORDER BY liked_at_epoch_ms DESC, source ASC, source_post_id ASC")

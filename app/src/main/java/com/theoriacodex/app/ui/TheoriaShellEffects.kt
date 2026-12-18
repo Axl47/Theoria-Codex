@@ -1,7 +1,9 @@
 package com.theoriacodex.app.ui
 
+import androidx.compose.runtime.withFrameNanos
 import com.theoriacodex.app.ui.routes.codexCollectionOwner
 import com.theoriacodex.app.library.LibrarySection
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filter
@@ -43,6 +45,7 @@ import com.theoriacodex.app.ui.routes.PixivAuthorizationCallbackEffect
 import com.theoriacodex.app.viewer.ViewerHostActivity
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ShellOwnerHosts(shell: TheoriaShell) {
@@ -74,6 +77,9 @@ internal fun ShellStartupEffects(shell: TheoriaShell) {
     val appContext = shell.appContext
     val appShellOwner = shell.appShellOwner
     LaunchedEffect(shell.owners.settings) { shell.owners.settings.onAction(SettingsAction.RefreshAccounts) }
+    AfterFirstFrame(shell.container) {
+        shell.container.applicationScope.launch { runCatchingPreservingCancellation { shell.data.codexRepository.releaseOrphanedPosts() } }
+    }
     LaunchedEffect(appShellOwner) {
         appShellOwner.effects.collect { effect ->
             when (effect) {
@@ -85,6 +91,14 @@ internal fun ShellStartupEffects(shell: TheoriaShell) {
         appShellOwner.beginStartup(
             shell.updates.updater, installedAppVersionCode(appContext), shell.updates.enabled,
         )
+    }
+}
+
+@Composable
+internal fun AfterFirstFrame(key: Any, action: () -> Unit) {
+    LaunchedEffect(key) {
+        withFrameNanos {}
+        action()
     }
 }
 

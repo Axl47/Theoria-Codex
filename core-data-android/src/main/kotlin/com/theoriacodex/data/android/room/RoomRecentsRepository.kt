@@ -162,7 +162,7 @@ class RoomRecentsRepository(
         database.withTransaction {
             val removed = dao.watched(postId.source.id, postId.sourcePostId, section.name) ?: return@withTransaction
             dao.deleteWatchedEntry(removed.source, removed.sourcePostId, removed.section)
-            cleanupWatchedPostsInside(listOf(removed))
+            sharedPosts.keepForUndo(listOf(removed.source to removed.sourcePostId))
         }
     }
 

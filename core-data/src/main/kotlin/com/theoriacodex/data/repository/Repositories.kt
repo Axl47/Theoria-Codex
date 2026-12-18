@@ -27,6 +27,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 interface CodexRepository {
+    suspend fun releaseOrphanedPosts() = Unit
     fun observeCodices(): Flow<List<Codex>>
     fun observeCodex(codexId: String): Flow<Codex?>
     suspend fun ensureCodex(codexId: String, name: String): Codex

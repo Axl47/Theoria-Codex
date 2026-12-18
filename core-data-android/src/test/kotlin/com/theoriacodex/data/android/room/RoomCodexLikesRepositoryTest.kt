@@ -327,7 +327,6 @@ class RoomCodexLikesRepositoryTest {
         repository.removeItems("system_likes_codex", setOf(liked.id))
 
         val cleared = repository.clearLikesAndLikedMemberships("profile-main", "system_likes_codex")
-        assertNull(repository.getPost(liked.id))
         repository.restoreClearedLikes(requireNotNull(cleared.undo))
 
         assertEquals(listOf(liked.id), repository.observeLikes("profile-main").first().map { it.postId })
@@ -362,7 +361,6 @@ class RoomCodexLikesRepositoryTest {
         val other = repository.createCodex("Other")
         repository.toggleLikeAndSyncSystemCodex("profile-main", "system_likes_codex", "Likes", liked, listOf("tag"))
         val cleared = repository.clearLikesAndLikedMemberships("profile-main", "system_likes_codex")
-        assertNull(repository.getPost(liked.id))
         repository.addItem(other.codexId, liked.copy(title = "Newer title", full = null))
 
         repository.restoreClearedLikes(requireNotNull(cleared.undo))
@@ -385,7 +383,6 @@ class RoomCodexLikesRepositoryTest {
 
         assertTrue(runCatching { repository.restoreClearedLikes(requireNotNull(cleared.undo)) }.isFailure)
         assertTrue(repository.observeLikes("profile-main").first().isEmpty())
-        assertNull(repository.getPost(liked.id))
     }
 
     @Test
@@ -412,7 +409,6 @@ class RoomCodexLikesRepositoryTest {
             listOf(manuallySaved),
             repository.observeCodexPosts("system_likes_codex", CodexSortMode.NEWEST_SAVED).first(),
         )
-        assertNull(repository.getPost(liked.id))
         assertEquals(manuallySaved, repository.getPost(manuallySaved.id))
         assertEquals(1, cleared.clearedLikes)
         assertEquals(1, cleared.removedMemberships)
