@@ -181,11 +181,11 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         val copies = listOf(fresh, copy).map { it.id.markKey() }
         io {
             container.data.uiRestoreRepository.updateSavedSearchNewPosts {
-                it.copy(marks = mapOf(saved.id to NewPostMarks(copies, copies + shown, System.currentTimeMillis())))
+                it.copy(marks = mapOf(saved.id to NewPostMarks(shown, copies + shown, System.currentTimeMillis())))
             }
         }
         waitFor("the Inbox row counts each copy") { io { savedSearchUnread() == 2 } }
-        library(LibrarySection.History)
+        library(LibrarySection.Saved)
         activate(compose.onNodeWithContentDescription("Inbox"))
         activate(compose.onNode(hasText("Landscapes") and hasText("Saved search") and hasClickAction()))
 
