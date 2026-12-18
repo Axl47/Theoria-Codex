@@ -37,6 +37,7 @@ class LiveCodexKeptPageTest {
         advanceUntilIdle()
         assertEquals(listOf("f-a", "f-b"), feed.ids())
         assertEquals(KeptPage.NONE, feed.state.value.kept)
+        assertEquals(1, feed.state.value.refreshes)
         assertEquals(main to listOf("f-a", "f-b"), kept.writes.last().let { (key, posts) -> key to posts.map { it.id.sourcePostId } })
     }
 
@@ -53,7 +54,8 @@ class LiveCodexKeptPageTest {
         advanceUntilIdle()
         assertEquals(listOf("k1", "k2", "f-a", "f-b"), feed.ids())
         assertEquals("fresh", feed.state.value.posts.first().title)
-        assertEquals(listOf("k1", "f-a", "f-b"), kept.writes.last().second.map { it.id.sourcePostId })
+        assertEquals(0, feed.state.value.refreshes)
+        assertEquals(listOf("f-a", "f-b", "k1"), kept.writes.last().second.map { it.id.sourcePostId })
     }
 
     @Test fun `a load where no branch answers keeps the kept page with a refresh failure until Retry answers (ADR 0337)`() = runTest {
@@ -127,6 +129,68 @@ class LiveCodexKeptPageTest {
         advanceUntilIdle()
         assertFalse("k1" in feed.ids())
         assertEquals(listOf("f-a-0-1"), kept.writes.last().second.map { it.id.sourcePostId })
+    }
+
+    @Test fun `a slow branch holds the kept page for at most the wait and a scrolled page settles at the first answer (ADR 0337)`() = runTest {
+        val slow = controller(FakeKeptPage(main to listOf(post("k1", 50)))) { id, _ -> delay(if (id == "a") 100 else 60_000); listOf(post("f-$id", 100)) }
+        slow.reset(branches("a", "b"), main)
+        advanceTimeBy(4_900)
+        assertEquals(listOf("k1"), slow.ids())
+        advanceTimeBy(200)
+        assertEquals(listOf("f-a"), slow.ids())
+        assertTrue(slow.state.value.loading)
+        advanceUntilIdle()
+        assertEquals(setOf("f-a", "f-b"), slow.ids().toSet())
+
+        val scrolled = controller(FakeKeptPage(main to listOf(post("k1", 50)))) { id, _ -> delay(if (id == "a") 100 else 60_000); listOf(post("f-$id", 100)) }
+        scrolled.reset(branches("a", "b"), main)
+        runCurrent()
+        scrolled.keptScrolled()
+        advanceTimeBy(150)
+        assertEquals(listOf("k1", "f-a"), scrolled.ids())
+        advanceUntilIdle()
+        assertEquals(listOf("k1", "f-a", "f-b"), scrolled.ids())
+    }
+
+    @Test fun `a retry after more pages loaded does not overwrite the kept first page (ADR 0337)`() = runTest {
+        val kept = FakeKeptPage()
+        var failNext = false
+        val feed = controller(kept) { id, token ->
+            if (failNext) throw IOException("down")
+            listOf(post("f-$id-${token ?: "0"}", 100L - (token?.toLong() ?: 0)))
+        }
+        feed.reset(branches("a"), main)
+        advanceUntilIdle()
+        failNext = true
+        feed.loadMore()
+        advanceUntilIdle()
+        failNext = false
+        feed.retry(branches("a"))
+        advanceUntilIdle()
+        assertEquals(listOf("f-a-0", "f-a-1"), feed.ids())
+        assertEquals(listOf(listOf("f-a-0")), kept.writes.map { (_, posts) -> posts.map { it.id.sourcePostId } })
+    }
+
+    @Test fun `a kept page hidden by unavailable sources never returns once fresh posts show (ADR 0337)`() = runTest {
+        val kept = FakeKeptPage(main to listOf(post("g1", 50, SourceKey.GELBOORU)))
+        val feed = controller(kept) { id, _ -> delay(if (id == "a") 100 else 1_000); listOf(post("f-$id", 100)) }
+        feed.reset(branches("a", "b"), main) { it.id.source == SourceKey.PIXIV }
+        advanceTimeBy(150)
+        assertEquals(listOf("f-a"), feed.ids())
+        feed.reset(branches("a", "b"), main)
+        runCurrent()
+        assertEquals(KeptPage.NONE, feed.state.value.kept)
+        assertFalse("g1" in feed.ids())
+    }
+
+    @Test fun `an empty answer beside a failure keeps the kept page and writes nothing (ADR 0337)`() = runTest {
+        val kept = FakeKeptPage(main to listOf(post("k1", 50)))
+        val feed = controller(kept) { id, _ -> if (id == "b") throw IOException("down"); emptyList() }
+        feed.reset(branches("a", "b"), main)
+        advanceUntilIdle()
+        assertEquals(listOf("k1"), feed.ids())
+        assertTrue(feed.state.value.refreshFailedOnly)
+        assertTrue(kept.writes.isEmpty())
     }
 
     @Test fun `random timings never mix a kept page with partial fresh posts and always settle on fresh posts (ADR 0337)`() {

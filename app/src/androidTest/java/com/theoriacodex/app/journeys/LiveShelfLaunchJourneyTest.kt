@@ -17,16 +17,17 @@ class LiveShelfLaunchJourneyTest : AppJourneyFixture() {
     @Test
     fun theFollowedShelfPaintsItsLastPageAtColdStartAndTheRefreshReplacesIt_adr_0337() {
         keepFollowedShelf(listOf(PIXIV_FOLLOW))
-        posts = posts + (SourceKey.PIXIV to posts.getValue(SourceKey.PIXIV).filterNot { it.id.sourcePostId.removePrefix("journey-").toInt() in 15..19 })
+        val uploads = posts.getValue(SourceKey.PIXIV)
+        val newer = (0 until 5).map { i -> uploads.first().copy(id = PostId(SourceKey.PIXIV, "journey-new-$i"), createdAtEpochMs = 5_000L + i) }
+        posts = posts + (SourceKey.PIXIV to newer + uploads.drop(newer.size))
+        val newest = newer.last().id
         val gate = relaunchHoldingCreatorPosts()
         library(LibrarySection.Saved)
         waitFor("the kept page shows while creator posts are held") { shows(PostId(SourceKey.PIXIV, "journey-19")) }
         check(!loading()) { "the Followed shelf shows its loading line beside kept posts" }
-        check(!shows(PostId(SourceKey.PIXIV, "journey-24"))) { "a fresh post showed while creator posts were held" }
+        check(!shows(newest)) { "a fresh post showed while creator posts were held" }
         gate.complete(Unit)
-        waitFor("the refresh replaces the kept page") {
-            shows(PostId(SourceKey.PIXIV, "journey-24")) && !shows(PostId(SourceKey.PIXIV, "journey-19"))
-        }
+        waitFor("the refresh replaces the kept page and shows its newest post") { shows(newest) }
     }
 
     @Test

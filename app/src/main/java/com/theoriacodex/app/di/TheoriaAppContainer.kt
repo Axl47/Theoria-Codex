@@ -416,8 +416,12 @@ internal class DefaultTheoriaAppContainer(
     private val forYouDeck = FirstPageStore(
         File(appContext.cacheDir, FirstPageStore.FOR_YOU_FILE_NAME), maxAgeMs = FirstPageStore.FOR_YOU_MAX_AGE_MS,
     )
-    private val followedShelf = FirstPageStore(File(appContext.cacheDir, FirstPageStore.FOLLOWED_SHELF_FILE_NAME))
-    private val savedSearchesShelf = FirstPageStore(File(appContext.cacheDir, FirstPageStore.SAVED_SEARCHES_SHELF_FILE_NAME))
+    private val followedShelf = FirstPageStore(
+        File(appContext.cacheDir, FirstPageStore.FOLLOWED_SHELF_FILE_NAME), maxAgeMs = FirstPageStore.SHELF_MAX_AGE_MS,
+    )
+    private val savedSearchesShelf = FirstPageStore(
+        File(appContext.cacheDir, FirstPageStore.SAVED_SEARCHES_SHELF_FILE_NAME), maxAgeMs = FirstPageStore.SHELF_MAX_AGE_MS,
+    )
     private val forYouLaneDials = FileBackedForYouLaneDialsRepository(
         storageDirectory, profileWriteGuard::isRetired, recoveryRegistry = fileStoreRecoveryRegistry,
     )
