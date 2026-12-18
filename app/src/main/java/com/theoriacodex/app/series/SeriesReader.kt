@@ -22,6 +22,7 @@ import com.theoriacodex.data.repository.resumePositionMs
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -39,6 +40,7 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -192,6 +194,10 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         seriesIdOf(session.context.queryHash)?.let { series.repository.setReadingMode(it, mode) }
     }
 
+    suspend fun setPageLayout(session: ViewerSession, layout: PageLayout) {
+        seriesIdOf(session.context.queryHash)?.let { series.repository.setPageLayout(it, layout) }
+    }
+
     fun stripMarks(session: ViewerSession): Flow<Map<PostId, ViewerStripMark>> {
         if (session.series !is ViewerSeries.Reading) return emptyFlow()
         val id = seriesIdOf(session.context.queryHash) ?: return emptyFlow()
@@ -205,6 +211,11 @@ internal class SeriesReader(private val series: SeriesDependencies) {
     fun readingMode(session: ViewerSession): Flow<GalleryReadingMode> {
         val id = seriesIdOf(session.context.queryHash) ?: return emptyFlow()
         return series.repository.observeSeries(id).mapNotNull { it?.readingModeOrGuess() }
+    }
+
+    fun pageLayout(session: ViewerSession): Flow<PageLayout> {
+        val id = seriesIdOf(session.context.queryHash) ?: return emptyFlow()
+        return series.repository.observeSeries(id).map { it?.pageLayout ?: PageLayout.SINGLE }.distinctUntilChanged()
     }
 
     private fun failureKinds(error: Throwable): String = generateSequence(error) { it.cause }.take(MAX_CAUSES).joinToString(" < ") { cause ->

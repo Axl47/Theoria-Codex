@@ -189,6 +189,8 @@ class RoomSeriesRepository(
 
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = update(id) { it.copy(readingMode = mode) }
 
+    override suspend fun setPageLayout(id: SeriesId, layout: PageLayout) = update(id) { it.copy(pageLayout = layout) }
+
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = update(id) { it.copy(downloadNewChapters = on) }
 
     override suspend fun setPreferredGroup(id: SeriesId, group: String?) = update(id) { it.copy(preferredGroup = groupLabel(group).ifEmpty { null }) }

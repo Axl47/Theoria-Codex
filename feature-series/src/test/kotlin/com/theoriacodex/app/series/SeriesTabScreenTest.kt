@@ -32,6 +32,7 @@ import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.SortChoice
 import com.theoriacodex.domain.model.SortDirection
 import com.theoriacodex.domain.model.SourceKey
@@ -299,6 +300,7 @@ internal class StubSeriesRepository(followed: List<FollowedSeries> = emptyList()
         if (!followed) this.followed.update { all -> all.filterNot { it.series.id == id } }
     }
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
+    override suspend fun setPageLayout(id: SeriesId, layout: PageLayout) = Unit
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
     override suspend fun setPreferredGroup(id: SeriesId, group: String?) = Unit
     override suspend fun setChaptersShareFirstPage(id: SeriesId) = Unit

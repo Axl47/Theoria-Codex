@@ -4,6 +4,7 @@
 
 ### Added
 
+- Reading a series in landscape can show two pages side by side: pick Two pages, or Cover alone to start the pairs at page two, above the page overview. Wide and moving pages stay on their own.
 - A page between chapters names the one you finished and the next one, says when chapter numbers are missing between them, and says when there is no next chapter.
 - Hide watched in a creator page's Filters hides the posts you have already watched.
 - Choose the languages you read under Languages on the Extensions page. Get extensions shows them as your languages, and extensions you turn on from then on start with them on; the ones already on keep theirs.
