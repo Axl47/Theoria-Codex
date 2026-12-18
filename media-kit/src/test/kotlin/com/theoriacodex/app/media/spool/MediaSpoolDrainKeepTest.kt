@@ -171,7 +171,6 @@ class MediaSpoolDrainKeepTest {
         directory: File,
         host: ScriptedMediaHost,
         admission: MediaAdmission,
-        observer: SpoolLockObserver = SpoolLockObserver.None,
     ) = MediaSpool(
         directory,
         host.client,
@@ -179,7 +178,6 @@ class MediaSpoolDrainKeepTest {
         stallMs = LONG_MS,
         admission = admission,
         drainMs = DRAIN_MS,
-        observer = observer,
     )
 
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }

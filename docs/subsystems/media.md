@@ -85,7 +85,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - The state lock guards only the map, per-key ops and retention, never suspends, and is never held during seeds,
   drains, fences or deletions; slow per-key work runs as spool-owned ops a caller's cancellation cannot half-finish.
   [0236](../adr/0236-spool-lock-scope.md)
-- The last reader leaving cancels its download and waits for nothing, so a reopen resumes or restarts at once; the
+- The last reader leaving cancels its download without waiting for it, so a reopen resumes or restarts at once; the
   cancelled driver can change nothing the next one reads. [0301](../adr/0301-spool-last-reader-stops-without-waiting.md)
 - A file that fails to decode is discarded: deleted when no reader holds it, otherwise doomed until its last reader
   closes while the next open downloads beside it. A file from an earlier run is adopted at most once.
@@ -102,7 +102,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   live role, decided again at every chunk. On-screen roles never wait and never count, speculative roles share two
   turns with bounded overtaking, and Media3 playback never goes through admission.
   [0234](../adr/0234-media-download-priority-admission.md)
-- Cancelling a step frees its turn, and a worker stuck past its drain limit has its turn released as abandoned.
+- Cancelling a step frees its turn, and a worker stuck past its drain limit, or left by its entry's last reader, has its turn released as abandoned.
   [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md)
 - A neighbour GIF's download pauses between chunks while the current page is neither ready nor failed, for at most a
   capped time per visit, and is never cancelled for it. [0226](../adr/0226-viewer-gif-bandwidth.md)

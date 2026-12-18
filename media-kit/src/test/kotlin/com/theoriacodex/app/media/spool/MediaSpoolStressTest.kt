@@ -68,8 +68,7 @@ class MediaSpoolStressTest {
                     0 -> host.throttleRanges = !host.throttleRanges
                     1 -> {
                         versions += gif(size, seed + versions.size)
-                        host.bytes = versions.last()
-                        host.etag = "\"v${versions.size}\""
+                        host.publish(versions.last(), "\"v${versions.size}\"")
                     }
                     2 -> {
                         host.stallAfter = random.nextLong(size.toLong())
@@ -108,7 +107,13 @@ class MediaSpoolStressTest {
     }
 
     private suspend fun assertIdle(host: ScriptedMediaHost, transfers: CoroutineScope, directory: File, admission: MediaAdmission) {
-        withTimeout(IDLE_MS) { transfers.coroutineContext.job.children.toList().joinAll() }
+        withTimeout(IDLE_MS) {
+            while (true) {
+                val running = transfers.coroutineContext.job.children.toList()
+                if (running.isEmpty()) break
+                running.joinAll()
+            }
+        }
         withTimeout(IDLE_MS) { while (host.openBodies.get() > 0) delay(POLL_MS) }
         val parts = directory.listFiles().orEmpty().filter { it.name.endsWith(PART_SUFFIX) }
         assertTrue("$parts", parts.size <= 1)

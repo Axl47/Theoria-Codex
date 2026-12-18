@@ -535,8 +535,6 @@ class MediaSpoolLockScopeTest {
         const val HTTP_NOT_FOUND = 404
         const val STALL_MS = 10_000L
         const val SHORT_DRAIN_MS = 100L
-        const val S1_DRAIN_MS = 1_000L
-        const val RETENTION_HOLD_MS = 1_500L
         const val LONG_DRAIN_MS = 60_000L
         const val OTHER_KEY_MS = 3_000L
         const val QUIET_MS = 300L

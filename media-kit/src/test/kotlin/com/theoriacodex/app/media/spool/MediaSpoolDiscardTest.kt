@@ -570,7 +570,6 @@ class MediaSpoolDiscardTest {
         const val POLL_MS = 5L
         const val HELD_BYTES = 64L * 1024
         const val SHORT_DRAIN_MS = 100L
-        const val LONG_DRAIN_MS = 60_000L
         const val NEAR_EPOCH_MS = 1_000L
         const val QUIET_MS = 200L
     }

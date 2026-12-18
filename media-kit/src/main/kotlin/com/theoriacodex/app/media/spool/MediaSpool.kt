@@ -135,10 +135,7 @@ internal class MediaSpool(
     suspend fun discard(entry: SpoolEntry, transferId: Long) {
         currentCoroutineContext().ensureActive()
         val callerJob = currentCoroutineContext()[Job]
-        while (true) {
-            val op = withContext(io) { locked(SpoolLockSite.DISCARD) { requestDiscardLocked(entry, transferId, callerJob) } } ?: return
-            op.job.join()
-        }
+        withContext(io) { locked(SpoolLockSite.DISCARD) { requestDiscardLocked(entry, transferId, callerJob) } }?.job?.join()
     }
 
     suspend fun clear() {
@@ -334,13 +331,13 @@ internal class MediaSpool(
 
     private suspend fun detach(lease: SpoolLease) {
         val entry = lease.entry
-        var stale = false
+        var dropStaleParts = false
         val burial = locked(SpoolLockSite.DETACH) {
             val idle = entry.leases.updateAndGet { it - lease }.isEmpty()
             lease.close()
             val discarding = ops[entry.key]?.let { it.kind == KeyOpKind.DISCARD && it.entry === entry } == true
             if (idle && entries[entry.key] === entry && !discarding) {
-                stale = leaveLocked(entry)
+                dropStaleParts = leaveLocked(entry)
             } else {
                 entry.update(SpoolState::detach)
             }
@@ -349,15 +346,15 @@ internal class MediaSpool(
             scheduleRetentionLocked()
             if (idle && entry in doomed) startBurialLocked(entry) else null
         }
-        if (stale) entry.deleteStaleParts()
+        if (dropStaleParts) entry.deleteStaleParts()
         burial?.join()
     }
 
     private fun leaveLocked(entry: SpoolEntry): Boolean {
         val driver = entry.takeDriverLocked()?.also(Job::cancel)
-        entry.update(SpoolState::detach)
+        val state = entry.update(SpoolState::detach)
         driver?.let { entry.admission.releaseAbandoned() }
-        if (resumable(entry.state.value)) return driver != null && entry.state.value.outcome == null
+        if (resumable(state)) return driver != null && state.outcome == null
         entries.remove(entry.key, entry)
         doomed += entry
         return false
@@ -602,12 +599,11 @@ internal class MediaSpool(
     private fun resumable(state: SpoolState): Boolean =
         state.outcome == SpoolOutcome.Complete || state.outcome == null && state.head?.validator != null
 
-    private suspend fun stop(entry: SpoolEntry, driver: Job?): Boolean {
-        if (driver == null) return true
+    private suspend fun stop(entry: SpoolEntry, driver: Job?) {
+        if (driver == null) return
         driver.cancel()
         val drained = timed(SpoolLockSite.DRAIN) { withTimeoutOrNull(drainMs) { driver.join() } != null }
         if (!drained) entry.admission.releaseAbandoned()
-        return drained
     }
 
     private suspend fun retire(entry: SpoolEntry, driver: Job?) {

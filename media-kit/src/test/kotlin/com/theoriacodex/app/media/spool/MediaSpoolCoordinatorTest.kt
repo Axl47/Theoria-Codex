@@ -593,6 +593,5 @@ class MediaSpoolCoordinatorTest {
         const val TIMEOUT_MS = 30_000L
         const val POLL_MS = 5L
         const val CANCELLED_WAITER_BURST = 20
-        const val NANOS_PER_MS = 1_000_000L
     }
 }
