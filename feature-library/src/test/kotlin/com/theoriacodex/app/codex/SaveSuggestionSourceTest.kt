@@ -16,6 +16,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -141,6 +143,43 @@ class SaveSuggestionSourceTest {
         }
 
         assertEquals(listOf("Cats"), first?.targets?.map { it.name })
+    }
+
+    @Test fun `opens settle on a scan of the Library however warm-ups, edits and idle time interleave (ADR 0301)`() = runTest {
+        val codices = InMemoryCodexRepository()
+        val ids = (1..3).map { "codex-$it" }.onEach { codices.ensureCodex(it, it) }
+        val profileId = InMemorySettingsRepository().observeSettings().first().activeProfileId
+        val posts = (1..4).map { testPost(sourcePostId = "p$it") }
+        val source = suggestions(codices, backgroundScope)
+        val random = Random(301)
+        val now = System.currentTimeMillis()
+        var warming: Job? = null
+        repeat(150) { step ->
+            when (random.nextInt(5)) {
+                0 -> warming = backgroundScope.launch { source.warm() }
+                1 -> warming?.cancel()
+                2 -> advanceTimeBy(random.nextLong(10_000))
+                3 -> {
+                    val codex = ids.random(random)
+                    val post = posts.random(random)
+                    if (random.nextBoolean()) codices.removeItems(codex, setOf(post.id))
+                    else codices.restoreItems(listOf(CodexItem(codex, post.id, now - random.nextInt(1_000) * 1_000L)), listOf(post))
+                }
+                else -> {
+                    val post = posts.random(random)
+                    val expected = scanned(codices, ids, profileId, posts).getValue(post)
+                    val shown = withContext(Dispatchers.Default) {
+                        withTimeoutOrNull(5_000) {
+                            source.observe(post, null, ids.size)
+                                .map { found -> Shown(found.savedIn?.name, found.targets.map { it.name }) }
+                                .first { it == expected }
+                        }
+                    }
+                    assertEquals("step $step", expected, shown)
+                }
+            }
+            runCurrent()
+        }
     }
 
     private suspend fun scanned(codices: CodexRepository, ids: List<String>, profileId: String, posts: List<Post>): Map<Post, Shown> {

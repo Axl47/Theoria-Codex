@@ -99,6 +99,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   gap (`SearchSaveMemory`). [0078](../adr/0078-save-target-ranking.md)
 - Relevance is shared per posts and search, stays warm 5 s after its last collector, and is null until first scored,
   never a placeholder. [0121](../adr/0121-codex-save-relevance.md)
+- The active profile's saved posts and their relevance index are read 3 s after the app's content appears, so the first
+  opened post does not wait for the Library. [0301](../adr/0301-save-suggestions-are-read-ahead-of-the-first-open.md)
 - A chosen Codex is created only when the save runs, and Undo removes only the membership and Codex that save added
   (`QuickSaveRecord`). [0127](../adr/0127-quick-save-and-undo.md)
 - Saves and their Undo finish after the asking surface closes (`QuickSaveViewModel`, `CodexSaveViewModel`).
