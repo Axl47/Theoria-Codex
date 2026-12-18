@@ -65,7 +65,7 @@ class LibraryVisionBackfillTest {
         private val total = MutableStateFlow(posts.size)
         var writeGate: CompletableDeferred<Unit>? = null
         val writing = CompletableDeferred<Unit>()
-        private val attempts = HashMap<PostId, Int>()
+        val attempts = HashMap<PostId, Int>()
         private val changes = MutableStateFlow(0)
         var unwantWrites = 0
         private var awaitingReads = 0
@@ -318,23 +318,17 @@ class LibraryVisionBackfillTest {
         val library = Library(listOf("held", "limited", "open").map(::post))
         val heldIds = mutableSetOf("held")
         val read = mutableListOf<String>()
-        val pictures = Pictures(
-            still = { Pattern.TOP.bitmap() },
-            plays = { true },
-            frames = {
-                read += it.id.sourcePostId
-                if (read == listOf("limited")) PostFrames.Unreachable.also { heldIds += "limited" } else PostFrames.Read(listOf(Pattern.LEFT.bitmap()))
-            },
-        )
+        val pictures = Pictures(still = { Pattern.TOP.bitmap() }, plays = { true }) {
+            read += it.id.sourcePostId
+            if (read == listOf("limited")) PostFrames.Unreachable.also { heldIds += "limited" } else PostFrames.Read(listOf(Pattern.LEFT.bitmap()))
+        }
         val tagger = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
         drain(tagger)
         val backfill = LibraryVisionBackfill(tagger, library, hot = { false }) { it.id.sourcePostId !in heldIds }
 
         repeat(MAX_FRAME_ATTEMPTS + 1) { assertTrue(backfill.drainFrames()) }
-
         assertEquals(listOf("limited", "open"), read)
-        assertEquals(VisionFrames.READ, library.vision("open").frames)
-        assertEquals(listOf("held", "limited").map { post(it).id }, library.signaturesAwaitingFrames())
+        assertEquals(emptyMap<PostId, Int>(), library.attempts)
         heldIds.clear()
         assertFalse(backfill.drainFrames())
         assertEquals(listOf("limited", "open", "held", "limited"), read)

@@ -4,11 +4,10 @@ import com.theoriacodex.app.source.presentation
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.sources.http.HostOutageKind
-import com.theoriacodex.sources.http.HostUnavailableException
 import com.theoriacodex.sources.http.SourceByteRange
 import com.theoriacodex.sources.http.SourceByteResponse
 import com.theoriacodex.sources.http.SourceHttpClient
+import com.theoriacodex.sources.http.isRateLimitHold
 import kotlin.coroutines.cancellation.CancellationException
 
 class BoundedMediaDurationProbe(
@@ -37,12 +36,10 @@ class BoundedMediaDurationProbe(
             probeWithinBudget(post, ref, location)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (held: HostUnavailableException) {
-            if (held.kind == HostOutageKind.RATE_LIMITED) throw held
-            retryable(MediaDurationFailureReason.TRANSPORT_FAILURE)
         } catch (_: DurationProbeThrottled) {
             retryable(MediaDurationFailureReason.RATE_LIMITED)
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure.isRateLimitHold) throw failure
             retryable(MediaDurationFailureReason.TRANSPORT_FAILURE)
         }
     }

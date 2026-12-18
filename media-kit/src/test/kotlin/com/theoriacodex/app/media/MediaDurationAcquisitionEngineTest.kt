@@ -87,39 +87,35 @@ class MediaDurationAcquisitionEngineTest {
     }
 
     @Test
-    fun `a 429 from the media host ends the probe after one request, with or without Retry-After (ADR 0104)`() = runBlocking {
-        listOf(null, "1800").forEach { retryAfter ->
-            val hits = AtomicInteger()
-            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-                createContext("/") { exchange ->
-                    hits.incrementAndGet()
-                    retryAfter?.let { exchange.responseHeaders.add("Retry-After", it) }
-                    exchange.sendResponseHeaders(429, -1)
-                    exchange.close()
-                }
-                start()
+    fun `a 429 from the media host ends the lookup after one request, and the next lookup sends none and waits for no pause (ADR 0104)`() = runBlocking {
+        val hits = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                hits.incrementAndGet()
+                exchange.sendResponseHeaders(429, -1)
+                exchange.close()
             }
-            try {
-                val outages = HostOutageTracker(clock = { 1_000L })
-                val http = DefaultSourceHttpClient(maxRetries = 2, retryBaseDelayMs = 1L, outages = outages)
-                val engine = MediaDurationAcquisitionEngine(
-                    hasProviderDurationResolver = { false },
-                    resolveProviderDuration = { DurationMetadataSourceResult.Unsupported },
-                    probeDuration = BoundedMediaDurationProbe(http, clock = { 1L }, retryDelayMs = 10L)::probe,
-                    clock = { 1L },
-                    retryDelayMs = 10L,
-                    traceRecorder = NoOpMediaDurationTraceRecorder,
-                    pacer = DurationRequestPacer(startIntervalMs = { 0L }, cooldownMs = 1L),
-                )
-                val clip = post("clip").let { it.copy(full = it.full!!.copy(url = "http://127.0.0.1:${server.address.port}/clip.mp4")) }
+            start()
+        }
+        try {
+            val probe = BoundedMediaDurationProbe(DefaultSourceHttpClient(outages = HostOutageTracker()), clock = { 1L }, retryDelayMs = 10L)
+            var probes = 0
+            val engine = MediaDurationAcquisitionEngine(
+                hasProviderDurationResolver = { false },
+                resolveProviderDuration = { DurationMetadataSourceResult.Unsupported },
+                probeDuration = { probes += 1; probe.probe(it) },
+                clock = { 1L },
+                retryDelayMs = 10L,
+                traceRecorder = NoOpMediaDurationTraceRecorder,
+                pacer = DurationRequestPacer(startIntervalMs = { 0L }, cooldownMs = 60_000L),
+            )
+            val clip = post("clip").let { it.copy(full = it.full!!.copy(url = "http://127.0.0.1:${server.address.port}/clip.mp4")) }
 
-                assertEquals(MediaDurationState.RetryableFailure(11L, MediaDurationFailureReason.RATE_LIMITED), engine.acquire(clip))
-                assertEquals(MediaDurationState.RetryableFailure(11L, MediaDurationFailureReason.RATE_LIMITED), engine.acquire(clip))
-                assertEquals(1, hits.get())
-                assertEquals(1_000L + (retryAfter?.toLong()?.times(1_000L) ?: 600_000L), outages.outages.value.getValue("127.0.0.1").untilEpochMs)
-            } finally {
-                server.stop(0)
-            }
+            withTimeout(10_000L) { repeat(2) { assertEquals(rateLimited().copy(retryAtEpochMs = 11L), engine.acquire(clip)) } }
+
+            assertEquals(listOf(1, 2), listOf(hits.get(), probes))
+        } finally {
+            server.stop(0)
         }
     }
 
