@@ -156,8 +156,12 @@ class ExtensionCatalog(
     override suspend fun uninstall(id: String) = installing.withLock {
         withContext(Dispatchers.IO) {
             val extension = packages().firstOrNull { it.id == id && it.origin == ExtensionOrigin.PRIVATE } ?: return@withContext
-            if (!extension.apk.delete()) return@withContext
-            withContext(NonCancellable) { commit { it.copy(trusted = it.trusted - extension.identity) } }
+            withContext(NonCancellable) {
+                choices.update { it.copy(trusted = it.trusted - extension.identity) }
+                val deleted = extension.apk.delete()
+                onChanged()
+                if (!deleted) throw IOException("${extension.apk.name} could not be deleted")
+            }
         }
     }
 

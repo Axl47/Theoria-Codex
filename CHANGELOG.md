@@ -85,6 +85,7 @@
 - Video lengths and Library picture tagging stop asking a site that answered "too many requests" until its wait is over; tagging picks those videos up afterwards without counting them as failed.
 - With App Lock on, a download you start no longer leaves an Android notification that opens the file without unlocking.
 - With a length filter on, a feed no longer stops loading more posts when it is handed the same results again.
+- A change on the Extensions page or a series' missing-extension sheet (turning an extension on or off, its languages, your reading languages, a source's setting, removing a repo or uninstalling) is no longer lost when you leave while it is still saving. One that cannot be saved says "Change not saved" and is left as it was, instead of closing the app or showing a setting that is gone after a restart.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
 - Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
