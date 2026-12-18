@@ -339,22 +339,28 @@ internal class MediaSpool(
             val idle = entry.leases.updateAndGet { it - lease }.isEmpty()
             lease.close()
             val discarding = ops[entry.key]?.let { it.kind == KeyOpKind.DISCARD && it.entry === entry } == true
-            val leaving = idle && entries[entry.key] === entry && !discarding
-            val driver = if (leaving) entry.takeDriverLocked()?.also(Job::cancel) else null
-            entry.update(SpoolState::detach)
-            driver?.let { entry.admission.releaseAbandoned() }
+            if (idle && entries[entry.key] === entry && !discarding) {
+                stale = leaveLocked(entry)
+            } else {
+                entry.update(SpoolState::detach)
+            }
             entry.updateConnections()
             if (!lease.look) entry.lastUsed = clock()
             scheduleRetentionLocked()
-            if (leaving && !resumable(entry.state.value)) {
-                entries.remove(entry.key, entry)
-                doomed += entry
-            }
-            stale = driver != null && entry !in doomed && entry.state.value.outcome == null
             if (idle && entry in doomed) startBurialLocked(entry) else null
         }
         if (stale) entry.deleteStaleParts()
         burial?.join()
+    }
+
+    private fun leaveLocked(entry: SpoolEntry): Boolean {
+        val driver = entry.takeDriverLocked()?.also(Job::cancel)
+        entry.update(SpoolState::detach)
+        driver?.let { entry.admission.releaseAbandoned() }
+        if (resumable(entry.state.value)) return driver != null && entry.state.value.outcome == null
+        entries.remove(entry.key, entry)
+        doomed += entry
+        return false
     }
 
     private fun startPrepareLocked(
