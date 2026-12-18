@@ -36,7 +36,10 @@ class SourceSettings(private val context: Context, private val hook: SettingsHoo
         if (!(if (accepted) editor else store.edit()).commit()) {
             val now = store.all
             store.edit().apply { (before.keys + now.keys).filter { before[it] != now[it] }.forEach { restore(it, before[it]) } }.commit()
-            if (accepted && shown != null) listener?.let { runCatching { it.onPreferenceChange(preference, shown) }.exceptionOrNull()?.takeIf(Throwable::endsTheProcess)?.let { fatal -> throw fatal } }
+            if (accepted && shown != null && listener != null) {
+                val failure = runCatching { listener.onPreferenceChange(preference, shown) }.exceptionOrNull()
+                if (failure != null && failure.endsTheProcess()) throw failure
+            }
             throw IOException("$key was not saved")
         }
         return accepted

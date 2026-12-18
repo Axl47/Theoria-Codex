@@ -133,7 +133,7 @@ class ExtensionsViewModel(
     fun change(id: String, sourceId: String, setting: ExtensionSetting) {
         save(
             write = { extensions.change(id, sourceId, setting) },
-            failed = { showSettings(id) { extensions.settings(id) } },
+            failed = { if (mutableState.value.openId == id) showSettings(id) { extensions.settings(id) } },
         ) { settings -> showSettings(id) { settings } }
     }
 

@@ -9,6 +9,7 @@ import com.theoriacodex.domain.series.ExtensionSetting
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,11 +59,12 @@ class ExtensionRegistrySettingsTest {
         changeDelay = LIMIT_MS + 500
 
         assertThrows(IOException::class.java) { runBlocking { registry.change("/a.apk", "custom_mihon_7", turnOn) } }
+        assertFalse(store.getBoolean("data", false))
     }
 
     @Test
     fun `a change that used most of the time still lists the extension's settings afterwards (ADR 0319)`() {
-        runBlocking { registry.installed() }
+        runBlocking { registry.settings("/a.apk") }
         screenDelays += listOf(LIMIT_MS * 55 / 100, LIMIT_MS * 55 / 100)
 
         val listed = runBlocking { registry.change("/a.apk", "custom_mihon_7", turnOn) }

@@ -39,7 +39,8 @@ A write the user asked for can finish after the page is gone, so a slow extensio
 running too; a failure that late has no page left to report it, and the series page's sheet, whose view model
 outlives it, says so the next time it opens. A new setting write must go through `save`, or it loses both
 guarantees. A change abandoned at its time limit keeps running and can still save after the page said it did not;
-the page shows the stored value the next time it lists the settings.
+the page shows the stored value the next time it lists the settings, and the extension's listener is not told the
+shown value again, so it keeps what it saw until the app restarts.
 
 ## Applies to
 
