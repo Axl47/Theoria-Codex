@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.serializer
 
 @OptIn(ExperimentalSerializationApi::class)
 @Suppress("StoredJsonUsesDurableJsonRule")
@@ -69,7 +70,7 @@ private fun JsonElement.withoutNulls(): JsonElement =
 
 object SmartRuleCodec {
     fun encode(rule: SmartCodexRule): String =
-        SmartRuleJson.encodeToString(SmartCodexRuleRecord.serializer(), SmartCodexRuleRecord.fromDomain(rule))
+        SmartRuleJson.encodeToString(serializer<SmartCodexRuleRecord>(), SmartCodexRuleRecord.fromDomain(rule))
 
     fun encodeElement(rule: SmartCodexRule): JsonElement =
         SmartRuleJson.parseToJsonElement(encode(rule))
@@ -77,7 +78,7 @@ object SmartRuleCodec {
     fun decode(raw: String): SmartRule {
         val rule = try {
             val written = SmartRuleJson.parseToJsonElement(raw)
-            val rule = SmartRuleJson.decodeFromJsonElement(SmartCodexRuleRecord.serializer(), written).toDomainOrNull()
+            val rule = SmartRuleJson.decodeFromJsonElement(serializer<SmartCodexRuleRecord>(), written).toDomainOrNull()
             rule?.takeIf { written.withoutNulls() == encodeElement(it) }
         } catch (_: IllegalArgumentException) {
             null

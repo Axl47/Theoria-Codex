@@ -7,6 +7,7 @@ import com.theoriacodex.data.storage.decodeEachOrSkip
 import com.theoriacodex.sources.http.SourceByteResponse
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.header
+import com.theoriacodex.sources.http.retryAfterMs
 import java.io.IOException
 import java.net.URI
 import java.time.Instant
@@ -53,13 +54,14 @@ class GitHubReleaseFeedClient(
     }
 
     private fun SourceByteResponse.throttled() = ReleaseFeedResponse.Throttled(
-        retryAfterSeconds = headers.header("Retry-After")?.trim()?.toLongOrNull(),
+        retryAfterSeconds = headers.retryAfterMs(System.currentTimeMillis())?.div(MILLIS_PER_SECOND),
         resetEpochSeconds = headers.header("X-RateLimit-Reset")?.trim()?.toLongOrNull()
             ?.takeIf { headers.header("X-RateLimit-Remaining")?.trim() == "0" },
     )
 
     companion object {
         private const val PAGE_SIZE = 50
+        private const val MILLIS_PER_SECOND = 1_000L
         private const val MAX_BODY_BYTES = 4 * 1024 * 1024
         private const val HTTP_NOT_MODIFIED = 304
         private const val HTTP_FORBIDDEN = 403

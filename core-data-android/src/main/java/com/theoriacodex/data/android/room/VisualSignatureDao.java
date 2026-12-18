@@ -100,6 +100,14 @@ interface VisualSignatureDao {
             + "AND liked_posts.source_post_id = posts.source_post_id)")
     int libraryTotal();
 
+    @Query("SELECT MIN(signature.preview_failed_at_epoch_ms) FROM post_visual_signatures AS signature "
+            + "WHERE signature.preview_failed_at_epoch_ms > :failedSinceEpochMs "
+            + "AND (EXISTS (SELECT 1 FROM codex_items WHERE codex_items.source = signature.source "
+            + "AND codex_items.source_post_id = signature.source_post_id) "
+            + "OR EXISTS (SELECT 1 FROM liked_posts WHERE liked_posts.source = signature.source "
+            + "AND liked_posts.source_post_id = signature.source_post_id))")
+    @Nullable Long earliestRestingPreviewFailure(long failedSinceEpochMs);
+
     @Query("UPDATE post_visual_signatures SET model_id = NULL, embedding = NULL, predicted_tags = NULL, frame_state = 0, "
             + "frame_attempts = 0 WHERE model_id IS NOT NULL OR frame_state != 0 OR frame_attempts != 0")
     void clearVision();
