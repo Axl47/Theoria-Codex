@@ -11,6 +11,7 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import com.theoriacodex.domain.series.ExtensionSetting
 import com.theoriacodex.domain.series.ExtensionSettingOption
+import java.io.File
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,16 +64,15 @@ class SourceSettingsTest {
     }
 
     @Test
-    fun `a change the store could not write is reported (ADR 0319)`() {
-        val failing = object : SharedPreferences by store {
-            override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor by store.edit() {
-                override fun commit() = false
-            }
-        }
-        val settings = SourceSettings(context, SettingsHook({ failing }) { screen -> screen.addPreference(SwitchPreferenceCompat(screen.context).apply { key = "data" }) })
+    fun `a change the store could not write is reported and not kept (ADR 0319)`() {
+        val notAFolder = File.createTempFile("not-a-folder", null)
+        val unwritable = FilePreferences(File(notAFolder, "source_7.json"))
+        val settings = SourceSettings(context, SettingsHook({ unwritable }) { screen -> screen.addPreference(SwitchPreferenceCompat(screen.context).apply { key = "data" }) })
         val data = settings.list().single() as ExtensionSetting.Toggle
 
         assertThrows(IOException::class.java) { settings.change(data.copy(on = true)) }
+
+        assertEquals(data, settings.list().single())
     }
 
     @Test

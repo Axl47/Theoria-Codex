@@ -91,6 +91,11 @@ fun ExtensionsScreen(viewModel: ExtensionsViewModel, onBack: () -> Unit, missing
         )
         MissingExtensionsOverlay(request, missingSeries, viewModel, missing)
     }
+    ExtensionAnswers(state, viewModel)
+}
+
+@Composable
+internal fun ExtensionAnswers(state: ExtensionsState, viewModel: ExtensionsViewModel) {
     state.asking?.let { extension -> TurnOnDialog(extension, onDismiss = { viewModel.ask(null) }) { viewModel.setOn(extension, true) } }
     ToastOnce(state.notSaved, NOT_SAVED, viewModel::notSavedShown)
 }

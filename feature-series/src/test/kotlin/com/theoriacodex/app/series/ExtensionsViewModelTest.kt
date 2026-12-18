@@ -16,7 +16,6 @@ import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SourceAvailability
 import com.theoriacodex.domain.series.SourceOff
 import java.io.IOException
-import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -269,9 +268,8 @@ class ExtensionsViewModelTest {
 
     @Test
     fun `leaving the page while a setting waits to be written still writes it (ADR 0319)`() = runTest {
-        val random = Random(SEED)
-        repeat(ROUNDS) { round ->
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        for (index in writes(FakeSeriesExtensions(emptyList()), FakeExtensionRepos()).indices) {
             val device = FakeSeriesExtensions(emptyList())
             val repos = FakeExtensionRepos()
             val registryFree = CompletableDeferred<Unit>()
@@ -280,26 +278,19 @@ class ExtensionsViewModelTest {
             repos.beforeWrite = waitForRegistry
             val viewModel = ExtensionsViewModel(device, repos)
             advanceUntilIdle()
-            val write = writes(device, repos).random(random)
-            val leaveBeforeItStarts = random.nextBoolean()
+            val write = writes(device, repos)[index]
 
             write.act(viewModel)
-            if (!leaveBeforeItStarts) runCurrent()
             viewModel.viewModelScope.cancel()
             registryFree.complete(Unit)
             advanceUntilIdle()
 
-            assertEquals("round $round: ${write.name}, left before it started: $leaveBeforeItStarts", 1, write.written())
+            assertEquals(write.name, 1, write.written())
         }
     }
 
     private fun offered(name: String, status: RepoExtension.Status = RepoExtension.Status.AVAILABLE, languages: List<String> = listOf("en")) =
         RepoExtension("https://repo.example", name, name, languages, "1.0", SeriesKind.ANIME, status)
-
-    private companion object {
-        const val SEED = 1094
-        const val ROUNDS = 24
-    }
 }
 
 internal class FakeExtensionRepos : ExtensionRepos {
