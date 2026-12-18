@@ -90,6 +90,7 @@
 
 ### Fixed
 
+- A profile's Likes Codex no longer offers Rename, which the next like silently undid. Renaming the profile renames it.
 - Locking the app, or a theme or window change, while a Pixiv sign-in is finishing no longer breaks it.
 - Settings no longer offers to connect Pixiv again while a sign-in is still finishing.
 - A failed Pixiv sign-in stays visible in Settings instead of turning into "Not connected" after you unlock.
