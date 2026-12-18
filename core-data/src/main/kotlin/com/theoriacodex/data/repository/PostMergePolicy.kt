@@ -19,10 +19,10 @@ fun mergeSparsePost(existing: Post, incoming: Post): Post {
             existingFull == null -> incomingFull
             else -> mergeImageRef(existingFull, incomingFull)
         },
-        media = if (existingFull != null && incoming.listsStandIn) {
-            existing.media
-        } else {
-            mergeMedia(existing.media, incoming.media)
+        media = when {
+            existingFull != null && incoming.listsStandIn -> existing.media
+            incomingFull != null && existing.listsStandIn && !incoming.listsStandIn -> incoming.media
+            else -> mergeMedia(existing.media, incoming.media)
         },
         pageUrl = incoming.pageUrl.presentOr(existing.pageUrl),
         width = incoming.width ?: existing.width,

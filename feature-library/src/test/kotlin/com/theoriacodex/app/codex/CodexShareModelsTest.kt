@@ -112,6 +112,10 @@ class CodexShareModelsTest {
 
         assertEquals(listOf(clip), restored?.media)
         assertEquals(1, Regex("isStandIn").findAll(encoded).count())
+        val markedPreview = encodeCodexShareFile(title = "Clips", posts = listOf(listing.copy(preview = clip, full = clip)))
+        val read = codexSharePostSnapshot(parseCodexShareFile(markedPreview)!!.posts!!.single())
+        assertEquals(false, read?.preview?.isStandIn)
+        assertEquals(false, read?.full?.isStandIn)
     }
 
     @Test

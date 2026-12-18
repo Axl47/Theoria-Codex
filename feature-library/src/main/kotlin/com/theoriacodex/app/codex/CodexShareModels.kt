@@ -187,7 +187,7 @@ internal fun codexSharePostId(post: CodexSharePost): PostId? {
 fun codexSharePostSnapshot(post: CodexSharePost): Post? {
     val postId = codexSharePostId(post) ?: return null
     val snapshot = post.snapshot ?: return null
-    val preview = snapshot.preview?.toImageRef(postId.source) ?: return null
+    val preview = snapshot.preview?.toImageRef(postId.source)?.copy(isStandIn = false) ?: return null
     val canonicalTags = snapshot.canonicalTags.normalizedStrings()
     val taxonomy = snapshot.taxonomy
         ?.mapNotNull { term -> term?.toPostTaxonomyTerm() }
@@ -211,7 +211,7 @@ fun codexSharePostSnapshot(post: CodexSharePost): Post? {
     return portablePostSnapshot(Post(
         id = postId,
         preview = preview,
-        full = snapshot.full?.toImageRef(postId.source),
+        full = snapshot.full?.toImageRef(postId.source)?.copy(isStandIn = false),
         media = snapshot.media.orEmpty().mapNotNull { media -> media?.toImageRef(postId.source) },
         pageUrl = snapshot.pageUrl.normalizedOptionalString(),
         width = snapshot.width?.takeIf { it > 0 },
