@@ -12,8 +12,8 @@ Status: Accepted
 - `toSearchTerm()` drops the flag, so search, trails, taste, keys, grouping and saved tags see the same term as before.
 - `seriesTitleTerms` alone decides which of a post's tags name a series: facet `SERIES` or the flag, never the value `original`, which Danbooru uses for work with no series.
 - A tag chip that offers "Find in Series" opens a menu on long press, so on a chip that could be saved by long press, Save moves into that menu and stays among its accessibility actions.
-- Stored posts write the flag only when it is set, so records without it keep their bytes. Posts saved before this change gain it when the source returns them again, through the usual merge. Backups carry it; Codex share links leave it out.
-- Gelbooru-family sources would need a separate tag request to learn tag types, and Pixiv, Iwara, Paheal and KVS send no work category, so they set no flag. Character tags get no flag, since nothing reads one.
+- Stored posts write the flag only when it is set, so records without it keep their bytes. The merge takes the incoming copy's flag: posts saved before this change gain it when the source returns them again, and a copy without it (a Codex share link, which leaves it out) clears it until then. Backups carry it.
+- Gelbooru-family posts carry no tag types; the info sheet's tag request (`fetchTagCounts`) returns them but would add a loading state to the menu, and rule34.xxx's inline `fields=tag_info` is unchecked (#1214). Pixiv, Iwara, Paheal and KVS send no work category. None of them set the flag. Character tags get no flag, since nothing reads one.
 
 ## Consequences
 
@@ -24,11 +24,12 @@ A new source that knows which tags name a series sets `namesSeries` and keeps th
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`: `PostTaxonomyTerm`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/danbooru/DanbooruSourceAdapter.kt`: `parsePost`
 - `core-data/src/main/kotlin/com/theoriacodex/data/storage/PostStorageRecords.kt`: `PostTaxonomyTermStorageRecord`
-- `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/SeriesTitleSearch.kt`: `seriesTitleTerms`, `seriesTitleActions`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/tags/PostEvidence.kt`: `seriesTitleTerms`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/SeriesTitleSearch.kt`: `seriesTitleActions`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/PostTagActionSection.kt`: `PostTagChip`
 
 ## Guarded by
 
 - `core-sources/src/test/kotlin/com/theoriacodex/sources/danbooru/DanbooruSourceAdapterTest.kt`: `copyright tags stay ordinary tags and are marked as naming a series (ADR 0326)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/tags/SeriesTitleSearchTest.kt`: `series facets and flagged tags name a series, the original placeholder never does (ADR 0326)`, `the series flag never reaches search, trails or taste (ADR 0326)`, `long-pressing an ordinary tag that names a series offers Find in Series and keeps Save (ADR 0326)`
-- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomPayloadGoldenTest.kt`: `a tag that names a series is stored with its flag, and a plain tag without one (ADR 0034, 0326)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomPayloadGoldenTest.kt`: `a tag that names a series is stored with its flag, and a plain tag without one (ADR 0326)`

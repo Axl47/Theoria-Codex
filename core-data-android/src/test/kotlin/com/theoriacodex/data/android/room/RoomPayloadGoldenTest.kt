@@ -108,7 +108,7 @@ class RoomPayloadGoldenTest {
     }
 
 
-    @Test fun `a tag that names a series is stored with its flag, and a plain tag without one (ADR 0034, 0326)`() {
+    @Test fun `a tag that names a series is stored with its flag, and a plain tag without one (ADR 0326)`() {
         val dao = database.codexLikesDao()
         SharedPosts(database).upsert(goldenSeriesTagPost)
         SharedPosts(database).upsert(goldenSeriesTagPost.copy(id = PostId(SourceKey.DANBOORU, "plain"), taxonomy = listOf(PostTaxonomyTerm("chainsaw_man"))))
