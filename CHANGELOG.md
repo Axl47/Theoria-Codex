@@ -49,6 +49,7 @@
 
 ### Changed
 
+- Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
 - With many downloaded chapters or posts, opening the Viewer right after launch no longer waits for the app to re-check every download, and the Offline total, Codex offline rings and Series download states show at once.
 - A feed standing still while its videos play now refreshes the screen 60 times a second instead of 120, so it does about half the drawing; touching the screen brings back the full rate at once, and videos play as before.
 - A creator page's account details, bio, tabs and tag chips now scroll away with its posts, and its top bar hides as you scroll down and returns as you scroll up. In landscape the bio sits above the posts instead of behind a Bio button. Continue loading and a page that failed to load now show at the end of the posts, and an empty or failed page scrolls when its header is tall.
