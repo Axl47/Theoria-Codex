@@ -2,6 +2,7 @@ package com.theoriacodex.sources.common
 
 import com.google.gson.Gson
 import com.theoriacodex.domain.diagnostics.OffMainChecker
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -10,7 +11,7 @@ import org.junit.Test
 class SourceParsingTest {
     @Test
     fun `every parse helper marks its work as background only`() {
-        val labels = mutableListOf<String>()
+        val labels = mutableListOf<OffMainLabel>()
         val previous = OffMainWork.install(OffMainChecker { label -> labels += label })
         try {
             parseJsonObject("{}", Gson(), "test")
@@ -24,7 +25,7 @@ class SourceParsingTest {
             OffMainWork.install(previous)
         }
 
-        assertEquals(List(7) { OffMainWork.SOURCE_PARSE }, labels)
+        assertEquals(List(7) { OffMainLabel.SOURCE_PARSE }, labels)
     }
 
     @Test
