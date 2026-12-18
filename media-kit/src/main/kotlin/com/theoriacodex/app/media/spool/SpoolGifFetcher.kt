@@ -130,7 +130,7 @@ class SpoolGifFetcher private constructor(
             }
             when (result) {
                 is SpoolFetch.Fetched -> start?.finish()
-                is SpoolFetch.Failed -> start?.finish(MediaFailure.HTTP_STATUS)
+                is SpoolFetch.Failed -> start?.finish(result.mediaFailure())
                 else -> start?.discard()
             }
             return result
@@ -140,7 +140,9 @@ class SpoolGifFetcher private constructor(
 
 internal sealed interface SpoolFetch {
     class Fetched(val source: SourceResult, val entry: SpoolEntry, val transferId: Long) : SpoolFetch
-    class Failed(val failure: IOException) : SpoolFetch
+    class Failed(val failure: IOException) : SpoolFetch {
+        fun mediaFailure(): MediaFailure = if (failure is SpoolFailure.Trickle) MediaFailure.TIMEOUT else MediaFailure.HTTP_STATUS
+    }
     data object TooLarge : SpoolFetch
     data object Fallback : SpoolFetch
 }
@@ -149,7 +151,7 @@ internal fun feedGifRequest(url: String, headers: Headers): SpoolRequest =
     SpoolRequest(url, headers.associate { (name, value) -> name to value }, usage = NetworkUsage.Stack.IMAGE)
 
 private fun classify(failure: IOException): SpoolFetch = when (failure) {
-    is SpoolFailure.Http -> SpoolFetch.Failed(failure)
+    is SpoolFailure.Http, is SpoolFailure.Trickle -> SpoolFetch.Failed(failure)
     is SpoolFailure.TooLarge -> SpoolFetch.TooLarge
     else -> SpoolFetch.Fallback
 }

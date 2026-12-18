@@ -29,7 +29,6 @@ import com.theoriacodex.app.di.StartupFeedPrefetch
 import com.theoriacodex.app.search.state.SearchUiState
 import kotlinx.coroutines.flow.StateFlow
 import com.theoriacodex.app.search.state.SearchRestorationUiState
-import com.theoriacodex.app.ui.routes.firstContentDrawn
 import androidx.compose.runtime.produceState
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.HostOutageKind
@@ -125,13 +124,18 @@ internal fun StartupFeedDestinationEffect(
         if (route == null || route == AppRoute.Viewer && openedSearch) return@LaunchedEffect
         if (route == AppRoute.Home && tab == TopLevelDestination.Search.route) {
             openedSearch = true
-            val first = search?.first { it.restoration is SearchRestorationUiState.Failed || it.firstContentDrawn }
+            val first = search?.first { it.restoration is SearchRestorationUiState.Failed || it.firstLoadSettled }
                 ?: return@LaunchedEffect
             if (first.restoration !is SearchRestorationUiState.Failed && first.content.results.isNotEmpty()) return@LaunchedEffect
         }
         startup.stop()
     }
 }
+
+private val SearchUiState.firstLoadSettled: Boolean
+    get() = restoration is SearchRestorationUiState.Restored &&
+        (content.results.isNotEmpty() || !loading &&
+            (!content.hasExecutedSearch || hasPendingChanges || content.error != null || content.statuses.isNotEmpty()))
 
 @Composable
 private fun TheoriaAppShellContent(

@@ -343,6 +343,19 @@ class SearchComposerModelTest {
         assertEquals(null, action(ran.copy(query = ran.query.copy(applied = emptySearchQuery(QueryMode.Source(SourceKey.PIXIV))))))
     }
 
+    @Test fun `saving a search that replays as a saved one offers that one's name, not its tags`() {
+        val ran = searched(pixiv)
+        fun save(entries: List<SavedSearchEntry>, onSave: (String, RecentSearchEntry) -> Unit = { _, _ -> }) =
+            composerSavedSearches(ran, entries, onSave, { _, _ -> }, {}, {}).action as ComposerSavedSearchAction.Save
+        var shown: RecentSearchEntry? = null
+        save(emptyList()) { _, search -> shown = search }.onSave("x")
+        val evening = SavedSearchEntry("evening", "Evening", checkNotNull(shown).copy(queryHash = "older", searchedAtEpochMs = 1L), 1L)
+        val other = SavedSearchEntry("other", "Other", RecentSearchEntry(emptySearchQuery(), "old", 1L), 1L)
+
+        assertEquals("mika", save(listOf(other)).suggestedName)
+        assertEquals("Evening", save(listOf(other, evening)).suggestedName)
+    }
+
     @Test fun `opening or playing a saved search closes the composer before it, updating one closes it after`() {
         val evening = SavedSearchEntry("evening", "Evening", RecentSearchEntry(emptySearchQuery(), "old", 1L), 1L)
         val events = mutableListOf<String>()

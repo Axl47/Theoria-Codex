@@ -74,15 +74,15 @@ private fun SourceRetryPolicy.delayBeforeRetry(response: SourceByteResponse, att
 }
 
 internal fun retryDelayMs(headers: Map<String, List<String>>, attempt: Int, baseDelayMs: Long): Long? {
-    val retryAfterSeconds = headers.header("Retry-After")?.trim()?.toLongOrNull()
+    val retryAfterMs = headers.retryAfterMs(System.currentTimeMillis())
     return when {
-        retryAfterSeconds == null || retryAfterSeconds <= 0L -> baseDelayMs * attempt
-        retryAfterSeconds > MAX_INLINE_RETRY_AFTER_SECONDS -> null
-        else -> retryAfterSeconds * 1_000L
+        retryAfterMs == null || retryAfterMs <= 0L -> baseDelayMs * attempt
+        retryAfterMs > MAX_INLINE_RETRY_AFTER_MS -> null
+        else -> retryAfterMs
     }
 }
 
-private const val MAX_INLINE_RETRY_AFTER_SECONDS = 3L
+private const val MAX_INLINE_RETRY_AFTER_MS = 3_000L
 private fun HostOutageTracker.settle(
     requestUrl: String,
     response: SourceByteResponse,
