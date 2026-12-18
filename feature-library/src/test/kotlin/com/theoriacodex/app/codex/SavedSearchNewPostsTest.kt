@@ -119,7 +119,7 @@ class SavedSearchNewPostsTest {
         second.cancelAndJoin()
     }
 
-    @Test fun `a check still running never forgets the query of a search saved after it started (ADR 0301)`() = runTest {
+    @Test fun `a check still running never forgets the query of a search saved after it started (ADR 0306)`() = runTest {
         val answers = listOf("a", "b").associateWith { CompletableDeferred<Unit>() }
         gates.putAll(answers)
         pages = mapOf("a" to listOf("1"), "b" to listOf("2"))
@@ -193,7 +193,7 @@ class SavedSearchNewPostsTest {
         assertTrue(feed.predates(state.marks.values))
     }
 
-    @Test fun `marks taken for another query are dropped with their attempt, and others are kept (ADR 0301)`() = runTest {
+    @Test fun `marks taken for another query are dropped with their attempt, and others are kept (ADR 0306)`() = runTest {
         val saved = savedSearchWithTwoNew()
         val other = entry("b", 2)
         pages = mapOf("a" to listOf("3"), "b" to listOf("1"))
@@ -213,7 +213,7 @@ class SavedSearchNewPostsTest {
         assertEquals(mapOf("search:a" to ignored.reset(), "search:b" to ignored), store.observeUnitAlerts().first())
     }
 
-    @Test fun `marks stored before queries were recorded are kept and tied to the search as it stands (ADR 0301)`() = runTest {
+    @Test fun `marks stored before queries were recorded are kept and tied to the search as it stands (ADR 0306)`() = runTest {
         val saved = savedSearchWithTwoNew()
         store.updateSavedSearchNewPosts { it.copy(queries = emptyMap()) }
 
@@ -224,7 +224,7 @@ class SavedSearchNewPostsTest {
         assertEquals(emptyMap<String, Int>(), counts())
     }
 
-    @Test fun `restoring a backup over an edited saved search drops the edited query's marks (ADR 0301)`() = runTest {
+    @Test fun `restoring a backup over an edited saved search drops the edited query's marks (ADR 0306)`() = runTest {
         val backedUp = entry("a", 1)
         val searches = InMemorySavedSearchRepository(listOf(backedUp.searching("edited")))
         suspend fun current() = searches.observeSavedSearches().first()
@@ -240,7 +240,7 @@ class SavedSearchNewPostsTest {
         assertEquals(emptyMap<String, Int>(), counts())
     }
 
-    @Test fun `a deleted search's marks never come back under another query (ADR 0301)`() = runTest {
+    @Test fun `a deleted search's marks never come back under another query (ADR 0306)`() = runTest {
         val saved = savedSearchWithTwoNew()
         pages = mapOf("b" to null)
         check(listOf(entry("b", 2)), 6 * hour)
@@ -250,7 +250,7 @@ class SavedSearchNewPostsTest {
         assertEquals(emptyMap<String, Int>(), counts())
     }
 
-    @Test fun `no mix of edits, restores, checks and restarts leaves marks from another query (ADR 0301)`() = runTest {
+    @Test fun `no mix of edits, restores, checks and restarts leaves marks from another query (ADR 0306)`() = runTest {
         val random = Random(587)
         repeat(200) {
             store.updateSavedSearchNewPosts { SavedSearchNewPosts() }

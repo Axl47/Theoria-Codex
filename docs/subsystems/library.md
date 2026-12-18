@@ -126,10 +126,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   the newest posts. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md)
 - Two searches are the same saved search when they replay alike (`replaysAs`): saving one again renames it, and
   duplicates stored earlier are left as they are. [0218](../adr/0218-editing-saved-searches.md)
-- Editing a saved search updates it in place and refuses a search that replays as another pin.
-  [0218](../adr/0218-editing-saved-searches.md)
-- Saved-search new-post marks are tied to the query they were taken for and start over when it changes, however it
-  changed; marks stored without a query are kept. [0301](../adr/0301-saved-search-marks-carry-their-query.md)
+- Editing a saved search updates it in place and refuses a search that replays as another pin. Its new-post marks
+  start over when its query changes. [0218](../adr/0218-editing-saved-searches.md) [0306](../adr/0306-saved-search-marks-carry-their-query.md)
 - Retired For You searches convert to ordinary source searches and never displace existing ones.
   [0020](../adr/0020-for-you-retired-searches.md)
 

@@ -1,4 +1,4 @@
-# 0301. Saved-search new-post marks are tied to the query they were taken for
+# 0306. Saved-search new-post marks are tied to the query they were taken for
 
 Status: Accepted
 
@@ -30,6 +30,6 @@ Editing back before the next check still starts over once the keeper has seen th
 
 ## Guarded by
 
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SavedSearchNewPostsTest.kt`: `restoring a backup over an edited saved search drops the edited query's marks (ADR 0301)`, `a check still running never forgets the query of a search saved after it started (ADR 0301)`, `marks taken for another query are dropped with their attempt, and others are kept (ADR 0301)`, `marks stored before queries were recorded are kept and tied to the search as it stands (ADR 0301)`, `no mix of edits, restores, checks and restarts leaves marks from another query (ADR 0301)`, `a deleted search's marks never come back under another query (ADR 0301)`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/FileBackedSavedSearchRepositoryTest.kt`: `the replay key keeps term order and spelling, and reads the same between versions (ADR 0301)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SavedSearchNewPostsTest.kt`: `restoring a backup over an edited saved search drops the edited query's marks (ADR 0306)`, `a check still running never forgets the query of a search saved after it started (ADR 0306)`, `marks taken for another query are dropped with their attempt, and others are kept (ADR 0306)`, `marks stored before queries were recorded are kept and tied to the search as it stands (ADR 0306)`, `no mix of edits, restores, checks and restarts leaves marks from another query (ADR 0306)`, `a deleted search's marks never come back under another query (ADR 0306)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/FileBackedSavedSearchRepositoryTest.kt`: `the replay key keeps term order and spelling, and reads the same between versions (ADR 0306)`
 - Left to prose: that the keeper starts after recovery and no other writer resets marks.
