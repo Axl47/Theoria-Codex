@@ -19,7 +19,7 @@ Provider requests can carry API keys in query strings, arrive in bursts to one h
 
 ## Consequences
 
-On the JVM a chunked HTTP read can hold the lock that `disconnect()` needs to close the stream. A loopback server sending one byte at a time therefore measures lock scheduling, even if cancellation waits for the first byte. The test holds the disconnect until the caller returns and uses an interrupt-insensitive wait for the read. Only a real call to `disconnect()` can end that wait. Android's `HttpURLConnection` closes the socket instead, so there a disconnect ends the read at once.
+On the JVM a chunked HTTP read can hold the lock that `disconnect()` needs to close the stream. A loopback server sending one byte at a time therefore measures lock scheduling, even if cancellation waits for the first byte. The test holds the disconnect until the caller returns and uses an interrupt-insensitive wait for the read. Only a real call to `disconnect()` can end that wait. On an API 36 emulator `disconnect()` ended an active read at once. A cancel that lands before the connection opens can miss it on any platform, so the caller's checks and finite timeouts still bound that case.
 
 Custom-site keys stay on TLS and on one site, so a custom site that legitimately redirects across hosts is refused. Callers must pass identity-encoded range headers. Revisiting the dispatcher limit means re-measuring burst behaviour per host.
 

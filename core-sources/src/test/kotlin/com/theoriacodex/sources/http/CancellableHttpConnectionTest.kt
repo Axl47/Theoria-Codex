@@ -30,7 +30,7 @@ class CancellableHttpConnectionTest {
         val call = launch {
             executeCancellableHttpConnection(connection) {
                 reading.complete(Unit)
-                readFinished.complete(disconnected.join())
+                readFinished.complete(disconnected.completeOnTimeout(false, 10, TimeUnit.SECONDS).join())
             }
         }
         try {
