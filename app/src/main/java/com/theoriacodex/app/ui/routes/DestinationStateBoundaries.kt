@@ -296,7 +296,7 @@ internal fun CodexDetailDestinationStateBoundary(
         return
     }
     if (codexId == com.theoriacodex.app.codex.FOLLOWED_CODEX_ID) {
-        FollowedCodexDestinationStateBoundary(data, sources, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
+        FollowedCodexBoundary(data, sources, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
         return
     }
     val content = rememberCodexContentFlows()
@@ -520,41 +520,4 @@ internal fun AppSettings.activeRecommendationProfile(): RecommendationProfile {
     return recommendationProfiles.firstOrNull { it.profileId == activeProfileId }
         ?: recommendationProfiles.firstOrNull()
         ?: RecommendationProfile(profileId = "profile-main", name = "Main")
-}
-
-@Composable
-private fun FollowedCodexDestinationStateBoundary(
-    data: DataDependencies,
-    sources: SourceDependencies,
-    settings: AppSettings,
-    filters: com.theoriacodex.data.repository.FeedFabRestoreState,
-    sort: CodexSortMode,
-    durationStates: MediaDurationStates,
-    followNewMarks: Boolean,
-    content: @Composable (CodexDetailDestinationState) -> Unit,
-) {
-    val available = sources.availableSources.collectAsStateWithLifecycle().value
-    val owner = androidx.lifecycle.viewmodel.compose.viewModel<com.theoriacodex.app.codex.FollowedCodexViewModel>(
-        viewModelStoreOwner = com.theoriacodex.app.codex.LocalSavedCodexSessionOwner.current
-            ?: checkNotNull(androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current),
-        factory = com.theoriacodex.app.codex.FollowedCodexViewModel.factory(sources.registry, data.cacheRepository, data.fileMirrors),
-    )
-    val selected = remember(settings.followedCreators, filters.followedSources, filters.followedAuthors) {
-        com.theoriacodex.app.codex.selectFollowedCreators(
-            settings.followedCreators, filters.followedSources.toSet(), filters.followedAuthors.toSet(),
-        )
-    }
-    val live = rememberLiveCollectionPosts(
-        data, FOLLOWED_CODEX_ID, settings.activeProfileId, owner, selected.map { it.marks },
-        sort, durationStates, followNewMarks,
-        newOnOpen = { com.theoriacodex.app.codex.savedNewPosts(settings.followedCreators)[FOLLOWED_CODEX_ID].orEmpty() },
-        feedInputs = listOf(selected, available),
-    ) { usage, durations -> owner.synchronize(selected, available, sort, usage, durations) }
-    content(CodexDetailDestinationState(
-        codex = Codex(com.theoriacodex.app.codex.FOLLOWED_CODEX_ID, "Followed", 0),
-        items = emptyList(), posts = live.posts, activeProfile = settings.activeRecommendationProfile(),
-        availableSources = available,
-        resolveUnknownAnimatedDurations = settings.contentFilters.resolveUnknownAnimatedDurations,
-        followedOwner = owner, follows = settings.followedCreators, followAliases = settings.creatorAliases, loading = live.loading, newPostIds = live.newPostIds,
-    ))
 }
