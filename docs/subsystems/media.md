@@ -99,7 +99,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 - Downloads take a turn per step (a spool chunk of at most 2 MiB, or one whole prefetch), ordered by each consumer's
   live role, decided again at every chunk. On-screen roles never wait and never count, speculative roles share two
-  turns with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md)
+  turns, each counted for at most a 4 s lease from its grant, with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md) [0339](../adr/0339-admission-lease-starts-at-grant.md)
 - Cancelling a step frees its turn, an abandoned download's turns, steps and reservation leave with it, only the
   download a reservation was made for takes it, and a finished or failed entry's readers lend no priority. [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md) [0318](../adr/0318-admission-reservations-belong-to-their-download.md)
 - A neighbour GIF's download pauses between chunks while the current page is neither ready nor failed, for at most a

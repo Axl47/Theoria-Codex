@@ -1,8 +1,10 @@
 package com.theoriacodex.app.media.admission
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -26,6 +28,7 @@ class MediaAdmission(
     private val maxSpeculativeInFlight: Int = MEDIA_ADMISSION_MAX_SPECULATIVE_IN_FLIGHT,
     private val stepLeaseMs: Long = MEDIA_ADMISSION_STEP_LEASE_MS,
     private val maxBypasses: Int = MEDIA_ADMISSION_MAX_BYPASSES,
+    private val leases: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val lock = Any()
     private val waiting = ArrayList<Waiter>()
@@ -76,19 +79,9 @@ class MediaAdmission(
         val turn = acquire(transfer, reservation)
         try {
             currentCoroutineContext().ensureActive()
-            return coroutineScope {
-                val lease = launch {
-                    delay(stepLeaseMs)
-                    update { turn.leaseOver = true }
-                }
-                try {
-                    step()
-                } finally {
-                    lease.cancel()
-                }
-            }
+            return step()
         } finally {
-            update { running.remove(turn) }
+            update { remove(turn) }
         }
     }
 
@@ -130,7 +123,12 @@ class MediaAdmission(
     }
 
     private fun forget(waiter: Waiter) {
-        if (!waiting.remove(waiter)) running.remove(waiter.turn)
+        if (!waiting.remove(waiter)) remove(waiter.turn)
+    }
+
+    private fun remove(turn: Turn) {
+        running.remove(turn)
+        turn.lease?.cancel()
     }
 
     internal fun leave(transfer: AdmissionTransfer, consumer: AdmissionConsumer) = update {
@@ -149,7 +147,7 @@ class MediaAdmission(
     }
 
     internal fun releaseAbandoned(transfer: AdmissionTransfer) = update {
-        running.removeAll { turn -> turn.transfer === transfer && turn.abandoned }
+        running.filter { turn -> turn.transfer === transfer && turn.abandoned }.forEach(::remove)
         waiting.removeAll { waiter -> waiter.transfer === transfer && waiter.turn.abandoned }
         if (transfer.reservation?.waiter?.turn?.abandoned == true) transfer.dropReservation()
     }
@@ -191,6 +189,10 @@ class MediaAdmission(
     private fun grant(waiter: Waiter) {
         waiting.remove(waiter)
         running += waiter.turn
+        waiter.turn.lease = leases.launch {
+            delay(stepLeaseMs)
+            update { waiter.turn.leaseOver = true }
+        }
     }
 
     private fun hasSpeculativeRoom(): Boolean {
@@ -203,6 +205,7 @@ class MediaAdmission(
 
     internal class Turn(val transfer: AdmissionTransfer) {
         var leaseOver = false
+        var lease: Job? = null
         var job: Job? = null
         val abandoned: Boolean get() = job?.isCancelled == true
     }
