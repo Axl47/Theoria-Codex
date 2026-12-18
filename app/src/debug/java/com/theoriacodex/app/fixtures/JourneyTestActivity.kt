@@ -1,5 +1,7 @@
 package com.theoriacodex.app.fixtures
 
+import androidx.compose.runtime.mutableStateOf
+import android.net.Uri
 import android.Manifest
 import android.os.Bundle
 import android.view.WindowManager
@@ -14,6 +16,9 @@ import androidx.core.app.ActivityOptionsCompat
 import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.semantics
@@ -32,7 +37,7 @@ import com.theoriacodex.app.viewer.ViewerRotationState
 
 @OptIn(ExperimentalComposeUiApi::class)
 class JourneyTestActivity : ViewerHostActivity() {
-    override val viewerPictureInPictureActive = false
+    override var viewerPictureInPictureActive by mutableStateOf(false)
     override val viewerAutoPictureInPicture = ViewerAutoPictureInPicture(this)
     override val viewerRotation = ViewerRotationState()
     override val keepViewerPlayingOnPause = false
@@ -43,6 +48,7 @@ class JourneyTestActivity : ViewerHostActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val container = checkNotNull(fixtureContainer) { "Install a fixture before launching the journey host" }
+        if (savedInstanceState == null) incomingUri.value = intent?.data
         setContent {
             CompositionLocalProvider(
                 LocalActivityResultRegistryOwner provides declinedNotificationAsks,
@@ -56,11 +62,15 @@ class JourneyTestActivity : ViewerHostActivity() {
                         appContainer = container,
                         viewerSessionOwner = viewModel<ViewerSessionRetentionViewModel>(),
                         appShellOwner = viewModel<AppShellViewModel>(),
+                        incomingUri = incomingUri.value,
+                        onIncomingUriConsumed = { incomingUri.value = null },
                     )
                 }
             }
         }
     }
+
+    private val incomingUri = mutableStateOf<Uri?>(null)
 
     private val declinedNotificationAsks = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {

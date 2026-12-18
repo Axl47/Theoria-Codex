@@ -6,6 +6,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.VideoVariant
+import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.THEORIA_SOURCE_USER_AGENT
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -71,6 +72,20 @@ class PostMediaTest {
         assertNull(postMotion(post(SourceKey.DANBOORU, ref("full.png", "image/apng").copy(isAnimated = true))))
         assertNull(postMotion(post(SourceKey.DANBOORU, ref("full.avif", "image/avif").copy(isAnimated = true))))
         assertNull(postMotion(post(SourceKey.DANBOORU, ref("full.jpg", "image/jpeg"))))
+    }
+
+    @Test
+    fun `frames wait while any host their read needs is rate limited, the video's, the preview's or the source's own site (ADR 0094)`() {
+        fun heldBy(url: String) = HostOutageTracker().apply { recordResponse(url, 429, emptyMap()) }
+        val video = post(SourceKey.GELBOORU, ref("https://video.test/v.mp4", "video/mp4", absolute = true))
+            .copy(preview = ref("https://img.test/p.jpg", "image/jpeg", absolute = true))
+        val ugoira = post(SourceKey.PIXIV, ref("ugoira.jpg", PIXIV_UGOIRA_MIME))
+
+        assertEquals(
+            listOf(true, true, true, false),
+            listOf("https://video.test/", "https://img.test/", "https://gelbooru.com/", "https://other.test/").map { heldBy(it).holdsMotion(video) },
+        )
+        assertEquals(listOf(true, false), listOf("https://app-api.pixiv.net/", "https://other.test/").map { heldBy(it).holdsMotion(ugoira) })
     }
 
     @Test
@@ -144,6 +159,20 @@ class PostMediaTest {
                 .filter { it.location == "https://example.test/original.jpg" }
                 .map { it.activation },
         )
+    }
+
+    @Test
+    fun `a Viewer plan names the candidates that only show the post's preview (ADR 0178)`() {
+        val page = ref("page.jpg", "image/jpeg")
+        val second = ref("second.jpg", "image/jpeg")
+        val post = post(SourceKey.DANBOORU, ref("full.jpg", "image/jpeg")).copy(media = listOf(page, second))
+
+        assertEquals(
+            listOf("page.jpg" to false, "full.jpg" to false, "preview.jpg" to true),
+            viewerMediaDeliveryPlan(post, page).candidates.map { it.location.substringAfterLast('/') to it.previewFallback },
+        )
+        assertEquals(listOf(false), viewerMediaDeliveryPlan(post, second).candidates.map { it.previewFallback }.distinct())
+        assertEquals(listOf(false), viewerMediaDeliveryPlan(post, post.preview).candidates.map { it.previewFallback }.distinct())
     }
 
     @Test

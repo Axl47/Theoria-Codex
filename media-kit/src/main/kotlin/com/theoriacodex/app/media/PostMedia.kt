@@ -1,12 +1,14 @@
 package com.theoriacodex.app.media
 
 import com.theoriacodex.app.source.presentation
+import com.theoriacodex.app.source.referer
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.gelbooru.normalizeGelbooruMediaUrl
+import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.File
 
 enum class PostMediaSelectionReason {
@@ -38,6 +40,7 @@ data class MediaDeliveryCandidate(
     val ref: ImageRef,
     val activation: MediaDeliveryActivation,
     val requestHeaders: Map<String, String>,
+    val previewFallback: Boolean = false,
 )
 
 data class MediaDeliveryPlan(
@@ -125,8 +128,13 @@ fun postMotion(post: Post): PostMotion? {
     return PostMotion.Video(normalizeMediaUrl(post.id.source, location) ?: location, video.requestHeaders)
 }
 
+fun HostOutageTracker.holdsMotion(post: Post): Boolean =
+    isSiteRateLimited(post.id.source.referer()) ||
+        postStillImageCandidate(post)?.let { isRateLimited(it.url) } == true ||
+        (postMotion(post) as? PostMotion.Video)?.let { isRateLimited(it.location) } == true
+
 val Post.fileComesFromDetails: Boolean
-    get() = full == null && (isVideo || (durationMs ?: 0L) > 0L)
+    get() = full?.hasAnyLocation() != true && (isVideo || (durationMs ?: 0L) > 0L)
 
 val Post.awaitsVideoStream: Boolean
     get() = media.isEmpty() && fileComesFromDetails
@@ -216,6 +224,7 @@ fun viewerMediaDeliveryPlan(post: Post, media: ImageRef): MediaDeliveryPlan {
         refs = listOf(media) + samePageFallbacks,
         qualityUpgradeRefs = setOf(media),
         preferredUrlFirst = null,
+        previewFallbackRef = post.preview.takeIf { it != media },
     )
 }
 
@@ -227,6 +236,7 @@ private fun mediaDeliveryPlan(
     animationUpgradeRef: ImageRef? = null,
     nonUpgradeLocations: Set<String> = emptySet(),
     upgradesToSmallOriginal: Boolean = false,
+    previewFallbackRef: ImageRef? = null,
 ): MediaDeliveryPlan {
     val seen = linkedSetOf<String>()
     val candidates = buildList {
@@ -257,6 +267,7 @@ private fun mediaDeliveryPlan(
                         ref = normalizedRef,
                         activation = activation,
                         requestHeaders = post.id.source.requestHeaders(),
+                        previewFallback = ref == previewFallbackRef,
                     )
                 )
             }

@@ -77,6 +77,7 @@ class PixivUgoiraClient constructor(
     private val metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
     private val downloadClient: OkHttpClient = OkHttpClient(),
     private val admission: MediaAdmission = MediaAdmission.shared,
+    private val decodedCacheMaxBytes: Long = UGOIRA_DECODED_CACHE_MAX_BYTES,
     retiredArchiveDirectory: File? = null,
     archiveCacheMaxFiles: Int = UGOIRA_ARCHIVE_CACHE_MAX_FILES,
     trickleMs: Long = SpoolPolicy().trickleMs,
@@ -158,8 +159,12 @@ class PixivUgoiraClient constructor(
         }
     }
 
-    private suspend fun downloadedFrames(postId: String, count: Int, sizePx: Int, budget: NetworkBudget): List<Bitmap> {
-        val metadata = fetchMetadataWithRetry(postId)
+    private suspend fun downloadedFrames(postId: String, count: Int, sizePx: Int, budget: NetworkBudget): List<Bitmap> =
+        followingMovedArchive(postId, fetchMetadataWithRetry(postId), refetch = { fetchMetadataWithRetry(postId) }) { metadata ->
+            downloadedFrames(metadata, count, sizePx, budget)
+        }
+
+    private suspend fun downloadedFrames(metadata: ParsedMetadata, count: Int, sizePx: Int, budget: NetworkBudget): List<Bitmap> {
         val temporary = File.createTempFile("ugoira-sample", ".zip")
         try {
             val budgeted = PixivUgoiraTransport(downloadClient.newBuilder().addNetworkInterceptor(budget.interceptor).build(), tokenCoordinator)
@@ -390,8 +395,29 @@ class PixivUgoiraClient constructor(
         role: StateFlow<AdmissionRole>,
         hold: suspend () -> Unit = {},
         block: suspend (SpoolLease, List<UgoiraFrameSpec>) -> T,
+    ): T = followingMovedArchive(postId, archiveMetadata(postId, role), refetch = { admission.admitted(role) { fetchMetadataWithRetry(postId) } }) {
+        withArchiveAt(postId, it, role, hold, block)
+    }
+
+    private suspend fun <T> followingMovedArchive(
+        postId: String,
+        metadata: ParsedMetadata,
+        refetch: suspend () -> ParsedMetadata,
+        block: suspend (ParsedMetadata) -> T,
+    ): T = try {
+        block(metadata)
+    } catch (refused: MediaRefused) {
+        metadataStore.forget(postId, metadata.zipUrl)
+        block(refetch().takeIf { it.zipUrl != metadata.zipUrl } ?: throw refused)
+    }
+
+    private suspend fun <T> withArchiveAt(
+        postId: String,
+        metadata: ParsedMetadata,
+        role: StateFlow<AdmissionRole>,
+        hold: suspend () -> Unit,
+        block: suspend (SpoolLease, List<UgoiraFrameSpec>) -> T,
     ): T {
-        val metadata = archiveMetadata(postId, role)
         val key = archiveKey(metadata.zipUrl)
         try {
             synchronized(metadataLock) {
@@ -493,12 +519,12 @@ class PixivUgoiraClient constructor(
         synchronized(cacheLock) {
             if (!playback.isComplete) return
             val weight = playback.allocationBytes
-            if (weight > UGOIRA_DECODED_CACHE_MAX_BYTES) return
+            if (weight > decodedCacheMaxBytes) return
             playbackCache.put(key, playback.copy(streamed = false))?.let { previous ->
                 decodedCacheBytes -= previous.allocationBytes
             }
             decodedCacheBytes += weight
-            while (decodedCacheBytes > UGOIRA_DECODED_CACHE_MAX_BYTES) {
+            while (decodedCacheBytes > decodedCacheMaxBytes) {
                 val eldestKey = playbackCache.entries.firstOrNull()?.key ?: break
                 playbackCache.remove(eldestKey)?.let { removed ->
                     decodedCacheBytes -= removed.allocationBytes

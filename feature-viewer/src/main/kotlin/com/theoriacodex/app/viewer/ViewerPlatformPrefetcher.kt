@@ -38,6 +38,7 @@ fun viewerMediaPrefetcher(
         ugoiraClient = ugoiraClient,
         pageWidthPx = request.pageWidthPx,
         streamLabel = request.streamLabel,
+        metered = request.metered,
     )
 }
 
@@ -49,24 +50,26 @@ suspend fun prefetchViewerMedia(
     ugoiraClient: PixivUgoiraClient? = null,
     pageWidthPx: Int? = null,
     streamLabel: String? = null,
+    metered: Boolean = context.isMediaNetworkMetered(),
     role: StateFlow<AdmissionRole> = MutableStateFlow(AdmissionRole.NEXT_SWIPE),
     hold: suspend () -> Unit = {},
     admission: MediaAdmission = MediaAdmission.shared,
 ): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.UGOIRA) {
-        if (ugoiraClient != null && !context.isMediaNetworkMetered()) {
+        if (ugoiraClient != null && !metered) {
             val ready = ugoiraClient.warmArchive(media.key.postId.sourcePostId, role, hold)
             return ViewerPrefetchResult(if (ready) ViewerPrefetchOutcome.WARMED else ViewerPrefetchOutcome.FAILED)
         }
-        return admission.admitted(role) { prefetchViewerFile(context, media, videoQuality, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold) }
+        return admission.admitted(role) { prefetchViewerFile(context, media, videoQuality, metered, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold) }
     }
-    return prefetchViewerFile(context, media, videoQuality, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold)
+    return prefetchViewerFile(context, media, videoQuality, metered, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold)
 }
 
 private suspend fun prefetchViewerFile(
     context: Context,
     media: ViewerMediaState,
     videoQuality: VideoQuality,
+    metered: Boolean,
     keepDecodedInMemory: Boolean,
     pageWidthPx: Int?,
     streamLabel: String?,
@@ -74,7 +77,7 @@ private suspend fun prefetchViewerFile(
     hold: suspend () -> Unit,
 ): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.VIDEO) {
-        val playback = media.ref.viewerPlayback(media.key.postId.source, videoQuality, context.isMediaNetworkMetered(), streamLabel = streamLabel)
+        val playback = media.ref.viewerPlayback(media.key.postId.source, videoQuality, metered, streamLabel = streamLabel)
         return prefetchViewerVideoMedia(context, playback, maxBytes = VIEWER_VIDEO_PREFETCH_BYTES)
     }
 
