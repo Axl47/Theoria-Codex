@@ -1,7 +1,6 @@
 package com.theoriacodex.sources.hitomi
 
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.encoding.decodePercentEncodedUtf8Strict
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.HITOMI_ARTIST_QUERY_PREFIX
 import com.theoriacodex.domain.model.PostTaxonomyTerm
@@ -19,7 +18,6 @@ import java.util.Locale
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.theoriacodex.sources.common.parseEpochMs
-import com.theoriacodex.domain.encoding.percentEncode
 
 internal data class ParsedHitomiGallery(
     val id: Int,
@@ -85,25 +83,18 @@ internal fun hitomiArtistProfile(displayName: String, providerRelativeUrl: Strin
 private fun canonicalHitomiArtistUrl(
     artistIdentity: String,
     providerRelativeUrl: String?,
-): String {
-    providerRelativeUrl
-        ?.takeIf { value -> value.isSafeHitomiArtistPathFor(artistIdentity) }
-        ?.let { value -> return "https://hitomi.la$value" }
-    val encoded = artistIdentity.percentEncode()
-    return "https://hitomi.la/artist/$encoded-all.html"
-}
+): String = providerRelativeUrl
+    ?.takeIf { value -> value.isSafeHitomiArtistPathFor(artistIdentity) }
+    ?.let(HitomiLinks::url)
+    ?: HitomiLinks.artistUrl(artistIdentity)
 
 private fun String.isSafeHitomiArtistPathFor(artistIdentity: String): Boolean {
-    if ('+' in this) return false
     val parsed = runCatching { URI(this) }.getOrNull() ?: return false
     if (parsed.isAbsolute || parsed.host != null || parsed.rawQuery != null || parsed.rawFragment != null) {
         return false
     }
     val path = parsed.rawPath ?: return false
-    if (!path.startsWith("/artist/") || !path.endsWith("-all.html")) return false
-    val encodedSlug = path.removePrefix("/artist/").removeSuffix("-all.html")
-    val decodedSlug = decodePercentEncodedUtf8Strict(encodedSlug) ?: return false
-    return canonicalHitomiArtistIdentity(decodedSlug) == artistIdentity
+    return path.endsWith(".html") && HitomiLinks.artistIn(path) == artistIdentity
 }
 
 private fun JsonObject.parseTaxonomy(): List<PostTaxonomyTerm> {

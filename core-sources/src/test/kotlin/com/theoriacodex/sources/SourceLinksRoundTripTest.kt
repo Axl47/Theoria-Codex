@@ -100,6 +100,18 @@ class SourceLinksRoundTripTest {
         assertEquals("https://hitomi.la/artist/c%2B%2B-all.html", hitomiArtistProfile("C++")?.profileUrl)
     }
 
+    @Test
+    fun `a plus in the address hitomi gives for an artist is a plus, not a space`() {
+        val profile = hitomiArtistProfile("C++", "/artist/c++-all.html")
+
+        assertEquals("https://hitomi.la/artist/c++-all.html", profile?.profileUrl)
+        assertEquals("c++", builtInSourceLinks.getValue(SourceKey.HITOMI).creatorId(address(profile?.profileUrl)))
+        assertEquals(
+            "https://hitomi.la/artist/arisue%20tsukasa-all.html",
+            hitomiArtistProfile("arisue tsukasa", "/artist/arisue+tsukasa-all.html")?.profileUrl,
+        )
+    }
+
     private class LinkedSite(val adapter: SourceAdapter, val links: SourceLinks, val postId: String = "42")
 
     private class RoutedSite(private val body: String) : SourceHttpClient by FakeHttpClient() {
