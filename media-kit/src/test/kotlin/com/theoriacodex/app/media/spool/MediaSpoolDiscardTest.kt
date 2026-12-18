@@ -2,6 +2,7 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
+import com.theoriacodex.app.media.tinyDelayGif
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.io.File
 import java.lang.management.ManagementFactory
@@ -115,35 +116,28 @@ class MediaSpoolDiscardTest {
 
     @Test
     fun `a download that fails after the last byte of its GIF stays readable for its open reader while the next open replaces it (ADR 0237)`() = spoolTest {
-        val trailed = gif(SMALL, seed = 1).also { it[it.lastIndex] = GIF_TRAILER }
-        val host = ScriptedMediaHost(trailed + ByteArray(SMALL), acceptsRanges = false).apply { truncateAt = SMALL }
+        val trailed = tinyDelayGif().bytes
+        val host = ScriptedMediaHost(trailed + ByteArray(SMALL), acceptsRanges = false).apply { truncateAt = trailed.size }
         val directory = temporary.newFolder()
         val spool = spool(host, directory)
-        val leased = CompletableDeferred<SpoolLease>()
-        val release = CompletableDeferred<Unit>()
-        val reader = scope.async {
-            spool.open(request, AdmissionRole.ACTIVE) { lease ->
-                assertTrue(runCatching { lease.awaitComplete() }.exceptionOrNull() is SpoolFailure)
-                leased.complete(lease)
-                release.await()
+        var part: File? = null
+
+        val replacement = spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            assertTrue(runCatching { lease.awaitComplete() }.exceptionOrNull() is SpoolFailure)
+            assertEquals(trailed.size.toLong(), lease.view.contiguousPrefix)
+            part = lease.entry.part(lease.view.transferId)
+            host.bytes = repaired
+            host.truncateAt = null
+            val next = spool.open(request, AdmissionRole.ACTIVE) { next ->
+                assertEquals(SpoolOrigin.STARTED, next.origin)
+                next.awaitComplete()
             }
-        }
-        val lease = leased.await()
-        assertEquals(SMALL.toLong(), lease.view.contiguousPrefix)
-        host.bytes = repaired
-        host.truncateAt = null
-
-        val replacement = spool.open(request, AdmissionRole.ACTIVE) { next ->
-            assertEquals(SpoolOrigin.STARTED, next.origin)
-            next.awaitComplete()
+            assertArrayEquals(repaired, next.readBytes())
+            assertArrayEquals(trailed, ByteArray(trailed.size).also { lease.read(lease.view, 0, it) })
+            next
         }
 
-        assertArrayEquals(repaired, replacement.readBytes())
-        assertArrayEquals(trailed, ByteArray(SMALL).also { lease.read(lease.view, 0, it) })
-        val part = lease.entry.part(lease.view.transferId)
-        release.complete(Unit)
-        reader.await()
-        until { !part.exists() }
+        until { !requireNotNull(part).exists() }
         assertEquals(listOf(replacement.name), directory.list().orEmpty().toList())
     }
 
@@ -619,7 +613,6 @@ class MediaSpoolDiscardTest {
 
     private companion object {
         const val SMALL = 4_000
-        const val GIF_TRAILER = ';'.code.toByte()
         const val MIB = 1024 * 1024
         const val PACED_BYTES_PER_S = 1_000_000L
         const val STALL_MS = 10_000L
