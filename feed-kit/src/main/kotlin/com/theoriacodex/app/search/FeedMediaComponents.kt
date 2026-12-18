@@ -33,6 +33,7 @@ import coil.compose.AsyncImagePainter
 import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.theoriacodex.app.diagnostics.noteMediaRetry
 import com.theoriacodex.app.diagnostics.noteMediaSource
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.isMediaNetworkMetered
@@ -40,6 +41,8 @@ import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.diagnostics.noteMediaDemand
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.FirstFrameTraceGate
+import com.theoriacodex.app.viewer.VIDEO_DECODER_RETRY_DELAY_MS
+import com.theoriacodex.app.viewer.isRetryableDecoderError
 import com.theoriacodex.app.viewer.MediaTraceSections
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.app.viewer.VideoPlayerLease
@@ -241,9 +244,16 @@ private fun rememberFeedPreviewPlayerState(
         }
     }
 
-    LaunchedEffect(state.player, isActive) {
+    LaunchedEffect(state.player, isActive, state.retryingError) {
         val player = state.player ?: return@LaunchedEffect
-        if (isActive) runCatching { state.lease?.let(context.videoPlaybackInfrastructure().feedPreviewPlayerPool::resume) }
+        if (isActive && state.retryingError != null) {
+            delay(VIDEO_DECODER_RETRY_DELAY_MS)
+            if (state.retryingError == null) return@LaunchedEffect
+            state.retryingError = null
+            traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_PREPARE) { player.prepare() }
+        } else if (isActive) {
+            runCatching { state.lease?.let(context.videoPlaybackInfrastructure().feedPreviewPlayerPool::resume) }
+        }
         syncFeedPreviewPlayback(player, isActive)
     }
     return state
@@ -312,10 +322,22 @@ private fun feedPreviewPlayerListener(
             }
         }
 
+        override fun onPlayerErrorChanged(error: PlaybackException?) {
+            traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_EVENT) {
+                if (error == null || player.playerError == null || state.didNotifyError || state.didRetryDecoder) return
+                if (!isRetryableDecoderError(error.errorCode)) return
+                state.didRetryDecoder = true
+                state.retryingError = error
+                player.noteMediaRetry(error)
+                com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Feed video retries: ${error.errorCodeName}", error)
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_EVENT) {
-                if (state.didNotifyError || player.playerError == null) return
+                if (state.didNotifyError || error === state.retryingError || player.playerError == null) return
                 state.didNotifyError = true
+                state.retryingError = null
                 com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Feed video error: ${error.errorCodeName}", error)
                 onPlaybackError()
             }
@@ -343,7 +365,7 @@ private fun recycleFeedPreviewPlayer(
 ) {
     traceMediaSection(MediaTraceSections.PREVIEW_LISTENER_BIND) { lease.player.removeListener(listener) }
     runCatching { state.playerView?.let { state.showPlayerIn(it, null) } }
-    pool.recycle(lease, retainBinding = !state.didNotifyError)
+    pool.recycle(lease, retainBinding = lease.player.playerError == null)
     if (state.player === lease.player) state.player = null
     if (state.lease === lease) state.lease = null
     state.isActuallyPlaying = false
@@ -425,12 +447,16 @@ private class FeedPreviewPlayerState(val presentation: PreviewPresentationTrace)
     var playerView: PlayerView? = null
     var didNotifyError = false
     var didPublishDuration = false
+    var didRetryDecoder = false
+    var retryingError by mutableStateOf<PlaybackException?>(null)
     var hasRenderedFirstFrame by mutableStateOf(false)
     var isActuallyPlaying by mutableStateOf(false)
 
     fun reset() {
         didNotifyError = false
         didPublishDuration = false
+        didRetryDecoder = false
+        retryingError = null
         hasRenderedFirstFrame = false
         isActuallyPlaying = false
     }
