@@ -37,7 +37,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
    draw markers for posts still new.
 4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing the post (`markViewedNewPost`) or a triage
-   decision marks it seen.
+   decision marks it seen, in Followed and in every saved search at once.
 
 ### Keeping offline and downloading
 

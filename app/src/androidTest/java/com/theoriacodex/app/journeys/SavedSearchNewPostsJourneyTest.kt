@@ -13,9 +13,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.markKey
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -72,6 +74,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         val shown = uploads.take(20).map { it.id.markKey() }
         val belowFoldId = uploads.first().id
         val belowFold = belowFoldId.markKey()
+        val followedOnly = uploads[19].id
         uploads.add(0, fresh)
         io {
             container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
@@ -87,6 +90,10 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
             io { newPosts().marks.getValue(saved.id).newPostIds == listOf(belowFold) }
         }
         waitFor("the seen card keeps its marker for the visit") { newCards() == 1 && !shows(belowFoldId) }
+        followWithUnread(followedOnly)
+        waitFor("a card on screen that only Followed still counts as new is seen there too") {
+            io { followedUnread().isEmpty() }
+        }
 
         activate(compose.onNodeWithTag(searchCardTestTag(fresh.id)))
         waitFor("the Viewer opens the new post") { compose.onAllNodesWithContentDescription("Media actions").fetchSemanticsNodes().isNotEmpty() }
@@ -103,6 +110,20 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         SemanticsMatcher("TestTag starts with $prefix") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true }
 
     private fun hasStateDescription(value: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
+
+    private fun followWithUnread(id: PostId) {
+        val artist = CreatorProfile(id.source, "Artist", "journey", uploadsQuery = "user:journey")
+        val now = System.currentTimeMillis()
+        io {
+            container.data.settingsRepository.updateSettings { current ->
+                current.copy(followedCreators = listOf(FollowedCreator(artist, "journey", latestPostIds = listOf(id.sourcePostId),
+                    checkedAtEpochMs = now, attemptedAtEpochMs = now)))
+            }
+        }
+    }
+
+    private suspend fun followedUnread() =
+        container.data.settingsRepository.observeSettings().first().followedCreators.flatMap { it.marks.newPostIds }
 
     private suspend fun newPosts() = container.data.uiRestoreRepository.observeSavedSearchNewPosts().first()
 
