@@ -175,8 +175,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A cached ugoira archive is discarded only on proof its bytes are bad, offline archives are never touched, and display
   frames decode to hardware bitmaps. [0112](../adr/0112-pixiv-ugoira-playback.md)
 - Ugoira exports decode and convert one frame at a time and publish only after MP4 finalization. [0300](../adr/0300-ugoira-mp4-export.md)
-- Viewer images decode to hardware bitmaps, and a tall page is bounded by the GPU's largest texture edge and 64 MiB.
-  [0120](../adr/0120-viewer-image-decoding.md)
+- Viewer images decode to hardware bitmaps, and a tall page is bounded by the GPU's largest texture edge and 64 MiB. A
+  vertical page shown above that size decodes the part on screen again over it, within 48 MiB, or stays scaled.
+  [0120](../adr/0120-viewer-image-decoding.md) [0313](../adr/0313-tall-viewer-strips-decode-the-screens-part-again.md)
 
 ### Lengths and diagnostics
 
@@ -243,8 +244,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   `StreamMediaSourceFactory`, `viewerPlayback`, `feedPreviewPlayback`, `VideoTransfers`, `InFlightVideoHead`,
   `ProgressiveVideoHttp`, `IdleChunkSession`, `requiresLazyMediaResolution`, `VideoConnectionWarmer`,
   `FeedVideoLookahead`, `loadStreamedViewerGif`, `PixivUgoiraClient`, `withUgoiraAuthRetry`, `copyArchiveForOffline`,
-  `checkUgoiraArchiveStructure`, `UgoiraZipIndex`, `viewerPageDecodeBounds`, `encodeUgoiraMp4`
+  `checkUgoiraArchiveStructure`, `UgoiraZipIndex`, `viewerPageDecodeBounds`, `encodeUgoiraMp4`, `ViewerRegionImage`, `viewerSharpWindow`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/`: `DiagnosticLogStore`, `DiagnosticReporter`,
   `NetworkUsage`, `MediaStart`, `MediaStartListener`, `MediaTimingLog`, `MediaTimingEvent`, `SniffingDataSource`
-- `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `TheoriaApplication.newImageLoader`,
-  `IMAGE_DISK_CACHE_MAX_BYTES`
+- `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `TheoriaApplication.newImageLoader`, `IMAGE_DISK_CACHE_MAX_BYTES`
