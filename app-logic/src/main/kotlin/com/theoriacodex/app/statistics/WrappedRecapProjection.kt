@@ -495,7 +495,7 @@ private fun longestStreak(days: List<LocalDate>): WrappedStreak? {
         if (previous == null || day != previous.plusDays(1)) start = day
         val runStart = start ?: day
         val length = (day.toEpochDay() - runStart.toEpochDay() + 1).toInt()
-        if (best == null || length > best.days) best = WrappedStreak(runStart, day, length)
+        if (best == null || length > best.days) best = WrappedStreak(length)
         previous = day
     }
     return best

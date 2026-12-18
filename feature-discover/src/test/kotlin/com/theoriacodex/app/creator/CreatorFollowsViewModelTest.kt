@@ -2,7 +2,7 @@ package com.theoriacodex.app.creator
 
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.search.TestAdapter
-import com.theoriacodex.app.search.TestRegistry
+import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.undo.UndoSlot
 import com.theoriacodex.data.repository.AppSettings
@@ -49,7 +49,7 @@ class CreatorFollowsViewModelTest {
                     return Page(listOf(testPost(SourceKey.PIXIV, "new")), null)
                 }
             }
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter)))
+            val owner = CreatorFollowsViewModel(settings, FakeRegistry(listOf(adapter)))
             store.put("follows", owner)
             owner.refresh()
             runCurrent()
@@ -85,7 +85,7 @@ class CreatorFollowsViewModelTest {
                     return Page(emptyList(), null)
                 }
             }
-            val owner = CreatorFollowsViewModel(counting, TestRegistry(listOf(adapter)))
+            val owner = CreatorFollowsViewModel(counting, FakeRegistry(listOf(adapter)))
             store.put("follows", owner)
             owner.refresh()
             advanceUntilIdle()
@@ -105,7 +105,7 @@ class CreatorFollowsViewModelTest {
             repository.follow(first, listOf(testPost(SourceKey.PIXIV, "seen")))
             repository.follow(second, emptyList())
             val before = repository.observe().first()
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(emptyList()))
+            val owner = CreatorFollowsViewModel(settings, FakeRegistry(emptyList()))
             store.put("follows", owner)
             val undo = UndoSlot()
             owner.toggle(first, listOf(testPost(SourceKey.PIXIV, "visible")), undo)
@@ -143,7 +143,7 @@ class CreatorFollowsViewModelTest {
                     return Page(emptyList(), null)
                 }
             }
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter)))
+            val owner = CreatorFollowsViewModel(settings, FakeRegistry(listOf(adapter)))
             store.put("follows", owner)
             owner.refreshIfStale(0L)
             runCurrent()
@@ -172,7 +172,7 @@ class CreatorFollowsViewModelTest {
                     return Page(listOf(testPost(SourceKey.PIXIV, "new-${creator.profileId}")), null)
                 }
             }
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter))) { testScheduler.currentTime }
+            val owner = CreatorFollowsViewModel(settings, FakeRegistry(listOf(adapter))) { testScheduler.currentTime }
             store.put("follows", owner)
             owner.refreshIfStale(0L)
             runCurrent()
@@ -206,7 +206,7 @@ class CreatorFollowsViewModelTest {
                     error("offline")
                 }
             }
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter)))
+            val owner = CreatorFollowsViewModel(settings, FakeRegistry(listOf(adapter)))
             store.put("follows", owner)
             val hour = 60 * 60 * 1000L
             listOf(0L, hour, 2 * hour, 3 * hour).forEach { now ->
@@ -214,7 +214,7 @@ class CreatorFollowsViewModelTest {
                 advanceUntilIdle()
             }
             assertEquals(2, calls)
-            val restarted = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter)))
+            val restarted = CreatorFollowsViewModel(settings, FakeRegistry(listOf(adapter)))
             store.put("restarted", restarted)
             restarted.refreshIfStale(3 * hour + hour / 2)
             advanceUntilIdle()
@@ -240,7 +240,7 @@ class CreatorFollowsViewModelTest {
                     return Page(emptyList(), null)
                 }
             }
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter)))
+            val owner = CreatorFollowsViewModel(settings, FakeRegistry(listOf(adapter)))
             store.put("follows", owner)
             owner.refreshIfStale(3 * hour)
             advanceUntilIdle()
@@ -271,7 +271,7 @@ class CreatorFollowsViewModelTest {
                     return Page(emptyList(), null)
                 }
             }
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(listOf(adapter)))
+            val owner = CreatorFollowsViewModel(settings, FakeRegistry(listOf(adapter)))
             store.put("follows", owner)
             owner.refreshIfStale(3 * hour)
             runCurrent()

@@ -128,10 +128,11 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
     }
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
     val alerts by series.extensionAlerts.collectAsStateWithLifecycle()
+    val onHome = { shell.navController.currentBackStackEntry?.destination?.route == AppRoute.Home }
     SeriesTabScreen(
         viewModel,
-        onOpenSeries = { id -> shell.navController.navigate(AppRoute.series(id)) },
-        onOpenSource = { key, search -> shell.navController.navigate(AppRoute.seriesSource(key, search)) },
+        onOpenSeries = { id -> if (onHome()) shell.navController.navigate(AppRoute.series(id)) },
+        onOpenSource = { key, search -> if (onHome()) shell.navController.navigate(AppRoute.seriesSource(key, search)) },
         onOpenExtensions = shell::openExtensions,
         onOpenSettings = { shell.openSettings() },
         extensionAlerts = alerts,

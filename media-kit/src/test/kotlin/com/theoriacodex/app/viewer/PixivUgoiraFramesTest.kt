@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.test.runTest
@@ -45,6 +46,31 @@ class PixivUgoiraFramesTest {
         assertEquals(listOf(65, 67, 69, 71, 73, 75), sampleUgoiraFrames(archive, specs, count = 6, sizePx = 64, verify = true).map { it.width })
         assertEquals(listOf(16, 16), sampleUgoiraFrames(archive, specs, count = 2, sizePx = 16, verify = true).map { it.height })
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `the tagger's sample skips a frame that is not an image and refuses one past playback's size limit (ADR 0107)`() = runTest {
+        val specs = List(3) { UgoiraFrameSpec("$it.png", 50) }
+        fun archive(name: String, middle: ByteArray) = temporaryFolder.newFile(name).also { file ->
+            ZipOutputStream(FileOutputStream(file)).use { zip ->
+                specs.forEachIndexed { index, spec ->
+                    zip.putNextEntry(ZipEntry(spec.fileName))
+                    zip.write(if (index == 1) middle else png(8, 8))
+                    zip.closeEntry()
+                }
+            }
+        }
+
+        val notAnImage = archive("not-an-image.zip", ByteArray(64) { it.toByte() })
+        assertEquals(2, sampleUgoiraFrames(notAnImage, specs, count = 3, sizePx = 8, verify = true).size)
+        val oversized = archive("oversized.zip", png(1, 9_000))
+        val refused = runCatching { sampleUgoiraFrames(oversized, specs, count = 3, sizePx = 8, verify = true) }.exceptionOrNull()
+        assertTrue("$refused", refused is IOException && refused !is UgoiraArchiveDamaged)
+    }
+
+    private fun png(width: Int, height: Int): ByteArray = ByteArrayOutputStream().also { output ->
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, output)
+    }.toByteArray()
 
     @Test
     fun `a frame held longer is sampled once per stretch of time it fills (ADR 0107)`() {

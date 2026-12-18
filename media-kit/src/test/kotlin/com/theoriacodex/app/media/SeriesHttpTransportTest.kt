@@ -19,7 +19,14 @@ import com.theoriacodex.data.repository.Opened
 import com.theoriacodex.data.repository.Resume
 import com.theoriacodex.data.repository.TransitFailed
 import com.theoriacodex.data.repository.UnsupportedAddress
+import com.sun.net.httpserver.HttpServer
+import com.theoriacodex.app.network.AppHttpClients
+import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.IOException
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.CookieJar
+import okhttp3.Request
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -231,6 +238,38 @@ class SeriesHttpTransportTest {
         assertTrue(full.toString(), full is NoSpaceLeft)
         assertEquals(503, (busy as HttpStatusException).code)
         assertTrue(reset.toString(), reset is TransitFailed)
+    }
+
+    @Test fun `a page answered 429, with or without Retry-After, holds its host so the next page sends nothing, while pictures the user opens still load (ADR 0050)`() = runTest {
+        for (wait in listOf(null, "120")) {
+            val hits = AtomicInteger()
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+                createContext("/") { exchange ->
+                    hits.incrementAndGet()
+                    val limited = exchange.requestURI.path == "/1.jpg"
+                    wait?.takeIf { limited }?.let { exchange.responseHeaders.add("Retry-After", it) }
+                    exchange.sendResponseHeaders(if (limited) 429 else 200, -1)
+                    exchange.close()
+                }
+                start()
+            }
+            try {
+                val base = "http://127.0.0.1:${server.address.port}"
+                val outages = HostOutageTracker()
+                val clients = AppHttpClients(CookieJar.NO_COOKIES, outages = outages)
+                val transport = SeriesHttpTransport(clients.downloads, folder.root)
+
+                val failures = listOf("1.jpg", "2.jpg").map { runCatching { transport.page("$base/$it", folder.newFile()) }.exceptionOrNull() }
+                val opened = clients.images.newCall(Request.Builder().url("$base/2.jpg").build()).execute().use { it.code }
+
+                assertEquals(listOf(429, 429), failures.map { (it as? HttpStatusException)?.code })
+                assertEquals(200, opened)
+                assertEquals(2, hits.get())
+                assertTrue(outages.isRateLimited(base))
+            } finally {
+                server.stop(0)
+            }
+        }
     }
 
     @Test fun `a multivariant playlist maps its variants and audio renditions, leaving out seek-preview variants`() {

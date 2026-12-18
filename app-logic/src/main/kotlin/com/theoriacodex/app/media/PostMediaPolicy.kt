@@ -202,16 +202,6 @@ private fun formatCompactDuration(durationMs: Long): String {
     }
 }
 
-fun durationBucketFor(durationMs: Long): Int {
-    if (durationMs < ANIMATED_DURATION_BUCKET_MS) return ANIMATED_DURATION_MIN_BUCKET
-    if (durationMs > ANIMATED_DURATION_MAX_THRESHOLD_MS) {
-        return ANIMATED_DURATION_MAX_BUCKET
-    }
-    return (durationMs / ANIMATED_DURATION_BUCKET_MS)
-        .toInt()
-        .coerceIn(ANIMATED_DURATION_MIN_BUCKET, ANIMATED_DURATION_LAST_EXACT_BUCKET)
-}
-
 fun animatedDurationBucketLabel(bucket: Int): String {
     val normalized = bucket.coerceIn(ANIMATED_DURATION_MIN_BUCKET, ANIMATED_DURATION_MAX_BUCKET)
     return when (normalized) {

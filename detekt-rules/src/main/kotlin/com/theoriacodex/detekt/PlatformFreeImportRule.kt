@@ -23,13 +23,13 @@ abstract class ForbiddenImportRule(
 class PlatformFreeImportRule(config: Config) : ForbiddenImportRule(
     config,
     "Platform-free code imports no Android, Compose, lifecycle, Room, Media3, Coil or source adapter types.",
-    listOf("android", "androidx.compose", "androidx.lifecycle", "androidx.room", "androidx.media3", "coil", "com.theoriacodex.sources"),
+    listOf("android", "androidx.compose", "androidx.lifecycle", "androidx.room", "androidx.media3", "coil", "coil3", "com.theoriacodex.sources"),
     "platform-free code",
 )
 
 class OnDeviceImageImportRule(config: Config) : ForbiddenImportRule(
     config,
     "Code holding a shared picture imports no network client, image loader, app container or source adapter types.",
-    listOf("okhttp3", "java.net", "javax.net", "android.net.http", "io.ktor", "retrofit2", "coil", "com.theoriacodex.app.network", "com.theoriacodex.app.di", "com.theoriacodex.sources"),
+    listOf("okhttp3", "java.net", "javax.net", "android.net.http", "io.ktor", "retrofit2", "coil", "coil3", "com.theoriacodex.app.network", "com.theoriacodex.app.di", "com.theoriacodex.sources"),
     "code that holds a shared picture",
 )
