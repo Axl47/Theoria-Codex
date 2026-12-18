@@ -205,7 +205,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 ## Saved data
 
-- Disposable and never backed up: Coil's image cache (512 MB), the shared video cache, the GIF spool (128 MiB, 64
+- Disposable and never backed up: Coil's image cache (512 MB), the shared video cache, the GIF spool (512 MiB, 256
   files, reused for a day) and the ugoira spool (512 MiB, 128 files) with its frame lists. A clear loses only downloads.
 - Spool part files are named by key, entry generation and transfer; a doomed file's modification time is set to 0 so no
   later run adopts it.
