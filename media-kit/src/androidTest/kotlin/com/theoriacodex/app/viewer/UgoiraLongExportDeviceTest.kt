@@ -22,22 +22,23 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class UgoiraLongExportDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val archive = File(context.cacheDir, "ugoira-long-export-device-test.zip")
-    private val marker = "ugoira-long-export-device-test"
+    private val directory = File(context.cacheDir, "ugoira-long-export-device-test")
+    private val archive = File(directory, "animation.zip")
+    private val marker = "ugoira-long-export-device-test-${System.nanoTime()}"
 
     @After fun deleteFiles() {
+        directory.deleteRecursively()
         AnimationExportDestination(context).deleteCompleted(marker)
-        ugoiraMetadataFile(archive).delete()
-        archive.delete()
     }
 
     @Test
     fun anAnimationTooLargeToHoldDecodedIsSavedWithEveryFrame_adr_0300() {
+        directory.mkdirs()
         writeArchive()
         val client = PixivUgoiraClient(
             credentialsProvider = NoAccount,
             httpClient = NoNetwork,
-            archiveDirectory = File(context.cacheDir, "ugoira-long-export-device-test"),
+            archiveDirectory = File(directory, "cache"),
             offlineArchiveLookup = { archive },
         )
 

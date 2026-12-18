@@ -76,7 +76,7 @@ class PixivUgoiraExportTest {
                             throw IOException("encoder failed once")
                         }
                         Moment.FAIL -> throw IOException("encoder failed")
-                        Moment.CLEAR -> runBlocking { checkNotNull(client).clearDisposableCache() }
+                        Moment.CLEAR -> assertFalse(label, runBlocking { checkNotNull(client).clearDisposableCache() })
                         Moment.NONE, Moment.DAMAGED_CACHE, Moment.DAMAGED_DOWNLOAD -> Unit
                     }
                     checkActive()
@@ -131,6 +131,22 @@ class PixivUgoiraExportTest {
             provider.clear()
             privateExports().forEach(File::delete)
         }
+    }
+
+    @Test
+    fun `a damaged saved copy fails its export without a request and is left as it is (ADR 0300)`() = runIo {
+        val offline = File(temp.newFolder(), "saved.zip").apply { writeBytes(damaged) }
+        writeUgoiraFrameMetadata(offline, names.map { UgoiraFrameSpec(it, delayMs = 50) })
+        val host = ScriptedMediaHost(zip)
+        val client = temp.fixtureClient(host = host, offlineArchiveLookup = { offline })
+
+        val failure = client.exportToMp4(context, "saved", "title", "marker-saved").exceptionOrNull()
+
+        assertTrue(failure is UgoiraArchiveDamaged)
+        assertEquals(0, host.requests.size)
+        assertEquals(0, provider.rowCount)
+        assertEquals(emptyList<File>(), privateExports())
+        assertTrue(damaged.contentEquals(offline.readBytes()))
     }
 
     private fun privateExports(): List<File> =
