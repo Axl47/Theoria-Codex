@@ -211,7 +211,7 @@ A Triage deck:
 
 ## More decisions
 
-- Feed chrome without layout jumps or per-frame recomposition: [0091](../adr/0091-feed-chrome-stability.md)
+- Feed chrome without layout jumps or per-frame recomposition: [0091](../adr/0091-feed-chrome-stability.md); grid headers: [0323](../adr/0323-grid-headers-scroll-with-their-posts.md)
 - Animated cards and the Viewer share one clock and timeline: [0130](../adr/0130-viewer-animated-playback.md)
 - Tag sheets read a post's match words from the one shared extractor: [0258](../adr/0258-one-post-evidence-extractor.md)
 - Search and Discover tests step virtual time by hand: [0136](../adr/0136-search-and-discover-test-timing.md)

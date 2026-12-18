@@ -234,6 +234,14 @@ abstract class AppJourneyFixture {
         activate(compose.onNodeWithTag("Recent search:$recentSearch"))
     }
 
+    protected fun openCreatorPage(recentSearch: String) {
+        openRecentSearch(recentSearch)
+        val card = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV).first().id))
+        waitFor("creator search card is displayed") { card.isDisplayed() }
+        longPress(card)
+        activate(compose.onNodeWithContentDescription("Open Journey artist's profile"))
+    }
+
     protected fun activate(node: SemanticsNodeInteraction) {
         waitForNode(node, "displayed and enabled") { node.isDisplayed() && isEnabled().matches(node.fetchSemanticsNode()) }
         node.performSemanticsAction(SemanticsActions.OnClick)
