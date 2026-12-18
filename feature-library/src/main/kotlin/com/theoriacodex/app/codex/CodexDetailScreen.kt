@@ -306,7 +306,7 @@ private fun CodexDetailBody(
         if (customHeader != null) {
             customHeader(feed, gridState)
         } else CodexEditableHeader(
-            codexId, codexName, posts, feed.visiblePosts, filtersActive || customFiltersActive, editSelection, headerActions,
+            codexId, codexName, posts, feed.visiblePosts, (filtersActive || customFiltersActive) && !feed.countPending, editSelection, headerActions,
             onEditSelectionChange, onBack, onAddPostsToAnotherCodex, onRemovePosts,
         )
         val chipsWanted = posts.isNotEmpty() || chips.tagFilter.selected.isNotEmpty() || chips.actionChips.isNotEmpty() || chips.phraseSearch?.applied == true
