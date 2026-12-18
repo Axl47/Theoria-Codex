@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.ui.components.FeedView
 import com.theoriacodex.app.ui.components.InlineNameField
 import com.theoriacodex.domain.model.Post
 
@@ -162,6 +163,9 @@ private fun CodexSelectionActions(
         }
     }
 }
+
+internal val FeedView.countPending: Boolean
+    get() = !durations.isPrepared && visiblePosts.isEmpty()
 
 internal fun codexItemSummary(
     visibleCount: Int,
