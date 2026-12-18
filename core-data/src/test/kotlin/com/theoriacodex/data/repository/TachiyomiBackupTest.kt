@@ -120,13 +120,6 @@ class TachiyomiBackupTest {
     }
 
     @Test
-    fun `Aniyomi's anime come from its own field (ADR 0039)`() {
-        val series = decodeTachiyomiBackup(backup { message(3) { long(1, 9); string(2, "/watch/y"); string(3, "Y") } }, now = 0).series
-
-        assertEquals("custom_aniyomi_9", series.single().series.series.id.source.id)
-    }
-
-    @Test
     fun `series neither followed nor started, and the local source's, are left behind (ADR 0039)`() {
         val series = decodeTachiyomiBackup(backup {
             message(1) { long(1, 1); string(2, "/untouched"); string(3, "U"); bool(100, false); message(16) { string(1, "/u/1") } }
@@ -362,6 +355,7 @@ class TachiyomiBackupTest {
         for (imported in listOf(current, legacy)) {
             val anime = imported.series.single()
             assertEquals("Show" to "/show/1", anime.series.series.title to anime.series.lastOpenedEntry)
+            assertEquals("custom_aniyomi_9", anime.series.series.id.source.id)
             val episode = anime.entries.single()
             assertEquals(listOf(1_000L, 9_000L), listOf(episode.position, episode.length))
             assertTrue(episode.read)
