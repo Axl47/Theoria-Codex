@@ -178,6 +178,7 @@ class OfflineMediaStore internal constructor(
         try {
             val stagedMedia = stage(staged, media, parallel, finished = emptyMap(), acquire)
             keepCompanions(staged, stagedMedia.map { it.second })
+            fileOperations.syncDirectoryIfSupported(staged)
             locked {
                 currentCoroutineContext().ensureActive()
                 commit(post, stagedMedia, owner, admitted, staged)
@@ -204,7 +205,8 @@ class OfflineMediaStore internal constructor(
                 partial.tail?.let { partials.matchTail(staged, it) }
                 val finished = partials.finished(staged, media, partial.reuses)
                 partial.onReused(finished.size)
-                val stagedMedia = stage(staged, media, parallel, finished) { ref, file -> acquire(ref, file).also { if (file.isFile) partials.sync(file) } }
+                val stagedMedia = stage(staged, media, parallel, finished, acquire)
+                fileOperations.syncDirectoryIfSupported(staged)
                 locked {
                     currentCoroutineContext().ensureActive()
                     partials.keepOnly(staged, stagedMedia.mapTo(HashSet()) { it.second })
@@ -266,6 +268,7 @@ class OfflineMediaStore internal constructor(
                         val acquired = File(staged, "$index.part")
                         val saved = acquire(ref, acquired)?.let { ref.copy(mime = it) } ?: ref
                         check(acquired.isFile && acquired.length() > 0L) { "No media bytes were saved" }
+                        fileOperations.syncFile(acquired)
                         val output = File(staged, "$index.${extension(saved)}")
                         check(acquired.renameTo(output)) { "Could not save offline media" }
                         saved to output.name
@@ -279,6 +282,7 @@ class OfflineMediaStore internal constructor(
         staged.listFiles().orEmpty().forEach { file ->
             val (index, suffix) = STAGED_COMPANION.matchEntire(file.name)?.destructured ?: return@forEach
             val name = index.toIntOrNull()?.let(names::getOrNull) ?: return@forEach
+            fileOperations.syncFile(file)
             check(file.renameTo(File(staged, "$name.$suffix"))) { "Could not save offline media" }
         }
     }

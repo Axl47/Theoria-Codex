@@ -98,10 +98,25 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
             .save(post, post.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null }
         assertEquals(
             listOf(
-                "sync manifest.pending", "move manifest.json", "sync folder holding true", "move $OFFLINE_CATALOG_INDEX",
+                "sync folder holding false", "sync manifest.pending", "move manifest.json", "sync folder holding true", "move $OFFLINE_CATALOG_INDEX",
             ),
             events,
         )
+    }
+
+    @Test
+    fun `every page and companion of a copy is on disk before the copy is promoted (ADR 0022)`() = runTest {
+        val operations = RecordingFileOperations()
+        val post = gallery()
+        OfflineMediaStore(tempDir("synced-pages"), Dispatchers.IO, OfflineManifest.serializer(), operations).save(post, post.media, "codex:a") { ref, file ->
+            file.writeText(ref.url!!)
+            File(file.parentFile, "${file.name}.json").writeText("timing ${ref.url}")
+            null
+        }
+
+        val beforePromotion = operations.beforeManifest()
+        assertEquals(setOf("sync 0.part", "sync 1.part", "sync 0.part.json", "sync 1.part.json"), beforePromotion.dropLast(1).toSet())
+        assertEquals("sync folder .pending", beforePromotion.last())
     }
 
     @Test

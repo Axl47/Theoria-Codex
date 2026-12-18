@@ -203,6 +203,19 @@ internal class OfflineMediaStorePartialsTest : FileBackedRepositoryTestFixture()
         assertFalse(directory.listFiles().orEmpty().any())
     }
 
+    @Test
+    fun `a resumed episode's new file and its folder are on disk before the copy is promoted (ADR 0022, 0298)`() = runTest {
+        val directory = tempDir("synced-resume")
+        val post = episode("1", files = 3)
+        open(directory).cut(post, at = 2)
+        val operations = RecordingFileOperations()
+
+        OfflineMediaStore(directory, StandardTestDispatcher(testScheduler), OfflineManifest.serializer(), operations)
+            .save(post, post.media, OWNER, partial = partial()) { ref, file -> file.writeText("second run"); ref.mime }
+
+        assertEquals(listOf("sync 2.part", "sync folder .partial"), operations.beforeManifest().filter { it.startsWith("sync") })
+    }
+
     private fun TestScope.open(directory: File) = OfflineMediaStore(directory, StandardTestDispatcher(testScheduler))
 
     private suspend fun OfflineMediaStore.cut(
