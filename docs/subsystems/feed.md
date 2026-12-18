@@ -96,8 +96,8 @@ A Triage deck:
   [0139](../adr/0139-search-live-run-and-settlement.md)
 - A deliberate drag, opening a post, Reset or tab reselect closes the open restore request; the grid is the user's from
   then on. [0081](../adr/0081-search-history-and-scroll-restoration.md)
-- When the cached first page holds the saved anchor, the grid opens there at its first layout; otherwise posts on
-  screen play and a jump follows once the anchor loads. A finished refresh alone never repeats a jump.
+- A cached first page holding the saved anchor opens there at first layout; otherwise posts on screen play and a jump
+  follows once the anchor loads. A refresh never repeats a jump; one replacing an unscrolled cached page returns to the top. [0082](../adr/0082-search-request-lifecycle.md)
   [0081](../adr/0081-search-history-and-scroll-restoration.md)
   [0269](../adr/0269-cold-start-first-screen-video-prefetch-and-head-adoption.md)
 - The saved anchor is written only for a restored grid with no open request, from the canonical projection, so

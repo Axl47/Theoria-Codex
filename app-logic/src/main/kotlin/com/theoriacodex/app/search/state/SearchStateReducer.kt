@@ -250,7 +250,7 @@ object SearchStateReducer {
                 val completed = published.copy(
                     execution = published.execution.completed(request.id).copy(continuation = result.continuation),
                 )
-                if (request.cachedFirstPage == CachedFirstPage.SHOWN) {
+                if (request.cachedFirstPage == CachedFirstPage.SHOWN && completed.restoration.leavesGridFree()) {
                     requestScrollPosition(completed, SearchScrollState(0, 0), resetToTop = true)
                 } else {
                     SearchReduction(completed)
@@ -420,3 +420,8 @@ private fun SearchUiState.withRequest(request: SearchRequest): SearchUiState =
 
 private fun SearchExecutionUiState.completed(requestId: Long): SearchExecutionUiState =
     copy(request = null, lastCompletedRequestId = requestId)
+
+private fun SearchRestorationUiState.leavesGridFree(): Boolean {
+    val restored = this as? SearchRestorationUiState.Restored ?: return false
+    return restored.scrollState == null || restored.resetToTop || restored.scrollState == SearchScrollState(0, 0)
+}

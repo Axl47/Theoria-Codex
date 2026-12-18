@@ -313,6 +313,7 @@ sealed interface SearchAction {
         val firstVisibleItemIndex: Int,
         val firstVisibleItemOffsetPx: Int,
     ) : SearchAction
+    data object ScrollDragged : SearchAction
 
     data class ScrollRestorationApplied(
         val requestId: Long,

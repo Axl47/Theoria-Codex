@@ -203,6 +203,7 @@ class SearchViewModel internal constructor(
             }
 
             is SearchAction.ScrollChanged -> persistScroll(action)
+            SearchAction.ScrollDragged -> reduce(SearchStateChange.CachedFirstPageScrolled)
 
             is SearchAction.ScrollRestorationApplied -> reduce(
                 SearchStateChange.ScrollRestorationApplied(action.requestId),

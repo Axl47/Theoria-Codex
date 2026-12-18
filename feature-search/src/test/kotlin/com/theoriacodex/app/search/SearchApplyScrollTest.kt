@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
@@ -190,18 +191,38 @@ class SearchApplyScrollTest {
         compose.onNodeWithTag(searchCardTestTag(newer.first().id)).assertIsDisplayed()
     }
 
-    @Test fun `a press begun on a cached card before the swap opens that post or nothing (ADR 0082)`() {
+    @Test fun `a press begun on a cached card before the swap opens that post, not the one moved under it (ADR 0082)`() {
         val cached = resetPosts(false)
-        val newer = (0..5).map { testPost(sourcePostId = "newer-$it") }
+        val newer = (0..1).map { testPost(sourcePostId = "newer-$it") }
         val launch = launchOnCachedPage(cached)
         val card = compose.onNodeWithTag(searchCardTestTag(cached.first().id))
+        val pressed = card.fetchSemanticsNode().boundsInRoot.center
 
         card.performTouchInput { down(center) }
         compose.runOnIdle { launch.answer(newer + cached) }
         compose.waitForIdle()
+        val underFinger = newer.filter { post ->
+            compose.onNodeWithTag(searchCardTestTag(post.id)).fetchSemanticsNode().boundsInRoot.contains(pressed)
+        }
         compose.onRoot().performTouchInput { up() }
 
-        compose.runOnIdle { assertTrue(launch.opened.all { it == cached.first().id }) }
+        assertEquals(1, underFinger.size)
+        compose.runOnIdle { assertEquals(listOf(cached.first().id), launch.opened) }
+    }
+
+    @Test fun `a drag on the cached page keeps its posts in place when the answer lands (ADR 0082)`() {
+        val cached = resetPosts(false)
+        val newer = (0..5).map { testPost(sourcePostId = "newer-$it") }
+        val launch = launchOnCachedPage(cached)
+
+        compose.onNodeWithTag(searchCardTestTag(cached.first().id)).performTouchInput {
+            down(center)
+            repeat(3) { moveBy(Offset(0f, -30f)) }
+        }
+        compose.runOnIdle { launch.answer(newer + cached) }
+        compose.onRoot().performTouchInput { up() }
+
+        compose.runOnIdle { assertEquals(cached.first().id, launch.state.value.content.results.first().id) }
     }
 
     private inner class CachedLaunch(val state: androidx.compose.runtime.MutableState<SearchUiState>) {
@@ -232,6 +253,7 @@ class SearchApplyScrollTest {
             when (action) {
                 is SearchAction.ScrollRestorationApplied -> launch.reduce(SearchStateChange.ScrollRestorationApplied(action.requestId))
                 is SearchAction.OpenResult -> launch.opened += action.postId
+                SearchAction.ScrollDragged -> launch.reduce(SearchStateChange.CachedFirstPageScrolled)
                 else -> Unit
             }
         }

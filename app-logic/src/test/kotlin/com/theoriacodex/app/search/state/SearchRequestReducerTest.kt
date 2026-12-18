@@ -15,9 +15,9 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.query.QueryHash
+import com.theoriacodex.data.repository.SearchScrollState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import com.theoriacodex.data.repository.SearchScrollState
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -314,6 +314,21 @@ class SearchRequestReducerTest {
         assertTrue(replaced.resetToTop)
         assertEquals(SearchScrollState(0, 0), replaced.scrollState)
         assertNull(kept.scrollState)
+    }
+
+    @Test
+    fun `fresh posts leave a startup restore that has not reached its place alone (ADR 0082)`() {
+        val request = root(9L, query("resumed"), SearchRequestKind.RETRY)
+        val saved = SearchScrollState(30, 12)
+        val painted = SearchUiState(restoration = SearchRestorationUiState.Restored(scrollState = saved, scrollRequestId = 1L))
+            .reduce(SearchStateChange.BeginRequest(request))
+            .reduce(SearchStateChange.ShowCachedFirstPage(9L, listOf(post("cached"))))
+
+        val answered = painted.reduce(SearchStateChange.RootResult(9L, success(request, listOf(post("newest"), post("cached")))))
+            .restoration as SearchRestorationUiState.Restored
+
+        assertEquals(saved, answered.scrollState)
+        assertEquals(1L, answered.scrollRequestId)
     }
 
     @Test
