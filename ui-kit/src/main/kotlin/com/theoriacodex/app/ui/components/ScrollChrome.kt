@@ -189,7 +189,13 @@ fun Modifier.hidesOnScroll(): Modifier {
 }
 
 @Composable
-internal fun ScrollChromeTopEffect(chrome: ScrollChromeState, scrollable: ScrollableState) {
+fun ScrollChromeTopEffect(scrollable: ScrollableState) {
+    val chrome = LocalScrollChrome.current ?: return
+    ScrollChromeTopEffect(chrome, scrollable)
+}
+
+@Composable
+private fun ScrollChromeTopEffect(chrome: ScrollChromeState, scrollable: ScrollableState) {
     DisposableEffect(chrome, scrollable) {
         chrome.listAtStart = { !scrollable.canScrollBackward }
         chrome.listAtEnd = { !scrollable.canScrollForward }

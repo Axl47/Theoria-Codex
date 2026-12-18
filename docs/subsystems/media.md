@@ -162,21 +162,22 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 - The streaming GIF decoder never reads past the committed byte count and allocates only within `GifLimits`; Movie only
   gets a file already walked under those limits. [0231](../adr/0231-streaming-gif-decoder.md)
-- The spool's finished file is a GIF's only stored copy. Delays are patched in place only in a finished file, before a
-  platform decoder reads it, and feed cards decode that file with the platform decoder so every card still autoplays.
+- The spool's finished file is a GIF's only stored copy, patched in place only when finished, before the platform
+  image decoder reads it (the Viewer's fallback re-times its bytes in memory), and feed cards decode it there so every card still autoplays.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0235](../adr/0235-gif-spool-fetcher-and-first-frame.md)
 - A Viewer GIF plays while it downloads, from the streamed player's frame 1; it reports readiness, length and completion
   only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md)
 - Ugoira archives hold per-frame and total limits on declared and inflated bytes, publish frames in list order, start
   again on a transfer restart, and pass the central-directory check before playback completes.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0239](../adr/0239-ugoira-streams-from-the-spool.md)
-- A ugoira archive request carries no token, so a cached archive depends on no account, and only the spool retries
-  its 429 and 5xx. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
+- A ugoira archive request carries no token, so a cached archive depends on no account; only the spool retries its 429
+  and 5xx, and a refused archive refetches its frame list once, retrying if it moved. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
 - A cached ugoira archive is discarded only on proof its bytes are bad, offline archives are never touched, and display
   frames decode to hardware bitmaps. [0112](../adr/0112-pixiv-ugoira-playback.md)
 - Ugoira exports read the archive once, convert a frame at a time, and publish after MP4 finalization. [0300](../adr/0300-ugoira-mp4-export.md)
-- Viewer images decode to hardware bitmaps, and a tall page is bounded by the GPU's largest texture edge and 64 MiB.
-  [0120](../adr/0120-viewer-image-decoding.md)
+- Viewer images decode to hardware bitmaps, and a tall page is bounded by the GPU's largest texture edge and 64 MiB. A
+  vertical page shown above that size decodes the part on screen again over it, within 48 MiB, or stays scaled.
+  [0120](../adr/0120-viewer-image-decoding.md) [0313](../adr/0313-tall-viewer-strips-decode-the-screens-part-again.md)
 
 ### Lengths and diagnostics
 
@@ -224,14 +225,14 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 ## Code map
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/network/`: `AppHttpClients`, `warmRecentHosts`, `ConnectionMemory`,
-  `StalledPageRescue`, `recordingRateLimits`, `withoutRateLimitRecording`
+  `StalledPageRescue`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/`: `NetworkMonitor`, `isMediaNetworkMetered`,
   `previewMediaDeliveryPlan`, `mediaDeliveryPlan`, `MediaCacheMaintenance`, `UndecodableImageEviction`,
   `MediaDurationCoordinator`, `FileBackedGifDecoder`, `PreparedGifFiles`, `AnimatedWebPDecoder`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/media/`: `mediaKind`, `withVideoQuality`, `feedPreviewLocation`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/`: `MediaSpool.open`, `MediaSpool.clear`,
   `MediaSpool.discard`, `SpoolLease`, `SpoolState`, `SpoolView`, `SpoolTransfer`, `SpoolEntry.finish`, `spoolEvictions`,
-  `SpoolGifFetcher`, `awaitPreparedGif`, `prepareGif`, `SPOOL_STALL_MS`
+  `SpoolGifFetcher`, `awaitPreparedGif`, `SPOOL_STALL_MS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/admission/`: `MediaAdmission`, `MediaAdmission.shared`,
   `MediaAdmission.demand`, `AdmissionTransfer`, `AdmissionRole`, `MEDIA_ADMISSION_TURNS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/`: `StreamingGifDecoder`, `KotlinGifDecoder`,
@@ -243,8 +244,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   `StreamMediaSourceFactory`, `viewerPlayback`, `feedPreviewPlayback`, `VideoTransfers`, `InFlightVideoHead`,
   `ProgressiveVideoHttp`, `IdleChunkSession`, `requiresLazyMediaResolution`, `VideoConnectionWarmer`,
   `FeedVideoLookahead`, `loadStreamedViewerGif`, `PixivUgoiraClient`, `withUgoiraAuthRetry`, `copyArchiveForOffline`,
-  `checkUgoiraArchiveStructure`, `UgoiraZipIndex`, `viewerPageDecodeBounds`, `encodeUgoiraMp4`
+  `checkUgoiraArchiveStructure`, `UgoiraZipIndex`, `viewerPageDecodeBounds`, `encodeUgoiraMp4`, `ViewerRegionImage`, `viewerSharpWindow`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/`: `DiagnosticLogStore`, `DiagnosticReporter`,
   `NetworkUsage`, `MediaStart`, `MediaStartListener`, `MediaTimingLog`, `MediaTimingEvent`, `SniffingDataSource`
-- `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `TheoriaApplication.newImageLoader`,
-  `IMAGE_DISK_CACHE_MAX_BYTES`
+- `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `TheoriaApplication.newImageLoader`, `IMAGE_DISK_CACHE_MAX_BYTES`

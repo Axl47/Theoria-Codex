@@ -2,6 +2,7 @@ package com.theoriacodex.app.search
 
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,10 +11,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.theoriacodex.app.media.isMediaNetworkMetered
-import com.theoriacodex.app.media.mediaNetworkMeteredChanges
+import com.theoriacodex.app.media.rememberMediaNetworkMetered
 import com.theoriacodex.app.ui.components.FeedMotion
+import com.theoriacodex.app.ui.components.LocalFeedViewport
 import com.theoriacodex.app.ui.components.LocalFeedMotion
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.PreviewPresentationTrace
@@ -70,10 +70,19 @@ internal fun rememberCardVideoPlayback(video: ImageRef?, source: SourceKey, acti
     val unmetered = remember(video, source) { video.feedPreviewPlayback(source, metered = false) }
     val dataSaver = remember(video, source) { video.feedPreviewPlayback(source, metered = true) }
     if (unmetered == dataSaver) return unmetered
-    val context = LocalContext.current
-    val metered by remember(context) { context.mediaNetworkMeteredChanges() }
-        .collectAsStateWithLifecycle(remember(context) { context.isMediaNetworkMetered() })
-    return activation.leasedPlayback?.takeIf { it == unmetered || it == dataSaver } ?: if (metered) dataSaver else unmetered
+    val metered by rememberMediaNetworkMetered()
+    val leased = activation.leasedPlayback
+    if (unmetered != null && leased == dataSaver) DataSaverHold(unmetered)
+    return leased?.takeIf { it == unmetered || it == dataSaver } ?: if (metered) dataSaver else unmetered
+}
+
+@Composable
+private fun DataSaverHold(unmetered: VideoPlaybackRequest) {
+    val holds = LocalFeedViewport.current?.dataSaverHolds ?: return
+    DisposableEffect(holds, unmetered) {
+        holds += unmetered
+        onDispose { holds -= unmetered }
+    }
 }
 
 internal class FeedVideoActivation(private val clock: () -> Long = SystemClock::elapsedRealtime) {
