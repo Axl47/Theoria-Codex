@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
 import com.theoriacodex.app.codex.LibraryRead
+import com.theoriacodex.app.codex.codexLoad
 import com.theoriacodex.app.codex.libraryReads
 import com.theoriacodex.app.codex.LibrarySearchHeader
 import com.theoriacodex.app.codex.PhraseSearch
@@ -83,8 +84,7 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
         codexId = libraryId,
         codexName = "Library",
         customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size.takeUnless { failed }, feedPosts != null, phraseSearch.notSearched) { shell.navController.popBackStack() } },
-        loading = posts == null,
-        readFailed = failed,
+        load = read.codexLoad(pending = posts == null),
         posts = posts.orEmpty(),
         sortMode = sortMode,
         availableSources = available,

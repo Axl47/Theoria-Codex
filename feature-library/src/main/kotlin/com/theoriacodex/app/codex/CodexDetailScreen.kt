@@ -107,6 +107,16 @@ private fun CodexUnavailable(loading: Boolean, onBack: () -> Unit) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+sealed interface CodexLoadState {
+    data object Ready : CodexLoadState
+
+    data object Loading : CodexLoadState
+
+    data class Failed(val message: String) : CodexLoadState
+}
+
+private val CodexLoadState.failure: String? get() = (this as? CodexLoadState.Failed)?.message
+
 @Composable
 fun CodexDetailScreen(
     codexId: String,
@@ -128,8 +138,7 @@ fun CodexDetailScreen(
     customFilters: (@Composable (() -> Unit) -> Unit)? = null,
     customFiltersActive: Boolean = false,
     emptyMessage: String? = null,
-    loading: Boolean = false,
-    readFailed: Boolean = false,
+    load: CodexLoadState = CodexLoadState.Ready,
     fabRestoreState: FeedFabRestoreState = FeedFabRestoreState(),
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit = {},
     likedPostIds: Set<PostId> = emptySet(),
@@ -150,6 +159,7 @@ fun CodexDetailScreen(
     phraseSearch: PhraseSearch? = null,
     feedPosts: List<Post>? = posts,
 ) {
+    val loading = load != CodexLoadState.Ready
     val overlays = remember { CodexDetailOverlays() }
     var editSelection by rememberCodexEditSelection(posts)
     val gridState = rememberRetainedFeedGridState("codex-detail:$codexId")
@@ -195,10 +205,9 @@ fun CodexDetailScreen(
     ) { padding ->
         CodexDetailBody(
             padding, codexId, codexName, posts, feed, related, viewFilters.isActive || (smart == null && tagFilter.selected.isNotEmpty()), chips, customHeader, customFiltersActive,
-            editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, !readFailed && (loading || !tagFilter.ready || feedPosts == null), gridState,
-            pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it },
-            LIBRARY_READ_FAILED.takeIf { readFailed } ?: emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack, onAddPostsToAnotherCodex,
-            onRemovePosts.takeIf { canRemove }, liveOwner, onNewPostsSeen, unreadPostIds, readFailed,
+            editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, load.failure == null && (loading || !tagFilter.ready || feedPosts == null), gridState,
+            pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it }, load.failure ?: emptyMessage ?: phraseSearch?.emptyMessage, headerActions,
+            onBack, onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove }, liveOwner, onNewPostsSeen, unreadPostIds, load.failure != null,
         )
     }
     overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)

@@ -15,20 +15,27 @@ sealed interface LibraryRead<out T> {
     data object Failed : LibraryRead<Nothing>
 }
 
+fun LibraryRead<*>?.codexLoad(pending: Boolean): CodexLoadState = when {
+    this == LibraryRead.Failed -> CodexLoadState.Failed(LIBRARY_READ_FAILED)
+    pending -> CodexLoadState.Loading
+    else -> CodexLoadState.Ready
+}
+
 internal const val LIBRARY_READ_FAILED = "Couldn't read your Library. Trying again…"
 
 fun <T> Flow<T>.libraryReads(): Flow<LibraryRead<T>> =
     map<T, LibraryRead<T>> { LibraryRead.Ready(it) }.retryingLibraryRead { emit(LibraryRead.Failed) }
 
-fun <T> Flow<T>.retryingLibraryRead(beforeFirstRead: suspend FlowCollector<T>.() -> Unit = {}): Flow<T> = flow {
+fun <T> Flow<T>.retryingLibraryRead(onFirstFailure: suspend FlowCollector<T>.() -> Unit = {}): Flow<T> = flow {
     var read = false
     var failures = 0
     emitAll(
         onEach {
             read = true
             failures = 0
-        }.retryWhen { _, _ ->
-            if (!read && failures == 0) beforeFirstRead()
+        }.retryWhen { cause, _ ->
+            if (cause !is Exception) return@retryWhen false
+            if (!read && failures == 0) onFirstFailure()
             delay(libraryRetryDelayMs(failures++))
             true
         },

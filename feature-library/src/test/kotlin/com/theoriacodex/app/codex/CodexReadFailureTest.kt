@@ -38,7 +38,7 @@ class CodexReadFailureTest {
                         codexId = "library", codexName = "Library", posts = posts.orEmpty(), sortMode = CodexSortMode.NEWEST_SAVED,
                         availableSources = emptySet(), durations = FeedDurations.NONE,
                         onOpenViewer = { _, _, _ -> }, onAddPostsToAnotherCodex = {}, onRemovePosts = {}, onSavePostToDevice = {},
-                        onBack = {}, loading = posts == null, readFailed = failed, feedPosts = posts,
+                        onBack = {}, load = (LibraryRead.Failed.takeIf { failed }).codexLoad(pending = posts == null), feedPosts = posts,
                     )
                 }
             }
