@@ -90,6 +90,7 @@
 - A change on the Extensions page or a series' missing-extension sheet (turning an extension on or off, its languages, your reading languages, a source's setting, removing a repo or uninstalling) is no longer lost when you leave while it is still saving. One that cannot be saved says "Change not saved" and is left as it was, instead of closing the app or showing a setting that is gone after a restart.
 - A series page keeps its scroll position when you go back to it after Android closed the app in the background.
 - Returning to the Series tab, for example through a title search, no longer shows the new search text or listing choice above the previous results for a moment.
+- Linked creators on the same site: browsing their shared page no longer records one profile's posts as seen for the other, which could later bring that profile's older posts back as new.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
 - Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
