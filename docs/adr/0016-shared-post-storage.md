@@ -17,7 +17,7 @@ Save, Like and Recents may hold a route snapshot before media resolution finishe
 
 ## Consequences
 
-Byte-level equality of payloads cannot be relied on. Changing the encoder requires keeping the goldens passing. Removed posts stay on disk until the next launch.
+Byte-level equality of payloads cannot be relied on. Changing the encoder requires keeping the goldens passing. Posts an undoable removal unlinked stay on disk until a later launch.
 
 ## Applies to
 
