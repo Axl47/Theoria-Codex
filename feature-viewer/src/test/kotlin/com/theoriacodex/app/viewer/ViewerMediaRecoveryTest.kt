@@ -3,6 +3,8 @@ package com.theoriacodex.app.viewer
 import androidx.lifecycle.SavedStateHandle
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
+import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.Post
@@ -81,6 +83,23 @@ class ViewerMediaRecoveryTest {
         ask.cancel()
         runCurrent()
         assertTrue(cancelled.isCompleted)
+        owner.clearSession()
+    }
+
+    @Test
+    fun `a chapter whose pages are still pending asks no recovery, its lookup owns it (ADR 0170)`() = runTest {
+        val cover = ImageRef(url = "https://image.test/cover.jpg", localPath = null, mime = "image/jpeg")
+        val chapter = post("chapter", SourceKey.HITOMI, listOf(cover)).copy(mediaCount = 3)
+        val owner = testViewerOwner(SavedStateHandle(), scopeOverride = this, postResolver = singlePostResolver { _, _ -> awaitCancellation() })
+        owner.replaceSession(session("reading", listOf(chapter)).copy(series = ViewerSeries.Reading(GalleryReadingMode.VERTICAL)))
+        runCurrent()
+        var asked = 0
+        val listed = owner.state.value.pages.single().post
+        suspend fun ask() = owner.recoverMedia(listed, cover) { _, _ -> asked += 1; null }
+        ask()
+        owner.onAction(ViewerAction.ResolutionFailed(owner.state.value.session!!, listed.id, "Offline", recoverable = true))
+        ask()
+        assertEquals(0, asked)
         owner.clearSession()
     }
 
