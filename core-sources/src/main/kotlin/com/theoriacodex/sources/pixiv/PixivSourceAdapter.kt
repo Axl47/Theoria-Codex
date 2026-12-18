@@ -114,7 +114,7 @@ class PixivSourceAdapter(
             url = "$PIXIV_API_BASE/v1/trending-tags/illust",
             query = mapOf("filter" to "for_android"),
         )
-        val root = parseJsonObject(response, gson, "Pixiv")
+        val root = parseJsonObject(response, "Pixiv")
         root.objects("trend_tags").mapNotNull { item ->
             item.optionalJsonObject("tag")?.let { tag -> parsePixivTagSuggestion(tag, type = "trending") }
         }.take(limit)
@@ -126,7 +126,7 @@ class PixivSourceAdapter(
             url = "$PIXIV_API_BASE/v2/search/autocomplete",
             query = mapOf("word" to prefix),
         )
-        val root = parseJsonObject(response, gson, "Pixiv")
+        val root = parseJsonObject(response, "Pixiv")
         root.objects("tags").mapNotNull { tag -> parsePixivTagSuggestion(tag, type = "tag") }.take(limit)
     }
 
@@ -136,7 +136,7 @@ class PixivSourceAdapter(
             url = "$PIXIV_API_BASE/v1/illust/detail",
             query = mapOf("illust_id" to id.sourcePostId),
         )
-        val root = parseJsonObject(response, gson, "Pixiv")
+        val root = parseJsonObject(response, "Pixiv")
         val illust = root.optionalJsonObject("illust") ?: return@sourceCall null
         val parsed = parsePixivIllust(illust) ?: return@sourceCall null
         if (illust.stringValue("type") == "ugoira" && parsed.durationMs == null) {
@@ -218,7 +218,7 @@ class PixivSourceAdapter(
     }
 
     private suspend fun fetchIllusts(url: String, query: Map<String, String>, label: String = "Pixiv"): PixivIllusts {
-        val root = parseJsonObject(authorizedGet(url, query), gson, label)
+        val root = parseJsonObject(authorizedGet(url, query), label)
         return PixivIllusts(posts = root.pixivIllusts(), nextUrl = root.stringValue("next_url"))
     }
 
@@ -233,7 +233,7 @@ class PixivSourceAdapter(
         if (post.id.source != SourceKey.PIXIV) return@sourceCall CommentPage(emptyList(), total = 0, nextPageToken = null)
         pageToken?.let { nextUrl ->
             return@sourceCall parsePixivCommentPage(
-                parseJsonObject(authorizedGet(trustedPixivLink(nextUrl), emptyMap()), gson, "Pixiv"),
+                parseJsonObject(authorizedGet(trustedPixivLink(nextUrl), emptyMap()), "Pixiv"),
                 total = null,
             )
         }
@@ -242,7 +242,7 @@ class PixivSourceAdapter(
                 url = "$PIXIV_API_BASE/v2/illust/comment/replies",
                 query = mapOf("comment_id" to parent.id),
             )
-            return@sourceCall parsePixivCommentPage(parseJsonObject(replies, gson, "Pixiv"), total = null)
+            return@sourceCall parsePixivCommentPage(parseJsonObject(replies, "Pixiv"), total = null)
         }
         coroutineScope {
             val total = async {
@@ -251,14 +251,14 @@ class PixivSourceAdapter(
                         url = "$PIXIV_API_BASE/v1/illust/detail",
                         query = mapOf("illust_id" to post.id.sourcePostId),
                     )
-                    parsePixivCommentTotal(parseJsonObject(detail, gson, "Pixiv"))
+                    parsePixivCommentTotal(parseJsonObject(detail, "Pixiv"))
                 }.getOrNull()
             }
             val first = authorizedGet(
                 url = "$PIXIV_API_BASE/v3/illust/comments",
                 query = mapOf("illust_id" to post.id.sourcePostId),
             )
-            parsePixivCommentPage(parseJsonObject(first, gson, "Pixiv"), total = total.await())
+            parsePixivCommentPage(parseJsonObject(first, "Pixiv"), total = total.await())
         }
     }
 
@@ -314,7 +314,7 @@ class PixivSourceAdapter(
             query = mapOf("illust_id" to postId),
             pacer = durationPacer,
         )
-        val durationMs = parsePixivUgoiraDurationMs(parseJsonObject(body, gson, "Pixiv"))
+        val durationMs = parsePixivUgoiraDurationMs(parseJsonObject(body, "Pixiv"))
         if (cached == null) ugoiraMetadataCache.put(postId, body)
         return durationMs
     }

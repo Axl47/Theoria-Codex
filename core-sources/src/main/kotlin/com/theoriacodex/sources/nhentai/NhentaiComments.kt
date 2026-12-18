@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.nhentai
 
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.model.CommentPage
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.PostComment
@@ -11,6 +10,7 @@ import com.theoriacodex.sources.common.longValue
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.common.objects
+import kotlinx.serialization.json.JsonObject
 
 internal const val NHENTAI_COMMENTS_PER_PAGE = 50
 

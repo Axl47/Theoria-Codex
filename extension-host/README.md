@@ -103,10 +103,7 @@ one whose renderer dies, counts as a failed check, never a crash.
 
 **Android's backup and device transfer.** Neither carries extension data. The choices (which extensions are on, their
 languages) and every extension's preferences, which can hold a server's address and password, are in
-`noBackupFilesDir`, which Android never backs up or copies to a new phone, and are read from nowhere else. Debug
-builds before the first release with extensions kept them in the settings store and in `shared_prefs/mihon_*.xml`;
-the app deletes both at every start and imports neither, so an extension that was on in such a build is turned on
-once more.
+`noBackupFilesDir`, which Android never backs up or copies to a new phone, and are read from nowhere else.
 
 | Piece | Where | What it does |
 | --- | --- | --- |
