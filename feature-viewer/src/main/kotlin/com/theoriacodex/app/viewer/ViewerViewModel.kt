@@ -100,6 +100,7 @@ class ViewerViewModel(
         state = mutableState::value,
         awaitFirstMediaShown = ::awaitFirstMediaShown,
         awaitCurrentSettled = ::awaitCurrentSettled,
+        onShape = ::onAction,
     )
 
     suspend fun followQueue() {

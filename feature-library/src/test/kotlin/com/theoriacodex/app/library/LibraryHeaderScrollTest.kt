@@ -45,7 +45,7 @@ class LibraryHeaderScrollTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun `a short section that fits once the header hides keeps its last row in view at the end (ADR 0218)`() {
+    fun `a short section that fits once the header hides keeps its last row in view at the end (ADR 0330)`() {
         setSection { maxHeight -> maxHeight - 60.dp }
         val screenBottom = compose.onRoot().getUnclippedBoundsInRoot().bottom
 
@@ -59,7 +59,7 @@ class LibraryHeaderScrollTest {
     }
 
     @Test
-    fun `a section that shrinks to fit under the shown header brings a hidden header back (ADR 0218)`() {
+    fun `a section that shrinks to fit under the shown header brings a hidden header back (ADR 0330)`() {
         var short by mutableStateOf(false)
         setSection { maxHeight -> if (short) LAST_ROW * 2 else maxHeight * 2 }
         compose.onRoot().performTouchInput { swipeUp() }
@@ -72,7 +72,7 @@ class LibraryHeaderScrollTest {
     }
 
     @Test
-    fun `a hidden header leaves the accessibility tree and returns with its controls (ADR 0218)`() {
+    fun `a hidden header leaves the accessibility tree and returns with its controls (ADR 0330)`() {
         setSection { maxHeight -> maxHeight * 2 }
         compose.onNodeWithTag(LIBRARY_SETTINGS_TAG).assertIsDisplayed().assertHasClickAction()
 

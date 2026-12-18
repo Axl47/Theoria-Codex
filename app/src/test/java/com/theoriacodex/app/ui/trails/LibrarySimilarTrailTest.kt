@@ -145,8 +145,6 @@ class LibrarySimilarTrailTest {
 
         override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?): List<LibraryCopy> = emptyList()
 
-        override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()
-
         override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) = emptyMap<String, Set<PostId>>()
 
         override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>) = emptyMap<String, List<Float>>()

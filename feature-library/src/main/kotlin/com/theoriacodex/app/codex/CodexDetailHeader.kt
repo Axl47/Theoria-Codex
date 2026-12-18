@@ -67,7 +67,7 @@ internal fun CodexEditableHeader(
             filtersActive = filtersActive,
             selectedCount = editSelection.selectedPostIds.size.takeIf { editSelection.active },
         ).takeUnless { readFailed },
-        onRename = headerActions.onRename.takeUnless { editSelection.active },
+        onRename = headerActions.onRename.takeUnless { editSelection.active || codexId.startsWith(LIKES_CODEX_ID_PREFIX) },
         onBack = onBack,
     ) {
         if (editSelection.active) {

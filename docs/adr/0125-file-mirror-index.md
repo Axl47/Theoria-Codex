@@ -25,4 +25,4 @@ Copy detection is only as good as what was stored this session or listed among t
 
 ## Guarded by
 
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/post/FileMirrorIndexTest.kt`: `galleries that share a cover, and a single picture of that cover, are never copies of each other (ADR 0006, 0125)`, `listed posts past the cap are forgotten oldest first, with their hashes, while stored posts stay and their sets announce the change (ADR 0125)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/post/FileMirrorIndexTest.kt`: `galleries that share a cover, and a single picture of that cover, are never copies of each other (ADR 0006, 0125)`, `a stored picture hash that arrives after its post links it, unless the post is a gallery (ADR 0125)`, `listed posts past the cap are forgotten oldest first, with their hashes, while stored posts stay and their sets announce the change (ADR 0125)`

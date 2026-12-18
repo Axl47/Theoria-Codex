@@ -15,7 +15,7 @@ import org.junit.Test
 
 class HeaderHidesOnScrollJourneyTest : AppJourneyFixture() {
     @Test
-    fun theLibraryHeaderLeavesOnScrollDownAndReturnsOnScrollUpAndAfterATabSwitchWhileTabsStay_adr_0218() {
+    fun theLibraryHeaderLeavesOnScrollDownAndReturnsOnScrollUpAndAfterATabSwitchWhileTabsStay_adr_0330() {
         io {
             val post = posts.getValue(SourceKey.PIXIV).first()
             repeat(CODICES) { index ->

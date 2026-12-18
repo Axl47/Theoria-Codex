@@ -17,11 +17,14 @@ enum class ViewerPrefetchOutcome {
     FAILED,
 }
 
+data class ViewerPageShape(val aspectRatio: Float, val moves: Boolean)
+
 data class ViewerPrefetchResult(
     val outcome: ViewerPrefetchOutcome,
     val bytesCached: Long = 0L,
     val decoded: Boolean = false,
     val complete: Boolean = true,
+    val shape: ViewerPageShape? = null,
 ) {
     init {
         require(bytesCached >= 0L) { "Viewer prefetch cached bytes must not be negative" }
