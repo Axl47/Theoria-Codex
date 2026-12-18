@@ -43,7 +43,9 @@ class ExtensionCallsTest {
             "ftp://samehost.example/x", "/a\\b", "/a\nb", " ", "manga/1", "one-piece", "1.evil.example", "1@evil.example", "1:2",
         ).forEach { assertFalse(it, extensionAcceptsAddress(it, base)) }
         listOf("12345", "6f1c9a2e-0b7d-4a51-9a1c-2f8f1d3e4b5a", "series_7").forEach { assertTrue(it, extensionAcceptsAddress(it, base)) }
-        assertFalse(extensionAcceptsAddress("7", "https://192.168.1.2"))
+        listOf("https://192.168.1.2", "https://localhost", "https://reader.xn--nqv7f", "https://samehost.example.").forEach {
+            assertFalse(it, extensionAcceptsAddress("s00ema", it))
+        }
         assertTrue(extensionAcceptsAddress("/manga/1", null))
         assertFalse(extensionAcceptsAddress("https://samehost.example/x", null))
     }

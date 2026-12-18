@@ -395,6 +395,28 @@ class ExtensionRegistryTest {
     }
 
     @Test
+    fun `a retry left midway is still the one retry (ADR 0062)`() = runBlocking {
+        store.choices = ExtensionChoices(trusted = mapOf("a" to "key-1"))
+        val reached = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var attempts = 0
+        sourcesOf = {
+            if (attempts++ == 0) throw TimeoutException("Slow")
+            reached.countDown()
+            release.await()
+            emptyList()
+        }
+        registry.sources()
+        val listing = launch(Dispatchers.Default) { registry.installed() }
+        assertTrue(reached.await(5, TimeUnit.SECONDS))
+        listing.cancelAndJoin()
+
+        assertEquals(listOf<String?>("Slow"), registry.installed().map { it.problem })
+        assertEquals(2, loads.size)
+        release.countDown()
+    }
+
+    @Test
     fun `however extensions are listed and switched, a timed out load is retried only once (ADR 0062)`() = runBlocking {
         repeat(200) { seed ->
             val random = Random(seed)
@@ -440,7 +462,7 @@ class ExtensionRegistryTest {
                         listed = true
                     }
                     else -> {
-                        if (cached == false && !retried) {
+                        if (on && cached == false && !retried) {
                             retried = true
                             cached = null
                         }

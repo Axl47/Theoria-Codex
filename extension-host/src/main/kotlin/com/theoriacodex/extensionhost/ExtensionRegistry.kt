@@ -152,10 +152,7 @@ class ExtensionRegistry(
         locked { if (listed) refresh() }
     }
 
-    override suspend fun installed(): List<InstalledExtension> = locked {
-        loaded.entries.removeAll { (extension, code) -> code.timedOut && retried.add(extension) }
-        refresh(all = true)
-    }
+    override suspend fun installed(): List<InstalledExtension> = locked { refresh(all = true, retry = true) }
 
     override suspend fun setOn(id: String, signer: String, on: Boolean): List<InstalledExtension> = locked {
         val onDevice = packages()
@@ -215,7 +212,11 @@ class ExtensionRegistry(
         refresh(all = true)
     }
 
-    private suspend fun refresh(found: List<ExtensionPackage>? = null, all: Boolean = everything): List<InstalledExtension> {
+    private suspend fun refresh(
+        found: List<ExtensionPackage>? = null,
+        all: Boolean = everything,
+        retry: Boolean = false,
+    ): List<InstalledExtension> {
         listed = true
         if (all) everything = true
         val onDevice = found ?: packages()
@@ -241,7 +242,8 @@ class ExtensionRegistry(
                     icon = ApkIcon(extension.packageName, extension.versionCode, extension.apk.path, extension.modified, extension.size),
                 )
                 if (!trusted || extension.unsupported != null) return@map listing
-                val code = loaded[extension] ?: if (all || extension.identity in wanted) {
+                val kept = loaded[extension]?.takeUnless { retry && it.timedOut && retried.add(extension) }
+                val code = kept ?: if (all || extension.identity in wanted) {
                     load(extension).also { loaded[extension] = it }
                 } else {
                     return@map listing
