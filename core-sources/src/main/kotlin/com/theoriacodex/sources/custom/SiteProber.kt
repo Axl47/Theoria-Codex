@@ -56,7 +56,10 @@ class SiteProber(
             when (val result = family.probe(address, anonymous)) {
                 is FamilyProbe.Match -> return supported(address, anonymous, family.family, result, keyed = false)
                 FamilyProbe.NoMatch -> Unit
-                is FamilyProbe.Failed -> failure = failure ?: result.reason
+                is FamilyProbe.Failed -> {
+                    if (result.reason == ProbeFailure.RATE_LIMITED) return SiteProbeResult.Unreachable(address, ProbeFailure.RATE_LIMITED)
+                    failure = failure ?: result.reason
+                }
                 FamilyProbe.NeedsCredentials ->
                     refused = refused ?: SiteProbeResult.CredentialsRequired(address, family.family, rejected = false)
             }
@@ -81,7 +84,10 @@ class SiteProber(
                     return supported(address, anonymous, family.family, match, keyed = withoutKeys?.refusesAnonymousUse() == true)
                 }
                 FamilyProbe.NoMatch -> Unit
-                is FamilyProbe.Failed -> failure = failure ?: result.reason
+                is FamilyProbe.Failed -> {
+                    if (result.reason == ProbeFailure.RATE_LIMITED) return SiteProbeResult.Unreachable(address, ProbeFailure.RATE_LIMITED)
+                    failure = failure ?: result.reason
+                }
                 FamilyProbe.NeedsCredentials ->
                     refused = refused ?: SiteProbeResult.CredentialsRequired(address, family.family, rejected = true)
             }

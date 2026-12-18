@@ -6,6 +6,8 @@ import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import com.theoriacodex.domain.source.ProbeFailure
 import com.theoriacodex.sources.gelbooru.looksLikeGelbooruAuthFailure
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostUnavailableException
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.http.header
 import java.io.IOException
@@ -54,12 +56,14 @@ internal fun SourceHttpResponse.unclaimed(): FamilyProbe = when {
     isVerificationChallenge() -> FamilyProbe.Failed(ProbeFailure.BLOCKED)
     (statusCode == HTTP_FORBIDDEN || statusCode == HTTP_UNAVAILABLE) && looksLikeHtml() ->
         FamilyProbe.Failed(ProbeFailure.BLOCKED)
-    statusCode >= HTTP_SERVER_ERROR || statusCode == HTTP_TOO_MANY_REQUESTS -> FamilyProbe.Failed(ProbeFailure.HTTP_ERROR)
+    statusCode == HTTP_TOO_MANY_REQUESTS -> FamilyProbe.Failed(ProbeFailure.RATE_LIMITED)
+    statusCode >= HTTP_SERVER_ERROR -> FamilyProbe.Failed(ProbeFailure.HTTP_ERROR)
     else -> FamilyProbe.NoMatch
 }
 
 internal fun probeFailureOf(error: IOException): ProbeFailure = when (error) {
     is CustomSiteRedirectException -> error.failure
+    is HostUnavailableException -> if (error.kind == HostOutageKind.RATE_LIMITED) ProbeFailure.RATE_LIMITED else ProbeFailure.HTTP_ERROR
     is UnknownHostException -> ProbeFailure.DNS
     is SSLException -> ProbeFailure.TLS
     is SocketTimeoutException -> ProbeFailure.TIMEOUT

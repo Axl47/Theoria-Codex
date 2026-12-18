@@ -9,6 +9,8 @@ import com.theoriacodex.domain.source.SiteAddressParse
 import com.theoriacodex.domain.source.SiteCredentials
 import com.theoriacodex.domain.source.SiteProbeResult
 import com.theoriacodex.domain.source.SiteProfile
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostUnavailableException
 import com.theoriacodex.sources.http.SourceHttpBodyTooLargeException
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
@@ -192,6 +194,24 @@ class SiteProberTest {
         val result = SiteProber(SiteFamilyRegistry.default(), failing).probe("booru.example")
 
         assertEquals(SiteProbeResult.Unreachable(address("https://booru.example"), ProbeFailure.DNS), result)
+    }
+
+    @Test
+    fun `a probe stops at its first 429 or standing rate limit and reports it as rate limited (ADR 0050)`() = runTest {
+        for (answer in listOf<suspend (String) -> SourceHttpResponse>({ SourceHttpResponse(429, "") }, { throw HostUnavailableException("booru.example", HostOutageKind.RATE_LIMITED) })) {
+            var sent = 0
+            val limited = object : SourceHttpClient by NoWrites {
+                override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse {
+                    sent += 1
+                    return answer(url)
+                }
+            }
+
+            val result = SiteProber(SiteFamilyRegistry.default(), limited).probe("booru.example")
+
+            assertEquals(SiteProbeResult.Unreachable(address("https://booru.example"), ProbeFailure.RATE_LIMITED), result)
+            assertEquals(1, sent)
+        }
     }
 
     @Test
