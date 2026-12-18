@@ -28,7 +28,7 @@ The startup benchmark also measured only time to initial display, the spinner's 
 
 ## Consequences
 
-Startup no longer grows with downloads. For a moment after launch, the Offline sheet shows its progress bar, and Settings' one-line storage summary can read zero offline bytes. A Viewer opened during the scan waits for it.
+Startup no longer grows with downloads. Since ADR 0314 the first load reads a catalog index instead of scanning, so the waits below last milliseconds. For a moment after launch, the Offline sheet shows its progress bar, and Settings' one-line storage summary can read zero offline bytes. A Viewer opened during the scan waits for it.
 
 A new reader of the offline catalog must handle the null snapshot or call `load`. A new home tab must call `ReportLaunchContent`, or launches restored onto it never report full display. A launch that moves to another tab before the restored one has drawn (a notification, a link that opens Search) reports only if it comes back.
 

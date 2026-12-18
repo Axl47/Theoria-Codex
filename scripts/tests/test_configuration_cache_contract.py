@@ -36,6 +36,7 @@ class ConfigurationCacheContractTest(unittest.TestCase):
 
         self.assertIn(":app:verifyBenchmarkFixtureArtifact", check)
         self.assertIn(":macrobenchmark:verifyMacrobenchmarkRunnerArtifact", check)
+        self.assertIn(":baseline-profile:verifyNonMinifiedReleaseTestApplicationId", check)
         # Release contracts run as assembleRelease finalizers.
         self.assertIn(":app:assembleRelease", check)
 
