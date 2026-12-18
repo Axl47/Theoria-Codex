@@ -133,32 +133,34 @@ def deploy_url(origin: str) -> str | None:
     return f"git@github.com:{repository.group(1)}.git" if repository else None
 
 
-def is_on_main() -> bool:
-    git("fetch", "--quiet", "origin", "main")
-    return git("rev-parse", "FETCH_HEAD") == git("rev-parse", "HEAD")
+def remote_main() -> str:
+    return git("ls-remote", "origin", "refs/heads/main").split()[0]
 
 
-def require_release_commit() -> None:
+def require_release_commit(main: str) -> None:
     """The deploy key passes the ruleset, so it may only carry one release commit on top of main."""
     parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
-    if parents == [git("rev-parse", "FETCH_HEAD")]:
-        changed = git("diff", "--name-only", "--no-renames", "HEAD^", "HEAD").splitlines()
-        if is_release_only(changed, git("diff", "--unified=0", "HEAD^", "HEAD", "--", APP_BUILD)):
-            return
-    raise ReleaseError("HEAD is not a release commit on top of main, so it was not pushed.")
+    bumps = APP_BUILD in git("diff", "--name-only", "HEAD^", "HEAD").splitlines() if parents == [main] else False
+    if not (bumps and adds_only_release_files("HEAD")):
+        raise ReleaseError("HEAD is not a release commit on top of main, so it was not pushed.")
 
 
 def push_release(key: pathlib.Path) -> int:
     """Push HEAD to main as the release deploy key. The checkout's own credentials remain the fallback, which
     main's ruleset refuses once the owner's bypass is gone."""
     # Git calls a push that changes nothing a success, whichever credential it used.
-    if is_on_main():
+    head, main = git("rev-parse", "HEAD"), remote_main()
+    if main == head:
         print("The release commit was already on main, so what pushed it is unknown.")
         return 0
-    require_release_commit()
+    require_release_commit(main)
     refspec = "HEAD:refs/heads/main"
     url = deploy_url(git("config", "--get", "remote.origin.url"))
-    if key.is_file() and url is not None:
+    # The release workflow keeps only stdout, so why the key was passed over goes there too.
+    reason = ""
+    if key.is_file() and url is None:
+        reason = "\norigin is not a GitHub address."
+    elif key.is_file():
         # No ssh config or agent identity, which would let the owner's own key answer as this one, and no other
         # transport, which a url.insteadOf rewrite would use with the owner's credentials.
         ssh = (f"ssh -F /dev/null -i {shlex.quote(str(key))} -o IdentitiesOnly=yes -o IdentityAgent=none "
@@ -168,15 +170,15 @@ def push_release(key: pathlib.Path) -> int:
         if pushed.returncode == 0:
             print("Pushed with the release deploy key.")
             return 0
-        print(f"The release deploy key could not push:\n{pushed.stderr.strip()}", file=sys.stderr)
-        if is_on_main():
+        reason = f"\nThe release deploy key could not push:\n{pushed.stderr.strip()}"
+        if remote_main() == head:
             print("The release commit reached main, but what pushed it is unknown.")
             return 0
     pushed = subprocess.run(["git", "push", "--quiet", "origin", refspec], capture_output=True, text=True)
     if pushed.returncode != 0:
         print(pushed.stderr.strip(), file=sys.stderr)
         return 1
-    print("Pushed with this checkout's own credentials, not the release deploy key.")
+    print(f"Pushed with this checkout's own credentials, not the release deploy key.{reason}")
     return 0
 
 
@@ -246,12 +248,16 @@ def is_verified(kind: str, commit: str = "HEAD") -> bool:
     """The commit's inputs passed, or it only adds release files to a commit whose inputs did."""
     if is_recorded(kind, commit):
         return True
+    return adds_only_release_files(commit) and is_recorded(kind, f"{commit}^")
+
+
+def adds_only_release_files(commit: str) -> bool:
     try:
         changed = git("diff", "--name-only", "--no-renames", f"{commit}^", commit).splitlines()
-        build_diff = git("diff", "--unified=0", f"{commit}^", commit, "--", APP_BUILD)
+        build_diff = git("diff", "--no-color", "--unified=0", f"{commit}^", commit, "--", APP_BUILD)
     except subprocess.CalledProcessError:  # A root commit, or a shallow clone without the parent.
         return False
-    return is_release_only(changed, build_diff) and is_recorded(kind, f"{commit}^")
+    return is_release_only(changed, build_diff)
 
 
 def run_result_command(arguments: argparse.Namespace) -> int:

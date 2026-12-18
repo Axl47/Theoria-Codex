@@ -273,8 +273,10 @@ class ReleasePushTest(unittest.TestCase):
 
     def test_a_refused_key_still_releases_and_says_so(self) -> None:
         self.key.write_text("key")
-        self.serve_ssh("exit 1")
-        self.assertIn("own credentials", self.push())
+        self.serve_ssh("echo refused-by-github >&2; exit 1")
+        output = self.push()
+        self.assertIn("own credentials", output)
+        self.assertIn("refused-by-github", output)
         self.assertTrue(self.landed())
 
     def test_a_url_rewrite_off_ssh_is_not_counted_as_the_release_key(self) -> None:
@@ -293,6 +295,9 @@ class ReleasePushTest(unittest.TestCase):
         self.push(status=1)
         self.git("reset", "-q", "--hard", "HEAD~2")
         self.commit({"app/Feature.kt": "class Feature"})
+        self.push(status=1)
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        self.commit({"CHANGELOG.md": "notes without a version bump"})
         self.push(status=1)
         self.assertFalse(self.used_ssh.exists())
 
