@@ -12,7 +12,7 @@ REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHECK_SLOT = REPOSITORY_ROOT / "scripts" / "check_slot.py"
 
 
-def _wait_for_file(path: pathlib.Path, timeout_seconds: float = 5.0) -> bool:
+def _wait_for_file(path: pathlib.Path, timeout_seconds: float = 30.0) -> bool:
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         if path.is_file():
@@ -74,7 +74,9 @@ class CheckSlotTest(unittest.TestCase):
         self.assertEqual({"1", "2"}, {ready1.read_text().strip(), ready2.read_text().strip()})
 
         third, ready3 = self._spawn("r3", slots=2)
-        time.sleep(0.2)
+        announced = third.stderr.readline()
+        self.assertIn("Waiting for a local check slot (limit: 2;", announced)
+        self.assertIn("THEORIA_CHECK_SLOTS=0", announced)
         self.assertFalse(ready3.exists(), "Third holder should wait while both slots are held")
 
         first.terminate()
@@ -85,17 +87,14 @@ class CheckSlotTest(unittest.TestCase):
         second.terminate()
         third.terminate()
         self.assertEqual(0, second.wait(timeout=3))
-        _, third_stderr = third.communicate(timeout=3)
-        self.assertEqual(0, third.returncode)
-        self.assertIn("Waiting for a local check slot (limit: 2;", third_stderr)
-        self.assertIn("THEORIA_CHECK_SLOTS=0", third_stderr)
+        self.assertEqual(0, third.wait(timeout=3))
 
     def test_exits_immediately_when_terminated_while_waiting(self) -> None:
         first, ready1 = self._spawn("r1", slots=1)
         self.assertTrue(_wait_for_file(ready1))
 
         waiting, ready2 = self._spawn("r2", slots=1)
-        time.sleep(0.15)
+        self.assertIn("Waiting for a local check slot", waiting.stderr.readline())
         self.assertFalse(ready2.exists())
 
         waiting.terminate()

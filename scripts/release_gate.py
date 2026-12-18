@@ -32,7 +32,7 @@ import sys
 
 APP_BUILD = "app/build.gradle.kts"
 VERSION_CODE_BASE = 1_500_000_000
-VERSION_LINE = re.compile(r"^[+-]\s*version(Name|Code)\s*=")
+VERSION_LINE = re.compile(r'^[+-]\s*(versionName\s*=\s*"[^"$]*"|versionCode\s*=\s*[0-9_]+)\s*$')
 UNRELEASED = "## [Unreleased]\n\n"
 RESULT_REFS = {
     "check": "refs/verified",

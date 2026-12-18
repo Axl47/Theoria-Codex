@@ -210,6 +210,11 @@ class ResultRefTest(unittest.TestCase):
         self.assertEqual(0, self.gate("has", "release"))
         self.assertEqual(1, self.gate("has", "--same-key", "release"))
 
+    def test_a_version_set_from_an_expression_is_not_a_release_only_change(self) -> None:
+        self.gate("record", "check")
+        self.commit({gate.APP_BUILD: 'versionCode = computed()\nversionName = "1.0.0"\n'})
+        self.assertEqual(1, self.gate("has", "check"))
+
     def test_moving_a_checked_file_into_the_release_notes_needs_a_new_result(self) -> None:
         self.commit({"docs/adr/0001-rule.md": "rule"})
         self.gate("record", "check")
