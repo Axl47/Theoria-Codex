@@ -137,6 +137,35 @@ class Rule34PahealSourceAdapterTest {
     }
 
     @Test
+    fun `autocomplete reads any primitive suggestion and skips the rest`() = runTest {
+        val httpClient = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(
+                statusCode = 200,
+                body = """["a", [" spaced ", 2014, false, null, "", {"text": "x"}, ["y"]]]""",
+            )
+        }
+
+        val suggestions = Rule34PahealSourceAdapter(httpClient = httpClient).autocompleteTags("a", limit = 10)
+
+        assertEquals(listOf("spaced", "2014", "false"), suggestions.map { it.text })
+    }
+
+    @Test
+    fun `autocomplete returns nothing without a suggestion list and fails on a body that is not an array`() = runTest {
+        val httpClient = FakeHttpClient()
+        val adapter = Rule34PahealSourceAdapter(httpClient = httpClient)
+
+        httpClient.nextGetResponse = SourceHttpResponse(statusCode = 200, body = """["a", {}]""")
+        assertEquals(emptyList<String>(), adapter.autocompleteTags("a", limit = 10).map { it.text })
+
+        listOf("", "null", "{}", "<html><body>Just a moment</body></html>", "[1,").forEach { body ->
+            httpClient.nextGetResponse = SourceHttpResponse(statusCode = 200, body = body)
+            val failure = runCatching { adapter.autocompleteTags("a", limit = 10) }.exceptionOrNull()
+            assertEquals(body, SourceFailureReason.PARSE, (failure as? SourceAdapterException)?.reason)
+        }
+    }
+
+    @Test
     fun `resolve parses post view html`() = runTest {
         val httpClient = FakeHttpClient().apply {
             nextGetResponse = SourceHttpResponse(statusCode = 200, body = SAMPLE_PAHEAL_POST_HTML)
