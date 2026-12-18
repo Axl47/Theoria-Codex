@@ -32,17 +32,17 @@ fun SeenPostsEffect(
             if (pending.isEmpty()) return
             val batch = pending.toSet()
             pending.clear()
-            reported += batch
+            reported += batch.filter { feedPostItemKey(it) in targets }
             withContext(NonCancellable) { report(batch) }
         }
         try {
             snapshotFlow {
                 val current = targets
-                if (current.isEmpty() || !tabShown() || hidden()) false to emptySet<PostId>()
-                else grid.isScrollInProgress to grid.layoutInfo.mostlyVisibleKeys().mapNotNullTo(mutableSetOf()) { current[it] }
+                if (current.isEmpty() || !tabShown() || hidden()) Triple(false, emptySet<PostId>(), current.keys)
+                else Triple(grid.isScrollInProgress, grid.layoutInfo.mostlyVisibleKeys().mapNotNullTo(mutableSetOf()) { current[it] }, current.keys)
             }
-                .collect { (scrolling, seen) ->
-                    reported.retainAll { feedPostItemKey(it) in targets }
+                .collect { (scrolling, seen, tracking) ->
+                    reported.retainAll { feedPostItemKey(it) in tracking }
                     pending += seen - reported
                     if (!scrolling) flush()
                 }
