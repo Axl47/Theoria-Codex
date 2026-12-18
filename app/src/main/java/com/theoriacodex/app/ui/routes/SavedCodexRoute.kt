@@ -233,9 +233,7 @@ private fun SavedCodexSection(
         if (unread.isEmpty()) null
         else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread, represents = represents)) })
     }
-    var menuOpen by remember { mutableStateOf(false) }
-    val openActions = if (liveOwner == null) actions.openActions else ({ menuOpen = true })
-    if (menuOpen) LiveShelfMenu(posts, { menuOpen = false }, actions.moreLike, actions.openActions)
+    val openActions = rememberShelfActionsOpener(liveOwner != null, posts, actions)
     ViewerReturnShelf(ViewerReturnShelfId.Saved(id), postIds, row) {
         PostShelfSection(title, count, posts, state.loading, feed?.shelfFailure(),
             actions.open, { liveOwner?.retry() }, openActions,
@@ -267,9 +265,14 @@ private fun LiveCodexFeedState.shelfFailure(): ShelfFailure? = when {
 }
 
 @Composable
-private fun LiveShelfMenu(posts: List<Post>, onDismiss: () -> Unit, onMoreLike: (List<Post>) -> Unit, onManage: () -> Unit) {
-    ActionMenuSheet(onDismiss) {
-        ActionMenuRow(Icons.Default.Recommend, "More like this", posts.isNotEmpty()) { onDismiss(); onMoreLike(posts) }
-        ActionMenuRow(Icons.Default.Tune, "Manage") { onDismiss(); onManage() }
+private fun rememberShelfActionsOpener(live: Boolean, posts: List<Post>, actions: SavedShelfActions): () -> Unit {
+    if (!live) return actions.openActions
+    var open by remember { mutableStateOf(false) }
+    if (open) {
+        ActionMenuSheet({ open = false }) {
+            ActionMenuRow(Icons.Default.Recommend, "More like this", posts.isNotEmpty()) { open = false; actions.moreLike(posts) }
+            ActionMenuRow(Icons.Default.Tune, "Manage") { open = false; actions.openActions() }
+        }
     }
+    return { open = true }
 }
