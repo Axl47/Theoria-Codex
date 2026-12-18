@@ -25,7 +25,8 @@ case "${*:3}" in
   "shell getprop debug.theoria.providers") echo "${FAKE_PROVIDERS:-}" ;;
   "shell id -u") if [[ -f "$FAKE_CALLS.root" ]]; then echo 0; else echo 2000; fi ;;
   root) [[ -n "${FAKE_NO_ROOT:-}" ]] || touch "$FAKE_CALLS.root" ;;
-  unroot) rm -f "$FAKE_CALLS.root" ;;
+  unroot) if [[ -n "${FAKE_UNROOT_FLAKES:-}" && ! -e "$FAKE_CALLS.flaked" ]]; then touch "$FAKE_CALLS.flaked"; exit 1; fi
+          rm -f "$FAKE_CALLS.root" ;;
   "shell set -e"*) [[ -f "$FAKE_CALLS.root" ]] || exit 1 ;;
   "shell getprop ro.kernel.qemu") if [[ "$2" == emulator-* ]]; then printf '1\\r\\n'; else echo; fi ;;
   "shell getprop ro.build.version.sdk") printf '%s\\r\\n' "$FAKE_SDK" ;;
@@ -96,6 +97,9 @@ esac
         self.assertTrue(any("if [ live = blocked ]" in line for line in calls), calls)
         self.assertIn("emulator-5554 root", self.provider_calls(FAKE_PROVIDERS="changing"))
         self.assertIn("emulator-5554 root", self.provider_calls(THEORIA_LIVE_PROVIDERS="1", FAKE_PROVIDERS="changing"))
+
+    def test_an_adbd_restart_that_fails_once_is_tried_again_adr_0286(self) -> None:
+        self.assertEqual(2, self.provider_calls(FAKE_UNROOT_FLAKES="1").count("emulator-5554 unroot"))
 
     def test_prepare_prints_no_serial_when_adb_cannot_become_root_adr_0286(self) -> None:
         self.assert_refused(self.target("emulator-5554", prepare=True, FAKE_NO_ROOT="1"), "adb root")

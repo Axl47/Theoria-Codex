@@ -79,6 +79,19 @@ prepare_emulator_dialogs() {
   }
 }
 
+# Restarts adbd with `adb root` or `adb unroot` until it runs as the wanted uid. Right after a boot the restart can
+# fail, and wait-for-device can answer from the adbd that is about to go.
+restart_adbd() {
+  local adb=("${ADB:-adb}" -s "$1") attempt
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    "${adb[@]}" "$2" > /dev/null 2>&1 || true
+    "${adb[@]}" wait-for-device
+    [[ "$("${adb[@]}" shell id -u 2> /dev/null | tr -d '\r')" == "$3" ]] && return 0
+    sleep 1
+  done
+  return 1
+}
+
 # Emulators only: app processes reach nothing but the device itself, so no launch sends a live provider request.
 # Loopback, which adb reverse uses, stays open, and Android still reports the network as online. iptables needs adbd
 # as root, which restarts it and drops adb reverses, so call this before setting any up. A property that a reboot
@@ -104,8 +117,8 @@ set_emulator_provider_access() {
     done
     setprop debug.theoria.providers '"$wanted"
   user="$("${adb[@]}" shell id -u | tr -d '\r')"
-  "${adb[@]}" root > /dev/null && "${adb[@]}" wait-for-device && "${adb[@]}" shell "$rules" || status=2
-  [[ "$user" == 0 ]] || { "${adb[@]}" unroot > /dev/null && "${adb[@]}" wait-for-device; } || status=2
+  restart_adbd "$1" root 0 && "${adb[@]}" shell "$rules" || status=2
+  [[ "$user" == 0 ]] || restart_adbd "$1" unroot 2000 || status=2
   if (( status )); then
     echo "Could not set provider access on $1, which needs an emulator image that allows adb root." >&2
   else

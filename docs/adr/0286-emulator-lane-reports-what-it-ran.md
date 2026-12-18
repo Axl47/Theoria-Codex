@@ -41,7 +41,7 @@ A subclass's `@After` methods still run before the capture, so a journey that cl
 - `scripts/device_test_skips.py`: `INTENDED_SKIPS`, `API_SKIPS`, `is_intended`, `table_problems`, `summarize`, `audit`, `skip_reasons`
 - `.github/workflows/device-validation.yml`: `skip-audit`, `device_test_skips`, `HardwareDecoder`
 - `scripts/verify_ci_emulator.sh`: `getprop`, `emulator_target`
-- `scripts/device_validation_common.sh`: `emulator_target`, `require_physical_device`, `set_emulator_provider_access`
+- `scripts/device_validation_common.sh`: `emulator_target`, `require_physical_device`, `set_emulator_provider_access`, `restart_adbd`
 - `scripts/device_target.sh`: `emulator_target`, `prepare_emulator_dialogs`
 - `scripts/verify_updater_acceptance.py`: `emulator_step`
 - `scripts/verify_transfer_recovery_device.py`, `scripts/verify_vision_acceptance_device.sh`: `set_emulator_provider_access`
@@ -57,7 +57,7 @@ A subclass's `@After` methods still run before the capture, so a journey that cl
 
 - `scripts/tests/test_device_test_skips.py`: `test_a_test_skipped_on_every_api_level_fails_the_audit_adr_0286`, `test_a_test_that_ran_on_one_api_level_passes_the_audit_adr_0286`, `test_a_missing_api_report_fails_the_audit_adr_0286`, `test_an_intended_skip_needs_a_reason_adr_0286`, `test_a_skip_scoped_to_one_api_level_is_intended_only_there_and_cites_its_issue_adr_0286`, `test_every_intended_skip_names_a_device_test_class_adr_0286`, `test_a_skipped_test_is_listed_with_its_reason_and_api_level_adr_0286`, `test_an_unlisted_skip_fails_its_own_job_adr_0286`
 - `scripts/tests/test_device_validation_workflow.py`: `test_skips_are_reported_per_job_and_audited_before_recording_adr_0286`, `test_only_the_android_17_connected_emulator_decodes_video_in_software_adr_0286`
-- `scripts/tests/test_device_target.py`: `test_the_single_emulator_is_printed_even_with_a_phone_connected_adr_0286`, `test_two_emulators_need_android_serial_adr_0286`, `test_a_phone_named_by_android_serial_is_refused_adr_0286`, `test_an_api_level_outside_the_support_window_is_refused_adr_0286`, `test_no_emulator_says_what_was_connected_adr_0286`, `test_prepare_prints_no_serial_while_an_error_dialog_stays_open_adr_0286`, `test_prepare_cuts_apps_off_from_providers_and_leaves_adbd_as_it_found_it_adr_0286`, `test_live_providers_are_an_explicit_choice_adr_0286`, `test_prepare_prints_no_serial_when_adb_cannot_become_root_adr_0286`
+- `scripts/tests/test_device_target.py`: `test_the_single_emulator_is_printed_even_with_a_phone_connected_adr_0286`, `test_two_emulators_need_android_serial_adr_0286`, `test_a_phone_named_by_android_serial_is_refused_adr_0286`, `test_an_api_level_outside_the_support_window_is_refused_adr_0286`, `test_no_emulator_says_what_was_connected_adr_0286`, `test_prepare_prints_no_serial_while_an_error_dialog_stays_open_adr_0286`, `test_prepare_cuts_apps_off_from_providers_and_leaves_adbd_as_it_found_it_adr_0286`, `test_live_providers_are_an_explicit_choice_adr_0286`, `test_prepare_prints_no_serial_when_adb_cannot_become_root_adr_0286`, `test_an_adbd_restart_that_fails_once_is_tried_again_adr_0286`
 - `scripts/tests/test_debug_journey_diagnostics.py`: `test_physical_device_is_refused_before_any_build_or_device_change_adr_0286`
 - `scripts/tests/test_repeat_device_test.py`: `test_a_physical_device_is_refused_adr_0286`
 - `scripts/tests/test_ci_emulator_environment.py`: `test_physical_device_is_refused_even_in_ci_adr_0286`

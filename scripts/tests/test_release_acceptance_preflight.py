@@ -56,6 +56,8 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
                 extras = {command[i + 1]: command[i + 2] for i, word in enumerate(command) if word == "--es"}
                 if command == ["shell", "getprop", "ro.kernel.qemu"]:
                     print("1")
+                elif command == ["shell", "getprop", "debug.theoria.providers"]:
+                    print("blocked")
                 elif command == ["shell", "getprop", "ro.build.version.sdk"]:
                     print("36")
                 elif command[:3] == ["shell", "am", "start"]:
