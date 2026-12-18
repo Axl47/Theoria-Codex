@@ -11,6 +11,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.serializer
 
 private const val CURRENT_RECENT_SEARCH_PAYLOAD_VERSION = 1
 
@@ -46,10 +47,10 @@ object RecentSearchPayloadCodec {
         sources: List<SourceKey>,
         sourceTags: Map<SourceKey, List<String>> = emptyMap(),
     ): String =
-        DurableJson.encodeToString(RecentSearchPayloadRecord.serializer(), record(query, kind, sources, sourceTags))
+        DurableJson.encodeToString(serializer<RecentSearchPayloadRecord>(), record(query, kind, sources, sourceTags))
 
     fun encode(entry: RecentSearchEntry): JsonElement = DurableJson.encodeToJsonElement(
-        RecentSearchPayloadRecord.serializer(),
+        serializer<RecentSearchPayloadRecord>(),
         record(entry.query, entry.kind, entry.sources, entry.sourceTags),
     )
 
@@ -83,7 +84,7 @@ object RecentSearchPayloadCodec {
     fun decode(root: JsonElement): RecentSearchPayload {
         require(root is JsonObject) { "Stored recent search root must be an object" }
         if (!root.containsKey("recentSearchSchemaVersion")) {
-            val bare = DurableJson.decodeFromJsonElement(QueryStorageRecord.serializer(), root)
+            val bare = DurableJson.decodeFromJsonElement(serializer<QueryStorageRecord>(), root)
             require(bare.schemaVersion != null && bare.schemaVersion in 1..CURRENT_QUERY_STORAGE_SCHEMA_VERSION) {
                 "Room Query payload requires a supported schema version"
             }
@@ -94,7 +95,7 @@ object RecentSearchPayloadCodec {
                 sources = query.defaultRecentSearchSources(),
             )
         }
-        val record = DurableJson.decodeFromJsonElement(RecentSearchPayloadRecord.serializer(), root)
+        val record = DurableJson.decodeFromJsonElement(serializer<RecentSearchPayloadRecord>(), root)
         require(record.recentSearchSchemaVersion == CURRENT_RECENT_SEARCH_PAYLOAD_VERSION) {
             "Unsupported stored recent-search version: ${record.recentSearchSchemaVersion}"
         }

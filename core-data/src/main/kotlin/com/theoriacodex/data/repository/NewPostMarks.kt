@@ -83,7 +83,16 @@ fun PostId.markKey(): String = "${source.id}:$sourcePostId"
 data class SavedSearchNewPosts(
     @SerialName("attempts") val attempts: Map<String, Long> = emptyMap(),
     @SerialName("marks") val marks: Map<String, NewPostMarks> = emptyMap(),
-)
+    @SerialName("queries") val queries: Map<String, String> = emptyMap(),
+) {
+    fun changedQueries(current: Map<String, String>): Set<String> =
+        current.filter { (id, query) -> (queries[id] ?: query) != query }.keys
+
+    fun following(current: Map<String, String>): SavedSearchNewPosts {
+        val kept = current.keys - changedQueries(current)
+        return SavedSearchNewPosts(attempts.filterKeys { it in kept }, marks.filterKeys { it in kept }, current)
+    }
+}
 
 const val NEW_POSTS_CHECK_INTERVAL_MS = 3 * 60 * 60 * 1000L
 

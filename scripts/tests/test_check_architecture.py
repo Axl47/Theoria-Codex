@@ -722,13 +722,14 @@ class BuildSettingsRuleTest(unittest.TestCase):
 
 class SuppressionRuleTest(unittest.TestCase):
     DETEKT = check_architecture.DETEKT_CONFIG
-    ACTIVE = "complexity:\n  active: true\n  LargeClass:\n    active: true\n    allowedLines: 600\n  TooManyFunctions:\n    active: false\n"
+    ACTIVE = "potential-bugs:\n  active: true\n  ImplicitDefaultLocale:\n    active: true\n    excludes: []\n  TooManyFunctions:\n    active: false\n"
 
     def test_names_each_suppressed_id_missing_from_the_allowed_list(self) -> None:
         self.assertIn(check_architecture.suppressions_name_active_rules, check_architecture.RULES)
         with main_sources({
             self.DETEKT: self.ACTIVE,
-            "app/src/main/java/Allowed.kt": '@file:Suppress("DEPRECATION", "unused")\n\n@Suppress("LargeClass")\nclass Allowed\n',
+            "app/src/main/java/Allowed.kt": '@file:Suppress("DEPRECATION", "unused")\n\n@Suppress("ImplicitDefaultLocale")\nclass Allowed\n',
+            "app/src/main/java/Large.kt": '@Suppress("LargeClass")\nclass Large\n\n@SuppressWarnings("LargeClass")\nclass Larger\n',
             "app/src/benchmarkRelease/java/Split.kt": 'package app\n\n@Suppress(\n    "UNCHECKED_CAST",\n    "MagicNumber",\n)\nclass Split\n',
             "app/src/releaseAcceptance/java/Constant.kt": "@Suppress(HIDDEN_ID)\nclass Constant\n",
             "extension-host/src/main/kotlin/Shim.kt": '@file:Suppress("PropertyName", "VariableNaming")\n',
@@ -740,6 +741,8 @@ class SuppressionRuleTest(unittest.TestCase):
                     "add it to the list if its rule is active, or remove it"
                     for place, name in (
                         ("app/src/benchmarkRelease/java/Split.kt:3", "MagicNumber"),
+                        ("app/src/main/java/Large.kt:1", "LargeClass"),
+                        ("app/src/main/java/Large.kt:4", "LargeClass"),
                         ("app/src/releaseAcceptance/java/Constant.kt:1", "HIDDEN_ID"),
                         ("extension-host/src/main/kotlin/Shim.kt:1", "VariableNaming"),
                     )
@@ -750,9 +753,9 @@ class SuppressionRuleTest(unittest.TestCase):
     def test_reports_an_allowed_id_that_detekt_switches_off(self) -> None:
         with main_sources({self.DETEKT: self.ACTIVE}):
             self.assertEqual([], check_architecture.suppressions_name_active_rules())
-            rewrite(self.DETEKT, "complexity:\n  active: true\n  LargeClass:\n    allowedLines: 600\n\n    active: false\n")
+            rewrite(self.DETEKT, "potential-bugs:\n  active: true\n  ImplicitDefaultLocale:\n    excludes: []\n\n    active: false\n")
             self.assertEqual(
-                ["config/detekt/detekt.yml switches LargeClass off, so remove it from ALLOWED_SUPPRESSIONS in "
+                ["config/detekt/detekt.yml switches ImplicitDefaultLocale off, so remove it from ALLOWED_SUPPRESSIONS in "
                  "scripts/check_architecture.py and from every @Suppress"],
                 check_architecture.suppressions_name_active_rules(),
             )

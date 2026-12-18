@@ -19,6 +19,8 @@ internal enum class AppJob(val id: Int, private val service: Class<out JobServic
     LIBRARY_PICTURES(3104, LibraryPictureJobService::class.java),
 
     LIBRARY_FRAMES(3105, LibraryFrameJobService::class.java),
+
+    LIBRARY_PICTURE_RETRY(3106, LibraryPictureJobService::class.java),
     ;
 
     fun builder(context: Context) = JobInfo.Builder(id, ComponentName(context, service))

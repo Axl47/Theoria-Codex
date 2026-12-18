@@ -68,7 +68,10 @@ internal fun BrowseBody(
     var picking by rememberSaveable { mutableStateOf(false) }
     when {
         sources == null -> LoadingState()
-        sources.isEmpty() -> EmptyState("No extensions on", actionLabel = EXTENSIONS_TITLE, onAction = onOpenExtensions)
+        sources.isEmpty() -> {
+            ReportSeriesDrawn()
+            EmptyState("No extensions on", actionLabel = EXTENSIONS_TITLE, onAction = onOpenExtensions)
+        }
         else -> Column(Modifier.fillMaxSize()) {
             if (browse != null) {
                 BrowseHeader(
