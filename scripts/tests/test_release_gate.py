@@ -210,6 +210,16 @@ class ResultRefTest(unittest.TestCase):
         self.assertEqual(0, self.gate("has", "release"))
         self.assertEqual(1, self.gate("has", "--same-key", "release"))
 
+    def test_a_landed_release_commit_must_carry_the_approved_version_and_notes(self) -> None:
+        self.commit({gate.APP_BUILD: 'versionCode = 2\nversionName = "1.0.1"\n', "release-notes/v1.0.1.md": "New\n"})
+        notes = self.repo.parent / "notes.md"
+        notes.write_text("\nNew\n\n")
+        self.assertEqual(0, self.gate("approved", "1.0.1", str(notes), "HEAD"))
+        self.assertEqual(1, self.gate("approved", "1.0.2", str(notes), "HEAD"))
+        self.assertEqual(1, self.gate("approved", "1.0.1", str(notes), "HEAD^"))
+        notes.write_text("Other")
+        self.assertEqual(1, self.gate("approved", "1.0.1", str(notes), "HEAD"))
+
     def test_moving_a_checked_file_into_the_release_notes_needs_a_new_result(self) -> None:
         self.commit({"docs/adr/0001-rule.md": "rule"})
         self.gate("record", "check")

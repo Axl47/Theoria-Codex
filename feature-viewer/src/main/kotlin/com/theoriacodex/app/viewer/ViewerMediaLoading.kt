@@ -89,7 +89,7 @@ private suspend fun loadGifMovie(
         is GifBytes.Read -> read.bytes
         is GifBytes.Missed -> return@withContext GifCandidate.Missed(read.reason, read.rejected)
     }
-    val movie = Movie.decodeByteArray(bytes, 0, bytes.size)
+    val movie = decodeViewerGifMovie(bytes)
         ?: return@withContext GifCandidate.Missed("Movie decoder rejected ${bytes.size} bytes", rejected = true)
     start?.apply { attempt(MediaStartPath.CACHE); decoder = MediaDecoder.MOVIE; loaded() }
     GifCandidate.Decoded(ViewerGifDecoded.local(movie))

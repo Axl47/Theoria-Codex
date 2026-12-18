@@ -90,7 +90,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - An extension's error text is never shown, except `UnsupportedEntriesException`, which is written for the user and
   offers no Retry. [0161](../adr/0161-series-page-refresh.md) [0162](../adr/0162-series-source-listing-and-filters.md)
 - `extensionClient` shares the app's connection pool and IPv4/IPv6 handling but keeps Mihon's timeouts, user agent and
-  interceptors, the browser's cookies and its own queue; a challenge a hidden pass cannot clear is never an answer: it
+  interceptors (plus the rate-limit refusal, [0050](../adr/0050-source-host-outages-and-challenges.md)), the browser's cookies and its own queue; a challenge a hidden pass cannot clear is never an answer: it
   is recorded as an outage for the browser check. [0057](../adr/0057-extension-challenge-handling.md)
 
 ### Media

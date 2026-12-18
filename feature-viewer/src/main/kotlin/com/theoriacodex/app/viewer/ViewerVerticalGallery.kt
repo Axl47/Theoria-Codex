@@ -176,6 +176,7 @@ internal fun ViewerVerticalGallery(
             val shape = painted.floatValue.takeUnless { it.isNaN() } ?: placeholder
             VerticalGalleryPage(
                 post, pageState, index, shape, gallery, screen.imageSession,
+                current = isCurrentPost,
                 active = isCurrentPost && index == frame.selection.mediaIndex,
                 selectedEvents = selectedEvents,
                 sharedError = frame.uiState.mediaError?.takeIf { isCurrentPost && it.mediaKey == ViewerMediaKey(post.id, index) },
@@ -360,6 +361,7 @@ private fun VerticalGalleryPage(
     shape: Float,
     gallery: ViewerVerticalGalleryState,
     imageSession: ViewerImageSession,
+    current: Boolean,
     active: Boolean,
     selectedEvents: (ViewerMediaKey, Long) -> ViewerRendererEvents,
     sharedError: ViewerMediaError?,
@@ -374,6 +376,7 @@ private fun VerticalGalleryPage(
     var painted by remember(key, generation, media.ref) { mutableStateOf(false) }
     var failed by remember(key, generation, media.ref) { mutableStateOf<String?>(null) }
     var attempt by remember(key, generation, media.ref) { mutableIntStateOf(0) }
+    var sharpSource by remember(key, generation, media.ref, attempt) { mutableStateOf<ViewerSharpSource?>(null) }
     val events = remember(key, generation, media.ref) {
         viewerRendererEvents(
             session = null, key = key, generation = generation, onAction = {}, onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
@@ -404,11 +407,15 @@ private fun VerticalGalleryPage(
                     controls = VERTICAL_PAGE_CONTROLS.copy(loadGeneration = generation),
                     events = events, imageSession = imageSession,
                     onImageRecovery = onRequestMediaRecovery?.let { recovery -> recovery::ask },
-                    onPainted = { size -> onPainted(size.width, size.height) },
+                    onPainted = { size, result ->
+                        sharpSource = viewerSharpSource(result)
+                        onPainted(size.width, size.height)
+                    },
                     spinnerModifier = Modifier.onVisiblePart(gallery.list, index),
                     fillWidth = true,
                 )
             }
+            sharpSource?.takeIf { current }?.let { ViewerSharpLayer(it, gallery.list, index, Modifier.fillMaxSize()) }
             (sharedError ?: failed?.let { ViewerMediaError.Recoverable(key, it) })?.let { error ->
                 Box(Modifier.onVisiblePart(gallery.list, index)) {
                     ViewerMediaErrorOverlay(error) { if (sharedError != null) onRetry() else { failed = null; attempt += 1 } }

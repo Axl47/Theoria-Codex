@@ -26,6 +26,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,7 +81,7 @@ fun SeriesPageScreen(
     val undoAnchor = remember(state.stored?.series?.id) { UndoAnchor(SERIES_UNDO_SCOPE, state.stored?.series?.id?.toString()) }
     val offerBulkUndo = rememberBulkReadUndo(undoAnchor, viewModel)
     val toggleFollowed = rememberFollowToggle(viewModel)
-    val listState = rememberLazyListState()
+    val listState = rememberLoadedListState(loaded = state.stored != null)
     var topBarVisible by rememberSaveable { mutableStateOf(true) }
     var optionsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var coverLightboxOpen by rememberSaveable { mutableStateOf(false) }
@@ -150,6 +151,19 @@ private fun MissingExtensionOverlay(state: SeriesPageState, host: MissingExtensi
         onOpenExtension = { id -> onDismiss(); host.onOpenExtension(id) },
         onDismiss = onDismiss,
     )
+}
+
+@Composable
+private fun rememberLoadedListState(loaded: Boolean): LazyListState {
+    val listState = rememberLazyListState()
+    val restore = remember { mutableStateOf((listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset).takeUnless { (index, offset) -> loaded || index == 0 && offset == 0 }) }
+    if (loaded) {
+        SideEffect {
+            restore.value?.let { (index, offset) -> listState.requestScrollToItem(index, offset) }
+            restore.value = null
+        }
+    }
+    return listState
 }
 
 @Composable

@@ -34,7 +34,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -53,6 +52,8 @@ class ExtensionCatalog(
 
     private val health = ExtensionHealth(health)
 
+    private val stored = StoredExtensionRepoList(choices)
+
     private val indexes = ConcurrentHashMap<String, Fetched>()
 
     private val installing = Mutex()
@@ -63,7 +64,7 @@ class ExtensionCatalog(
 
     override val changes: Flow<Unit> = changed
 
-    override suspend fun repos(): List<ExtensionRepo> = choices.choices().repos
+    override suspend fun repos(): List<ExtensionRepo> = stored.repos()
 
     override suspend fun add(repos: List<NewExtensionRepo>): Map<String, String> = withContext(Dispatchers.IO) {
         val problems = LinkedHashMap<String, String>()
@@ -76,25 +77,8 @@ class ExtensionCatalog(
         problems
     }
 
-    override suspend fun restore(repos: List<ExtensionRepo>): Map<String, String> {
-        val problems = LinkedHashMap<String, String>()
-        val accepted = LinkedHashMap<String, ExtensionRepo>()
-        for (repo in repos) {
-            val url = storedRepoAddress(repo.url)
-            val key = repo.signingKey.lowercase()
-            when {
-                !isHttps(url) -> problems[repo.url] = NOT_HTTPS
-                !key.matches(FINGERPRINT) -> problems[repo.url] = "Names no signing key"
-                else -> accepted.putIfAbsent(url, ExtensionRepo(url, repo.name.ifBlank { url }, key))
-            }
-        }
-        choices.update { current ->
-            val held = current.repos.mapTo(HashSet()) { it.url }
-            current.copy(repos = current.repos + accepted.values.filter { it.url !in held })
-        }
-        changed.tryEmit(Unit)
-        return problems
-    }
+    override suspend fun restore(repos: List<ExtensionRepo>): Map<String, String> =
+        stored.restore(repos).also { changed.tryEmit(Unit) }
 
     private suspend fun addOne(url: String, knownKey: String?) {
         if (!isHttps(url)) throw RepoProblem(NOT_HTTPS)
@@ -264,8 +248,6 @@ class ExtensionCatalog(
         return request
     }
 
-    private fun isHttps(url: String) = url.toHttpUrlOrNull()?.isHttps == true
-
     private fun describe(error: Throwable): String = when (error) {
         is RepoProblem -> error.message.orEmpty()
         is NotSaved -> NOT_SAVED.also { Diagnostics.report(LOG_AREA, "An extension repo or install could not be saved", error.cause) }
@@ -276,10 +258,8 @@ class ExtensionCatalog(
     }
 
     private companion object {
-        val FINGERPRINT = Regex("[0-9a-f]{64}")
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*")
         const val MAX_APK_BYTES = 64L * 1024 * 1024
-        const val NOT_HTTPS = "Not an https address"
         const val NOT_SAVED = "Not saved. Try again."
         const val LOG_AREA = "extensions"
         const val STALE_MS = 24L * 60 * 60 * 1000
