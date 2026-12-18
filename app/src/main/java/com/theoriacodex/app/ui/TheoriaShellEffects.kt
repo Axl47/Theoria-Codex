@@ -105,8 +105,7 @@ internal fun ShellIncomingUriEffects(
     val unclassified = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.UNCLASSIFIED }
     LaunchedEffect(unclassified) {
         val pending = unclassified ?: return@LaunchedEffect
-        val isCodexImport = isCodexImportUri(appContext, pending.value.toUri())
-        appShellOwner.onAction(AppShellAction.ClassifyIncomingUri(pending, isCodexImport))
+        appShellOwner.onAction(AppShellAction.ClassifyIncomingUri(pending) { isCodexImportUri(appContext, pending.value.toUri()) })
     }
     val pendingPixivCallback = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK }
     PixivAuthorizationCallbackEffect(
@@ -131,6 +130,7 @@ internal fun ShellIncomingUriEffects(
     LaunchedEffect(pendingExternalContent) {
         val pending = pendingExternalContent ?: return@LaunchedEffect
         val deliveries = shell.deliveries
+        if (!deliveries.isPending(pending)) return@LaunchedEffect
         deliveries.beforeLink()
         shell.awaitNavGraph()
         shell.openExternalContent(pending.value.toUri())

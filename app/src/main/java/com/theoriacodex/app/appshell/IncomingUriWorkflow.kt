@@ -16,6 +16,7 @@ internal enum class IncomingUriKind {
 internal data class PendingIncomingUri(
     val value: String,
     val kind: IncomingUriKind,
+    val arrival: Long,
 )
 
 internal class IncomingUriWorkflow(
@@ -28,16 +29,21 @@ internal class IncomingUriWorkflow(
     fun accept(
         uri: String,
         isPixivAuthorizationCallback: Boolean,
-    ): PendingIncomingUri = publish(
-        PendingIncomingUri(
-            value = uri,
-            kind = when {
-                isPixivAuthorizationCallback -> IncomingUriKind.PIXIV_AUTH_CALLBACK
-                uri.substringBefore(':').equals("content", ignoreCase = true) -> IncomingUriKind.UNCLASSIFIED
-                else -> IncomingUriKind.EXTERNAL_CONTENT
-            },
-        ),
-    )
+    ): PendingIncomingUri {
+        val arrival = lastArrival() + 1
+        savedStateHandle[ARRIVAL_KEY] = arrival
+        return publish(
+            PendingIncomingUri(
+                value = uri,
+                kind = when {
+                    isPixivAuthorizationCallback -> IncomingUriKind.PIXIV_AUTH_CALLBACK
+                    uri.substringBefore(':').equals("content", ignoreCase = true) -> IncomingUriKind.UNCLASSIFIED
+                    else -> IncomingUriKind.EXTERNAL_CONTENT
+                },
+                arrival = arrival,
+            ),
+        )
+    }
 
     fun classify(expected: PendingIncomingUri, isCodexImport: Boolean) {
         if (mutablePending.value != expected || expected.kind != IncomingUriKind.UNCLASSIFIED) return
@@ -65,10 +71,13 @@ internal class IncomingUriWorkflow(
         val kind = savedStateHandle.get<String>(KIND_KEY)
             ?.let { stored -> IncomingUriKind.entries.firstOrNull { it.name == stored } }
             ?: IncomingUriKind.EXTERNAL_CONTENT
-        return PendingIncomingUri(value = uri, kind = kind)
+        return PendingIncomingUri(value = uri, kind = kind, arrival = lastArrival())
     }
+
+    private fun lastArrival(): Long = savedStateHandle.get<Long>(ARRIVAL_KEY) ?: 0L
 
     private companion object {
         const val KIND_KEY = "pending_incoming_uri_kind"
+        const val ARRIVAL_KEY = "pending_incoming_uri_arrival"
     }
 }

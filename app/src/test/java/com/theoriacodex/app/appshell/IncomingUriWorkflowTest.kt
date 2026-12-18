@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IncomingUriWorkflowTest {
@@ -66,7 +65,7 @@ class IncomingUriWorkflowTest {
                     1 -> workflow.pending.value?.takeIf { it.kind == IncomingUriKind.UNCLASSIFIED }?.let(lookups::add)
                     2 -> if (lookups.isNotEmpty()) {
                         val done = lookups.removeAt(random.nextInt(lookups.size))
-                        val isCodex = done.value.endsWith(".json")
+                        val isCodex = random.nextBoolean()
                         workflow.classify(done, isCodex)
                         if (expected == done) {
                             expected = done.copy(kind = if (isCodex) IncomingUriKind.CODEX_IMPORT else IncomingUriKind.EXTERNAL_CONTENT)
@@ -82,8 +81,6 @@ class IncomingUriWorkflowTest {
                     else -> workflow = IncomingUriWorkflow(handle)
                 }
                 assertEquals("seed $seed step $step", expected, workflow.pending.value)
-                expected?.takeIf { it.kind == IncomingUriKind.CODEX_IMPORT }
-                    ?.let { assertTrue("seed $seed step $step", it.value.endsWith(".json")) }
             }
         }
     }

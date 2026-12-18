@@ -58,7 +58,7 @@ internal sealed interface AppShellAction {
         val isPixivAuthorizationCallback: Boolean,
     ) : AppShellAction
 
-    data class ClassifyIncomingUri(val incoming: PendingIncomingUri, val isCodexImport: Boolean) : AppShellAction
+    class ClassifyIncomingUri(val incoming: PendingIncomingUri, val isCodexImport: suspend () -> Boolean) : AppShellAction
 
     data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
     data object ExternalEntry : AppShellAction
@@ -77,6 +77,8 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private val decisionJob = SoleJob(workScope)
     private val checkJob = SoleJob(workScope)
     private val incomingUriWorkflow = IncomingUriWorkflow(savedStateHandle)
+    private val typeLookup = SoleJob(workScope)
+    private var lookedUpArrival: Long? = null
     private var externalEntry = incomingUriWorkflow.pending.value != null
     private val mutableState = MutableStateFlow(AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value))
     private val effectChannel = Channel<AppShellEffect>(capacity = Channel.BUFFERED)
@@ -94,10 +96,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
                 mutableState.update { it.copy(pendingIncomingUri = pending) }
                 withdrawOfferForExternalEntry()
             }
-            is AppShellAction.ClassifyIncomingUri -> {
-                incomingUriWorkflow.classify(action.incoming, action.isCodexImport)
-                mutableState.update { it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value) }
-            }
+            is AppShellAction.ClassifyIncomingUri -> classify(action)
             is AppShellAction.ConsumeIncomingUri -> {
                 incomingUriWorkflow.consume(action.incoming)
                 mutableState.update { it.copy(
@@ -105,6 +104,15 @@ internal class AppShellViewModel @JvmOverloads constructor(
                 ) }
             }
             AppShellAction.ExternalEntry -> withdrawOfferForExternalEntry()
+        }
+    }
+
+    private fun classify(action: AppShellAction.ClassifyIncomingUri) {
+        if (lookedUpArrival == action.incoming.arrival) return
+        lookedUpArrival = action.incoming.arrival
+        typeLookup.launchReplacing {
+            incomingUriWorkflow.classify(action.incoming, action.isCodexImport())
+            mutableState.update { it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value) }
         }
     }
 

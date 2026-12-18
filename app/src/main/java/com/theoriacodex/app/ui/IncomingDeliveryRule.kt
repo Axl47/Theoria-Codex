@@ -15,8 +15,7 @@ internal class ShellDeliveries(
     fun present(request: ImageLookupRequest, lookup: ImageLookupViewModel) {
         when (request) {
             is ImageLookupRequest.Open -> {
-                appShell.state.value.pendingIncomingUri?.takeIf { it.kind != IncomingUriKind.PIXIV_AUTH_CALLBACK }
-                    ?.let(::consume)
+                supersedePending()
                 imports.withdrawPrompt()
                 lookup.start(request.picture)
             }
@@ -30,13 +29,25 @@ internal class ShellDeliveries(
     }
 
     fun openFile(pending: PendingIncomingUri) {
+        if (!isPending(pending)) return
         imports.start(pending.value)
         consume(pending)
     }
 
+    fun openPicked(uri: String) {
+        supersedePending()
+        imports.start(uri)
+    }
+
+    fun isPending(pending: PendingIncomingUri): Boolean = appShell.state.value.pendingIncomingUri == pending
+
     fun beforeLink() = imports.withdrawPrompt()
 
     fun consume(pending: PendingIncomingUri) = appShell.onAction(AppShellAction.ConsumeIncomingUri(pending))
+
+    private fun supersedePending() {
+        appShell.state.value.pendingIncomingUri?.takeIf { it.kind != IncomingUriKind.PIXIV_AUTH_CALLBACK }?.let(::consume)
+    }
 }
 
 internal val TheoriaShell.deliveries: ShellDeliveries
