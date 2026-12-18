@@ -299,4 +299,5 @@ private fun CreatorUiState.viewerFeed() = ViewerFeedSnapshot(
     pageFailed = !isPaging && canLoadMore && errorMessage != null,
     retainedLikedPostIds = relatedPosts.retainedLikedPostIds,
     relatedPosts = relatedPosts,
+    copies = copies,
 )
