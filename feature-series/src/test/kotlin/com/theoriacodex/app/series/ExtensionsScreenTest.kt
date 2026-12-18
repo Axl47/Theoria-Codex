@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -143,6 +144,24 @@ class ExtensionsScreenTest {
         assertEquals(listOf("https://repo.example/icon/a.pkg.png"), requested.drop(2).map(Any::toString).distinct())
     }
 
+    @Test fun `languages chosen on the Extensions page are saved and filter Get extensions`() {
+        val english = RepoExtension("https://repo.example", "en.pkg", "English one", listOf("en"), "1.0", SeriesKind.MANGA, RepoExtension.Status.AVAILABLE)
+        val spanish = english.copy(packageName = "es.pkg", name = "Spanish one", languages = listOf("es"))
+        val device = Device()
+        val vm = show(FakeRepos(listOf(english, spanish)), device)
+        compose.waitUntilSettled { vm.state.value.listing != null }
+
+        compose.onNodeWithText(READING_LANGUAGES).performScrollTo().performClick()
+        compose.onNodeWithText("Spanish").performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntilSettled { vm.state.value.readingLanguages.isNotEmpty() }
+        assertEquals(setOf("en", "es"), device.saved)
+
+        vm.openSubpage(ExtensionsSubpage.BROWSE)
+        compose.waitForIdle()
+        compose.onNodeWithText("Spanish one").assertExists()
+    }
+
     private fun show(repos: ExtensionRepos, device: SeriesExtensions = Device()): ExtensionsViewModel {
         val vm = ExtensionsViewModel(device, repos)
         compose.setContent {
@@ -185,7 +204,12 @@ class ExtensionsScreenTest {
     }
 
     private class Device(private val installed: List<InstalledExtension> = emptyList()) : SeriesExtensions {
+        var saved = emptySet<String>()
         override val revision = MutableStateFlow(0)
+        override suspend fun readingLanguages() = saved
+        override suspend fun setReadingLanguages(languages: Set<String>) {
+            saved = languages
+        }
         override suspend fun installed() = installed
         override suspend fun setOn(id: String, signer: String, on: Boolean) = emptyList<InstalledExtension>()
         override suspend fun setLanguage(id: String, language: String, on: Boolean) = emptyList<InstalledExtension>()

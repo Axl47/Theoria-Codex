@@ -609,6 +609,37 @@ class ExtensionRegistryTest {
     }
 
     @Test
+    fun `saved reading languages decide what a newly turned on extension offers and leave the installed ones alone (ADR 0301)`() = runBlocking {
+        onDevice = listOf(extension("a", signer = "key-1"), extension("b", signer = "key-1"))
+        sourcesOf = {
+            val first = if (it.packageName == "a") 1L else 4L
+            listOf(StubSource(first, "en"), StubSource(first + 1, "es"), StubSource(first + 2, "ko"))
+        }
+        registry.setOn("/a.apk", "key-1", true)
+
+        registry.setReadingLanguages(setOf("es", "ko"))
+        registry.setOn("/b.apk", "key-1", true)
+
+        assertEquals(setOf("es", "ko"), registry.readingLanguages())
+        assertEquals(listOf("custom_mihon_1", "custom_mihon_5", "custom_mihon_6"), registry.sources().map { it.key.id })
+        registry.setLanguage("/b.apk", "en", true)
+        assertEquals(setOf("en", "es", "ko"), store.choices.languages["b"])
+
+        registry.setReadingLanguages(emptySet())
+        assertEquals(listOf("custom_mihon_1", "custom_mihon_4", "custom_mihon_5", "custom_mihon_6"), registry.sources().map { it.key.id })
+    }
+
+    @Test
+    fun `saving reading languages keeps no empty choice for an extension that failed to load (ADR 0301)`() = runBlocking {
+        store.choices = store.choices.copy(trusted = mapOf("a" to "key-1"))
+        sourcesOf = { error("Broken") }
+
+        registry.setReadingLanguages(setOf("es"))
+
+        assertTrue(store.choices.languages.isEmpty())
+    }
+
+    @Test
     fun `an extension that is off, or a language that is, is told apart from a source no extension offers (ADR 0062)`() = runBlocking {
         onDevice = listOf(extension("a", signer = "key-1"), extension("b", signer = "key-1"), extension("c", signer = "key-1"))
         sourcesOf = { listOf(StubSource(it.packageName[0].code.toLong(), "en"), StubSource(it.packageName[0].code + 100L, "es")) }

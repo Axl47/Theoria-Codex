@@ -9,6 +9,7 @@ data class ExtensionChoices(
     val languages: Map<String, Set<String>> = emptyMap(),
     val owners: Map<String, String> = emptyMap(),
     val repos: List<ExtensionRepo> = emptyList(),
+    val readingLanguages: Set<String> = emptySet(),
 )
 
 interface ExtensionChoiceStore {
@@ -94,6 +95,10 @@ interface SeriesExtensions {
     suspend fun change(id: String, sourceId: String, setting: ExtensionSetting): List<ExtensionSourceSettings>
 
     suspend fun availability(): SourceAvailability = SourceAvailability()
+
+    suspend fun readingLanguages(): Set<String> = emptySet()
+
+    suspend fun setReadingLanguages(languages: Set<String>) = Unit
 }
 
 fun ExtensionChoices.trusts(extension: String, signer: String?): Boolean = !signer.isNullOrBlank() && trusted[extension] == signer

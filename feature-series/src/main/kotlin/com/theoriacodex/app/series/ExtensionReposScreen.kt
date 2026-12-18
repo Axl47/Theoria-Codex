@@ -38,7 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -151,15 +150,15 @@ internal fun BrowsePage(state: ExtensionsState, viewModel: ExtensionsViewModel, 
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf<SeriesKind?>(null) }
     var language by rememberSaveable(stateSaver = LanguageFilter.Saver) { mutableStateOf<LanguageFilter>(LanguageFilter.Yours) }
-    val deviceLanguages = LocalConfiguration.current.locales.toLanguageTags().split(',')
+    val yours = yourLanguages(state.readingLanguages, deviceLanguages()).toList()
     val listing = state.listing
     val bothKinds = listing?.extensions.orEmpty().map { it.kind }.distinct().size > 1
     val shownKind = kind.takeIf { bothKinds }
-    val rows = remember(listing, query, deviceLanguages, shownKind, language) {
-        listing?.extensions?.let { browseRows(it, query, deviceLanguages, language, shownKind) }
+    val rows = remember(listing, query, yours, shownKind, language) {
+        listing?.extensions?.let { browseRows(it, query, yours, language, shownKind) }
     }
-    val elsewhere = remember(rows) { listing?.extensions?.let { otherLanguageMatches(it, rows, query, deviceLanguages, language, shownKind) } ?: 0 }
-    val languages = remember(listing) { listing?.extensions?.let(::offeredLanguages).orEmpty() }
+    val elsewhere = remember(rows) { listing?.extensions?.let { otherLanguageMatches(it, rows, query, yours, language, shownKind) } ?: 0 }
+    val languages = remember(listing) { listing?.extensions?.let { offeredLanguages(it.flatMap(RepoExtension::languages)) }.orEmpty() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = 800.dp).fillMaxSize(),
@@ -223,15 +222,15 @@ internal sealed interface LanguageFilter {
 internal fun browseRows(
     extensions: List<RepoExtension>,
     query: String,
-    deviceLanguages: List<String>,
+    yourLanguages: List<String>,
     language: LanguageFilter = LanguageFilter.Yours,
     kind: SeriesKind? = null,
 ): List<RepoExtension> {
     val search = query.trim()
-    val device = deviceLanguages.mapTo(HashSet(), ::languagePart) + "all"
+    val yours = yourLanguages.mapTo(HashSet(), ::languagePart) + "all"
     fun RepoExtension.inLanguage(): Boolean = when (language) {
         LanguageFilter.Every -> true
-        LanguageFilter.Yours -> languages.any { languagePart(it) in device }
+        LanguageFilter.Yours -> languages.any { languagePart(it) in yours }
         is LanguageFilter.Only -> languages.any { languagePart(it) == language.code || it == "all" }
     }
     return extensions
@@ -239,20 +238,20 @@ internal fun browseRows(
         .sortedBy { it.name.lowercase() }
 }
 
-internal fun offeredLanguages(extensions: List<RepoExtension>): List<String> =
-    extensions.flatMap { it.languages }.map(::languagePart).filter { it.isNotBlank() && it != "all" }.distinct()
+internal fun offeredLanguages(codes: Iterable<String>): List<String> =
+    codes.map(::languagePart).filter { it.isNotBlank() && it != "all" }.distinct()
         .sortedBy { languageName(it).lowercase() }
 
 internal fun otherLanguageMatches(
     extensions: List<RepoExtension>,
     rows: List<RepoExtension>?,
     query: String,
-    deviceLanguages: List<String>,
+    yourLanguages: List<String>,
     language: LanguageFilter,
     kind: SeriesKind?,
 ): Int {
     if (rows?.isEmpty() != true || query.isBlank() || language == LanguageFilter.Every) return 0
-    return browseRows(extensions, query, deviceLanguages, LanguageFilter.Every, kind).size
+    return browseRows(extensions, query, yourLanguages, LanguageFilter.Every, kind).size
 }
 
 @Composable

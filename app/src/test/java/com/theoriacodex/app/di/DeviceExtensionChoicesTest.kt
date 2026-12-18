@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.domain.series.ExtensionChoices
+import com.theoriacodex.domain.series.ExtensionRepo
 import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -29,6 +30,26 @@ class DeviceExtensionChoicesTest {
 
         val reopened = DeviceExtensionChoices(file)
         assertEquals(ExtensionChoices(mapOf("extension.b" to "cd34"), mapOf("extension.b" to setOf("en"))), reopened.choices())
+    }
+
+    @Test fun `a file written before reading languages were saved keeps every choice and reads none (ADR 0301)`() = runTest {
+        val file = File(folder.root, "extension_choices.json")
+        file.writeText(
+            """{"trusted":{"extension.b":"cd34"},"languages":{"extension.b":["en"]},"owners":{"custom_mihon_1":"extension.b"},""" +
+                """"repos":[{"url":"https://repo.example","name":"Repo","signingKey":"key"}]}""",
+        )
+
+        val choices = DeviceExtensionChoices(file)
+
+        val old = ExtensionChoices(
+            mapOf("extension.b" to "cd34"),
+            mapOf("extension.b" to setOf("en")),
+            mapOf("custom_mihon_1" to "extension.b"),
+            listOf(ExtensionRepo("https://repo.example", "Repo", "key")),
+        )
+        assertEquals(old, choices.choices())
+        choices.update { it.copy(readingLanguages = setOf("es", "en")) }
+        assertEquals(old.copy(readingLanguages = setOf("en", "es")), DeviceExtensionChoices(file).choices())
     }
 
     @Test fun `extension choices live where Android neither backs them up nor transfers them (ADR 0007)`() = runTest {

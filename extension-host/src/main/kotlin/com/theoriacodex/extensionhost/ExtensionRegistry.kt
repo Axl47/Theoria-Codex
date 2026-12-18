@@ -171,11 +171,31 @@ class ExtensionRegistry(
         val extension = onDevice.firstOrNull { it.id == id }
         val languages = extension?.let { loaded[it] }?.sources?.map { it.language }
         if (extension != null && languages != null) {
-            val current = choices.choices().languages[extension.packageName] ?: defaultLanguages(languages.distinct(), deviceLanguages())
+            val current = choices.choices().let { it.languages[extension.packageName] ?: defaultLanguages(languages.distinct(), it.reading()) }
             choices.update { it.copy(languages = it.languages + (extension.packageName to if (on) current + language else current - language)) }
         }
         refresh(onDevice, all = true)
     }
+
+    override suspend fun readingLanguages(): Set<String> = choices.choices().readingLanguages
+
+    override suspend fun setReadingLanguages(languages: Set<String>) {
+        locked {
+            loadEverything()
+            choices.update { current ->
+                val before = current.reading()
+                val kept = loaded.entries.mapNotNull { (extension, code) ->
+                    val offered = code.sources.map { it.language }.distinct()
+                    if (offered.isEmpty() || extension.packageName in current.languages) return@mapNotNull null
+                    extension.packageName to defaultLanguages(offered, before)
+                }
+                current.copy(languages = current.languages + kept, readingLanguages = languages)
+            }
+            refresh(all = true)
+        }
+    }
+
+    private fun ExtensionChoices.reading(): List<String> = readingLanguages.toList().ifEmpty { deviceLanguages() }
 
     override suspend fun settings(id: String): List<ExtensionSourceSettings> {
         val sources = locked {
@@ -215,7 +235,7 @@ class ExtensionRegistry(
         if (all) everything = true
         val onDevice = found ?: packages()
         val choices = choices.choices()
-        val device = deviceLanguages()
+        val reading = choices.reading()
         val taken = HashSet<SourceKey>()
         val on = LinkedHashMap<String, List<HostedSource>>()
         val learned = HashMap<String, String>()
@@ -242,7 +262,7 @@ class ExtensionRegistry(
                     return@map listing
                 }
                 val languages = code.sources.map { it.language }.distinct()
-                val chosen = choices.languages[extension.packageName] ?: defaultLanguages(languages, device)
+                val chosen = choices.languages[extension.packageName] ?: defaultLanguages(languages, reading)
                 val activeSources = code.sources.filter { it.language in chosen && taken.add(it.key) }
                 activeSources.forEach { learned.putIfAbsent(it.key.id, extension.identity) }
                 code.sources.filter { it.language !in chosen }.forEach { disabledLearned.putIfAbsent(it.key.id, extension.identity) }
