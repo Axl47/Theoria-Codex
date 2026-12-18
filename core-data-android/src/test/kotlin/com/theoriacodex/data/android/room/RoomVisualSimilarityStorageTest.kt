@@ -147,33 +147,33 @@ class RoomVisualSimilarityStorageTest {
         assertEquals(mapOf(id("offline") to 7L), signatures.observePictureHashes().first())
     }
 
-    @Test fun `the earliest retry of a failed Library preview is a day after its latest failure, and only while it rests (ADR 0094)`() = runTest {
+    @Test fun `the earliest retry of a failed Library preview is a day after its latest failure, counting failures still resting when the run began (ADR 0094)`() = runTest {
         val library = RoomCodexLikesRepository(database)
         var now = 1_000L
         val signatures = RoomVisualSignatureRepository(database, clock = { now })
         val codex = library.ensureCodex("saved", "Saved")
         library.addItems(codex.codexId, listOf(post("offline"), post("flaky"), post("removed")))
-        assertEquals(null, signatures.previewRetryWait())
+        assertEquals(null, signatures.previewRetryWait(now))
 
         signatures.failPreviews(listOf(id("removed")))
         library.removeItems(codex.codexId, setOf(id("removed")))
         signatures.failPreviews(listOf(id("offline")))
         now += 60_000L
         signatures.failPreviews(listOf(id("flaky")))
-        assertEquals(PREVIEW_RETRY_MS - 60_000L, signatures.previewRetryWait())
+        assertEquals(PREVIEW_RETRY_MS - 60_000L, signatures.previewRetryWait(now))
 
         now += PREVIEW_RETRY_MS - 60_000L
+        val run = now
         assertEquals(listOf(id("offline")), signatures.libraryPostsWithoutSignature(limit = 10).map(Post::id))
-        assertEquals(60_000L, signatures.previewRetryWait())
-
         signatures.failPreviews(listOf(id("offline")))
-        now += 60_000L
+        now += 2 * 60_000L
+        assertEquals(-60_000L, signatures.previewRetryWait(run))
+        assertEquals(PREVIEW_RETRY_MS - 2 * 60_000L, signatures.previewRetryWait(now))
+
         assertEquals(listOf(id("flaky")), signatures.libraryPostsWithoutSignature(limit = 10).map(Post::id))
         signatures.putHashes(mapOf(id("flaky") to 7L))
-        assertEquals(PREVIEW_RETRY_MS - 60_000L, signatures.previewRetryWait())
-
         now += PREVIEW_RETRY_MS
-        assertEquals(null, signatures.previewRetryWait())
+        assertEquals(null, signatures.previewRetryWait(now))
     }
 
     @Test fun `a still analysis awaiting frames is listed until its frames are read or its reads run out (ADR 0017, 0094)`() = runTest {

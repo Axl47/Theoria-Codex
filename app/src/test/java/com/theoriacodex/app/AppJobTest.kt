@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.vision.LibraryJob
+import com.theoriacodex.app.vision.LibraryPictureJobService
 import com.theoriacodex.data.repository.CacheSettings
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -17,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implements
@@ -60,17 +62,18 @@ class AppJobTest {
     }
 
     @Test
-    fun `a failed Library preview wakes the picture pass when it may be tried again, under the same conditions, without delaying a Library change (ADR 0094)`() {
+    fun `a failed Library preview wakes the picture pass when it may be tried again, under the same conditions, and the wakeup only asks for the pass (ADR 0094)`() {
         LibraryJob.retryPictures(context, 6.hours.inWholeMilliseconds)
         val retry = scheduler.getPendingJob(AppJob.LIBRARY_PICTURE_RETRY.id)!!
         assertEquals(6.hours.inWholeMilliseconds, retry.minLatencyMillis)
         assertEquals(listOf(true, true, JobInfo.NETWORK_TYPE_UNMETERED, true),
             listOf(retry.isRequireCharging, retry.isRequireBatteryNotLow, retry.networkType, retry.isPersisted))
 
-        LibraryJob.PICTURES.schedule(context)
+        val service = Robolectric.buildService(LibraryPictureJobService::class.java).create().get()
+        assertFalse(service.onStartJob(jobParameters(AppJob.LIBRARY_PICTURE_RETRY.id)))
         assertEquals(0L, scheduler.getPendingJob(AppJob.LIBRARY_PICTURES.id)!!.minLatencyMillis)
 
-        LibraryJob.retryPictures(context, 1L)
+        LibraryJob.retryPictures(context, -1L)
         assertEquals(15.minutes.inWholeMilliseconds, scheduler.getPendingJob(AppJob.LIBRARY_PICTURE_RETRY.id)!!.minLatencyMillis)
 
         LibraryJob.retryPictures(context, null)

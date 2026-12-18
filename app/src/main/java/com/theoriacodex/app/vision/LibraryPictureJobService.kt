@@ -9,6 +9,7 @@ import com.theoriacodex.app.AppJob
 import com.theoriacodex.app.AppJobPolicy
 import com.theoriacodex.app.AppJobRunner
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.combine
 
@@ -96,11 +97,13 @@ class LibraryPictureJobService : LibraryJobService(LibraryJob.PICTURES, "The Lib
         return false
     }
 
-    override suspend fun work(pictures: AppPictures): Boolean =
-        pictures.indexLibrary().also {
-            LibraryJob.FRAMES.schedule(this)
-            LibraryJob.retryPictures(this, pictures.previewRetryWait())
-        }
+    override suspend fun work(pictures: AppPictures): Boolean {
+        val started = System.currentTimeMillis()
+        val indexed = runCatchingPreservingCancellation { pictures.indexLibrary() }
+        LibraryJob.retryPictures(this, pictures.previewRetryWait(started))
+        LibraryJob.FRAMES.schedule(this)
+        return indexed.getOrThrow()
+    }
 }
 
 class LibraryFrameJobService : LibraryJobService(LibraryJob.FRAMES, "The Library's video frames could not be read") {

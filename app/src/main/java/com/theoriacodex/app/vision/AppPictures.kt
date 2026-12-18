@@ -54,7 +54,7 @@ class AppPictures(
     val descriptions: DescriptionIndex,
     val descriptionProgress: Flow<DescriptionProgress>,
     val descriptionSearch: LibraryDescriptionSearch,
-    val previewRetryWait: suspend () -> Long?,
+    val previewRetryWait: suspend (Long) -> Long?,
 ) {
     suspend fun indexLibrary(): Boolean {
         val held = hashes.drain()

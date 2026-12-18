@@ -59,7 +59,7 @@ interface LibrarySignatures {
 
     fun observeLibraryChanges(): Flow<Unit>
 
-    suspend fun previewRetryWait(): Long?
+    suspend fun previewRetryWait(restingAtEpochMs: Long): Long?
 }
 
 class SignaturePage<T>(val rows: List<T>, val next: Long?)

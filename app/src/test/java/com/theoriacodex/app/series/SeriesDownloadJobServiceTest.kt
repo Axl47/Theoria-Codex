@@ -7,6 +7,7 @@ import android.app.job.JobParameters
 import android.app.job.JobService
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.AppJob
+import com.theoriacodex.app.jobParameters
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.FeatureDependencies
 import com.theoriacodex.app.di.SeriesDependencies
@@ -80,9 +81,7 @@ class SeriesDownloadJobServiceTest {
 
     private fun runUserLane(): Boolean {
         val service = Robolectric.buildService(SeriesDownloadJobService::class.java).create().get()
-        val parameters = JobParameters::class.java.constructors.single { it.parameterCount == JOB_PARAMETER_COUNT }
-            .newInstance(null, null, AppJob.USER_DOWNLOAD.id, null, null, null, 0, false, false, false, null, null, null) as JobParameters
-        assertTrue(service.onStartJob(parameters))
+        assertTrue(service.onStartJob(jobParameters(AppJob.USER_DOWNLOAD.id)))
         return Shadow.extract<FinishRecordingJobService>(service).finished.get(10, TimeUnit.SECONDS)
     }
 
@@ -119,7 +118,6 @@ class SeriesDownloadJobServiceTest {
     }
 
     private companion object {
-        const val JOB_PARAMETER_COUNT = 13
     }
 }
 
