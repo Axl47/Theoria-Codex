@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import com.theoriacodex.sources.http.HostOutageTracker
 import android.graphics.Bitmap
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
@@ -8,6 +7,7 @@ import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.PixivCredentialSession
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
+import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache

@@ -20,7 +20,6 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.SourceHttpClient
-import com.theoriacodex.sources.http.heldHost
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
@@ -50,6 +49,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
@@ -86,6 +86,7 @@ class PixivUgoiraClient constructor(
     private val outages: HostOutageTracker? = null,
 ) {
     private val transport = PixivUgoiraTransport(downloadClient, tokenCoordinator)
+    private val holdProbe = UgoiraHoldProbe()
     private val cacheLock = Any()
     private val loadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val metadataDirectory = File(archiveDirectory, "metadata")
@@ -188,16 +189,8 @@ class PixivUgoiraClient constructor(
         postId: String,
         sizeBucket: UgoiraSizeBucket,
         role: StateFlow<AdmissionRole> = MutableStateFlow(ugoiraRole(sizeBucket, active = true)),
-    ): Flow<Result<UgoiraPlayback>> = flow {
-        while (true) {
-            var held: String? = null
-            observeOneLoad(postId, sizeBucket, role).collect { result ->
-                held = result.exceptionOrNull()?.heldHost
-                emit(result)
-            }
-            val tracker = outages ?: return@flow
-            tracker.awaitRateLimitLifted(held ?: return@flow)
-        }
+    ): Flow<Result<UgoiraPlayback>> = holdProbe.reloadingAfterHolds(outages, role.map { it >= AdmissionRole.VISIBLE_CARD }) {
+        observeOneLoad(postId, sizeBucket, role)
     }
 
     private fun observeOneLoad(

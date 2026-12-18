@@ -29,7 +29,7 @@ import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.search.rememberFeedCardGate
-import com.theoriacodex.sources.http.isRateLimitHold
+import com.theoriacodex.sources.http.heldHost
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.stateIn
@@ -93,8 +93,9 @@ private class UgoiraLoad(initial: UgoiraPlayback?) {
 
     fun fail(error: Throwable, card: Boolean): String? {
         playback = null
-        if (error.isRateLimitHold) start?.discard() else start?.finish(MediaFailure.OTHER)
-        held = card && error.isRateLimitHold
+        val waitsOutHold = error.heldHost != null
+        if (waitsOutHold) start?.discard() else start?.finish(MediaFailure.OTHER)
+        held = card && waitsOutHold
         if (held) return null
         return (error.message ?: "Could not load animation").also { errorMessage = it }
     }

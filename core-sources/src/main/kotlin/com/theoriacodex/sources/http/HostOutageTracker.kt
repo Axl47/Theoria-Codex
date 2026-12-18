@@ -80,7 +80,7 @@ class HostOutageTracker(
     fun holdsOffChallengePass(url: String): Boolean = isChallenged(url) || isRateLimited(url)
 
     suspend fun awaitRateLimitLifted(host: String) {
-        while (true) delay((rateLimitedUntil(host) ?: return) - clock())
+        while (true) delay(minOf((rateLimitedUntil(host) ?: return) - clock(), LIFT_CHECK_MS))
     }
 
     private fun rateLimitedUntil(host: String): Long? {
@@ -206,6 +206,7 @@ class HostOutageTracker(
         const val DEFAULT_OUTAGE_MS = 10 * 60 * 1000L
         private const val MAX_RATE_LIMIT_MS = 60 * 60 * 1000L
         private const val DNS_MISS_MIN_GAP_MS = 5_000L
+        private const val LIFT_CHECK_MS = 5_000L
         private const val DNS_MISS_WINDOW_MS = 2 * 60 * 1000L
         private const val PASS_BUFFER = 16
 
