@@ -32,7 +32,7 @@ internal fun JsonElement?.asLongOrNull(): Long? {
     if (primitive.isString) return primitive.content.trim().toLongOrNull()
     return primitive.content.toLongOrNull()
         ?: primitive.content.toDoubleOrNull()
-            ?.takeIf { value -> value >= Long.MIN_VALUE && value < Long.MAX_VALUE }
+            ?.takeIf { value -> value > Long.MIN_VALUE && value < Long.MAX_VALUE }
             ?.toLong()
 }
 
