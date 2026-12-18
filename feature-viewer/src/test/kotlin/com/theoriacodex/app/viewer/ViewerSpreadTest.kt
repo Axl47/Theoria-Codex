@@ -224,6 +224,17 @@ class ViewerSpreadTest {
         compose.onNodeWithText("Two pages").assertDoesNotExist()
     }
 
+    @Test
+    @Config(qualifiers = "w400dp-h800dp-port-mdpi")
+    fun `portrait keeps a saved spread single and offers no layout (ADR 0328)`() {
+        show(widths = listOf(40, 40), layout = PageLayout.SPREAD, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
+        assertShown(selected = 0, label = "1 / 2")
+        compose.onNodeWithContentDescription("spreads, page 2").assertDoesNotExist()
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").assertDoesNotExist()
+    }
+
     private fun fail(page: Int) {
         compose.runOnIdle {
             val key = ViewerMediaKey(id, page)
