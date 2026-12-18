@@ -86,6 +86,7 @@
 
 ### Fixed
 
+- A Pixiv animation held back by "too many requests" now starts by itself once the wait is over, without scrolling away and back.
 - Chapter and episode downloads now wait for a site that answered "too many requests" before asking it again, instead of retrying at once.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
 - A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.

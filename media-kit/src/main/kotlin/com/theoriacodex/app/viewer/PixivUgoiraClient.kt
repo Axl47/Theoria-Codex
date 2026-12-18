@@ -1,5 +1,7 @@
 package com.theoriacodex.app.viewer
 
+import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.heldHost
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -81,6 +83,7 @@ class PixivUgoiraClient constructor(
     retiredArchiveDirectory: File? = null,
     archiveCacheMaxFiles: Int = UGOIRA_ARCHIVE_CACHE_MAX_FILES,
     trickleMs: Long = SpoolPolicy().trickleMs,
+    private val outages: HostOutageTracker? = null,
 ) {
     private val transport = PixivUgoiraTransport(downloadClient, tokenCoordinator)
     private val cacheLock = Any()
@@ -185,6 +188,22 @@ class PixivUgoiraClient constructor(
         postId: String,
         sizeBucket: UgoiraSizeBucket,
         role: StateFlow<AdmissionRole> = MutableStateFlow(ugoiraRole(sizeBucket, active = true)),
+    ): Flow<Result<UgoiraPlayback>> = flow {
+        while (true) {
+            var held: String? = null
+            observeOneLoad(postId, sizeBucket, role).collect { result ->
+                held = result.exceptionOrNull()?.heldHost
+                emit(result)
+            }
+            val tracker = outages ?: return@flow
+            tracker.awaitRateLimitLifted(held ?: return@flow)
+        }
+    }
+
+    private fun observeOneLoad(
+        postId: String,
+        sizeBucket: UgoiraSizeBucket,
+        role: StateFlow<AdmissionRole>,
     ): Flow<Result<UgoiraPlayback>> = flow {
         cached(postId, sizeBucket)?.let { emit(Result.success(it)); return@flow }
         val key = UgoiraLoadKey(postId, sizeBucket)

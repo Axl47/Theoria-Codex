@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer
 
+import com.theoriacodex.sources.http.HostOutageTracker
 import android.graphics.Bitmap
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
@@ -47,6 +48,7 @@ internal fun TemporaryFolder.fixtureClient(
     metadataFetcher: (String, String) -> TextResponse = { _, _ -> fixtureMetadata(frames) },
     metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
     trickleMs: Long = 120_000L,
+    outages: HostOutageTracker? = null,
 ) = PixivUgoiraClient(
     credentialsProvider = credentials,
     httpClient = httpClient,
@@ -62,6 +64,7 @@ internal fun TemporaryFolder.fixtureClient(
     decodedCacheMaxBytes = decodedCacheMaxBytes,
     metadataCache = metadataCache,
     trickleMs = trickleMs,
+    outages = outages,
 )
 
 internal fun fixtureMetadata(frames: String, zipUrl: String = FIXTURE_ZIP_URL) = TextResponse(

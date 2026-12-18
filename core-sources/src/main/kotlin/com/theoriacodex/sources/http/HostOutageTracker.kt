@@ -5,6 +5,7 @@ import java.net.URI
 import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -77,6 +78,16 @@ class HostOutageTracker(
     }
 
     fun holdsOffChallengePass(url: String): Boolean = isChallenged(url) || isRateLimited(url)
+
+    suspend fun awaitRateLimitLifted(host: String) {
+        while (true) {
+            val now = clock()
+            val until = state.value.entries
+                .filter { (site, outage) -> outage.isActiveRateLimit(now) && hostBelongsToSite(host, site) }
+                .maxOfOrNull { it.value.untilEpochMs } ?: return
+            delay(until - now)
+        }
+    }
 
     private fun rateLimitingSite(host: String): String? {
         val now = clock()

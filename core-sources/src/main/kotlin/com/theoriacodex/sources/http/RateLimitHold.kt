@@ -7,3 +7,6 @@ val Throwable.isRateLimitHold: Boolean
         it is HostUnavailableException && it.kind == HostOutageKind.RATE_LIMITED ||
             it.isRateLimitedSourceFailure
     }
+
+val Throwable.heldHost: String?
+    get() = generateSequence(this) { it.cause }.filterIsInstance<HostUnavailableException>().firstOrNull { it.kind == HostOutageKind.RATE_LIMITED }?.host
