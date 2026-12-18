@@ -92,7 +92,8 @@ Risks:
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/StreamedViewerGif.kt`: `StreamedViewerGif`, `StreamedViewerGif.offer`, `StreamedViewerGif.decodeFrame`, `StreamedViewerGif.release`, `ViewerGifTimeline`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifRecord.kt`: `ViewerGifRecord`, `ViewerGifOwner`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifMotion.kt`: `ViewerGifMotionStart`, `gifMotionRule`, `GifMotionRule`, `GifMotionProgress`, `TransferRate`, `GIF_MOTION_LEAD_MS`, `GIF_MOTION_LEAD_FRACTION`, `GIF_MOTION_PACE_MIN_FRAMES`, `GIF_MOTION_RATE_WINDOW_MS`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifStream.kt`: `loadStreamedViewerGif`, `streamDecoded`, `streamTransfers`, `runTransfer`, `ViewerGifStream.streamed`, `ViewerGifStream.awaitComplete`, `ViewerGifStream.prepareForCompleteDecoder`, `failWhenIdle`, `VIEWER_GIF_STREAM_IDLE_MS`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifStream.kt`: `loadStreamedViewerGif`, `streamDecoded`, `streamTransfers`, `runTransfer`, `ViewerGifStream.streamed`, `ViewerGifStream.awaitComplete`, `ViewerGifStream.prepareForCompleteDecoder`, `VIEWER_GIF_STREAM_IDLE_MS`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolIdle.kt`: `failWhenIdle`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/GifFrameIndex.kt`: `GifFrameIndex`, `GifTimeline`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/StreamingGifDecoder.kt`: `gifFrameDelayMs`, `requireGifFrames`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/GifBlockWalker.kt`: `GifBlockWalker.requireEndAt`, `GifBlockWalker.requireCanvas`, `GifBlockWalker.requireFrame`
