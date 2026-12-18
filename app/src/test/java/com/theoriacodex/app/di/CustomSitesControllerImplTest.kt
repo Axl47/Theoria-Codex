@@ -16,10 +16,7 @@ import com.theoriacodex.app.customsites.SiteCookieBridge
 import com.theoriacodex.app.sourceauth.InMemorySiteCredentialsStore
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.InMemorySiteProfileRepository
-import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import com.theoriacodex.domain.source.ProtocolFamily
 import com.theoriacodex.domain.source.SiteAddress
 import com.theoriacodex.domain.source.SiteAddressParse
@@ -54,6 +51,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CustomSitesControllerImplTest {
@@ -110,7 +108,7 @@ class CustomSitesControllerImplTest {
             runBuiltInSearch = { builtInSearch() },
             clock = { now },
         )
-        return Graph(controller, CompositeSourceAdapterRegistry(NoBuiltIns, MutableStateFlow(emptySet()), runtime.snapshot))
+        return Graph(controller, CompositeSourceAdapterRegistry(FakeRegistry(), MutableStateFlow(emptySet()), runtime.snapshot))
     }
 
     @Test
@@ -435,13 +433,6 @@ class CustomSitesControllerImplTest {
 
         override suspend fun postForm(url: String, form: Map<String, String>, headers: Map<String, String>): SourceHttpResponse =
             error("No network in this test")
-    }
-
-    private object NoBuiltIns : SourceAdapterRegistry {
-        private val empty = UnifiedSearchOrchestrator(emptyMap())
-        override fun availableSources(): Set<SourceKey> = emptySet()
-        override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = null
-        override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = empty
     }
 
     private companion object {
