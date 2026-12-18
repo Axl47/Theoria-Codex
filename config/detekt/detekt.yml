@@ -112,7 +112,7 @@ theoria:
     active: true
   PlatformFreeImportRule:
     active: true
-    includes: ['**/app-logic/src/main/**']
+    includes: ['**/app-logic/src/main/**', '**/core-domain/src/main/**', '**/core-data/src/main/**']
   OnDeviceImageImportRule:
     active: true
     includes: ['**/app/src/main/java/com/theoriacodex/app/imagelookup/**']

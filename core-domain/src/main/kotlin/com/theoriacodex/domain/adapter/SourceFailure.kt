@@ -16,3 +16,6 @@ class SourceAdapterException(
     message: String? = null,
     cause: Throwable? = null,
 ) : RuntimeException(message, cause)
+
+val Throwable.isRateLimitedSourceFailure: Boolean
+    get() = this is SourceAdapterException && reason == SourceFailureReason.RATE_LIMITED

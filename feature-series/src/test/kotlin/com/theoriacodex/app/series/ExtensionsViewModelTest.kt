@@ -267,6 +267,37 @@ class ExtensionsViewModelTest {
     }
 
     @Test
+    fun `a source setting that fails to save shows what the extension kept (ADR 0319)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val device = FakeSeriesExtensions(emptyList())
+        val before = ExtensionSetting.Toggle("k", "K", null, enabled = true, on = false)
+        device.stored = listOf(ExtensionSourceSettings("7", "Source", "en", listOf(before)))
+        val viewModel = ExtensionsViewModel(device, FakeExtensionRepos())
+        viewModel.open("/a.apk")
+        advanceUntilIdle()
+        val committedLate = listOf(ExtensionSourceSettings("7", "Source", "en", listOf(before.copy(on = true))))
+        device.beforeWrite = {
+            device.stored = committedLate
+            throw IOException("Source settings did not answer in time")
+        }
+
+        viewModel.change("/a.apk", "7", before.copy(on = true))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.notSaved)
+        assertEquals(committedLate, viewModel.state.value.settings)
+
+        device.beforeWrite = {
+            device.stored = emptyList()
+            throw IOException("Source settings did not answer in time")
+        }
+        viewModel.change("/a.apk", "7", before)
+        advanceUntilIdle()
+
+        assertEquals(committedLate, viewModel.state.value.settings)
+    }
+
+    @Test
     fun `leaving the page while a setting waits to be written still writes it (ADR 0319)`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         for (index in writes(FakeSeriesExtensions(emptyList()), FakeExtensionRepos()).indices) {
@@ -389,7 +420,9 @@ internal class FakeSeriesExtensions(var listed: List<InstalledExtension>) : Seri
 
     override suspend fun availability() = SourceAvailability(off = off)
 
-    override suspend fun settings(id: String) = emptyList<ExtensionSourceSettings>()
+    var stored = emptyList<ExtensionSourceSettings>()
+
+    override suspend fun settings(id: String) = stored
 
     val changed = mutableListOf<ExtensionSetting>()
 

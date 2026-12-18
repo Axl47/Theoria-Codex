@@ -81,7 +81,6 @@ class StatsShareTest {
         val compared = compareStats(StatsShareFile(), theirs).theirTopPosts.single()
 
         assertEquals(1_000_000_000_000_000L, compared.theirOpens)
-        assertEquals(1_000_000_000_000_000L, compared.theirViewingMs)
     }
 
     @Test

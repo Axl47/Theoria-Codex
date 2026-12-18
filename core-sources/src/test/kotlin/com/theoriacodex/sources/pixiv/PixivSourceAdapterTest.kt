@@ -536,7 +536,6 @@ class PixivSourceAdapterTest {
             excludeTags = listOf("nsfw"),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 

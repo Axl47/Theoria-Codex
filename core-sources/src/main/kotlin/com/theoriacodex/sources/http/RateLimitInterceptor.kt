@@ -8,7 +8,7 @@ import okhttp3.Response
 
 class RateLimitInterceptor(
     private val outages: HostOutageTracker,
-    private val standsDown: (Call) -> Boolean = { false },
+    private val standsDown: (Call) -> Boolean = { it.request().standsDown },
 ) : Interceptor {
     val beforeConnecting: Interceptor = BeforeConnecting()
 
@@ -34,10 +34,16 @@ class RateLimitInterceptor(
 
     private object NotRecorded
 
+    private object StandsDown
+
     companion object {
         private const val HTTP_TOO_MANY_REQUESTS = 429
 
         fun Request.Builder.withoutRateLimitRecording(): Request.Builder = tag(NotRecorded::class.java, NotRecorded)
+
+        fun Request.Builder.standingDownWhileHeld(): Request.Builder = tag(StandsDown::class.java, StandsDown)
+
+        val Request.standsDown: Boolean get() = tag(StandsDown::class.java) != null
     }
 }
 
