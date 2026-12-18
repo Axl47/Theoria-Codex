@@ -681,7 +681,7 @@ private fun forYouPin(id: String, tags: Map<SourceKey, List<String>>) = SavedSea
 
 private fun search(): RecentSearchEntry {
     val terms = listOf(SearchTerm("cat"), SearchTerm("dog"))
-    val query = Query(QueryMode.Source(SourceKey.PIXIV), terms, emptyList(), SortMode.NEWEST, null, null,
+    val query = Query(QueryMode.Source(SourceKey.PIXIV), terms, emptyList(), SortMode.NEWEST, null,
         listOf(SearchTermGroup(terms)))
     return RecentSearchEntry(query, "search", 5L)
 }

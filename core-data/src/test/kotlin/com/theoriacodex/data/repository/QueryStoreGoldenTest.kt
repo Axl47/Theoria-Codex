@@ -62,6 +62,7 @@ internal class QueryStoreGoldenTest : FileBackedRepositoryTestFixture() {
             golden("gson-written.json") to QueryStoreFile(queries.mapValues { QueryStorageCodec.encode(it.value) }),
             golden("animated.json") to QueryStoreFile(animated.mapValues { QueryStorageCodec.encode(it.value) }),
             golden("last-days.json") to QueryStoreFile(lastWeek.mapValues { QueryStorageCodec.encode(it.value) }),
+            retiredKeys = setOf("queries{}.minScore"),
         )
     }
 

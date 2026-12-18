@@ -239,6 +239,6 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
     }
 
     private fun query(tags: List<String>, sort: SortMode) = Query(
-        QueryMode.Unified, tags, emptyList(), sort, null, null,
+        QueryMode.Unified, tags, emptyList(), sort, null,
     )
 }

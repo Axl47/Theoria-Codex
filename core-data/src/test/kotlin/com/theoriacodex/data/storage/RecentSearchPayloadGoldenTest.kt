@@ -79,6 +79,7 @@ class RecentSearchPayloadGoldenTest {
             golden("source.json") to record(source),
             golden("animated.json") to record(animated),
             golden("last-days.json") to record(lastWeek),
+            retiredKeys = setOf("query.minScore"),
         )
     }
 

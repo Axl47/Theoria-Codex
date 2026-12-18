@@ -179,8 +179,7 @@ data class Query(
   val includeTags: List<String>,
   val excludeTags: List<String>,
   val sort: SortMode,
-  val dateRange: DateRange?,     // optional in MVP (used for quick queries)
-  val minScore: Int?             // optional; may not be supported by all sources
+  val dateRange: DateRange?      // optional in MVP (used for quick queries)
 )
 
 sealed class QueryMode {
@@ -840,7 +839,7 @@ Compute a stable `queryHash` from AppliedQuery:
 * include tags (sorted)
 * exclude tags (sorted)
 * sort
-* dateRange/minScore if present
+* dateRange if present
 
 Store `scrollOffset` keyed by `queryHash`.
 

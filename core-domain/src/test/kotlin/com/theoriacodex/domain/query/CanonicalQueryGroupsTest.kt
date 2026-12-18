@@ -23,7 +23,7 @@ class CanonicalQueryGroupsTest {
         assertEquals(listOf(a), replaced.includeTerms)
         assertEquals(listOf(group), query.effectiveIncludeTermGroups)
         assertTrue(runCatching { Query(QueryMode.Unified, includeTerms = listOf(a), excludeTerms = emptyList(),
-            SortMode.NEWEST, null, null, includeTermGroups = listOf(group)) }.isFailure)
+            SortMode.NEWEST, null, includeTermGroups = listOf(group)) }.isFailure)
     }
 
     @Test fun `one mode normalization policy preserves portable groups and reports removed source terms`() {
