@@ -14,9 +14,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -165,13 +167,21 @@ class PixivUgoiraArchiveCacheTest {
             writeBytes(broken)
             writeUgoiraFrameMetadata(this, listOf(UgoiraFrameSpec("0001.png", 50), UgoiraFrameSpec("0002.png", 50)))
         }
-        val host = ScriptedMediaHost(good)
+        val host = ScriptedMediaHost(good).apply { holdWholeAfter = 0 }
         val client = temporaryFolder.fixtureClient(host = host, frames = framesJson("0001.png", "0002.png"), offlineArchiveLookup = { saved })
 
-        val playback = client.load("saved", UgoiraSizeBucket.CARD).getOrThrow()
+        val playbacks = mutableListOf<UgoiraPlayback>()
+        val collecting = launch { client.observeLoad("saved", UgoiraSizeBucket.CARD).collect { playbacks += it.getOrThrow() } }
+        awaitUntil { host.heldBodies.get() == 1 && playbacks.isNotEmpty() }
+        val fromCopy = playbacks.last()
+        assertEquals(1, fromCopy.frames.size)
+        host.release()
+        collecting.join()
 
+        val playback = playbacks.last()
         assertTrue(playback.isComplete)
         assertEquals(2, playback.frames.size)
+        assertNotSame(fromCopy.frames.first().bitmap, playback.frames.first().bitmap)
         assertEquals(playback, client.cached("saved", UgoiraSizeBucket.CARD))
         assertEquals(1, host.wholeRequests)
         assertEquals(broken.toList(), saved.readBytes().toList())
