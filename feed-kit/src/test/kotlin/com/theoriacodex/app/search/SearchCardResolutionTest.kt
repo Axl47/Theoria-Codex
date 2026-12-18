@@ -36,6 +36,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -98,41 +99,44 @@ class SearchCardResolutionTest {
     }
 
     @Test
-    fun `a late detail answer never replaces media the card recovered meanwhile`() = runBlocking {
-        val id = PostId(SourceKey.RULE34VIDEO, "p1")
-        val listed = listPost(SourceKey.RULE34VIDEO)
-        val recovered = listed.copy(title = "recovered")
+    fun `a detail answer replaces a recovered post, even one that still names a video`() = runBlocking {
+        val id = PostId(SourceKey.HITOMI, "p1")
+        val broken = listPost(SourceKey.HITOMI).copy(media = listOf(ImageRef("https://cdn.test/old.mp4", null, "video/mp4")))
+        val recovered = broken.copy(title = "recovered")
+        val working = broken.copy(media = listOf(ImageRef("https://cdn.test/new.mp4", null, "video/mp4")))
         val answer = CompletableDeferred<Post?>()
         var resolvedCalls = 0
         val resolution = SearchCardResolution(id) { resolvedCalls++ }
         val scope = CoroutineScope(Dispatchers.Unconfined)
 
         resolution.requestPreview(scope) { answer.await() }
-        resolution.recover(listed, ImageRef("https://cdn.test/a.jpg", null, "image/jpeg")) { _, _ -> recovered }
-        answer.complete(listed.copy(title = "late"))
+        resolution.recover(broken, ImageRef("https://cdn.test/a.jpg", null, "image/jpeg")) { _, _ -> recovered }
+        answer.complete(working)
 
-        assertEquals(recovered, resolution.resolvedPost)
-        assertEquals(0, resolvedCalls)
+        assertEquals(working, resolution.resolvedPost)
+        assertEquals(1, resolvedCalls)
         assertEquals(false, resolution.pending)
         scope.cancel()
     }
 
     @Test
-    fun `a late detail answer that plays replaces a recovered post that does not`() = runBlocking {
-        val id = PostId(SourceKey.RULE34VIDEO, "p1")
-        val listed = listPost(SourceKey.RULE34VIDEO)
-        val playing = listed.copy(media = listOf(ImageRef("https://cdn.test/v.mp4", null, "video/mp4")), isVideo = true)
-        val answer = CompletableDeferred<Post?>()
-        var resolvedCalls = 0
-        val resolution = SearchCardResolution(id) { resolvedCalls++ }
+    fun `a recovery built from the listing never replaces a detail answer that landed meanwhile`() = runBlocking {
+        val id = PostId(SourceKey.HITOMI, "p1")
+        val listed = listPost(SourceKey.HITOMI)
+        val working = listed.copy(media = listOf(ImageRef("https://cdn.test/new.mp4", null, "video/mp4")))
+        val recovery = CompletableDeferred<Post?>()
+        val resolution = SearchCardResolution(id) {}
         val scope = CoroutineScope(Dispatchers.Unconfined)
+        var handled: Boolean? = null
 
-        resolution.requestPreview(scope) { answer.await() }
-        resolution.recover(listed, ImageRef("https://cdn.test/a.jpg", null, "image/jpeg")) { _, _ -> listed.copy(title = "recovered") }
-        answer.complete(playing)
+        scope.launch {
+            handled = resolution.recover(listed, ImageRef("https://cdn.test/a.jpg", null, "image/jpeg")) { _, _ -> recovery.await() }
+        }
+        resolution.requestPreview(scope) { working }
+        recovery.complete(listed.copy(title = "recovered"))
 
-        assertEquals(playing, resolution.resolvedPost)
-        assertEquals(1, resolvedCalls)
+        assertEquals(working, resolution.resolvedPost)
+        assertEquals(true, handled)
         scope.cancel()
     }
 

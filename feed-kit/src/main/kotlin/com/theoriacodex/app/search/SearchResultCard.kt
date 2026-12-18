@@ -62,7 +62,6 @@ import com.theoriacodex.app.media.isHttpNotFound
 import com.theoriacodex.app.media.isPixivUgoiraPost
 import com.theoriacodex.app.media.mergeResolvedPostForPresentation
 import com.theoriacodex.app.media.postMediaItems
-import com.theoriacodex.app.media.postMotion
 import com.theoriacodex.app.media.postPlaybackMediaCandidate
 import com.theoriacodex.app.media.previewMediaDeliveryPlan
 import com.theoriacodex.app.media.spool.ProgressiveGif
@@ -279,18 +278,12 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
         scope.launch {
             try {
                 val found = runCatchingPreservingCancellation { resolver(postId) }.getOrNull() ?: return@launch
-                if (!takesAnswer(found)) return@launch
                 resolvedPost = found
                 onResolved()
             } finally {
                 pending = false
             }
         }
-    }
-
-    private fun takesAnswer(found: Post): Boolean {
-        val current = resolvedPost ?: return true
-        return postMotion(current) == null && postMotion(found) != null
     }
 
     fun canRecover(canRecoverAtAll: Boolean, error: Throwable, location: String?): Boolean =
@@ -301,7 +294,9 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
         failedRef: ImageRef,
         recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
     ): Boolean {
+        val shown = resolvedPost
         val recovered = runCatchingPreservingCancellation { recoverPostMedia?.invoke(current, failedRef) }.getOrNull()
+        if (resolvedPost !== shown) return true
         if (recovered == null || recovered == current) return false
         resolvedPost = recovered
         return true
