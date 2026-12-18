@@ -65,7 +65,15 @@ Change nothing yet.
 
 ## 3. Start The Workflow
 
-Write the approved notes to a temporary file, then from the checkout:
+Wait for Main on the drafted SHA (all 40 characters) first. The release commit reuses its parent's results and the Release gate looks only once, so starting while Main is still running repeats the check and the emulator tests beside it:
+
+```sh
+gh run list --workflow main.yml --commit <drafted SHA> --json databaseId,status,conclusion
+```
+
+While that run is not `completed`, wait for `gh run watch <databaseId>` in a background command. If it failed, read why. A real failure needs a fix through a PR before releasing; after runner trouble, carry on, since Release runs whatever is missing.
+
+Then write the approved notes to a temporary file and, from the checkout:
 
 ```sh
 input=$(jq -nc --arg repo "$(git rev-parse --show-toplevel)" --arg base "<drafted SHA>" \
@@ -90,4 +98,4 @@ No tag exists until Release succeeds, so a failure never uses up the version.
 
 ## Without T3 Workflows
 
-If the workflow can't run, do its steps by hand from a clean checkout of `origin/main`: `python3 scripts/release_gate.py prepare X.Y.Z <notes file>`, `python3 scripts/release_gate.py`, commit the three files as `chore(release): prepare vX.Y.Z`, push to `main`, run `gh workflow run release.yml --ref main -f expected-sha=<that commit>`, watch the run, rerun runner trouble once with `gh run rerun <run-id> --failed`, and check the prerelease as above.
+If the workflow can't run, do its steps by hand from a clean checkout of `origin/main`: `python3 scripts/release_gate.py prepare X.Y.Z <notes file>`, `python3 scripts/release_gate.py`, commit the three files as `chore(release): prepare vX.Y.Z`, wait for Main on the parent as in step 3, push to `main`, run `gh workflow run release.yml --ref main -f expected-sha=<that commit>`, watch the run, rerun runner trouble once with `gh run rerun <run-id> --failed`, and check the prerelease as above.
