@@ -654,6 +654,13 @@ tasks.matching { task -> task.name == "assembleBenchmarkRelease" }.configureEach
 }
 
 tasks.withType<Test>().configureEach {
+    // Some tests read other modules' files. Undeclared, an edit to one would serve this task a cached pass.
+    inputs.files(
+        rootProject.layout.projectDirectory.asFileTree.matching {
+            include("*/build.gradle.kts", "*/src/main/**/*.kt", "app/src/benchmarkRelease/AndroidManifest.xml")
+            include("app/src/benchmarkRelease/res/raw/benchmark_loop.mp4")
+        },
+    ).withPropertyName("repositoryFilesReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty(
         "theoria.liveSources",
         providers.gradleProperty("theoria.liveSources").orElse("false").get(),
