@@ -54,7 +54,7 @@ class AppPictures(
     val descriptions: DescriptionIndex,
     val descriptionProgress: Flow<DescriptionProgress>,
     val descriptionSearch: LibraryDescriptionSearch,
-    val previewRetryWait: suspend (Long) -> Long?,
+    private val resting: suspend (Long) -> Long?,
 ) {
     suspend fun indexLibrary(): Boolean {
         val held = hashes.drain()
@@ -72,6 +72,8 @@ class AppPictures(
     }
 
     suspend fun readFrames(): Boolean = tags.drainFrames()
+
+    suspend fun previewRetryWait(restingAtEpochMs: Long): Long? = resting(restingAtEpochMs)
 
     suspend fun releaseModels() {
         tagger.release()

@@ -254,8 +254,6 @@ internal class FakeLibrarySignatures : LibrarySignatures {
 
     override fun observeLibraryChanges(): Flow<Unit> = flowOf(Unit)
 
-    override suspend fun previewRetryWait(restingAtEpochMs: Long): Long? = null
-
     fun library(name: String, hash: Long?, embedding: ByteArray?) {
         libraryRows += SignatureRow(libraryRows.size + 1L, id(name), hash, embedding)
     }

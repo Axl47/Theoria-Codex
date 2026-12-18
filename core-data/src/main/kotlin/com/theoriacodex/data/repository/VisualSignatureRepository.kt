@@ -21,6 +21,8 @@ interface VisualSignatureRepository {
 
     suspend fun failPreviews(postIds: Collection<PostId>)
 
+    suspend fun previewRetryWait(restingAtEpochMs: Long): Long? = null
+
     suspend fun libraryPostsWithoutSignature(limit: Int, skip: Int = 0): List<Post>
 
     @VisionCommit
@@ -58,8 +60,6 @@ interface LibrarySignatures {
     suspend fun signature(postId: PostId, modelId: String): StoredSignature?
 
     fun observeLibraryChanges(): Flow<Unit>
-
-    suspend fun previewRetryWait(restingAtEpochMs: Long): Long?
 }
 
 class SignaturePage<T>(val rows: List<T>, val next: Long?)

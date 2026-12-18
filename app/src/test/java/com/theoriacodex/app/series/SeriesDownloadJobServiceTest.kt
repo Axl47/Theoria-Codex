@@ -116,9 +116,6 @@ class SeriesDownloadJobServiceTest {
             override val applicationScope = scope
         }
     }
-
-    private companion object {
-    }
 }
 
 @Implements(JobService::class)

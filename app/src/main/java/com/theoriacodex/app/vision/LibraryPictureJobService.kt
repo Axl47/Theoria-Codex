@@ -10,7 +10,7 @@ import com.theoriacodex.app.AppJobPolicy
 import com.theoriacodex.app.AppJobRunner
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import com.theoriacodex.data.repository.PREVIEW_RETRY_MS
-import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.combine
@@ -48,9 +48,19 @@ internal enum class LibraryJob(private val job: AppJob) {
     }
 }
 
-internal fun pictureRetryWait(indexed: Boolean, resting: Result<Long?>): Long? {
-    val fallback = PREVIEW_RETRY_MS.takeUnless { indexed && resting.isSuccess }
-    return listOfNotNull(resting.getOrNull(), fallback).minOrNull()
+internal suspend fun indexPictures(
+    now: () -> Long,
+    index: suspend () -> Boolean,
+    resting: suspend (Long) -> Long?,
+    retry: (Long?) -> Unit,
+): Boolean {
+    val started = now()
+    val indexed = runCatchingExceptionsPreservingCancellation { index() }
+    val wait = runCatchingExceptionsPreservingCancellation { resting(started) }
+        .onFailure { Diagnostics.report("similarity", "Failed Library previews could not be checked", it) }
+    val fallback = PREVIEW_RETRY_MS.takeUnless { indexed.isSuccess && wait.isSuccess }
+    retry(listOfNotNull(wait.getOrNull(), fallback).minOrNull())
+    return indexed.getOrThrow()
 }
 
 private const val MIN_RETRY_WAIT_MS = 15 * 60 * 1000L
@@ -104,15 +114,9 @@ class LibraryPictureJobService : LibraryJobService(LibraryJob.PICTURES, "The Lib
         return false
     }
 
-    override suspend fun work(pictures: AppPictures): Boolean {
-        val started = System.currentTimeMillis()
-        val indexed = runCatchingPreservingCancellation { pictures.indexLibrary() }
-        val resting = runCatchingPreservingCancellation { pictures.previewRetryWait(started) }
-            .onFailure { Diagnostics.report("similarity", "Failed Library previews could not be checked", it) }
-        LibraryJob.retryPictures(this, pictureRetryWait(indexed.isSuccess, resting))
-        LibraryJob.FRAMES.schedule(this)
-        return indexed.getOrThrow()
-    }
+    override suspend fun work(pictures: AppPictures): Boolean =
+        indexPictures(System::currentTimeMillis, pictures::indexLibrary, pictures::previewRetryWait) { LibraryJob.retryPictures(this, it) }
+            .also { LibraryJob.FRAMES.schedule(this) }
 }
 
 class LibraryFrameJobService : LibraryJobService(LibraryJob.FRAMES, "The Library's video frames could not be read") {

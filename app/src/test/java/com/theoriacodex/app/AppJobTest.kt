@@ -9,11 +9,12 @@ import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.vision.LibraryJob
 import com.theoriacodex.app.vision.LibraryPictureJobService
-import com.theoriacodex.app.vision.pictureRetryWait
+import com.theoriacodex.app.vision.indexPictures
 import com.theoriacodex.data.repository.PREVIEW_RETRY_MS
 import com.theoriacodex.data.repository.CacheSettings
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,13 +84,26 @@ class AppJobTest {
     }
 
     @Test
-    fun `a picture run that failed, or could not read its resting previews, is woken again within a day (ADR 0094)`() {
+    fun `a picture run counts previews resting when it began, and one that failed or could not read them is woken again within a day (ADR 0094)`() = runTest {
         val day = PREVIEW_RETRY_MS
-        assertEquals(null, pictureRetryWait(indexed = true, Result.success(null)))
-        assertEquals(5.hours.inWholeMilliseconds, pictureRetryWait(indexed = true, Result.success(5.hours.inWholeMilliseconds)))
-        assertEquals(day, pictureRetryWait(indexed = false, Result.success(null)))
-        assertEquals(5.hours.inWholeMilliseconds, pictureRetryWait(indexed = false, Result.success(5.hours.inWholeMilliseconds)))
-        assertEquals(day, pictureRetryWait(indexed = true, Result.failure(IllegalStateException())))
+        val hours = 5.hours.inWholeMilliseconds
+        var clock = 100L
+        val asked = ArrayList<Long>()
+        val retries = ArrayList<Long?>()
+        suspend fun run(index: suspend () -> Boolean, resting: (Long) -> Long?) = runCatching {
+            indexPictures({ clock }, index, { asked += it; resting(it) }, { retries += it })
+        }
+
+        assertEquals(true, run({ clock += 1_000; true }) { null }.getOrNull())
+        assertEquals(listOf(100L), asked)
+        assertTrue(run({ false }) { hours }.isSuccess)
+        assertTrue(run({ error("indexing failed") }) { null }.exceptionOrNull() is IllegalStateException)
+        assertTrue(run({ error("indexing failed") }) { hours }.isFailure)
+        assertEquals(false, run({ false }) { error("lookup failed") }.getOrNull())
+        assertEquals(listOf(null, hours, day, hours, day), retries)
+
+        assertTrue(run({ throw CancellationException("stopped") }) { null }.exceptionOrNull() is CancellationException)
+        assertEquals(5, retries.size)
     }
 
     @Test
