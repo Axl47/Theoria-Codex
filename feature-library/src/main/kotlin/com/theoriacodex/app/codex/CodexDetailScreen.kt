@@ -106,7 +106,6 @@ private fun CodexUnavailable(loading: Boolean, onBack: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 sealed interface CodexLoadState {
     data object Ready : CodexLoadState
 
@@ -117,6 +116,7 @@ sealed interface CodexLoadState {
 
 private val CodexLoadState.failure: String? get() = (this as? CodexLoadState.Failed)?.message
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CodexDetailScreen(
     codexId: String,
