@@ -50,10 +50,18 @@ internal fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady, now
             },
         )
         val keepsLookupError = fallback && page.resolution.status == ViewerResolutionStatus.FAILED
-        if (action.ready && currentMedia?.key == action.key && !page.standsInForFailedLookup && !keepsLookupError) {
-            readied.resumingAfterError(hadError).copy(mediaError = null).channelMediaReady(action.key, nowMs)
-        } else readied
+        when {
+            !action.ready || currentMedia?.key != action.key -> readied
+            keepsLookupError -> readied.keepingLookupError(readied.pages[pageIndex])
+            page.standsInForFailedLookup -> readied
+            else -> readied.resumingAfterError(hadError).copy(mediaError = null).channelMediaReady(action.key, nowMs)
+        }
     }
+
+private fun ViewerUiState.keepingLookupError(page: ViewerPageState): ViewerUiState {
+    val lookupError = page.lookupError()
+    return copy(mediaError = mediaError.takeIf { it == lookupError } ?: lookupError.takeIf { page.failedForGood })
+}
 
 private fun ViewerUiState.resumingAfterError(hadError: Boolean): ViewerUiState {
     if (!hadError || !controls.playback.available || controls.playback.playing || controls.playback.pausedByUser) return this
