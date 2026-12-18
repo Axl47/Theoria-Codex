@@ -308,6 +308,8 @@ class ProfileBackupServiceTest {
         val settings = harness.settings.observeSettings().first()
         assertTrue(settings.cache.cacheFullImageOnSave)
         assertTrue(settings.oldSearchBar)
+        assertEquals(SeriesUpdateInterval.HOURS_6, settings.seriesUpdateInterval)
+        assertTrue(settings.checkUpdatesOnWifiOnly)
         assertEquals(CodexLibrarySort.NEWEST, settings.codexLibrarySort)
         assertEquals("profile-main", settings.activeProfileId)
     }
@@ -654,6 +656,8 @@ internal fun backup(): ProfileBackup {
         listOf(CodexAutomaticTag(SourceKey.PIXIV, "cat"), CodexAutomaticTag(SourceKey.PIXIV, "dog")))
     val settings = AppSettings(
         oldSearchBar = true,
+        seriesUpdateInterval = SeriesUpdateInterval.HOURS_6,
+        checkUpdatesOnWifiOnly = true,
         codexLibrarySort = CodexLibrarySort.NEWEST,
         cache = CacheSettings(cacheFullImageOnSave = true),
         favoriteTagsByProfile = mapOf("profile-main" to listOf(FavoriteTagEntry(SourceKey.PIXIV, "cat"))),

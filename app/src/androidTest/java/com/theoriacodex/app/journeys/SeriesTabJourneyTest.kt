@@ -1,0 +1,48 @@
+package com.theoriacodex.app.journeys
+
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
+import com.theoriacodex.app.fixtures.series.FixtureSeries
+import org.junit.Test
+
+class SeriesTabJourneyTest : SeriesJourneyFixture() {
+
+    @Test
+    fun browsingSearchingAndOneSourcesResultsKeepTheirOwnListings() {
+        launch()
+        tab("Series")
+        activate(compose.onNodeWithTag("series-view-browse"))
+        awaitOnly(FixtureSeries.TITLE, without = FixtureSeries.ANIME_TITLE)
+        activate(compose.onNodeWithTag("Series browsed source"))
+        activate(compose.onNode(hasText("Fixture Anime") and hasClickAction()))
+        awaitOnly(FixtureSeries.ANIME_TITLE, without = FixtureSeries.TITLE)
+
+        compose.onNodeWithTag("Series search input").performTextInput("Fixture")
+        compose.onNodeWithTag("Series search input").performImeAction()
+        waitFor("both sources answer the search") {
+            compose.onNodeWithText(FixtureSeries.TITLE).isDisplayed() && compose.onNodeWithText(FixtureSeries.ANIME_TITLE).isDisplayed()
+        }
+
+        activate(compose.onNode(hasText("Fixture Manga") and hasClickAction()))
+        awaitOnly(FixtureSeries.TITLE, without = FixtureSeries.ANIME_TITLE)
+        waitFor("the manga source opens on its own") { compose.onNodeWithTag("Dedicated source header").isDisplayed() }
+
+        pressSystemBack()
+        waitFor("Back returns to both sources' results") {
+            compose.onNodeWithText(FixtureSeries.TITLE).isDisplayed() && compose.onNodeWithText(FixtureSeries.ANIME_TITLE).isDisplayed()
+        }
+        pressSystemBack()
+        awaitOnly(FixtureSeries.ANIME_TITLE, without = FixtureSeries.TITLE)
+    }
+
+    private fun awaitOnly(title: String, without: String) {
+        waitFor("only $title shows") {
+            compose.onNodeWithText(title).isDisplayed() && compose.onAllNodes(hasText(without)).fetchSemanticsNodes().isEmpty()
+        }
+    }
+}

@@ -1,6 +1,7 @@
 package com.theoriacodex.sources.hitomi
 
 import com.theoriacodex.domain.encoding.decodePercentEncodedUtf8Strict
+import com.theoriacodex.domain.encoding.percentEncode
 import com.theoriacodex.domain.links.PostLink
 import com.theoriacodex.domain.links.SourceLinks
 import com.theoriacodex.domain.links.WebAddress
@@ -21,4 +22,6 @@ internal object HitomiLinks : SourceLinks {
         ?.takeIf { it.length <= MAX_ENCODED_ARTIST_LENGTH }
         ?.let(::decodePercentEncodedUtf8Strict)
         ?.let(::canonicalHitomiArtistIdentity)
+
+    fun artistUrl(identity: String): String = "$SITE/artist/${identity.percentEncode()}-all.html"
 }

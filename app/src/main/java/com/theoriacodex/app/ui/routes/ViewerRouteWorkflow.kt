@@ -197,6 +197,7 @@ internal class ViewerRouteWorkflow(
             ),
             liveSearchBinding = false,
             sessionId = identity.value,
+            saveQuery = data.recentsRepository.observeSearches().first().firstOrNull { it.queryHash == restoredContext.queryHash }?.query,
             initialMediaIndices = savedMediaIndices(request.recentsSection ?: recentPostSectionForViewer(restoredContext)) +
                 (selectedId to request.selectedMediaIndex),
             mediaLookup = sources.registry.mediaLookupSources(),

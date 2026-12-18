@@ -37,7 +37,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
    draw markers for posts still new.
 4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing the post (`markViewedNewPost`) or a triage
-   decision marks it seen.
+   decision marks it seen, in Followed and in every saved search at once.
 
 ### Keeping offline and downloading
 
@@ -56,6 +56,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 
 ### Codices and Likes
 
+- A left swipe in Sort unfiled leaves that Like out of later decks until only such Likes remain. The mark is
+  phone-only. [0248](../adr/0248-continue-strip-and-swipe-new.md)
 - Cross-Codex and Likes operations commit atomically, and a reorder applies only a complete, duplicate-free permutation
   of known ids (`resolveCompleteCodexOrder`). [0018](../adr/0018-codex-library-transactions.md)
 - Undo payloads are process-only and restore without overwriting newer memberships or Likes; clearing Likes removes
@@ -97,6 +99,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   [0146](../adr/0146-codex-save-targets.md) [0078](../adr/0078-save-target-ranking.md)
 - Codices that took a save from the same search this session outrank every tag score; recent saves only narrow the
   gap (`SearchSaveMemory`). [0078](../adr/0078-save-target-ranking.md)
+- A Codex awaiting deletion is neither offered nor saved to, and the search memory learns only from saves that land.
+  [0146](../adr/0146-codex-save-targets.md)
 - Relevance is shared per posts and search, stays warm 5 s after its last collector, and is null until first scored,
   never a placeholder. [0121](../adr/0121-codex-save-relevance.md)
 - A chosen Codex is created only when the save runs, and Undo removes only the membership and Codex that save added

@@ -72,6 +72,19 @@ data class ViewerPageState(
         get() = pendingMediaIndex ?: selectedMediaIndex
 }
 
+internal fun ViewerPageState.hasPendingGalleryMedia(): Boolean {
+    if (resolution.status == ViewerResolutionStatus.RESOLVED ||
+        resolution.status == ViewerResolutionStatus.NOT_REQUIRED
+    ) return false
+    return (post.galleryLengthUnknown && post.media.isEmpty() && post.full == null) || (post.mediaCount ?: 0) > media.size
+}
+
+internal fun ViewerPageState.hasPendingChapterPages(series: ViewerSeries?): Boolean =
+    series is ViewerSeries.Reading && hasPendingGalleryMedia()
+
+internal fun ViewerPageState.loadingChapterPages(series: ViewerSeries?): Boolean =
+    resolution.status != ViewerResolutionStatus.FAILED && hasPendingChapterPages(series)
+
 data class ViewerPlaybackControlsState(
     val available: Boolean = false,
     val playing: Boolean = false,

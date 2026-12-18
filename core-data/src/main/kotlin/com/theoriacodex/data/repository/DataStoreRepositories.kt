@@ -282,6 +282,13 @@ class DataStoreUiRestoreRepository(
         mutateState { current -> current.copy(inProgressHidden = transform(current.inProgressHidden)) }
     }
 
+    override fun observeLeftUnfiled(): Flow<Set<String>> =
+        dataStore.data.map { it.toMemoryState().leftUnfiled }.distinctUntilChanged()
+
+    override suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>) {
+        mutateState { current -> current.copy(leftUnfiled = transform(current.leftUnfiled)) }
+    }
+
     private suspend fun mutateState(
         transform: (PersistedUiRestoreState) -> PersistedUiRestoreState,
     ): PersistedUiRestoreState {

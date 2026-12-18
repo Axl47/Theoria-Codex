@@ -26,7 +26,7 @@ import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.tags.TagChipAction
 import com.theoriacodex.app.ui.components.TrailChipGap
 import com.theoriacodex.app.ui.navigation.TrailFork
-import com.theoriacodex.app.ui.navigation.TrailRequest
+import com.theoriacodex.app.ui.navigation.trailKey
 import com.theoriacodex.app.ui.navigation.request
 import com.theoriacodex.app.ui.navigation.trailForks
 import com.theoriacodex.domain.adapter.CreatorBrowsing
@@ -56,12 +56,10 @@ internal fun ForYouCardFooter(
         ?.takeUnless { it is DeckOrigin.Lane && lanes.none { lane -> lane.laneId == it.laneId } }
     val pills = remember(post, affinity, feedShare, similarSupported, creatorBrowsing, level, origin, lanes) {
         val creator = creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile }
-            ?.takeUnless { (level.fork as? TrailRequest.Creator)?.creator == it }
-        val similar = similarSupported && (level.fork as? TrailRequest.Similar)?.from?.id != post.id
         val covered = level.query?.includeTags.orEmpty() + if (origin is DeckOrigin.Lane) owner.laneTags(post.id) else emptyList()
-        val forks = trailForks(creator, similar, tagAffinities(post, affinity, feedShare), covered)
+        val forks = trailForks(post, level.fork?.trailKey(), creator, similarSupported, tagAffinities(post, affinity, feedShare), covered)
         val leading = when (origin) {
-            is DeckOrigin.Similar -> TrailFork.Similar.takeIf { similar }
+            is DeckOrigin.Similar -> TrailFork.Similar.takeIf { similarSupported }
             is DeckOrigin.Creator -> TrailFork.Creator(origin.creator)
             is DeckOrigin.Lane, null -> null
         }

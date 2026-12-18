@@ -116,6 +116,23 @@ class HitomiGalleryMetadataTest {
     }
 
     @Test
+    fun `an artist gets the same address from a gallery as from a link, however hitomi spells its own`() {
+        val gallery = parse(
+            """
+            {
+              "files": [{"hash": "$HASH", "name": "1.jpg"}],
+              "artists": [{"artist": "C++", "url": "/artist/c++-all.html"}, {"artist": "Ka-Re", "url": "/artist/ka%2Dre-all.html"}]
+            }
+            """,
+        )
+
+        assertEquals(
+            listOf("https://hitomi.la/artist/c%2B%2B-all.html", "https://hitomi.la/artist/ka-re-all.html"),
+            gallery.creators.map { creator -> creator.profileUrl },
+        )
+    }
+
+    @Test
     fun `plays an anime video without image files`() {
         val gallery = parse("""{"type": "anime", "videofilename": "clip.mp4", "files": null}""")
 
