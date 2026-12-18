@@ -64,6 +64,22 @@ internal fun JsonObject.durationFieldMs(name: String, multiplier: Long): Long? {
     return parsed?.takeIf { it > 0L }
 }
 
+internal fun JsonObject.ambiguousDurationFieldMs(name: String): Long? {
+    val number = (get(name) as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
+        ?: return durationFieldMs(name, multiplier = 1_000L)
+    return scaleDurationMs(number, if (number >= 1_000.0) 1L else 1_000L)
+}
+
+internal fun JsonElement.objectList(envelopeKey: String): List<JsonObject> = when (this) {
+    is JsonArray -> objects()
+    is JsonObject -> when (val value = get(envelopeKey)) {
+        is JsonArray -> value.objects()
+        is JsonObject -> listOf(value)
+        else -> emptyList()
+    }
+    else -> emptyList()
+}
+
 internal fun JsonObject.objects(name: String): List<JsonObject> = optionalJsonArray(name).objects()
 
 internal fun JsonArray?.objects(): List<JsonObject> = orEmpty().filterIsInstance<JsonObject>()
