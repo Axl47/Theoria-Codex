@@ -16,7 +16,7 @@ internal fun providerPageCredentials() = FakeCredentialsProvider().apply {
 
 internal fun providerPageQuery(source: SourceKey) = Query(
     mode = QueryMode.Source(source), includeTags = emptyList(), excludeTags = emptyList(),
-    sort = SortMode.NEWEST, dateRange = null, minScore = null,
+    sort = SortMode.NEWEST, dateRange = null,
 )
 
 internal fun providerPageFixtures(): List<ProviderPageFixture> {

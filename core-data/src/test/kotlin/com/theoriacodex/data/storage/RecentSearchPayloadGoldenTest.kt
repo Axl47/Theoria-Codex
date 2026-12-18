@@ -32,7 +32,6 @@ class RecentSearchPayloadGoldenTest {
             excludeTags = listOf("c"),
             sort = SortMode.TOP,
             dateRange = null,
-            minScore = 5,
         )
 
         assertEquals(
@@ -59,7 +58,6 @@ class RecentSearchPayloadGoldenTest {
                 excludeTerms = emptyList(),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
             ),
             kind = RecentSearchKind.SOURCE,
             sources = listOf(SourceKey.PIXIV),
@@ -71,7 +69,6 @@ class RecentSearchPayloadGoldenTest {
                 excludeTags = emptyList(),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
             ).copy(media = MediaFilter.ANIMATED),
             kind = RecentSearchKind.SOURCE,
             sources = listOf(SourceKey.DANBOORU),
@@ -82,6 +79,7 @@ class RecentSearchPayloadGoldenTest {
             golden("source.json") to record(source),
             golden("animated.json") to record(animated),
             golden("last-days.json") to record(lastWeek),
+            retiredKeys = setOf("query.minScore"),
         )
     }
 
@@ -103,7 +101,6 @@ class RecentSearchPayloadGoldenTest {
                 excludeTerms = listOf(SearchTerm("english", SearchFacet.LANGUAGE, "language")),
                 sort = SortMode.NEWEST,
                 dateRange = DateRange.Between(1_700_000_000_000L, 1_790_000_000_000L),
-                minScore = 10,
                 includeTermGroups = listOf(SearchTermGroup(escaped), SearchTermGroup.single(artist)),
             ),
             kind = RecentSearchKind.MULTI_SEARCH,
@@ -118,7 +115,6 @@ class RecentSearchPayloadGoldenTest {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = DateRange.LastDays(7),
-            minScore = null,
         ),
         kind = RecentSearchKind.UNIFIED,
         sources = listOf(SourceKey.DANBOORU, SourceKey.GELBOORU),
@@ -131,7 +127,6 @@ class RecentSearchPayloadGoldenTest {
             excludeTags = emptyList(),
             sort = SortMode.TOP,
             dateRange = null,
-            minScore = null,
         ),
         kind = RecentSearchKind.UNIFIED,
         sources = listOf(SourceKey.GELBOORU, SourceKey.PIXIV),

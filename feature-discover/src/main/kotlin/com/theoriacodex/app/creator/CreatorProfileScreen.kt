@@ -21,13 +21,14 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
@@ -39,7 +40,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +49,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +85,9 @@ import com.theoriacodex.app.ui.components.FeedLoadingState
 import com.theoriacodex.app.ui.components.DurationRouteEnvironmentEffect
 import com.theoriacodex.app.ui.components.FeedPostActionSheet
 import com.theoriacodex.app.ui.components.SecondaryScreenAppBar
+import com.theoriacodex.app.ui.components.ScrollChromeBox
+import com.theoriacodex.app.ui.components.ScrollChromeTopEffect
+import com.theoriacodex.app.ui.components.hidesOnScroll
 import com.theoriacodex.app.ui.components.pagedFeedFooterMessage
 import com.theoriacodex.app.ui.components.FeedCardEnvironment
 import com.theoriacodex.app.ui.components.FeedPostCard
@@ -142,6 +144,8 @@ fun CreatorProfileScreen(
     )
     val filterScroll = rememberFeedScrollSignal()
     val clearFilters: () -> () -> Unit = { clearCreatorFilters(fabRestoreState, onFabRestoreStateChange) }
+    val landscape = state.feeds.isNotEmpty() && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val trailStarts = rememberCreatorTrailStarts(creator)
     Scaffold(
         modifier = Modifier.nestedScroll(filterScroll.connection),
         contentWindowInsets = WindowInsets(0),
@@ -149,13 +153,13 @@ fun CreatorProfileScreen(
             CreatorFilterFab(state.selectedFeed, creatorFilterLabels(fabRestoreState, feed), filterScroll, clearFilters) { showFilterSheet = true }
         },
     ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            CreatorHeader(state, creator, followed, onToggleFollow, onOpenUrl, { showLinked = true }, onAction)
-            val newSince = rememberNewSinceVisit(state.selectedFeed, feed.visiblePosts, seenAtOpen.takeUnless { state.merged })
-            CreatorFeedBody(state, related, feed, cards, gridState, pageDemand, newSince, onAction, onLongPress = { selectedActionPost = it })
+        ScrollChromeBox(Modifier.fillMaxSize().padding(padding)) {
+            Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                CreatorBar(state, creator, landscape, followed, onToggleFollow, onOpenUrl, { showLinked = true }, onAction)
+                val newSince = rememberNewSinceVisit(state.selectedFeed, feed.visiblePosts, seenAtOpen.takeUnless { state.merged })
+                val header = @Composable { CreatorHeader(state, creator, landscape, trailStarts, followed, onToggleFollow, onAction) }
+                CreatorFeedBody(state, related, feed, cards, gridState, pageDemand, newSince, header, onAction, onLongPress = { selectedActionPost = it })
+            }
         }
     }
     if (showFilterSheet) {
@@ -246,13 +250,15 @@ private fun rememberCreatorFeed(
     val animatedOnly = fabRestoreState.animatedOnly
     val hideLiked = fabRestoreState.hideLiked
     val hideSaved = fabRestoreState.hideSaved
+    val hideWatched = fabRestoreState.hideWatched
     val durationMinBucket = fabRestoreState.durationMinBucket
     val durationMaxBucket = fabRestoreState.durationMaxBucket
-    val visibilityFilters = remember(animatedOnly, hideLiked, hideSaved, durationMinBucket, durationMaxBucket) {
+    val visibilityFilters = remember(animatedOnly, hideLiked, hideSaved, hideWatched, durationMinBucket, durationMaxBucket) {
         SearchVisibilityFilters(
             animatedOnly = animatedOnly,
             hideLiked = hideLiked,
             hideSaved = hideSaved,
+            hideWatched = hideWatched,
             animatedDurationRange = AnimatedDurationRange(minBucket = durationMinBucket, maxBucket = durationMaxBucket),
         )
     }
@@ -271,6 +277,7 @@ private fun creatorFilterLabels(fabRestoreState: FeedFabRestoreState, feed: Feed
     animatedDurationRangeLabel(feed.filters.animatedDurationRange).takeIf { feed.durationFilterActive },
     "Hide liked".takeIf { fabRestoreState.hideLiked },
     "Hide saved".takeIf { fabRestoreState.hideSaved },
+    "Hide watched".takeIf { fabRestoreState.hideWatched },
 )
 
 private fun clearCreatorFilters(
@@ -282,6 +289,7 @@ private fun clearCreatorFilters(
             animatedOnly = false,
             hideLiked = false,
             hideSaved = false,
+            hideWatched = false,
             durationMinBucket = AnimatedDurationRange.Full.normalizedMinBucket,
             durationMaxBucket = AnimatedDurationRange.Full.normalizedMaxBucket,
         ),
@@ -290,25 +298,42 @@ private fun clearCreatorFilters(
 }
 
 @Composable
-private fun CreatorHeader(
+private fun CreatorBar(
     state: CreatorUiState,
     creator: CreatorProfile,
+    landscape: Boolean,
     followed: Boolean,
     onToggleFollow: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onShowLinked: () -> Unit,
     onAction: (CreatorAction) -> Unit,
-) {
-    val account = state.feeds.isNotEmpty()
-    val followEnabled = !state.uploadsRefreshing
+) = Box(Modifier.hidesOnScroll().padding(top = 12.dp, bottom = 10.dp)) {
     val onBack = { onAction(CreatorAction.Back) }
-    if (account && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-        CompactAccountBar(state, creator, followed, followEnabled, onToggleFollow, onOpenUrl, onShowLinked, onBack, onAction)
+    if (landscape) {
+        CompactAccountBar(state, creator, followed, onToggleFollow, onOpenUrl, onShowLinked, onBack, onAction)
     } else {
-        CreatorAppBar(state, creator, account, followed, followEnabled, onToggleFollow, onOpenUrl, onShowLinked, onBack)
-        if (account) AccountSection(state, creator, followed, followEnabled, onToggleFollow, onAction)
+        CreatorAppBar(state, creator, followed, onToggleFollow, onOpenUrl, onShowLinked, onBack)
     }
-    if (state.selectedFeed == AccountFeed.UPLOADS && !state.merged) CreatorTagChips(creator, state.results)
+}
+
+@Composable
+private fun CreatorHeader(
+    state: CreatorUiState,
+    creator: CreatorProfile,
+    landscape: Boolean,
+    trailStarts: CreatorTrailStarts,
+    followed: Boolean,
+    onToggleFollow: () -> Unit,
+    onAction: (CreatorAction) -> Unit,
+) {
+    Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (landscape) {
+            state.details.shownBio?.let { AccountBio(it) }
+        } else if (state.feeds.isNotEmpty()) {
+            AccountSection(state, creator, followed, !state.uploadsRefreshing, onToggleFollow, onAction)
+        }
+        if (state.selectedFeed == AccountFeed.UPLOADS && !state.merged) CreatorTagChips(creator, state.results, trailStarts)
+    }
 }
 
 @Composable
@@ -328,14 +353,13 @@ private fun AccountSection(
 private fun CreatorAppBar(
     state: CreatorUiState,
     creator: CreatorProfile,
-    account: Boolean,
     followed: Boolean,
-    followEnabled: Boolean,
     onToggleFollow: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onShowLinked: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val account = state.feeds.isNotEmpty()
     val members = state.members.ifEmpty { listOf(creator) }
     val failedColor = MaterialTheme.colorScheme.error
     val subtitle = remember(members, state.failedMembers, failedColor) { linkedSubtitle(members, state.failedMembers, failedColor) }
@@ -346,7 +370,7 @@ private fun CreatorAppBar(
         subtitleDescription = linkedSubtitleDescription(members, state.failedMembers).takeIf { members.size > 1 },
         onBack = onBack,
     ) {
-        if (!account) CreatorFollowButton(creator, followed, followEnabled, onToggleFollow, members)
+        if (!account) CreatorFollowButton(creator, followed, !state.uploadsRefreshing, onToggleFollow, members)
         CreatorLinkActions(members.first(), onOpenUrl, onShowLinked)
     }
 }
@@ -369,15 +393,12 @@ private fun CompactAccountBar(
     state: CreatorUiState,
     creator: CreatorProfile,
     followed: Boolean,
-    followEnabled: Boolean,
     onToggleFollow: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onShowLinked: () -> Unit,
     onBack: () -> Unit,
     onAction: (CreatorAction) -> Unit,
 ) {
-    var bioShown by rememberSaveable(creator) { mutableStateOf(false) }
-    val bio = state.details.shownBio
     SecondaryScreenAppBar(
         title = creator.displayName,
         subtitle = remember(creator.source, state.details) { accountHeaderText(creator.source, state.details).line },
@@ -385,15 +406,9 @@ private fun CompactAccountBar(
         onBack = onBack,
     ) {
         AccountFeedSegments(state.tabs, state.selectedFeed) { onAction(CreatorAction.SelectFeed(it)) }
-        CreatorFollowButton(creator, followed, followEnabled, onToggleFollow)
-        if (bio != null) {
-            IconToggleButton(checked = bioShown, onCheckedChange = { bioShown = it }) {
-                Icon(Icons.Outlined.Info, contentDescription = "Bio")
-            }
-        }
+        CreatorFollowButton(creator, followed, !state.uploadsRefreshing, onToggleFollow)
         CreatorLinkActions(creator, onOpenUrl, onShowLinked)
     }
-    if (bioShown && bio != null) AccountBio(bio)
 }
 
 @Composable
@@ -461,42 +476,69 @@ private fun CreatorFeedBody(
     gridState: LazyStaggeredGridState,
     pageDemand: FeedPageDemandControl,
     newSince: PostId?,
+    header: @Composable () -> Unit,
     onAction: (CreatorAction) -> Unit,
     onLongPress: (Post) -> Unit,
 ) {
-    state.errorMessage?.takeIf { state.canLoadMore }?.let { message ->
-        DismissibleFailure(message) { dismiss ->
-            FeedFailureTile(
-                message, onRetry = { onAction(CreatorAction.RetryPage) },
-                accountProblem = state.failureReason == CreatorFailureReason.ACCOUNT, onDismiss = dismiss,
-            )
-        }
-    }
-    FeedContinueLoading(pageDemand)
-    when {
-        state.isRefreshing && feed.visiblePosts.isEmpty() -> FeedLoadingState()
+    val loading = state.isRefreshing && feed.visiblePosts.isEmpty() || state.results.isEmpty() && state.heldPosts.isNotEmpty()
+    val tile: (@Composable () -> Unit)? = when {
+        loading -> { { FeedLoadingState() } }
 
         state.errorMessage != null && !state.canLoadMore && feed.visiblePosts.isEmpty() -> {
-            FeedFailureTile(
-                state.errorMessage.orEmpty(), onRetry = { onAction(CreatorAction.Refresh) },
-                accountProblem = state.failureReason == CreatorFailureReason.ACCOUNT,
-            )
+            {
+                FeedFailureTile(
+                    state.errorMessage.orEmpty(), onRetry = { onAction(CreatorAction.Refresh) },
+                    accountProblem = state.failureReason == CreatorFailureReason.ACCOUNT,
+                )
+            }
         }
 
         feed.visiblePosts.isEmpty() && state.errorMessage == null && state.failedMembers.isNotEmpty() &&
             related.state == RelatedPostsUiState.Idle -> {
-            FeedFailureTile(failedMembersMessage(state), onRetry = { onAction(CreatorAction.Refresh) })
+            { FeedFailureTile(failedMembersMessage(state), onRetry = { onAction(CreatorAction.Refresh) }) }
         }
 
         feed.visiblePosts.isEmpty() && related.state == RelatedPostsUiState.Idle -> {
-            FeedEmptyTile(message = creatorEmptyMessage(state, feed))
+            { FeedEmptyTile(message = creatorEmptyMessage(state, feed)) }
         }
 
-        else -> PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = { onAction(CreatorAction.Refresh) }) {
-            CreatorGrid(state, related, feed, cards, gridState, newSince, onAction, onLongPress)
+        else -> null
+    }
+    val status = (@Composable { CreatorPagingStatus(state, pageDemand, onAction) }).takeIf { pagingStatusShown(state, pageDemand) }
+    if (tile == null) {
+        PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = { onAction(CreatorAction.Refresh) }) {
+            CreatorGrid(state, related, feed, cards, gridState, newSince, header, status, onAction, onLongPress)
         }
+        return
+    }
+    val scroll = rememberScrollState()
+    if (!loading) ScrollChromeTopEffect(scroll)
+    Column(
+        modifier = Modifier.fillMaxSize().then(if (loading) Modifier else Modifier.verticalScroll(scroll)),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        header()
+        status?.invoke()
+        tile()
     }
 }
+
+private fun pagingStatusShown(state: CreatorUiState, pageDemand: FeedPageDemandControl) =
+    (state.errorMessage != null && state.canLoadMore) || pageDemand.showContinue
+
+@Composable
+private fun CreatorPagingStatus(state: CreatorUiState, pageDemand: FeedPageDemandControl, onAction: (CreatorAction) -> Unit) =
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        state.errorMessage?.takeIf { state.canLoadMore }?.let { message ->
+            DismissibleFailure(message) { dismiss ->
+                FeedFailureTile(
+                    message, onRetry = { onAction(CreatorAction.RetryPage) },
+                    accountProblem = state.failureReason == CreatorFailureReason.ACCOUNT, onDismiss = dismiss,
+                )
+            }
+        }
+        FeedContinueLoading(pageDemand)
+    }
 
 private fun failedMembersMessage(state: CreatorUiState): String =
     state.members.filter { it.followKey() in state.failedMembers }
@@ -511,14 +553,19 @@ private fun CreatorGrid(
     cards: FeedCardEnvironment,
     gridState: LazyStaggeredGridState,
     newSince: PostId?,
+    header: @Composable () -> Unit,
+    footer: (@Composable () -> Unit)?,
     onAction: (CreatorAction) -> Unit,
     onLongPress: (Post) -> Unit,
 ) {
     val currentFeed by rememberUpdatedState(feed)
+    ScrollChromeTopEffect(gridState)
     FeedGrid(
         view = feed,
         state = gridState,
         divider = newSince?.let { FeedGridDivider(it) { NewSinceVisitDivider() } },
+        header = header,
+        footer = footer,
         footerMessage = pagedFeedFooterMessage(
             resolvingDurations = feed.durations.readiness.isResolving,
             hasVisibleResults = feed.visiblePosts.isNotEmpty(),
@@ -584,6 +631,9 @@ private fun CreatorFilterSheet(
             }
             FilterChoiceChip("Hide saved", fabRestoreState.hideSaved) {
                 onFabRestoreStateChange(fabRestoreState.copy(hideSaved = !fabRestoreState.hideSaved))
+            }
+            FilterChoiceChip("Hide watched", fabRestoreState.hideWatched) {
+                onFabRestoreStateChange(fabRestoreState.copy(hideWatched = !fabRestoreState.hideWatched))
             }
         }
         AnimatedDurationRangeControl(

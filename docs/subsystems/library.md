@@ -77,7 +77,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   order always commits. [0145](../adr/0145-codex-library-sorting-and-reorder.md)
 - Collection reads decode covers and payloads once per change, and full tag projections stay off the browsing path. The
   active profile's Smart counts, Library search and Save suggestion share one decoded `LibrarySnapshot`, which rereads
-  only what changed. [0142](../adr/0142-codex-collection-source-reads.md)
+  only what changed; the Library and Smart screens say when a read fails and retry it. [0142](../adr/0142-codex-collection-source-reads.md)
   [0296](../adr/0296-the-library-is-one-incremental-snapshot.md)
 
 ### Smart Codices
@@ -117,8 +117,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - Each follow and saved search is stamped as attempted when its request starts, so a failed or cancelled check waits
   out the interval, and as checked when its result arrives, so a result landing during a refresh still counts as newer.
   [0019](../adr/0019-followed-and-saved-new-post-marks.md) [0152](../adr/0152-live-saved-collections.md)
-- A new post stays new until its card is mostly on screen, the Viewer shows it, or a triage decision clears it;
-  opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
+- A new post stays new until its card is mostly on screen with no sheet over it, the Viewer shows it, or a triage
+  decision clears it; opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
   [0152](../adr/0152-live-saved-collections.md) [0248](../adr/0248-continue-strip-and-swipe-new.md)
 - Clearing marks only removes keys, so no stored mark comes back and none a later check adds is dropped.
   [0152](../adr/0152-live-saved-collections.md)
@@ -168,11 +168,11 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 ### Offline copies and downloads
 
 - A copy's manifest is its commit point, a failed or cancelled download never replaces a completed copy, and owners
-  are salvaged from an undecodable manifest, which is kept. [0022](../adr/0022-offline-media-store.md)
+  are salvaged from an undecodable manifest, which is kept; a load trusts the catalog index only where a manifest
+  keeps its size and time. [0022](../adr/0022-offline-media-store.md) [0314](../adr/0314-offline-catalog-index.md)
 - Offline jobs are admitted only through `OfflineMediaCoordinator.enqueueOffline`, which admits nothing while an
-  owner's removal or a clear runs. [0110](../adr/0110-offline-media-jobs.md)
-- Only a complete, recognized file counts as available; an HTML or error body never becomes an image.
-  [0110](../adr/0110-offline-media-jobs.md)
+  owner's removal or a clear runs, and only a complete, recognized file counts as available; an HTML or error body
+  never becomes an image. [0110](../adr/0110-offline-media-jobs.md)
 - Post downloads have one durable queue and writer whose workers wait for sources; no transfer is duplicated, and
   cancel removes only incomplete transfers, never a finished file. [0113](../adr/0113-post-download-queue.md)
 - Removing offline copies or downloads hides them at once with Undo and deletes files only when the Undo ends; a
@@ -198,8 +198,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - Follows and their marks are saved with settings; saved-search marks (device-local, disposable) and the Library's
   section (by enum name) live in the UI-restore store.
 - Saved searches are one file-backed snapshot, edited in place under one lock (`SavedSearchRepository`).
-- Offline copies are one folder per post, committed by a version 3 manifest; the pending job queue is device-only
-  intent, and an unreadable queue fails rather than empties.
+- Offline copies are one folder per post, committed by a version 3 manifest, with a disposable catalog index beside
+  them; the pending job queue is device-only intent, and an unreadable queue fails rather than empties.
 - The post download job file holds operational identities only (versions 1 to 3): no media URLs, credentials or paths.
 - Exported share files sit in per-share folders, removed after 24 h or past a count limit.
 - Not saved: Undo payloads, per-search save memory (`SearchSaveMemory`), and a Codex screen's chosen tags.

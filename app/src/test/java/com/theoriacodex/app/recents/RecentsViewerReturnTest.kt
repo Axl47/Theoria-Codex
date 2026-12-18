@@ -52,7 +52,7 @@ class RecentsViewerReturnTest {
     private val feed = ViewerReturnTestFeed()
 
     private fun search(hash: String, age: Long) = RecentSearchEntry(
-        query = Query(QueryMode.Unified, listOf("night"), emptyList(), SortMode.NEWEST, null, null),
+        query = Query(QueryMode.Unified, listOf("night"), emptyList(), SortMode.NEWEST, null),
         queryHash = hash, searchedAtEpochMs = now - age, kind = RecentSearchKind.SOURCE, sources = listOf(SourceKey.GELBOORU),
     )
 

@@ -84,6 +84,7 @@ fun SeriesTabScreen(
     onOpenExtensions: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSource: (SourceKey, String) -> Unit = { _, _ -> },
     extensionAlerts: ExtensionAlerts = ExtensionAlerts(),
     oldSearchBar: Boolean = false,
     snackbar: SnackbarHostState? = null,
@@ -92,47 +93,29 @@ fun SeriesTabScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
     val open: (Series) -> Unit = { viewModel.open(it, onOpenSeries) }
-    var query by rememberSaveable { mutableStateOf(state.searchQuery) }
-    LaunchedEffect(state.searchQuery) { query = state.searchQuery }
+    var query by rememberSaveable { mutableStateOf(content.searchQuery) }
+    LaunchedEffect(content.searchQuery) { query = content.searchQuery }
     val grids = SeriesGrids(rememberLazyGridState(), rememberLazyGridState(), rememberLazyListState())
-    val dedicated = state.dedicated
 
-    if (dedicated != null) {
-        TabBackHandler(onBack = viewModel::closeDedicatedSearch)
-        DedicatedSourceSearchView(
-            dedicated = dedicated,
-            followedIds = content.followedIds,
-            supportsLatest = state.sources?.firstOrNull { it.key == dedicated.source.key }?.supportsLatest == true,
-            oldSearchBar = oldSearchBar,
-            onBack = viewModel::closeDedicatedSearch,
-            onSearch = viewModel::searchDedicated,
-            onChoose = viewModel::chooseDedicated,
-            onFilter = viewModel::openFilters,
-            onRetry = viewModel::retryDedicated,
-            onMore = viewModel::dedicatedMore,
-            onOpenSeries = open,
-            modifier = modifier,
-        )
-    } else {
-        SeriesTabHomeContent(
-            state = state,
-            content = content,
-            query = query,
-            onQueryChange = { query = it },
-            grids = grids,
-            viewModel = viewModel,
-            oldSearchBar = oldSearchBar,
-            onOpenSeries = open,
-            onOpenExtensions = onOpenExtensions,
-            settingsButton = { SettingsButton(extensionAlerts, onOpenSettings) },
-            hold = rememberSeriesHold(state.sources, checking = state.checking != null, viewModel, canSwitchSource = switchSource != null),
-            failureTools = CheckFailureTools(snackbar, switchSource, onOpenSeries),
-            modifier = modifier,
-        )
-    }
+    SeriesTabHomeContent(
+        state = state,
+        content = content,
+        query = query,
+        onQueryChange = { query = it },
+        grids = grids,
+        viewModel = viewModel,
+        oldSearchBar = oldSearchBar,
+        onOpenSeries = open,
+        onOpenSource = { key -> viewModel.openSource(key, onOpenSource) },
+        onOpenExtensions = onOpenExtensions,
+        settingsButton = { SettingsButton(extensionAlerts, onOpenSettings) },
+        hold = rememberSeriesHold(state.sources, checking = state.checking != null, viewModel, canSwitchSource = switchSource != null),
+        failureTools = CheckFailureTools(snackbar, switchSource, onOpenSeries),
+        modifier = modifier,
+    )
 
     val sheet = state.filterSheet
-    val sheetSourceName = state.dedicated?.source?.name ?: state.browse?.name
+    val sheetSourceName = state.browse?.name
     if (sheet != null && sheetSourceName != null) {
         SeriesFilterSheet(sheetSourceName, sheet, viewModel::editFilters, onDismiss = viewModel::closeFilters, onSearch = viewModel::searchSource)
     }
@@ -150,6 +133,7 @@ private fun SeriesTabHomeContent(
     viewModel: SeriesTabViewModel,
     oldSearchBar: Boolean,
     onOpenSeries: (Series) -> Unit,
+    onOpenSource: (SourceKey) -> Unit,
     onOpenExtensions: () -> Unit,
     settingsButton: @Composable () -> Unit,
     hold: SeriesHold,
@@ -159,7 +143,7 @@ private fun SeriesTabHomeContent(
     var searchBarDismissed by rememberSaveable { mutableStateOf(false) }
     var focusRequest by remember { mutableIntStateOf(0) }
     val search = searchBinding(state, content, query, onQueryChange, viewModel) { searchBarDismissed = false }
-    val scrollable = grids.shown(content.view, state.search != null)
+    val scrollable = grids.shown(content.view, content.search != null)
 
     SeriesScrollChromeEffect(scrollable = scrollable, onScrollStarted = { searchBarDismissed = true })
     TabBackHandler(enabled = search.searching, onBack = search.onClear)
@@ -192,7 +176,7 @@ private fun SeriesTabHomeContent(
             ScrollToTopOnTabReselect(TopLevelDestination.Series, scrollable) { searchBarDismissed = false }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SeriesViewSwitch(content.view, besideCollapsedSearch = searchBarDismissed && !oldSearchBar, onChoose = viewModel::chooseView)
-                SeriesTabViewBody(state, content, grids, viewModel, onOpenSeries, onOpenExtensions, hold, failureTools)
+                SeriesTabViewBody(state, content, grids, viewModel, onOpenSeries, onOpenSource, onOpenExtensions, hold, failureTools)
             }
         }
     }
@@ -229,7 +213,7 @@ private fun searchBinding(
     SeriesView.BROWSE -> SearchBinding(
         query = query,
         placeholder = SEARCH_ALL_SOURCES,
-        searching = state.search != null,
+        searching = content.search != null,
         onQueryChange = onQueryChange,
         onSearch = viewModel::search,
         onClear = {
@@ -253,6 +237,7 @@ private fun SeriesTabViewBody(
     grids: SeriesGrids,
     viewModel: SeriesTabViewModel,
     onOpenSeries: (Series) -> Unit,
+    onOpenSource: (SourceKey) -> Unit,
     onOpenExtensions: () -> Unit,
     hold: SeriesHold,
     failureTools: CheckFailureTools,
@@ -280,21 +265,20 @@ private fun SeriesTabViewBody(
             failureTools = failureTools,
         )
         search != null -> GlobalSearchBody(
-            sourcesLoaded = state.sources != null,
+            sourcesLoaded = content.sources != null,
             results = search,
             content = content,
             onChooseKind = viewModel::chooseKind,
             listState = grids.search,
             onOpenSeries = onOpenSeries,
-            onOpenSource = viewModel::openDedicatedSearch,
+            onOpenSource = onOpenSource,
             onRetry = viewModel::retrySearch,
             onMore = viewModel::searchMore,
         )
         else -> BrowseBody(
-            state = state,
             content = content,
             grid = grids.browse,
-            supportsLatest = state.sources?.firstOrNull { it.key == content.browse?.key }?.supportsLatest == true,
+            supportsLatest = content.sources?.firstOrNull { it.key == content.browse?.key }?.supportsLatest == true,
             onBrowse = viewModel::browse,
             onChoose = viewModel::choose,
             onFilter = viewModel::openFilters,

@@ -51,6 +51,5 @@ class SearchTermLimitTest {
         excludeTerms = excluded.map(::SearchTerm),
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
     )
 }

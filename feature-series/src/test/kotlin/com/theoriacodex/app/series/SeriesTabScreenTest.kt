@@ -55,7 +55,11 @@ import com.theoriacodex.domain.series.InstalledExtension
 import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.extensionSourceKey
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import com.theoriacodex.data.repository.SeriesShelf
+import com.theoriacodex.data.repository.SeriesShelfRepository
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -71,15 +75,16 @@ class SeriesTabScreenTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun globalSearchHeadersShowLanguageSubtitleAndOpenDedicatedSourceSearch() {
+    fun globalSearchHeadersShowLanguageSubtitleAndOpenTheirSourceWithTheQuery() {
         val sources = listOf(
             FakeSeriesSource("custom_mihon_1", "Paper Lantern", "en", count = 4),
             FakeSeriesSource("custom_mihon_2", "Paper Lantern", "es-419", count = 4),
         )
         val viewModel = SeriesTabViewModel(EmptySeriesRepository, { sources }) { _, _ -> NOTHING_CHECKED }
+        val opened = mutableListOf<Pair<SourceKey, String>>()
         compose.setContent {
             MaterialTheme {
-                SeriesTabScreen(viewModel, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {})
+                SeriesTabScreen(viewModel, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}, onOpenSource = { key, query -> opened += key to query })
             }
         }
         compose.waitForIdle()
@@ -94,21 +99,43 @@ class SeriesTabScreenTest {
         compose.onNodeWithText(languageName("en")).performClick()
         compose.waitForIdle()
 
-        compose.onNodeWithTag(LISTING_CONTROLS_TAG).assertIsDisplayed()
-        compose.onNodeWithText("reincarnation").assertIsDisplayed()
+        assertEquals(listOf(sources[0].key to "reincarnation"), opened)
+    }
 
-        compose.onNodeWithContentDescription("Back").performClick()
+    @Test
+    fun aSourceOpenedFromGlobalSearchShowsItsHandedOverResultsWithoutLoading() {
+        val sources = listOf(FakeSeriesSource("custom_mihon_1", "Paper Lantern", "en", count = 40))
+        val handover = SourceResultsHandover()
+        val tab = SeriesTabViewModel(EmptySeriesRepository, { sources }, handover = handover) { _, _ -> NOTHING_CHECKED }
+        var results: SeriesGenreViewModel? by mutableStateOf(null)
+        compose.setContent {
+            MaterialTheme {
+                val shown = results
+                if (shown == null) {
+                    SeriesTabScreen(tab, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}, onOpenSource = { key, query ->
+                        results = SeriesGenreViewModel(key, null, EmptySeriesRepository, { sources }, query = query, handover = handover)
+                    })
+                } else {
+                    SeriesGenreScreen(shown, onBack = {}, onOpenSeries = {})
+                }
+            }
+        }
+        compose.runOnIdle { tab.search("reincarnation") }
         compose.waitForIdle()
-        compose.onNodeWithText(languageName("es-419")).assertIsDisplayed()
+        assertEquals(1, sources.single().searches)
+        compose.onNodeWithText("Paper Lantern").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(LISTING_CONTROLS_TAG).assertIsDisplayed()
+        compose.onNodeWithText("reincarnation 1").assertIsDisplayed()
+        assertEquals(1, sources.single().searches)
     }
 
     @Test
     fun aSourcesListingFiltersStayClearOfTheCollapsedSearch() {
         val sources = listOf(FakeSeriesSource("custom_mihon_1", "Paper Lantern", "en", count = 40))
-        val viewModel = SeriesTabViewModel(EmptySeriesRepository, { sources }) { _, _ -> NOTHING_CHECKED }
-        compose.setContent { MaterialTheme { SeriesTabScreen(viewModel, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}) } }
-        compose.waitForIdle()
-        compose.runOnIdle { viewModel.openDedicatedSearch(sources.single().key) }
+        val viewModel = SeriesGenreViewModel(sources.single().key, null, EmptySeriesRepository, { sources })
+        compose.setContent { MaterialTheme { SeriesGenreScreen(viewModel, onBack = {}, onOpenSeries = {}) } }
         compose.waitForIdle()
 
         compose.onRoot().performTouchInput { swipeUp() }
@@ -182,6 +209,31 @@ class SeriesTabScreenTest {
     }
 
     @Test
+    fun aListingAndItsQueryOrKindComeFromOneSnapshot() {
+        val shelves = MutableSharedFlow<List<SeriesShelf>>(replay = 1)
+        val sources = listOf(FakeSeriesSource("custom_mihon_1", "Ink Harbor", "en", count = 1))
+        val viewModel = SeriesTabViewModel(
+            EmptySeriesRepository,
+            { sources },
+            saved = SavedStateHandle(mapOf("view" to SeriesView.BROWSE.name)),
+            shelves = object : SeriesShelfRepository by NoSeriesShelves {
+                override fun observeShelves() = shelves
+            },
+        ) { _, _ -> NOTHING_CHECKED }
+        compose.setContent { MaterialTheme { SeriesTabScreen(viewModel, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}) } }
+        compose.runOnIdle { viewModel.search("alpha") }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("alpha").assertDoesNotExist()
+
+        compose.runOnIdle { shelves.tryEmit(emptyList()) }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(SERIES_SEARCH_INPUT_TAG).assert(hasText("alpha"))
+        compose.onNodeWithText("alpha 1").assertIsDisplayed()
+    }
+
+    @Test
     fun browsePicksItsSourceAndListingFromOneHeader() {
         val sources = listOf(FakeSeriesSource("custom_mihon_1", "Ink Harbor", "en", count = 3), FakeSeriesSource("custom_aniyomi_2", "Moon Reel", "en", count = 3))
         val viewModel = SeriesTabViewModel(EmptySeriesRepository, { sources }) { _, _ -> NOTHING_CHECKED }
@@ -217,7 +269,9 @@ internal class FakeSeriesSource(
 
     override suspend fun popular(page: Int) = page("Popular", page)
     override suspend fun latest(page: Int) = page("Latest", page)
-    override suspend fun search(text: String, page: Int, filters: List<SeriesFilter>) = page(text, page)
+    var searches = 0
+
+    override suspend fun search(text: String, page: Int, filters: List<SeriesFilter>) = page(text, page).also { searches++ }
     override suspend fun details(series: Series) = series
     override suspend fun entries(series: Series, stored: List<SeriesEntry>) = SeriesEntries(emptyList())
     override suspend fun media(entry: SeriesEntry) = EntryMedia.Pages(emptyList())

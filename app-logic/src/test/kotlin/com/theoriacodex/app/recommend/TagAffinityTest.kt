@@ -289,7 +289,7 @@ class TagAffinityTest {
         watchedByTag = tags.associate { (tag, count) -> StatisticsTagKey(source, tag) to count },
     )
 
-    private fun query(vararg tags: String) = Query(QueryMode.Source(source), tags.toList(), emptyList(), SortMode.NEWEST, null, null)
+    private fun query(vararg tags: String) = Query(QueryMode.Source(source), tags.toList(), emptyList(), SortMode.NEWEST, null)
 
     private fun post(vararg tags: String) = Post(
         id = PostId(source, tags.joinToString("-")), preview = ImageRef(null, null, null), full = null,

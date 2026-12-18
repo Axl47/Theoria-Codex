@@ -22,7 +22,7 @@ import org.junit.Test
 class SavedSearchTopJourneyTest : AppJourneyFixture() {
     @Test
     fun aTopGelbooruSavedSearchOpensNewestFirstAndLoadMoreAppendsBelowTheFirstPage() {
-        val query = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("landscape"), emptyList(), SortMode.TOP, null, null)
+        val query = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("landscape"), emptyList(), SortMode.TOP, null)
         io { container.data.savedSearches.save("Gel faves", RecentSearchEntry(query, "gel-faves", 1)) }
         launch()
         waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { checked() } }

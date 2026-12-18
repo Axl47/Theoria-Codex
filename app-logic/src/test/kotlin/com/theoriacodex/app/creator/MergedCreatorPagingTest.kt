@@ -13,6 +13,7 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import kotlin.random.Random
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -136,6 +137,96 @@ class MergedCreatorPagingTest {
                 load(order, null) { member, _ -> if (member == pixiv) throw signIn else error("network") }
             }.exceptionOrNull()
             assertEquals(signIn, (failure as MergedPageFailure).cause)
+        }
+    }
+
+    @Test fun `every loaded post names the members that supplied it, across pages, refreshes, cancels and failures (ADR 0251)`() = runTest {
+        val partner = CreatorProfile(SourceKey.PIXIV, "A", "2", uploadsQuery = "user:2")
+        val group = listOf(pixiv, partner, iwara)
+        repeat(200) { seed ->
+            val random = Random(seed)
+            val uploads = group.associateWith { member ->
+                (0 until 8).filter { random.nextBoolean() }.map { post(member.source, "p$it") }
+            }
+            var transition = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = group))
+            var expected = emptyMap<PostId, Set<String>>()
+            repeat(12) {
+                val effect = transition.effect as? CreatorEffect.LoadPage ?: return@repeat
+                val request = requireNotNull(transition.state.activeRequest)
+                val served = mutableMapOf<PostId, Set<String>>()
+                val result = runCatching {
+                    load(group, effect.pageToken) { member, token ->
+                        if (random.nextInt(10) == 0) error("down")
+                        val start = token?.toInt() ?: 0
+                        val items = uploads.getValue(member).drop(start).take(2)
+                        items.forEach { served[it.id] = served[it.id].orEmpty() + member.followKey() }
+                        Page(items, (start + 2).takeIf { it < uploads.getValue(member).size }?.toString())
+                    }
+                }
+                val refresh = request.kind == com.theoriacodex.app.creator.state.CreatorRequestKind.REFRESH
+                val state = when {
+                    random.nextInt(8) == 0 -> transition.state.reduce(CreatorAction.RequestCancelled(request)).state
+                    result.isFailure -> {
+                        if (refresh) expected = emptyMap()
+                        transition.state.reduce(CreatorAction.RequestFailed(request, "down")).state
+                    }
+                    else -> {
+                        val merged = result.getOrThrow()
+                        expected = (if (refresh) emptyMap() else expected).withSuppliers(served)
+                        transition.state.reduce(CreatorAction.PageLoaded(request, merged.page, merged.failedMembers, merged.suppliers)).state
+                    }
+                }
+                assertEquals("seed $seed", expected, state.suppliers)
+                assertTrue("seed $seed", state.results.all { it.id in state.suppliers })
+                transition = state.reduce(if (random.nextInt(5) == 0 || state.errorMessage != null) CreatorAction.Refresh else CreatorAction.LoadNextPage)
+            }
+        }
+    }
+
+    @Test fun `a linked group's feed stays newest first across pages and ends with every post once (ADR 0327)`() = runTest {
+        val partner = CreatorProfile(SourceKey.PIXIV, "A", "2", uploadsQuery = "user:2")
+        val group = listOf(pixiv, partner, iwara)
+        repeat(300) { seed ->
+            val random = Random(seed)
+            val uploads = group.associateWith { member ->
+                List(random.nextInt(0, 12)) { index ->
+                    post(member.source, "${member.followKey()}-$index").copy(createdAtEpochMs = random.nextLong(0, 50).takeIf { random.nextInt(8) != 0 })
+                }.sortedByDescending { it.createdAtEpochMs ?: -1 }
+            }
+            val sizes = group.associateWith { random.nextInt(1, 4) }
+            var failed = false
+            var transition = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = group))
+            repeat(40) {
+                val effect = transition.effect as? CreatorEffect.LoadPage ?: return@repeat
+                val request = requireNotNull(transition.state.activeRequest)
+                val result = runCatching {
+                    load(group, effect.pageToken) { member, token ->
+                        if (random.nextInt(12) == 0) error("down")
+                        val start = token?.substringBefore('#')?.toInt() ?: 0
+                        val all = uploads.getValue(member)
+                        if (start < all.size && random.nextInt(6) == 0) return@load Page(emptyList(), "$start#${random.nextInt()}")
+                        val end = start + sizes.getValue(member)
+                        Page(all.drop(start).take(sizes.getValue(member)), end.takeIf { it < all.size }?.toString())
+                    }
+                }
+                val state = when {
+                    random.nextInt(10) == 0 -> transition.state.reduce(CreatorAction.RequestCancelled(request)).state
+                    result.isFailure -> transition.state.reduce(CreatorAction.RequestFailed(request, "down")).state
+                    else -> result.getOrThrow().let { merged ->
+                        failed = failed || merged.failedMembers.isNotEmpty()
+                        transition.state.reduce(CreatorAction.PageLoaded(request, merged.page, merged.failedMembers, merged.suppliers)).state
+                    }
+                }
+                val dated = state.results.mapNotNull(Post::createdAtEpochMs)
+                assertEquals("seed $seed", dated.sortedDescending(), dated)
+                assertEquals("seed $seed", state.results.map(Post::id).toSet().size, state.results.size)
+                if (!state.canLoadMore && state.errorMessage == null && !state.isRefreshing && !failed && state.results.isNotEmpty()) {
+                    assertEquals("seed $seed", uploads.values.flatten().map(Post::id).toSet(), state.results.map(Post::id).toSet())
+                    assertTrue("seed $seed", state.heldPosts.isEmpty())
+                }
+                transition = state.reduce(if (state.errorMessage != null && !state.canLoadMore) CreatorAction.Refresh else CreatorAction.RetryPage)
+                if (transition.state.activeRequest?.kind == com.theoriacodex.app.creator.state.CreatorRequestKind.REFRESH) failed = false
+            }
         }
     }
 
