@@ -27,7 +27,6 @@ object SearchSavedQueryCodec {
             encodeMode(query.mode),
             query.sort.name,
             *encodeDateRange(query.dateRange),
-            NULL,
             encodeGroups(query.effectiveIncludeTermGroups),
             encodeTerms(query.excludeTerms),
             query.media.name,
@@ -37,15 +36,15 @@ object SearchSavedQueryCodec {
     fun decode(encoded: String): Query? {
         return runCatching {
             val parts = encoded.split('|')
-            require(parts.size == 7 || parts.size == 8)
+            require(parts.size == 7)
             Query(
                 mode = decodeMode(parts[0]),
-                includeTerms = decodeGroups(parts[5]).flatMap(SearchTermGroup::terms),
-                excludeTerms = decodeTerms(parts[6]),
+                includeTermGroups = decodeGroups(parts[4]),
+                excludeTerms = decodeTerms(parts[5]),
                 sort = SortMode.valueOf(parts[1]),
                 dateRange = decodeDateRange(parts[2], parts[3]),
-                includeTermGroups = decodeGroups(parts[5]),
-            ).copy(media = parts.getOrNull(7)?.let(MediaFilter::valueOf) ?: MediaFilter.ANY)
+                media = MediaFilter.valueOf(parts[6]),
+            )
         }.getOrNull()
     }
 
