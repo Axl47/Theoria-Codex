@@ -17,6 +17,7 @@ import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.query.QueryHash
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import com.theoriacodex.data.repository.SearchScrollState
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -296,6 +297,23 @@ class SearchRequestReducerTest {
             assertEquals(mode.toString(), kept, scrolled.query.appliedByMode)
             assertEquals(mode.toString(), kept, cancelled.query.appliedByMode)
         }
+    }
+
+    @Test
+    fun `fresh posts that replace an unscrolled cached page return the grid to the top, a scrolled one stays (ADR 0082)`() {
+        val request = root(9L, query("resumed"), SearchRequestKind.RETRY)
+        val painted = SearchUiState(restoration = SearchRestorationUiState.Restored())
+            .reduce(SearchStateChange.BeginRequest(request))
+            .reduce(SearchStateChange.ShowCachedFirstPage(9L, listOf(post("cached"))))
+        val fresh = success(request, listOf(post("newest"), post("cached")))
+
+        val replaced = painted.reduce(SearchStateChange.RootResult(9L, fresh)).restoration as SearchRestorationUiState.Restored
+        val kept = painted.reduce(SearchStateChange.CachedFirstPageScrolled)
+            .reduce(SearchStateChange.RootResult(9L, fresh)).restoration as SearchRestorationUiState.Restored
+
+        assertTrue(replaced.resetToTop)
+        assertEquals(SearchScrollState(0, 0), replaced.scrollState)
+        assertNull(kept.scrollState)
     }
 
     @Test

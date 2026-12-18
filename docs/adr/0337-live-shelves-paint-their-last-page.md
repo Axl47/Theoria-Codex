@@ -25,7 +25,7 @@ A relaunch shows each shelf's posts from the disk caches at once; fresh posts ar
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/LiveCodexFeed.kt`: `LiveCodexFeedController` (`reset`, `readKept`, `waitForKeptAnswers`, `answered`, `settleKept`, `rememberPage`, `keptScrolled`), `KEPT_WAIT_MS`, `LiveCodexFeedState`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/KeptShelfPage.kt`: `KeptShelfKey`, `StoredShelfPage`, `KeptShelfPages`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/KeptShelf.kt`: `KeptShelf`
-- `app-logic/src/main/kotlin/com/theoriacodex/app/search/state/SearchStateReducer.kt`: `withPictureHashOf`
+- `app-logic/src/main/kotlin/com/theoriacodex/app/feed/CachedFirstPage.kt`: `CachedFirstPage`, `withPictureHashOf`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/FollowedCodexViewModel.kt`: `synchronize`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SavedSearchesCodexViewModel.kt`: `synchronize`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SavedSearchFeedLoader.kt`: `sourcesOf`

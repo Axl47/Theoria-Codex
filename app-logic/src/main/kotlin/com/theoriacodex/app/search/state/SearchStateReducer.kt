@@ -1,5 +1,7 @@
 package com.theoriacodex.app.search.state
 
+import com.theoriacodex.app.feed.CachedFirstPage
+import com.theoriacodex.app.feed.withPictureHashOf
 import com.theoriacodex.app.feed.mergeFeedStatuses
 import com.theoriacodex.app.search.SearchContinuation
 import com.theoriacodex.app.search.SearchExecutionResult
@@ -245,11 +247,14 @@ object SearchStateReducer {
                     applied, request.refreshed(state.content.results, result.posts), result.statuses,
                     canLoadMore = result.continuation.canLoadMore,
                 )
-                SearchReduction(
-                    published.copy(
-                        execution = published.execution.completed(request.id).copy(continuation = result.continuation),
-                    ),
+                val completed = published.copy(
+                    execution = published.execution.completed(request.id).copy(continuation = result.continuation),
                 )
+                if (request.cachedFirstPage == CachedFirstPage.SHOWN) {
+                    requestScrollPosition(completed, SearchScrollState(0, 0), resetToTop = true)
+                } else {
+                    SearchReduction(completed)
+                }
             }
 
             is SearchExecutionResult.Failure -> SearchReduction(
@@ -415,8 +420,3 @@ private fun SearchUiState.withRequest(request: SearchRequest): SearchUiState =
 
 private fun SearchExecutionUiState.completed(requestId: Long): SearchExecutionUiState =
     copy(request = null, lastCompletedRequestId = requestId)
-
-fun Post.withPictureHashOf(cached: Post): Post =
-    if (pictureHash == null && preview == cached.preview && cached.pictureHash != null) {
-        copy(pictureHash = cached.pictureHash)
-    } else this

@@ -1,5 +1,7 @@
 package com.theoriacodex.app.search.state
 
+import com.theoriacodex.app.feed.CachedFirstPage
+
 val SearchRestorationUiState.allowsScrollPersistence: Boolean
     get() = this is SearchRestorationUiState.Restored && scrollState == null
 
