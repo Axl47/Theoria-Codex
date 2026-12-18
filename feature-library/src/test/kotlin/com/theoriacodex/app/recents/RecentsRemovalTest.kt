@@ -48,7 +48,7 @@ class RecentsRemovalTest {
 
     private val post = RecentPostEntry(testPost(title = "Watched post"), 100L, ViewerStreamSource.SEARCH, null)
     private val search = RecentSearchEntry(
-        query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("night"), emptyList(), SortMode.NEWEST, null, null),
+        query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("night"), emptyList(), SortMode.NEWEST, null),
         queryHash = "night",
         searchedAtEpochMs = 100L,
     )

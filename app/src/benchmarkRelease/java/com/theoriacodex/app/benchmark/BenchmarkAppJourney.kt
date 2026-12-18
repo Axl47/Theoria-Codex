@@ -122,7 +122,7 @@ internal class BenchmarkAppJourney private constructor(
             posts.asReversed().forEach { post ->
                 fixture.data.recentsRepository.recordWatchedPost(post, ViewerStreamSource.SEARCH, "benchmark")
             }
-            val query = Query(QueryMode.Source(SourceKey.PIXIV), emptyList<String>(), emptyList(), SortMode.NEWEST, null, null)
+            val query = Query(QueryMode.Source(SourceKey.PIXIV), emptyList<String>(), emptyList(), SortMode.NEWEST, null)
             fixture.data.queryRepository.upsertAppliedQuery(modeKey(query.mode), query)
             fixture.data.queryRepository.upsertAppliedQuery(LAST_ACTIVE_QUERY_KEY, query)
             val statistics = fixture.data.statisticsRepository.observeAllProfiles()
