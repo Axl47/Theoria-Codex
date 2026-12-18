@@ -6,17 +6,27 @@ import com.theoriacodex.sources.http.SourceByteRange
 import com.theoriacodex.sources.http.SourceByteResponse
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
+import java.io.IOException
 import java.nio.ByteBuffer
+import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HitomiNozomiReaderTest {
     private val answers = mutableMapOf<String, SourceByteResponse>()
     private val indexes = mutableMapOf<String, IntArray>()
     private var requests = 0
+    private var now = 0L
+    private var gate: CompletableDeferred<Unit>? = null
+    private var failing = false
     private val reader = HitomiNozomiReader(
         httpClient = object : SourceHttpClient {
             override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse =
@@ -33,6 +43,8 @@ class HitomiNozomiReaderTest {
                 maxBodyBytes: Int,
             ): SourceByteResponse {
                 requests += 1
+                gate?.await()
+                if (failing) throw IOException("offline")
                 val ids = indexes[url] ?: return answers.getValue(url)
                 val start = (requireNotNull(range).startInclusive / Int.SIZE_BYTES).toInt()
                 val end = ((range.endInclusive + 1) / Int.SIZE_BYTES).toInt().coerceAtMost(ids.size)
@@ -41,6 +53,7 @@ class HitomiNozomiReaderTest {
         },
         knownSizeCacheMaxBytes = 1_024,
         membershipCacheMaxBytes = HitomiSourceAdapter.DEFAULT_MEMBERSHIP_CACHE_BYTES,
+        nowMillis = { now },
     )
 
     @Test
@@ -53,13 +66,13 @@ class HitomiNozomiReaderTest {
         answers["unranged"] = partialWithRange(null, 7, 8, 9)
         answers["untotalled"] = partialWithRange("bytes 0-11/*", 7, 8, 9)
 
-        assertArrayEquals(IntArray(0), reader.membershipFor(index("404")))
-        assertArrayEquals(IntArray(0), reader.membershipFor(index("416")))
-        assertArrayEquals(intArrayOf(7, 8, 9), reader.membershipFor(index("whole")))
-        assertEquals(SourceFailureReason.PARSE, failureOf { reader.membershipFor(index("offset")) })
-        assertEquals(SourceFailureReason.PARSE, failureOf { reader.membershipFor(index("short")) })
-        assertEquals(SourceFailureReason.PARSE, failureOf { reader.membershipFor(index("unranged")) })
-        assertEquals(SourceFailureReason.PARSE, failureOf { reader.membershipFor(index("untotalled")) })
+        assertArrayEquals(IntArray(0), reader.membershipFor(index("404"), startsSearch = true))
+        assertArrayEquals(IntArray(0), reader.membershipFor(index("416"), startsSearch = true))
+        assertArrayEquals(intArrayOf(7, 8, 9), reader.membershipFor(index("whole"), startsSearch = true))
+        assertEquals(SourceFailureReason.PARSE, failureOf { reader.membershipFor(index("offset"), startsSearch = true) })
+        assertEquals(SourceFailureReason.PARSE, failureOf { reader.membershipFor(index("short"), startsSearch = true) })
+        assertEquals(SourceFailureReason.PARSE, failureOf { reader.membershipFor(index("unranged"), startsSearch = true) })
+        assertEquals(SourceFailureReason.PARSE, failureOf { reader.membershipFor(index("untotalled"), startsSearch = true) })
         assertArrayEquals(IntArray(0), reader.readCompleteNozomi(index("404"), maxGalleryIds = 3).ids)
         assertArrayEquals(IntArray(0), reader.readCompleteNozomi(index("416"), maxGalleryIds = 3).ids)
         assertArrayEquals(intArrayOf(7, 8, 9), reader.readCompleteNozomi(index("whole"), maxGalleryIds = 3).ids)
@@ -73,13 +86,67 @@ class HitomiNozomiReaderTest {
         indexes["larger"] = IntArray(2_000_001) { it + 1 }
 
         repeat(2) {
-            assertEquals(2_000_000, reader.membershipFor(index("first")).size)
-            assertEquals(2_000_000, reader.membershipFor(index("second")).size)
+            assertEquals(2_000_000, reader.membershipFor(index("first"), startsSearch = true).size)
+            assertEquals(2_000_000, reader.membershipFor(index("second"), startsSearch = true).size)
         }
 
         assertEquals(2, requests)
-        val failure = runCatching { reader.membershipFor(index("larger")) }.exceptionOrNull()
+        val failure = runCatching { reader.membershipFor(index("larger"), startsSearch = true) }.exceptionOrNull()
         assertEquals("A tag in this search is too common to filter by. Remove your broadest tag and try again.", failure?.message)
+    }
+
+    @Test
+    fun `overlapping searches share one filter download and a departing one does not stop it (ADR 0043)`() = runTest {
+        indexes["filter"] = intArrayOf(1, 2)
+        gate = CompletableDeferred()
+        val first = async { reader.membershipFor(index("filter"), startsSearch = true) }
+        val second = async { reader.membershipFor(index("filter"), startsSearch = true) }
+        runCurrent()
+        first.cancel()
+        requireNotNull(gate).complete(Unit)
+
+        assertArrayEquals(intArrayOf(1, 2), second.await())
+        assertEquals(1, requests)
+    }
+
+    @Test
+    fun `no order of searches, pages, waits and failures gives a new search an old filter (ADR 0043)`() = runTest {
+        repeat(200) { seed ->
+            val random = Random(seed)
+            val urls = listOf("a$seed", "b$seed")
+            val uploads = mutableMapOf<String, Int>()
+            val uploadedAt = mutableMapOf<String, MutableList<Long>>()
+            val read = mutableSetOf<String>()
+            fun upload(url: String) {
+                val next = (uploads[url] ?: 0) + 1
+                uploads[url] = next
+                uploadedAt.getOrPut(url, ::mutableListOf) += now
+                indexes[url] = IntArray(next) { it + 1 }
+            }
+            urls.forEach(::upload)
+            repeat(40) { step ->
+                val url = urls.random(random)
+                when (random.nextInt(5)) {
+                    0 -> now += random.nextLong(10 * 60 * 1_000L)
+                    1 -> upload(url)
+                    else -> {
+                        failing = random.nextInt(6) == 0
+                        val startsSearch = random.nextBoolean()
+                        val before = requests
+                        val ids = runCatching { reader.membershipFor(index(url), startsSearch) }.getOrNull()
+                        val where = "seed $seed step $step"
+                        assertTrue(where, ids != null || failing)
+                        if (!startsSearch && url in read) assertEquals(where, before, requests)
+                        if (ids != null) {
+                            read += url
+                            val oldest = uploadedAt.getValue(url).indexOfLast { it <= now - 5 * 60 * 1_000L } + 1
+                            if (startsSearch) assertTrue(where, ids.size >= oldest)
+                        }
+                    }
+                }
+            }
+        }
+        failing = false
     }
 
     @Test
