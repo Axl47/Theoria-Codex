@@ -4,6 +4,7 @@ import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostTaxonomyTerm
+import com.theoriacodex.domain.model.listsStandIn
 
 fun mergeSparsePost(existing: Post, incoming: Post): Post {
     require(existing.id == incoming.id) {
@@ -18,7 +19,7 @@ fun mergeSparsePost(existing: Post, incoming: Post): Post {
             existingFull == null -> incomingFull
             else -> mergeImageRef(existingFull, incomingFull)
         },
-        media = if (existingFull != null && incoming.media.any(ImageRef::isStandIn)) {
+        media = if (existingFull != null && incoming.listsStandIn) {
             existing.media
         } else {
             mergeMedia(existing.media, incoming.media)

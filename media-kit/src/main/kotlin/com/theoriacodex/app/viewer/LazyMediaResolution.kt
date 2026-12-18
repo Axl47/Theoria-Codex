@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.media.isVideoMediaRef
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.listsStandIn
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.isExtensionSource
 
@@ -16,14 +17,12 @@ fun SourceKey.hasRefreshableRemoteMedia(sources: MediaLookupSources): Boolean = 
 
 fun requiresLazyMediaResolution(post: Post, sources: MediaLookupSources): Boolean {
     val mediaRefs = post.media + listOfNotNull(post.full)
-    if (listsStandInVideo(post)) return true
+    if (post.listsStandIn) return true
     if (mediaRefs.any { ref -> ref.streams.isNotEmpty() }) return false
     if (post.id.source.hasRefreshableRemoteMedia(sources) && mediaRefs.any { ref -> ref.isRemoteVideo() }) return true
     if (post.id.source in sources.omittedPages && post.namesFewerPagesThanItHas()) return true
     return mediaRefs.all { ref -> ref.url.isNullOrBlank() && ref.localPath.isNullOrBlank() }
 }
-
-fun listsStandInVideo(post: Post): Boolean = post.media.any(ImageRef::isStandInVideo)
 
 fun ImageRef.isStandInVideo(): Boolean = isStandIn && isRemoteVideo()
 

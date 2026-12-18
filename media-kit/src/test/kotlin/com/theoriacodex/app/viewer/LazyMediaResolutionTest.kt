@@ -57,9 +57,8 @@ class LazyMediaResolutionTest {
         val listing = post(clip).copy(full = null)
 
         assertEquals(sources.toSet(), resolving(listing))
-        assertEquals(true, listsStandInVideo(listing))
-        assertEquals(false, listsStandInVideo(listing.copy(media = listOf(video))))
-        assertEquals(false, listsStandInVideo(post(clip.copy(url = null, localPath = "/saved/v.mp4")).copy(full = null)))
+        assertEquals(sources.toSet() - SourceKey.PIXIV - SourceKey.NHENTAI, resolving(listing.copy(media = listOf(video))))
+        assertEquals(emptySet<SourceKey>(), resolving(listing.copy(media = listOf(video.copy(localPath = "/saved/v.mp4")))))
     }
 
     @Test
