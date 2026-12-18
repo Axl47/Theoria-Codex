@@ -44,5 +44,6 @@ Reading with the controls hidden turns by tap; with them shown the first tap onl
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTurnRenditionTest.kt`: `a still cover resolved into a GIF drops the cover's verdict (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTurnRenditionTest.kt`: `refreshed metadata on the shown picture keeps its motion verdict (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTurnRenditionTest.kt`: `a type that arrives for the shown picture keeps its motion verdict (ADR 0254)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTurnRenditionTest.kt`: `the offer follows the shown picture through any run of replacements (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTapEdgeGesturesTest.kt`: `the chrome counts as shown for a tap while the timeline stage still lags behind it (ADR 0254)`
 - Left to prose: hardware behaviour (TalkBack announcements, the system back-gesture insets on a real device) and the emulator journeys `SeriesReaderJourneyTest` (tap turn, chrome-shown tap, the one-page overview) and `ViewerReadingModeJourneyTest` (tap turns in a feed gallery) run only on a device, where tests cannot carry a tag.
