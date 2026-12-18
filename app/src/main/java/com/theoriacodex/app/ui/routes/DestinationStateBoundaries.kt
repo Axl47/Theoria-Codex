@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.codex.retryingLibraryRead
 import androidx.compose.runtime.Composable
 import com.theoriacodex.app.ui.components.FeedMarks
 import com.theoriacodex.domain.adapter.CreatorBrowsing
@@ -211,7 +212,7 @@ internal fun CodexDestinationStateBoundary(
 ) {
     val settingsState = rememberRetained("settings") { data.settingsRepository.observeSettings() }
     val settings = settingsState.value ?: return
-    val codicesState = rememberRetained("codices") { data.codexRepository.observeCodices() }
+    val codicesState = rememberRetained("codices") { data.codexRepository.observeCodices().retryingLibraryRead() }
     val availableSourcesState = sources.availableSources.collectAsStateWithLifecycle()
     val codices = codicesState.value ?: return
     val savedSearches = rememberRetained("saved-searches") { data.savedSearches.observeSavedSearches() }.value ?: return
@@ -363,7 +364,7 @@ internal fun SaveToCodexDestinationStateBoundary(
     content: @Composable (SaveToCodexDestinationState) -> Unit,
 ) {
     val settings = browsingMetadataOwner(data).state.collectAsStateWithLifecycle().value?.settings ?: return
-    val stored = rememberRetained("save-codices") { data.codexRepository.observeCodices() }.value ?: return
+    val stored = rememberRetained("save-codices") { data.codexRepository.observeCodices().retryingLibraryRead() }.value ?: return
     val codices = remember(stored) { stored.filter { ProfileLibraryIds.holdsItems(it.codexId) } }
     val collectionIds = remember(codices) { codices.mapTo(linkedSetOf(), Codex::codexId) }
     val collection = rememberCodexCollection(data)
