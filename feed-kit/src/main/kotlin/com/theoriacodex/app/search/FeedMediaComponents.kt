@@ -4,6 +4,7 @@ package com.theoriacodex.app.search
 
 import android.content.Context
 import android.graphics.drawable.Animatable
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -251,6 +252,7 @@ private fun rememberFeedPreviewPlayerState(
             state.retryingError = null
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_PREPARE) { player.prepare() }
         } else if (isActive) {
+            player.noteMediaDemand(demandedAtMs = SystemClock.elapsedRealtime())
             runCatching { state.lease?.let(context.videoPlaybackInfrastructure().feedPreviewPlayerPool::resume) }
         }
         syncFeedPreviewPlayback(player, isActive)
