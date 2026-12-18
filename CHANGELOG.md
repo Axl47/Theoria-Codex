@@ -77,6 +77,7 @@
 
 ### Fixed
 
+- Followed and Searches: a post that turns new while a sheet covers the grid now stays new until you close the sheet and see it.
 - Closing the app just as you save an edited saved search no longer leaves the old search's new-post count on it.
 - Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
 - Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.

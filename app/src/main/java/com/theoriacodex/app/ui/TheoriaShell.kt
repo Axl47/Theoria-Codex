@@ -223,6 +223,8 @@ internal class ShellOverlays {
     var codexActionTargetId by mutableStateOf<String?>(null)
     var codexActionPosts by mutableStateOf<State<List<Post>>?>(null)
 
+    fun coversCollection(): Boolean = showFollowedCreators || showSavedSearchManagement || codexActionTargetId != null
+
     fun openCollectionActions(id: String) {
         when (id) {
             FOLLOWED_CODEX_ID -> showFollowedCreators = true
