@@ -20,7 +20,7 @@ class OfflineCatalogLoadDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun aFreshStoreLoadsAFewHundredChaptersAndMatchesAFullScan_adr_0310() = runBlocking<Unit> {
+    fun aFreshStoreLoadsAFewHundredChaptersAndMatchesAFullScan_adr_0314() = runBlocking<Unit> {
         assumeTrue(
             "Pass -e $OPT_IN true to run the offline catalog bench",
             InstrumentationRegistry.getArguments().getString(OPT_IN) == "true",

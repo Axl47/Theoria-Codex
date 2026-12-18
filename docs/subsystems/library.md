@@ -164,7 +164,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - A copy's manifest is its commit point, a failed or cancelled download never replaces a completed copy, and owners
   are salvaged from an undecodable manifest, which is kept. [0022](../adr/0022-offline-media-store.md)
 - The catalog loads from an index that each copy's manifest size and time confirm; anything else on disk is read
-  again and wins, and pages are checked when a copy is used. [0310](../adr/0310-offline-catalog-index.md)
+  again and wins, and pages are checked when a copy is used. [0314](../adr/0314-offline-catalog-index.md)
 - Offline jobs are admitted only through `OfflineMediaCoordinator.enqueueOffline`, which admits nothing while an
   owner's removal or a clear runs. [0110](../adr/0110-offline-media-jobs.md)
 - Only a complete, recognized file counts as available; an HTML or error body never becomes an image.

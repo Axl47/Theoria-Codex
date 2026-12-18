@@ -98,8 +98,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
             .save(post, post.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null }
         assertEquals(
             listOf(
-                "sync manifest.pending", "move manifest.json", "sync folder holding true",
-                "sync $OFFLINE_CATALOG_INDEX.pending", "move $OFFLINE_CATALOG_INDEX", "sync folder holding false",
+                "sync manifest.pending", "move manifest.json", "sync folder holding true", "move $OFFLINE_CATALOG_INDEX",
             ),
             events,
         )

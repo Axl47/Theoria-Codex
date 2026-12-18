@@ -4,6 +4,7 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
+import java.nio.file.Path
 
 internal class OfflineMediaCatalog {
     private data class Entry(
@@ -31,11 +32,11 @@ internal class OfflineMediaCatalog {
         size: Long,
         leadPages: List<ImageRef> = emptyList(),
         manifest: ManifestStamp? = null,
-    ) {
+    ): Boolean {
         val old = entries.remove(folder)?.also { adjust(it, -1) }
         val entry = Entry(id, ownerIds, media, size, leadPages, manifest).takeIf { id != null || size > 0L }
         entry?.let { entries[folder] = it; adjust(it, 1) }
-        if (entry != old) changed = true
+        return (entry != old).also { if (it) changed = true }
     }
 
     fun takeChanged(): Boolean = changed.also { changed = false }
@@ -47,9 +48,10 @@ internal class OfflineMediaCatalog {
     fun restore(folder: File, copy: IndexedCopy, belongs: (PostId) -> Boolean): Boolean {
         val id = PostId(SourceKey.parse(copy.source) ?: return false, copy.post)
         if (!belongs(id) || copy.media < 1 || copy.bytes < 1L || copy.owners.isEmpty()) return false
+        if (copy.leadPages.size != minOf(copy.media, OFFLINE_LEAD_PAGES)) return false
         val root = folder.absoluteFile.toPath().normalize()
         val leadPages = copy.leadPages.map { page ->
-            val path = root.resolve(page.path).normalize().takeIf { it.startsWith(root) && it != root } ?: return false
+            val path = root.resolve(page.path).normalize().takeIf { root.holds(it) } ?: return false
             ImageRef(url = null, localPath = path.toFile().absolutePath, mime = page.mime)
         }
         update(folder, id, copy.owners.toSet(), copy.media, copy.bytes, leadPages, copy.manifest)
@@ -61,7 +63,7 @@ internal class OfflineMediaCatalog {
         val manifest = entry.manifest ?: return@mapNotNull null
         val root = folder.absoluteFile.toPath().normalize()
         val leadPages = entry.leadPages.map { page ->
-            val path = page.localPath?.let { File(it).absoluteFile.toPath().normalize() }?.takeIf { it.startsWith(root) && it != root }
+            val path = page.localPath?.let { File(it).absoluteFile.toPath().normalize() }?.takeIf { root.holds(it) }
                 ?: return@mapNotNull null
             IndexedPage(root.relativize(path).toString(), page.mime)
         }
@@ -106,3 +108,5 @@ internal class OfflineMediaCatalog {
         if (count == 0) remove(key) else put(key, count)
     }
 }
+
+internal fun Path.holds(page: Path): Boolean = page.startsWith(this) && page != this

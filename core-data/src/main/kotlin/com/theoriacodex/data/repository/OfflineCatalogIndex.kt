@@ -27,11 +27,14 @@ internal class OfflineCatalogIndex(private val directory: File, private val file
     fun write(copies: List<IndexedCopy>) {
         if (copies == written) return
         runCatching {
-            fileOperations.writeAndSync(pending, DurableJson.encodeToString(IndexRecord.serializer(), IndexRecord(VERSION, copies)).toByteArray())
+            pending.writeBytes(DurableJson.encodeToString(IndexRecord.serializer(), IndexRecord(VERSION, copies)).toByteArray())
             fileOperations.moveAtomically(pending, file)
             written = copies
-            fileOperations.syncDirectoryIfSupported(directory)
-        }.onFailure { pending.delete() }
+        }.onFailure {
+            pending.delete()
+            file.delete()
+            written = null
+        }
     }
 
     @Serializable
