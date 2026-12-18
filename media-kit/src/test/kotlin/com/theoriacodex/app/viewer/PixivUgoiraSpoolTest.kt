@@ -204,6 +204,16 @@ class PixivUgoiraSpoolTest {
     }
 
     @Test
+    fun `an archive download given up as a trickle is not requested again (ADR 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(frameZip("0001.png"), bytesPerSecond = TRICKLE_BYTES_PER_SECOND).apply { truncateAt = 1 }
+        val client = temporaryFolder.fixtureClient(host = host, trickleMs = TRICKLE_WINDOW_MS)
+
+        assertTrue(client.load("page", UgoiraSizeBucket.CARD).isFailure)
+
+        assertEquals(1, host.requests.size)
+    }
+
+    @Test
     fun `a swipe neighbour's archive download waits behind prefetch traffic and is promoted mid-wait when it becomes the open page (ADR 0239)`() = spoolTest {
         val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1)
         val host = ScriptedMediaHost(frameZip("0001.png"))
@@ -655,6 +665,8 @@ class PixivUgoiraSpoolTest {
 
     private companion object {
         const val HTTP_UNAUTHORIZED = 401
+        const val TRICKLE_BYTES_PER_SECOND = 16L * 1024
+        const val TRICKLE_WINDOW_MS = 100L
         const val OLD_PX = 600
         const val NEW_PX = 604
         const val OPAQUE = 0xFF shl 24

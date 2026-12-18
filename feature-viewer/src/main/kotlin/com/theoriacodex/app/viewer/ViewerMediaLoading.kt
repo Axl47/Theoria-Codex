@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Movie
 import android.util.Log
 import androidx.core.net.toUri
+import com.theoriacodex.app.media.spool.isTrickledDownload
 import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
@@ -27,12 +28,12 @@ internal suspend fun loadViewerGif(
     publish: (ViewerGifLoad) -> Unit,
 ) {
     var movie: ViewerGifDecoded<Movie>? = null
-    val rejected = mutableSetOf<String>()
+    val spent = mutableSetOf<String>()
     for (attempt in 1..GIF_MOVIE_LOAD_ATTEMPTS) {
-        movie = loadFirstGifMovie(context, sourceKey, locations, attempt, current, start, display, rejected) { gif ->
+        movie = loadFirstGifMovie(context, sourceKey, locations, attempt, current, start, display, spent) { gif ->
             publish(gif?.let(ViewerGifLoad::Streaming) ?: ViewerGifLoad.Loading)
         }
-        if (movie != null || rejected.containsAll(locations)) break
+        if (movie != null || spent.containsAll(locations)) break
         if (attempt < GIF_MOVIE_LOAD_ATTEMPTS) delay(GIF_MOVIE_RETRY_DELAY_MS)
     }
     publish(movie?.let(ViewerGifLoad::Decoded) ?: ViewerGifLoad.Undecoded)
@@ -47,18 +48,18 @@ internal suspend fun loadFirstGifMovie(
     current: Flow<Boolean>,
     start: MediaStart?,
     display: ViewerGifRecord,
-    rejected: MutableSet<String>,
+    spent: MutableSet<String>,
     show: (StreamedViewerGif?) -> Unit,
 ): ViewerGifDecoded<Movie>? {
     locations.forEachIndexed { index, location ->
-        if (location in rejected) return@forEachIndexed
+        if (location in spent) return@forEachIndexed
         val result = runCatchingPreservingCancellation {
             loadGifMovie(context, location, sourceKey, current, start, display, show)
         }
         val outcome = result.getOrNull()
         if (outcome is GifCandidate.Decoded) return outcome.movie
         val missed = outcome as? GifCandidate.Missed
-        if (missed?.rejected == true) rejected += location
+        if (missed?.rejected == true || result.exceptionOrNull()?.isTrickledDownload() == true) spent += location
         val reason = missed?.reason ?: result.exceptionOrNull()?.javaClass?.simpleName ?: "unknown"
         Log.w(
             GIF_LOG_TAG,
