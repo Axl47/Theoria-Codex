@@ -132,9 +132,10 @@ class AppUsageTracker constructor(
     private suspend fun handleForeground(state: UsageTrackingState): UsageTrackingState {
         if (state.foreground) return state
         clearLiveUsage(state.profileId)
-        runCatchingPreservingCancellation { repository.recordAppOpen(state.profileId) }
+        val startedAtMs = elapsedRealtime()
         intervalWallStart = clock.instant()
-        return state.copy(foreground = true, intervalStartedAtMs = elapsedRealtime())
+        runCatchingPreservingCancellation { repository.recordAppOpen(state.profileId) }
+        return state.copy(foreground = true, intervalStartedAtMs = startedAtMs)
     }
 
     private suspend fun handleBackground(state: UsageTrackingState): UsageTrackingState {

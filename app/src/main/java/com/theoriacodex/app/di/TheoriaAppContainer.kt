@@ -429,7 +429,7 @@ internal class DefaultTheoriaAppContainer(
         delegate = statisticsStore,
         scope = durableStoreScope,
         store = com.theoriacodex.data.repository.StatisticsThumbnailStore(File(appContext.filesDir, "statistics_thumbnails")),
-        snapshots = statisticsStore.whenOpened(statisticsStore.observeAllProfiles()),
+        opening = statisticsStore,
         fetch = { post, destination ->
             com.theoriacodex.app.statistics.fetchStatisticsThumbnail(appContext, post, destination)
         },

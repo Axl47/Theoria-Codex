@@ -46,6 +46,28 @@ class AppUsageTrackerTest {
     }
 
     @Test
+    fun `time on screen counts from the foreground, not from when the app open was stored (ADR 0186)`() = runTest {
+        var elapsed = 0L
+        val memory = InMemoryStatisticsRepository()
+        val repository = object : StatisticsRepository by memory {
+            override suspend fun recordAppOpen(profileId: String) {
+                elapsed = 1_100L
+                memory.recordAppOpen(profileId)
+            }
+        }
+        val tracker = AppUsageTracker(repository, this, { elapsed }, tickIntervalMs = 0L)
+        tracker.onForeground()
+        tracker.awaitIdle()
+        elapsed = 3_000L
+
+        tracker.onBackground()
+        tracker.awaitIdle()
+
+        assertEquals(3_000L, memory.observeLifetime(MAIN).first().totalForegroundMs)
+        tracker.close()
+    }
+
+    @Test
     fun `live midnight slices are memory only and flush exactly once including Other`() = runTest {
         var elapsed = 0L
         val zone = java.time.ZoneId.of("America/Puerto_Rico")

@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -43,7 +45,22 @@ class StartupStoreGateTest {
             container.data.statisticsRepository.observeAvailableYears("main").first()
         })
     }
+
+    @Test
+    fun `statistics written by a newer build leave their readers waiting, not failing (ADR 0186)`(): Unit = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val file = File(context.filesDir, "theoria_codex/$DATASTORE_STATISTICS_FILE_NAME")
+        file.parentFile!!.mkdirs()
+        file.writeText("""{"schemaVersion":999}""")
+        val container = container(context)
+
+        withContext(Dispatchers.IO) { withTimeout(READY_TIMEOUT_MS) { container.awaitDurableStores() } }
+
+        assertNull(withTimeoutOrNull(QUIET_MS) { container.data.statisticsRepository.observeLifetime("main").first() })
+    }
 }
+
+private const val QUIET_MS = 2_000L
 
 private fun container(context: Application): DefaultTheoriaAppContainer {
     val cookies = SiteCookieBridge(AndroidBrowserCookieStore)
