@@ -248,6 +248,7 @@ private fun rememberFeedPreviewPlayerState(
         val player = state.player ?: return@LaunchedEffect
         if (isActive && state.retryingError != null) {
             delay(VIDEO_DECODER_RETRY_DELAY_MS)
+            if (state.retryingError == null) return@LaunchedEffect
             state.retryingError = null
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_PREPARE) { player.prepare() }
         } else if (isActive) {
@@ -336,6 +337,7 @@ private fun feedPreviewPlayerListener(
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_EVENT) {
                 if (state.didNotifyError || error === state.retryingError || player.playerError == null) return
                 state.didNotifyError = true
+                state.retryingError = null
                 com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Feed video error: ${error.errorCodeName}", error)
                 onPlaybackError()
             }

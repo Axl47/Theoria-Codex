@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.diagnostics.MediaTimings
+import com.theoriacodex.app.viewer.VIDEO_DECODER_RETRY_DELAY_MS
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -80,6 +81,10 @@ class FeedVideoDecoderRetryTest {
 
         player.failSource(PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
         await { fallbacks == 1 }
+
+        setActive(true)
+        settle(2 * VIDEO_DECODER_RETRY_DELAY_MS)
+        assertEquals("a card that fell back must not prepare again", Player.STATE_IDLE, player.playbackState)
     }
 
     @Test
