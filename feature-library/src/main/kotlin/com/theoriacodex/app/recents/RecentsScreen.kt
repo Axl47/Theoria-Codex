@@ -51,7 +51,6 @@ import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 
 @Composable

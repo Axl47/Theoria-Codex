@@ -11,7 +11,6 @@ import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
 import kotlinx.coroutines.flow.emptyFlow
 import com.theoriacodex.app.ui.components.ProvidePostActions
-import com.theoriacodex.domain.model.Post
 import com.theoriacodex.app.ui.components.feedDurations
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentScope
@@ -245,10 +244,7 @@ private fun CodexDetailContent(
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
     val newPosts = rememberCollectionNewPostsSeen(shell.data, codexId)
-    val liveLike: ((Post) -> Unit)? = liveOwner?.let { owner ->
-        { post -> shell.toggleLikeAndSyncCodex(post) { outcome -> owner.related.onLikeCommitted(post, outcome) } }
-    }
-    ProvidePostActions(toggleLike = liveLike) {
+    ProvidePostActions(toggleLike = liveOwner?.let { shell.relatedLikeAction(it.related) }) {
         CodexDetailScreen(
             codexId = codexId,
             codexName = state.codex?.name,

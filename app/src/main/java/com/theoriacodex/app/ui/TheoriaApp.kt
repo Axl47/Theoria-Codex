@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import com.theoriacodex.app.ui.routes.activeRecommendationProfile
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transform
 import com.theoriacodex.app.tags.PostTagSavedTags
@@ -57,7 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.theoriacodex.app.ui.components.PostMenuActions
 import com.theoriacodex.app.ui.components.PostQueueActions
-import com.theoriacodex.app.ui.components.likedWithPending
+import com.theoriacodex.app.post.withLikeTargets
 import com.theoriacodex.app.ui.components.sharePostLink
 import com.theoriacodex.app.media.copyPostTagsToClipboard
 import com.theoriacodex.app.media.copyTextToClipboard
@@ -337,7 +338,13 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
     val liked = remember(metadataState, shell) {
         derivedStateOf(structuralEqualityPolicy()) {
             val current = metadataState.value ?: return@derivedStateOf emptySet()
-            likedWithPending(current.likedPostIds, shell.pendingLikePostIds[current.settings.activeRecommendationProfile().profileId].orEmpty())
+            current.likedPostIds.withLikeTargets(shell.likeTargets[current.settings.activeRecommendationProfile().profileId].orEmpty())
+        }
+    }
+    val mutations = shell.owners.postMutations
+    LaunchedEffect(metadata, mutations) {
+        metadata.state.filterNotNull().collect { current ->
+            mutations.settleLikes(current.settings.activeRecommendationProfile().profileId, current.likedPostIds)
         }
     }
     val creatorBrowsing = remember(shell) {

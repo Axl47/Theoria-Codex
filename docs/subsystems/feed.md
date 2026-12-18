@@ -230,7 +230,7 @@ A Triage deck:
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/`: `rememberFeedView`, `AdaptivePostGrid`,
   `FeedMotion`, `ProvideFeedMotion`, `FeedViewport`, `FeedCardEnvironment`, `FeedFailureTile`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/post/FileMirrorIndex.kt`: `FileMirrorIndex`
-- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/components/PostMenuActions.kt`: `ProvidePostActions`, `likedWithPending`
+- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/components/PostMenuActions.kt`: `ProvidePostActions`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/related/`: `RelatedPostsRouteController`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/triage/`: `TriageDeck`, `TriageDeck.decide`, `TriageDeckViewModel`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/lift/`: `LiftSession`, `LiftOverlay`

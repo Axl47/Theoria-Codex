@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.take
 
 internal data class BrowsingMetadata(
     val settings: AppSettings,
@@ -103,14 +104,13 @@ internal class BrowsingMetadataViewModel(
     val recents = combine(
         recentsRepository.observeWatchedPosts(),
         recentsRepository.observeSearches(),
-        state.filterNotNull().map { it.likedPostIds }.distinctUntilChanged(),
-    ) { watched, searches, likedIds ->
+        state.filterNotNull().take(1),
+    ) { watched, searches, _ ->
         RecentsDestinationState(
             watchedPosts = watched.filter { it.section == RecentPostSection.WATCHED },
             codexPosts = watched.filter { it.section == RecentPostSection.CODEX },
             searches = searches,
             activity = mergeRecentActivity(watched, searches),
-            likedPostIds = likedIds,
         )
     }.flowOn(dispatcher).stateIn(scope, started, null)
 

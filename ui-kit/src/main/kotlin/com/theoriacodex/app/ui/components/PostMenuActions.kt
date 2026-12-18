@@ -26,7 +26,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 
 @Immutable
-class PostMenuActions(
+data class PostMenuActions(
     val openOriginalPost: (url: String) -> Unit = {},
     val openInBrowser: (url: String) -> Unit = {},
     val findOnOtherSites: (Post) -> (() -> Unit)? = { null },
@@ -41,17 +41,9 @@ class PostMenuActions(
     val saveToCodex: (Post) -> Unit = {},
     val creatorBrowsing: State<CreatorBrowsing> = mutableStateOf(CreatorBrowsing.Empty),
     val queue: PostQueueActions? = null,
-) {
-    fun forScreen(toggleLike: (Post) -> Unit, saveToCodex: (Post) -> Unit) = PostMenuActions(
-        openOriginalPost, openInBrowser, findOnOtherSites, share, copyTags, copyLink, openCreator, openPostCreator,
-        likedPostIds, toggleLike, saveToDevice, saveToCodex, creatorBrowsing, queue,
-    )
-}
+)
 
 val LocalPostMenuActions = staticCompositionLocalOf { PostMenuActions() }
-
-fun likedWithPending(liked: Set<PostId>, pending: Set<PostId>): Set<PostId> =
-    if (pending.isEmpty()) liked else (liked - pending) + (pending - liked)
 
 @Composable
 fun ProvidePostActions(
@@ -62,7 +54,7 @@ fun ProvidePostActions(
     val app = LocalPostMenuActions.current
     val like by rememberUpdatedState(toggleLike ?: app.toggleLike)
     val save by rememberUpdatedState(saveToCodex ?: app.saveToCodex)
-    val screen = remember(app) { app.forScreen({ post -> like(post) }, { post -> save(post) }) }
+    val screen = remember(app) { app.copy(toggleLike = { post -> like(post) }, saveToCodex = { post -> save(post) }) }
     CompositionLocalProvider(LocalPostMenuActions provides screen, content = content)
 }
 

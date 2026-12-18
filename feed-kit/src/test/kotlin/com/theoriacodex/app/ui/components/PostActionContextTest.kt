@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -13,12 +15,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.post.PostMutationViewModel
+import com.theoriacodex.app.post.withLikeTargets
 import com.theoriacodex.app.related.LikeToggleOutcome
 import com.theoriacodex.app.testing.ScreenPostActions
 import com.theoriacodex.app.testing.cardHeart
@@ -121,6 +125,17 @@ class PostActionContextTest {
         compose.runOnIdle { assertEquals(listOf("Could not update Likes. Please try again."), mutations.feedback.notices.value.map { it.message }) }
     }
 
+    @Test fun `a committed like stays filled on the heart and the menu until the stored likes catch up (ADR 0341)`() {
+        val mutations = mutationsWith { LikeToggleOutcome.LIKED }
+        val stored = showWithMutations(mutations, stored = emptySet())
+
+        compose.onNode(cardHeartReads(liked = false), useUnmergedTree = true).performClick()
+        assertBothRead(liked = true)
+        compose.runOnIdle { stored.value = setOf(post.id) }
+        assertBothRead(liked = true)
+        compose.runOnIdle { assertEquals(emptyMap<String, Map<PostId, Boolean>>(), mutations.likeTargets.value) }
+    }
+
     @Test fun `a pending unlike reads as not liked on the heart and the menu at once (ADR 0341)`() {
         val write = CompletableDeferred<LikeToggleOutcome>()
         showWithMutations(mutationsWith { write.await() }, stored = setOf(post.id))
@@ -135,18 +150,21 @@ class PostActionContextTest {
         InMemorySettingsRepository(), { _, _, _ -> toggle() }, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined,
     )
 
-    private fun showWithMutations(mutations: PostMutationViewModel, stored: Set<PostId>) {
+    private fun showWithMutations(mutations: PostMutationViewModel, stored: Set<PostId>): MutableState<Set<PostId>> {
         val settings = InMemorySettingsRepository()
         val profile = runBlocking { settings.observeSettings().first().recommendationProfiles.first() }
+        val likes = mutableStateOf(stored)
         compose.setContent {
-            val pending by mutations.pendingLikePostIds.collectAsState()
+            val targets by mutations.likeTargets.collectAsState()
+            LaunchedEffect(Unit) { snapshotFlow { likes.value }.collect { mutations.settleLikes(profile.profileId, it) } }
             val app = remember {
                 PostMenuActions(
-                    likedPostIds = derivedStateOf { likedWithPending(stored, pending[profile.profileId].orEmpty()) },
+                    likedPostIds = derivedStateOf { likes.value.withLikeTargets(targets[profile.profileId].orEmpty()) },
                     toggleLike = { liked: Post -> mutations.like(profile, liked) },
                 )
             }
             MaterialTheme { CompositionLocalProvider(LocalPostMenuActions provides app, content = rememberCardAndMenu()) }
         }
+        return likes
     }
 }

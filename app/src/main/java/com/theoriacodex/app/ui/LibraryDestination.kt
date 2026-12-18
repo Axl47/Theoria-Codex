@@ -171,9 +171,7 @@ private fun RecentsDestination(shell: TheoriaShell, header: LibrarySectionHeader
             key = "recents-related-owner",
             factory = RecentsRelatedViewModel.factory(shell.features.relatedPosts),
         )
-        ProvidePostActions(toggleLike = { post ->
-            shell.toggleLikeAndSyncCodex(post) { outcome -> relatedOwner.related.onLikeCommitted(post, outcome) }
-        }) {
+        ProvidePostActions(toggleLike = shell.relatedLikeAction(relatedOwner.related)) {
             RecentsScreen(
                 related = rememberRelatedShelfBinding(shell, relatedOwner.state, relatedOwner.related),
                 onShownPostsChanged = relatedOwner::showing,

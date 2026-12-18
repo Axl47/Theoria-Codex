@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.media.AnimatedDurationRange
 import com.theoriacodex.app.ui.components.FeedPostActionSheet
+import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.NameEntryDialog
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
@@ -46,6 +47,7 @@ internal fun CodexDetailOverlays.FilterSheet(
 internal class CodexPostSheetActions(
     val onGoToSearch: (() -> Unit)?,
     val onSavePostToDevice: (Post) -> Unit,
+    val onAddToAnotherCodex: (Post) -> Unit,
     val onRemove: ((Post) -> Unit)?,
     val onShowRelated: ((Post) -> Unit)?,
 )
@@ -58,13 +60,15 @@ internal fun CodexPostOverlays(
     predictedTags: StateFlow<PredictedTagIndex>,
 ) {
     overlays.actionPost?.let { post ->
-        FeedPostActionSheet(
-            post, { overlays.actionPost = null }, actions.onGoToSearch, actions.onSavePostToDevice,
-            saveToCodexLabel = "Add to another Codex",
-            onRemoveFromCodex = actions.onRemove?.let { remove -> { remove(post) } },
-            onShowRelated = actions.onShowRelated?.let { show -> { show(post) } },
-            onLookAlikes = smartEntries?.lookAlikeEntry(post, predictedTags) { overlays.smartDraft = it },
-        )
+        ProvidePostActions(saveToCodex = actions.onAddToAnotherCodex) {
+            FeedPostActionSheet(
+                post, { overlays.actionPost = null }, actions.onGoToSearch, actions.onSavePostToDevice,
+                saveToCodexLabel = "Add to another Codex",
+                onRemoveFromCodex = actions.onRemove?.let { remove -> { remove(post) } },
+                onShowRelated = actions.onShowRelated?.let { show -> { show(post) } },
+                onLookAlikes = smartEntries?.lookAlikeEntry(post, predictedTags) { overlays.smartDraft = it },
+            )
+        }
     }
     val draft = overlays.smartDraft ?: return
     NameEntryDialog(
