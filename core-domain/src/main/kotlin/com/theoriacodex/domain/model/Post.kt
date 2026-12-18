@@ -152,10 +152,22 @@ fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
 
 class FileGroups(val kept: List<Post>, val folded: Map<PostId, Set<PostId>>)
 
-fun Iterable<Post>.groupedByFile(): FileGroups {
+fun Map<PostId, Set<PostId>>.plusCopies(other: Map<PostId, Set<PostId>>): Map<PostId, Set<PostId>> =
+    if (other.isEmpty()) this else this + other.mapValues { (card, copies) -> this[card].orEmpty() + copies }
+
+fun Iterable<Map<PostId, Set<PostId>>>.mergedCopies(): Map<PostId, Set<PostId>> =
+    fold(emptyMap()) { merged, copies -> merged.plusCopies(copies) }
+
+fun Iterable<Post>.groupedByFile(copies: Map<PostId, Set<PostId>> = emptyMap()): FileGroups {
     val sieve = FileSieve()
     val kept = filter(sieve::admit)
-    return FileGroups(kept, sieve.folded)
+    val keptIds = kept.mapTo(HashSet()) { it.id }
+    val folded = kept.mapNotNull { card ->
+        val direct = sieve.folded[card.id].orEmpty()
+        val all = copies[card.id].orEmpty() + direct + direct.flatMap { copies[it].orEmpty() }
+        (all - keptIds).takeIf { it.isNotEmpty() }?.let { card.id to it }
+    }.toMap()
+    return FileGroups(kept, folded)
 }
 
 fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> {

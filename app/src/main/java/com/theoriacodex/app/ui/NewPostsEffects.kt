@@ -53,8 +53,8 @@ internal fun NewPostsCheckEffect(shell: TheoriaShell) {
     }
 }
 
-internal fun newPostsDecisionHandler(data: DataDependencies, codexId: String, represents: Map<PostId, Set<PostId>>): (suspend (Set<PostId>) -> Unit)? =
-    if (codexId !in newPostCodexIds) null else { decided -> data.markPostsSeen(decided + decided.flatMap { represents[it].orEmpty() }) }
+internal fun newPostsDecisionHandler(data: DataDependencies, codexId: String, copies: Map<PostId, Set<PostId>>): (suspend (Set<PostId>) -> Unit)? =
+    if (codexId !in newPostCodexIds) null else { decided -> data.markPostsSeen(decided + decided.flatMap { copies[it].orEmpty() }) }
 
 private val newPostCodexIds = setOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID)
 
