@@ -36,17 +36,17 @@ class NewPostMarksEvidenceTest {
     }
 
     @Test fun `each source keeps its own anchor so a new post behind another source's known first id is found (ADR 0250)`() {
-        val before = NewPostMarks().checked(listOf("x:1", "y:1"), 1L, ::source)
-        val after = before.checked(listOf("x:1", "y:2", "y:1", "x:0"), 2L, ::source)
+        val before = NewPostMarks().checked(listOf("x:1", "y:1"), 1L, sourceOf = ::source)
+        val after = before.checked(listOf("x:1", "y:2", "y:1", "x:0"), 2L, sourceOf = ::source)
         assertEquals(listOf("y:2"), after.newPostIds)
     }
 
     @Test fun `a source missing from a page keeps its old latest and its posts are not re-announced when it returns`() {
-        val before = NewPostMarks().checked(listOf("x:1", "y:1"), 1L, ::source)
-        val without = before.checked(listOf("x:2", "x:1"), 2L, ::source).announcedNow()
+        val before = NewPostMarks().checked(listOf("x:1", "y:1"), 1L, sourceOf = ::source)
+        val without = before.checked(listOf("x:2", "x:1"), 2L, sourceOf = ::source).announcedNow()
         assertEquals(listOf("x:2"), without.newPostIds)
         assertTrue("y:1" in without.latestPostIds)
-        val back = without.seen().checked(listOf("x:2", "x:1", "y:1"), 3L, ::source)
+        val back = without.seen().checked(listOf("x:2", "x:1", "y:1"), 3L, sourceOf = ::source)
         assertEquals(0, back.newPostCount)
         assertFalse(back.unannounced)
     }

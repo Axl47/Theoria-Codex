@@ -1,5 +1,6 @@
 package com.theoriacodex.sources.hitomi
 
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import com.theoriacodex.sources.common.asIntOrNull
 import com.theoriacodex.sources.common.asStringOrNull
@@ -117,7 +118,7 @@ object HitomiProtocol {
     }
 
     private fun parseJson(body: String, label: String) = try {
-        OffMainWork.note(OffMainWork.SOURCE_PARSE)
+        OffMainWork.note(OffMainLabel.SOURCE_PARSE)
         Json.parseToJsonElement(body)
     } catch (error: RuntimeException) {
         throw HitomiProtocolException("Hitomi $label was malformed JSON: ${error.message}", error)

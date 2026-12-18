@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -39,7 +40,7 @@ internal fun BoxScope.ViewerFooterButton(
 ) {
     val inRow = inStripRow && chromeVisible
     val footer = viewerFooterButtonLift(selection, chromeVisible, bottomRowHeight, inRow)
-    val glide by animateDpAsState(footer, tween(TheoriaMotion.SHORT_MS), label = "Viewer footer button lift")
+    val glide by key(visible) { animateDpAsState(footer, tween(TheoriaMotion.SHORT_MS), label = "Viewer footer button lift") }
     ViewerChromeVisibility(
         visible,
         Modifier.align(alignment)

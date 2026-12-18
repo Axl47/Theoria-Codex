@@ -56,7 +56,6 @@ internal sealed interface AppShellAction {
     data class AcceptIncomingUri(
         val uri: String,
         val isPixivAuthorizationCallback: Boolean,
-        val isCodexImport: Boolean,
     ) : AppShellAction
 
     data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
@@ -76,6 +75,8 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private val decisionJob = SoleJob(workScope)
     private val checkJob = SoleJob(workScope)
     private val incomingUriWorkflow = IncomingUriWorkflow(savedStateHandle)
+    private val typeLookup = SoleJob(workScope)
+    private var lookedUpArrival: Long? = null
     private var externalEntry = incomingUriWorkflow.pending.value != null
     private val mutableState = MutableStateFlow(AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value))
     private val effectChannel = Channel<AppShellEffect>(capacity = Channel.BUFFERED)
@@ -89,7 +90,6 @@ internal class AppShellViewModel @JvmOverloads constructor(
                 val pending = incomingUriWorkflow.accept(
                     uri = action.uri,
                     isPixivAuthorizationCallback = action.isPixivAuthorizationCallback,
-                    isCodexImport = action.isCodexImport,
                 )
                 mutableState.update { it.copy(pendingIncomingUri = pending) }
                 withdrawOfferForExternalEntry()
@@ -101,6 +101,16 @@ internal class AppShellViewModel @JvmOverloads constructor(
                 ) }
             }
             AppShellAction.ExternalEntry -> withdrawOfferForExternalEntry()
+        }
+    }
+
+    fun classifyIncomingUri(incoming: PendingIncomingUri, isCodexImport: suspend () -> Boolean) {
+        val waiting = incomingUriWorkflow.pending.value == incoming && incoming.kind == IncomingUriKind.UNCLASSIFIED
+        if (!waiting || lookedUpArrival == incoming.arrival) return
+        lookedUpArrival = incoming.arrival
+        typeLookup.launchReplacing {
+            incomingUriWorkflow.classify(incoming, isCodexImport())
+            mutableState.update { it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value) }
         }
     }
 

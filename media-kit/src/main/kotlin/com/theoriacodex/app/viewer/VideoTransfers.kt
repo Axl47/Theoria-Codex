@@ -21,7 +21,9 @@ internal val VideoPlaybackRequest.transferKey get() = videoCacheKey(location, he
 
 private fun VideoPlaybackRequest.frozen() = copy(headers = headers.toMap())
 
-internal enum class VideoDemand { VISIBLE, LOOKAHEAD, PRESS, VIEWER, VIEWER_WARM }
+internal enum class VideoDemand(val warmOnly: Boolean = false) {
+    VISIBLE, LOOKAHEAD, NEXT_ROW_WARM(warmOnly = true), PRESS(warmOnly = true), VIEWER, VIEWER_WARM(warmOnly = true)
+}
 
 class FeedVideoWindow internal constructor(private val transfers: VideoTransfers) {
     internal var visible: List<VideoPlaybackRequest>? = null
@@ -53,7 +55,9 @@ internal class VideoTransfers(
     private val entries = mutableMapOf<String, Entry>()
     private var startup = true
     private val feeds = linkedSetOf<FeedVideoWindow>()
-    class Window(val requests: List<VideoPlaybackRequest>, val enabled: Boolean)
+    class Window(val requests: List<VideoPlaybackRequest>, val enabled: Boolean) {
+        val nextRow get() = requests.filter { isHttpVideoLocation(it.location) }.take(FEED_VIDEO_WARM_CARDS)
+    }
     val window = MutableStateFlow(Window(emptyList(), false))
     private var targets = emptyList<Pair<String, VideoPlaybackRequest>>()
     private var covered = false
@@ -153,18 +157,30 @@ internal class VideoTransfers(
             if (blocked || !feedOpen) entry.idle?.cancelDrain()
             val work = entry.speculative ?: return@forEach
             if (work.reason == VideoDemand.VIEWER) return@forEach
-            if (blocked || !eligible(work.reason) ||
-                work.reason == VideoDemand.VISIBLE && targets.none { it.first == key } ||
-                work.reason == VideoDemand.LOOKAHEAD && work.request !in window.value.requests ||
-                work.reason == VideoDemand.PRESS && work.token !== generation
-            ) retire(key, entry)
+            if (blocked || !eligible(work.reason) || work.superseded()) retire(key, entry)
         }
+    }
+
+    private fun Transfer.superseded() = when (reason) {
+        VideoDemand.VISIBLE -> targets.none { it.first == key }
+        VideoDemand.LOOKAHEAD -> request !in window.value.requests
+        VideoDemand.NEXT_ROW_WARM -> request !in window.value.nextRow || token !== generation
+        VideoDemand.PRESS -> token !== generation
+        VideoDemand.VIEWER, VideoDemand.VIEWER_WARM -> false
     }
 
     @Synchronized fun press(): ((VideoPlaybackRequest) -> Unit)? {
         if (!feedOpen) return null
         val token = generation
         return { request -> synchronized(this) { if (generation === token) reserve(request.frozen(), VideoDemand.PRESS, 1L) } }
+    }
+
+    suspend fun warmNextRow(request: VideoPlaybackRequest): Boolean {
+        val work = synchronized(this) {
+            if (!window.value.enabled || request !in window.value.nextRow) return false
+            reserve(request, VideoDemand.NEXT_ROW_WARM, 1L) ?: return false
+        }
+        return work.awaitResult(VideoDemand.NEXT_ROW_WARM).outcome == ViewerPrefetchOutcome.WARMED
     }
 
     suspend fun lookAhead(request: VideoPlaybackRequest): Boolean {
@@ -174,7 +190,8 @@ internal class VideoTransfers(
             if ((entries[request.transferKey]?.readers ?: 0) > 0) return true
             reserve(request, VideoDemand.LOOKAHEAD, FEED_VIDEO_PREFETCH_BYTES) ?: return false
         }
-        return work.awaitResult(VideoDemand.LOOKAHEAD).outcome != ViewerPrefetchOutcome.FAILED
+        val outcome = work.awaitResult(VideoDemand.LOOKAHEAD).outcome
+        return outcome == ViewerPrefetchOutcome.WARMED || outcome == ViewerPrefetchOutcome.SKIPPED && request.usesSharedCache()
     }
 
     suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {
@@ -220,11 +237,7 @@ internal class VideoTransfers(
         val entry = entries.getOrPut(key, ::Entry)
         if (entry.readers > 0 || entry.idle != null) return null
         val existing = entry.work
-        if (existing != null) {
-            if (reason != VideoDemand.VISIBLE) return null
-            if (existing.reason == VideoDemand.LOOKAHEAD) existing.reason = VideoDemand.VISIBLE
-            if (existing.reason != VideoDemand.PRESS || !request.usesSharedCache()) return null
-        }
+        if (existing != null && !existing.makesWayFor(reason, request)) return null
         val work = Transfer(key, request, reason, bytes, wait, generation)
         entry.work = work
         var outcome: ViewerPrefetchResult? = null
@@ -235,6 +248,14 @@ internal class VideoTransfers(
         existing?.cancel()
         work.job.start()
         return work
+    }
+
+    private fun Transfer.makesWayFor(demand: VideoDemand, incoming: VideoPlaybackRequest): Boolean {
+        val download = !demand.warmOnly && incoming.usesSharedCache()
+        if (reason == VideoDemand.NEXT_ROW_WARM && download) return true
+        if (demand != VideoDemand.VISIBLE) return false
+        if (reason == VideoDemand.LOOKAHEAD || reason == VideoDemand.NEXT_ROW_WARM) reason = VideoDemand.VISIBLE
+        return reason == VideoDemand.PRESS && incoming.usesSharedCache()
     }
 
     private fun finish(entry: Entry, work: Transfer, outcome: ViewerPrefetchResult?) {
