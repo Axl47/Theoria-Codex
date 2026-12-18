@@ -26,7 +26,8 @@ internal class HitomiPostMapper(
             val candidates = resolvedCandidates[file].orEmpty()
             val animated = metadata.isAnimated(file)
             val fullSize = imageRef(file, candidates, animated, preview = true)
-            if (animated) fullSize else fullSize.thumbnailFirst(thumbnailUrls(file, candidates, HitomiThumbnail.CARD))
+            val thumbnails = thumbnailUrls(file, candidates, HitomiThumbnail.CARD)
+            if (animated) fullSize.copy(thumbnailUrl = thumbnails.firstOrNull()) else fullSize.thumbnailFirst(thumbnails)
         } ?: EMPTY_IMAGE_REF
         val media = mediaRefs(metadata, sparse, resolvedCandidates)
         val creatorProfiles = metadata.creators

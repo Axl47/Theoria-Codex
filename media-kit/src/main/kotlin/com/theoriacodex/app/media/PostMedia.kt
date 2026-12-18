@@ -146,9 +146,15 @@ private fun postOwnMediaItems(post: Post): List<ImageRef> {
 fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     val animatedFull = post.full?.takeIf(::isAnimatedImageMediaRef)
     val hasLocalAnimation = !animatedFull?.localPath.isNullOrBlank()
-    val preferred = if (hasLocalAnimation) animatedFull else postPreviewImageCandidate(post)?.ref
+    val chosen = if (hasLocalAnimation) animatedFull else postPreviewImageCandidate(post)?.ref
+    val stillPoster = chosen?.stillPosterOrNull()
+    val preferred = stillPoster ?: chosen
     val primaryAlreadyAnimated = preferred != null && isAnimatedImageMediaRef(preferred)
-    val animationUpgrade = animatedFull?.takeUnless { hasLocalAnimation || primaryAlreadyAnimated || it.url.isNullOrBlank() }
+    val animationUpgrade = if (stillPoster != null) {
+        chosen
+    } else {
+        animatedFull?.takeUnless { hasLocalAnimation || primaryAlreadyAnimated || it.url.isNullOrBlank() }
+    }
     val refs = buildList {
         preferred?.let(::add)
         add(post.preview)
@@ -171,6 +177,12 @@ fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
 }
 
 internal const val FEED_SMALL_ORIGINAL_MAX_EDGE_PX = 1_280
+
+private fun ImageRef.stillPosterOrNull(): ImageRef? {
+    if (!isAnimatedImageMediaRef(this) || !localPath.isNullOrBlank() || url.isNullOrBlank()) return null
+    val poster = thumbnailUrl?.takeIf(String::isNotBlank) ?: return null
+    return ImageRef(url = poster, localPath = null, mime = null)
+}
 
 private fun Post.hasSmallOriginal(): Boolean {
     val longEdge = maxOf(width ?: return false, height ?: return false)
