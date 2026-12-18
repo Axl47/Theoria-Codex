@@ -1,6 +1,5 @@
 package com.theoriacodex.app.ui.routes
 
-import com.theoriacodex.app.di.SeriesDependencies
 import androidx.compose.runtime.Composable
 import com.theoriacodex.app.ui.components.FeedMarks
 import com.theoriacodex.domain.adapter.CreatorBrowsing
@@ -44,14 +43,8 @@ import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.SourceDependencies
 import com.theoriacodex.app.related.ViewerFeedOwner
 import com.theoriacodex.app.related.ViewerFeedSnapshot
-import com.theoriacodex.app.settings.AppLockRow
-import com.theoriacodex.app.settings.SettingsPage
+import com.theoriacodex.app.settings.SettingsHost
 import com.theoriacodex.app.settings.SettingsScreen
-import com.theoriacodex.app.settings.SettingsDiagnosticsEntry
-import com.theoriacodex.app.settings.SettingsBackupEntry
-import com.theoriacodex.app.settings.SettingsPicturesEntry
-import com.theoriacodex.app.settings.SettingsSitesEntry
-import com.theoriacodex.app.settings.StatsActions
 import com.theoriacodex.app.settings.StatsWrappedEntry
 import com.theoriacodex.app.settings.SettingsViewModel
 import com.theoriacodex.app.source.creatorBrowsing
@@ -77,7 +70,6 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.GalleryReadingMode
 import kotlinx.coroutines.flow.StateFlow
-import com.theoriacodex.app.di.extensionAlertsOrNone
 
 internal data class BrowsingDestinationState(
     val settings: AppSettings,
@@ -421,36 +413,15 @@ internal fun SaveToCodexDestinationStateBoundary(
 }
 
 @Composable
-internal fun SettingsDestinationStateBoundary(
-    owner: SettingsViewModel,
-    storageSummary: String? = null,
-    sites: SettingsSitesEntry? = null,
-    backup: SettingsBackupEntry? = null,
-    pictures: SettingsPicturesEntry? = null,
-    statsActions: StatsActions = StatsActions(),
-    diagnostics: SettingsDiagnosticsEntry? = null,
-    storageTools: (@Composable () -> Unit)? = null,
-    series: SeriesDependencies? = null,
-    onClose: () -> Unit = {},
-    closesFrom: SettingsPage = SettingsPage.HOME,
-    onOpenExtensions: (() -> Unit)? = null,
-) {
+internal fun SettingsDestinationStateBoundary(owner: SettingsViewModel, host: SettingsHost) {
     val state = owner.state.collectAsStateWithLifecycle()
     val statistics = owner.statistics.collectAsStateWithLifecycle()
     val wrappedState = owner.wrappedEntry.collectAsStateWithLifecycle()
     val wrapped = remember(owner, wrappedState.value) {
         StatsWrappedEntry(wrappedState.value, owner::loadWrappedRecap, owner::loadYearShareBundle)
     }
-    val alerts = series.extensionAlertsOrNone.collectAsStateWithLifecycle()
     DestinationStateBoundary(state) {
-        SettingsScreen(
-            state = it, onAction = owner::onAction, statistics = statistics.value,
-            storageSummary = storageSummary, sites = sites, backup = backup, pictures = pictures, statsActions = statsActions,
-            wrapped = wrapped,
-            diagnostics = diagnostics,
-            storageTools = storageTools, showSeries = series != null, appLock = { AppLockRow() }, onClose = onClose, closesFrom = closesFrom,
-            onOpenExtensions = onOpenExtensions, extensionAlerts = alerts.value,
-        )
+        SettingsScreen(state = it, onAction = owner::onAction, statistics = statistics.value, wrapped = wrapped, host = host)
     }
 }
 
