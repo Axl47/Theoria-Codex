@@ -117,6 +117,8 @@
 - A download that keeps failing for at least three days now stops retrying and is reported as failed. Before, it stayed queued forever. One that waits for an extension you turned off stays queued.
 - If the app closes in the middle of switching a series' source, the old source's downloads are now removed at the next start. Before, they stayed and kept taking up storage.
 - Codex covers in the Library appear and update sooner when you have many saved posts.
+- A Codex you're deleting no longer shows as "Saved in" on the Viewer's Save button, and can't take a quick save while the delete can still be undone.
+- Save suggestions learn from a save only when it succeeds, including one you leave before it finishes.
 
 ## [2.3.0] - 2026-12-05
 

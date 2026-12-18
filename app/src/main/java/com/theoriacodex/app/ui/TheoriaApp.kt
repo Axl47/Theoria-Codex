@@ -380,6 +380,7 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
                     pick(ChosenCodex.New(name, profileId))
                 } else {
                     val codexId = profileScopedCodexId(profileId)
+                    val query = pendingSave.query
                     shell.owners.codexSaves.save(
                         codexId = codexId,
                         posts = posts,
@@ -387,8 +388,8 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
                         fromForYou = pendingSave.fromForYou,
                         newCollectionName = name,
                         profileId = shell.owners.settings.state.value.activeProfile.profileId,
+                        onSaved = { pendingSave.searchSaves.record(query, codexId) },
                     )
-                    pendingSave.searchSaves.record(pendingSave.query, codexId)
                 }
                 pendingSave.clear()
             },
@@ -398,14 +399,15 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
                 if (pick != null && name != null) {
                     pick(ChosenCodex.Existing(codexId, name))
                 } else {
+                    val query = pendingSave.query
                     shell.owners.codexSaves.save(
                         codexId = codexId,
                         posts = posts,
                         cacheFullImage = state.settings.cache.cacheFullImageOnSave,
                         fromForYou = pendingSave.fromForYou,
                         profileId = shell.owners.settings.state.value.activeProfile.profileId,
+                        onSaved = { pendingSave.searchSaves.record(query, codexId) },
                     )
-                    pendingSave.searchSaves.record(pendingSave.query, codexId)
                 }
                 pendingSave.clear()
             },
