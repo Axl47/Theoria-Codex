@@ -1,9 +1,11 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import android.graphics.Bitmap
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -24,6 +26,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -220,6 +223,39 @@ class PixivUgoiraArchiveCacheTest {
         assertEquals(saved.readBytes().toList(), copy.readBytes().toList())
         assertNotNull(readUgoiraFrameMetadata(copy))
         assertEquals(0, host.requests.size)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a saved or cached archive the tagger cannot sample is final, and a damaged saved copy samples a fresh download (ADR 0107)`() = runIo {
+        val oversized = buildZip(listOf(ZipPart("0001.png", ByteArrayOutputStream().also { output ->
+            Bitmap.createBitmap(1, 9_000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, output)
+        }.toByteArray())))
+        fun saved(bytes: ByteArray) = File(temporaryFolder.newFolder(), "animation.zip").apply {
+            writeBytes(bytes)
+            writeUgoiraFrameMetadata(this, listOf(UgoiraFrameSpec("0001.png", 50)))
+        }
+        val budget = NetworkBudget(maxBytes = 1L shl 20)
+
+        val savedOversized = saved(oversized)
+        val savedHost = ScriptedMediaHost(frameZip("0001.png"))
+        val savedClient = temporaryFolder.fixtureClient(host = savedHost, offlineArchiveLookup = { savedOversized })
+        assertEquals(FrameSample.Unreadable, savedClient.sampleFrames("saved", count = 1, sizePx = 2, budget))
+        assertEquals(0, savedHost.requests.size)
+
+        val directory = temporaryFolder.newFolder()
+        val cachedHost = ScriptedMediaHost(oversized)
+        val cachedClient = temporaryFolder.fixtureClient(directory, host = cachedHost)
+        assertTrue(cachedClient.warmArchive("cached"))
+        assertEquals(FrameSample.Unreadable, cachedClient.sampleFrames("cached", count = 1, sizePx = 2, budget))
+        assertEquals(1, cachedHost.wholeRequests)
+        assertEquals(1, directory.spoolFiles().size)
+
+        val savedDamaged = saved("not a zip".toByteArray())
+        val damagedHost = ScriptedMediaHost(frameZip("0001.png"))
+        val damagedClient = temporaryFolder.fixtureClient(host = damagedHost, offlineArchiveLookup = { savedDamaged })
+        assertTrue(damagedClient.sampleFrames("damaged", count = 1, sizePx = 2, budget) is FrameSample.Frames)
+        assertEquals("not a zip", savedDamaged.readText())
     }
 
     @Test
