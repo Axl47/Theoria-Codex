@@ -523,6 +523,7 @@ data class AppSettings(
     val oldSearchBar: Boolean = false,
     val seriesUpdateInterval: SeriesUpdateInterval = SeriesUpdateInterval.HOURS_12,
     val seriesDeleteAfterReading: Boolean = false,
+    val checkUpdatesOnWifiOnly: Boolean = false,
     val codexLibrarySort: CodexLibrarySort = CodexLibrarySort.MANUAL,
     val followedCreators: List<FollowedCreator> = emptyList(),
     val creatorAliases: List<List<CreatorProfile>> = emptyList(),

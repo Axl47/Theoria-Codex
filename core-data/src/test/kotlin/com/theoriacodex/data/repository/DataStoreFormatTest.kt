@@ -36,6 +36,7 @@ class DataStoreFormatTest {
             oldSearchBar = true,
             seriesUpdateInterval = "HOURS_6",
             seriesDeleteAfterReading = true,
+            checkUpdatesOnWifiOnly = true,
             codexLibrarySort = "NAME",
             instantSeek = true,
             viewerOrientationLock = "LANDSCAPE",
