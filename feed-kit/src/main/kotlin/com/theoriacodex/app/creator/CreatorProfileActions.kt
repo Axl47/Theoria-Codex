@@ -9,17 +9,10 @@ fun browseableCreatorProfile(
     creatorBrowsing: CreatorBrowsing,
 ): CreatorProfile? = profile?.takeIf(creatorBrowsing::supports)
 
-fun creatorButtonLabel(post: Post, creatorBrowsing: CreatorBrowsing): String? {
-    return creatorProfileActions(post, creatorBrowsing).firstOrNull()?.label
-}
-
 data class CreatorProfileAction(
     val label: String,
     val profile: CreatorProfile?,
-) {
-    val requiresLegacyResolution: Boolean
-        get() = profile == null
-}
+)
 
 fun creatorProfileActions(
     post: Post,

@@ -1,8 +1,10 @@
 package com.theoriacodex.app.media
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.PersistableBundle
 import com.theoriacodex.domain.model.Post
 
 fun formatPostTagsForClipboard(post: Post): String {
@@ -36,6 +38,10 @@ fun copyPostTagsToClipboard(context: Context, post: Post): Boolean {
 
 fun copyTextToClipboard(context: Context, label: String, text: String): Boolean {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
-    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+    val clip = ClipData.newPlainText(label, text)
+    if (appLockOn(context)) {
+        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+    }
+    clipboard.setPrimaryClip(clip)
     return true
 }

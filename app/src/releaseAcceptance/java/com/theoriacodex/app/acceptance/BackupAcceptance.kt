@@ -181,7 +181,7 @@ private class AddedRepos : ExtensionRepos {
 }
 
 private fun acceptanceSearch() = RecentSearchEntry(
-    Query(QueryMode.Unified, listOf(SearchTerm("a & b", SearchFacet.ARTIST, "artist")), emptyList(), SortMode.NEWEST, null, null),
+    Query(QueryMode.Unified, listOf(SearchTerm("a & b", SearchFacet.ARTIST, "artist")), emptyList(), SortMode.NEWEST, null),
     "acceptance-search", 5L, RecentSearchKind.MULTI_SEARCH, listOf(SourceKey.GELBOORU, SourceKey.PIXIV),
 )
 

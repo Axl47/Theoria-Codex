@@ -28,7 +28,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 3. `MediaSpool.open` attaches a lease. The entry's one transfer asks admission for a turn per chunk, writes a part file,
    and publishes the whole file under its final name.
 4. A Viewer GIF page plays from the growing file: `loadStreamedViewerGif` indexes arrived frames and `KotlinGifDecoder`
-   draws them. A file it rejects falls back to the platform Movie decoder, then to Coil.
+   draws them, a saved or content-URI one as one complete transfer. A file it rejects falls back to Movie, then Coil.
 5. A video card or page leases a pooled player; `VideoPlaybackInfrastructure.bind` builds its source over the shared
    video cache (progressive web files only) and `videoHttpClient`, and claims the video for playback.
 6. Ahead of demand, a cold start and each grid fetch the first 1 MiB of the visible cards' videos, the look-ahead fills
@@ -56,7 +56,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A post's media is looked up again when it names no address, or when its adapter says remote video links expire or
   listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
-  background work without holding back pictures the user opens, and spool range requests never mark it.
+  background work without holding back pictures the user opens; downloads stand down, and spool range requests never mark it.
   [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md)
 - Video HTTP is HTTP/1.1 only and cancels a half-read response instead of draining it, except that a feed card idle for
   40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
@@ -68,7 +68,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 ### Spool
 
-- A file downloads once to disk, keyed by its URL and headers less unkeyed ones (a rotating token), and every reader
+- A file downloads once to disk, keyed by its URL and headers, and every reader
   joins that one download. [0233](../adr/0233-media-spool.md)
 - Readers see only the contiguous prefix of one transfer through one `SpoolView`; a new transfer id means what they
   read belongs to a dead version, and they start again from byte 0. [0232](../adr/0232-growing-spool-state.md)
@@ -80,8 +80,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A transfer publishes its part file only once it holds exactly the file's length and starts with a media signature,
   so no reader sees a partial file. [0233](../adr/0233-media-spool.md) [0108](../adr/0108-media-disk-caches.md)
 - A transfer lives exactly as long as some lease, and a partial file stays for a resume only with a strong validator.
-  A request silent for 5 s fails and the transfer resumes from the prefix; four failures in a row fail the entry, and
-  so does, with no retry, a download bringing under 64 KiB in 120 s of reads. [0233](../adr/0233-media-spool.md)
+  A request silent for 5 s, cut or ending short fails, and the transfer resumes from the prefix at once, then after 500
+  ms and 1 s; four in a row, the last three under 16 KiB each, fail the entry, as does, with no retry, a download bringing under 64 KiB in 120 s of reads. [0233](../adr/0233-media-spool.md) [0321](../adr/0321-spool-short-responses-count-as-failed-tries.md)
 - The state lock guards only the map, per-key ops and retention, never suspends, and is never held during seeds,
   drains, fences or deletions; slow per-key work runs as spool-owned ops a caller's cancellation cannot half-finish,
   and a last reader's download is cancelled without waiting for it. [0236](../adr/0236-spool-lock-scope.md)
@@ -99,9 +99,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 - Downloads take a turn per step (a spool chunk of at most 2 MiB, or one whole prefetch), ordered by each consumer's
   live role, decided again at every chunk. On-screen roles never wait and never count, speculative roles share two
-  turns with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md)
-- Cancelling a step frees its turn, a stuck or abandoned worker's is released, and a finished or failed spool entry's
-  readers lend no priority. [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md)
+  turns, each counted for at most a 4 s lease from its grant, with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md) [0339](../adr/0339-admission-lease-starts-at-grant.md)
+- Cancelling a step frees its turn, an abandoned download's turns, steps and reservation leave with it, only the
+  download a reservation was made for takes it, and a finished or failed entry's readers lend no priority. [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md) [0318](../adr/0318-admission-reservations-belong-to-their-download.md)
 - A neighbour GIF's download pauses between chunks while the current page is neither ready nor failed, for at most a
   capped time per visit, and is never cancelled for it. [0226](../adr/0226-viewer-gif-bandwidth.md)
 
@@ -165,16 +165,16 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - The spool's finished file is a GIF's only stored copy, patched in place only when finished, before the platform
   image decoder reads it (the Viewer's fallback re-times its bytes in memory), and feed cards decode it there so every card still autoplays.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0235](../adr/0235-gif-spool-fetcher-and-first-frame.md)
-- A Viewer GIF plays while it downloads, from the streamed player's frame 1; it reports readiness, length and completion
-  only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md)
+- A Viewer GIF, saved ones too, plays while it arrives from the streamed player's frame 1; it reports readiness, length
+  and completion only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md) [0336](../adr/0336-local-viewer-gifs-stream.md)
 - Ugoira archives hold per-frame and total limits on declared and inflated bytes, publish frames in list order, start
   again on a transfer restart, and pass the central-directory check before playback completes.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0239](../adr/0239-ugoira-streams-from-the-spool.md)
-- A ugoira archive request carries no token, so a cached archive depends on no account; only the spool retries its 429
-  and 5xx, and a refused archive refetches its frame list once, retrying if it moved. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
+- A ugoira archive request carries no token, so a cached archive depends on no account; only the spool retries its 429,
+  5xx and transport failures, and a refused archive refetches its frame list once, retrying if it moved. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
 - A cached ugoira archive is discarded only on proof its bytes are bad, offline archives are never touched, and display
   frames decode to hardware bitmaps. [0112](../adr/0112-pixiv-ugoira-playback.md)
-- Ugoira exports decode and convert one frame at a time and publish only after MP4 finalization. [0300](../adr/0300-ugoira-mp4-export.md)
+- Ugoira exports read the archive once, convert a frame at a time, and publish after MP4 finalization. [0300](../adr/0300-ugoira-mp4-export.md)
 - Viewer images decode to hardware bitmaps, and a tall page is bounded by the GPU's largest texture edge and 64 MiB. A
   vertical page shown above that size decodes the part on screen again over it, within 48 MiB, or stays scaled.
   [0120](../adr/0120-viewer-image-decoding.md) [0313](../adr/0313-tall-viewer-strips-decode-the-screens-part-again.md)

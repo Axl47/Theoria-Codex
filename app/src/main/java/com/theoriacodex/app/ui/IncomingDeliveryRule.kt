@@ -24,9 +24,9 @@ internal class ShellDeliveries(
         }
     }
 
-    fun accept(uri: String, isPixivAuthorizationCallback: Boolean) {
-        if (!isPixivAuthorizationCallback) imports.withdrawPrompt()
-        appShell.onAction(AppShellAction.AcceptIncomingUri(uri, isPixivAuthorizationCallback))
+    fun accept(uri: String) {
+        imports.withdrawPrompt()
+        appShell.onAction(AppShellAction.AcceptIncomingUri(uri))
     }
 
     fun openFile(pending: PendingIncomingUri) {

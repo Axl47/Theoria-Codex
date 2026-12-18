@@ -108,8 +108,8 @@ Adding a custom site:
   become IO failures. [0051](../adr/0051-source-http-transport.md)
 - A 429 is never retried: it becomes a rate limit on the host and its subdomains, lifted only by time, during which
   every source call to it fails at once, extensions' included, and no check or hidden browser runs; pictures the user
-  opens whose address is known still load. Source clients record a 429 as they settle it; media, warm-up and extension
-  clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
+  opens whose address is known still load. Source clients record a 429 as they settle it; media, warm-up, extension and
+  Custom Site probe clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
 - One outage tracker and one set of challenge browsers serve the whole process, extensions and the app's own clients
   included, so every source shows and clears the same record. [0050](../adr/0050-source-host-outages-and-challenges.md)
 
@@ -153,7 +153,7 @@ Adding a custom site:
   finds its old library rows and asks before reconnecting them. [0004](../adr/0004-custom-site-profiles.md)
   [0067](../adr/0067-custom-sites-controller.md)
 - The add probe is read-only and bounded (`SiteProber`), and a family match counts only once the real adapter reads a
-  page (`verifyWithAdapter`). [0040](../adr/0040-custom-site-probing.md)
+  page (`verifyWithAdapter`); after a 429 it sends that host nothing more. [0040](../adr/0040-custom-site-probing.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
 - A retest that finds another family reports it and never switches to it. [0067](../adr/0067-custom-sites-controller.md)
 - Removing a site clears its keys first, then its profile and opt-in, and never touches library data
   ([library.md](library.md)); Settings › Sites holds the removal back for Undo.
@@ -197,7 +197,7 @@ Adding a custom site:
   [0044](../adr/0044-nhentai-adapter.md), Pixiv [0046](../adr/0046-pixiv-provider.md), KVS video sites
   [0052](../adr/0052-kvs-site-scraping.md), Paheal [0053](../adr/0053-paheal-source-limits.md)
 - Parser compatibility with providers and older encodings: [0054](../adr/0054-source-parsing-compat.md)
-- Tag spelling and text decoding per provider: [0010](../adr/0010-tag-and-text-normalization.md)
+- Tag spelling and text decoding per provider: [0010](../adr/0010-tag-and-text-normalization.md); tags naming a series: [0326](../adr/0326-tags-that-name-a-series.md)
 - Card renditions per provider: [0048](../adr/0048-provider-media-urls.md)
 - Provider health probes and their public output: [0047](../adr/0047-provider-health-probes.md)
 

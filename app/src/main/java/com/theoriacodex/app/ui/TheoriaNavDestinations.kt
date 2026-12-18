@@ -44,6 +44,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import com.theoriacodex.app.BuildConfig
 import com.theoriacodex.app.codex.CodexDetailScreen
+import com.theoriacodex.app.codex.CodexLoadState
 import com.theoriacodex.app.codex.CodexHeaderActions
 import com.theoriacodex.app.codex.CodexUndoAnchors
 import com.theoriacodex.app.codex.SAVED_CODEX_ID
@@ -263,7 +264,7 @@ private fun CodexDetailContent(
         customFilters = virtualUi?.filters,
         customFiltersActive = virtualUi?.filtersActive == true,
         emptyMessage = virtualUi?.emptyMessage,
-        loading = state.loading,
+        load = if (state.loading) CodexLoadState.Loading else CodexLoadState.Ready,
         posts = state.posts,
         sortMode = sortMode,
         availableSources = state.availableSources,

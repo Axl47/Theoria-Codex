@@ -4,9 +4,12 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -155,6 +158,26 @@ class MediaSpoolRetentionTest {
         } finally {
             resume.countDown()
         }
+    }
+
+    @Test
+    fun `a finished download lists the directory for its stale parts before it publishes, so none of its listings follow a reader seeing it complete (ADR 0233, 0236)`() = spoolTest {
+        val leased = CountDownLatch(1)
+        val entry = AtomicReference<SpoolEntry?>()
+        val publishedWhenListed = Collections.synchronizedList(mutableListOf<Boolean>())
+        val directory = object : File(temporary.newFolder().path) {
+            override fun listFiles(): Array<File>? = super.listFiles().also {
+                entry.get()?.takeIf(Thread::holdsLock)?.let { held -> publishedWhenListed += held.finalFile.value != null }
+            }
+        }
+        val host = ScriptedMediaHost(gif(SMALL)).apply { onRequest = { _, _ -> leased.await(TIMEOUT_MS, TimeUnit.MILLISECONDS) } }
+        spool(host, budget = SpoolBudget(), directory = directory).open(request, AdmissionRole.ACTIVE) { lease ->
+            entry.set(lease.entry)
+            leased.countDown()
+            lease.awaitComplete()
+        }
+
+        assertEquals(listOf(false), publishedWhenListed.toList())
     }
 
     @Test

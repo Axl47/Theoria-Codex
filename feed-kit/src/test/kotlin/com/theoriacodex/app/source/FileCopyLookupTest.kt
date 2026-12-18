@@ -10,7 +10,6 @@ import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import java.io.IOException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -19,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 class FileCopyLookupTest {
     private val seed = filePost(SourceKey.DANBOORU, "1", HASH)
@@ -101,11 +101,7 @@ class FileCopyLookupTest {
         val adapters = (answers.toList() + listOfNotNull(unavailable)).associate { (source, answer) ->
             source to LookupAdapter(source, resolved.associateBy(Post::id)) { md5 -> onAsk(source); answer(md5) }
         }
-        return object : SourceAdapterRegistry {
-            override fun availableSources(): Set<SourceKey> = answers.map { it.first }.toSet()
-            override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adapters[sourceKey]
-            override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = UnifiedSearchOrchestrator(adapters)
-        }
+        return FakeRegistry(adapters.values, sources = answers.map { it.first }.toSet())
     }
 }
 

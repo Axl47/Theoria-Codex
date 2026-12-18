@@ -53,9 +53,9 @@ class CodexCollectionSource(
         val memberships = combine(codexIds.sorted().map { id ->
             repository.observeSavedPostIds(setOf(id))
                 .map { saved -> id to saved }
-                .catch { emit(id to emptySet()) }
+                .retryingLibraryRead { emit(id to emptySet()) }
         }) { pairs -> pairs.toMap() }
-        val posts = repository.observeLibraryPosts(codexIds).catch { emit(emptyList()) }
+        val posts = repository.observeLibraryPosts(codexIds).retryingLibraryRead { emit(emptyList()) }
         return combine(posts, memberships) { saved, members ->
             val byId = saved.associateBy(Post::id)
             members.mapValues { (_, ids) -> ids.mapNotNull(byId::get) }
@@ -67,7 +67,7 @@ class CodexCollectionSource(
         activeProfileId.flatMapLatest { profileId ->
             val scope = ProfileLibraryIds.libraryScope(profileId, codexIds)
             val elsewhere = codexIds.filterTo(linkedSetOf()) { ProfileLibraryIds.holdsItems(it) && it !in scope.codexIds }
-            val active = repository.observeLibrarySnapshot(scope).catch { emit(LibrarySnapshot.Empty) }
+            val active = repository.observeLibrarySnapshot(scope).retryingLibraryRead { emit(LibrarySnapshot.Empty) }
             combine(active, observeSavedLibrary(elsewhere)) { snapshot, others ->
                 codexIds.associateWith { id -> snapshot.postsByCodex[id] ?: others[id].orEmpty() }
             }

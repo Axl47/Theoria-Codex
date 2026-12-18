@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.sha256
+import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.io.File
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withContext
 class FileBackedCacheRepository(
     baseDirectory: File,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val stillOf: (Post) -> ImageRef = Post::preview,
 ) : CacheRepository {
     private val mutex = Mutex()
     private val thumbnailDir = baseDirectory.resolve("cache/thumbnails")
@@ -57,14 +59,15 @@ class FileBackedCacheRepository(
     }
 
     private suspend fun cacheThumbnail(post: Post, key: String, replacePrefix: String? = null) {
+        val still = stillOf(post)
         mutex.withLock {
             ensureReconciled()
             snapshotFlow.value = withContext(ioDispatcher) {
                 writeCachedEntry(
                     index = thumbnails,
                     key = key,
-                    localPath = post.preview.localPath,
-                    fallbackUrl = post.preview.url,
+                    localPath = still.localPath,
+                    fallbackUrl = still.url,
                     retainExistingBytes = replacePrefix == null,
                 )
                 if (replacePrefix != null) {
