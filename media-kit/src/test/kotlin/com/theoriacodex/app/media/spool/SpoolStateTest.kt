@@ -2,6 +2,7 @@ package com.theoriacodex.app.media.spool
 
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -395,6 +396,16 @@ class SpoolStateTest {
         assertNull(failed.pausedUntil)
         assertNull(failed.outcome)
         assertNotNull(failed.claimNext(1).second)
+    }
+
+    @Test
+    fun `a claim computed before the last reader left is never recorded after the next one arrives (ADR 0301)`() {
+        val entry = MutableStateFlow(SpoolState.start(policy).attach())
+        val before = entry.value
+        val late = before.claimNext(1).first
+        entry.value = before.detach().attach()
+
+        assertFalse(entry.compareAndSet(before, late))
     }
 
     private fun SpoolState.failedOnce(cause: SpoolFailure): SpoolState = claimed(1).let { (state, claim) -> state.attemptFailed(claim.id, cause) }

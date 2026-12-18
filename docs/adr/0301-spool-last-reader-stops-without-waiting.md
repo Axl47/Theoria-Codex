@@ -10,7 +10,8 @@ When a key's last lease left, the spool cancelled its transfer and then waited f
 
 - The last lease leaving cancels the driver and drops every claim in one state change (`SpoolState.detach`), under the spool's state lock. Nothing waits for the driver or its workers.
 - In the same block the entry is kept or dropped. It stays the key's entry if it is `Complete`, or a partial with a strong validator; otherwise it leaves the map and is buried as a doomed entry (ADR 0237). A reopen therefore attaches at once, or prepares a new entry beside the burial.
-- The cancelled driver may still be running while the next one starts, so one key can briefly hold two connections. It can change nothing the next one reads: every state change and every file write names a claim the state no longer holds, and `SpoolTransfer` claims nothing once it is cancelled, checked inside the same compare-and-set that would record the claim.
+- A cancelled driver may still be running when the next one starts, so their requests can overlap until the old one's blocking calls return. It can change nothing the next one reads: every state change and every file write names a claim the state no longer holds.
+- It can record no new claim either. `SpoolTransfer` claims only while it is not cancelled, checked inside the compare-and-set that records the claim, and the last reader's departure advances the claim counter. Without that the state after a close and a reopen would equal the state before them, and a claim computed before the close would still be accepted.
 - Admission turns held by the cancelled workers are released at once (`AdmissionTransfer.releaseAbandoned`).
 - A kept partial's older versions are deleted outside the state lock, since the driver may have been cancelled before it saw its version change. A finished file does this when it is published, and waiting on the entry's monitor for a publication would hold up the closing reader.
 
@@ -29,6 +30,7 @@ An open never waits for the download its key's last reader left. A stuck driver 
 ## Guarded by
 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolLockScopeTest.kt`: `a reopen right after the last reader left resumes the partial without waiting for a driver stuck in its body (ADR 0301)`, `a reopen of a key whose only request is stuck before it answers starts again at once (ADR 0301)`, `the last close gives back at once the turns of ranges that ignore cancellation (ADR 0234, 0301)`, `retiring an entry waits for its writer outside the spool lock, and neither another key nor a reopen of that key waits for it (ADR 0236, 0301)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolStateTest.kt`: `a claim computed before the last reader left is never recorded after the next one arrives (ADR 0301)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolCoordinatorTest.kt`: `the last close of a complete entry whose driver has not exited gives back its turns at once (ADR 0301)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolOwnershipTest.kt`: `a detach never waits for a driver that ignores cancellation, another key attaches, and the abandoned writer adds nothing to the kept partial (ADR 0233, 0301)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolStressTest.kt`: `random opens and reopens, role changes, holds, cancellations, stuck lookups, version changes, stalls and 429s leave no stranded claim, reservation, response or part file, and the next open completes (ADR 0233, 0234, 0301)`

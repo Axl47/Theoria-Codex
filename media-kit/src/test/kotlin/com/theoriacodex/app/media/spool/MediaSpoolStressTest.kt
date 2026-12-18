@@ -15,6 +15,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -81,10 +83,10 @@ class MediaSpoolStressTest {
             host.stalls = 0
             held.value = false
             openers.forEach { it.cancelAndJoin() }
-            assertIdle(host, directory, admission)
+            assertIdle(host, transfers, directory, admission)
             val bytes = spool.open(request, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete().readBytes() }
             assertTrue(versions.any { it.contentEquals(bytes) })
-            assertIdle(host, directory, admission)
+            assertIdle(host, transfers, directory, admission)
         } finally {
             transfers.cancel()
         }
@@ -105,7 +107,8 @@ class MediaSpoolStressTest {
         }
     }
 
-    private suspend fun assertIdle(host: ScriptedMediaHost, directory: File, admission: MediaAdmission) {
+    private suspend fun assertIdle(host: ScriptedMediaHost, transfers: CoroutineScope, directory: File, admission: MediaAdmission) {
+        withTimeout(IDLE_MS) { transfers.coroutineContext.job.children.toList().joinAll() }
         withTimeout(IDLE_MS) { while (host.openBodies.get() > 0) delay(POLL_MS) }
         val parts = directory.listFiles().orEmpty().filter { it.name.endsWith(PART_SUFFIX) }
         assertTrue("$parts", parts.size <= 1)
