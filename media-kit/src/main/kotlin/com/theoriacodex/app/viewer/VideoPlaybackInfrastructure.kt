@@ -213,6 +213,7 @@ class VideoPlaybackInfrastructure(
                 audio = separateAudio,
                 subtitles = request.subtitles.filter { it.url.isNotBlank() },
                 continueLoadingCheckIntervalBytes = FEED_LOAD_CHECK_INTERVAL_BYTES.takeIf { boundedLocks },
+                subtitleDelay = viewerLease?.player?.delayedTextRenderer()?.clock,
             ),
             mediaItem = mediaItem,
         )
