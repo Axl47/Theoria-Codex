@@ -1,6 +1,7 @@
 package com.theoriacodex.app.benchmark
 
 import android.content.Context
+import android.os.FileObserver
 import android.os.Trace
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,7 @@ import com.theoriacodex.app.ui.TheoriaAppContent
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.TextResponse
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
+import com.theoriacodex.data.repository.DATASTORE_STATISTICS_FILE_NAME
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
@@ -71,10 +73,12 @@ internal class BenchmarkAppJourney private constructor(
     val transport: BenchmarkByteTransport,
     private val storage: File,
     val watched: Flow<Long>,
+    private val statisticsWrites: FileObserver,
 ) : AutoCloseable {
     val sessionId = storage.name
 
     override fun close() {
+        statisticsWrites.stopWatching()
         fixture.close()
         storage.deleteRecursively()
     }
@@ -115,9 +119,11 @@ internal class BenchmarkAppJourney private constructor(
             val query = Query(QueryMode.Source(SourceKey.PIXIV), emptyList<String>(), emptyList(), SortMode.NEWEST, null, null)
             fixture.data.queryRepository.upsertAppliedQuery(modeKey(query.mode), query)
             fixture.data.queryRepository.upsertAppliedQuery(LAST_ACTIVE_QUERY_KEY, query)
-            val statistics = fixture.data.statisticsRepository.observeLifetime(profile.profileId).map { it.watchedPostCount }
+            val statistics = fixture.data.statisticsRepository.observeAllProfiles()
+                .map { it[profile.profileId]?.lifetime?.watchedPostCount ?: 0L }
             val alreadyWatched = statistics.first()
-            BenchmarkAppJourney(fixture, container, posts, transport, storage, statistics.map { it - alreadyWatched })
+            val statisticsWrites = statisticsWriteTrace(storage).apply { startWatching() }
+            BenchmarkAppJourney(fixture, container, posts, transport, storage, statistics.map { it - alreadyWatched }, statisticsWrites)
         }
     }
 }
@@ -204,6 +210,14 @@ internal class BenchmarkByteTransport(
         } finally {
             if (!completed) cancelled.incrementAndGet()
         }
+    }
+}
+
+private fun statisticsWriteTrace(directory: File) = object : FileObserver(directory, MOVED_TO) {
+    override fun onEvent(event: Int, path: String?) {
+        if (path != DATASTORE_STATISTICS_FILE_NAME) return
+        Trace.beginSection("TheoriaStatisticsWrite")
+        Trace.endSection()
     }
 }
 

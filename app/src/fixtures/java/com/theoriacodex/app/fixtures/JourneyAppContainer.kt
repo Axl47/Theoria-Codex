@@ -1,8 +1,6 @@
 package com.theoriacodex.app.fixtures
 
 import android.content.Context
-import android.os.FileObserver
-import android.os.Trace
 import com.theoriacodex.app.codex.LikesCodexSyncService
 import com.theoriacodex.app.codex.transfer.CodexTransferService
 import com.theoriacodex.app.creator.CreatorProfileCoordinator
@@ -20,7 +18,6 @@ import com.theoriacodex.app.di.CustomSitesControllerImpl
 import com.theoriacodex.app.di.CustomSourceRuntime
 import com.theoriacodex.app.di.TheoriaAppContainer
 import com.theoriacodex.app.sourceauth.InMemorySiteCredentialsStore
-import com.theoriacodex.data.repository.DATASTORE_STATISTICS_FILE_NAME
 import com.theoriacodex.data.repository.FileBackedForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemorySiteProfileRepository
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
@@ -116,7 +113,6 @@ class JourneyAppContainer(
         providerShapedSources.associateWith { ProviderShapedSource(postsBySource.getValue(it), httpClient) },
         annotateListing = listingPictures::annotate,
     )
-    private val statisticsWrites = statisticsWriteTrace(storageDirectory).apply { startWatching() }
     val database = TheoriaRoomDatabase.create(appContext, storageDirectory.resolve("journey.db").absolutePath)
     private val profileWriteGuard = ProfileLibraryWriteGuard()
     val content = RoomCodexLikesRepository(database, writeGuard = profileWriteGuard)
@@ -244,7 +240,6 @@ class JourneyAppContainer(
             data.flushPendingWrites()
             features.mediaDurationCoordinator.close()
             tags.close()
-            statisticsWrites.stopWatching()
             ownerJob.cancelAndJoin()
             storeScope.closeDataStores()
         } finally {
@@ -254,14 +249,6 @@ class JourneyAppContainer(
 
     override fun close() {
         runBlocking { shutdown() }
-    }
-}
-
-private fun statisticsWriteTrace(directory: File) = object : FileObserver(directory, MOVED_TO) {
-    override fun onEvent(event: Int, path: String?) {
-        if (path != DATASTORE_STATISTICS_FILE_NAME) return
-        Trace.beginSection("TheoriaStatisticsWrite")
-        Trace.endSection()
     }
 }
 
