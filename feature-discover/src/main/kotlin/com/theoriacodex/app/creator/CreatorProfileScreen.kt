@@ -504,11 +504,10 @@ private fun CreatorFeedBody(
 
         else -> null
     }
-    val status = @Composable { CreatorPagingStatus(state, pageDemand, onAction) }
+    val status = (@Composable { CreatorPagingStatus(state, pageDemand, onAction) }).takeIf { pagingStatusShown(state, pageDemand) }
     if (tile == null) {
-        val statusShown = (state.errorMessage != null && state.canLoadMore) || pageDemand.showContinue
         PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = { onAction(CreatorAction.Refresh) }) {
-            CreatorGrid(state, related, feed, cards, gridState, newSince, header, status.takeIf { statusShown }, onAction, onLongPress)
+            CreatorGrid(state, related, feed, cards, gridState, newSince, header, status, onAction, onLongPress)
         }
         return
     }
@@ -519,10 +518,13 @@ private fun CreatorFeedBody(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         header()
-        status()
+        status?.invoke()
         tile()
     }
 }
+
+private fun pagingStatusShown(state: CreatorUiState, pageDemand: FeedPageDemandControl) =
+    (state.errorMessage != null && state.canLoadMore) || pageDemand.showContinue
 
 @Composable
 private fun CreatorPagingStatus(state: CreatorUiState, pageDemand: FeedPageDemandControl, onAction: (CreatorAction) -> Unit) =
