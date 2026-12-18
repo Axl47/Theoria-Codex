@@ -84,7 +84,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
     }
 
-    @Test fun `while players are busy each card of the next row is warmed once and nothing is downloaded (ADR 0302)`() = runTest {
+    @Test fun `while players are busy each card of the next row is warmed once and nothing is downloaded (ADR 0311)`() = runTest {
         val feed = FakeFeed(this)
         feed.idle.value = false
         feed.grid.adjacent(clips(1, 2, 3, 4))
@@ -105,7 +105,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_2", "clip_3", "clip_4"), feed.warmed)
     }
 
-    @Test fun `a stream warmed while players were idle is not warmed again when they turn busy (ADR 0302)`() = runTest {
+    @Test fun `a stream warmed while players were idle is not warmed again when they turn busy (ADR 0311)`() = runTest {
         val feed = FakeFeed(this)
         feed.grid.adjacent(listOf(MANIFEST))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
@@ -115,7 +115,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("index.m3u8"), feed.warmed)
     }
 
-    @Test fun `only a download replaces a next-row warm-up, and a stream that scrolls on keeps it (ADR 0302)`() = runTest {
+    @Test fun `only a download replaces a next-row warm-up, and a stream that scrolls on keeps it (ADR 0311)`() = runTest {
         val feed = FakeFeed(this, holdWarmUps = true)
         feed.idle.value = false
         feed.grid.adjacent(listOf(MANIFEST))
@@ -142,7 +142,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1"), feed.running)
     }
 
-    @Test fun `only the next row is ever warming, however the window shifts (ADR 0302)`() = runTest {
+    @Test fun `only the next row is ever warming, however the window shifts (ADR 0311)`() = runTest {
         val feed = FakeFeed(this, holdWarmUps = true)
         feed.idle.value = false
         feed.grid.adjacent(clips(3, 4))
@@ -153,7 +153,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_2"), feed.running)
     }
 
-    @Test fun `a stream whose idle warm-up did not go out is warmed when players turn busy (ADR 0302)`() = runTest {
+    @Test fun `a stream whose idle warm-up did not go out is warmed when players turn busy (ADR 0311)`() = runTest {
         val feed = FakeFeed(this)
         val second = VideoPlaybackRequest("https://cdn.example/second.m3u8", HEADERS)
         feed.refusedWhileIdle += "second.m3u8"
@@ -167,7 +167,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("index.m3u8", "second.m3u8"), feed.warmed)
     }
 
-    @Test fun `a warm-up that did not go out is tried again, and a fling cancels the ones in flight (ADR 0302)`() = runTest {
+    @Test fun `a warm-up that did not go out is tried again, and a fling cancels the ones in flight (ADR 0311)`() = runTest {
         val feed = FakeFeed(this, holdWarmUps = true)
         feed.idle.value = false
         feed.metered.value = true
@@ -189,7 +189,7 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_2"), feed.running)
     }
 
-    @Test fun `no next-row warm-up starts on a metered network or for a feed that is gone (ADR 0302)`() = runTest {
+    @Test fun `no next-row warm-up starts on a metered network or for a feed that is gone (ADR 0311)`() = runTest {
         val feed = FakeFeed(this)
         feed.idle.value = false
         feed.metered.value = true
@@ -203,7 +203,7 @@ class FeedVideoLookaheadTest {
         assertTrue(feed.started.isEmpty())
     }
 
-    @Test fun `random window, player, network and Viewer changes never leave a transfer running where none may (ADR 0302)`() = runTest {
+    @Test fun `random window, player, network and Viewer changes never leave a transfer running where none may (ADR 0311)`() = runTest {
         repeat(RANDOM_RUNS) { seed ->
             val random = Random(seed)
             val feed = FakeFeed(this, holdWarmUps = true)

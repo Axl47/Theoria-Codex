@@ -426,7 +426,7 @@ class VideoTransfersTest {
         assertEquals(listOf("/redirect.mov", "/clip.mov"), server.paths())
     }
 
-    @Test fun `next-row warm-ups take no permit and leave no repeat window, so other warm-ups still go out (ADR 0302)`() = runBlocking {
+    @Test fun `next-row warm-ups take no permit and leave no repeat window, so other warm-ups still go out (ADR 0311)`() = runBlocking {
         hold = 0
         val held = CountDownLatch(2)
         val warmer = VideoConnectionWarmer(OkHttpClient.Builder().addInterceptor { chain ->
@@ -450,7 +450,7 @@ class VideoTransfersTest {
         assertEquals(listOf(true, true), row.awaitAll())
     }
 
-    @Test fun `a next-row warm-up asks for one byte each time and stores nothing (ADR 0302)`() = runBlocking {
+    @Test fun `a next-row warm-up asks for one byte each time and stores nothing (ADR 0311)`() = runBlocking {
         hold = 0
         video.feedWindow().run {
             show()

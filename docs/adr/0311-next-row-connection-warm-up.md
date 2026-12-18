@@ -1,4 +1,4 @@
-# 0302. While feed videos fill the link, the next row gets connections instead of bytes
+# 0311. While feed videos fill the link, the next row gets connections instead of bytes
 
 Status: Accepted
 
@@ -27,6 +27,6 @@ A scrolled row costs up to two requests of one byte each while the link is busy,
 
 ## Guarded by
 
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/FeedVideoLookaheadTest.kt`: `while players are busy each card of the next row is warmed once and nothing is downloaded (ADR 0302)`, `a stream warmed while players were idle is not warmed again when they turn busy (ADR 0302)`, `only the next row is ever warming, however the window shifts (ADR 0302)`, `a stream whose idle warm-up did not go out is warmed when players turn busy (ADR 0302)`, `only a download replaces a next-row warm-up, and a stream that scrolls on keeps it (ADR 0302)`, `a warm-up that did not go out is tried again, and a fling cancels the ones in flight (ADR 0302)`, `no next-row warm-up starts on a metered network or for a feed that is gone (ADR 0302)`, `random window, player, network and Viewer changes never leave a transfer running where none may (ADR 0302)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/VideoTransfersTest.kt`: `next-row warm-ups take no permit and leave no repeat window, so other warm-ups still go out (ADR 0302)`, `a next-row warm-up asks for one byte each time and stores nothing (ADR 0302)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/FeedVideoLookaheadTest.kt`: `while players are busy each card of the next row is warmed once and nothing is downloaded (ADR 0311)`, `a stream warmed while players were idle is not warmed again when they turn busy (ADR 0311)`, `only the next row is ever warming, however the window shifts (ADR 0311)`, `a stream whose idle warm-up did not go out is warmed when players turn busy (ADR 0311)`, `only a download replaces a next-row warm-up, and a stream that scrolls on keeps it (ADR 0311)`, `a warm-up that did not go out is tried again, and a fling cancels the ones in flight (ADR 0311)`, `no next-row warm-up starts on a metered network or for a feed that is gone (ADR 0311)`, `random window, player, network and Viewer changes never leave a transfer running where none may (ADR 0311)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/VideoTransfersTest.kt`: `next-row warm-ups take no permit and leave no repeat window, so other warm-ups still go out (ADR 0311)`, `a next-row warm-up asks for one byte each time and stores nothing (ADR 0311)`
 - Left to prose: that two warm connections pay for themselves is a timing, measured with `scripts/media_bench_device.py run --scenarios feedScroll --rate-mbps 16 --connect-ms 150`.

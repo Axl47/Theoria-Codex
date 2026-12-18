@@ -2,7 +2,7 @@
 
 Status: Accepted
 
-[0273](0273-progressive-video-http.md) supersedes the progressive HTTP request and response rules below. [0302](0302-next-row-connection-warm-up.md) adds connection warm-ups while the look-ahead may not download.
+[0273](0273-progressive-video-http.md) supersedes the progressive HTTP request and response rules below. [0311](0311-next-row-connection-warm-up.md) adds connection warm-ups while the look-ahead may not download.
 
 ## Context
 
