@@ -27,12 +27,12 @@ class ReadOnlyProfileBackupFiles private constructor(
     }.orEmpty()
 
     private val customSources = documents[SITE_PROFILES_FILE_NAME]?.let { bytes ->
-        DurableJson.decodeFromString(SiteProfileStoreFile.serializer(), decodeDocumentUtf8(bytes)).also { record ->
+        DurableJson.decodeFromString(serializer<SiteProfileStoreFile>(), decodeDocumentUtf8(bytes)).also { record ->
             require(record.schemaVersion == SITE_PROFILES_SCHEMA_VERSION)
         }.profiles()
     }.orEmpty()
     private val statistics = documents[DATASTORE_STATISTICS_FILE_NAME]?.let { bytes ->
-        DurableJson.decodeFromString(StatisticsDataStoreFile.serializer(), decodeDocumentUtf8(bytes)).also { record ->
+        DurableJson.decodeFromString(serializer<StatisticsDataStoreFile>(), decodeDocumentUtf8(bytes)).also { record ->
             require(record.schemaVersion in OLDEST_STATISTICS_DATASTORE_SCHEMA_VERSION..STATISTICS_DATASTORE_SCHEMA_VERSION)
             record.validate()
         }.toDomain()

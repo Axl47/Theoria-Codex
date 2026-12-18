@@ -102,6 +102,13 @@ class RoomPayloadGoldenTest {
         assertEquals(false, LocalPostPayloadCodec.decode(PostEntity("NHENTAI", "gold-labelled", golden("post-payload-labelled.json"))).media.any { it.isStandIn })
     }
 
+    @Test fun `an animated cover keeps its still poster through the row (ADR 0105)`() {
+        val entity = PostEntity("HITOMI", "gold-animated-cover", golden("post-payload-animated-cover.json"))
+
+        assertEquals(goldenAnimatedCoverPost, LocalPostPayloadCodec.decode(entity))
+        assertEquals(golden("post-payload-animated-cover.json"), LocalPostPayloadCodec.encode(goldenAnimatedCoverPost))
+    }
+
     @Test fun `golden posts payloads hold every stored key`() {
         val offline = PostStorageCodec.encode(goldenOfflinePost)
         assertStoredFormat(
@@ -111,6 +118,7 @@ class RoomPayloadGoldenTest {
             golden("post-payload-video.json") to PostStorageCodec.encode(goldenVideoPost),
             golden("post-payload-labelled.json") to PostStorageCodec.encode(goldenLabelledPost),
             golden("post-payload-stand-in.json") to PostStorageCodec.encode(goldenStandInPost),
+            golden("post-payload-animated-cover.json") to PostStorageCodec.encode(goldenAnimatedCoverPost),
         )
     }
 
@@ -232,4 +240,15 @@ private val goldenLabelledPost = Post(
     pageUrl = "https://example.com/e/1", width = null, height = null,
     canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     title = "Episode 1",
+)
+
+private val goldenAnimatedCoverPost = Post(
+    id = PostId(SourceKey.HITOMI, "gold-animated-cover"),
+    preview = ImageRef(
+        "https://example.com/cover.gif", null, "image/gif",
+        isAnimated = true, thumbnailUrl = "https://example.com/cover-thumb.webp",
+    ),
+    full = null, media = emptyList(), pageUrl = "https://example.com/g/1", width = null, height = null,
+    canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    title = "Animated cover", mediaCount = 12,
 )

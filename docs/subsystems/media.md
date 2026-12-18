@@ -80,8 +80,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A transfer publishes its part file only once it holds exactly the file's length and starts with a media signature,
   so no reader sees a partial file. [0233](../adr/0233-media-spool.md) [0108](../adr/0108-media-disk-caches.md)
 - A transfer lives exactly as long as some lease, and a partial file stays for a resume only with a strong validator.
-  A request silent for 5 s fails and the transfer resumes from the prefix; four failures in a row fail the entry, and
-  so does, with no retry, a download bringing under 64 KiB in 120 s of reads. [0233](../adr/0233-media-spool.md)
+  A request silent for 5 s or ending short fails and the transfer resumes from the prefix; four in a row, the last three
+  under 16 KiB each, fail the entry, as does, with no retry, a download bringing under 64 KiB in 120 s of reads. [0233](../adr/0233-media-spool.md) [0321](../adr/0321-spool-short-responses-count-as-failed-tries.md)
 - The state lock guards only the map, per-key ops and retention, never suspends, and is never held during seeds,
   drains, fences or deletions; slow per-key work runs as spool-owned ops a caller's cancellation cannot half-finish,
   and a last reader's download is cancelled without waiting for it. [0236](../adr/0236-spool-lock-scope.md)
@@ -100,8 +100,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Downloads take a turn per step (a spool chunk of at most 2 MiB, or one whole prefetch), ordered by each consumer's
   live role, decided again at every chunk. On-screen roles never wait and never count, speculative roles share two
   turns with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md)
-- Cancelling a step frees its turn, a stuck or abandoned worker's is released, and a finished or failed spool entry's
-  readers lend no priority. [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md)
+- Cancelling a step frees its turn, an abandoned download's turns, steps and reservation leave with it, only the
+  download a reservation was made for takes it, and a finished or failed entry's readers lend no priority. [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md) [0318](../adr/0318-admission-reservations-belong-to-their-download.md)
 - A neighbour GIF's download pauses between chunks while the current page is neither ready nor failed, for at most a
   capped time per visit, and is never cancelled for it. [0226](../adr/0226-viewer-gif-bandwidth.md)
 
