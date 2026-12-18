@@ -42,6 +42,7 @@ import com.theoriacodex.app.media.viewerMediaDeliveryPlan
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
+import com.theoriacodex.app.viewer.state.ViewerPageShape
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -145,13 +146,14 @@ private fun rememberDecodedMotion(
     }
     return {
         moves = it is Animatable
-        if (it.intrinsicWidth > 0 && it.intrinsicHeight > 0) {
-            events.onDecodedShape(roundedRatio(it.intrinsicWidth, it.intrinsicHeight), it is Animatable)
-        }
+        it.pageShape()?.let { shape -> events.onDecodedShape(shape.aspectRatio, shape.moves) }
     }
 }
 
-private fun roundedRatio(width: Int, height: Int): Float = (width * 1000f / height).roundToInt().coerceAtLeast(1) / 1000f
+internal fun Drawable.pageShape(): ViewerPageShape? {
+    if (intrinsicWidth <= 0 || intrinsicHeight <= 0) return null
+    return ViewerPageShape((intrinsicWidth * 1000f / intrinsicHeight).roundToInt().coerceAtLeast(1) / 1000f, this is Animatable)
+}
 
 private class ViewerImageState {
     var index by mutableIntStateOf(0)
