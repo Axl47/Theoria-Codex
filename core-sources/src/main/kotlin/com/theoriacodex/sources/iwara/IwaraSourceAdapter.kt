@@ -1,9 +1,6 @@
 package com.theoriacodex.sources.iwara
 
 import com.google.gson.Gson
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import com.theoriacodex.domain.adapter.AccountProfileSourceAdapter
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.Page
@@ -27,10 +24,11 @@ import com.theoriacodex.sources.common.durationFieldMs
 import com.theoriacodex.sources.common.firstDurationMs
 import com.theoriacodex.sources.common.intValue
 import com.theoriacodex.sources.common.matchesChallenge
-import com.theoriacodex.sources.common.optionalJsonArray
+import com.theoriacodex.sources.common.objects
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.parseJsonElement
 import com.theoriacodex.sources.common.parseJsonObject
+import com.theoriacodex.sources.common.parseJsonOrNull
 import com.theoriacodex.sources.common.parseOffsetDateTimeMs
 import com.theoriacodex.sources.common.requestWithChallengeFallback
 import com.theoriacodex.sources.common.requireSuccess
@@ -43,6 +41,8 @@ import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.http.buildUrl
 import com.theoriacodex.sources.media.inferMimeFromUrl
 import java.net.URI
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 class IwaraSourceAdapter(
     private val httpClient: SourceHttpClient,
@@ -106,9 +106,8 @@ class IwaraSourceAdapter(
                 "page" to "0",
             ),
         )
-        response.optionalJsonArray("results")
-            ?.mapNotNull { element ->
-                val tag = element.takeIf(JsonElement::isJsonObject)?.asJsonObject ?: return@mapNotNull null
+        response.objects("results")
+            .mapNotNull { tag ->
                 val text = tag.stringValue("id").orEmpty().trim()
                 if (text.isBlank()) return@mapNotNull null
                 TagSuggestion(
@@ -117,11 +116,10 @@ class IwaraSourceAdapter(
                     count = null,
                 )
             }
-            ?.filter { suggestion ->
+            .filter { suggestion ->
                 suggestion.text.contains(normalized, ignoreCase = true)
             }
-            ?.take(limit)
-            .orEmpty()
+            .take(limit)
     }
 
     override suspend fun resolvePost(id: PostId): Post? = sourceCall {
@@ -131,7 +129,7 @@ class IwaraSourceAdapter(
             query = emptyMap(),
         )
         if (response.statusCode == 404) return@sourceCall null
-        val root = parseJsonObject(response.body, gson, "Iwara")
+        val root = parseJsonObject(response.body, "Iwara")
         val parsed = parseVideoPost(root) ?: return@sourceCall null
         val resolvedMedia = root.stringValue("fileUrl")
             ?.trim()
@@ -153,13 +151,14 @@ class IwaraSourceAdapter(
         creator.source == SourceKey.IWARA && (!creator.uploadsQuery.isNullOrBlank() || !creator.profileId.isNullOrBlank())
 
     override suspend fun creatorFromLink(linkedId: String): CreatorProfile? = sourceCall {
-        parseCreator(requestProfile(linkedId.percentEncode())?.optionalJsonObject("user"))
+        val profile = requestProfile(linkedId.percentEncode())?.let { parseJsonObject(it, "Iwara") }
+        parseCreator(profile?.optionalJsonObject("user"))
     }
 
-    private suspend fun requestProfile(username: String): JsonObject? =
+    private suspend fun requestProfile(username: String): String? =
         request(url = "$IWARA_API_BASE/profile/$username", query = emptyMap())
             .takeUnless { it.statusCode == 404 }
-            ?.let { parseJsonObject(it.body, gson, "Iwara") }
+            ?.body
 
     override suspend fun searchCreatorPosts(
         creator: CreatorProfile,
@@ -179,9 +178,9 @@ class IwaraSourceAdapter(
     override suspend fun accountDetails(creator: CreatorProfile): AccountDetails? = sourceCall {
         val userId = creator.profileId?.trim()?.takeIf { it.isNotBlank() && creator.source == SourceKey.IWARA } ?: return@sourceCall null
         val username = iwaraUsername(creator) ?: return@sourceCall null
-        val profile = requestProfile(username) ?: return@sourceCall null
-        val followers = requestJsonObject(url = "$IWARA_API_BASE/user/$userId/followers", query = mapOf("limit" to "1"))
-        parseIwaraAccountDetails(profile, followers.intValue("count"))
+        val profile = requestProfile(username)?.let { parseJsonObject(it, gson, "Iwara") } ?: return@sourceCall null
+        val followers = request(url = "$IWARA_API_BASE/user/$userId/followers", query = mapOf("limit" to "1"))
+        parseIwaraAccountDetails(profile, parseJsonObject(followers.body, gson, "Iwara").intValue("count"))
     }
 
     override suspend fun accountPosts(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> = sourceCall {
@@ -223,7 +222,7 @@ class IwaraSourceAdapter(
         query: Map<String, String>,
     ): JsonObject {
         val response = request(url = url, query = query)
-        return parseJsonObject(response.body, gson, "Iwara")
+        return parseJsonObject(response.body, "Iwara")
     }
 
     private suspend fun request(
@@ -276,7 +275,7 @@ class IwaraSourceAdapter(
         }
         candidate.indices
             .filter { candidate[it] == '{' || candidate[it] == '[' }
-            .firstNotNullOfOrNull { start -> candidate.substring(start).trim().takeIf { runCatching { JsonParser.parseString(it) }.isSuccess } }
+            .firstNotNullOfOrNull { start -> candidate.substring(start).trim().takeIf { parseJsonOrNull(it) != null } }
             ?.let { return it }
         throw SourceAdapterException(
             reason = SourceFailureReason.PARSE,
@@ -295,10 +294,8 @@ class IwaraSourceAdapter(
         fallbackMime: String?,
     ): ImageRef? {
         val response = request(url = fileUrl, query = emptyMap())
-        val root = parseJsonElement(response.body, gson, "Iwara")
-        if (!root.isJsonArray) return null
-        val variants = root.asJsonArray.mapNotNull { element ->
-            val variant = element.takeIf(JsonElement::isJsonObject)?.asJsonObject ?: return@mapNotNull null
+        val root = parseJsonElement(response.body, "Iwara") as? JsonArray ?: return null
+        val variants = root.objects().mapNotNull { variant ->
             val src = variant.optionalJsonObject("src")
             val resolvedUrl = src?.stringValue("view")
                 ?.trim()
@@ -360,9 +357,7 @@ class IwaraSourceAdapter(
     }
 
     private fun parseResultItems(root: JsonObject): List<JsonObject> {
-        return root.optionalJsonArray("results")
-            ?.mapNotNull { element -> element.takeIf(JsonElement::isJsonObject)?.asJsonObject }
-            .orEmpty()
+        return root.objects("results")
     }
 
     private fun parseVideoPost(raw: JsonObject): Post? {
@@ -373,7 +368,7 @@ class IwaraSourceAdapter(
         val embedUrl = raw.stringValue("embedUrl")?.trim().takeUnless { it.isNullOrBlank() }
         if (file == null && embedUrl != null) return null
         val preview = ImageRef(
-            url = customThumbnail?.let(::iwaraAssetUrl)
+            url = customThumbnail?.let { iwaraAssetUrl(it.stringValue("id"), it.stringValue("name")) }
                 ?: file?.stringValue("id")?.let { fileId ->
                     buildVideoThumbnailUrl(
                         fileId = fileId,
@@ -419,13 +414,9 @@ class IwaraSourceAdapter(
     }
 
     private fun parseTags(raw: JsonObject): List<String> {
-        return raw.optionalJsonArray("tags")
-            ?.mapNotNull { element ->
-                element.takeIf(JsonElement::isJsonObject)?.asJsonObject?.stringValue("id")
-                    ?.trim()
-                    ?.takeIf(String::isNotBlank)
-            }
-            .orEmpty()
+        return raw.objects("tags").mapNotNull { tag ->
+            tag.stringValue("id")?.trim()?.takeIf(String::isNotBlank)
+        }
     }
 
     private fun parseCreator(user: JsonObject?): CreatorProfile? {
@@ -483,9 +474,9 @@ class IwaraSourceAdapter(
 
 }
 
-internal fun iwaraAssetUrl(asset: JsonObject): String? {
-    val assetId = asset.stringValue("id")?.trim().takeUnless { it.isNullOrBlank() } ?: return null
-    val fileExt = asset.stringValue("name")
+internal fun iwaraAssetUrl(id: String?, name: String?): String? {
+    val assetId = id?.trim().takeUnless { it.isNullOrBlank() } ?: return null
+    val fileExt = name
         ?.substringAfterLast('.', "")
         ?.trim()
         ?.lowercase()

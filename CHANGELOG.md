@@ -45,6 +45,7 @@
 
 ### Changed
 
+- GIFs you scroll back to are loaded again far less often: up to 256 of them, 512 MB in all, stay on the phone, up from 64 and 128 MB.
 - Saving a Pixiv animation as a video finishes faster, with the same picture and timing.
 - Hitomi searches that narrow results with several tags or excluded tags load each page faster.
 - Clearing History while a source filter is active now asks for confirmation before clearing all sources.
@@ -56,7 +57,7 @@
 - Refreshing the Series tab no longer posts new-chapter notifications itself; the next background check does.
 - Search is one icon button at the start of every Codex's chip row (Codices, Likes, Followed, Searches and Library search), replacing the Tags chip, and sits in Library › Codices' header as the same button, searching that Codex or your whole Library. Library › Codices' Sort is now an icon.
 - Opening or picking a Codex file now asks "Import “name”?" with its post count before anything is saved, and always adds it as a new Codex.
-- Animated only set on a Codex's page or Library search now carries into the Viewer, so Similar in Library and other trails opened from there show only animated posts too.
+- Animated only set on a Codex's page or Library search now carries into the Viewer, also when you open a post from the Likes, Followed or Searches shelf in Library › Saved, so Similar in Library and other trails opened from there show only animated posts too.
 - When several links, Codex files or shared images arrive before you get to them, such as while App Lock is on, only the latest one opens.
 - Chosen Codex tag filters stay selected when the Codex no longer has a matching post, instead of being silently removed.
 - Save-to-Codex suggestions and the Codex picker now favour Codices whose posts look like the one you're saving, alongside its tags.
@@ -76,6 +77,7 @@
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
+- New Hitomi searches no longer show newly uploaded galleries that have an excluded tag, or miss new ones with a second tag, after the app has been open for a while.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
 - After the phone's clock was set back, automatic backup could stop, or delete the backup it had just saved. It could also stop after one backup timed out.
 - Settings could show Pixiv as not connected right after you signed in.

@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.gelbooru
 
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.model.CommentHint
 import com.theoriacodex.domain.model.PostComment
 import com.theoriacodex.sources.common.booleanValue
@@ -9,6 +8,7 @@ import com.theoriacodex.sources.common.intValue
 import com.theoriacodex.sources.common.parseBooruDateTimeMs
 import com.theoriacodex.sources.common.parseHtml
 import com.theoriacodex.sources.common.parseXml
+import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node

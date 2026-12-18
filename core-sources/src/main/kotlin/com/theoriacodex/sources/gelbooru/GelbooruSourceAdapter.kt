@@ -2,8 +2,6 @@ package com.theoriacodex.sources.gelbooru
 
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.adapter.AnimatedSearchTerm
-import com.google.gson.Gson
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.adapter.AccountProfileSourceAdapter
 import com.theoriacodex.domain.adapter.CommentsSourceAdapter
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
@@ -45,6 +43,7 @@ import com.theoriacodex.sources.common.longValue
 import com.theoriacodex.sources.common.mimeFromUrlOrExt
 import com.theoriacodex.sources.common.normalizeBooruTag
 import com.theoriacodex.sources.common.objectList
+import com.theoriacodex.sources.common.objects
 import com.theoriacodex.sources.common.originUrlOrNull
 import com.theoriacodex.sources.common.parseJsonArray
 import com.theoriacodex.sources.common.parseJsonElement
@@ -53,6 +52,9 @@ import com.theoriacodex.sources.common.getChecked
 import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.credentials.UserApiKeyCredentialLookup
 import com.theoriacodex.sources.http.SourceHttpClient
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 fun GelbooruSourceAdapter(
     site: GelbooruSite,
@@ -78,7 +80,6 @@ private class GelbooruFamilyAdapter(
     private val site: GelbooruSite,
     private val httpClient: SourceHttpClient,
     private val credentials: UserApiKeyCredentialLookup,
-    private val gson: Gson = Gson(),
 ) : GelbooruFamilySourceAdapter, CreatorPostsSourceAdapter, RelatedPostsSourceAdapter {
     override val sourceKey = site.source
 
@@ -225,7 +226,7 @@ private class GelbooruFamilyAdapter(
     }
 
     private suspend fun autocompleteFrom(url: String, prefix: String, limit: Int): List<TagSuggestion> =
-        parseAutocompleteSuggestions(request(url, mapOf("q" to prefix)), gson, site.label).take(limit)
+        parseAutocompleteSuggestions(request(url, mapOf("q" to prefix)), site.label).take(limit)
 
     override suspend fun resolvePost(id: PostId): Post? = sourceCall {
         if (id.source != sourceKey) return@sourceCall null
@@ -329,8 +330,8 @@ private class GelbooruFamilyAdapter(
 
     private fun parseItems(body: String, envelopeKey: String): List<JsonObject> {
         if (body.isBlank()) return emptyList()
-        val root = parseJsonElement(body = body, gson = gson, errorLabel = site.label)
-        if (root.isJsonPrimitive) {
+        val root = parseJsonElement(body = body, errorLabel = site.label)
+        if (root is JsonPrimitive && root !is JsonNull) {
             throw SourceAdapterException(
                 reason = SourceFailureReason.PARSE,
                 message = "${site.label} returned malformed JSON",
@@ -398,9 +399,8 @@ private class GelbooruFamilyAdapter(
 fun normalizeGelbooruMediaUrl(rawUrl: String?): String? =
     httpsMediaUrl(rawUrl)?.replaceFirst(GELBOORU_NUMBERED_VIDEO_CDN_PREFIX, "https://gelbooru.com/")
 
-internal fun parseAutocompleteSuggestions(body: String, gson: Gson, siteLabel: String): List<TagSuggestion> =
-    parseJsonArray(body, gson, "$siteLabel autocomplete").mapNotNull { item ->
-        val obj = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+internal fun parseAutocompleteSuggestions(body: String, siteLabel: String): List<TagSuggestion> =
+    parseJsonArray(body, "$siteLabel autocomplete").objects().mapNotNull { obj ->
         val text = obj.stringValue("value")?.let(::decodeHtmlEntities)?.trim().orEmpty()
         if (text.isBlank()) return@mapNotNull null
         TagSuggestion(text = text, type = "tag", count = parseTrailingCount(obj.get("label").asStringOrNull()))
