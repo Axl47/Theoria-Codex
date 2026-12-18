@@ -4,6 +4,7 @@
 
 ### Added
 
+- Choose the languages you read under Languages on the Extensions page. Get extensions shows them as your languages, and extensions you turn on from then on start with them on; the ones already on keep theirs.
 - Check on Wi-Fi only, under Check for updates in Settings, holds the background check for series, followed creators and saved searches until you are on an unmetered network.
 - Tap the left or right edge of a multi-page post to turn its page, as in series chapters. On moving pages a tap still shows or hides the controls.
 - Play next and Add to queue are in the post menu. Open Up next to change the order or remove posts. The Viewer thumbnails follow the queue, including posts from other sources. The queue lasts until the app closes.
