@@ -115,7 +115,7 @@ class SourceRequestTableTest {
 pixiv 400 -> UNKNOWN "Temporary error. Try again." via GET https://app-api.pixiv.net/v1/illust/detail {illust_id=42} [Accept-Language, Authorization]
 pixiv 401 -> AUTH_EXPIRED "Pixiv token refresh failed (401)" via GET https://app-api.pixiv.net/v1/illust/detail {illust_id=42} [Accept-Language, Authorization] , POST https://oauth.secure.pixiv.net/auth/token [client_id, client_secret, grant_type, refresh_token] []
 pixiv 403 -> AUTH_EXPIRED "Pixiv token refresh failed (403)" via GET https://app-api.pixiv.net/v1/illust/detail {illust_id=42} [Accept-Language, Authorization] , POST https://oauth.secure.pixiv.net/auth/token [client_id, client_secret, grant_type, refresh_token] []
-pixiv 404 -> UNKNOWN "Temporary error. Try again." via GET https://app-api.pixiv.net/v1/illust/detail {illust_id=42} [Accept-Language, Authorization]
+pixiv 404 -> ok via GET https://app-api.pixiv.net/v1/illust/detail {illust_id=42} [Accept-Language, Authorization]
 pixiv 429 -> RATE_LIMITED "Pixiv request failed (429)" via GET https://app-api.pixiv.net/v1/illust/detail {illust_id=42} [Accept-Language, Authorization]
 pixiv 500 -> NETWORK "Pixiv request failed (500)" via GET https://app-api.pixiv.net/v1/illust/detail {illust_id=42} [Accept-Language, Authorization]
 pixiv 503 -> NETWORK "Pixiv request failed (503)" via GET https://app-api.pixiv.net/v1/illust/detail {illust_id=42} [Accept-Language, Authorization]
