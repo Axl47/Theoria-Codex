@@ -53,7 +53,7 @@ class FileMirrorIndex(private val maxListed: Int = MAX_LISTED_POSTS) {
     private fun learnPost(post: LearnedPost, stored: Boolean): Boolean {
         galleryOf[post.id] = post.gallery
         if (post.gallery) pictureOf.remove(post.id)?.let { pictures.remove(post.id, it) }
-        val picture = if (post.gallery) null else post.picture ?: storedPictures[post.id]
+        val picture = post.picture ?: storedPictures[post.id].takeUnless { post.gallery }
         return learnOne(post.id, post.file, picture, stored)
     }
 
