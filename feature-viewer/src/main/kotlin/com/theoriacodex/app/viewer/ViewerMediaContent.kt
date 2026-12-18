@@ -34,6 +34,7 @@ internal fun ViewerMediaContent(
     pixivUgoiraClient: PixivUgoiraClient?,
     modifier: Modifier,
     onRequestMediaRecovery: ViewerMediaRecoveryRequest?,
+    onDecodedMotion: (Boolean?) -> Unit = {},
 ) {
     when (kind) {
         ViewerMediaKind.UGOIRA -> if (pixivUgoiraClient != null) PixivUgoiraPlayer(
@@ -79,6 +80,7 @@ internal fun ViewerMediaContent(
             modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
             controls = controls, events = events, imageSession = imageSession,
             onImageRecovery = onRequestMediaRecovery?.let { recovery -> recovery::ask },
+            onDecodedMotion = onDecodedMotion,
         )
     }
 }

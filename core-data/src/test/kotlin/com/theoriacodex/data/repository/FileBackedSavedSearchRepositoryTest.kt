@@ -43,15 +43,26 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
     }
 
     @Test
-    fun `pinning same execution updates its name while distinct source order stays separate`() = runTest {
+    fun `saving a search that replays as a pin renames that pin and keeps its stored search (ADR 0218)`() = runTest {
         val repository = FileBackedSavedSearchRepository(tempDir("pin-identity"))
         val first = repository.save("First", execution())
-        val renamed = repository.save("Second", execution().copy(searchedAtEpochMs = 400))
-        repository.save("Different order", execution().copy(sources = execution().sources.reversed()))
+        val renamed = repository.save("Second", execution().copy(queryHash = "rehashed", sources = execution().sources.reversed()))
 
-        assertEquals(first.id, renamed.id)
-        assertEquals(2, repository.observeSavedSearches().first().size)
-        assertEquals("Second", repository.observeSavedSearches().first().last().name)
+        assertEquals(first.copy(name = "Second"), renamed)
+        assertEquals(listOf(renamed), repository.observeSavedSearches().first())
+    }
+
+    @Test
+    fun `duplicate pins stored before the single rule stay as they are, and a save renames the first (ADR 0218)`() = runTest {
+        val directory = tempDir("pin-duplicates")
+        val older = SavedSearchEntry("older", "Older", execution().copy(queryHash = "older"), 100)
+        val newer = SavedSearchEntry("newer", "Newer", execution().copy(sources = execution().sources.reversed()), 200)
+        FileBackedSavedSearchRepository(directory).replaceAll(listOf(newer, older))
+        val repository = FileBackedSavedSearchRepository(directory)
+
+        repository.save("Renamed", older.search)
+
+        assertEquals(listOf(newer.copy(name = "Renamed"), older), repository.observeSavedSearches().first())
     }
 
     @Test
@@ -74,7 +85,7 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
         val directory = tempDir("pin-bound")
         val repository = FileBackedSavedSearchRepository(directory)
         val entries = List(MAX_SAVED_SEARCHES) { index ->
-            SavedSearchEntry("id-$index", "Search $index", execution().copy(queryHash = "query-$index"), 1)
+            SavedSearchEntry("id-$index", "Search $index", distinctSearch(index), 1)
         }
         repository.replaceAll(entries)
 
@@ -210,7 +221,7 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
         val repository = FileBackedSavedSearchRepository(directory)
         coroutineScope {
             repeat(12) { index ->
-                launch(Dispatchers.Default) { repository.save("Search $index", execution().copy(queryHash = "query-$index")) }
+                launch(Dispatchers.Default) { repository.save("Search $index", distinctSearch(index)) }
             }
         }
         val entries = repository.observeSavedSearches().first()
@@ -224,7 +235,7 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
     fun `update replaces only the search, keeps id name date and place, and survives restart (ADR 0218)`() = runTest {
         val directory = tempDir("pin-update")
         val repository = FileBackedSavedSearchRepository(directory, now = { 300 })
-        val older = repository.save("Older", execution().copy(queryHash = "older"))
+        val older = repository.save("Older", distinctSearch(0))
         val edited = repository.save("Edited", execution())
         val newer = execution().copy(query = execution().query.withIncludeTermsAsRequired(listOf(SearchTerm("night"))), queryHash = "night")
 
@@ -258,6 +269,23 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
         assertFalse(execution().replaysAs(unified))
     }
 
+    @Test
+    fun `the replay key keeps term order and spelling, and reads the same between versions (ADR 0306)`() {
+        fun including(vararg tags: String) = RecentSearchEntry(
+            Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(tags.map { SearchTerm(it) }), "h", 1,
+        )
+        val search = including("a", "B")
+
+        assertEquals(KEY_OF_A_AND_B, search.replayKey())
+        assertFalse(including("B", "a").replayKey() == search.replayKey())
+        assertFalse(including("a", "b").replayKey() == search.replayKey())
+    }
+
+    private fun distinctSearch(index: Int) = execution().copy(
+        query = execution().query.withIncludeTermsAsRequired(listOf(SearchTerm("term-$index"))),
+        queryHash = "query-$index",
+    )
+
     private fun execution() = RecentSearchEntry(
         query = sampleQuery().copy(mode = QueryMode.Unified),
         queryHash = "multi-search",
@@ -266,6 +294,8 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
         sources = listOf(SourceKey.GELBOORU, SourceKey.PIXIV),
     )
 }
+
+private const val KEY_OF_A_AND_B = "aed3838712fa1183695fa610ae4a143bbebd9280c058013cbc54955fdb5d321a"
 
 internal fun goldenPinnedSearchesFile(): String = checkNotNull(
     FileBackedSavedSearchRepositoryTest::class.java.classLoader.getResource("golden/pinned-searches/gson-written.json"),

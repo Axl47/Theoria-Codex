@@ -35,8 +35,7 @@ interface CodexRepository {
     suspend fun editSmartRule(codexId: String, edit: SmartRuleEdit): Boolean
     suspend fun renameCodex(codexId: String, name: String)
     suspend fun setAutomaticTag(codexId: String, tag: CodexAutomaticTag, enabled: Boolean)
-    suspend fun deleteCodexForUndo(codexId: String): DeletedCodexSnapshot?
-    suspend fun restoreDeletedCodex(snapshot: DeletedCodexSnapshot)
+    suspend fun deleteCodex(codexId: String): Boolean
     suspend fun deleteCodexIfEmpty(codexId: String): Boolean
     fun observeCodexItems(codexId: String): Flow<List<CodexItem>>
     suspend fun codexItems(codexIds: Set<String>): List<CodexItem> =
@@ -56,6 +55,7 @@ interface CodexRepository {
         }
     fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> = observeLibrarySnapshot(scope).map { it.posts }.distinctUntilChanged()
     fun releaseLibrarySnapshot() = Unit
+    suspend fun releaseOrphanedPosts() = Unit
     suspend fun getPost(postId: com.theoriacodex.domain.model.PostId): Post?
     suspend fun addItems(codexId: String, posts: List<Post>): Int
     suspend fun addItem(codexId: String, post: Post) {
@@ -67,13 +67,6 @@ interface CodexRepository {
     suspend fun removeItems(codexId: String, postIds: Set<PostId>)
     suspend fun restoreItems(items: List<CodexItem>, posts: List<Post>)
 }
-
-data class DeletedCodexSnapshot(
-    val codex: Codex,
-    val position: Int,
-    val items: List<CodexItem>,
-    val posts: List<Post>,
-)
 
 data class ClearedLikesSnapshot(
     val items: List<CodexItem>,
@@ -523,6 +516,7 @@ data class AppSettings(
     val oldSearchBar: Boolean = false,
     val seriesUpdateInterval: SeriesUpdateInterval = SeriesUpdateInterval.HOURS_12,
     val seriesDeleteAfterReading: Boolean = false,
+    val checkUpdatesOnWifiOnly: Boolean = false,
     val codexLibrarySort: CodexLibrarySort = CodexLibrarySort.MANUAL,
     val followedCreators: List<FollowedCreator> = emptyList(),
     val creatorAliases: List<List<CreatorProfile>> = emptyList(),
@@ -642,7 +636,7 @@ data class SearchAnimationFilterRestoreState(
     @SerialName("durationMaxBucket") val durationMaxBucket: Int = 25,
 )
 
-interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore {
+interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore, LeftUnfiledStore {
     suspend fun setLastTab(route: String)
     suspend fun getLastTab(): String?
 
@@ -651,6 +645,7 @@ interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHid
 
     fun observeSavedSearchNewPosts(): Flow<SavedSearchNewPosts>
     suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts)
+    suspend fun followSavedSearches(queries: Map<String, String>)
     suspend fun setSearchScrollState(queryHash: String, state: SearchScrollState)
     suspend fun getSearchScrollState(queryHash: String): SearchScrollState?
     suspend fun setFeedFabRestoreState(contextKey: String, state: FeedFabRestoreState)
@@ -662,6 +657,11 @@ interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHid
 interface InProgressHiddenStore {
     fun observeInProgressHidden(): Flow<Map<String, String>>
     suspend fun updateInProgressHidden(transform: (Map<String, String>) -> Map<String, String>)
+}
+
+interface LeftUnfiledStore {
+    fun observeLeftUnfiled(): Flow<Set<String>>
+    suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>)
 }
 
 interface SwitchSourceSkips {

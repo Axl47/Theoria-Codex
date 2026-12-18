@@ -88,7 +88,7 @@ class RoomVisualSimilarityStorageTest {
 
         assertEquals(mapOf(id("hashed") to 94L), signatures.observePictureHashes().first())
         assertEquals(setOf(id("waiting"), id("liked")), signatures.libraryPostsWithoutSignature(limit = 10).map(Post::id).toSet())
-        library.removeItems(codex.codexId, setOf(id("hashed")))
+        library.deleteCodex(codex.codexId)
         assertTrue(signatures.observePictureHashes().first().isEmpty())
     }
 
@@ -145,6 +145,36 @@ class RoomVisualSimilarityStorageTest {
         now += 10 * PREVIEW_RETRY_MS
         assertEquals(listOf(id("new")), signatures.libraryPostsWithoutSignature(limit = 10).map(Post::id))
         assertEquals(mapOf(id("offline") to 7L), signatures.observePictureHashes().first())
+    }
+
+    @Test fun `the earliest retry of a failed Library preview is a day after its latest failure, counting failures still resting when the run began (ADR 0094)`() = runTest {
+        val library = RoomCodexLikesRepository(database)
+        var now = 1_000L
+        val signatures = RoomVisualSignatureRepository(database, clock = { now })
+        val codex = library.ensureCodex("saved", "Saved")
+        library.addItems(codex.codexId, listOf(post("offline"), post("flaky"), post("removed")))
+        assertEquals(null, signatures.previewRetryWait(now))
+
+        signatures.failPreviews(listOf(id("removed")))
+        library.removeItems(codex.codexId, setOf(id("removed")))
+        assertEquals(null, signatures.previewRetryWait(now))
+        signatures.failPreviews(listOf(id("offline")))
+        now += 60_000L
+        signatures.failPreviews(listOf(id("flaky")))
+        assertEquals(PREVIEW_RETRY_MS - 60_000L, signatures.previewRetryWait(now))
+
+        now += PREVIEW_RETRY_MS - 60_000L
+        val run = now
+        assertEquals(listOf(id("offline")), signatures.libraryPostsWithoutSignature(limit = 10).map(Post::id))
+        signatures.failPreviews(listOf(id("offline")))
+        now += 2 * 60_000L
+        assertEquals(-60_000L, signatures.previewRetryWait(run))
+        assertEquals(PREVIEW_RETRY_MS - 2 * 60_000L, signatures.previewRetryWait(now))
+
+        assertEquals(listOf(id("flaky")), signatures.libraryPostsWithoutSignature(limit = 10).map(Post::id))
+        signatures.putHashes(mapOf(id("flaky") to 7L))
+        now += PREVIEW_RETRY_MS
+        assertEquals(null, signatures.previewRetryWait(now))
     }
 
     @Test fun `a still analysis awaiting frames is listed until its frames are read or its reads run out (ADR 0017, 0094)`() = runTest {
@@ -243,7 +273,7 @@ class RoomVisualSimilarityStorageTest {
         library.addItems(codex.codexId, listOf(post("gone")))
         signatures.putVision(listOf(vision("gone", "m1", tags = listOf(tag("x", 0.5f)))))
 
-        library.removeItems(codex.codexId, setOf(id("gone")))
+        library.deleteCodex(codex.codexId)
 
         assertTrue(signatures.predictedTags("m1").isEmpty())
         assertNull(database.openHelper.readableDatabase.query("SELECT 1 FROM post_visual_signatures").use { if (it.moveToFirst()) 1 else null })

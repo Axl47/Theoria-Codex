@@ -202,6 +202,14 @@ class ResultRefTest(unittest.TestCase):
         self.commit({gate.APP_BUILD: 'versionCode = 2\nversionName = "1.0.1"\n', "release-notes/v1.0.1.md": "n"})
         self.assertEqual(0, self.gate("has", "release"))
 
+    def test_same_key_leaves_out_the_parent_result_of_a_version_bump(self) -> None:
+        self.gate("record", "release")
+        self.commit({"README.md": "docs"})
+        self.assertEqual(0, self.gate("has", "--same-key", "release"))
+        self.commit({gate.APP_BUILD: 'versionCode = 2\nversionName = "1.0.1"\n', "release-notes/v1.0.1.md": "n"})
+        self.assertEqual(0, self.gate("has", "release"))
+        self.assertEqual(1, self.gate("has", "--same-key", "release"))
+
     def test_moving_a_checked_file_into_the_release_notes_needs_a_new_result(self) -> None:
         self.commit({"docs/adr/0001-rule.md": "rule"})
         self.gate("record", "check")

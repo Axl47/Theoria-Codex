@@ -65,9 +65,13 @@ internal class ScrubPreviewPlayer(
 
         override fun onTracksChanged(tracks: Tracks) = index()
 
-        override fun onPlayerError(error: PlaybackException) {
-            pending?.completeExceptionally(error)
-            pending = null
+        override fun onPlayerError(error: PlaybackException) = fail(error)
+
+        override fun onIsLoadingChanged(isLoading: Boolean) {
+            val timeline = player.currentTimeline
+            if (isLoading || timeline.isEmpty) return
+            val window = timeline.getWindow(0, Timeline.Window())
+            if (!window.isPlaceholder && !window.isSeekable && window.durationUs == C.TIME_UNSET) fail(IllegalStateException("The stream gives no length"))
         }
     }
 
@@ -158,6 +162,11 @@ internal class ScrubPreviewPlayer(
             val generation = renders.generation
             main.post { if (!released) frames.onSettled(next.token, generation)?.let(::deliver) }
         }.setLooper(player.playbackLooper).send()
+    }
+
+    private fun fail(error: Exception) {
+        pending?.completeExceptionally(error)
+        pending = null
     }
 
     private fun deliver(frame: ScrubFrame) {

@@ -25,6 +25,8 @@ internal data class UiRestoreStoreRecord(
     val unitAlerts: Map<String, UnitAlert> = emptyMap(),
     @SerialName("inProgressHidden")
     val inProgressHidden: Map<String, String> = emptyMap(),
+    @SerialName("leftUnfiled")
+    val leftUnfiled: List<String> = emptyList(),
 ) {
     fun toMemoryState(): PersistedUiRestoreState {
         return PersistedUiRestoreState(
@@ -41,6 +43,7 @@ internal data class UiRestoreStoreRecord(
             switchSourceSkipped = switchSourceSkipped.mapNotNullTo(LinkedHashSet(), SourceKey::parse),
             unitAlerts = unitAlerts,
             inProgressHidden = inProgressHidden,
+            leftUnfiled = leftUnfiled.toCollection(LinkedHashSet()),
         )
     }
 
@@ -58,6 +61,7 @@ internal data class UiRestoreStoreRecord(
                 switchSourceSkipped = state.switchSourceSkipped.map(SourceKey::id),
                 unitAlerts = state.unitAlerts,
                 inProgressHidden = state.inProgressHidden,
+                leftUnfiled = state.leftUnfiled.toList(),
             )
         }
     }
@@ -73,6 +77,7 @@ internal data class PersistedUiRestoreState(
     val switchSourceSkipped: Set<SourceKey> = emptySet(),
     val unitAlerts: Map<String, UnitAlert> = emptyMap(),
     val inProgressHidden: Map<String, String> = emptyMap(),
+    val leftUnfiled: Set<String> = emptySet(),
 )
 
 @Serializable

@@ -33,9 +33,7 @@ import androidx.lifecycle.ViewModel
 import androidx.navigation.compose.rememberNavController
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
-import com.theoriacodex.app.checks.resetSearch
 import com.theoriacodex.app.codex.SavedSearchActions
-import com.theoriacodex.app.codex.resetSavedSearchNewPosts
 import com.theoriacodex.app.codex.CodexCommandViewModel
 import com.theoriacodex.app.codex.CodexSaveViewModel
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
@@ -126,6 +124,7 @@ internal class RouteOwners : ViewModel() {
     val forYou = RouteOwnerSlot<ForYouDeckViewModel>()
     val creator = RouteOwnerSlot<CreatorProfileViewModel>()
     val viewer = RouteOwnerSlot<ViewerViewModel>()
+    val searchSaves = SearchSaveMemory()
 
     fun searchFor(entry: NavBackStackEntry?): SearchScope {
         val id = entry?.searchOrigin ?: return home
@@ -175,9 +174,7 @@ internal class HomeNavigation(
 }
 
 @Stable
-internal class PendingCodexSave {
-    val searchSaves = SearchSaveMemory()
-
+internal class PendingCodexSave(val searchSaves: SearchSaveMemory) {
     var visible by mutableStateOf(false)
         private set
     var posts by mutableStateOf<List<Post>>(emptyList())
@@ -260,7 +257,7 @@ internal class ShellOwners(
 private fun rememberShellOwners(container: TheoriaAppContainer, appContext: Context): ShellOwners {
     val data = container.data
     val workflows = container.workflows
-    val savedSearches = viewModel(key = "saved-searches") { SavedSearchViewModel(data.savedSearches) { id -> data.uiRestoreRepository.resetSavedSearchNewPosts(id); data.resetSearch(id) } }
+    val savedSearches = viewModel(key = "saved-searches") { SavedSearchViewModel(data.savedSearches) }
     val siteChecks = viewModel(key = "site-checks") {
         val app = appContext as? TheoriaApplication
         SiteChecks(
@@ -752,7 +749,7 @@ internal fun rememberTheoriaShell(
     val transfers = rememberLibraryTransferTools(container) { snackbarHostState.showSnackbar(it) }
     val owners = rememberShellOwners(container, appContext)
     val codexImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) owners.codexImports.start(uri.toString())
+        if (uri != null) ShellDeliveries(appShellOwner, owners.codexImports).openPicked(uri.toString())
     }
     val savedSearches = owners.savedSearches.savedSearches.collectAsStateWithLifecycle()
     val pendingLikePostIds = owners.postMutations.pendingLikePostIds.collectAsStateWithLifecycle()
@@ -760,7 +757,7 @@ internal fun rememberTheoriaShell(
     val pendingCreatorProfile = rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf<CreatorProfile?>(null) }
     val pagerState = rememberPagerState(initialPage = restoredHomeTab(homeTabRoute.value).ordinal) { TopLevelDestination.entries.size }
     val routes = viewModel<RouteOwners>()
-    val pendingSave = remember { PendingCodexSave() }
+    val pendingSave = remember { PendingCodexSave(routes.searchSaves) }
     val overlays = remember { ShellOverlays() }
     val navigation = remember(navController, pagerState) { HomeNavigation(navController, homeTabRoute, pagerState, scope) }
     return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, navigation) {

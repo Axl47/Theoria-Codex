@@ -154,7 +154,7 @@ class VideoPlaybackInfrastructure(
         LeastRecentlyUsedCacheEvictor(VIDEO_PLAYBACK_CACHE_MAX_BYTES),
         VideoCacheDatabaseProvider(appContext),
     )
-    private val transfers = VideoTransfers(
+    internal val transfers = VideoTransfers(
         speculative, appContext::allowsVideoPrefetch, appContext.mediaNetworkMeteredChanges(), runTransfer = ::runTransfer,
     )
     private val sharedFactories = SharedVideoFactories(
@@ -279,10 +279,10 @@ class VideoPlaybackInfrastructure(
     private suspend fun runTransfer(work: VideoTransfers.Transfer): ViewerPrefetchResult {
         val request = work.request
         val key = work.key
-        if (!request.usesSharedCache() || work.reason == VideoDemand.PRESS || work.reason == VideoDemand.VIEWER_WARM) {
-            val warmed = (!request.usesSharedCache() || !cache.isFullyCached(key)) &&
-                warmer.warm(request.location, request.headers, work)
-            return ViewerPrefetchResult(if (warmed) ViewerPrefetchOutcome.WARMED else ViewerPrefetchOutcome.SKIPPED)
+        if (!request.usesSharedCache() || work.reason.warmOnly) {
+            val ready = (request.usesSharedCache() && cache.isFullyCached(key)) ||
+                warmer.warm(request.location, request.headers, work, rateLimited = work.reason != VideoDemand.NEXT_ROW_WARM)
+            return ViewerPrefetchResult(if (ready) ViewerPrefetchOutcome.WARMED else ViewerPrefetchOutcome.SKIPPED)
         }
         val spec = DataSpec.Builder()
             .setUri(videoLocationToUri(request.location)).setKey(key).setLength(work.bytes)

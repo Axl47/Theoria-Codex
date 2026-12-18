@@ -23,19 +23,20 @@ internal fun composerSavedSearches(
     closeComposer: () -> Unit = {},
 ): ComposerSavedSearches {
     val applied = appliedSearchEntry(state)
-    val current = applied?.takeIf { it.query.includeTermGroups.isNotEmpty() }
+    val saveable = applied?.takeIf { it.query.includeTermGroups.isNotEmpty() }
     val editing = state.editingSavedSearchId?.let { id -> entries.firstOrNull { it.id == id } }
     val action = when {
         editing != null -> savedSearchUpdate(state, entries, editing, applied) { saved, search -> onUpdate(saved, search); closeComposer() }
-        current != null -> ComposerSavedSearchAction.Save(
-            suggestedName = recentSearchPresentation(current).title.take(MAX_SAVED_SEARCH_NAME_LENGTH),
-            onSave = { name -> onSave(name, current) },
+        saveable != null -> ComposerSavedSearchAction.Save(
+            suggestedName = entries.firstOrNull { it.search.replaysAs(saveable) }?.name
+                ?: recentSearchPresentation(saveable).title.take(MAX_SAVED_SEARCH_NAME_LENGTH),
+            onSave = { name -> onSave(name, saveable) },
         )
         else -> null
     }
     return ComposerSavedSearches(
         entries = entries,
-        currentQueryHash = current?.queryHash,
+        current = applied,
         onOpen = { closeComposer(); onOpen(it) },
         action = action,
         onManage = onManage,

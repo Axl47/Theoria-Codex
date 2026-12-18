@@ -28,9 +28,11 @@ class CodexSaveViewModel(
         fromForYou: Boolean,
         newCollectionName: String? = null,
         profileId: String = ProfileLibraryIds.ownerOf(codexId),
+        onSaved: () -> Unit = {},
     ) {
         viewModelScope.launch {
             val result = saver.save(codexId, posts, cacheFullImage, fromForYou, newCollectionName, profileId)
+            if (result is CodexSaveResult.Success) onSaved()
             val codexName = if (result is CodexSaveResult.Success) {
                 saver.codexName(codexId) ?: newCollectionName ?: "Codex"
             } else "Codex"

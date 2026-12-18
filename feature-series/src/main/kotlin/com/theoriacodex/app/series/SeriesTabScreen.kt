@@ -1,7 +1,5 @@
 package com.theoriacodex.app.series
 
-import com.theoriacodex.app.ui.components.ScrollChromeBox
-import com.theoriacodex.app.ui.components.hidesOnScroll
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableState
@@ -24,7 +22,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.theoriacodex.app.ui.ReportLaunchContent
 import com.theoriacodex.app.ui.ScrollToTopOnTabReselect
 import com.theoriacodex.app.ui.TabBackHandler
 import com.theoriacodex.app.ui.TopLevelDestination
@@ -65,8 +66,10 @@ import com.theoriacodex.app.ui.components.CollapsingSearchChrome
 import com.theoriacodex.app.ui.components.EmptyState
 import com.theoriacodex.app.ui.components.FilterChoiceChip
 import com.theoriacodex.app.ui.components.LoadingState
+import com.theoriacodex.app.ui.components.ScrollChromeBox
 import com.theoriacodex.app.ui.components.SearchBarMinHeight
 import com.theoriacodex.app.ui.components.SettingsButton
+import com.theoriacodex.app.ui.components.hidesOnScroll
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionAlerts
 import com.theoriacodex.domain.series.Series
@@ -95,6 +98,7 @@ fun SeriesTabScreen(
     val dedicated = state.dedicated
 
     if (dedicated != null) {
+        TabBackHandler(onBack = viewModel::closeDedicatedSearch)
         DedicatedSourceSearchView(
             dedicated = dedicated,
             followedIds = content.followedIds,
@@ -353,6 +357,9 @@ private fun GlobalSearchBody(
 }
 
 @Composable
+internal fun ReportSeriesDrawn(drawn: Boolean = true) = ReportLaunchContent(TopLevelDestination.Series, drawn)
+
+@Composable
 internal fun KindFilter(chosen: SeriesKind?, onChoose: (SeriesKind?) -> Unit, modifier: Modifier = Modifier, spacing: Dp = 8.dp) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(spacing)) {
         FilterChoiceChip("All", selected = chosen == null) { onChoose(null) }
@@ -362,7 +369,6 @@ internal fun KindFilter(chosen: SeriesKind?, onChoose: (SeriesKind?) -> Unit, mo
 
 internal fun LazyGridScope.browseListing(
     browse: SeriesSourceListing,
-    run: Int,
     followedIds: Set<SeriesId>,
     onRetry: () -> Unit,
     onMore: () -> Unit,
@@ -371,11 +377,18 @@ internal fun LazyGridScope.browseListing(
     when (val listing = browse.listing) {
         SeriesListing.Loading -> fullWidth("browse-loading") { LoadingState() }
         is SeriesListing.Failed -> fullWidth("browse-failed") {
+            ReportSeriesDrawn()
             SourceLoadFailure(listing.message, browse.key, browse.name, onRetry = onRetry)
         }
         is SeriesListing.Loaded -> {
-            if (listing.series.isEmpty()) fullWidth("browse-empty") { EmptyState("No series") }
+            if (listing.series.isEmpty()) {
+                fullWidth("browse-empty") {
+                    ReportSeriesDrawn()
+                    EmptyState("No series")
+                }
+            }
             items(listing.series, key = { it.id.toString() }) { series ->
+                ReportSeriesDrawn()
                 SeriesCard(series, { open(series) }, followed = series.id in followedIds)
             }
             when {
@@ -383,7 +396,7 @@ internal fun LazyGridScope.browseListing(
                     SourceLoadFailure(LOAD_FAILED, browse.key, browse.name, onMore, compact = true)
                 }
                 listing.nextPage != null -> fullWidth("browse-more") {
-                    LaunchedEffect(run, listing.nextPage) { onMore() }
+                    LaunchedEffect(browse.generation, listing.nextPage) { onMore() }
                     LoadingState()
                 }
             }
@@ -399,7 +412,12 @@ private fun LazyListScope.searchResults(
     retry: (SourceKey) -> Unit,
     more: (SourceKey) -> Unit,
 ) {
-    if (results.isEmpty()) item(key = "search-no-sources") { EmptyState(noExtensionsOn(content.filter)) }
+    if (results.isEmpty()) {
+        item(key = "search-no-sources") {
+            ReportSeriesDrawn()
+            EmptyState(noExtensionsOn(content.filter))
+        }
+    }
     val languages = results.distinctBy { it.language }.size > 1
     results.forEach { result ->
         val listing = result.listing
@@ -412,6 +430,7 @@ private fun LazyListScope.searchResults(
         }
         item(key = "search-${result.key.id}") {
             Box(Modifier.padding(bottom = 8.dp)) {
+                ReportSeriesDrawn(drawn = listing != SeriesListing.Loading)
                 when (listing) {
                     SeriesListing.Loading -> LoadingState()
                     is SeriesListing.Failed -> SourceLoadFailure(
@@ -519,6 +538,19 @@ internal fun FailureRow(
         Text(message, Modifier.weight(1f, fill = false), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (onRetry != null) TextButton(onClick = onRetry) { Text(actionLabel) }
     }
+}
+
+@Composable
+internal fun SeriesGrid(state: LazyGridState, topPadding: Dp = 4.dp, content: LazyGridScope.() -> Unit) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(CARD_WIDTH),
+        state = state,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
 }
 
 internal fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit) {

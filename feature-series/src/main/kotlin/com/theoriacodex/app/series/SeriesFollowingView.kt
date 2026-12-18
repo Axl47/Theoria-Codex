@@ -3,20 +3,16 @@ package com.theoriacodex.app.series
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.theoriacodex.app.ui.components.hidesOnScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterList
@@ -85,6 +81,7 @@ internal fun FollowingBody(
     ScrollToTopOnSortChange(content.library.sort.takeIf { content.following != null }, grid)
     OffScreenFailuresNotice(checkRun, failed, grid, failureTools.snackbar)
     Column(Modifier.fillMaxSize()) {
+        ReportSeriesDrawn(drawn = content.following != null)
         if (content.followsAny) {
             FollowingControls(
                 content,
@@ -96,14 +93,7 @@ internal fun FollowingBody(
             )
         }
         FollowingRefreshBox(checking, finished, content.checkWords, onRefresh, Modifier.fillMaxSize()) {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(CARD_WIDTH),
-                state = grid,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            SeriesGrid(grid, topPadding = 8.dp) {
                 if (failed != null) {
                     fullWidth(CHECK_FAILED_KEY) {
                         CheckFailedCard(failed.message, onOpen = { failuresOpen = true }, onRetry = onRefresh, onDismiss = onDismissFailures)

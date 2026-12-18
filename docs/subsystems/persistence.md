@@ -62,10 +62,12 @@ read back, recovered and carried between installs.
 ### Room
 
 - The database upgrades only through explicit, tested migrations and never falls back to wiping; it migrates at
-  startup before anything writes, and a library older than schema 12 is refused and left intact.
+  startup before anything writes, and a library older than schema 25 is refused and left intact.
   [0012](../adr/0012-room-explicit-migrations.md)
 - A post is stored once; a like commits together with its system-Codex membership, and an unlike leaves no stale
   item. [0016](../adr/0016-shared-post-storage.md)
+- A removal that offers Undo never deletes the post row, which carries its picture analysis. What such a removal
+  leaves unreferenced goes at a later launch, after the first frame. [0016](../adr/0016-shared-post-storage.md)
 - `SharedPosts` is the only writer of post rows and writes sparsely: an absent field never erases stored data, and a
   row is rewritten only when its decoded value changes. Compare decoded values, never payload strings.
   [0016](../adr/0016-shared-post-storage.md) [0296](../adr/0296-the-library-is-one-incremental-snapshot.md)
@@ -90,6 +92,8 @@ read back, recovered and carried between installs.
 - Every file, Room payload and export uses `DurableJson` (its record names the exceptions), which accepts only strict
   JSON, and one malformed list entry is dropped (`decodeEachOrSkip`) while its neighbours still load.
   [0033](../adr/0033-durable-json-configuration.md)
+- A store gets its record's serializer with serializer\<Foo\>(), never Foo.serializer(), which typed Detekt
+  cannot resolve. [0316](../adr/0316-reified-serializers-for-typed-detekt.md)
 - Golden files are bytes a real build wrote. Never regenerate one to make a change pass: add a new golden, since
   `assertStoredFormat` fails for any declared property no golden holds.
   [0034](../adr/0034-golden-files-pin-stored-formats.md)
@@ -191,7 +195,7 @@ read back, recovered and carried between installs.
 - Atomic JSON files: reading positions, gallery reading modes, pinned searches, the query store, tag suggestions,
   For You lane dials, the offline and download queues, and the restore and profile-removal journals.
 - Disposable: the search first page ([feed.md](feed.md)) and the For You deck in the cache directory. Statistics
-  thumbnails are private files outside it.
+  thumbnails are private files outside it, and saved rate limits are in no-backup storage ([sources.md](sources.md)).
 - An unreadable file is kept beside the original under a name holding its size and SHA-256.
 - Backups are documents in a folder the person picks; the daily backup's schedule stays in device-local preferences.
 - Never in a backup: credentials, extension trust, verdicts, picture signatures, series pages, downloads and offline

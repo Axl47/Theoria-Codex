@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tune
@@ -167,12 +168,13 @@ internal fun ForYouFilterSheet(
 @Composable
 private fun MixLaneChip(lane: ForYouLaneChoice, actions: List<TagChipAction>, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val state = listOfNotNull("Cooled".takeIf { lane.cooled }, "Showing less".takeIf { lane.softened }).joinToString()
     ForYouLaneChip(
-        lane.label, icon = null, container = colors.surfaceContainerHigh, content = colors.onSurface, onClick = onClick, actions = actions,
+        lane.label, icon = Icons.AutoMirrored.Filled.TrendingDown.takeIf { lane.softened }, container = colors.surfaceContainerHigh, content = colors.onSurface, onClick = onClick, actions = actions,
         modifier = Modifier
             .testTag("$FOR_YOU_MIX_LANE_TAG_PREFIX${lane.laneId}")
-            .alpha(if (lane.cooled || lane.softened) COOLED_ALPHA else 1f)
-            .semantics { if (lane.cooled) stateDescription = "Cooled" },
+            .alpha(if (lane.cooled) COOLED_ALPHA else 1f)
+            .semantics { if (state.isNotEmpty()) stateDescription = state },
     )
 }
 

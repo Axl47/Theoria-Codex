@@ -6,6 +6,7 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 internal fun String.withoutQuery(): String = substringBefore('#').substringBefore('?')
 
@@ -43,11 +44,11 @@ internal class ResumeNote(
     @SerialName("total") val total: Long,
     @SerialName("origin") val origin: String,
 ) {
-    fun write(media: File) = noteOf(media).writeText(DurableJson.encodeToString(serializer(), this))
+    fun write(media: File) = noteOf(media).writeText(DurableJson.encodeToString(serializer<ResumeNote>(), this))
 
     companion object {
         fun resume(media: File): Resume? {
-            val note = runCatching { DurableJson.decodeFromString(serializer(), noteOf(media).readText()) }.getOrNull() ?: return null
+            val note = runCatching { DurableJson.decodeFromString(serializer<ResumeNote>(), noteOf(media).readText()) }.getOrNull() ?: return null
             val offset = media.length().takeIf { it <= note.total }?.coerceAtMost(note.total - 1) ?: return null
             return Resume(offset, note.validator, note.total, note.origin).takeIf { offset > 0L }
         }

@@ -29,6 +29,7 @@ import com.theoriacodex.app.ui.components.SettingsRow
 import com.theoriacodex.app.ui.components.SettingsRowDivider
 import com.theoriacodex.app.ui.components.SwitchRow
 import com.theoriacodex.domain.series.ExtensionSetting
+import com.theoriacodex.domain.series.ExtensionSettingOption
 
 @Composable
 internal fun ExtensionSettingRows(settings: List<ExtensionSetting>, onChange: (ExtensionSetting) -> Unit) {
@@ -66,18 +67,22 @@ private fun SettingDialog(setting: ExtensionSetting, onDismiss: () -> Unit, onCh
                 }
             }
         }
-        is ExtensionSetting.MultiChoice -> {
-            var values by remember(setting) { mutableStateOf(setting.values) }
-            ChoiceDialog(setting.title, onDismiss, onSave = { onChange(setting.copy(values = values)) }) {
-                setting.options.forEach { option ->
-                    val checked = option.value in values
-                    ChoiceRow(option.label, Role.Checkbox, checked, onClick = { values = if (checked) values - option.value else values + option.value }) {
-                        Checkbox(checked = checked, onCheckedChange = null)
-                    }
-                }
+        is ExtensionSetting.MultiChoice ->
+            MultiChoiceDialog(setting.title, setting.options, setting.values, onDismiss) { onChange(setting.copy(values = it)) }
+        is ExtensionSetting.Toggle -> Unit
+    }
+}
+
+@Composable
+internal fun MultiChoiceDialog(title: String, options: List<ExtensionSettingOption>, values: Set<String>, onDismiss: () -> Unit, onSave: (Set<String>) -> Unit) {
+    var chosen by remember(values) { mutableStateOf(values) }
+    ChoiceDialog(title, onDismiss, onSave = { onSave(chosen) }) {
+        options.forEach { option ->
+            val checked = option.value in chosen
+            ChoiceRow(option.label, Role.Checkbox, checked, onClick = { chosen = if (checked) chosen - option.value else chosen + option.value }) {
+                Checkbox(checked = checked, onCheckedChange = null)
             }
         }
-        is ExtensionSetting.Toggle -> Unit
     }
 }
 

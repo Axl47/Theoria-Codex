@@ -55,7 +55,7 @@ normalization means changing it for both the chips and the supplied counts.
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SeriesSettingsGroup.kt`: `SeriesSettingsGroup`,
   `notificationSettingsOpener`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/DownloadPreferencesSection.kt`: `SettingsChoiceSheet`
-- `app/src/main/java/com/theoriacodex/app/ui/routes/DestinationStateBoundaries.kt`: `showSeries`
+- `app/src/main/java/com/theoriacodex/app/ui/SettingsScreenDestination.kt`: `SettingsScreenDestination`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/PostTagActionTerms.kt`: `postTagFacetOrder`, `tagTranslations`,
   `postTagChipLabel`, `postActionSuppliedCounts`
 

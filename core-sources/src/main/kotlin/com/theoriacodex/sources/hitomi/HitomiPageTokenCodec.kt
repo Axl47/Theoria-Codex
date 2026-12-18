@@ -1,5 +1,6 @@
 package com.theoriacodex.sources.hitomi
 
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import com.theoriacodex.domain.model.SortMode
 import java.util.Base64
@@ -14,7 +15,7 @@ internal class HitomiPageTokenCodec {
     }
 
     fun decode(raw: String): DecodedHitomiPageToken {
-        OffMainWork.note(OffMainWork.SOURCE_PARSE)
+        OffMainWork.note(OffMainLabel.SOURCE_PARSE)
         val token = try {
             val json = Base64.getUrlDecoder().decode(raw).toString(Charsets.UTF_8)
             hitomiPageTokenJson.decodeFromString<HitomiPageToken>(json)

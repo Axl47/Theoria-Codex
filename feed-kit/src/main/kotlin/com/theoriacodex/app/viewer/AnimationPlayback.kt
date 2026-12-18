@@ -16,10 +16,13 @@ internal class LoopingAnimationClock(durationMs: Long) {
     private var completed = false
     private var previousFrameNanos: Long? = null
 
-    var durationMs: Long = durationMs
+    private var duration by mutableLongStateOf(durationMs)
+
+    var durationMs: Long
+        get() = duration
         set(value) {
             require(value > 0L)
-            field = value
+            duration = value
         }
 
     init {
@@ -53,15 +56,16 @@ internal class LoopingAnimationClock(durationMs: Long) {
         if (previous != null) {
             val elapsedMs = (frameNanos - previous).coerceAtLeast(0L) / NANOS_PER_MILLISECOND
             val next = position + elapsedMs * rate
-            val availableEnd = availableUntilMs.coerceIn(1L, durationMs)
-            if (availableEnd < durationMs || !durationFinal) {
+            val total = durationMs
+            val availableEnd = availableUntilMs.coerceIn(1L, total)
+            if (availableEnd < total || !durationFinal) {
                 position = maxOf(position, minOf(next, (availableEnd - 1).toDouble()))
                 return false
             }
-            if (!loop && next >= durationMs) {
-                position = (durationMs - 1).toDouble()
+            if (!loop && next >= total) {
+                position = (total - 1).toDouble()
                 if (!completed) { completed = true; return true }
-            } else { position = next % durationMs; completed = false }
+            } else { position = next % total; completed = false }
         }
         return false
     }
