@@ -2,6 +2,7 @@ package com.theoriacodex.app.series
 
 import android.app.job.JobParameters
 import android.app.job.JobService
+import android.net.ConnectivityManager
 import com.theoriacodex.app.AppJobPolicy
 import com.theoriacodex.app.AppJobRunner
 import com.theoriacodex.app.checks.runBackgroundChecks
@@ -21,7 +22,7 @@ class SeriesUpdateJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         runner.start(params, SeriesUpdatePolicy) {
             val container = (application as TheoriaAppContainerOwner).awaitAppContainer()
-            val runEvery = container.data.settingsRepository.observeSettings().first().backgroundCheckEvery(::isMediaNetworkMetered)
+            val runEvery = container.data.settingsRepository.observeSettings().first().backgroundCheckEvery { getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered }
             if (runEvery != null) {
                 runBackgroundChecks(this, container, runEvery)
                 container.series?.repos?.let { refreshExtensionHealth(it, isMediaNetworkMetered()) }
