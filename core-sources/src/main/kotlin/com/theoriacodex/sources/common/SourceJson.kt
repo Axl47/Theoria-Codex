@@ -36,11 +36,19 @@ internal fun JsonElement?.asLongOrNull(): Long? {
             ?.toLong()
 }
 
+internal fun JsonElement?.asBooleanOrNull(): Boolean? = when (asStringOrNull()?.trim()?.lowercase()) {
+    "true" -> true
+    "false" -> false
+    else -> null
+}
+
 internal fun JsonObject.stringValue(name: String): String? = get(name).asStringOrNull()
 
 internal fun JsonObject.intValue(name: String): Int? = get(name).asIntOrNull()
 
 internal fun JsonObject.longValue(name: String): Long? = get(name).asLongOrNull()
+
+internal fun JsonObject.booleanValue(name: String): Boolean? = get(name).asBooleanOrNull()
 
 internal fun JsonObject.optionalJsonArray(name: String): JsonArray? = get(name) as? JsonArray
 
