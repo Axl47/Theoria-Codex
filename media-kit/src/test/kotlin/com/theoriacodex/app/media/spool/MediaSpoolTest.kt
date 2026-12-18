@@ -592,7 +592,7 @@ class MediaSpoolTest {
             val replaying = ScriptedMediaHost(gif(MIB), acceptsRanges = false, protocol = Protocol.HTTP_2).apply { truncateAt = HELD }
             val stuck = spool(replaying).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
             assertTrue("$stuck", stuck is SpoolFailure.Transport)
-            assertEquals(MAX_TRIES + 1, replaying.requests.size)
+            assertEquals(MAX_TRIES, replaying.requests.size)
 
             val host = ScriptedMediaHost(gif(MIB))
             val invalid = SpoolRequest("https://media test/animation.gif", emptyMap())
