@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.serializer
 
 internal fun parseBackupObject(raw: String): JsonObject = rejectMalformedBackup {
     DurableJson.parseToJsonElement(raw) as? JsonObject ?: throw SerializationException("Backup root is not an object")
@@ -98,12 +99,12 @@ internal fun JsonObject.readBackupSearch(): RecentSearchEntry {
 }
 
 internal fun encodeBackupPost(post: Post): JsonElement =
-    DurableJson.encodeToJsonElement(PostStorageRecord.serializer(), PostStorageCodec.encode(portablePostSnapshot(post)))
+    DurableJson.encodeToJsonElement(serializer<PostStorageRecord>(), PostStorageCodec.encode(portablePostSnapshot(post)))
 
 internal fun decodeBackupPost(record: JsonObject): Post {
     require(record.backupInt("schemaVersion") == 1) { "Unsupported backup post version" }
     validateBackupPostRecord(record)
-    val post = PostStorageCodec.decode(DurableJson.decodeFromJsonElement(PostStorageRecord.serializer(), record))
+    val post = PostStorageCodec.decode(DurableJson.decodeFromJsonElement(serializer<PostStorageRecord>(), record))
         ?: error("Invalid backup post")
     require(post.id.sourcePostId.isNotBlank()) { "Backup post has no identity" }
     return portablePostSnapshot(post)

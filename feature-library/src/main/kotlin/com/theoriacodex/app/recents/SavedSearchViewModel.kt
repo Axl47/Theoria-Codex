@@ -16,10 +16,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class SavedSearchViewModel(
-    private val repository: SavedSearchRepository,
-    private val resetNewPosts: suspend (id: String) -> Unit,
-) : ViewModel() {
+class SavedSearchViewModel(private val repository: SavedSearchRepository) : ViewModel() {
     val savedSearches = repository.observeSavedSearches()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val messages = Channel<String>(Channel.BUFFERED)
@@ -47,10 +44,7 @@ class SavedSearchViewModel(
     }
 
     fun update(id: String, search: RecentSearchEntry) = mutate(successMessage = null) {
-        if (repository.update(id, search)) {
-            resetNewPosts(id)
-            messages.send("Saved search updated.")
-        }
+        if (repository.update(id, search)) messages.send("Saved search updated.")
     }
 
     fun remove(id: String) = mutate("Saved search removed.") {

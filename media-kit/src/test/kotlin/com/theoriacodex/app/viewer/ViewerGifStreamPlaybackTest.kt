@@ -10,6 +10,9 @@ import com.theoriacodex.app.diagnostics.MediaStreamRejection
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.diagnostics.MediaTraceWriter
+import com.theoriacodex.app.media.findTinyGifFrameDelays
+import com.theoriacodex.app.media.gif.FixtureFrame
+import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.gif.FrameOptions
@@ -18,7 +21,6 @@ import com.theoriacodex.app.media.gif.GifInput
 import com.theoriacodex.app.media.gif.decodeAll
 import com.theoriacodex.app.media.gif.randomGif
 import com.theoriacodex.app.media.spool.MediaSpool
-import com.theoriacodex.app.media.spool.PreparedGifFile
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import com.theoriacodex.app.media.spool.SpoolLease
@@ -26,8 +28,8 @@ import com.theoriacodex.app.media.spool.SpoolOrigin
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolRequest
 import com.theoriacodex.app.media.spool.SpoolView
-import com.theoriacodex.app.media.spool.awaitPreparedGif
 import com.theoriacodex.app.media.spool.startPath
+import java.io.File
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -227,7 +229,7 @@ class ViewerGifStreamPlaybackTest {
                 val corrupt = gif.copyOf().also { it[frameEnd.toInt()] = UNKNOWN_BLOCK } + ByteArray(TRAILING_BYTES)
                 val completeFile = temporary.newFile("s59.gif").apply { writeBytes(corrupt) }
                 val views = MutableStateFlow(SpoolView(1L, frameEnd - 1, corrupt.size.toLong(), null))
-                val ready = CompletableDeferred<PreparedGifFile>()
+                val ready = CompletableDeferred<File>()
                 val stream = ViewerGifStream(
                     path = MediaStartPath.NETWORK,
                     currentView = { views.value },
@@ -236,7 +238,7 @@ class ViewerGifStreamPlaybackTest {
                         val count = minOf(length.toLong(), view.contiguousPrefix - position).toInt()
                         if (count <= 0) 0 else corrupt.copyInto(buffer, offset, position.toInt(), position.toInt() + count).let { count }
                     },
-                    awaitPreparedGif = { ready.await() },
+                    awaitFile = { ready.await() },
                 )
                 val load = async { streamDecoded(stream, MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
                 delay(POLL_MS * 4)
@@ -255,7 +257,7 @@ class ViewerGifStreamPlaybackTest {
                 assertTrue(load.isActive)
 
                 views.value = views.value.copy(contiguousPrefix = corrupt.size.toLong(), outcome = SpoolOutcome.Complete)
-                ready.complete(PreparedGifFile(completeFile, playsFromFile = false))
+                ready.complete(completeFile)
                 assertNull(load.await())
                 assertEquals(MediaDecoder.STREAMING, start.decoder)
             }
@@ -279,6 +281,30 @@ class ViewerGifStreamPlaybackTest {
             assertEquals(MediaDecoder.MOVIE, start.decoder)
             paint(streamed, 1)
             assertEquals(0, display.shownFrame(streamed.source))
+        }
+    }
+
+    @Test
+    fun `a streamed GIF leaves its spool file as downloaded, and only the complete-file decoder reads it with tiny delays rewritten (ADR 0238)`() {
+        val frames = List(3) { index -> FixtureFrame(0, 0, 4, 2, ByteArray(8) { index.toByte() }, delayCentiseconds = 0) }
+        val tiny = FixtureGif(4, 2, frames, globalPalette = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0)).encode()
+        playback(tiny, holdAt = Long.MAX_VALUE) { _, lease ->
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
+            until { start.hasLoaded && shown.lastOrNull()?.timeline?.value?.complete == true }
+
+            assertArrayEquals(tiny, lease.awaitComplete().readBytes())
+            load.cancel()
+        }
+        shown.clear()
+        val corrupt = tiny.copyOf().also { bytes -> secondFrameLzwStart(bytes).let { bytes[it] = ALL_BITS; bytes[it + 1] = ALL_BITS } }
+        playback(corrupt, holdAt = Long.MAX_VALUE) { _, lease ->
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
+            until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 2 }
+            assertNull(checkNotNull(shown.last()).decodeFrame(1))
+
+            val offered = checkNotNull(load.await()).value
+            val input = GifInput { position, buffer, offset, length -> offered.copyInto(buffer, offset, position.toInt(), position.toInt() + length); length }
+            assertEquals(emptyList<Long>(), findTinyGifFrameDelays(input, offered.size.toLong()))
         }
     }
 
@@ -343,7 +369,7 @@ class ViewerGifStreamPlaybackTest {
             val indexed = { shown.lastOrNull()?.timeline?.value?.complete == true }
             val untilIndexed = flow { while (!indexed()) { emit(lease.view); delay(POLL_MS) } }
             val stream = ViewerGifStream(
-                lease.startPath(), { lease.view }, merge(lease.views, untilIndexed), lease::read, { lease.awaitPreparedGif() }, IDLE_MS,
+                lease.startPath(), { lease.view }, merge(lease.views, untilIndexed), lease::read, lease::awaitComplete, idleTimeoutMs = IDLE_MS,
             )
             val load = async { streamDecoded(stream, MutableStateFlow(true), start, shown::add) { it } }
             until(indexed)
