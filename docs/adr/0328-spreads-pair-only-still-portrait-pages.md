@@ -18,12 +18,13 @@ Parity depends on which shapes are known, so a chapter resumed in the middle can
 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerUnits.kt`: `ViewerUnits`, `viewerUnits`, `spreadsApply`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreen.kt`: `pageLayoutChoice`
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/GalleryReadingModeRepository.kt`: `decodeGalleryReadingModes`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/GalleryReadingModeRepository.kt`: `decodeGalleryReadingModes`, `setLayout`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSpreadPage.kt`: `ViewerPageImages`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerStateReducer.kt`: `withPageFacts`
 
 ## Guarded by
 
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/GalleryReadingModeRepositoryTest.kt`: `a page layout is kept beside the reading mode without setting one (ADR 0328)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `turning back onto a pair that then splits keeps the page next to where the reader came from (ADR 0328)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `a swipe moves by a pair, the wide page stays alone and the label names the pair (ADR 0328)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `pages stay paired under the finger until the turn ends (ADR 0328)`

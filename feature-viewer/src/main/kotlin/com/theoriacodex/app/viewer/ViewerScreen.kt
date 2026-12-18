@@ -1,7 +1,6 @@
 package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.ui.components.rememberTouchExplorationEnabled
-import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.advancing
 import com.theoriacodex.app.viewer.state.queueOwner
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -389,8 +388,7 @@ private fun pageLayoutChoice(
 ): ViewerPageLayoutChoice? {
     val page = frame.navigation.pages[frame.navigation.currentIndex]
     val series = frame.uiState.series
-    val canPair = page.media.zipWithNext().any { (first, second) -> first.kind == ViewerMediaKind.IMAGE && second.kind == ViewerMediaKind.IMAGE }
-    if (!canPair || series is ViewerSeries.Watching || !config.spreadsApply(page, series, frame.isLandscape)) return null
+    if (!config.spreadsApply(page, series, frame.isLandscape)) return null
     return ViewerPageLayoutChoice(config.pageLayouts[page.post.id] ?: PageLayout.SINGLE) { layout ->
         host.onPageLayoutSelected(page.post.id, layout)
         controls.markPassiveInteraction()

@@ -50,7 +50,8 @@ internal fun ViewerScreenConfig.shownPageLayout(page: ViewerPageState, series: V
     pageLayouts[page.post.id]?.takeIf { spreadsApply(page, series, landscape) } ?: PageLayout.SINGLE
 
 internal fun ViewerScreenConfig.spreadsApply(page: ViewerPageState, series: ViewerSeries?, landscape: Boolean): Boolean =
-    landscape && readingModeOf(page, series) != GalleryReadingMode.VERTICAL
+    landscape && series !is ViewerSeries.Watching && readingModeOf(page, series) != GalleryReadingMode.VERTICAL &&
+        (0 until page.media.lastIndex).any { page.media[it].kind == ViewerMediaKind.IMAGE && page.media[it + 1].kind == ViewerMediaKind.IMAGE }
 
 private const val PORTRAIT_MAX_ASPECT_RATIO = 1f
 

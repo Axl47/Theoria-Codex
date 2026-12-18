@@ -32,7 +32,7 @@ class GalleryReadingModeRepositoryTest {
     }
 
     @Test
-    fun `a page layout is kept beside the reading mode without setting one`() = runTest {
+    fun `a page layout is kept beside the reading mode without setting one (ADR 0328)`() = runTest {
         val directory = temporary.newFolder()
         val repository = FileBackedGalleryReadingModeRepository(directory)
         repository.set(id("strip"), GalleryReadingMode.VERTICAL)
