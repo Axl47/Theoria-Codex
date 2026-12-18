@@ -81,6 +81,9 @@
 
 ### Fixed
 
+- A Pixiv sign-in that is finishing is no longer lost when you open a link or share a file before it completes.
+- Sharing a picture into the app no longer brings up an update offer over the lookup.
+- A link still opening no longer appears after you have opened something newer while the app was locked or in the background.
 - A link you opened just before sharing a picture to Theoria Codex no longer opens underneath the picture, or comes back after you unlock or reopen the app.
 - Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.
