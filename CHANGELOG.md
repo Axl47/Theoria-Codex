@@ -101,8 +101,9 @@
 - Settings no longer offers to connect Pixiv again while a sign-in is still finishing.
 - A failed Pixiv sign-in stays visible in Settings instead of turning into "Not connected" after you unlock.
 - A post saved for offline just before the phone lost power no longer comes back as a broken copy.
-- With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch it on while the download runs or after it has finished.
+- With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch it on while the download runs or after it has finished. On some Android 17 versions, Android keeps the notices of earlier downloads: the finished one says only Download but still opens the file, and the ongoing download notice can keep the last file name.
 - With App Lock on, text you copy, such as tags and links, is hidden in Android's clipboard preview.
+- With App Lock on, text you select and copy in a search box or any other text field is hidden in Android's clipboard preview too.
 - A creator page you left on Favorites reopens on Favorites, at the same spot, when Android closed the app in the background, instead of switching to Uploads.
 - A page of linked creators reopens as the whole group, at the same spot, when Android closed the app in the background, instead of briefly showing one creator and loading twice.
 - Chapter and episode downloads now wait for a site that answered "too many requests" before asking it again, instead of retrying at once.

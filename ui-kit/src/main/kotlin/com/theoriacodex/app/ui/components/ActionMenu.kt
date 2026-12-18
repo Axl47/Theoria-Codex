@@ -19,7 +19,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,7 +50,7 @@ fun ExpandedBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val canDismiss by rememberUpdatedState(dismissible)
-    ModalBottomSheet(
+    TheoriaBottomSheet(
         onDismissRequest = { if (canDismiss) onDismiss() },
         modifier = modifier,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || canDismiss }),

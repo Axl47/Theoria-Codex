@@ -22,7 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.theoriacodex.app.ui.components.TheoriaDialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -64,7 +64,7 @@ private fun UpdateSheetDialog(
     install: () -> Unit,
 ) {
     val owner = shell.appShellOwner
-    Dialog(
+    TheoriaDialog(
         onDismissRequest = owner::dismissUpdateSheet,
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
     ) {

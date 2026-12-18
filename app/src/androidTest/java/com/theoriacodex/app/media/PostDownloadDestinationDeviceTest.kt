@@ -98,7 +98,7 @@ class PostDownloadDestinationDeviceTest {
     }
 }
 
-private class LoopbackDownload(bytes: ByteArray) : AutoCloseable {
+internal class LoopbackDownload(bytes: ByteArray) : AutoCloseable {
     @Volatile var responseBytes: ByteArray = bytes
     private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
     val url = "http://127.0.0.1:${server.localPort}/page.png"
