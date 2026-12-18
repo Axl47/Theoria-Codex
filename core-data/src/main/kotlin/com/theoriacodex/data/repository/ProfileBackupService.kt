@@ -7,7 +7,7 @@ import com.theoriacodex.data.storage.deleteOrphanedTempFilesOnce
 import com.theoriacodex.data.storage.deleteRegularFiles
 import java.io.File
 import com.theoriacodex.domain.series.ExtensionRepo
-import com.theoriacodex.domain.series.ExtensionRepos
+import com.theoriacodex.domain.series.ExtensionRepoList
 import com.theoriacodex.domain.series.SourceAvailability
 import com.theoriacodex.domain.source.SiteProfile
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +38,7 @@ class ProfileBackupService(
     private val codec: ProfileBackupCodec = ProfileBackupCodec(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val siteProfiles: SiteProfileRepository = InMemorySiteProfileRepository(),
-    private val extensionRepos: ExtensionRepos? = null,
+    private val extensionRepos: ExtensionRepoList? = null,
     private val extensionSources: suspend () -> SourceAvailability = { SourceAvailability() },
     private val flushPendingWrites: suspend () -> Unit = {},
 ) {
@@ -63,10 +63,8 @@ class ProfileBackupService(
                     allStatistics == statisticsFor(includeRecents) &&
                     (!includeRecents || positions == readingPositions.snapshot())
                 ) {
-                    val profileIds = initialSettings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId }
-                    val profileStatistics = allStatistics?.filterKeys(profileIds::contains)?.takeIf { it.isNotEmpty() }
                     return@withLock codec.encode(
-                        ProfileBackup(clock(), initialSettings, library, pins, positions, null, sites, repos, profileStatistics),
+                        profileBackupOf(clock(), initialSettings, library, pins, positions, sites, repos, allStatistics),
                     )
                 }
             }
@@ -215,6 +213,22 @@ class ProfileBackupService(
         require(selection == null || selection.isBackupBoolean())
         return PendingRestore(preferences.isTrue(), backup, selection?.isTrue() ?: false)
     }
+}
+
+internal fun profileBackupOf(
+    createdAtEpochMs: Long,
+    settings: AppSettings,
+    library: BackupLibrary,
+    savedSearches: List<SavedSearchEntry>,
+    readingPositions: List<ReadingPosition>,
+    customSources: List<SiteProfile>,
+    extensionRepos: List<ExtensionRepo>,
+    statistics: Map<String, ProfileStatisticsSnapshot>?,
+): ProfileBackup {
+    val profileIds = settings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId }
+    return ProfileBackup(createdAtEpochMs, settings, library, savedSearches, readingPositions,
+        customSources = customSources, extensionRepos = extensionRepos,
+        profileStatistics = statistics?.filterKeys(profileIds::contains)?.takeIf { it.isNotEmpty() })
 }
 
 private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPreferences: Boolean): AppSettings {

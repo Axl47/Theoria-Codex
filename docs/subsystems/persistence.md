@@ -156,7 +156,8 @@ read back, recovered and carried between installs.
   never the one just written even after the clock was set back, and a run's result is dropped if the folder changed.
   [0155](../adr/0155-settings-backup.md)
 - Developer copy reads production through a read-only connection, never Room's writable helper, and fails if
-  production commits mid-read. [0184](../adr/0184-developer-copy-pipeline.md)
+  production commits mid-read. It carries everything a backup does; a new store is added to both its ends.
+  [0184](../adr/0184-developer-copy-pipeline.md)
 
 ### Statistics
 
