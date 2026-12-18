@@ -4,7 +4,15 @@ import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.addressInSeason
 import com.theoriacodex.domain.series.inSeason
 
-fun movedEntries(kept: List<SeriesEntry>, added: List<SeriesEntry>, dropped: List<StoredSeriesEntry>): Map<String, StoredSeriesEntry> {
+fun changesGrouping(shown: List<StoredSeriesEntry>, listing: List<SeriesEntry>): Boolean =
+    shown.isNotEmpty() && shown.all { it.entry.inSeason } != listing.all(SeriesEntry::inSeason)
+
+fun movedEntries(listing: List<SeriesEntry>, known: Map<String, StoredSeriesEntry>, dropped: List<StoredSeriesEntry>): Map<String, StoredSeriesEntry> {
+    val (kept, added) = listing.partition { known[it.address]?.let { row -> row.sourceOrder != SERIES_ENTRY_MOVED_ORDER } == true }
+    return movedEntries(kept, added, dropped)
+}
+
+internal fun movedEntries(kept: List<SeriesEntry>, added: List<SeriesEntry>, dropped: List<StoredSeriesEntry>): Map<String, StoredSeriesEntry> {
     val sameShape = pairedOnce(kept, added, dropped) { entry -> entry.release?.let { entry.inSeason to it } }
     val paired = sameShape.values.toHashSet()
     val (seasonal, flat) = added.filter { it.address !in sameShape }.partition(SeriesEntry::inSeason)

@@ -39,7 +39,7 @@ Recorded from the review of #864 (issue #865) as not worth their cost for two us
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesSwitch.kt`: `EntryMatcher`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesRepository.kt`: `Release`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepository.kt`: `storeEntries`
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesEntryMoves.kt`: `movedEntries`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesEntryMoves.kt`: `movedEntries`, `changesGrouping`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesSeasons.kt`: `seriesSeasons`, `SeasonHeaderLabel`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesPageViewModel.kt`: `selectSeason`, `download`, `deleteDownloads`
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/TheoriaRoomDatabase.java`: `MIGRATION_26_27`
