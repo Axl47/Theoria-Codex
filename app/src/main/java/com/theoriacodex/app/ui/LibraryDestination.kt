@@ -31,7 +31,6 @@ import com.theoriacodex.app.codex.CodexListDeletes
 import com.theoriacodex.app.di.extensionAlertsOrNone
 import com.theoriacodex.app.codex.CodexListScreen
 import com.theoriacodex.app.codex.CodexListTransfers
-import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.library.BareSectionHeader
 import com.theoriacodex.app.library.LibraryHeader
 import com.theoriacodex.app.library.LibrarySection
@@ -246,7 +245,7 @@ internal fun CodexLibraryDestination(
             },
             initialActionCodexId = actionCodexId,
             onActionsDismissed = shell.overlays::closeCodexActions,
-            likesCodexId = likesCodexIdForProfile(state.activeProfile.profileId),
+            likesCodexId = ProfileLibraryIds.likes(state.activeProfile.profileId),
             librarySort = state.librarySort,
             libraryUsage = state.libraryUsage,
             observeCleaningMatches = state.observeCleaningMatches,
