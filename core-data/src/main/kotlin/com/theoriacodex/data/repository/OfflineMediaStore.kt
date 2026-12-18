@@ -500,7 +500,7 @@ class OfflineMediaStore internal constructor(
     private companion object {
         const val MAX_MANIFEST_BYTES = 8L * 1024L * 1024L
         const val MANIFEST_NAME = "manifest.json"
-        private const val PENDING_MANIFEST_NAME = "manifest.pending"
+        const val PENDING_MANIFEST_NAME = "manifest.pending"
         const val MANIFEST_VERSION = 3
         const val MAX_PARTIALS_PER_POST = 3
         val STAGED_COMPANION = Regex("""(\d+)\.part\.(.+)""")
