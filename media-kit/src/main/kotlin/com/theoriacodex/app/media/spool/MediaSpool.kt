@@ -321,7 +321,7 @@ internal class MediaSpool(
         val lease = SpoolLease(entry, waiter.consumer, waiter.hold, origin, waiter.look, ::discard)
         entry.update(SpoolState::attach)
         entry.leases.update { it + lease }
-        if (entry.state.value.outcome != null) lease.withdraw()
+        waiter.consumer.countWhile { entry.state.value.outcome == null }
         waiter.attached.set(lease)
         if (!waiter.look) entry.lastUsed = clock()
         entry.updateConnections()
@@ -336,7 +336,7 @@ internal class MediaSpool(
         var dropStaleParts = false
         val burial = locked(SpoolLockSite.DETACH) {
             val idle = entry.leases.updateAndGet { it - lease }.isEmpty()
-            lease.withdraw()
+            lease.close()
             val discarding = ops[entry.key]?.let { it.kind == KeyOpKind.DISCARD && it.entry === entry } == true
             if (idle && entries[entry.key] === entry && !discarding) {
                 dropStaleParts = leaveLocked(entry)

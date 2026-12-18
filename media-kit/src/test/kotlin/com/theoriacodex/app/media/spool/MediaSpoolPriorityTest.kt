@@ -2,6 +2,7 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
+import java.util.concurrent.CountDownLatch
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -33,6 +35,29 @@ class MediaSpoolPriorityTest {
     fun `an on-screen reader of a failed entry lends nothing to the download that replaces it (ADR 0234)`() = spoolTest {
         val host = ScriptedMediaHost(gif(SMALL)).apply { status = HTTP_NOT_FOUND }
         replacementWaitsForItsOwnTurn(host) { held -> held.awaitDriver() }
+    }
+
+    @Test
+    fun `a reader stops counting the moment the failure is published, even while the publishing thread is held there (ADR 0234)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL)).apply { status = HTTP_NOT_FOUND }
+        val published = CompletableDeferred<Unit>()
+        val move = CountDownLatch(1)
+        val gate = CompletableDeferred<Unit>()
+        host.onRequest = { _, _ -> runBlocking { gate.await() } }
+        try {
+            replacementWaitsForItsOwnTurn(host) { held ->
+                launch(Dispatchers.Unconfined) {
+                    held.entry.state.first { it.outcome != null }
+                    published.complete(Unit)
+                    move.await()
+                }
+                host.onRequest = { _, _ -> }
+                gate.complete(Unit)
+                published.await()
+            }
+        } finally {
+            move.countDown()
+        }
     }
 
     @Test
