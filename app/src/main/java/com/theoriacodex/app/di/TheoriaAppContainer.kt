@@ -198,6 +198,7 @@ data class DataDependencies(
     val viewedNewPosts: MutableStateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap()),
     val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
     val keptShelves: KeptShelfPages = KeptShelfPages(),
+    val clearFirstPages: suspend () -> Unit = {},
 ) {
     suspend fun flushPendingWrites() = writeBehind.flushAll()
 }
@@ -564,6 +565,11 @@ internal class DefaultTheoriaAppContainer(
         visualSignatures = visualSignatures,
         writeBehind = writeBehind,
         keptShelves = keptShelves,
+        clearFirstPages = {
+            searchFirstPage.clear()
+            forYouDeck.clear()
+            keptShelves.clear()
+        },
     )
 
     private val postResolutions = PostResolutionFlights()
