@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.androidx.benchmark.macro.junit4)
     implementation(libs.androidx.junit)
     implementation(libs.androidx.test.uiautomator)
+    implementation(project(":benchmark-journeys"))
 }
 
 val verifyMacrobenchmarkRunnerArtifact = tasks.register<Exec>("verifyMacrobenchmarkRunnerArtifact") {

@@ -7,11 +7,14 @@ import coil.request.SuccessResult
 import coil.size.Precision
 import coil.size.Scale
 import com.theoriacodex.app.media.viewerMediaDeliveryPlan
+import androidx.test.platform.app.InstrumentationRegistry
+import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.domain.model.Post
 
 internal fun ViewerViewModel.queueAdjacentPrefetch() {
-    onAction(viewerPrefetchAction(state.value.pages, state.value.currentMedia?.key, null))
+    val metered = InstrumentationRegistry.getInstrumentation().targetContext.isMediaNetworkMetered()
+    onAction(viewerPrefetchAction(state.value.pages, state.value.currentMedia?.key, null, metered = metered))
 }
 
 internal fun ViewerViewModel.markShown(mediaIndex: Int) {

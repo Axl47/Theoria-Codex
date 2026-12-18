@@ -23,15 +23,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class TrailCrumbArrow { None, Before, After }
-
 @Composable
 fun TrailCrumb(
     label: String,
     current: Boolean,
     color: Color,
     dimColor: Color,
-    arrow: TrailCrumbArrow,
+    arrowBefore: Boolean,
     maxWidth: Dp,
     verticalPadding: Dp,
     testTag: String,
@@ -40,7 +38,7 @@ fun TrailCrumb(
     onClick: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (arrow == TrailCrumbArrow.Before) CrumbArrow(dimColor)
+        if (arrowBefore) CrumbArrow(dimColor)
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
@@ -55,7 +53,6 @@ fun TrailCrumb(
                 .padding(horizontal = 4.dp, vertical = verticalPadding)
                 .testTag(testTag),
         )
-        if (arrow == TrailCrumbArrow.After) CrumbArrow(dimColor)
     }
 }
 
