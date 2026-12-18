@@ -4,7 +4,6 @@ package com.theoriacodex.app.viewer
 
 import android.os.Handler
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import com.theoriacodex.app.diagnostics.MediaStartListener
 
 internal const val VIEWER_EPISODE_HANDOFF_MS = 2_000L
@@ -53,7 +52,7 @@ internal class ViewerEpisodeHandoff(
         return true
     }
 
-    fun claim(playback: VideoPlaybackRequest, startMs: Long, reset: (ExoPlayer) -> Unit): VideoPlayerLease? {
+    fun claim(playback: VideoPlaybackRequest, startMs: Long): VideoPlayerLease? {
         val lease = parked.keys.firstOrNull { queued[it]?.request == playback && it.player.playerError == null }
         parked.keys.filter { it != lease }.forEach(::unpark)
         lease ?: return null
@@ -63,7 +62,7 @@ internal class ViewerEpisodeHandoff(
             pauseAtEndOfMediaItems = false
             seekTo(1, startMs)
             removeMediaItem(0)
-            reset(this)
+            setScrubbingModeEnabled(false)
         }
         return lease
     }
