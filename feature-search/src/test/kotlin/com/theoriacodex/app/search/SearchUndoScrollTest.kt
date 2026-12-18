@@ -25,12 +25,7 @@ import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.domain.adapter.Page
-import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceCapabilities
-import com.theoriacodex.domain.adapter.TagSuggestion
-import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
@@ -44,6 +39,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import com.theoriacodex.domain.testing.FakeSourceAdapter
+import com.theoriacodex.domain.testing.FakeRegistry
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -52,7 +49,7 @@ class SearchUndoScrollTest {
 
     private val saved = SavedStateHandle()
     private val coordinator = testSearchCoordinator(
-        ViewModelSearchRegistry(PagedAdapter()),
+        FakeRegistry(PagedAdapter()),
         computationDispatcher = Dispatchers.Main,
     )
     private val owner = SearchViewModel(coordinator, HomeSearchPersistence(coordinator, saved, scrollDelayMs = 0L))
@@ -114,26 +111,17 @@ class SearchUndoScrollTest {
         compose.waitForIdle()
     }
 
-    private class PagedAdapter : SourceAdapter {
-        override val sourceKey = SourceKey.PIXIV
-        override val capabilities = SourceCapabilities(
-            supportsSortNewest = true, supportsSortPopular = true, supportsSortTop = true,
-            supportsSortRandom = true, supportsExcludeTagsServerSide = true,
-            mediaLinksExpire = false, listingOmitsPages = false,
-        )
-
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-            val tag = query.includeTags.first()
-            val page = pageToken?.toInt() ?: 0
-            val posts = (page * PAGE_SIZE until (page + 1) * PAGE_SIZE).map {
-                testPost(sourcePostId = "$tag-$it", width = 100, height = 60 + (it * 37) % 120)
+    private class PagedAdapter : FakeSourceAdapter(SourceKey.PIXIV) {
+        init {
+            onSearch = { query, pageToken ->
+                val tag = query.includeTags.first()
+                val page = pageToken?.toInt() ?: 0
+                val posts = (page * PAGE_SIZE until (page + 1) * PAGE_SIZE).map {
+                    testPost(sourcePostId = "$tag-$it", width = 100, height = 60 + (it * 37) % 120)
+                }
+                Page(posts, (page + 1).takeIf { it < PAGES }?.toString())
             }
-            return Page(posts, (page + 1).takeIf { it < PAGES }?.toString())
         }
-
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun resolvePost(id: PostId): Post? = null
     }
 
     private companion object {

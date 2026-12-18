@@ -6,6 +6,7 @@ import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.SuccessResult
 import com.theoriacodex.app.media.copyCachedMediaBytes
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.data.repository.CodexStatistics
@@ -130,12 +131,13 @@ private sealed interface ThumbnailEvent {
 }
 
 suspend fun fetchStatisticsThumbnail(context: Context, post: Post, destination: File): Boolean {
-    val local = post.preview.localPath?.let(::File)?.takeIf(File::isFile)
+    val still = post.stillPreview
+    val local = still.localPath?.let(::File)?.takeIf(File::isFile)
     if (local != null) {
         local.copyTo(destination, overwrite = true)
         return true
     }
-    val url = post.preview.url ?: return false
+    val url = still.url ?: return false
     if (copyCachedMediaBytes(context, post.id.source, url, destination)) return true
     val request = MediaRequestFactory.imageRequest(
         context, url, post.id.source, crossfade = false, staticAnimatedWebPFrame = true,

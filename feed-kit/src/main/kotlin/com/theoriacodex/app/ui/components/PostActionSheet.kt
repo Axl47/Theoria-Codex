@@ -29,6 +29,7 @@ import coil.request.ImageRequest
 import com.theoriacodex.app.codex.PreloadCodexSaveRelevance
 import com.theoriacodex.app.creator.CreatorProfileAction
 import com.theoriacodex.app.creator.creatorProfileActions
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.post.displayTitleOrNull
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.source.SourceIcon
@@ -169,7 +170,8 @@ fun PostThumbnail(post: Post, modifier: Modifier, cachedOnly: Boolean = false) {
 }
 
 internal fun postThumbnailRequest(context: Context, post: Post, cachedOnly: Boolean): ImageRequest? {
-    val location = post.preview.localPath ?: post.preview.url ?: return null
+    val still = post.stillPreview
+    val location = still.localPath ?: still.url ?: return null
     val request = buildViewerImageRequest(context, location, post.id.source, staticAnimatedWebPFrame = true)
     return if (cachedOnly) request.newBuilder().networkCachePolicy(CachePolicy.DISABLED).build() else request
 }

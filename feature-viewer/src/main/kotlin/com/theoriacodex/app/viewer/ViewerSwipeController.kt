@@ -18,7 +18,7 @@ import kotlin.math.abs
 internal class ViewerSwipeContext(
     val postPager: PagerState,
     val selection: ViewerHorizontalSwipeTarget,
-    val mediaPager: (postIndex: Int) -> PagerState?,
+    val mediaPager: (postIndex: Int) -> ViewerMediaPager?,
     val postIdAt: (postIndex: Int) -> PostId?,
     val postIndexOf: (PostId) -> Int,
     val target: (origin: ViewerHorizontalSwipeTarget, ViewerHorizontalSwipeDirection) -> ViewerHorizontalSwipeTarget?,
@@ -87,7 +87,8 @@ internal class ViewerSwipeController(
         val postDelta = post.currentPage + post.currentPageOffsetFraction - target.postIndex
         if (abs(postDelta) > 0.0001f) return -postDelta * post.viewerPageExtent()
         val media = context.mediaPager(target.postIndex) ?: return 0f
-        return -(media.currentPage + media.currentPageOffsetFraction - target.mediaIndex) * media.viewerPageExtent()
+        val pager = media.state
+        return -(pager.currentPage + pager.currentPageOffsetFraction - media.units.unitOf(target.mediaIndex)) * pager.viewerPageExtent()
     }
 
     fun drag(rawDisplacement: Float) {
@@ -100,8 +101,10 @@ internal class ViewerSwipeController(
         val target = current.target(origin, direction)
         if (target != null && target != loadTarget && target.postIndex != origin.postIndex) current.prepareDestination(target)
         loadTarget = target
-        current.mediaPager(origin.postIndex)
-            ?.dragViewerPage(origin.mediaIndex, target?.takeIf { it.postIndex == origin.postIndex }?.mediaIndex, displacement)
+        current.mediaPager(origin.postIndex)?.let { media ->
+            val toward = target?.takeIf { it.postIndex == origin.postIndex }?.let { media.units.unitOf(it.mediaIndex) }
+            media.state.dragViewerPage(media.units.unitOf(origin.mediaIndex), toward, displacement)
+        }
         current.postPager.dragViewerPage(origin.postIndex, target?.takeIf { it.postIndex != origin.postIndex }?.postIndex, displacement)
         edgeOffset = if (target == null) viewerEdgeStretch(displacement * sign, current.postPager.viewerPageExtent()) else 0f
         if (target == null && !limitReported) {
@@ -168,10 +171,10 @@ internal class ViewerSwipeController(
         settleJob = scope.launch {
             val postVelocity = if (crossesPosts) pagerVelocity else 0f
             val mediaVelocity = if (crossesPosts) 0f else pagerVelocity
-            val mediaPage = if (crossesPosts) origin.mediaIndex else target.mediaIndex
+            val mediaIndex = if (crossesPosts) origin.mediaIndex else target.mediaIndex
             coroutineScope {
                 launch { current.postPager.settleViewerPage(target.postIndex, postVelocity) }
-                launch { current.mediaPager(origin.postIndex)?.settleViewerPage(mediaPage, mediaVelocity) }
+                launch { current.mediaPager(origin.postIndex)?.let { it.state.settleViewerPage(it.units.unitOf(mediaIndex), mediaVelocity) } }
             }
             finishSettle()
         }

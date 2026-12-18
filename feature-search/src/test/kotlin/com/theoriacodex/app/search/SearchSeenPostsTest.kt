@@ -36,7 +36,7 @@ class SearchSeenPostsTest {
                     state = SearchUiState(
                         query = SearchQueryUiState(appliedQueryHash = "query"),
                         content = SearchContentUiState(results = posts, hasExecutedSearch = true),
-                        restoration = SearchRestorationUiState.Restored(false),
+                        restoration = SearchRestorationUiState.Restored(),
                     ),
                     related = testRelatedShelf(),
                     onAction = {},

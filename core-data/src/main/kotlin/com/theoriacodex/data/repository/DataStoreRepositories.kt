@@ -4,7 +4,6 @@ import com.theoriacodex.data.checks.UnitAlert
 import com.theoriacodex.data.checks.searchUnitId
 
 import com.theoriacodex.data.storage.AsynchronousStore
-import com.theoriacodex.data.storage.DurableStoreStatus
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.JsonDataStore
 import com.theoriacodex.data.storage.openDecodedJsonDataStore
@@ -15,7 +14,6 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -167,26 +165,25 @@ internal class CellSettingsRepository(
     }
 }
 
-class DataStoreUiRestoreRepository(
-    baseDirectory: File,
-    scope: CoroutineScope,
-    recoveryRegistry: FileStoreRecoveryRegistry = FileStoreRecoveryRegistry(),
-) : UiRestoreRepository, AsynchronousStore {
-    private val storeFile = baseDirectory.resolve(DATASTORE_UI_RESTORE_FILE_NAME)
-    private val dataStore: JsonDataStore<UiRestoreDataStoreFile> = openJsonDataStore(
-        file = storeFile,
-        logicalStore = "Last screen",
-        schemaVersion = UI_RESTORE_DATASTORE_SCHEMA_VERSION,
-        defaultValue = UiRestoreDataStoreFile(),
-        serializer = serializer<UiRestoreDataStoreFile>(),
-        scope = scope,
-        validate = UiRestoreDataStoreFile::validate,
-        recoveries = recoveryRegistry,
+class DataStoreUiRestoreRepository private constructor(
+    private val dataStore: JsonDataStore<UiRestoreDataStoreFile>,
+) : UiRestoreRepository, AsynchronousStore by dataStore {
+    constructor(
+        baseDirectory: File,
+        scope: CoroutineScope,
+        recoveryRegistry: FileStoreRecoveryRegistry = FileStoreRecoveryRegistry(),
+    ) : this(
+        openJsonDataStore(
+            file = baseDirectory.resolve(DATASTORE_UI_RESTORE_FILE_NAME),
+            logicalStore = "Last screen",
+            schemaVersion = UI_RESTORE_DATASTORE_SCHEMA_VERSION,
+            defaultValue = UiRestoreDataStoreFile(),
+            serializer = serializer<UiRestoreDataStoreFile>(),
+            scope = scope,
+            validate = UiRestoreDataStoreFile::validate,
+            recoveries = recoveryRegistry,
+        ),
     )
-
-    override val storageStatus: StateFlow<DurableStoreStatus> = dataStore.storageStatus
-
-    override suspend fun awaitReady() = dataStore.awaitReady()
 
     override suspend fun setLastTab(route: String) {
         mutateState { current -> current.copy(lastTab = route) }

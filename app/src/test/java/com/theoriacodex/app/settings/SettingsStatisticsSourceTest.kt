@@ -58,12 +58,12 @@ class SettingsStatisticsSourceTest {
         }
 
         assertEquals(SourceKey.PIXIV, main.savedSources.single().source)
-        assertEquals("Main collection", main.mostUsedCodex?.name)
         assertEquals(1L, main.watchedPostCount)
         assertEquals(SourceKey.GELBOORU, alt.savedSources.single().source)
-        assertEquals("Alt collection", alt.mostUsedCodex?.name)
-        assertEquals(0L, alt.mostUsedCodex?.entryCount)
         assertEquals(0L, alt.watchedPostCount)
+        assertEquals(1L, main.codices.single { it.codexId == mainCodex.codexId }.entries)
+        assertEquals(0L, alt.codices.single { it.codexId == altCodex.codexId }.entries)
+        assertEquals(null, alt.codices.find { it.codexId == mainCodex.codexId })
         tracker.close()
     }
 

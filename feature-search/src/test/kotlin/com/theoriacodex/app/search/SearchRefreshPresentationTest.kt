@@ -51,7 +51,7 @@ class SearchRefreshPresentationTest {
         val card = compose.onNodeWithTag(searchCardTestTag(post.id))
         val originalNode = card.fetchSemanticsNode().id
         compose.runOnIdle { state.value = state.value.copy(content = state.value.content.copy(
-            error = SearchErrorUiState("Page failed", SearchRequestKind.PAGE, retryable = true))) }
+            error = SearchErrorUiState("Page failed", SearchRequestKind.PAGE))) }
         card.assertIsDisplayed()
         assertEquals(originalNode, card.fetchSemanticsNode().id)
         compose.onNodeWithText("Page failed").assertIsDisplayed()

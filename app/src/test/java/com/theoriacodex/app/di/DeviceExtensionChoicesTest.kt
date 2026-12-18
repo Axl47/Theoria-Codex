@@ -52,6 +52,19 @@ class DeviceExtensionChoicesTest {
         assertEquals(old.copy(readingLanguages = setOf("en", "es"), defaultsFrom = mapOf("a" to setOf("en", "ko"))), DeviceExtensionChoices(file).choices())
     }
 
+    @Test fun `source names are kept in the device file and a file from before them reads none (ADR 0063)`() = runTest {
+        val file = File(folder.root, "extension_choices.json")
+        file.writeText("""{"owners":{"custom_mihon_1":"extension.b"}}""")
+        assertEquals(emptyMap<String, String>(), DeviceExtensionChoices(file).choices().names)
+
+        DeviceExtensionChoices(file).update { it.copy(names = mapOf("custom_mihon_1" to "Site B")) }
+
+        assertEquals(
+            ExtensionChoices(owners = mapOf("custom_mihon_1" to "extension.b"), names = mapOf("custom_mihon_1" to "Site B")),
+            DeviceExtensionChoices(file).choices(),
+        )
+    }
+
     @Test fun `extension choices live where Android neither backs them up nor transfers them (ADR 0007)`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
