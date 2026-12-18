@@ -89,7 +89,7 @@
 
 ### Fixed
 
-- A video whose site answers "too many requests" is not requested again right away; the Viewer switches to another stream when there is one.
+- A video whose site answers "too many requests" is asked again at most once; the Viewer then switches to another stream when there is one.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
 - A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
 - Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.
