@@ -59,9 +59,7 @@ import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.repository.DataStoreSettingsRepository
 import com.theoriacodex.data.repository.DataStoreStatisticsRepository
 import com.theoriacodex.data.repository.DataStoreUiRestoreRepository
-import com.theoriacodex.data.storage.closeDataStores
 import com.theoriacodex.data.storage.WriteBehind
-import com.theoriacodex.data.storage.newDataStoreScope
 import com.theoriacodex.data.repository.FileBackedCacheRepository
 import com.theoriacodex.data.repository.FileBackedQueryRepository
 import com.theoriacodex.data.repository.FileBackedReadingPositionRepository
@@ -116,7 +114,7 @@ class JourneyAppContainer(
     val database = TheoriaRoomDatabase.create(appContext, storageDirectory.resolve("journey.db").absolutePath)
     private val profileWriteGuard = ProfileLibraryWriteGuard()
     val content = RoomCodexLikesRepository(database, writeGuard = profileWriteGuard)
-    private val storeScope = newDataStoreScope()
+    private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val settings = DataStoreSettingsRepository(storageDirectory, storeScope, profileWriteGuard = profileWriteGuard)
     private val restore = DataStoreUiRestoreRepository(storageDirectory, storeScope)
     private val statistics = DataStoreStatisticsRepository(
@@ -241,7 +239,9 @@ class JourneyAppContainer(
             features.mediaDurationCoordinator.close()
             tags.close()
             ownerJob.cancelAndJoin()
-            storeScope.closeDataStores()
+            settings.close()
+            restore.close()
+            statistics.close()
         } finally {
             database.close()
         }

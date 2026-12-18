@@ -10,7 +10,6 @@ import com.theoriacodex.data.repository.BackupLibrary
 import com.theoriacodex.data.repository.DATASTORE_SETTINGS_FILE_NAME
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.ProfileLibraryIds
-import com.theoriacodex.data.storage.closeDataStores
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -19,8 +18,10 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -73,7 +74,7 @@ class StrandedProfileStartupTest {
                     .single { it.codexId == ProfileLibraryIds.codex("second", "a") }.name)
                 container.workflows.profileBackup.export(includeRecents = true)
             } finally {
-                container.applicationScope.closeDataStores()
+                container.applicationScope.coroutineContext.job.cancelAndJoin()
             }
         }
 }
