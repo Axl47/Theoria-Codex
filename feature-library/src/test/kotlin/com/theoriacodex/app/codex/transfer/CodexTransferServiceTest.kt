@@ -8,11 +8,9 @@ import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.InMemoryCacheRepository
 import com.theoriacodex.data.repository.InMemoryCodexRepository
-import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -20,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 class CodexTransferServiceTest {
     @Test
@@ -193,14 +192,7 @@ class CodexTransferServiceTest {
         )
     }
 
-    private fun emptyRegistry(): SourceAdapterRegistry {
-        val adapters = emptyMap<SourceKey, SourceAdapter>()
-        return object : SourceAdapterRegistry {
-            override fun availableSources(): Set<SourceKey> = emptySet()
-            override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = null
-            override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = UnifiedSearchOrchestrator(adapters)
-        }
-    }
+    private fun emptyRegistry(): SourceAdapterRegistry = FakeRegistry(emptyList())
 
     private fun failingThumbnailCache(): CacheRepository = object : CacheRepository {
         override fun observeSnapshot(): Flow<CacheSnapshot> = flowOf(CacheSnapshot(0, 0))

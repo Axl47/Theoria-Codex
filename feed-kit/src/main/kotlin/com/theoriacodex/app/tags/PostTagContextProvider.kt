@@ -23,6 +23,7 @@ internal class PostTagCounts(
     val videoCount: (SourceKey, String) -> Int? = { _, _ -> null },
     val fetchVideoCounts: suspend (SourceKey, List<String>) -> Map<String, Int?> = { _, _ -> emptyMap() },
     val fetchTermCounts: suspend (SourceKey, List<SearchTerm>) -> Map<SearchTerm, Int?> = { _, _ -> emptyMap() },
+    val namesSeries: (SourceKey, String) -> Boolean? = { _, _ -> false },
 )
 
 internal val LocalPostTagCounts = staticCompositionLocalOf { PostTagCounts() }
@@ -57,11 +58,12 @@ fun PostTagContextProvider(
     tagVideoCount: (SourceKey, String) -> Int? = { _, _ -> null },
     fetchTagVideoCounts: suspend (SourceKey, List<String>) -> Map<String, Int?> = { _, _ -> emptyMap() },
     tagSuggestions: suspend (SourceKey, String) -> List<TagSuggestion> = { _, _ -> emptyList() },
+    tagNamesSeries: (SourceKey, String) -> Boolean? = { _, _ -> false },
     content: @Composable () -> Unit,
 ) {
     val draft = remember(state) { state?.map { it.query.draft }?.distinctUntilChanged() ?: noSearchDraft }
-    val counts = remember(tagVideoCount, fetchTagVideoCounts, fetchSearchTermCounts) {
-        PostTagCounts(tagVideoCount, fetchTagVideoCounts, fetchSearchTermCounts)
+    val counts = remember(tagVideoCount, fetchTagVideoCounts, fetchSearchTermCounts, tagNamesSeries) {
+        PostTagCounts(tagVideoCount, fetchTagVideoCounts, fetchSearchTermCounts, tagNamesSeries)
     }
     CompositionLocalProvider(
         LocalSearchDraftSelection provides draft,

@@ -317,8 +317,11 @@ class PixivUgoiraClient constructor(
     suspend fun clearDisposableCache(): Boolean = withContext(Dispatchers.IO) {
         releaseMemoryCaches()
         spool.clear()
-        val released = synchronized(metadataLock) { metadataStore.pruneMetadata(metadataDirectory.listFiles().orEmpty()) }
-        released && spool.byteCount() == 0L
+        val pruned = synchronized(metadataLock) {
+            metadataStore.pruneMetadata(metadataDirectory.listFiles().orEmpty())
+            metadataDirectory.listFiles().orEmpty().none(File::isFile)
+        }
+        pruned && spool.byteCount() == 0L
     }
 
     fun releaseMemoryCaches() = synchronized(cacheLock) {
@@ -337,7 +340,8 @@ class PixivUgoiraClient constructor(
         publish: suspend (UgoiraPlayback) -> Unit,
     ): UgoiraPlayback = withContext(Dispatchers.IO) {
         offlineArchive(postId)?.let { (file, frames) ->
-            return@withContext ZipFileUgoiraFrames(file, verify = false).use { source -> decode(source, frames, sizeBucket, publish) }
+            unlessDamaged { ZipFileUgoiraFrames(file, verify = false).use { source -> decode(source, frames, sizeBucket, publish) } }
+                ?.let { return@withContext it }
         }
         retryingDamagedCache {
             withArchive(postId, role) { lease, frames -> decodeArchive(lease, frames, sizeBucket, publish) }
@@ -462,27 +466,12 @@ class PixivUgoiraClient constructor(
         role: StateFlow<AdmissionRole>,
         hold: suspend () -> Unit,
         block: suspend (SpoolLease, List<UgoiraFrameSpec>) -> T,
-    ): T {
-        var attempt = 0
-        while (true) {
-            val failure = try {
-                return spool.open(ugoiraArchiveRequest(metadata.zipUrl), role, hold = hold) { lease -> block(lease, metadata.frames) }
-            } catch (failure: SpoolFailure) {
-                failure
-            }
-            val status = (failure as? SpoolFailure.Http)?.code
-            when {
-                failure is SpoolFailure.TooLarge -> throw UgoiraArchiveTooLarge()
-
-                failure is SpoolFailure.Trickle || failure.cause is InvalidUgoiraArchive -> throw failure
-
-                status != null && refusesUgoira(status) -> throw MediaRefused("Pixiv ugoira zip request failed ($status)")
-
-                status != null || attempt == UGOIRA_NETWORK_MAX_ATTEMPTS - 1 -> throw failure
-
-                else -> delay(ugoiraRetryDelayMs(attempt++))
-            }
-        }
+    ): T = try {
+        spool.open(ugoiraArchiveRequest(metadata.zipUrl), role, hold = hold) { lease -> block(lease, metadata.frames) }
+    } catch (failure: SpoolFailure.TooLarge) {
+        throw UgoiraArchiveTooLarge().apply { initCause(failure) }
+    } catch (failure: SpoolFailure.Http) {
+        throw if (refusesUgoira(failure.code)) MediaRefused("Pixiv ugoira zip request failed (${failure.code})") else failure
     }
 
     private suspend fun archiveMetadata(postId: String, role: StateFlow<AdmissionRole>): ParsedMetadata {

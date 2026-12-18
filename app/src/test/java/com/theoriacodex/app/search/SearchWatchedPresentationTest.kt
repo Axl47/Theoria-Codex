@@ -50,7 +50,6 @@ class SearchWatchedPresentationTest {
                             onAction = {},
                             marks = FeedMarks(watched = setOf(post.id)),
                             resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
-                            onRequestSaveToCodex = {},
                         )
                     }
                 }

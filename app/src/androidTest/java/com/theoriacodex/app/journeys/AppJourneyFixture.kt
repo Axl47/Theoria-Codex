@@ -165,11 +165,12 @@ abstract class AppJourneyFixture {
         }
     }
 
-    protected fun coldGraphRelaunch() {
+    protected fun coldGraphRelaunch(beforeLaunch: () -> Unit = {}) {
         scenario.close()
         JourneyTestActivity.fixtureContainer = null
         io { container.shutdown() }
         openGraph()
+        beforeLaunch()
         launch()
     }
 
