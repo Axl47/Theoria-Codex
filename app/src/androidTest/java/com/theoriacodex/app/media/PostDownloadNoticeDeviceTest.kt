@@ -1,0 +1,75 @@
+package com.theoriacodex.app.media
+
+import android.app.DownloadManager
+import android.app.Instrumentation
+import android.net.Uri
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PostDownloadNoticeDeviceTest {
+    @Test
+    fun hidingNoticesTakesAFinishedDownloadsNoticeOffTheShade_adr_0187() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        check(context.packageName == "com.theoriacodex.debug")
+        val manager = context.getSystemService(DownloadManager::class.java)
+        val title = "notice-${UUID.randomUUID()}"
+        val file = File(requireNotNull(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)), "$title.png")
+        var id: Long? = null
+        try {
+            LoopbackDownload("notice bytes".toByteArray()).use { server ->
+                id = manager.enqueue(
+                    DownloadManager.Request(Uri.parse(server.url))
+                        .setTitle(title)
+                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        .setDestinationUri(Uri.fromFile(file)),
+                )
+                manager.awaitSuccess(requireNotNull(id))
+                instrumentation.awaitNotices("the completion notice to show") { title in it }
+            }
+            SystemClock.sleep(2_000L)
+            check(title in instrumentation.notices()) { "The completion notice went away by itself" }
+            runBlocking { hidePostDownloadNotices(context) }
+            instrumentation.awaitNotices("the completion notice to go") { title !in it }
+        } finally {
+            id?.let { manager.remove(it) }
+            file.delete()
+        }
+    }
+
+    private fun DownloadManager.awaitSuccess(id: Long) {
+        val deadline = SystemClock.elapsedRealtime() + 20_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val status = query(DownloadManager.Query().setFilterById(id)).use { rows ->
+                check(rows.moveToFirst())
+                rows.getInt(rows.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            }
+            check(status != DownloadManager.STATUS_FAILED) { "Download $id failed" }
+            if (status == DownloadManager.STATUS_SUCCESSFUL) return
+            SystemClock.sleep(100L)
+        }
+        error("Download $id did not finish")
+    }
+
+    private fun Instrumentation.awaitNotices(what: String, done: (String) -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + 20_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (done(notices())) return
+            SystemClock.sleep(200L)
+        }
+        error("Timed out waiting for $what")
+    }
+
+    private fun Instrumentation.notices(): String =
+        ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand("dumpsys notification --noredact"))
+            .bufferedReader().use { it.readText() }
+}

@@ -88,6 +88,7 @@
 
 - With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch it on while the download runs or after it has finished.
 - With App Lock on, text you copy, such as tags and links, is hidden in Android's clipboard preview.
+- With App Lock on, text you select and copy in a search box or any other text field is hidden in Android's clipboard preview too.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
 - A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
 - Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.

@@ -2,15 +2,28 @@ package com.theoriacodex.app.applock
 
 import android.app.Application
 import android.app.KeyguardManager
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.ui.platform.AndroidClipboard
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.testing.SteppedDispatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -64,6 +77,35 @@ class AppLockGateTest {
         io.drain()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(true, next.enabled)
+    }
+
+    @Test fun `text copied from a text field is marked sensitive while the lock is on, through a clipboard Compose can unwrap (ADR 0187)`() {
+        app.getSharedPreferences("app_lock", Context.MODE_PRIVATE).edit(commit = true) { putBoolean("enabled", false) }
+        val lock = AppLockViewModel(app, io)
+        var provided: Clipboard? = null
+        compose.setContent {
+            AppLockGate(lock) {
+                provided = LocalClipboard.current
+                BasicTextField(rememberTextFieldState(PROTECTED))
+            }
+        }
+        io.drain()
+        compose.waitForIdle()
+        assertTrue(provided is AndroidClipboard)
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        fun copiedSensitive(): Boolean {
+            clipboard.clearPrimaryClip()
+            val field = compose.onNode(hasSetTextAction())
+            field.performTextInputSelection(TextRange(0, PROTECTED.length))
+            field.performSemanticsAction(SemanticsActions.CopyText)
+            compose.waitForIdle()
+            assertEquals(PROTECTED, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            return clipboard.primaryClipDescription?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
+        }
+
+        assertFalse(copiedSensitive())
+        compose.runOnIdle { lock.update(true) }
+        assertTrue(copiedSensitive())
     }
 
     private fun showGate(storedEnabled: Boolean): AppLockViewModel {
