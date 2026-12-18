@@ -609,9 +609,9 @@ private fun SearchCardMedia(
             cardActivation = videoActivation,
             previewModel = imageModel,
             modifier = Modifier.fillMaxSize(),
-            onPlaybackError = {
+            onPlaybackError = { rateLimited ->
                 videoPlaybackFailed = true
-                if (resolution.resolvedPost == null && (refreshOnPreviewError || post.isVideo)) {
+                if (!rateLimited && resolution.resolvedPost == null && (refreshOnPreviewError || post.isVideo)) {
                     videoActivation.restartIfShown()
                     resolution.requestPreview(scope, resolvePostById)
                 }

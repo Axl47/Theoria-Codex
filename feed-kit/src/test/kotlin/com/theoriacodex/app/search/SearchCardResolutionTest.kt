@@ -1,5 +1,8 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.theoriacodex.app.search
 
+import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -18,7 +21,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.diagnostics.MediaTimingEvent
@@ -284,6 +292,64 @@ class SearchCardResolutionTest {
         }
     }
 
+    @Test
+    fun `a card whose video was answered 429 asks its source nothing (ADR 0050)`() {
+        assertEquals(0, sourceAsksAfterVideoAnswered(429))
+    }
+
+    @Test
+    fun `a card whose video failed another way still asks its source for a fresh one (ADR 0050)`() {
+        assertEquals(1, sourceAsksAfterVideoAnswered(404))
+    }
+
+    private fun sourceAsksAfterVideoAnswered(status: Int): Int {
+        resolveCalls.clear()
+        val pool = ApplicationProvider.getApplicationContext<FeedCardActivationTest.PlayerApplication>()
+            .videoPlaybackInfrastructure.feedPreviewPlayerPool
+        val clip = folder.newFile("answered-$status.mov").apply {
+            writeBytes(
+                ApplicationProvider.getApplicationContext<FeedCardActivationTest.PlayerApplication>()
+                    .assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() },
+            )
+        }
+        val video = ImageRef(clip.absolutePath, null, "video/mp4")
+        val post = listPost(SourceKey.RULE34VIDEO).copy(full = video, media = listOf(video), isVideo = true)
+        lateinit var rootView: View
+        compose.setContent {
+            rootView = LocalView.current
+            MaterialTheme {
+                ProvideFeedViewport {
+                    ProvideFeedMotion(ScrollState(0)) {
+                        Box(Modifier.size(width = 200.dp, height = 400.dp).clipToBounds()) {
+                            SearchResultCard(
+                                post = post,
+                                pixivUgoiraClient = null,
+                                resolvePostById = { id -> resolveCalls += id; null },
+                                refreshOnPreviewError = true,
+                                onClick = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            pumpUntil { playerViews(rootView).firstOrNull()?.player?.playbackState == Player.STATE_READY }
+            val player = checkNotNull(playerViews(rootView).first().player as? ExoPlayer)
+            val answer = HttpDataSource.InvalidResponseCodeException(status, null, null, emptyMap(), DataSpec(Uri.parse("https://video.test/a.mp4")), ByteArray(0))
+            player.createMessage { _, _ -> throw ExoPlaybackException.createForSource(answer, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) }.send()
+            pumpUntil { playerViews(rootView).isEmpty() }
+            repeat(SETTLE_STEPS) {
+                compose.mainClock.advanceTimeBy(64L)
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.waitForIdle()
+            }
+            return resolveCalls.size
+        } finally {
+            pool.stopForViewer()
+        }
+    }
+
     private fun pumpUntil(condition: () -> Boolean) {
         val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
         while (!condition()) {
@@ -365,6 +431,7 @@ class SearchCardResolutionTest {
     private companion object {
         const val LOOKUP_MS = 5_000L
         const val FIRST_WAIT_MS = 20_000L
+        const val SETTLE_STEPS = 20
     }
 
     private fun playerViews(view: View): List<PlayerView> = when (view) {

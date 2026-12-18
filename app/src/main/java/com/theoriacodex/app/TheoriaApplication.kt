@@ -105,7 +105,7 @@ class TheoriaApplication :
     )
 
     override val videoPlaybackInfrastructure: VideoPlaybackInfrastructure by lazy {
-        VideoPlaybackInfrastructure(this, httpClients.video)
+        VideoPlaybackInfrastructure(this, httpClients.video, hostOutages::isRateLimited)
     }
 
     override val appContainerState: StateFlow<ApplicationDataState<TheoriaAppContainer>>
