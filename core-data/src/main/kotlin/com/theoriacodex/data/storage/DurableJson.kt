@@ -16,6 +16,11 @@ val DurableJson: Json = Json {
     coerceInputValues = true
 }
 
+internal val CanonicalJson: Json = Json(DurableJson) {
+    ignoreUnknownKeys = false
+    coerceInputValues = false
+}
+
 inline fun <reified T> List<JsonElement>.decodeEachOrSkip(): List<T> = mapNotNull { element ->
     try {
         DurableJson.decodeFromJsonElement<T>(element)
