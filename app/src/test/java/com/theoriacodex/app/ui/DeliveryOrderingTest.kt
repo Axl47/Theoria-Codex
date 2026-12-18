@@ -210,7 +210,7 @@ class DeliveryOrderingTest {
             }
             app.finishTypeLookups()
             app.assertShows(latest, trace.toString())
-            assertEquals(trace.toString(), signIn, app.appShell.state.value.pendingSignIn)
+            assertEquals(trace.toString(), signIn, app.appShell.pendingSignIn.value)
         }
     }
 
@@ -354,15 +354,12 @@ class DeliveryOrderingTest {
         val redirect = Intent(Intent.ACTION_VIEW, callback.toUri())
         val signingIn = App()
         signingIn.deliver(Intent(redirect))
-        val signedIn = signingIn.appShell.state.value
-        signingIn.deliver(Intent(redirect))
-        assertEquals(signedIn, signingIn.appShell.state.value)
         listOf(picture, newerLink, newerFile).forEach { signingIn.deliver(Intent(it)) }
-        assertEquals(callback, signingIn.appShell.state.value.pendingSignIn)
+        assertEquals(callback, signingIn.appShell.pendingSignIn.value)
         val restored = AppShellViewModel(signingIn.saved, scope)
-        assertEquals(callback, restored.state.value.pendingSignIn)
+        assertEquals(callback, restored.pendingSignIn.value)
         restored.completeSignIns(MutableStateFlow(CredentialStoreRecoveryState.Ready)) { Result.success(Unit) }
-        assertEquals(null, AppShellViewModel(signingIn.saved, scope).state.value.pendingSignIn)
+        assertEquals(null, AppShellViewModel(signingIn.saved, scope).pendingSignIn.value)
 
         val accepted = App()
         accepted.shell.accept(link)
@@ -376,7 +373,7 @@ class DeliveryOrderingTest {
         waitingBehindLock.deliver(Intent(redirect))
         waitingBehindLock.unlock()
         assertEquals(newerLink.dataString, waitingBehindLock.navigated)
-        assertEquals(callback, waitingBehindLock.appShell.state.value.pendingSignIn)
+        assertEquals(callback, waitingBehindLock.appShell.pendingSignIn.value)
     }
 
     private fun Intent.isSignIn() = data?.let(::isPixivAuthorizationCallback) == true

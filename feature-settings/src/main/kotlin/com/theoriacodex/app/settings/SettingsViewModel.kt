@@ -556,9 +556,10 @@ class SettingsViewModel(
             applyRecoveryState(loadedRecovery)
             return
         }
+        if (snapshot.pixivConnected) pixivSignInFailure = null
         updateAccounts {
             copy(
-                pixivStatusLabel = pixivSignInFailure?.takeUnless { snapshot.pixivConnected } ?: snapshot.pixivStatusLabel,
+                pixivStatusLabel = pixivSignInFailure ?: snapshot.pixivStatusLabel,
                 pixivConnected = snapshot.pixivConnected,
                 gelbooruUserIdInput = snapshot.gelbooruUserId,
                 gelbooruApiKeyInput = "",
@@ -576,6 +577,7 @@ class SettingsViewModel(
 
     private fun applyRecoveryState(recovery: CredentialStoreRecoveryState) {
         if (recovery == CredentialStoreRecoveryState.Ready) return
+        pixivSignInFailure = null
         val message = recoveryMessage(recovery)
         val clearUserIds = recovery == CredentialStoreRecoveryState.ReconnectRequired ||
             recovery is CredentialStoreRecoveryState.UnsupportedVersion
@@ -625,9 +627,8 @@ class SettingsViewModel(
         } else {
             val recovery = dependencies.accounts.recoveryState.value
             if (recovery == CredentialStoreRecoveryState.Ready) {
-                val failure = "Connection failed: $errorMessage"
-                pixivSignInFailure = failure
-                updateAccounts { copy(pixivStatusLabel = failure) }
+                pixivSignInFailure = "Connection failed: $errorMessage"
+                refreshAccounts()
             } else {
                 applyRecoveryState(recovery)
             }
@@ -635,6 +636,7 @@ class SettingsViewModel(
     }
 
     private fun resetCredentialStore() {
+        pixivSignInFailure = null
         updateAccounts { copy(showRecoveryDialog = false) }
         ownerScope.launch {
             val reset = dependencies.accounts.resetAfterReconnectRequired()

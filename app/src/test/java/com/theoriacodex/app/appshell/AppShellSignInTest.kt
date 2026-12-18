@@ -57,7 +57,7 @@ class AppShellSignInTest {
         assertEquals(1, app.exchanges.size)
 
         app.exchanges.single().answer.complete(Result.failure(IllegalStateException("refused")))
-        assertEquals(null, app.shell.state.value.pendingSignIn)
+        assertEquals(null, app.shell.pendingSignIn.value)
         app.collectReports()
         assertEquals(listOf("refused"), app.reports)
         app.scope.cancel()
@@ -94,7 +94,7 @@ class AppShellSignInTest {
                         app = Process(saved, recovery).apply { collectReports() }
                     }
                 }
-                assertEquals(trace, latest, app.shell.state.value.pendingSignIn)
+                assertEquals(trace, latest, app.shell.pendingSignIn.value)
                 assertEquals(trace, true, app.running.size <= 1)
                 app.running.singleOrNull()?.let { assertEquals(trace, latest, it.callback) }
             }

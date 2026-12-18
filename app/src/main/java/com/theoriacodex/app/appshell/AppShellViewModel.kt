@@ -41,7 +41,6 @@ import kotlinx.coroutines.launch
 
 internal data class AppShellUiState(
     val pendingIncomingUri: PendingIncomingUri? = null,
-    val pendingSignIn: String? = null,
     val updateSheet: UpdateSheet? = null,
     val updateHistory: List<ReleaseChangelogEntry> = emptyList(),
     val updateTarget: UpdateState = UpdateState.Unloaded,
@@ -86,12 +85,14 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private var signInExchanges: Job? = null
     private var externalEntry = incomingUriWorkflow.pending.value != null || incomingUriWorkflow.signIn.value != null
     private val mutableState = MutableStateFlow(
-        AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value, pendingSignIn = incomingUriWorkflow.signIn.value),
+        AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value),
     )
     private val effectChannel = Channel<AppShellEffect>(capacity = Channel.BUFFERED)
 
     override val state: StateFlow<AppShellUiState> = mutableState.asStateFlow()
     override val effects: Flow<AppShellEffect> = effectChannel.receiveAsFlow()
+
+    val pendingSignIn: StateFlow<String?> get() = incomingUriWorkflow.signIn
 
     override fun onAction(action: AppShellAction) {
         when (action) {
@@ -103,7 +104,6 @@ internal class AppShellViewModel @JvmOverloads constructor(
             }
             is AppShellAction.AcceptSignInCallback -> {
                 incomingUriWorkflow.acceptSignIn(action.uri)
-                publishIncoming()
                 withdrawOfferForExternalEntry()
             }
             is AppShellAction.ConsumeIncomingUri -> {
@@ -137,9 +137,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
     }
 
     private fun publishIncoming() {
-        mutableState.update {
-            it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value, pendingSignIn = incomingUriWorkflow.signIn.value)
-        }
+        mutableState.update { it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value) }
     }
 
     fun classifyIncomingUri(incoming: PendingIncomingUri, isCodexImport: suspend () -> Boolean) {
@@ -161,7 +159,6 @@ internal class AppShellViewModel @JvmOverloads constructor(
                 val failure = exchange(callback).exceptionOrNull()
                 effectChannel.send(AppShellEffect.SignInFinished(failure?.let { it.message ?: "Unknown error" }))
                 incomingUriWorkflow.consumeSignIn(callback)
-                publishIncoming()
             }
         }
     }
