@@ -33,6 +33,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 class FileBackedTagSuggestionStore(
     private val storeFile: File,
@@ -314,7 +315,7 @@ class FileBackedTagSuggestionStore(
         val snapshot = fileStore.read(
             file = storeFile,
             fallback = TagStoreSnapshot(),
-            serializer = TagStoreSnapshot.serializer(),
+            serializer = serializer<TagStoreSnapshot>(),
             logicalStore = "Search suggestions",
             onRecovery = recoveryRegistry::record,
         )
@@ -362,7 +363,7 @@ class FileBackedTagSuggestionStore(
                 if (persistedVersion >= mutationVersion) return
                 snapshotLocked() to mutationVersion
             }
-            fileStore.write(storeFile, pending.first, TagStoreSnapshot.serializer())
+            fileStore.write(storeFile, pending.first, serializer<TagStoreSnapshot>())
             synchronized(lock) {
                 persistedVersion = maxOf(persistedVersion, pending.second)
             }
@@ -480,7 +481,7 @@ private data class CachedSuggestion(
     val normalizedAlternate = alternateText?.let(::normalizeMatchToken)
 
     val estimatedBytes: Int by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        DurableJson.encodeToString(TagStoreEntry.serializer(), toStoreEntry()).toByteArray().size +
+        DurableJson.encodeToString(serializer<TagStoreEntry>(), toStoreEntry()).toByteArray().size +
             ENTRY_ESTIMATED_FORMATTING_OVERHEAD_BYTES
     }
 

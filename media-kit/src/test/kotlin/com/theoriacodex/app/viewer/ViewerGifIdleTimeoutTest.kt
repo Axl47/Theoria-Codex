@@ -3,7 +3,6 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.media.gif.FrameOptions
 import com.theoriacodex.app.media.gif.randomGif
-import com.theoriacodex.app.media.spool.PreparedGifFile
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolView
 import java.io.File
@@ -33,7 +32,7 @@ class ViewerGifIdleTimeoutTest {
             val gif = randomGif(71, 16, 16, 6, 32, FrameOptions()).encode()
             var live = SpoolView(transferId = 1, contiguousPrefix = 10, totalLength = gif.size.toLong(), outcome = null)
             val views = MutableStateFlow(live)
-            val complete = CompletableDeferred<PreparedGifFile>()
+            val complete = CompletableDeferred<File>()
             val stream = fakeStream(gif, views, complete, StandardTestDispatcher(testScheduler)) { live }
             val load = async { runCatching { streamDecoded(stream, MutableStateFlow(true), start = null, show = {}) { it } } }
             runCurrent()
@@ -65,7 +64,7 @@ class ViewerGifIdleTimeoutTest {
         runTest {
             val bad = randomGif(72, 16, 16, 4, 32, FrameOptions()).encode().also { it[firstBlock(it)] = UNKNOWN_BLOCK }
             val views = MutableStateFlow(SpoolView(transferId = 1, contiguousPrefix = bad.size.toLong(), totalLength = bad.size.toLong() + 100, outcome = null))
-            val complete = CompletableDeferred<PreparedGifFile>()
+            val complete = CompletableDeferred<File>()
             val stream = fakeStream(bad, views, complete, StandardTestDispatcher(testScheduler))
             val shown = mutableListOf<StreamedViewerGif?>()
             val load = async { runCatching { streamDecoded(stream, MutableStateFlow(true), start = null, show = shown::add) { it } } }
@@ -94,7 +93,7 @@ class ViewerGifIdleTimeoutTest {
             val gif = randomGif(73, 16, 16, 4, 32, FrameOptions()).encode()
             val corrupt = gif.copyOf().also { bytes -> secondFrameLzw(bytes).let { bytes[it] = ALL_BITS; bytes[it + 1] = ALL_BITS } }
             val views = MutableStateFlow(SpoolView(transferId = 1, contiguousPrefix = corrupt.size.toLong(), totalLength = corrupt.size.toLong() + 50, outcome = null))
-            val complete = CompletableDeferred<PreparedGifFile>()
+            val complete = CompletableDeferred<File>()
             val shown = mutableListOf<StreamedViewerGif?>()
             val stream = fakeStream(corrupt, views, complete, StandardTestDispatcher(testScheduler))
             val load = async { runCatching { streamDecoded(stream, MutableStateFlow(true), start = null, show = shown::add) { it } } }
@@ -120,7 +119,7 @@ class ViewerGifIdleTimeoutTest {
     private fun fakeStream(
         bytes: ByteArray,
         views: MutableStateFlow<SpoolView>,
-        complete: CompletableDeferred<PreparedGifFile>,
+        complete: CompletableDeferred<File>,
         dispatcher: kotlinx.coroutines.CoroutineDispatcher,
         currentView: () -> SpoolView = { views.value },
     ): ViewerGifStream = ViewerGifStream(
@@ -131,7 +130,7 @@ class ViewerGifIdleTimeoutTest {
             val count = minOf(length.toLong(), view.contiguousPrefix - position, bytes.size - position).toInt()
             if (count <= 0) 0 else bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count).let { count }
         },
-        awaitPreparedGif = { complete.await() },
+        awaitFile = { complete.await() },
         idleTimeoutMs = IDLE_MS,
         io = dispatcher,
         clock = { 0L },

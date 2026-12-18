@@ -11,6 +11,7 @@ internal class FakeSpool(private val bytes: ByteArray, transferId: Long = 1L) {
         private set
     var now = 0L
     var unreadable = false
+    @Volatile var onRead: () -> Unit = {}
 
     fun arrive(prefix: Long, outcome: SpoolOutcome? = null) {
         view = view.copy(contiguousPrefix = prefix, outcome = outcome)
@@ -25,6 +26,7 @@ internal class FakeSpool(private val bytes: ByteArray, transferId: Long = 1L) {
 
     private fun read(at: SpoolView, position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
         check(at.transferId == view.transferId) { "Read from transfer ${at.transferId} after ${view.transferId}" }
+        onRead()
         if (unreadable) throw IOException("The spool file is gone")
         val count = minOf(length.toLong(), at.contiguousPrefix - position).toInt()
         if (count <= 0) return 0
