@@ -23,7 +23,7 @@ A relaunch opens on the cards that were next, from the disk image and video cach
 
 ## Applies to
 
-- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `rebuild`, `paintLastDeck`, `keepUpcoming`, `holdAsk`, `settle`, `KEPT_DECK_SIZE`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `rebuild`, `paintLastDeck`, `keepUpcoming`, `openingAsks`, `settle`, `KEPT_DECK_SIZE`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouMix.kt`: `ForYouMix` (`leading`), `freshFirst`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouCoordinator.kt`: `lastDeck`, `rememberDeck`, `deckWritable`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouExecution.kt`: `deckKey`

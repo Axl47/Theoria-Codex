@@ -41,6 +41,7 @@ internal data class SettingsStoreRecord(
     @SerialName("oldSearchBar") val oldSearchBar: Boolean = false,
     @SerialName("seriesUpdateInterval") val seriesUpdateInterval: String? = null,
     @SerialName("seriesDeleteAfterReading") val seriesDeleteAfterReading: Boolean? = null,
+    @SerialName("checkUpdatesOnWifiOnly") val checkUpdatesOnWifiOnly: Boolean? = null,
     @SerialName("codexLibrarySort") val codexLibrarySort: String? = null,
     @SerialName("instantSeek") val instantSeek: Boolean = false,
     @SerialName("viewerOrientationLock") val viewerOrientationLock: String? = null,
@@ -85,6 +86,7 @@ internal data class SettingsStoreRecord(
                 seriesUpdateInterval = SeriesUpdateInterval.entries.firstOrNull { it.name == seriesUpdateInterval }
                     ?: AppSettings().seriesUpdateInterval,
                 seriesDeleteAfterReading = seriesDeleteAfterReading ?: false,
+                checkUpdatesOnWifiOnly = checkUpdatesOnWifiOnly ?: false,
                 codexLibrarySort = CodexLibrarySort.entries.firstOrNull { it.name == codexLibrarySort }
                     ?: CodexLibrarySort.MANUAL,
                 followedCreators = followedCreators.orEmpty().mapNotNull { it.toDomain() }.distinctBy { it.creator.followKey() }.take(MAX_FOLLOWED_CREATORS),
@@ -154,6 +156,7 @@ internal data class SettingsStoreRecord(
                 oldSearchBar = settings.oldSearchBar,
                 seriesUpdateInterval = settings.seriesUpdateInterval.takeIf { it != AppSettings().seriesUpdateInterval }?.name,
                 seriesDeleteAfterReading = settings.seriesDeleteAfterReading.takeIf { it },
+                checkUpdatesOnWifiOnly = settings.checkUpdatesOnWifiOnly.takeIf { it },
                 codexLibrarySort = settings.codexLibrarySort.name,
                 enabledSources = settings.runtime.enabledSources.map { it.id },
                 sourceWeights = settings.runtime.sourceWeights.mapKeys { it.key.id },

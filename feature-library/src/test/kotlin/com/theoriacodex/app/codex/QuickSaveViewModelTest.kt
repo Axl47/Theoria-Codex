@@ -18,6 +18,10 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -147,12 +151,49 @@ class QuickSaveViewModelTest {
         assertEquals(0L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
     }
 
-    private fun owner(statistics: InMemoryStatisticsRepository = InMemoryStatisticsRepository()): QuickSaveViewModel {
+    @Test fun `a save is remembered when it lands, whether or not its caller is still there (ADR 0146)`() = runTest(dispatcher) {
+        codices.ensureCodex("target", "Skies")
+        val random = Random(740)
+        repeat(40) { round ->
+            val gate = CompletableDeferred<Unit>()
+            val lands = random.nextBoolean()
+            val leaves = random.nextBoolean()
+            val remembered = mutableListOf<String>()
+            val owner = owner(cacheFullImage = { gate.await(); false })
+            val caller = launch {
+                owner.quickSave(testPost(sourcePostId = "p$round"), if (lands) "target" else "gone", fromForYou = false) { remembered += it }
+            }
+            runCurrent()
+            assertEquals(emptyList<String>(), remembered)
+            if (leaves) caller.cancel()
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("round $round, leaves $leaves", if (lands) listOf("target") else emptyList(), remembered)
+        }
+    }
+
+    @Test fun `a Codex that is being deleted takes no quick save`() = runTest(dispatcher) {
+        codices.ensureCodex("target", "Skies")
+        val remembered = mutableListOf<String>()
+
+        val record = owner(isBeingDeleted = { it == "target" }).quickSave(post, "target", fromForYou = false) { remembered += it }
+
+        assertNull(record)
+        assertTrue(remembered.isEmpty())
+        assertTrue(codices.observeCodexItems("target").first().isEmpty())
+    }
+
+    private fun owner(
+        statistics: InMemoryStatisticsRepository = InMemoryStatisticsRepository(),
+        cacheFullImage: suspend () -> Boolean = { false },
+        isBeingDeleted: (String) -> Boolean = { false },
+    ): QuickSaveViewModel {
         val transfer = CodexTransferService(
             codices, InMemoryCodexLikesTransactions(codices = codices), InMemoryCacheRepository(), StubAdapterRegistry(),
             workerDispatcher = dispatcher,
         )
         val saver = CodexSaver(transfer, codices, statistics)
-        return QuickSaveViewModel(saver, codices, cacheFullImage = { false }, clock = { 42L }).also { store.put("quick", it) }
+        return QuickSaveViewModel(saver, codices, cacheFullImage, clock = { 42L }, isBeingDeleted).also { store.put("quick", it) }
     }
 }

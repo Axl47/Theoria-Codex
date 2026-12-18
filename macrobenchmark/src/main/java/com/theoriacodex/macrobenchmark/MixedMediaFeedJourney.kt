@@ -94,6 +94,12 @@ internal fun UiDevice.completeViewerSwipes(pages: Int) {
     requireMovingFeedPreviews("Search after Viewer swipes")
 }
 
+internal fun UiDevice.requireWatchedPosts(count: Int) {
+    check(wait(Until.hasObject(By.res(STATUS_TAG).descContains(" watched=$count ")), JOURNEY_TIMEOUT_MS) == true) {
+        "Viewer statistics did not record $count watched posts: ${findObject(By.res(STATUS_TAG))?.contentDescription}"
+    }
+}
+
 private fun UiDevice.exerciseCurrentFeed(label: String) {
     val observedKinds = mutableSetOf<String>()
     fun verify(step: String) {
