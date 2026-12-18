@@ -171,7 +171,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   again on a transfer restart, and pass the central-directory check before playback completes.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0239](../adr/0239-ugoira-streams-from-the-spool.md)
 - A ugoira archive request carries no token, so a cached archive depends on no account; only the spool retries its 429,
-  5xx and transport failures, and a refused archive refetches its frame list once, retrying if it moved. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
+  5xx and transport failures, a refused archive refetches its frame list once, retrying if it moved, and a held frame list keeps its card still. [0239](../adr/0239-ugoira-streams-from-the-spool.md) [0112](../adr/0112-pixiv-ugoira-playback.md)
 - A cached ugoira archive is discarded only on proof its bytes are bad, offline archives are never touched, and display
   frames decode to hardware bitmaps. [0112](../adr/0112-pixiv-ugoira-playback.md)
 - Ugoira exports read the archive once, convert a frame at a time, and publish after MP4 finalization. [0300](../adr/0300-ugoira-mp4-export.md)
@@ -204,6 +204,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   log writes, reads and clears on one thread.
 - Speculative video transfers run in the infrastructure's scope and end with the demand for them; the newest grid on
   screen decides what they fetch. `ViewerLoadControl` state lives on its player's playback thread.
+- A network read that blocks a thread under a coroutine cancels its OkHttp call when cancelled. [0346](../adr/0346-blocking-reads-cancel-their-calls.md)
 
 ## Saved data
 
@@ -219,13 +220,12 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Also decided in records linked above: IPv6 memory and stalled-page rescue [0102](../adr/0102-app-http-clients.md);
   start buffer, scrubbing and separate audio [0119](../adr/0119-video-player-tuning.md); stream types and subtitle
   sniffing [0116](../adr/0116-stream-playback-requests.md)
-- Tests: the loopback stream fixture and playback errors in journeys
-  [0109](../adr/0109-media-kit-device-and-fixture-tests.md)
+- Tests: the loopback stream fixture and playback errors in journeys [0109](../adr/0109-media-kit-device-and-fixture-tests.md)
 
 ## Code map
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/network/`: `AppHttpClients`, `warmRecentHosts`, `ConnectionMemory`,
-  `StalledPageRescue`
+  `StalledPageRescue`, `withCancellableCalls`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/`: `NetworkMonitor`, `isMediaNetworkMetered`,
   `previewMediaDeliveryPlan`, `mediaDeliveryPlan`, `MediaCacheMaintenance`, `UndecodableImageEviction`,
   `MediaDurationCoordinator`, `FileBackedGifDecoder`, `PreparedGifFiles`, `AnimatedWebPDecoder`

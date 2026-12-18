@@ -107,16 +107,16 @@ class SeriesTabScreenTest {
         val sources = listOf(FakeSeriesSource("custom_mihon_1", "Paper Lantern", "en", count = 40))
         val handover = SourceResultsHandover()
         val tab = SeriesTabViewModel(EmptySeriesRepository, { sources }, handover = handover) { _, _ -> NOTHING_CHECKED }
-        var results: SeriesGenreViewModel? by mutableStateOf(null)
+        var results: SeriesSourceResultsViewModel? by mutableStateOf(null)
         compose.setContent {
             MaterialTheme {
                 val shown = results
                 if (shown == null) {
                     SeriesTabScreen(tab, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}, onOpenSource = { key, query ->
-                        results = SeriesGenreViewModel(key, null, EmptySeriesRepository, { sources }, query = query, handover = handover)
+                        results = SeriesSourceResultsViewModel(key, null, EmptySeriesRepository, { sources }, query = query, handover = handover)
                     })
                 } else {
-                    SeriesGenreScreen(shown, onBack = {}, onOpenSeries = {})
+                    SeriesSourceResultsScreen(shown, onBack = {}, onOpenSeries = {})
                 }
             }
         }
@@ -134,8 +134,8 @@ class SeriesTabScreenTest {
     @Test
     fun aSourcesListingFiltersStayClearOfTheCollapsedSearch() {
         val sources = listOf(FakeSeriesSource("custom_mihon_1", "Paper Lantern", "en", count = 40))
-        val viewModel = SeriesGenreViewModel(sources.single().key, null, EmptySeriesRepository, { sources })
-        compose.setContent { MaterialTheme { SeriesGenreScreen(viewModel, onBack = {}, onOpenSeries = {}) } }
+        val viewModel = SeriesSourceResultsViewModel(sources.single().key, null, EmptySeriesRepository, { sources })
+        compose.setContent { MaterialTheme { SeriesSourceResultsScreen(viewModel, onBack = {}, onOpenSeries = {}) } }
         compose.waitForIdle()
 
         compose.onRoot().performTouchInput { swipeUp() }
@@ -147,7 +147,7 @@ class SeriesTabScreenTest {
     }
 
     @Test
-    fun scrollingDownHidesTheViewSwitchUntilAnyScrollUpWhileSearchAndSettingsStayPinned_adr_0218() {
+    fun scrollingDownHidesTheViewSwitchUntilAnyScrollUpWhileSearchAndSettingsStayPinned_adr_0330() {
         val followed = (1..40).map { FollowedSeries(Series(SeriesId(SeriesKind.MANGA.extensionSourceKey(1), "/$it"), "Series $it"), unreadCount = 0) }
         val viewModel = SeriesTabViewModel(StubSeriesRepository(followed), { listOf(FakeSeriesSource("custom_mihon_1", "Ink Harbor", "en", count = 1)) }) { _, _ -> NOTHING_CHECKED }
         compose.setContent { MaterialTheme { SeriesTabScreen(viewModel, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}) } }

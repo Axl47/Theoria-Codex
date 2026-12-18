@@ -19,6 +19,7 @@ import com.theoriacodex.domain.coroutines.SharedFlights
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
+import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
@@ -83,9 +85,11 @@ class PixivUgoiraClient constructor(
     archiveCacheMaxFiles: Int = UGOIRA_ARCHIVE_CACHE_MAX_FILES,
     private val idleTimeoutMs: Long = UGOIRA_IDLE_TIMEOUT_MS,
     trickleMs: Long = SpoolPolicy().trickleMs,
+    private val outages: HostOutageTracker? = null,
     private val firstFrameDeadline: suspend () -> Unit = { delay(operationTimeoutMs) },
 ) {
     private val transport = PixivUgoiraTransport(downloadClient, tokenCoordinator)
+    private val holdProbe = UgoiraHoldProbe()
     private val cacheLock = Any()
     private val loadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val metadataDirectory = File(archiveDirectory, "metadata")
@@ -188,6 +192,14 @@ class PixivUgoiraClient constructor(
         postId: String,
         sizeBucket: UgoiraSizeBucket,
         role: StateFlow<AdmissionRole> = MutableStateFlow(ugoiraRole(sizeBucket, active = true)),
+    ): Flow<Result<UgoiraPlayback>> = holdProbe.reloadingAfterHolds(outages, role.map { it >= AdmissionRole.VISIBLE_CARD }) {
+        observeOneLoad(postId, sizeBucket, role)
+    }
+
+    private fun observeOneLoad(
+        postId: String,
+        sizeBucket: UgoiraSizeBucket,
+        role: StateFlow<AdmissionRole>,
     ): Flow<Result<UgoiraPlayback>> = flow {
         cached(postId, sizeBucket)?.let { emit(Result.success(it)); return@flow }
         val key = UgoiraLoadKey(postId, sizeBucket)
@@ -203,10 +215,9 @@ class PixivUgoiraClient constructor(
             }
         } finally {
             synchronized(cacheLock) {
-                if (shared.roles.updateAndGet { it - role }.isEmpty()) {
-                    if (loadFlights[key] === shared) loadFlights.remove(key)
-                    shared.deferred.cancel()
-                }
+                val abandoned = shared.roles.updateAndGet { it - role }.isEmpty()
+                if ((abandoned || shared.updates.value?.isFailure == true) && loadFlights[key] === shared) loadFlights.remove(key)
+                if (abandoned) shared.deferred.cancel()
             }
         }
     }

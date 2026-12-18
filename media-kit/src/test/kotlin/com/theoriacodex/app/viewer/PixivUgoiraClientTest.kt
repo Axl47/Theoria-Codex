@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolPolicy
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.heldHost
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.File
 import java.io.IOException
@@ -418,6 +421,23 @@ class PixivUgoiraClientTest {
 
         assertTrue(client.load("retry", UgoiraSizeBucket.CARD).isFailure)
         assertTrue(calls.get() > 1)
+    }
+
+    @Test
+    fun `a card whose frame list is held is refused once without a retry, then starts by itself once the hold lifts (ADR 0112)`() = runIo {
+        val outages = HostOutageTracker().apply { record("https://app-api.pixiv.net/", HostOutageKind.RATE_LIMITED, holdMs = 300) }
+        val asks = AtomicInteger()
+        val client = temporaryFolder.fixtureClient(outages = outages, metadataFetcher = { _, _ ->
+            asks.incrementAndGet()
+            outages.ensureNotRateLimited("https://app-api.pixiv.net/v1/ugoira/metadata")
+            fixtureMetadata(framesJson("0001.png"))
+        })
+
+        val results = client.observeLoad("held", UgoiraSizeBucket.CARD).toList()
+
+        assertEquals(listOf("app-api.pixiv.net", null), results.map { it.exceptionOrNull()?.heldHost })
+        assertTrue(results.last().getOrThrow().isComplete)
+        assertEquals(2, asks.get())
     }
 
     @Test

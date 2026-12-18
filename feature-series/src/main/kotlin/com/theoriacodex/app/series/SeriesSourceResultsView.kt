@@ -24,8 +24,8 @@ import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 
 @Composable
-internal fun DedicatedSourceSearchView(
-    dedicated: DedicatedSourceState,
+internal fun SourceResultsView(
+    dedicated: SourceResults,
     followedIds: Set<SeriesId>,
     supportsLatest: Boolean,
     oldSearchBar: Boolean,
@@ -49,7 +49,7 @@ internal fun DedicatedSourceSearchView(
     SeriesScrollChromeEffect(grid, onScrollStarted = { searchBarDismissed = true })
 
     Column(modifier.fillMaxSize()) {
-        DedicatedSourceHeader(dedicated.source, onBack = onBack)
+        SourceResultsHeader(dedicated.source, onBack = onBack)
         CollapsingSearchChrome(
             expanded = !searchBarDismissed,
             legacy = oldSearchBar,
@@ -70,7 +70,7 @@ internal fun DedicatedSourceSearchView(
                 )
             },
         ) {
-            DedicatedSourceGridBody(
+            SourceResultsGridBody(
                 dedicated, followedIds, grid, supportsLatest,
                 besideCollapsedSearch = searchBarDismissed && !oldSearchBar,
                 onChoose, onFilter, onRetry, onMore, onOpenSeries,
@@ -80,7 +80,7 @@ internal fun DedicatedSourceSearchView(
 }
 
 @Composable
-private fun DedicatedSourceHeader(source: SeriesSourceListing, onBack: () -> Unit) {
+private fun SourceResultsHeader(source: SeriesSourceListing, onBack: () -> Unit) {
     SecondaryScreenAppBar(
         title = source.sourceName,
         onBack = onBack,
@@ -90,8 +90,8 @@ private fun DedicatedSourceHeader(source: SeriesSourceListing, onBack: () -> Uni
 }
 
 @Composable
-private fun DedicatedSourceGridBody(
-    dedicated: DedicatedSourceState,
+private fun SourceResultsGridBody(
+    dedicated: SourceResults,
     followedIds: Set<SeriesId>,
     grid: LazyGridState,
     supportsLatest: Boolean,

@@ -22,6 +22,7 @@ import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.data.repository.UiRestoreRepository
+import com.theoriacodex.data.repository.renameProfileAndLikes
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.data.storage.CorruptionRecovery
@@ -273,7 +274,9 @@ class SettingsViewModel(
             }
             is SettingsAction.AddProfile -> addProfile(action.name)
             is SettingsAction.RenameProfile -> launchMutation {
-                dependencies.settingsRepository.renameRecommendationProfile(action.profileId, action.name)
+                profileMutationMutex.withLock {
+                    dependencies.settingsRepository.renameProfileAndLikes(dependencies.codexRepository, action.profileId, action.name)
+                }
             }
             is SettingsAction.RequestRemoveProfile -> updateState { copy(profileDeleteTargetId = action.profileId) }
             SettingsAction.DismissRemoveProfile -> updateState { copy(profileDeleteTargetId = null) }
