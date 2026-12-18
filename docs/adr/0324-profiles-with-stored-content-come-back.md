@@ -25,8 +25,8 @@ activation renames the Likes Codex back and the old name stays in both. Both wri
 write that fails puts the Likes Codex name back. Nothing else overwrites a record: a like only creates a missing
 Likes Codex, and making a default profile under its default name active leaves a Likes Codex that records a name
 as it is, even when this step failed. Making any other profile active, or a default one whose Likes Codex records
-no name ("Likes 2"), still renames its Likes Codex after it; that runs when the active profile changes, never
-because a name did, so it cannot race a rename.
+no name ("Likes 2"), still renames its Likes Codex after it; that runs when the active profile changes, and a
+rename never starts it.
 
 ## Consequences
 
