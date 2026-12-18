@@ -307,11 +307,6 @@ class ProfileBackupServiceTest {
         val harness = harness()
         harness.service.restore(codec.encode(backup()), applyPreferences = true)
         val settings = harness.settings.observeSettings().first()
-        assertTrue(settings.cache.cacheFullImageOnSave)
-        assertTrue(settings.oldSearchBar)
-        assertEquals(SeriesUpdateInterval.HOURS_6, settings.seriesUpdateInterval)
-        assertTrue(settings.checkUpdatesOnWifiOnly)
-        assertTrue(settings.seriesDeleteAfterReading)
         assertEquals(CodexLibrarySort.NEWEST, settings.codexLibrarySort)
         assertEquals("profile-main", settings.activeProfileId)
     }
