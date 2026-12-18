@@ -6,6 +6,8 @@ import android.content.ContentProvider
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -120,11 +122,29 @@ class PostDownloadsTest {
         }
     }
 
-    @Test fun `a download handed over as the lock was switching on is rewritten and the notices redrawn (ADR 0187)`() {
+    @Test fun `a download handed over as the lock was switching on is rewritten and the notices redrawn (ADR 0187)`() = runBlocking {
         val provider = downloads()
+        var reads = 0
+        val switching = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+                object : SharedPreferences by super.getSharedPreferences(name, mode) {
+                    override fun getBoolean(key: String, defValue: Boolean) = reads++ > 0
+                }
+        }
+        val backend = AndroidPostDownloadBackend(switching, { CacheSettings() }, { MediaLookupSources.None }, { it }, { _, _ -> Result.success(Unit) })
+        val transfer = backend.prepare(PostDownloadRequest(testPost())) as PreparedPostDownload.Transfer
+
+        val id = requireNotNull(transfer.enqueue())
+
+        assertEquals(listOf(Long.MAX_VALUE to setOf(id)), provider.deletedAfter)
+    }
+
+    @Test fun `a refused rewrite of a late hand-off redraws nothing (ADR 0187)`() {
+        val provider = downloads()
+        provider.refused = 9
 
         hidePostDownloadNotice(context, 9)
 
-        assertEquals(listOf(Long.MAX_VALUE to setOf(9L)), provider.deletedAfter)
+        assertEquals(emptyList<Pair<Long, Set<Long>>>(), provider.deletedAfter)
     }
 }
