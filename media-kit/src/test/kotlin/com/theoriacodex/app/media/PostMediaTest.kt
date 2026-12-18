@@ -106,7 +106,7 @@ class PostMediaTest {
         )
         val pixivPost = post(SourceKey.PIXIV, full)
 
-        val preview = requireNotNull(postPreviewImageCandidate(pixivPost))
+        val preview = requireNotNull(postStillImageCandidate(pixivPost))
 
         assertEquals("https://example.test/medium.jpg", preview.ref.url)
         assertEquals(
@@ -307,6 +307,19 @@ class PostMediaTest {
     }
 
     @Test
+    fun `a post's still is its animated preview's named thumbnail, never the animation (ADR 0105)`() {
+        val animated = ref("a.webp", "image/webp").copy(isAnimated = true, thumbnailUrl = "https://tn.test/webpbigtn/a.webp")
+        val card = post(SourceKey.HITOMI, animated).copy(preview = animated, full = null, media = emptyList())
+
+        assertEquals("https://tn.test/webpbigtn/a.webp", postStillImageCandidate(card)?.url)
+        assertFalse(requireNotNull(postStillImageCandidate(card)).ref.isAnimated)
+        val unnamed = card.copy(preview = animated.copy(thumbnailUrl = null))
+        assertEquals(animated.url, postStillImageCandidate(unnamed)?.url)
+        val still = card.copy(preview = ref("s.jpg", "image/jpeg").copy(thumbnailUrl = "https://tn.test/s.jpg"))
+        assertEquals(still.preview.url, postStillImageCandidate(still)?.url)
+    }
+
+    @Test
     fun `animated primary preview keeps its fallbacks as failure fallbacks instead of upgrading to static avif`() {
         val animated = ref("a.webp", "image/webp").copy(
             isAnimated = true,
@@ -359,7 +372,7 @@ class PostMediaTest {
         assertEquals(setOf("Mozilla/5.0"), gelbooru.candidates.mapTo(mutableSetOf()) { it.requestHeaders["User-Agent"] })
         assertEquals(
             "Mozilla/5.0",
-            postPreviewImageCandidate(post(SourceKey.GELBOORU, ref("full.jpg", "image/jpeg")))?.requestHeaders?.get("User-Agent"),
+            postStillImageCandidate(post(SourceKey.GELBOORU, ref("full.jpg", "image/jpeg")))?.requestHeaders?.get("User-Agent"),
         )
         assertEquals(
             THEORIA_SOURCE_USER_AGENT,

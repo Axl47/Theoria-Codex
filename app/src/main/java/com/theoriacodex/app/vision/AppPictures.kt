@@ -11,7 +11,7 @@ import com.theoriacodex.app.media.loadLocalStill
 import com.theoriacodex.app.media.loadPreviewStill
 import com.theoriacodex.app.media.offlineStillFile
 import com.theoriacodex.app.media.postMotion
-import com.theoriacodex.app.media.postPreviewImageCandidate
+import com.theoriacodex.app.media.postStillImageCandidate
 import com.theoriacodex.app.viewer.FrameSample
 import com.theoriacodex.app.viewer.NetworkBudget
 import com.theoriacodex.app.viewer.PixivUgoiraClient
@@ -141,10 +141,10 @@ private class AppPictureSource(
     private val offlineCopy: suspend (PostId) -> Post?,
     private val resolvePost: suspend (PostId) -> Post?,
 ) : PictureSource {
-    override fun hasStill(post: Post): Boolean = postPreviewImageCandidate(post) != null
+    override fun hasStill(post: Post): Boolean = postStillImageCandidate(post) != null
 
     override suspend fun still(post: Post): Bitmap? =
-        offlineStill(post) ?: postPreviewImageCandidate(post)?.let { loadPreviewStill(context, it, PICTURE_INPUT_PX) }
+        offlineStill(post) ?: postStillImageCandidate(post)?.let { loadPreviewStill(context, it, PICTURE_INPUT_PX) }
 
     private suspend fun offlineStill(post: Post): Bitmap? = runCatchingPreservingCancellation {
         offlineCopy(post.id)?.let(::offlineStillFile)?.let { loadLocalStill(context, it, PICTURE_INPUT_PX) }
