@@ -125,9 +125,9 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - Live collections are read-only and append-only: a later page never lands among posts already shown, and shelf posts
   are never promoted into them. [0152](../adr/0152-live-saved-collections.md)
 - Saved-search loads never write Search, Recents, statistics or recommendation seeds (`SavedSearchFeedLoader`). [0152](../adr/0152-live-saved-collections.md)
-- A failed refresh keeps the last good pages; any finished reload, never a first load or load-more, scrolls to the
-  newest posts. At launch a shelf paints its last first page, kept per profile and selection, and swaps it like
-  Search's cached page. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md) [0337](../adr/0337-live-shelves-paint-their-last-page.md)
+- A failed refresh keeps the last good pages; a finished reload, or fresh posts replacing an unscrolled kept page,
+  scrolls to the newest posts, never load-more. At launch a shelf paints its last first page, kept per profile and
+  selection, and swaps it like Search's cached page. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md) [0337](../adr/0337-live-shelves-paint-their-last-page.md)
 - Two searches are the same saved search when they replay alike (`replaysAs`): saving one again renames it, and
   duplicates stored earlier are left as they are. [0218](../adr/0218-editing-saved-searches.md)
 - Editing a saved search updates it in place and refuses a search that replays as another pin. Its new-post marks
