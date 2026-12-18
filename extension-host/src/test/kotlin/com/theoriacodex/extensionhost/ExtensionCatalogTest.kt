@@ -449,6 +449,7 @@ class ExtensionCatalogTest {
         store.full = true
 
         assertEquals(mapOf(repoUrl to "Not saved. Try again."), catalog.add(listOf(NewExtensionRepo(repoUrl))))
+        assertEquals(emptyList<ExtensionRepo>(), store.choices.repos)
 
         store.full = false
         catalog.add(listOf(NewExtensionRepo(repoUrl)))
@@ -456,6 +457,13 @@ class ExtensionCatalogTest {
 
         assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
         assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
+        assertEquals(emptyMap<String, String>(), store.choices.trusted)
+
+        store.full = false
+        folder.deleteRecursively()
+        folder.writeText("")
+
+        assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
         assertEquals(emptyMap<String, String>(), store.choices.trusted)
     }
 

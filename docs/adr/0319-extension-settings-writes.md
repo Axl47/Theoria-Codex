@@ -29,8 +29,9 @@ coroutine or, for a source setting, was discarded while the setting kept its new
   ([0060](0060-extension-isolation-and-failures.md)). `ExtensionCatalog.uninstall` removes the trust before
   deleting the file, so a failed write leaves the extension installed and on; a file it cannot delete leaves it
   installed and off, and says so. Adding a repo or installing an extension reports a choice or file it could not
-  write as "Not saved. Try again." on its dialog or row, not as a network problem, and a new install whose trust
-  could not be written removes the file it just put in place.
+  write, the downloaded file included, as "Not saved. Try again." on its dialog or row, not as a network problem. A
+  new install writes its trust before it moves the file in place, so a failed write leaves at most a trust with no
+  file, which the next try writes again unchanged.
 
 ## Consequences
 
@@ -46,7 +47,7 @@ loses both guarantees. A source setting change that runs past its time limit is 
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionsScreen.kt`: `ExtensionAnswers`, `NOT_SAVED`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/SourceSettings.kt`: `SourceSettings.change`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionRegistry.kt`: `change`
-- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionCatalog.kt`: `uninstall`, `installFrom`, `saving`, `NotSaved`
+- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionCatalog.kt`: `uninstall`, `installFrom`, `download`, `saving`, `NotSaved`, `SavingStream`
 
 ## Guarded by
 

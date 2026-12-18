@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.awaitSuccess
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -202,16 +203,9 @@ class ExtensionCatalog(
             if (problem != null) return problem
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
+                if (before == null) saving { choices.update { it.copy(trusted = it.trusted + (packageName to repo.signingKey)) } }
                 val installed = File(folder, "$packageName.apk")
                 saving { Files.move(download.toPath(), installed.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }
-                if (before == null) {
-                    try {
-                        saving { choices.update { it.copy(trusted = it.trusted + (packageName to repo.signingKey)) } }
-                    } catch (failure: NotSaved) {
-                        installed.delete()
-                        throw failure
-                    }
-                }
                 onChanged()
             }
             return null
@@ -246,10 +240,7 @@ class ExtensionCatalog(
 
     private suspend fun download(url: String, file: File) {
         fetch(url, MAX_APK_BYTES) { input ->
-            file.outputStream().use { output ->
-                copyAtMost(input, output, MAX_APK_BYTES)
-                output.fd.sync()
-            }
+            SavingStream(saving { file.outputStream() }).use { output -> copyAtMost(input, output, MAX_APK_BYTES) }
         }
     }
 
@@ -270,12 +261,6 @@ class ExtensionCatalog(
     }
 
     private fun isHttps(url: String) = url.toHttpUrlOrNull()?.isHttps == true
-
-    private inline fun <T> saving(write: () -> T): T = try {
-        write()
-    } catch (failure: IOException) {
-        throw NotSaved(failure)
-    }
 
     private fun describe(error: Throwable): String = when (error) {
         is RepoProblem -> error.message.orEmpty()
@@ -302,6 +287,20 @@ private class Fetched(val index: RepoIndex, val atEpochMs: Long)
 internal class RepoProblem(message: String) : Exception(message)
 
 private class NotSaved(cause: IOException) : IOException(cause)
+
+private inline fun <T> saving(write: () -> T): T = try {
+    write()
+} catch (failure: IOException) {
+    throw NotSaved(failure)
+}
+
+private class SavingStream(private val file: FileOutputStream) : OutputStream() {
+    override fun write(b: Int) = saving { file.write(b) }
+
+    override fun write(b: ByteArray, off: Int, len: Int) = saving { file.write(b, off, len) }
+
+    override fun close() = saving { file.use { it.fd.sync() } }
+}
 
 internal const val TOO_LARGE = "Too large"
 
