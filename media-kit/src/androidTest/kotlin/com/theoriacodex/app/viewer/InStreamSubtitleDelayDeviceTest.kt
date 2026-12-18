@@ -82,6 +82,29 @@ class InStreamSubtitleDelayDeviceTest {
     }
 
     @Test
+    fun aSeekKeepsALongCueThatBeganInTheSegmentBefore_adr_0224() {
+        playFixture { player, shown ->
+            onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "Lyrics" }.id) }
+            seekAndPlay(player, 8_500L)
+            awaitCue(player, shown, "Lyrics 07.2")
+            assertShownAt(shown, "Lyrics 07.2", 8_500L)
+        }
+    }
+
+    @Test
+    fun aSeekUnderADelayKeepsALongCueThatBeganInTheSegmentBefore_adr_0224() {
+        playFixture { player, shown ->
+            onMain {
+                player.setSubtitleDelay(3_000L)
+                player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "Lyrics" }.id)
+            }
+            seekAndPlay(player, 11_500L)
+            awaitCue(player, shown, "Lyrics 07.2")
+            assertShownAt(shown, "Lyrics 07.2", 11_500L)
+        }
+    }
+
+    @Test
     fun aSubtitleSwitchUnderADelayStartsTheNewTrackTheDelayBehindPlayback_adr_0224() {
         playFixture { player, shown ->
             onMain { player.setSubtitleDelay(3_000L) }

@@ -8,7 +8,7 @@ import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
 import com.theoriacodex.app.related.loadedPosts
 import com.theoriacodex.app.search.TestAdapter
-import com.theoriacodex.app.search.TestRegistry
+import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.CacheRepository
@@ -409,7 +409,7 @@ class FollowedCodexViewModelTest {
             override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?) = fetch(creator, pageToken)
         }
         return FollowedCodexViewModel(
-            TestRegistry(listOf(adapter)), cache, relatedLoader, providerContext = EmptyCoroutineContext, keptPage = keptPage,
+            FakeRegistry(listOf(adapter)), cache, relatedLoader, providerContext = EmptyCoroutineContext, keptPage = keptPage,
         )
     }
 

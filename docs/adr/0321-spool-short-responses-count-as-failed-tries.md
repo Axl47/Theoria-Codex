@@ -28,4 +28,4 @@ Cross-source parity: the rule lives in `SpoolState`, so it applies to every file
 ## Guarded by
 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolStateTest.kt`: `a response that ends short counts as a failed try unless the requests since the last failure brought the progress bound, so a host that drops after a few new bytes every time fails the entry, and a reopen starts a fresh count (ADR 0232, 0233, 0321)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolRefusalTest.kt`: `a host that ends every response after a few new bytes fails the entry after four tries, and one whose every response brings the progress bound finishes (ADR 0233, 0321)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolRefusalTest.kt`: `a host that ends every response after a few new bytes fails the entry after four tries, the last two after pauses of 500 ms and 1 s, and one whose every response brings the progress bound finishes (ADR 0233, 0321)`

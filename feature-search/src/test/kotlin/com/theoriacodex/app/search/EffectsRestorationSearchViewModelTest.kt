@@ -182,7 +182,6 @@ internal class EffectsRestorationSearchViewModelTest : SearchViewModelTestFixtur
             assertEquals(range, restored.query.draft.dateRange)
             assertEquals(
                 SearchRestorationUiState.Restored(
-                    restoredQuery = true,
                     scrollState = com.theoriacodex.data.repository.SearchScrollState(4, 19),
                     scrollRequestId = 1L,
                 ),

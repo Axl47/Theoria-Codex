@@ -421,7 +421,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `metadata requests retry an I-O failure and 5xx with growing waits but stop at a 429, archive requests leave 429 and 5xx to the spool, and both stop (ADR 0112)`() = runIo {
+    fun `metadata requests retry an I-O failure and 5xx with growing waits but stop at a 429, archive requests leave 429, 5xx and transport failures to the spool, and both stop (ADR 0112)`() = runIo {
         val metadataAt = mutableListOf<Long>()
         val zipAt = mutableListOf<Long>()
         val metadataAnswers = ArrayDeque(listOf<() -> TextResponse>({ throw IOException("reset") }, { TextResponse(503, "") }))
@@ -452,6 +452,10 @@ class PixivUgoiraClientTest {
         val failing = ScriptedMediaHost(ByteArray(0)).apply { status = 500 }
         assertTrue(temporaryFolder.fixtureClient(host = failing).load("down", UgoiraSizeBucket.CARD).isFailure)
         assertEquals("The spool alone retries a failing archive, four tries in all", SpoolPolicy().maxFailures + 1, failing.requests.size)
+
+        val dropping = ScriptedMediaHost(frameZip("0001.png")).apply { truncateAt = DROPPED_AFTER_BYTES }
+        assertTrue(temporaryFolder.fixtureClient(host = dropping).load("dropped", UgoiraSizeBucket.CARD).isFailure)
+        assertEquals("The spool alone retries a dropping archive, four tries in all", SpoolPolicy().maxFailures + 1, dropping.requests.size)
     }
 
     @Test
@@ -609,3 +613,5 @@ class PixivUgoiraClientTest {
         }
     }
 }
+
+private const val DROPPED_AFTER_BYTES = 10

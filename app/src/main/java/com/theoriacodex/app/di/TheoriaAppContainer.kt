@@ -134,6 +134,7 @@ import com.theoriacodex.sources.custom.CustomSiteHttpClient
 import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.SiteHealthCheck
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
@@ -321,6 +322,7 @@ internal class DefaultTheoriaAppContainer(
         authApi = pixivAuthApi,
         credentialsProvider = accountStore,
         sessionStore = AndroidPixivPkceSessionStore(appContext),
+        signInScope = durableStoreScope,
     )
     private val pixivUgoiraMetadataCache = PixivUgoiraMetadataCache()
     private val pixivUgoiraClient = PixivUgoiraClient(
@@ -461,7 +463,7 @@ internal class DefaultTheoriaAppContainer(
             owner.startsWith("codex:") && contentRepository.observeCodex(owner.removePrefix("codex:")).first() != null },
         awaitSources = sourceReadiness::await,
     )
-    private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory), offlineMedia)
+    private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory, stillOf = { post -> post.stillPreview }), offlineMedia)
     private val readingPositions = FileBackedReadingPositionRepository(storageDirectory, writeBehind = writeBehind)
     override val series: SeriesDependencies? = extensionHost?.let { host ->
         val choices = DeviceExtensionChoices.on(appContext)
@@ -499,6 +501,7 @@ internal class DefaultTheoriaAppContainer(
         siteProfiles = siteProfiles,
         extensionRepos = series?.repos,
         extensionSources = { extensionHost?.availability() ?: SourceAvailability() },
+        learnSourceNames = { names -> extensionHost?.learnSourceNames(names) },
         flushPendingWrites = writeBehind::flushAll,
     )
     private val autoBackup = AutoBackupWorkflow(

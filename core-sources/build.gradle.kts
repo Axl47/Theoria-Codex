@@ -19,6 +19,7 @@ dependencies {
     compileOnly(libs.jspecify)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(testFixtures(project(":core-domain")))
 }
 
 tasks.withType<Test>().configureEach {

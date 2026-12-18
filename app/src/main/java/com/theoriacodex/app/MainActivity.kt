@@ -12,11 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
+import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.imagelookup.IncomingImages
 import com.theoriacodex.app.imagelookup.LookupPicture
 import com.theoriacodex.app.imagelookup.isImageShare
 import com.theoriacodex.app.imagelookup.sharedImageUri
+import com.theoriacodex.app.sourceauth.isPixivAuthorizationCallback
 import com.theoriacodex.app.ui.TheoriaApp
 import com.theoriacodex.app.viewer.ViewerAutoPictureInPicture
 import com.theoriacodex.app.viewer.ViewerHostActivity
@@ -49,7 +51,7 @@ class MainActivity : ViewerHostActivity() {
     }
 
     private val appShell: AppShellViewModel by viewModels()
-    private val deliveries = IncomingDeliveries(withdrawAccepted = { appShell.withdrawIncomingUri() })
+    private val deliveries = incomingDeliveries { appShell }
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { deliveries.image(LookupPicture.Shared(it)) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,7 +87,17 @@ class MainActivity : ViewerHostActivity() {
     }
 }
 
-internal class IncomingDeliveries(private val withdrawAccepted: () -> Unit) {
+internal fun incomingDeliveries(appShell: () -> AppShellViewModel) = IncomingDeliveries(
+    signInReturned = { appShell().onAction(AppShellAction.AcceptSignInCallback(it)) },
+    enteredFromOutside = { appShell().onAction(AppShellAction.ExternalEntry) },
+    withdrawAccepted = { appShell().withdrawIncomingUri() },
+)
+
+internal class IncomingDeliveries(
+    private val signInReturned: (String) -> Unit,
+    private val enteredFromOutside: () -> Unit,
+    private val withdrawAccepted: () -> Unit,
+) {
     var uri by mutableStateOf<Uri?>(null)
         private set
 
@@ -93,11 +105,22 @@ internal class IncomingDeliveries(private val withdrawAccepted: () -> Unit) {
         if (intent.isImageShare()) {
             val picture = intent.sharedImageUri()
             intent.retireIncomingPayload()
-            picture?.let { image(LookupPicture.Shared(it)) }
+            picture?.let {
+                image(LookupPicture.Shared(it))
+                enteredFromOutside()
+            }
             return
         }
-        uri = intent.incomingPayloadUri() ?: return intent.retireIncomingPayload()
+        val payload = intent.incomingPayloadUri() ?: return intent.retireIncomingPayload()
+        if (isPixivAuthorizationCallback(payload)) {
+            intent.retireIncomingPayload()
+            signInReturned(payload.toString())
+            return
+        }
+        uri = payload
         IncomingImages.supersede()
+        withdrawAccepted()
+        enteredFromOutside()
     }
 
     fun image(picture: LookupPicture) {

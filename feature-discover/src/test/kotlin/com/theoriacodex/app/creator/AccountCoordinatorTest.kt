@@ -7,21 +7,17 @@ import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
-import com.theoriacodex.stubs.StubAdapterRegistry
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class AccountCoordinatorTest {
     private val user = CreatorProfile(SourceKey.GELBOORU, "User", "1", uploadsQuery = "user:User")
@@ -51,34 +47,12 @@ class AccountCoordinatorTest {
         assertEquals(emptyList<Pair<AccountFeed, String?>>(), adapter.accountRequests)
     }
 
-    private fun registryOf(adapter: SourceAdapter): SourceAdapterRegistry {
-        val stub = StubAdapterRegistry()
-        return object : SourceAdapterRegistry {
-            override fun availableSources(): Set<SourceKey> = setOf(adapter.sourceKey)
-            override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adapter.takeIf { sourceKey == adapter.sourceKey }
-            override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = stub.unifiedOrchestrator()
-        }
-    }
+    private fun registryOf(adapter: SourceAdapter): SourceAdapterRegistry = FakeRegistry(adapter)
 }
 
-private class FakeAccountAdapter : SourceAdapter, CreatorPostsSourceAdapter, AccountProfileSourceAdapter {
+private class FakeAccountAdapter :
+    SourceAdapter by FakeSourceAdapter(SourceKey.GELBOORU), CreatorPostsSourceAdapter, AccountProfileSourceAdapter {
     val accountRequests = mutableListOf<Pair<AccountFeed, String?>>()
-
-    override val sourceKey: SourceKey = SourceKey.GELBOORU
-    override val capabilities = SourceCapabilities(
-        supportsSortNewest = true,
-        supportsSortPopular = true,
-        supportsSortTop = true,
-        supportsSortRandom = true,
-        supportsExcludeTagsServerSide = true,
-        mediaLinksExpire = false,
-        listingOmitsPages = false,
-    )
-
-    override suspend fun search(query: Query, pageToken: String?): Page<Post> = Page(emptyList(), null)
-    override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-    override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-    override suspend fun resolvePost(id: PostId): Post? = null
 
     override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> =
         Page(listOf(testPost(sourcePostId = "search")), null)
