@@ -100,6 +100,7 @@
 - Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.
 - A video whose site answers "too many requests" is asked again at most once; the Viewer then switches to another stream when there is one.
 - In For You, a post's hold menu no longer shows it unliked while the like you just tapped is still being saved, and a heart you just unliked no longer stays filled until the change is saved.
+- An anime whose extension lists one season inside another no longer refuses to open with "Seasons aren't supported yet": its other seasons list and play.
 - Locking the app, or a theme or window change, while a Pixiv sign-in is finishing no longer breaks it.
 - Settings no longer offers to connect Pixiv again while a sign-in is still finishing.
 - A failed Pixiv sign-in stays visible in Settings instead of turning into "Not connected" after you unlock.
