@@ -81,6 +81,10 @@
 
 ### Fixed
 
+- A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
+- A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
+- Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
+- Pausing or restarting a play-once GIF in that last-resort player no longer counts as finishing it, so the app no longer moves on by itself.
 - Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.
 - With a large Library, the Save button in the Viewer suggests a Codex for the first post you open about twice as fast, once the app has been running for a few seconds.
