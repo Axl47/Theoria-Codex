@@ -14,7 +14,10 @@ import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -165,6 +168,24 @@ class HostRateLimitHoldTest {
             server.stop(0)
             pool.shutdownNow()
         }
+    }
+
+    @Test fun `a frame list waits out the longest hold over its host, a parent site's or one recorded while it waits, and is refused under its own name (ADR 0112)`() = runTest {
+        val waiting = HostOutageTracker(clock = { testScheduler.currentTime }, outageMs = FLOOR)
+        waiting.awaitRateLimitLifted("app-api.pixiv.net")
+        assertEquals(0L, testScheduler.currentTime)
+        waiting.record("https://pixiv.net/", HostOutageKind.RATE_LIMITED, holdMs = FLOOR)
+        waiting.record("https://other.example/", HostOutageKind.RATE_LIMITED, holdMs = HOUR)
+        val refusal = runCatching { waiting.ensureNotRateLimited("https://app-api.pixiv.net/v1/ugoira/metadata") }.exceptionOrNull()
+        launch {
+            delay(FLOOR / 2)
+            waiting.record("https://app-api.pixiv.net/", HostOutageKind.RATE_LIMITED, holdMs = FLOOR)
+        }
+
+        waiting.awaitRateLimitLifted("app-api.pixiv.net")
+
+        assertEquals("app-api.pixiv.net", (refusal as HostUnavailableException).host)
+        assertEquals(FLOOR / 2 + FLOOR, testScheduler.currentTime)
     }
 
     private companion object {

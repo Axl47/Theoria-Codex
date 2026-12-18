@@ -29,6 +29,7 @@ import coil.request.ImageRequest
 import com.theoriacodex.app.codex.PreloadCodexSaveRelevance
 import com.theoriacodex.app.creator.CreatorProfileAction
 import com.theoriacodex.app.creator.creatorProfileActions
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.post.displayTitleOrNull
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.source.SourceIcon
@@ -43,9 +44,7 @@ import com.theoriacodex.domain.model.Query
 fun PostActionSheet(
     post: Post,
     onDismiss: () -> Unit,
-    onToggleLike: ((Post) -> Unit)? = null,
     onSaveToDevice: ((Post) -> Unit)? = null,
-    onSaveToCodex: ((Post) -> Unit)? = null,
     saveToCodexQuery: Query? = null,
     saveToCodexLabel: String = SAVE_TO_CODEX_LABEL,
     onRemoveFromCodex: (() -> Unit)? = null,
@@ -92,13 +91,7 @@ fun PostActionSheet(
             },
             trailing = { PostOverflowButton(overflow, ::dismissThen, removeLabel, onRemoveFromCodex) },
         )
-        PostSheetShortcuts(
-            post, actions, saveToCodexLabel,
-            toggleLike = onToggleLike ?: actions.toggleLike,
-            saveToCodex = onSaveToCodex ?: actions.saveToCodex,
-            saveToDevice = onSaveToDevice ?: actions.saveToDevice,
-            dismissThen = ::dismissThen,
-        )
+        PostSheetShortcuts(post, actions, saveToCodexLabel, onSaveToDevice ?: actions.saveToDevice, ::dismissThen)
         PostQueueRows(post, actions, onShowUpNext = { showingUpNext = true }, ::dismissThen)
         if (actions.queue != null) ActionMenuDivider()
         ActionMenuRow(
@@ -119,8 +112,6 @@ private fun PostSheetShortcuts(
     post: Post,
     actions: PostMenuActions,
     saveLabel: String,
-    toggleLike: (Post) -> Unit,
-    saveToCodex: (Post) -> Unit,
     saveToDevice: (Post) -> Unit,
     dismissThen: (() -> Unit) -> Unit,
 ) {
@@ -128,8 +119,8 @@ private fun PostSheetShortcuts(
     PostShortcutBar(
         post,
         liked = post.id in actions.likedPostIds.value,
-        onToggleLike = { dismissThen { toggleLike(post) } },
-        onSaveToCodex = { dismissThen { saveToCodex(post) } },
+        onToggleLike = { dismissThen { actions.toggleLike(post) } },
+        onSaveToCodex = { dismissThen { actions.saveToCodex(post) } },
         onDownload = { dismissThen { saveToDevice(post) } },
         onShare = share?.let { { dismissThen(it) } },
         saveLabel = saveLabel,
@@ -179,7 +170,8 @@ fun PostThumbnail(post: Post, modifier: Modifier, cachedOnly: Boolean = false) {
 }
 
 internal fun postThumbnailRequest(context: Context, post: Post, cachedOnly: Boolean): ImageRequest? {
-    val location = post.preview.localPath ?: post.preview.url ?: return null
+    val still = post.stillPreview
+    val location = still.localPath ?: still.url ?: return null
     val request = buildViewerImageRequest(context, location, post.id.source, staticAnimatedWebPFrame = true)
     return if (cachedOnly) request.newBuilder().networkCachePolicy(CachePolicy.DISABLED).build() else request
 }

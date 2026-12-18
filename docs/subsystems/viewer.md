@@ -35,6 +35,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
    their prefetch (`ViewerNavigationEffects`).
 6. Dismiss pops without suspending; the media returns to its card while both destinations stay alive, and a Back
    pressed meanwhile is held and replayed once the Viewer is gone.
+7. Settled media pagers never select; `ViewerSwipeController` commits. Their pages are `ViewerUnits`, not media. [0328](../adr/0328-spreads-pair-only-still-portrait-pages.md) [0342](../adr/0342-a-spread-is-read-and-fetched-as-one-screen.md)
 
 ## Invariants
 
@@ -169,9 +170,9 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A level runs at most one fork, cancels it when the user pages away, and opens it only over the post it was asked
   from (`stillOver`). [0180](../adr/0180-viewer-trail-forks.md)
 - Removing a step replays the later tag steps one at a time through the ordinary fork path.
-  [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
+  [0329](../adr/0329-trail-steps-removed-and-added-by-hand.md)
 - Open in Search pushes a search entry of its own, which keeps its query and scroll in its saved state, so Back returns
-  to the Viewer and Home keeps its search. [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
+  to the Viewer and Home keeps its search. [0329](../adr/0329-trail-steps-removed-and-added-by-hand.md)
 
 ### Leaving
 
@@ -224,7 +225,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0181](../adr/0181-viewer-video-surface-rules.md); stream order and track defaults
   [0167](../adr/0167-viewer-episode-playback.md); scrub frame matching
   [0176](../adr/0176-viewer-scrub-preview-player.md); trail chips and menus [0180](../adr/0180-viewer-trail-forks.md)
-  [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
+  [0329](../adr/0329-trail-steps-removed-and-added-by-hand.md)
 
 ## Code map
 
@@ -237,7 +238,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `ViewerFrame.chromeVisible`, `ViewerControls`, `ViewerNavigationEffects`, `ViewerActivityClock`,
   `viewerKeepsScreenOn`, `viewerRendererEvents`, `ViewerImageRenderer`, `ViewerGifFrameRenderer`,
   `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerChapterCard`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
-  `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`,
+  `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`, `ViewerUnits`,
   `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
   `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,
   `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`, `ViewerChannelEffects`, `ViewerQueue`,

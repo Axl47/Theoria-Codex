@@ -133,22 +133,26 @@ class LibraryLikenessTest {
             assertEquals(listOf("same-0" to null, "same-3" to null), engine.copies(0L, vector(1f, 0f), "m").map { it.postId.sourcePostId to it.likeness })
         }
 
-    @Test fun `codex likeness keeps each Codex's best few and credits every Codex holding a picture (ADR 0245)`() = runTest {
+    @Test fun `save likeness keeps each Codex's best few and credits every Codex holding a picture (ADR 0245)`() = runTest {
+        signatures.stored[id("seed")] = StoredSignature(null, true, vector(1f, 0f))
         signatures.codex("a", "shared", null, vector(1f, 0f))
         signatures.codex("b", "shared", null, vector(1f, 0f))
         signatures.codex("a", "x", null, vector(0f, 1f))
         signatures.codex("a", "y", null, vector(0.6f, 0.8f))
+        signatures.codex("a", "z", null, vector(0.8f, 0.6f))
         signatures.codex("a", "no-vector", 5L, null)
         signatures.codex("c", "elsewhere", null, vector(1f, 0f))
 
-        val scores = engine().codexLikeness(vector(1f, 0f), "m", setOf("a", "b"), perCodex = 2)
+        val scores = engine().saveLikeness(listOf(post("seed")), analyse = false, setOf("a", "b"))
 
         assertEquals(setOf("a", "b"), scores.keys)
-        assertEquals(2, scores.getValue("a").size)
+        assertEquals(3, scores.getValue("a").size)
         assertEquals(1f, scores.getValue("a")[0], 0.01f)
-        assertEquals(0.6f, scores.getValue("a")[1], 0.01f)
+        assertEquals(0.8f, scores.getValue("a")[1], 0.01f)
+        assertEquals(0.6f, scores.getValue("a")[2], 0.01f)
         assertEquals(1, scores.getValue("b").size)
-        assertTrue(engine().codexLikeness(vector(1f, 0f), "older", setOf("a"), perCodex = 2).isEmpty())
+        signatures.onRead = { model = "newer" }
+        assertTrue(engine().saveLikeness(listOf(post("seed")), analyse = false, setOf("a")).isEmpty())
     }
 
     @Test fun `cleaning candidates are target posts with the same picture or a hash-close look-alike in each comparison, never just the identical post (ADR 0245)`() =

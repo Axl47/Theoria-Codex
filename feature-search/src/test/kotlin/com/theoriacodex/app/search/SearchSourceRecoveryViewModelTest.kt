@@ -3,14 +3,8 @@ package com.theoriacodex.app.search
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.adapter.Page
-import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
-import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.TagSuggestion
-import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
@@ -27,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class SearchSourceRecoveryViewModelTest : SearchViewModelTestFixture() {
@@ -63,7 +58,7 @@ internal class SearchSourceRecoveryViewModelTest : SearchViewModelTestFixture() 
         owner.onAction(SearchAction.RetrySource(SourceKey.AIBOORU))
         runCurrent()
         assertEquals(running, owner.state.value.execution.activeRequestId)
-        assertEquals(before[1] + 1, b.searches)
+        assertEquals(before[1] + 1, b.searchCount)
 
         gate.complete(Unit)
         advanceUntilIdle()
@@ -100,24 +95,24 @@ internal class SearchSourceRecoveryViewModelTest : SearchViewModelTestFixture() 
         c.failure = { IOException("connection reset") }
         val owner = searched()
         val sources = listOf(b, c)
-        val before = sources.map(RecoveringSource::searches)
+        val before = sources.map(RecoveringSource::searchCount)
         sources.forEach { it.failure = null }
         val gates = sources.associateWith { CompletableDeferred<Unit>().also { gate -> it.gate = gate } }
 
         reconnections.emit(Unit)
         runCurrent()
-        val started = sources.filterIndexed { index, source -> source.searches > before[index] }
+        val started = sources.filterIndexed { index, source -> source.searchCount > before[index] }
         assertEquals(1, started.size)
         val first = started.single()
         val second = sources.single { it != first }
 
         gates.getValue(first).complete(Unit)
         runCurrent()
-        assertEquals(before[sources.indexOf(second)] + 1, second.searches)
+        assertEquals(before[sources.indexOf(second)] + 1, second.searchCount)
 
         gates.getValue(second).complete(Unit)
         advanceUntilIdle()
-        assertEquals(before.map { it + 1 }, sources.map(RecoveringSource::searches))
+        assertEquals(before.map { it + 1 }, sources.map(RecoveringSource::searchCount))
         assertEquals(SourceRunState.SUCCESS, owner.status(SourceKey.AIBOORU))
         assertEquals(SourceRunState.SUCCESS, owner.status(SourceKey.DANBOORU))
     }
@@ -137,35 +132,21 @@ internal class SearchSourceRecoveryViewModelTest : SearchViewModelTestFixture() 
         return owner
     }
 
-    private fun asked(): List<Int> = listOf(a.searchCount, b.searches, c.searches)
+    private fun asked(): List<Int> = listOf(a.searchCount, b.searchCount, c.searchCount)
 
     private fun SearchViewModel.status(source: SourceKey): SourceRunState? =
         state.value.content.statuses.firstOrNull { it.source == source }?.state
 }
 
-private class RecoveringSource(override val sourceKey: SourceKey, var failure: (() -> Exception)?) : SourceAdapter {
-    override val capabilities = SourceCapabilities(
-        supportsSortNewest = true,
-        supportsSortPopular = true,
-        supportsSortTop = true,
-        supportsSortRandom = true,
-        supportsExcludeTagsServerSide = true,
-        mediaLinksExpire = false,
-        listingOmitsPages = false,
-    )
-    var searches = 0
+private class RecoveringSource(sourceKey: SourceKey, var failure: (() -> Exception)?) : FakeSourceAdapter(sourceKey) {
+    val searchCount: Int get() = searches.size
     var gate: CompletableDeferred<Unit>? = null
 
-    override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-        searches += 1
-        gate?.await()
-        failure?.let { throw it() }
-        return Page(listOf(testPost(sourceKey, "${sourceKey.id}-${query.includeTags.first()}")), null)
+    init {
+        onSearch = { query, _ ->
+            gate?.await()
+            failure?.let { throw it() }
+            Page(listOf(testPost(sourceKey, "${sourceKey.id}-${query.includeTags.first()}")), null)
+        }
     }
-
-    override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-
-    override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-
-    override suspend fun resolvePost(id: PostId): Post? = null
 }

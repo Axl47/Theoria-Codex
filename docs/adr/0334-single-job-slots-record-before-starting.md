@@ -1,4 +1,4 @@
-# 0241. A single-job slot records its job before starting it, whether it skips or replaces
+# 0334. A single-job slot records its job before starting it, whether it skips or replaces
 
 Status: Accepted
 
@@ -32,6 +32,6 @@ A new one-job owner uses `SoleJob` (or `launchRecorded` for keyed work) instead 
 
 ## Guarded by
 
-- `core-domain/src/test/kotlin/com/theoriacodex/domain/coroutines/SoleJobTest.kt`: `a replacing launch from inside the running job before it first suspends cancels that job, and only the newest finishes (ADR 0241)`, `an undispatched recorded launch records its job before its body runs, in place (ADR 0241)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailForksTest.kt`: `a fork opened from inside a fork that runs in place owns the chip, and the replaced one leaves it alone (ADR 0241)`
+- `core-domain/src/test/kotlin/com/theoriacodex/domain/coroutines/SoleJobTest.kt`: `a replacing launch from inside the running job before it first suspends cancels that job, and only the newest finishes (ADR 0334)`, `an undispatched recorded launch records its job before its body runs, in place (ADR 0334)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTrailForksTest.kt`: `a fork opened from inside a fork that runs in place owns the chip, and the replaced one leaves it alone (ADR 0334)`
 - Left to prose: the write-behind cell's slot stays hand-written because it frees under the cell's mutex before the flush reads; only review keeps it so.

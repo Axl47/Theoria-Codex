@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +37,7 @@ fun NameEntryDialog(
         if (optional || trimmed.isNotBlank()) onSave(trimmed)
     }
 
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

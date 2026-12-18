@@ -51,8 +51,8 @@ class FileBackedTagSuggestionStore(
     private val scope = CoroutineScope(SupervisorJob() + workDispatcher)
     private val inMemory: MutableMap<SourceKey, MutableList<CachedSuggestion>> = seedInitial()
     private val trendingRefreshes = mutableMapOf<SourceKey, Long>()
-    @Volatile private var countsBySource: Map<SourceKey, Map<String, Int>> =
-        inMemory.mapValues { (source, entries) -> indexCounts(source, entries) }
+    @Volatile private var factsBySource: Map<SourceKey, Map<String, TagFacts>> =
+        inMemory.mapValues { (source, entries) -> indexFacts(source, entries) }
     private var estimatedTotalUtf8Bytes = SNAPSHOT_ESTIMATED_OVERHEAD_BYTES
     private var mutationVersion = 0L
     private var persistedVersion = 0L
@@ -96,12 +96,19 @@ class FileBackedTagSuggestionStore(
     }
 
     override fun getCount(source: SourceKey, tag: String): Int? =
-        countsBySource[source]?.get(sourceTagKey(source, tag))
+        factsBySource[source]?.get(sourceTagKey(source, tag))?.count
 
-    private fun indexCounts(source: SourceKey, entries: List<CachedSuggestion>): Map<String, Int> =
-        entries.filter { it.isRecommendationTag && it.count != null }.associate { entry ->
+    override fun namesSeries(source: SourceKey, tag: String): Boolean? =
+        factsBySource[source]?.get(sourceTagKey(source, tag))?.namesSeries
+
+    private fun indexFacts(source: SourceKey, entries: List<CachedSuggestion>): Map<String, TagFacts> =
+        entries.filter { it.isRecommendationTag && (it.count != null || it.namesSeries != null) }.fold(HashMap()) { facts, entry ->
             val native = entry.sourceNamespace?.takeUnless { it == "tag" }?.let { "$it:${entry.text}" } ?: entry.text
-            sourceTagKey(source, native) to requireNotNull(entry.count)
+            facts.apply {
+                merge(sourceTagKey(source, native), TagFacts(entry.count, entry.namesSeries)) { newer, older ->
+                    TagFacts(newer.count ?: older.count, newer.namesSeries ?: older.namesSeries)
+                }
+            }
         }
 
     override fun find(source: SourceKey, prefix: String, limit: Int): List<TagSuggestion> {
@@ -394,7 +401,7 @@ class FileBackedTagSuggestionStore(
         }
         trimmedSources.forEach { source ->
             val remaining = inMemory[source]
-            countsBySource = if (remaining == null) countsBySource - source else countsBySource + (source to indexCounts(source, remaining))
+            factsBySource = if (remaining == null) factsBySource - source else factsBySource + (source to indexFacts(source, remaining))
         }
         return trimmedSources.isNotEmpty()
     }
@@ -428,12 +435,12 @@ class FileBackedTagSuggestionStore(
 
         if (suggestions.isEmpty()) {
             inMemory.remove(source)
-            countsBySource = countsBySource - source
+            factsBySource = factsBySource - source
             return
         }
 
         inMemory[source] = suggestions.toMutableList()
-        countsBySource = countsBySource + (source to indexCounts(source, suggestions))
+        factsBySource = factsBySource + (source to indexFacts(source, suggestions))
         estimatedTotalUtf8Bytes += sourceEstimatedOverhead(source) + suggestions.sumOf(CachedSuggestion::estimatedBytes)
     }
 
@@ -466,7 +473,11 @@ internal data class TagStoreEntry(
     val alternateText: String? = null,
     @SerialName("origins")
     val origins: List<String>? = null,
+    @SerialName("namesSeries")
+    val namesSeries: Boolean? = null,
 )
+
+private data class TagFacts(val count: Int?, val namesSeries: Boolean?)
 
 private data class CachedSuggestion(
     val text: String,
@@ -476,6 +487,7 @@ private data class CachedSuggestion(
     val count: Int?,
     val alternateText: String?,
     val origins: Set<TagSuggestionOrigin>,
+    val namesSeries: Boolean? = null,
 ) {
     val normalizedText = normalizeMatchToken(text)
     val normalizedAlternate = alternateText?.let(::normalizeMatchToken)
@@ -500,6 +512,7 @@ private data class CachedSuggestion(
             type = type,
             count = count,
             alternateText = alternateText,
+            namesSeries = namesSeries,
         )
     }
 
@@ -522,6 +535,7 @@ private data class CachedSuggestion(
             count = count,
             alternateText = alternateText,
             origins = origins.map(TagSuggestionOrigin::name).sorted(),
+            namesSeries = namesSeries,
         )
     }
 
@@ -540,6 +554,7 @@ private data class CachedSuggestion(
                 count = suggestion.count,
                 alternateText = suggestion.alternateText,
                 origins = setOf(origin),
+                namesSeries = suggestion.namesSeries,
             )
         }
 
@@ -579,6 +594,7 @@ private data class CachedSuggestion(
                     }
                     .toSet()
                     .ifEmpty { setOf(inferredOrigin(entry.type)) },
+                namesSeries = entry.namesSeries,
             )
         }
 
@@ -590,6 +606,7 @@ private data class CachedSuggestion(
             count: Int?,
             alternateText: String?,
             origins: Set<TagSuggestionOrigin>,
+            namesSeries: Boolean? = null,
         ): CachedSuggestion? {
             val normalizedText = text.trim().takeIf(String::isNotBlank) ?: return null
             return CachedSuggestion(
@@ -607,6 +624,7 @@ private data class CachedSuggestion(
                         alternate.isNotBlank() && !alternate.equals(normalizedText, ignoreCase = true)
                     },
                 origins = origins,
+                namesSeries = namesSeries,
             )
         }
     }
@@ -649,6 +667,7 @@ private fun mergeByIdentity(
                 count = maxCount(previous.count, suggestion.count),
                 alternateText = previous.alternateText ?: suggestion.alternateText,
                 origins = previous.origins + suggestion.origins,
+                namesSeries = previous.namesSeries ?: suggestion.namesSeries,
             )
         }
     }

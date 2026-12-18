@@ -52,7 +52,7 @@ class SearchApplyScrollTest {
         val state = mutableStateOf(SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "query"),
             content = SearchContentUiState(results = posts, hasExecutedSearch = true),
-            restoration = SearchRestorationUiState.Restored(false),
+            restoration = SearchRestorationUiState.Restored(),
         ))
         var request = 0L
         val acknowledgements = mutableListOf<Long>()
@@ -116,7 +116,7 @@ class SearchApplyScrollTest {
         val state = mutableStateOf(SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "query"),
             content = SearchContentUiState(results = posts, hasExecutedSearch = true),
-            restoration = SearchRestorationUiState.Restored(false),
+            restoration = SearchRestorationUiState.Restored(),
         ))
         var saved = SearchScrollState(0, 0)
         var request = 0L
@@ -195,7 +195,6 @@ class SearchApplyScrollTest {
                     onAction = onAction,
                     resolvePostById = { null },
                     recoverPostMedia = { _, _ -> null },
-                    onRequestSaveToCodex = {},
                 )
             }
         }

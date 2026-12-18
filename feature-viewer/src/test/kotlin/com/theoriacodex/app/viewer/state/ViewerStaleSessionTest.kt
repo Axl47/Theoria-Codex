@@ -21,6 +21,7 @@ class ViewerStaleSessionTest {
         { session, generation -> ViewerAction.PlaybackCompleted(session, key, generation) },
         { session, generation -> ViewerAction.DurationKnown(session, key, generation, durationMs = 4_000L) },
         { session, generation -> ViewerAction.DecodedStill(session, key, generation) },
+        { session, generation -> ViewerAction.DecodedShape(session, key, generation, ViewerPageShape(2f, moves = false)) },
         { session, generation -> ViewerAction.MediaFailed(session, ViewerMediaError.Recoverable(key, "late failure"), generation) },
         { session, generation -> ViewerAction.MediaReady(session, key, generation, ready = false) },
     )
@@ -32,6 +33,7 @@ class ViewerStaleSessionTest {
         { session -> ViewerAction.ResolutionCancelled(session, gallery.id) },
         { session -> ViewerAction.ResolutionStarted(session, gallery.id) },
         { session -> ViewerAction.ResolutionCompleted(session, gallery) },
+        { session -> ViewerAction.ReadThrough(session, gallery.id, ViewerReadThrough(0, 1)) },
         { session -> ViewerAction.ResolutionFailed(session, gallery.id, "gone", recoverable = false) },
     ) + mediaActions.map { action -> { session -> action(session, LOADED_GENERATION) } }
 

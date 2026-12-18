@@ -4,8 +4,6 @@ import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.data.storage.MemoryStateCell
 import com.theoriacodex.data.storage.WriteBehind
-import com.theoriacodex.data.storage.closeDataStores
-import com.theoriacodex.data.storage.newDataStoreScope
 import com.theoriacodex.domain.model.SourceKey
 import java.time.Clock
 import java.time.LocalDate
@@ -29,8 +27,7 @@ class ProfileStatisticsTest {
     @Test fun `a legacy store splits by profile and year without counting anything twice (ADR 0030)`() = runTest {
         val directory = temporary.newFolder()
         directory.resolve(DATASTORE_STATISTICS_FILE_NAME).writeText(LEGACY_FILE)
-        val scope = newDataStoreScope()
-        try {
+        withDataStoreScope { scope ->
             val repository = DataStoreStatisticsRepository(directory, scope, clock = clockAt(LocalDate.of(2027, 1, 5)))
             val profiles = repository.observeAllProfiles().first()
             assertEquals(setOf(MAIN, ALT), profiles.keys)
@@ -59,8 +56,6 @@ class ProfileStatisticsTest {
             assertEquals(altCodices, alt.years.getValue(LEGACY_STATISTICS_YEAR).statistics.codexStatistics.keys)
             assertTrue(alt.years.getValue(LEGACY_STATISTICS_YEAR).coverage.hasUndatedLegacyActivity)
             assertEquals(listOf(LEGACY_STATISTICS_YEAR), repository.observeAvailableYears(ALT).first())
-        } finally {
-            scope.closeDataStores()
         }
     }
 
@@ -138,23 +133,20 @@ class ProfileStatisticsTest {
 
     @Test fun `deleting a profile's statistics reaches disk before it returns (ADR 0026, 0215)`() = runTest {
         val directory = temporary.newFolder()
-        val storeScope = newDataStoreScope()
-        val stopped = CoroutineScope(Job().apply { cancel() })
-        val pendingWrites = WriteBehind(stopped)
-        val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = pendingWrites)
-        repository.recordAppOpen(MAIN)
-        repository.recordAppOpen(ALT)
-        pendingWrites.flushAll()
+        withDataStoreScope { storeScope ->
+            val stopped = CoroutineScope(Job().apply { cancel() })
+            val pendingWrites = WriteBehind(stopped)
+            val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = pendingWrites)
+            repository.recordAppOpen(MAIN)
+            repository.recordAppOpen(ALT)
+            pendingWrites.flushAll()
 
-        repository.deleteProfileStatistics(ALT)
-        repository.deleteProfileStatistics(ALT)
-        storeScope.closeDataStores()
+            repository.deleteProfileStatistics(ALT)
+            repository.deleteProfileStatistics(ALT)
+        }
 
-        val reopenedScope = newDataStoreScope()
-        try {
+        withDataStoreScope { reopenedScope ->
             assertEquals(setOf(MAIN), DataStoreStatisticsRepository(directory, reopenedScope).observeAllProfiles().first().keys)
-        } finally {
-            reopenedScope.closeDataStores()
         }
     }
 

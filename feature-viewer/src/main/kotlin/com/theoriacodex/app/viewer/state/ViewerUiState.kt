@@ -20,6 +20,8 @@ enum class ViewerMediaKind(
     UNKNOWN,
 }
 
+data class ViewerReadThrough(val selected: Int, val last: Int)
+
 data class ViewerMediaState(
     val key: ViewerMediaKey,
     val ref: ImageRef,
@@ -31,6 +33,8 @@ data class ViewerMediaState(
     val durationMs: Long? = null,
     val decodedStill: Boolean = false,
     val failure: ViewerMediaError? = null,
+    val shape: ViewerPageShape? = null,
+    val everFailed: Boolean = false,
 ) {
     init {
         require(loadGeneration >= 0L) { "Viewer media load generation must not be negative" }
@@ -66,6 +70,7 @@ data class ViewerPageState(
     val selectedMediaIndex: Int = 0,
     val resolution: ViewerResolutionState = ViewerResolutionState(),
     val pendingMediaIndex: Int? = null,
+    val readThrough: ViewerReadThrough? = null,
 ) {
     val selectedMedia: ViewerMediaState?
         get() = media.getOrNull(selectedMediaIndex)
@@ -73,6 +78,9 @@ data class ViewerPageState(
     val targetMediaIndex: Int
         get() = pendingMediaIndex ?: selectedMediaIndex
 }
+
+val ViewerPageState.readThroughIndex: Int
+    get() = readThrough?.takeIf { it.selected == selectedMediaIndex }?.last ?: selectedMediaIndex
 
 internal fun ViewerPageState.hasPendingGalleryMedia(): Boolean {
     if (resolution.status == ViewerResolutionStatus.RESOLVED ||
