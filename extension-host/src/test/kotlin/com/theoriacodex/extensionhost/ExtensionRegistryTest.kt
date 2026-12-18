@@ -565,10 +565,9 @@ class ExtensionRegistryTest {
             sourcesOf = { listOf(ConfigurableStub {}) }
             val registry = registry { throw failure }
             runBlocking { registry.setOn("/a.apk", "key-1", true) }
+            val turnOn = ExtensionSetting.Toggle("k", "", null, enabled = true, on = true)
 
-            assertThrows(IOException::class.java) {
-                runBlocking { registry.change("/a.apk", "custom_mihon_7", ExtensionSetting.Toggle("k", "", null, enabled = true, on = true)) }
-            }
+            assertThrows(IOException::class.java) { runBlocking { registry.change("/a.apk", "custom_mihon_7", turnOn) } }
         }
     }
 
