@@ -16,7 +16,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewerOpenWarmupTest {
-    private val clip = ImageRef("https://cdn.test/preview.mp4", null, "video/mp4")
+    private val clip = ImageRef("https://cdn.test/preview.mp4", null, "video/mp4", isStandIn = true)
     private val full = ImageRef(
         "https://cdn.test/full.mp4", null, "video/mp4",
         videoVariants = listOf(
@@ -25,12 +25,13 @@ class ViewerOpenWarmupTest {
         ),
     )
     private val image = ImageRef("https://cdn.test/page.jpg", null, "image/jpeg")
+    private val opening = clip.copy(isStandIn = false)
 
     @Test fun `a press never warms a stand-in clip the Viewer will replace, and warms a final video at the user's quality (ADR 0229)`() = runTest {
         val warmed = mutableListOf<String>()
         val warmup = warmup(warmed)
 
-        warmup.onPress(post(SourceKey.RULE34VIDEO, media = listOf(clip)))
+        warmup.onPress(post(SourceKey.PIXIV, media = listOf(clip)))
         warmup.onPress(post(SourceKey.RULE34VIDEO, media = listOf(full)).copy(full = full))
         advanceUntilIdle()
 
@@ -57,18 +58,17 @@ class ViewerOpenWarmupTest {
         assertEquals(listOf("https://cdn.test/full-480.mp4"), warmed)
 
         warmed.clear()
-        warmup.onPress(post(SourceKey.PIXIV, media = listOf(clip, full)))
+        warmup.onPress(post(SourceKey.PIXIV, media = listOf(opening, full)))
         advanceUntilIdle()
         assertEquals(listOf("https://cdn.test/full-480.mp4", "https://cdn.test/preview.mp4"), warmed)
 
         warmed.clear()
-        warmup(warmed, savedPages = { error("unreadable") }).onPress(post(SourceKey.PIXIV, media = listOf(clip, full)))
+        warmup(warmed, savedPages = { error("unreadable") }).onPress(post(SourceKey.PIXIV, media = listOf(opening, full)))
         advanceUntilIdle()
         assertEquals(listOf("https://cdn.test/preview.mp4"), warmed)
     }
 
     private fun TestScope.warmup(warmed: MutableList<String>, savedPages: () -> List<Int> = { emptyList() }) = ViewerOpenWarmup(
-        mediaLookup = { MediaLookupSources(expiringLinks = setOf(SourceKey.RULE34VIDEO, SourceKey.DANBOORU), omittedPages = emptySet()) },
         quality = { VideoQuality.DATA_SAVER },
         capture = { { request -> warmed += request.location } },
         savedPages = { savedPages() },

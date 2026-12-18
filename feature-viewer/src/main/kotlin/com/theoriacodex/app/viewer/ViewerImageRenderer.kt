@@ -46,6 +46,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import kotlin.math.roundToInt
 
 internal class ViewerImageSession {
     val loadedLocations = mutableSetOf<String>()
@@ -71,6 +72,7 @@ internal fun ViewerImageRenderer(
     onDecodedMotion: (Boolean?) -> Unit = {},
     spinnerModifier: Modifier = Modifier,
     fillWidth: Boolean = false,
+    description: String = post.title ?: post.id.sourcePostId,
 ) {
     val context = LocalContext.current
     val pageWidthPx = if (fillWidth) LocalWindowInfo.current.containerSize.width else null
@@ -94,10 +96,10 @@ internal fun ViewerImageRenderer(
         key(generation) {
             when {
                 animated && location != null -> {
-                    val decoded = rememberDecodedMotion(key, onDecodedMotion)
+                    val decoded = rememberDecodedMotion(key, events, onDecodedMotion)
                     ViewerAnimatedWebPPlayer(
                         sourceKey = post.id.source, location = location,
-                        contentDescription = post.title ?: post.id.sourcePostId,
+                        contentDescription = description,
                         modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
                         controls = controls, events = events,
                         onLoading = { state.loading = true }, onError = onError,
@@ -106,9 +108,9 @@ internal fun ViewerImageRenderer(
                     )
                 }
                 model != null -> {
-                    val decoded = rememberDecodedMotion(key, onDecodedMotion)
+                    val decoded = rememberDecodedMotion(key, events, onDecodedMotion)
                     AsyncImage(
-                        model = model, contentDescription = post.title ?: post.id.sourcePostId,
+                        model = model, contentDescription = description,
                         modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
                         onLoading = { state.loading = true },
                         onSuccess = {
@@ -132,15 +134,24 @@ internal fun ViewerImageRenderer(
 }
 
 @Composable
-private fun rememberDecodedMotion(key: ViewerMediaKey, onDecodedMotion: (Boolean?) -> Unit): (Drawable) -> Unit {
+private fun rememberDecodedMotion(
+    key: ViewerMediaKey, events: ViewerRendererEvents, onDecodedMotion: (Boolean?) -> Unit,
+): (Drawable) -> Unit {
     var moves by remember(key.toString()) { mutableStateOf<Boolean?>(null) }
     val report by rememberUpdatedState(onDecodedMotion)
     DisposableEffect(moves) {
         report(moves)
         onDispose { report(null) }
     }
-    return { moves = it is Animatable }
+    return {
+        moves = it is Animatable
+        if (it.intrinsicWidth > 0 && it.intrinsicHeight > 0) {
+            events.onDecodedShape(roundedRatio(it.intrinsicWidth, it.intrinsicHeight), it is Animatable)
+        }
+    }
 }
+
+private fun roundedRatio(width: Int, height: Int): Float = (width * 1000f / height).roundToInt().coerceAtLeast(1) / 1000f
 
 private class ViewerImageState {
     var index by mutableIntStateOf(0)

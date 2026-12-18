@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeout
 import okhttp3.Protocol
 import org.junit.After
@@ -353,11 +354,17 @@ class MediaSpoolTest {
         val spool = MediaSpool(temporary.newFolder(), host.client, scope = scope, stallMs = STALL_MS, admission = MediaAdmission(), io = gatedIo)
         val copying = CountDownLatch(1)
         val finish = CountDownLatch(1)
+        val running = CompletableDeferred<Unit>()
         val caller = scope.launch {
-            spool.open(request, AdmissionRole.ACTIVE, seed = { file -> copying.countDown(); finish.await(); file.writeBytes(bytes); true }) { awaitCancellation() }
+            spool.open(request, AdmissionRole.ACTIVE, seed = { file -> copying.countDown(); finish.await(); file.writeBytes(bytes); true }) {
+                running.complete(Unit)
+                awaitCancellation()
+            }
         }
         try {
-            copying.await(); holdNext.set(true); finish.countDown(); arrived.await()
+            copying.await(); holdNext.set(true); finish.countDown()
+            select { arrived.onAwait {}; running.onAwait {} }
+            holdNext.set(false)
             assertEquals(1, spool.audit().entries[request.key]?.leases?.value?.size)
             caller.cancel()
         } finally {

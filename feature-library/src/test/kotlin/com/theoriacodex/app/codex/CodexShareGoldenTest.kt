@@ -46,7 +46,13 @@ class CodexShareGoldenTest {
             isVideo = true,
         )
         val full = CodexShareFile(2, TITLE, listOf(CodexSharePost("PIXIV", "42", snapshot)))
-        assertStoredFormat(golden("full.json") to full)
+        val clip = CodexShareImageRef(url = "https://e.test/c.mp4", isStandIn = true)
+        val standIn = CodexShareFile(
+            2,
+            "Clips",
+            listOf(CodexSharePost("RULE34VIDEO", "5", CodexSharePostSnapshot(preview = clip, full = clip, media = listOf(clip)))),
+        )
+        assertStoredFormat(golden("full.json") to full, golden("stand-in.json") to standIn)
     }
 
     private fun golden(name: String) =

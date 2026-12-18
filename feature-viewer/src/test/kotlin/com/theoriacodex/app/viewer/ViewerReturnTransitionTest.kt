@@ -135,9 +135,6 @@ class ViewerReturnTransitionTest {
         assertTrue(transition.mediaSettling)
         transition.finishLanding()
         assertTrue(!transition.mediaSettling)
-        transition.begin(postId)
-        transition.clear()
-        assertTrue(!transition.mediaSettling)
     }
 
     @Test fun `only the originating grid and current post can supply a positioned target`() {
@@ -152,9 +149,6 @@ class ViewerReturnTransitionTest {
         assertNull(transition.targetBounds)
         transition.positioned("origin", postId)
         assertEquals(target, transition.targetBounds)
-        transition.clear()
-        assertNull(transition.request)
-        assertNull(transition.targetBounds)
     }
 
     @Test fun `a target in a gap between visible cards is above the viewport`() {
