@@ -18,10 +18,13 @@ import com.theoriacodex.app.update.mergeReleaseHistory
 import com.theoriacodex.app.update.release
 import com.theoriacodex.app.update.toReleaseHistoryEntry
 import com.theoriacodex.domain.coroutines.SoleJob
+import com.theoriacodex.domain.coroutines.launchRecorded
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +80,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private val incomingUriWorkflow = IncomingUriWorkflow(savedStateHandle)
     private val typeLookup = SoleJob(workScope)
     private var lookedUpArrival: Long? = null
+    private var openingLink: Job? = null
     private var externalEntry = incomingUriWorkflow.pending.value != null
     private val mutableState = MutableStateFlow(AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value))
     private val effectChannel = Channel<AppShellEffect>(capacity = Channel.BUFFERED)
@@ -87,6 +91,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
     override fun onAction(action: AppShellAction) {
         when (action) {
             is AppShellAction.AcceptIncomingUri -> {
+                openingLink?.cancel()
                 val pending = incomingUriWorkflow.accept(
                     uri = action.uri,
                     isPixivAuthorizationCallback = action.isPixivAuthorizationCallback,
@@ -102,6 +107,29 @@ internal class AppShellViewModel @JvmOverloads constructor(
             }
             AppShellAction.ExternalEntry -> withdrawOfferForExternalEntry()
         }
+    }
+
+    suspend fun openIncomingUri(incoming: PendingIncomingUri, open: suspend () -> Unit) {
+        coroutineScope {
+            launchRecorded(
+                record = { next ->
+                    openingLink?.cancel()
+                    openingLink = next
+                },
+            ) {
+                if (incomingUriWorkflow.pending.value == incoming) {
+                    open()
+                    onAction(AppShellAction.ConsumeIncomingUri(incoming))
+                }
+            }
+        }
+    }
+
+    fun withdrawIncomingUri() {
+        val pending = incomingUriWorkflow.pending.value
+        if (pending == null || pending.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK) return
+        openingLink?.cancel()
+        onAction(AppShellAction.ConsumeIncomingUri(pending))
     }
 
     fun classifyIncomingUri(incoming: PendingIncomingUri, isCodexImport: suspend () -> Boolean) {

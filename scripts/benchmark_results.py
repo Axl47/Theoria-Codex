@@ -80,9 +80,10 @@ def default_contract() -> dict[str, Any]:
         "agedStatisticsViewerSwipes": (5, frames + memory + [metric("viewerPrepareCount"), metric("mediaLoadCount"), metric("statisticsWriteCount")]),
         "mixedMediaFiveFeedJourney": (5, frames + memory + churn + [metric("mediaLoadCount")]),
         "durationAcquisitionFiveFeedJourney": (5, frames + memory + churn + [metric("mediaLoadCount"), metric("fixtureByteRangeCount"), metric("journeyDurationBatchSumMs")]),
+        "seriesReaderAndDeck": (5, frames),
     }
     return {
-        "version": "production-five-feed-v4",
+        "version": "production-five-feed-v5",
         "class_name": BENCHMARK_CLASS,
         "scenarios": {name: {"iterations": count, "metrics": metrics} for name, (count, metrics) in specs.items()},
     }

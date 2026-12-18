@@ -92,6 +92,7 @@ fun <S> appPictures(
     offlineCopy: suspend (PostId) -> Post?,
     resolvePost: suspend (PostId) -> Post?,
     reachable: (Post) -> Boolean,
+    motionReachable: (Post) -> Boolean,
     libraryScope: suspend () -> LibraryScope,
     scope: CoroutineScope,
 ): AppPictures where S : VisualSignatureRepository, S : LibrarySignatures {
@@ -104,7 +105,7 @@ fun <S> appPictures(
     tagger = PictureTagger(model, signatures, pictures, scope)
     val power = app.getSystemService(PowerManager::class.java)
     val hot = { power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE }
-    val tags = LibraryVisionBackfill(tagger, signatures, hot)
+    val tags = LibraryVisionBackfill(tagger, signatures, hot, motionReachable)
     val revision = signatureRevision(signatures.observeVisionChanges(), scope)
     val likeness = LibraryLikeness(signatures, tagger.ready, revision, { tagger.modelId }, tagger::remembered, { tagger.analyze(it) }, libraryScope)
     lateinit var descriptions: DescriptionIndex

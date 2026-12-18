@@ -65,10 +65,11 @@ class LibraryVisionBackfillTest {
         private val total = MutableStateFlow(posts.size)
         var writeGate: CompletableDeferred<Unit>? = null
         val writing = CompletableDeferred<Unit>()
-        private val attempts = HashMap<PostId, Int>()
+        val attempts = HashMap<PostId, Int>()
         private val changes = MutableStateFlow(0)
         var unwantWrites = 0
         private var awaitingReads = 0
+        var widestListing = 0
         override fun observePictureHashes(): Flow<Map<PostId, Long>> = flowOf(emptyMap())
         override suspend fun putHashes(hashes: Map<PostId, Long?>) = Unit
         val failed = LinkedHashSet<PostId>()
@@ -92,6 +93,7 @@ class LibraryVisionBackfillTest {
             posts.filter { post -> post.id !in failed && stored.none { it.postId == post.id } }.drop(skip).take(limit)
         override suspend fun libraryPostsAwaitingFrames(modelId: String, limit: Int, skip: Int): List<Post> {
             check(++awaitingReads <= MAX_AWAITING_READS) { "frames awaited $awaitingReads times: a pass stopped settling posts" }
+            widestListing = maxOf(widestListing, limit)
             return posts.filter { it.id in signaturesAwaitingFrames() }.drop(skip).take(limit)
         }
         override suspend fun failFrames(postId: PostId, modelId: String, permanently: Boolean) {
@@ -311,6 +313,29 @@ class LibraryVisionBackfillTest {
         val mixedTagger = PictureTagger(readyStore(), mixed, mixedPictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
         drain(mixedTagger)
         assertFalse(backfill(mixedTagger, mixed).drainFrames())
+    }
+
+    @Test
+    fun `videos on a host that is holding requests off are not read or listed again, keep their attempts and ask for another run (ADR 0094)`() = runBlocking {
+        val library = Library(List(40) { post("held-$it") } + listOf("held", "limited", "open").map(::post))
+        val heldIds = (List(40) { "held-$it" } + "held").toMutableSet()
+        val read = mutableListOf<String>()
+        val pictures = Pictures(still = { Pattern.TOP.bitmap() }, plays = { true }) {
+            read += it.id.sourcePostId
+            if (read == listOf("limited")) PostFrames.Unreachable.also { heldIds += "limited" } else PostFrames.Read(listOf(Pattern.LEFT.bitmap()))
+        }
+        val tagger = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
+        drain(tagger)
+        val backfill = LibraryVisionBackfill(tagger, library, hot = { false }) { it.id.sourcePostId !in heldIds }
+
+        repeat(MAX_FRAME_ATTEMPTS + 1) { assertTrue(backfill.drainFrames()) }
+        assertEquals(listOf("limited", "open"), read)
+        assertEquals(emptyMap<PostId, Int>(), library.attempts)
+        assertTrue(library.widestListing <= 2 * StillDrain.BATCH)
+        heldIds.clear()
+        assertFalse(backfill.drainFrames())
+        assertEquals(listOf("limited", "open") + List(40) { "held-$it" } + listOf("held", "limited"), read)
+        assertTrue(library.signaturesAwaitingFrames().isEmpty())
     }
 
     @Test

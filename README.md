@@ -32,7 +32,7 @@ Android 17 and 16 only (min API 36, target API 37). Release builds update themse
 | `core-data` / `core-data-android` | Repositories, DataStore settings, and Room storage |
 | `core-sources` | Real provider integrations and HTTP |
 | `core-stubs` | Fixture sources for deterministic tests |
-| `baseline-profile`, `macrobenchmark` | Startup profiles and performance measurement |
+| `baseline-profile`, `macrobenchmark`, `benchmark-journeys` | Startup profiles, performance measurement and the journeys they share |
 
 ## Building
 
