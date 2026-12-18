@@ -71,7 +71,7 @@ internal class SpoolTransfer(
             }
         } finally {
             reservation?.cancel()
-            settle()
+            if (currentCoroutineContext().isActive) settle()
         }
     }
 
