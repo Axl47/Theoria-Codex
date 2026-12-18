@@ -132,6 +132,7 @@ internal class AppLockViewModel @JvmOverloads constructor(
             }
             preferences = loaded
             enabled = stored
+            if (stored) hidePostDownloadNotices(application, io)
         }
     }
 
@@ -142,7 +143,7 @@ internal class AppLockViewModel @JvmOverloads constructor(
         loaded.edit { putBoolean(APP_LOCK_ENABLED_KEY, value) }
         if (value) {
             hidePrivateNotices(getApplication())
-            viewModelScope.launch(io) { hidePostDownloadNotices(getApplication()) }
+            viewModelScope.launch { hidePostDownloadNotices(getApplication(), io) }
         }
     }
 }

@@ -112,7 +112,7 @@ object PostDownloadService {
         )
         return runCatching {
             manager.enqueue(request)
-        }.getOrNull()
+        }.getOrNull()?.also { if (!locked && appLockOn(context)) hidePostDownloadNotice(context, it) }
     }
 }
 
