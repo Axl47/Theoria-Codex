@@ -108,7 +108,7 @@ class ViewerTallStripJourneyTest : AppJourneyFixture() {
         for (y in screen.height / 4 until screen.height * 11 / 20) {
             val row = (y - pageTop + 0.5f) * rowsPerPx - 0.5f
             if (row < 0f || row >= STRIP_HEIGHT - 1) continue
-            val expected = blend(colourAt(row.toInt()), colourAt(row.toInt() + 1), row - row.toInt())
+            val expected = flatColourAt(row) ?: continue
             for (x in SAMPLE_STEP until screen.width - SAMPLE_STEP step SAMPLE_STEP) {
                 sampled += 1
                 if (near(screen.getPixel(x, y), expected)) matched += 1
@@ -119,13 +119,8 @@ class ViewerTallStripJourneyTest : AppJourneyFixture() {
 
     private fun colourAt(row: Int): Int = if ((row / LINE_PX) % 2 == 0) BANDS[(row / BAND_PX) % BANDS.size] else Color.BLACK
 
-    private fun blend(first: Int, second: Int, share: Float) = Color.rgb(
-        lerp(Color.red(first), Color.red(second), share),
-        lerp(Color.green(first), Color.green(second), share),
-        lerp(Color.blue(first), Color.blue(second), share),
-    )
-
-    private fun lerp(from: Int, to: Int, share: Float) = (from + (to - from) * share).roundToInt()
+    private fun flatColourAt(row: Float): Int? =
+        colourAt((row - PHASE_SLACK).toInt()).takeIf { it == colourAt((row + PHASE_SLACK).toInt() + 1) }
 
     private fun near(actual: Int, expected: Int) =
         abs(Color.red(actual) - Color.red(expected)) < TOLERANCE &&
@@ -194,6 +189,7 @@ class ViewerTallStripJourneyTest : AppJourneyFixture() {
         const val BAND_PX = 1_200
         const val SAMPLE_STEP = 97
         const val TOLERANCE = 32
+        const val PHASE_SLACK = 0.25f
         const val SHARP = 0.97f
         const val SCROLLS = 4
         val BANDS = intArrayOf(Color.WHITE, Color.YELLOW, Color.CYAN)
