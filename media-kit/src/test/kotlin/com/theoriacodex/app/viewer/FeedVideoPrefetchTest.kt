@@ -21,7 +21,6 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -46,14 +45,14 @@ class FeedVideoPrefetchTest {
         ),
         keepAlive = true,
     )
-    private val infrastructure = VideoPlaybackInfrastructure(application, OkHttpClient())
-    private val grid = infrastructure.feedWindow().apply { show() }
-    private val stalling = VideoPlaybackRequest("${server.base}/stalls.mov", STREAM_FIXTURE_HEADERS)
-
-    @Before fun unmetered() {
+    init {
         val info = ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_WIFI, 0, true, NetworkInfo.State.CONNECTED)
         shadowOf(application.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(info)
     }
+
+    private val infrastructure = VideoPlaybackInfrastructure(application, OkHttpClient())
+    private val grid = infrastructure.feedWindow().apply { show() }
+    private val stalling = VideoPlaybackRequest("${server.base}/stalls.mov", STREAM_FIXTURE_HEADERS)
 
     @After fun stop() {
         grid.hide()
