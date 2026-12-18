@@ -60,6 +60,10 @@ internal class SpoolLease internal constructor(
     internal val look: Boolean,
     private val discarder: suspend (SpoolEntry, Long) -> Unit,
 ) {
+    init {
+        consumer.counts = { entry.state.value.outcome == null }
+    }
+
     var role: AdmissionRole
         get() = consumer.role
         set(value) {
@@ -106,6 +110,8 @@ internal sealed class SpoolFailure(message: String, cause: Throwable? = null) : 
 
     class Transport(cause: IOException) : SpoolFailure(cause.message ?: "The media download failed", cause)
 
+    class Trickle : SpoolFailure("The media host sends too slowly to finish")
+
     companion object {
         fun of(failure: IOException): SpoolFailure = when (failure) {
             is SpoolFailure -> failure
@@ -114,6 +120,8 @@ internal sealed class SpoolFailure(message: String, cause: Throwable? = null) : 
         }
     }
 }
+
+fun Throwable.isTrickledDownload(): Boolean = this is SpoolFailure.Trickle
 
 internal class SpoolEntry(
     val key: String,

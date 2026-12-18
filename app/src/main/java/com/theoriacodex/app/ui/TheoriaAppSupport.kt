@@ -16,11 +16,13 @@ import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.ui.routes.activeRecommendationProfile
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.RecommendationProfile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
-internal fun isCodexImportUri(context: Context, uri: Uri): Boolean {
+internal suspend fun isCodexImportUri(context: Context, uri: Uri): Boolean {
     if (!uri.scheme.equals("content", ignoreCase = true)) return false
-    val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+    val mimeType = withContext(Dispatchers.IO) { runCatching { context.contentResolver.getType(uri) }.getOrNull() }
     return mimeType?.lowercase() in CODEX_IMPORT_MIME_TYPES
 }
 

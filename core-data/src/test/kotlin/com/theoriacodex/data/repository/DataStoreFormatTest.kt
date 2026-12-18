@@ -57,6 +57,9 @@ class DataStoreFormatTest {
             golden("settings-follow-baseline.json") to SettingsDataStoreFile(
                 settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", baselineAtEpochMs = 12L))),
             ),
+            golden("settings-follow-time.json") to SettingsDataStoreFile(
+                settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", followedAtEpochMs = 11L))),
+            ),
             retiredKeys = SETTINGS_FULL_GOLDEN_RETIRED_KEYS.mapTo(mutableSetOf()) { "settings.$it" },
         )
     }
@@ -102,6 +105,9 @@ class DataStoreFormatTest {
             ),
             golden("ui-restore-search-baseline.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(savedSearchNewPosts = SavedSearchNewPosts(marks = mapOf("saved" to NewPostMarks(latestPostIds = listOf("PIXIV:1"), baselineAtEpochMs = 9L)))),
+            ),
+            golden("ui-restore-search-queries.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(savedSearchNewPosts = SavedSearchNewPosts(queries = mapOf("saved" to "SEARCH||query"))),
             ),
             retiredKeys = setOf("state.feedFabRestoreStates{}.searchAnimationByScope{}.animatedOnly"),
         )

@@ -25,7 +25,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 ## Flow
 
 1. `TheoriaApplication` builds the HTTP clients, then a readiness owner that builds `DefaultTheoriaAppContainer`
-   on the IO dispatcher and waits for `DefaultTheoriaAppContainer.awaitDurableStores`, which also restores the
+   on the IO dispatcher, restores saved rate limits while it builds ([sources.md](sources.md)), and waits for
+   `DefaultTheoriaAppContainer.awaitDurableStores`, which also restores the
    last tab (`HomeTabStore.restore`) but never waits for the offline catalog scan.
 2. `MainActivity` hands each intent to `IncomingDeliveries`, then composes `TheoriaApp`: `AppLockGate` wraps
    everything, and the startup surface shows until the container is ready.
@@ -51,7 +52,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - The first frame shows the saved tab, and saved instance state still wins on recreation.
   [0236](../adr/0236-app-entry-never-waits-on-the-updater.md)
 - Full display is reported once, from `HomePager`, when the restored tab renders what it really shows; every home tab
-  calls `ReportLaunchContent`. [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
+  calls `ReportLaunchContent` from the branch that draws its content, never from a loader. [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 - The first Activity of a process may fetch the start of the restored Search cards' videos (`StartupFeedPrefetch`).
   Nothing waits for it, and the app lock, an incoming link, another saved tab or a metered network skips it.
   [0269](../adr/0269-cold-start-first-screen-video-prefetch-and-head-adoption.md)
@@ -82,6 +83,9 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 - One pending link survives recreation and process death in `IncomingUriWorkflow`'s saved state, and the payload
   leaves the intent so it is never delivered twice. [0194](../adr/0194-shell-activity-owned-state.md)
+- A delivery is recorded at once, in arrival order; what a content-address one is gets looked up off the main thread and
+  only fills in the pending value it was asked for.
+  [0243](../adr/0243-custom-site-links-carry-only-an-address-and-codex-imports-confirm.md)
 - The latest delivery wins across links, Codex files and pictures, and nothing is queued.
   [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
 - A shared or grabbed picture never reaches saved state or the network: it is read from a content address or its
@@ -149,6 +153,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   [0187](../adr/0187-app-lock.md)
 - The lock choice lives outside the settings store, so a backup restore never switches it, and while it is on,
   notifications name no post, series, chapter or episode. [0187](../adr/0187-app-lock.md)
+- A notification that hands content to another app, such as sharing a saved clip, asks for the device owner first
+  while the lock is on. [0187](../adr/0187-app-lock.md)
 
 ### Tests, benchmarks and docs
 
@@ -217,8 +223,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`, `TheoriaNavDestinations.kt`: `TheoriaScreenHost`,
   `opaqueScreen`, `tabTap`, `theoriaDestinations`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAdaptiveScaffold.kt`, `TheoriaHomeDestinations.kt`,
-  `LaunchContent.kt`, `TheoriaViewerLaunch.kt`: `TheoriaNavigationChrome`, `screenBottomInsets`, `HomePager`,
-  `ReportsLaunchContent`, `ReportLaunchContent`, `launchViewer`
+  `TheoriaViewerLaunch.kt`: `TheoriaNavigationChrome`, `screenBottomInsets`, `HomePager`, `launchViewer`
+- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/LaunchContent.kt`: `ReportsLaunchContent`, `ReportLaunchContent`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`: `RouteOwnerSlot`, `RetainedFlowsViewModel`,
   `BrowsingMetadataViewModel`, `CodexCollectionViewModel`
 - `app/src/main/java/com/theoriacodex/app/ui/SettingsScreenDestination.kt`: `openSettings`

@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.checks.UnitAlert
+import com.theoriacodex.data.checks.searchUnitId
 
 import com.theoriacodex.data.storage.AsynchronousStore
 import com.theoriacodex.data.storage.DurableStoreStatus
@@ -208,6 +209,17 @@ class DataStoreUiRestoreRepository(
 
     override suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts) {
         mutateState { current -> current.copy(savedSearchNewPosts = transform(current.savedSearchNewPosts)) }
+    }
+
+    override suspend fun followSavedSearches(queries: Map<String, String>) {
+        mutateState { current ->
+            val news = current.savedSearchNewPosts
+            val changed = news.changedQueries(queries).mapTo(mutableSetOf()) { searchUnitId(it).value }
+            current.copy(
+                savedSearchNewPosts = news.following(queries),
+                unitAlerts = current.unitAlerts.mapValues { (id, alert) -> if (id in changed) alert.reset() else alert },
+            )
+        }
     }
 
     override fun observeUnitAlerts(): Flow<Map<String, UnitAlert>> =

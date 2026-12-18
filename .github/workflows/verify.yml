@@ -5,8 +5,8 @@ name: Verify
 #   with `scripts/check.sh --record`, or in an earlier run). They never run R8 and only read caches.
 # - The screenshots part compares against Linux-rendered references, so a Mac never records it. Pull
 #   requests run it unless this exact code already passed it here.
-# - Main and Release call this workflow and choose the parts themselves: Main always runs all of
-#   them, Release only the ones whose result is missing.
+# - Main and Release call this workflow and choose the parts themselves: Main runs all of them, except
+#   a release part whose exact inputs already passed, and Release only the ones whose result is missing.
 # The final `Verify` job always reports, so it can be the single required status check.
 on:
   pull_request:
@@ -20,6 +20,10 @@ on:
         default: true
       release:
         description: Run the release part (minified/R8 builds) and record it.
+        type: boolean
+        default: false
+      skip-recorded-release:
+        description: Leave the release part out when these exact inputs already passed it.
         type: boolean
         default: false
       screenshots:
@@ -48,7 +52,7 @@ jobs:
 
     steps:
       - name: Checkout
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || inputs.skip-recorded-release
         uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -61,6 +65,7 @@ jobs:
           RUN_CHECK: ${{ inputs.check }}
           RUN_RELEASE: ${{ inputs.release }}
           RUN_SCREENSHOTS: ${{ inputs.screenshots }}
+          SKIP_RECORDED_RELEASE: ${{ inputs.skip-recorded-release }}
         run: |
           if [[ "$IS_PR" == true ]]; then
             RUN_RELEASE=false
@@ -71,6 +76,10 @@ jobs:
               RUN_CHECK=true
             fi
             if python3 scripts/release_gate.py has screenshots; then RUN_SCREENSHOTS=false; else RUN_SCREENSHOTS=true; fi
+          fi
+          if [[ "$SKIP_RECORDED_RELEASE" == true ]] && python3 scripts/release_gate.py has --same-key release; then
+            RUN_RELEASE=false
+            echo "This exact code already passed the release part, so it was skipped." >> "$GITHUB_STEP_SUMMARY"
           fi
           parts=()
           [[ "$RUN_CHECK" == true ]] && parts+=('"tests"' '"static"' '"lint"')

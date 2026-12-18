@@ -33,7 +33,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 
 1. Each time the app comes to the foreground, `NewPostsCheckEffect` checks the follows and saved searches whose last
    check is stale, stamping each as attempted when its request starts (`claimCheck`, `SavedSearchNewPostsChecker`).
-2. The check stores each one's latest ids beside those already seen (`NewPostMarks`); a first check sets the baseline.
+2. The check stores each one's latest and seen ids (`NewPostMarks`); a first check sets the baseline, but posts since a follow stay new.
 3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
    draw markers for posts still new.
 4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing the post (`markViewedNewPost`) or a triage
@@ -101,8 +101,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   gap (`SearchSaveMemory`). [0078](../adr/0078-save-target-ranking.md)
 - A Codex awaiting deletion is neither offered nor saved to, and the search memory learns only from saves that land.
   [0146](../adr/0146-codex-save-targets.md)
-- Relevance is shared per posts and search, stays warm 5 s after its last collector, and is null until first scored,
-  never a placeholder. [0121](../adr/0121-codex-save-relevance.md)
+- Relevance is shared per posts and search, read ahead after start, kept 5 s after its last collector, and null, never a
+  placeholder, until scored. [0121](../adr/0121-codex-save-relevance.md) [0309](../adr/0309-save-suggestions-are-read-ahead-of-the-first-open.md)
 - A chosen Codex is created only when the save runs, and Undo removes only the membership and Codex that save added
   (`QuickSaveRecord`). [0127](../adr/0127-quick-save-and-undo.md)
 - Saves and their Undo finish after the asking surface closes (`QuickSaveViewModel`, `CodexSaveViewModel`).
@@ -130,8 +130,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   the newest posts. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md)
 - Two searches are the same saved search when they replay alike (`replaysAs`): saving one again renames it, and
   duplicates stored earlier are left as they are. [0218](../adr/0218-editing-saved-searches.md)
-- Editing a saved search updates it in place, refuses a search that replays as another pin, and starts its new posts
-  over. [0218](../adr/0218-editing-saved-searches.md)
+- Editing a saved search updates it in place and refuses a search that replays as another pin. Its new-post marks
+  start over when its query changes. [0218](../adr/0218-editing-saved-searches.md) [0306](../adr/0306-saved-search-marks-carry-their-query.md)
 - Retired For You searches convert to ordinary source searches and never displace existing ones.
   [0020](../adr/0020-for-you-retired-searches.md)
 

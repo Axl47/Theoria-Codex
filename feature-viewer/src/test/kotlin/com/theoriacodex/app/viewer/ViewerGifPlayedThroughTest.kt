@@ -91,6 +91,7 @@ class ViewerGifPlayedThroughTest {
 
     private val ownerScope = TestScope(StandardTestDispatcher())
     private val release = CountDownLatch(1)
+    private val players = ObservedGifPlayers()
     private val completions = mutableListOf<ViewerAction.PlaybackCompleted>()
     private var seekJumps by mutableIntStateOf(0)
     private var clockRuns by mutableStateOf(true)
@@ -103,6 +104,7 @@ class ViewerGifPlayedThroughTest {
         release.countDown()
         fallbackReleased.countDown()
         server.stopAndAwaitHandlers()
+        players.dispose()
         frameObserver.dispose()
         ownerScope.cancel()
     }
@@ -144,7 +146,7 @@ class ViewerGifPlayedThroughTest {
     fun `a streamed Play-once GIF completes only after its main renderer publishes the last frame (ADR 0238)`() {
         body = threeFrames()
         val owner = openReadyOnFirstFrame(ViewerPlaybackMode.ONCE)
-        holdRenderThread()
+        holdDraws()
         clockRuns = true
 
         repeat(PAST_THE_END) { step() }
@@ -170,7 +172,7 @@ class ViewerGifPlayedThroughTest {
     private fun assertNeverPlayedThrough(mode: ViewerPlaybackMode, slideshow: Boolean = false) {
         body = threeFrames().also { bytes -> damageSecondFrame(bytes) }
         val owner = openReadyOnFirstFrame(mode, slideshow)
-        holdRenderThread()
+        holdDraws()
         clockRuns = true
 
         repeat(PAST_THE_END) { step() }
@@ -211,7 +213,7 @@ class ViewerGifPlayedThroughTest {
         assertFalse("the dropped player must have taken its readiness back", owner.ready())
     }
 
-    private fun holdRenderThread() = viewerGifRenderThread().execute { release.await() }
+    private fun holdDraws() = players.holdDraws(release)
 
     private fun url() = "http://127.0.0.1:${server.address.port}/${UUID.randomUUID()}.gif"
 

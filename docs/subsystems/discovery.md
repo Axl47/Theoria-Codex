@@ -44,7 +44,7 @@ compare and describe saved pictures.
 ### Library pictures
 
 1. `keepLibraryPicturesScheduled` schedules both `LibraryJob` kinds at start, when a model becomes ready or absent,
-   and when the Library gains or loses a post.
+   and when the Library gains or loses a post; a `PICTURES` run also wakes itself when a failed preview may retry.
 2. The `PICTURES` job (`AppPictures.indexLibrary`) hashes, then `StillDrain.drain` runs the tagger over stills, then
    the description model over the same stills, releasing each model when its pass ends.
 3. The `FRAMES` job replaces a playing post's still analysis with one that read its frames
