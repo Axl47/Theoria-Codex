@@ -75,7 +75,7 @@ async function unapproved(repo: string, commit: string, version: string, notes: 
   const notesFile = `${worktreeFor(runId)}.md`;
   writeFileSync(notesFile, notes);
   const gate = await exec(repo, "python3", "scripts/release_gate.py", "approved", version, notesFile, commit);
-  return gate.ok ? null : gate.out;
+  return gate.ok ? null : `Release commit ${commit.slice(0, 9)} on main is not v${version} with the approved notes:\n${gate.out}`;
 }
 
 // Fetches main and decides whether the release commit still has to be made. It is already on main
