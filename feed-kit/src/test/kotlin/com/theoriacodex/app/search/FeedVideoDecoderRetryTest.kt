@@ -28,7 +28,6 @@ import java.io.IOException
 import java.time.Duration
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -89,40 +88,49 @@ class FeedVideoDecoderRetryTest {
 
     @Test
     fun `any order of errors, stops and releases gives each lease one retry (ADR 0301)`() {
+        val player = showPlayingCard()
         val random = Random(SEED)
-        var player = showPlayingCard()
-        var retryUsed = false
+        var retried = false
+        var fellBack = false
+        var expectedFallbacks = 0
+        var heldWhileHidden = 0
+        var releasedMidRetry = 0
         repeat(RANDOM_MOVES) { move ->
             val context = "seed $SEED move $move"
             when (random.nextInt(4)) {
-                0 -> if (active.value && player.isReady()) {
+                0 -> if (pool.activePlayerCount() == 1 && player.isReady()) {
                     val errorsBefore = errors.size
                     player.fail(PlaybackException.ERROR_CODE_DECODING_FAILED)
                     await { errors.size > errorsBefore }
-                    if (retryUsed) {
-                        await { fallbacks == 1 }
-                        return
+                    if (retried) {
+                        expectedFallbacks += 1
+                        fellBack = true
+                        await { fallbacks == expectedFallbacks }
                     }
-                    retryUsed = true
-                    if (random.nextBoolean()) await { player.isReady() }
+                    retried = true
                 }
                 1 -> setActive(false)
                 2 -> {
                     setActive(true)
-                    await { playerOrNull()?.isReady() == true }
-                    player = checkNotNull(playerOrNull())
+                    if (!fellBack) await { player.isReady() }
                 }
-                else -> {
-                    settle(random.nextLong(2 * FEED_PLAYER_RELEASE_GRACE_MS))
-                    if (pool.activePlayerCount() == 0) retryUsed = false
-                }
+                else -> settle(random.nextLong(2 * FEED_PLAYER_RELEASE_GRACE_MS))
             }
-            assertEquals(context, 0, fallbacks)
-            if (!active.value && player.playerError != null) assertEquals(context, Player.STATE_IDLE, player.playbackState)
+            assertEquals(context, expectedFallbacks, fallbacks)
+            if (!active.value && player.playerError != null) {
+                assertEquals(context, Player.STATE_IDLE, player.playbackState)
+                if (!fellBack) heldWhileHidden += 1
+            }
+            if (pool.activePlayerCount() == 0) {
+                if (!fellBack && player.playerError != null) releasedMidRetry += 1
+                retried = false
+                fellBack = false
+            }
         }
-        setActive(true)
-        await { playerOrNull()?.isReady() == true }
-        assertNull(checkNotNull(playerOrNull()).playerError)
+        assertTrue(
+            "the seed must reach every moment: held=$heldWhileHidden released=$releasedMidRetry fell=$expectedFallbacks",
+            heldWhileHidden > 0 && releasedMidRetry > 0 && expectedFallbacks > 1,
+        )
     }
 
     private fun showPlayingCard(): ExoPlayer {
@@ -211,6 +219,6 @@ class FeedVideoDecoderRetryTest {
     private companion object {
         const val STEP_MS = 20L
         const val SEED = 888
-        const val RANDOM_MOVES = 40
+        const val RANDOM_MOVES = 120
     }
 }

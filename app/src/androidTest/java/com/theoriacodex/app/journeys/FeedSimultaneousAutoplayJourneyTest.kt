@@ -58,7 +58,7 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
     @Test
     fun videoCardsPlayOnAfterADecoderError() {
         showEveryCardPlaying()
-        val failed = mutableListOf<ExoPlayer>()
+        val failed = mutableSetOf<ExoPlayer>()
         lateinit var players: List<ExoPlayer>
         scenario.onActivity { activity ->
             players = activity.window.decorView.allViews.filterIsInstance<PlayerView>().mapNotNull { it.player as? ExoPlayer }.toList()
