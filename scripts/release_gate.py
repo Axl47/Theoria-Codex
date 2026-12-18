@@ -176,7 +176,7 @@ def push_release(key: pathlib.Path) -> int:
             return 0
     pushed = subprocess.run(["git", "push", "--quiet", "origin", refspec], capture_output=True, text=True)
     if pushed.returncode != 0:
-        print(pushed.stderr.strip(), file=sys.stderr)
+        print(f"{pushed.stderr.strip()}{reason}", file=sys.stderr)
         return 1
     print(f"Pushed with this checkout's own credentials, not the release deploy key.{reason}")
     return 0

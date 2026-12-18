@@ -248,12 +248,17 @@ class ReleasePushTest(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "change")
 
+    def push_error(self) -> str:
+        self.push(status=1)
+        return self.stderr
+
     def push(self, status: int = 0) -> str:
         env = {**os.environ, "THEORIA_RELEASE_KEY": str(self.key), "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}"}
         env.pop("GIT_SSH_COMMAND", None)
         result = subprocess.run([sys.executable, SCRIPTS_DIR / "release_gate.py", "push"], cwd=self.repo, env=env,
                                 capture_output=True, text=True)
         self.assertEqual(status, result.returncode, result.stderr)
+        self.stderr = result.stderr
         return result.stdout
 
     def landed(self) -> bool:
@@ -278,6 +283,14 @@ class ReleasePushTest(unittest.TestCase):
         self.assertIn("own credentials", output)
         self.assertIn("refused-by-github", output)
         self.assertTrue(self.landed())
+
+    def test_when_both_are_refused_the_keys_reason_is_kept(self) -> None:
+        self.key.write_text("key")
+        self.serve_ssh("echo refused-by-github >&2; exit 1")
+        hook = self.github / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.assertIn("refused-by-github", self.push_error())
 
     def test_a_url_rewrite_off_ssh_is_not_counted_as_the_release_key(self) -> None:
         self.key.write_text("key")
