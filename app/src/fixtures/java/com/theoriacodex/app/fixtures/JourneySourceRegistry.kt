@@ -53,7 +53,7 @@ class JourneySourceRegistry(
         }
         override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> {
             failIfAsked()
-            return page(posts, pageToken)
+            return page(posts.filter { it.creatorProfile?.uploadsQuery == creator.uploadsQuery }.ifEmpty { posts }, pageToken)
         }
         override suspend fun relatedPosts(seed: PostId, limit: Int) = posts.filterNot { it.id == seed }.take(limit)
         override suspend fun resolvePost(id: PostId): Post? {

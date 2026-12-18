@@ -104,6 +104,33 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         check(io { newPosts().marks.getValue(saved.id).newPostIds } == listOf(belowFold)) { "the post never scrolled to lost its mark" }
     }
 
+    @Test
+    fun aPostMarkedNewUnderTheFilterSheetStaysNewUntilTheSheetCloses() {
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }
+        library(LibrarySection.Saved)
+        activate(compose.onNodeWithText("Searches"))
+        val newest = uploads[19].id
+        waitFor("Searches shows the newest post") { inCollection() && shows(newest) }
+        activate(compose.onNodeWithContentDescription("Filter and sort"))
+        waitFor("the filter sheet covers the grid") { compose.onAllNodesWithTag("codex-filter-scroll").fetchSemanticsNodes().isNotEmpty() }
+        val marked = listOf(newest.markKey())
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
+                state.copy(marks = mapOf(saved.id to NewPostMarks(emptyList(), marked, System.currentTimeMillis())))
+            }
+        }
+        repeat(6) {
+            Thread.sleep(500)
+            compose.waitForIdle()
+            check(io { newPosts().marks.getValue(saved.id).newPostIds } == marked) { "the post was marked seen under the sheet" }
+        }
+        pressSystemBack()
+        waitFor("closing the sheet shows the card and counts it as seen") { io { newPosts().marks.getValue(saved.id).newPostIds.isEmpty() } }
+    }
+
     private fun newCards() = compose.onAllNodes(hasStateDescription("New") and hasTestTagPrefix("search_card_"), useUnmergedTree = true)
         .fetchSemanticsNodes().size
 

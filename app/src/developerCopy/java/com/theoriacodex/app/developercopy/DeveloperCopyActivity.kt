@@ -8,15 +8,7 @@ import com.theoriacodex.app.BuildConfig
 import com.theoriacodex.app.R
 import com.theoriacodex.app.sourceauth.AndroidCredentialEnvelopeStore
 import com.theoriacodex.app.sourceauth.CredentialStoreWriteResult
-import com.theoriacodex.data.android.room.RoomProfileBackupStore
-import com.theoriacodex.data.android.room.TheoriaRoomDatabase
-import com.theoriacodex.data.android.room.openProfileLibrary
-import com.theoriacodex.data.repository.DataStoreSettingsRepository
-import com.theoriacodex.data.repository.FileBackedReadingPositionRepository
-import com.theoriacodex.data.repository.FileBackedSavedSearchRepository
-import com.theoriacodex.data.repository.ProfileBackupService
 import com.theoriacodex.data.storage.DurableJson
-import com.theoriacodex.data.storage.withDataStoreScope
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -86,24 +78,8 @@ class DeveloperCopyActivity : Activity() {
     }.getOrNull()
 
     private suspend fun importCopy(payload: DeveloperCopyPayload) {
-        val storage = File(filesDir, "theoria_codex")
-        val database = TheoriaRoomDatabase.create(this)
-        try {
-            withDataStoreScope { storesScope ->
-                val settings = DataStoreSettingsRepository(storage, storesScope)
-                settings.awaitReady()
-                openProfileLibrary(database)
-                val backup = ProfileBackupService(
-                    settings, RoomProfileBackupStore(database), FileBackedSavedSearchRepository(storage),
-                    FileBackedReadingPositionRepository(storage), File(storage, "pending_profile_restore.json"),
-                )
-                backup.recoverPendingRestore()
-                backup.restore(payload.backup, applyPreferences = true, selectImportedProfile = true)
-                check(AndroidCredentialEnvelopeStore(this).writeVerified(payload.credentials) == CredentialStoreWriteResult.Success)
-            }
-        } finally {
-            database.close()
-        }
+        restoreDeveloperCopy(this, payload.backup)
+        check(AndroidCredentialEnvelopeStore(this).writeVerified(payload.credentials) == CredentialStoreWriteResult.Success)
     }
 
     private fun writeStatus(job: String, state: String) {

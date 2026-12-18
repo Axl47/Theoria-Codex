@@ -64,7 +64,7 @@
       var key = decode(separator < 0 ? pair : pair.slice(0, separator));
       if (key === null || KNOWN_KEYS.indexOf(key) < 0) return;
       var value = decode(separator < 0 ? '' : pair.slice(separator + 1));
-      if (value === null || CONTROL.test(value) || keys.indexOf(key) >= 0) invalid = true;
+      if (value === null || CONTROL.test(key === 'entry' ? value.replace(/\n/g, ' ') : value) || keys.indexOf(key) >= 0) invalid = true;
       keys.push(key);
       params[key] = value;
     });
@@ -122,7 +122,7 @@
     var entry = get(params, 'entry');
     var num = get(params, 'num');
     if (!match || !seriesAddress(get(params, 'addr')) || !text(title, 512)) return null;
-    if (entry !== null && !text(entry, 2048)) return null;
+    if (entry !== null && !text(entry.replace(/\n/g, ' '), 2048)) return null;
     if (num !== null && (num.length > 32 || !DECIMAL.test(num))) return null;
     var anime = match[1] === 'aniyomi';
     var page = anime ? null : whole(get(params, 'page'), 1, 100000);
