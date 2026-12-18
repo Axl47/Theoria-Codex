@@ -119,7 +119,7 @@ internal class AndroidPostDownloadBackend(
 
     private fun animationExportFailure(error: Throwable): Throwable = when (error) {
         is CancellationException -> error
-        is AnimationDownloadTimedOut -> DownloadPreparationException("The animation took too long to download.")
+        is AnimationDownloadTimedOut -> DownloadPreparationException("The animation stopped downloading.")
         else -> DownloadPreparationException("Could not export this animation. Try again.")
     }
 
