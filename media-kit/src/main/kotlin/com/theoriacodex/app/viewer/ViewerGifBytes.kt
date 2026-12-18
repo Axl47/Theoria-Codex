@@ -6,7 +6,7 @@ import com.theoriacodex.app.media.copyCachedMediaBytes
 import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.gif.GifDecodeException.Reason
 import com.theoriacodex.app.media.gif.GifFrameIndex
-import com.theoriacodex.app.media.gif.GifInput
+import com.theoriacodex.app.media.gif.asGifInput
 import com.theoriacodex.app.media.gif.GifLimits
 import com.theoriacodex.app.media.normalizeMediaUrl
 import com.theoriacodex.app.media.spool.MediaSpool
@@ -113,12 +113,7 @@ fun readViewerGifWithinLimits(input: InputStream, size: Long?, limits: GifLimits
     } else {
         ByteArray(knownSize.toInt()).also { if (input.readNBytes(it, 0, it.size) < it.size) throw EOFException("GIF ended before its $knownSize bytes") }
     }
-    val walk = GifInput { position, buffer, offset, length ->
-        val count = minOf(length, bytes.size - position.toInt())
-        bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
-        count
-    }
-    GifFrameIndex(walk, limits).advance(bytes.size.toLong(), inputComplete = true)
+    GifFrameIndex(bytes.asGifInput(), limits).advance(bytes.size.toLong(), inputComplete = true)
     return bytes
 }
 

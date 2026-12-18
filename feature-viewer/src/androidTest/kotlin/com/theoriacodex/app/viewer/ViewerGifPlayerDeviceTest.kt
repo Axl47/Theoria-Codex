@@ -84,8 +84,23 @@ class ViewerGifPlayerDeviceTest {
     }
 
     @Test
-    fun aCompleteFilePlayOnceGifFinishesOnceAndOnItsLastFrame_adr_0238() {
-        val frames = List(3) { index -> FixtureFrame(0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE) { index.toByte() }, delayCentiseconds = 30) }
+    fun aCompleteFilePlayOnceGifFinishesOnceAndOnItsLastFrame_adr_0238() =
+        assertPlaysOnceAndRestsOnBlue(listOf(solid(0), solid(1), solid(2)))
+
+    @Test
+    fun aFinalFrameWithAZeroDelayIsStillDrawnByTheCompleteFilePlayer_adr_0238() =
+        assertPlaysOnceAndRestsOnBlue(listOf(solid(0), solid(1), solid(2, delayCentiseconds = 0)))
+
+    @Test
+    fun aFinalFrameWithNoGraphicControlBlockIsStillDrawnByTheCompleteFilePlayer_adr_0238() =
+        assertPlaysOnceAndRestsOnBlue(listOf(solid(0), solid(1), solid(2, graphicControl = false)))
+
+    private fun solid(index: Int, delayCentiseconds: Int = 30, graphicControl: Boolean = true) = FixtureFrame(
+        0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE) { index.toByte() },
+        delayCentiseconds = delayCentiseconds, graphicControl = graphicControl,
+    )
+
+    private fun assertPlaysOnceAndRestsOnBlue(frames: List<FixtureFrame>) {
         file.writeBytes(FixtureGif(SIDE, SIDE, frames, globalPalette = intArrayOf(0x00FF00, 0xFF0000, 0x0000FF)).encode())
         val completions = AtomicInteger()
 
