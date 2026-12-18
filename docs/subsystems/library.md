@@ -128,6 +128,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   [0152](../adr/0152-live-saved-collections.md)
 - A failed refresh keeps the last good pages; any finished reload, never a first load or load-more, scrolls to
   the newest posts. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md)
+- Two searches are the same saved search when they replay alike (`replaysAs`): saving one again renames it, and
+  duplicates stored earlier are left as they are. [0218](../adr/0218-editing-saved-searches.md)
 - Editing a saved search updates it in place, refuses a search that replays as another pin, and starts its new posts
   over. [0218](../adr/0218-editing-saved-searches.md)
 - Retired For You searches convert to ordinary source searches and never displace existing ones.
@@ -237,7 +239,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - `app-logic/src/main/kotlin/com/theoriacodex/app/resume/`: `inProgressItems`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `CodexLikesTransactions`, `resolveCompleteCodexOrder`,
   `LibrarySnapshot`, `ProfileLibraryIds.libraryScope`, `ProfileLibraryIds.holdsItems`, `CreatorFollowsRepository`,
-  `followKey`, `claimCheck`, `NewPostMarks`, `SavedSearchRepository`, `OfflineMediaStore`
+  `followKey`, `claimCheck`, `NewPostMarks`, `SavedSearchRepository`, `replaysAs`, `OfflineMediaStore`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/SmartCodexRule.kt`: `SmartRule`, `SmartRuleEdit`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/OfflineMediaCoordinator.kt`, `OfflineMediaAcquisition.kt`:
   `OfflineMediaCoordinator.enqueueOffline`, `OfflineMediaCoordinator.keepOffline`, `OfflineMediaAcquisition`

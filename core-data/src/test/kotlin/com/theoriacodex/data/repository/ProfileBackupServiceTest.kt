@@ -397,7 +397,7 @@ class ProfileBackupServiceTest {
         assertTrue(runCatching { harness.service.restore(corrupt.toString().toByteArray()) }.isFailure)
         assertFalse(harness.journal.exists())
         assertEquals(0, harness.store.merges)
-        repeat(MAX_SAVED_SEARCHES) { harness.pins.save("Pin $it", search().copy(queryHash = "hash-$it")) }
+        repeat(MAX_SAVED_SEARCHES) { harness.pins.save("Pin $it", search().let { base -> base.copy(query = base.query.withIncludeTermsAsRequired(listOf(SearchTerm("pin-$it")))) }) }
         assertTrue(runCatching { harness.service.restore(codec.encode(backup())) }.isFailure)
         assertFalse(harness.journal.exists())
         assertEquals(0, harness.store.merges)
