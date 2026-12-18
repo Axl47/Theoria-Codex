@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolPolicy
+import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -422,6 +423,69 @@ class PixivUgoiraClientTest {
             val failure = temporaryFolder.fixtureClient(host = refused).load("refused-$status", UgoiraSizeBucket.CARD).exceptionOrNull()
             assertTrue(failure is IOException && failure !is MediaRefused)
             assertEquals(1, refused.requests.size)
+        }
+    }
+
+    @Test
+    fun `a moved archive is asked for again at its new address, and a gone one still fails`() = runIo {
+        fun movedHost() = ScriptedMediaHost(frameZip("0001.png")).apply {
+            onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
+        }
+        fun listedAt(zip: String) = fixtureMetadata(framesJson("0001.png"), "https://example.test/$zip.zip").body
+        val fetches = AtomicInteger()
+        fun client(host: ScriptedMediaHost, cache: PixivUgoiraMetadataCache, zip: String = "new") = temporaryFolder.fixtureClient(
+            host = host,
+            metadataCache = cache,
+            metadataFetcher = { _, _ -> fetches.incrementAndGet(); fixtureMetadata(framesJson("0001.png"), "https://example.test/$zip.zip") },
+        )
+
+        val playing = movedHost()
+        val held = PixivUgoiraMetadataCache().apply { put("moved", listedAt("old")) }
+        assertTrue(client(playing, held).load("moved", UgoiraSizeBucket.VIEWER).isSuccess)
+        assertEquals(listOf("/old.zip", "/new.zip"), playing.requests.map { it.url.encodedPath }.distinct())
+        assertEquals(listedAt("new"), held.get("moved"))
+
+        val sampling = movedHost()
+        val sample = client(sampling, PixivUgoiraMetadataCache().apply { put("sampled", listedAt("old")) })
+            .sampleFrames("sampled", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1_000_000))
+        assertTrue(sample is FrameSample.Frames)
+        assertEquals(listOf("/old.zip", "/new.zip"), sampling.requests.map { it.url.encodedPath }.distinct())
+
+        fetches.set(0)
+        val gone = client(movedHost(), PixivUgoiraMetadataCache(), zip = "old").load("gone", UgoiraSizeBucket.VIEWER)
+        assertTrue(gone.exceptionOrNull() is MediaRefused)
+        assertEquals(2, fetches.get())
+    }
+
+    @Test
+    fun `callers racing on a moved archive all end at the new address`() = runIo {
+        val random = kotlin.random.Random(1069)
+        repeat(8) { round ->
+            val host = ScriptedMediaHost(frameZip("0001.png")).apply {
+                onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
+            }
+            val cache = PixivUgoiraMetadataCache().apply {
+                put("raced", fixtureMetadata(framesJson("0001.png"), "https://example.test/old.zip").body)
+            }
+            val client = temporaryFolder.fixtureClient(
+                host = host,
+                metadataCache = cache,
+                metadataFetcher = { _, _ -> fixtureMetadata(framesJson("0001.png"), "https://example.test/new.zip") },
+            )
+            val outcomes = List(6) { index ->
+                val pause = random.nextLong(0, 20)
+                async {
+                    delay(pause)
+                    when (index % 3) {
+                        0 -> client.load("raced", UgoiraSizeBucket.entries[random.nextInt(2)]).isSuccess
+                        1 -> client.warmArchive("raced")
+                        else -> client.sampleFrames("raced", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1_000_000)) is FrameSample.Frames
+                    }
+                }
+            }.awaitAll()
+
+            assertEquals("round $round", List(6) { true }, outcomes)
+            assertTrue(cache.get("raced").orEmpty().contains("new.zip"))
         }
     }
 
