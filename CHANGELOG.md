@@ -51,6 +51,7 @@
 
 ### Changed
 
+- A heart on Search, Creator, History, Saved or Codex cards now fills the moment you tap it, as it already did in For You, and the post's hold menu shows the same state at the same moment.
 - Series whose extension no repo lists are grouped under their source's name in Missing extensions, also after the extension is removed. Importing a Mihon or Anikku backup names the sources it lists.
 - Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
 - Tapping a source in the Series tab's search opens its results as their own screen without the bottom bar, like genre results. Back returns to the search, and the results are kept if Android closes the app in the background.
@@ -95,6 +96,7 @@
 - Saving a video from the Viewer before its full version has loaded saves the full video, not the short preview clip some sites list in its place.
 - Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.
 - A video whose site answers "too many requests" is asked again at most once; the Viewer then switches to another stream when there is one.
+- In For You, a post's hold menu no longer shows it unliked while the like you just tapped is still being saved, and a heart you just unliked no longer stays filled until the change is saved.
 - Locking the app, or a theme or window change, while a Pixiv sign-in is finishing no longer breaks it.
 - Settings no longer offers to connect Pixiv again while a sign-in is still finishing.
 - A failed Pixiv sign-in stays visible in Settings instead of turning into "Not connected" after you unlock.

@@ -128,7 +128,7 @@ fun StatsScreen(
     when {
         open != null -> {
             val environment = rememberFeedCardEnvironment(
-                actions.pixivUgoiraClient, emptySet(), emptyMap(), FeedDurations.NONE, null, resolvePostById = actions.resolveLivePost,
+                actions.pixivUgoiraClient, emptyMap(), FeedDurations.NONE, resolvePostById = actions.resolveLivePost, showCardLike = false,
             )
             val openPosts = rememberPostsOpener(actions.openPosts)
             WrappedRecapScreen(

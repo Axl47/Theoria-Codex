@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -88,7 +89,6 @@ internal data class RecentsDestinationState(
     val codexPosts: List<RecentPostEntry>,
     val searches: List<RecentSearchEntry>,
     val activity: List<RecentActivityEntry>,
-    val likedPostIds: Set<PostId>,
 )
 
 internal data class CodexDestinationState(
@@ -116,7 +116,6 @@ internal data class CodexDetailDestinationState(
     val follows: List<com.theoriacodex.data.repository.FollowedCreator> = emptyList(),
     val followAliases: List<List<com.theoriacodex.domain.model.CreatorProfile>> = emptyList(),
     val loading: Boolean = false,
-    val likedPostIds: Set<PostId> = emptySet(),
     val newPostIds: Set<PostId> = emptySet(),
 )
 
@@ -180,8 +179,17 @@ internal fun RecentsDestinationStateBoundary(
     loading: @Composable () -> Unit = {},
     content: @Composable (RecentsDestinationState) -> Unit,
 ) {
-    val recentState = browsingMetadataOwner(data).recents.collectAsStateWithLifecycle().value ?: return loading()
+    val likesLoaded = rememberLikesLoaded(data)
+    val recentState = browsingMetadataOwner(data).recents.collectAsStateWithLifecycle().value
+    if (recentState == null || !likesLoaded) return loading()
     content(recentState)
+}
+
+@Composable
+internal fun rememberLikesLoaded(data: DataDependencies): Boolean {
+    val metadata = browsingMetadataOwner(data).state.collectAsStateWithLifecycle()
+    val loaded by remember(metadata) { derivedStateOf { metadata.value != null } }
+    return loaded
 }
 
 @Composable
@@ -274,23 +282,19 @@ internal fun CodexDetailDestinationStateBoundary(
     content: @Composable (CodexDetailDestinationState) -> Unit,
 ) {
     val metadata = browsingMetadataOwner(data).state.collectAsStateWithLifecycle().value ?: return
-    val render: @Composable (CodexDetailDestinationState) -> Unit = { state ->
-        content(state.copy(likedPostIds = if (state.activeProfile.profileId == metadata.settings.activeProfileId)
-            metadata.likedPostIds else emptySet()))
-    }
     if (codexId == com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID) {
-        SavedSearchesCodexBoundary(data, sources, features, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
+        SavedSearchesCodexBoundary(data, sources, features, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, content)
         return
     }
     if (codexId == com.theoriacodex.app.codex.FOLLOWED_CODEX_ID) {
-        FollowedCodexBoundary(data, sources, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
+        FollowedCodexBoundary(data, sources, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, content)
         return
     }
-    val content = rememberCodexContentFlows()
-    val lookup by rememberRetained(codexLookupKey(codexId), content) { codexLookupFlow(data, codexId) }
-    val items by rememberRetained(codexItemsKey(codexId), content) { data.codexRepository.observeCodexItems(codexId) }
+    val flows = rememberCodexContentFlows()
+    val lookup by rememberRetained(codexLookupKey(codexId), flows) { codexLookupFlow(data, codexId) }
+    val items by rememberRetained(codexItemsKey(codexId), flows) { data.codexRepository.observeCodexItems(codexId) }
     val storeSort = sortMode.storeOrder
-    val storedPosts by rememberRetained(codexPostsKey(codexId, storeSort), content) { codexPostsFlow(data, codexId, storeSort) }
+    val storedPosts by rememberRetained(codexPostsKey(codexId, storeSort), flows) { codexPostsFlow(data, codexId, storeSort) }
     val statisticsProfileId = ProfileLibraryIds.statisticsOwner(codexId, metadata.settings.activeProfileId)
     val usage = rememberCodexPostUsage(data.statisticsRepository, statisticsProfileId, codexId, sortMode)
     val sortedPosts = rememberSortedCodexPosts(codexId, storedPosts, sortMode, usage, durationStates, statisticsProfileId)
@@ -299,7 +303,7 @@ internal fun CodexDetailDestinationStateBoundary(
     val posts = shownPosts.latest
     val available by sources.availableSources.collectAsStateWithLifecycle()
     val settings = metadata.settings
-    render(
+    content(
         CodexDetailDestinationState(
             codex = lookup?.codex.takeIf { posts != null },
             items = items.orEmpty(),
