@@ -658,7 +658,7 @@ tasks.withType<Test>().configureEach {
     inputs.files(
         rootProject.layout.projectDirectory.asFileTree.matching {
             include("*/build.gradle.kts", "*/src/main/**/*.kt", "app/src/benchmarkRelease/AndroidManifest.xml")
-            include("app/src/benchmarkRelease/res/raw/benchmark_loop.mp4")
+            include("app/src/benchmarkRelease/res/raw/benchmark_loop.mp4", "app/src/androidTest/assets/animated/**")
         },
     ).withPropertyName("repositoryFilesReadByTests").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty(

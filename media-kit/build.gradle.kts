@@ -104,4 +104,6 @@ tasks.withType<Test>().configureEach {
     inputs.file(rootProject.layout.projectDirectory.file("app/src/benchmarkRelease/res/raw/benchmark_loop.mp4"))
         .withPropertyName("benchmarkLoop")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // Host tests also read the device tests' clips.
+    inputs.dir("src/androidTest/assets").withPropertyName("deviceTestAssets").withPathSensitivity(PathSensitivity.RELATIVE)
 }
