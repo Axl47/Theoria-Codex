@@ -198,11 +198,12 @@ class ViewerSpreadTest {
     }
 
     @Test
-    fun `a gallery outside a series offers no page layout yet (ADR 0328)`() {
+    fun `a gallery outside a series offers the page layout too (ADR 0328)`() {
         show(widths = listOf(40, 40), layout = PageLayout.SINGLE)
         compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
-        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Two pages").assertDoesNotExist()
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Two pages").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").performClick()
+        compose.runOnIdle { assertEquals(listOf(PageLayout.SPREAD), chosen) }
     }
 
     @Test

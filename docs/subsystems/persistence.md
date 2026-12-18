@@ -117,7 +117,7 @@ read back, recovered and carried between installs.
   only an intent's rename is promised to survive a power loss. [0032](../adr/0032-datastore-open-and-recovery.md)
 - A DataStore opens and closes only through `withDataStoreScope` or `newDataStoreScope`, and closing waits until
   DataStore has released the file. [0032](../adr/0032-datastore-open-and-recovery.md)
-- Reading positions and gallery reading modes refuse any version but 1 and skip one unreadable entry; a cached first
+- Reading positions and gallery reading modes (with page layouts, in the same file) refuse any version but 1 and skip one unreadable entry; a cached first
   page is disposable and dropped whole when its file or shape does not match. [0021](../adr/0021-local-state-files.md)
 - Repositories keep their rules over a `StateCell`, so in-memory fakes and durable stores run one code path, and
   `LibraryRepositoryContract` holds the fakes to Room. [0035](../adr/0035-repository-state-cells.md)

@@ -1,12 +1,6 @@
 package com.theoriacodex.app.ui.routes
 
 import androidx.compose.runtime.Composable
-import com.theoriacodex.app.ui.components.FeedMarks
-import com.theoriacodex.domain.adapter.CreatorBrowsing
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.onEach
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -14,48 +8,46 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.core.net.toUri
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.appshell.PendingIncomingUri
-import com.theoriacodex.app.codex.LocalCodexSaveRelevanceLoader
-import com.theoriacodex.app.codex.CodexCollectionSource
 import com.theoriacodex.app.codex.CodexActionOptions
-import com.theoriacodex.app.codex.CodexUsage
-import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
-import com.theoriacodex.app.codex.latestSaveTimes
-import com.theoriacodex.app.codex.observeCodexLibraryUsage
-import com.theoriacodex.app.codex.usesUsage
-import com.theoriacodex.app.codex.storeOrder
-import com.theoriacodex.app.codex.rememberSortedCodexPosts
-import com.theoriacodex.app.codex.rememberCodexPostUsage
-import com.theoriacodex.app.media.MediaDurationStates
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
+import com.theoriacodex.app.codex.CodexCollectionSource
 import com.theoriacodex.app.codex.CodexCoverCandidate
 import com.theoriacodex.app.codex.CodexMembers
+import com.theoriacodex.app.codex.CodexUsage
+import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
+import com.theoriacodex.app.codex.LocalCodexSaveRelevanceLoader
 import com.theoriacodex.app.codex.codexBelongsToProfile
 import com.theoriacodex.app.codex.codexTakesSaves
+import com.theoriacodex.app.codex.latestSaveTimes
+import com.theoriacodex.app.codex.observeCodexLibraryUsage
+import com.theoriacodex.app.codex.rememberCodexPostUsage
+import com.theoriacodex.app.codex.rememberSortedCodexPosts
+import com.theoriacodex.app.codex.storeOrder
+import com.theoriacodex.app.codex.usesUsage
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.SourceDependencies
+import com.theoriacodex.app.media.MediaDurationStates
 import com.theoriacodex.app.related.ViewerFeedOwner
 import com.theoriacodex.app.related.ViewerFeedSnapshot
 import com.theoriacodex.app.settings.SettingsHost
 import com.theoriacodex.app.settings.SettingsScreen
-import com.theoriacodex.app.settings.StatsWrappedEntry
 import com.theoriacodex.app.settings.SettingsViewModel
+import com.theoriacodex.app.settings.StatsWrappedEntry
 import com.theoriacodex.app.source.creatorBrowsing
 import com.theoriacodex.app.source.mediaLookupSources
-import com.theoriacodex.app.ui.findActivity
 import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
+import com.theoriacodex.app.ui.components.FeedMarks
+import com.theoriacodex.app.ui.findActivity
 import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.data.repository.AppSettings
-import com.theoriacodex.data.repository.followedUnitCount
-import com.theoriacodex.data.repository.FavoriteTagEntry
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.FavoriteTagEntry
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentActivityEntry
 import com.theoriacodex.data.repository.RecentPostEntry
@@ -63,13 +55,22 @@ import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.data.repository.followedUnitCount
+import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexItem
+import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.model.GalleryReadingMode
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
 
 internal data class BrowsingDestinationState(
     val settings: AppSettings,
@@ -83,6 +84,7 @@ internal data class BrowsingDestinationState(
     val savedPostIds: Set<PostId>,
     val watchedPostIds: Set<PostId>,
     val galleryReadingModes: Map<PostId, GalleryReadingMode> = emptyMap(),
+    val galleryPageLayouts: Map<PostId, PageLayout> = emptyMap(),
 ) {
     fun feedMarks(pendingLikes: Set<PostId> = emptySet()) = FeedMarks(likedPostIds, savedPostIds, watchedPostIds, pendingLikes)
 }
@@ -176,6 +178,7 @@ internal fun BrowsingDestinationStateBoundary(
         savedPostIds = metadata.savedPostIds,
         watchedPostIds = metadata.watchedPostIds,
         galleryReadingModes = metadata.galleryReadingModes,
+        galleryPageLayouts = metadata.galleryPageLayouts,
     ))
 }
 

@@ -471,6 +471,7 @@ private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: Pixiv
     subtitleSizePercent = settings.viewer.subtitleSizePercent,
     likedPostIds = likedPostIds,
     galleryReadingModes = galleryReadingModes,
+    pageLayouts = galleryPageLayouts,
     creatorBrowsing = creatorBrowsing,
     mediaLookup = mediaLookup,
     playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
@@ -579,10 +580,11 @@ private fun viewerScreenCallbacks(shell: TheoriaShell, search: SearchScope, work
             else shell.data.galleryReadingModes.set(postId, mode)
         }
     },
-    onPageLayoutSelected = { _, layout ->
+    onPageLayoutSelected = { postId, layout ->
         shell.scope.launch {
-            val session = shell.routes.viewer.current?.session?.value ?: return@launch
-            shell.seriesReader?.setPageLayout(session, layout)
+            val session = shell.routes.viewer.current?.session?.value
+            if (session?.context?.streamSource == ViewerStreamSource.SERIES) shell.seriesReader?.setPageLayout(session, layout)
+            else shell.data.galleryReadingModes.setLayout(postId, layout)
         }
     },
     onVisiblePostChanged = workflow::recordVisiblePost,
