@@ -133,7 +133,7 @@ class OfflineMediaStore internal constructor(
         }
     }
 
-    suspend fun admit(owner: String): OfflineMediaAdmission = locked {
+    suspend fun admit(owner: String): OfflineMediaAdmission = mutex.withLock {
         OfflineMediaAdmission(owner, revision to (ownerRevisions[owner] ?: 0L))
     }
 
@@ -347,7 +347,7 @@ class OfflineMediaStore internal constructor(
     suspend fun removeOwner(owner: String, id: PostId) = removeOwner(owner, setOf(id))
 
     suspend fun removeOwner(owner: String, ids: Set<PostId>) = withContext(ioDispatcher) {
-        locked {
+        if (ids.isNotEmpty()) locked {
             ensureCatalogLoaded()
             ids.forEach { release(postDirectory(it), owner) }
         }

@@ -79,7 +79,7 @@ internal class OfflineMediaCatalog {
     )
 
     fun clear() {
-        changed = changed || entries.isNotEmpty()
+        changed = true
         entries.clear()
         partials.clear()
         ids.clear()

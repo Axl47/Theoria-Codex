@@ -25,15 +25,13 @@ internal class OfflineCatalogIndex(
         if (!file.isFile) return null
         val index = DurableJson.decodeFromString(IndexRecord.serializer(), file.readText())
         if (index.version != VERSION || index.rules != rules()) return null
-        written = index.copies
-        index.copies.associateBy(IndexedCopy::folder).takeIf { it.size == index.copies.size }
+        index.copies.associateBy(IndexedCopy::folder).takeIf { it.size == index.copies.size }?.also { written = index.copies }
     }.getOrNull()
 
     fun write(copies: List<IndexedCopy>) {
         if (copies == written) return
         runCatching {
-            pending.writeBytes(DurableJson.encodeToString(IndexRecord.serializer(), IndexRecord(VERSION, rules(), copies)).toByteArray())
-            fileOperations.moveAtomically(pending, file)
+            if (copies.isEmpty()) check(!file.exists() || file.delete()) else writeFile(copies)
             written = copies
         }.onFailure {
             pending.delete()
@@ -42,7 +40,12 @@ internal class OfflineCatalogIndex(
         }
     }
 
-    private fun rules() = IndexRules(manifestVersion, CURRENT_POST_STORAGE_SCHEMA_VERSION, directory.absolutePath)
+    private fun writeFile(copies: List<IndexedCopy>) {
+        pending.writeBytes(DurableJson.encodeToString(IndexRecord.serializer(), IndexRecord(VERSION, rules(), copies)).toByteArray())
+        fileOperations.moveAtomically(pending, file)
+    }
+
+    private fun rules() = IndexRules(manifestVersion, CURRENT_POST_STORAGE_SCHEMA_VERSION, directory.absoluteFile.toPath().normalize().toString())
 
     @Serializable
     private data class IndexRules(

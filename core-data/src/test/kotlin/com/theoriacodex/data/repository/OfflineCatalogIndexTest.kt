@@ -13,6 +13,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,13 +45,15 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
     }
 
     @Test
-    fun `a missing, unreadable, unknown or half-written index is rebuilt from the folders (ADR 0314)`() = runTest {
+    fun `a missing, unreadable, unknown, outdated, duplicated or half-written index is rebuilt from the folders (ADR 0314)`() = runTest {
         val damages = mapOf<String, (File) -> Unit>(
             "missing" to { it.delete() },
             "unreadable" to { it.writeText("{not json") },
             "unknown version" to { it.writeText(it.readText().replace("\"version\":1", "\"version\":99")) },
             "older manifest rules" to { it.writeText(it.readText().replace("\"manifestVersion\":3", "\"manifestVersion\":2")) },
+            "older post schema" to { it.writeText(it.readText().replace(Regex("\"postSchema\":\\d+"), "\"postSchema\":0")) },
             "another folder" to { it.writeText(it.readText().replaceFirst("\"folder\":\"", "\"folder\":\"/moved")) },
+            "a folder listed twice" to { index -> index.editCopies { it + it.first() } },
             "half written" to { it.writeText(it.readText().take(it.length().toInt() / 2)) },
         )
         for ((name, damage) in damages) {
@@ -92,6 +101,56 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
     }
 
     @Test
+    fun `an index entry naming a page outside its folder or the wrong number of lead pages is read from its manifest (ADR 0314)`() = runTest {
+        val directory = tempDir("bad-entries")
+        val posts = (1..3).map(::gallery)
+        val writer = OfflineMediaStore(directory)
+        posts.forEach { writer.save(it, it.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null } }
+        File(directory, OFFLINE_CATALOG_INDEX).editCopies { (escaping, short, kept) ->
+            val lead = escaping.getValue("lead").jsonArray
+            val outside = JsonObject(lead.first().jsonObject + ("path" to JsonPrimitive("../escaped.png")))
+            listOf(
+                JsonObject(escaping + ("lead" to JsonArray(listOf(outside) + lead.drop(1)))),
+                JsonObject(short + ("lead" to JsonArray(short.getValue("lead").jsonArray.dropLast(1)))),
+                kept,
+            )
+        }
+
+        val reads = AtomicInteger()
+        val loaded = OfflineMediaStore(directory, Dispatchers.IO, counting(reads)).load()
+
+        assertEquals(scan(directory), loaded)
+        assertEquals(2, reads.get())
+        val reloaded = AtomicInteger()
+        assertEquals(loaded, OfflineMediaStore(directory, Dispatchers.IO, counting(reloaded)).load())
+        assertEquals(0, reloaded.get())
+    }
+
+    @Test
+    fun `an empty catalog leaves no index, whether its copies vanished, its index broke or it was cleared before loading (ADR 0314)`() = runTest {
+        val endings = mapOf<String, suspend (File) -> OfflineMediaSnapshot>(
+            "vanished" to { directory ->
+                directory.listFiles().orEmpty().filter(File::isDirectory).forEach(File::deleteRecursively)
+                OfflineMediaStore(directory).load()
+            },
+            "broken" to { directory ->
+                directory.listFiles().orEmpty().filter(File::isDirectory).forEach(File::deleteRecursively)
+                File(directory, OFFLINE_CATALOG_INDEX).writeText("{not json")
+                OfflineMediaStore(directory).load()
+            },
+            "cleared" to { directory -> OfflineMediaStore(directory).run { clear(); snapshot.value!! } },
+        )
+        for ((name, ending) in endings) {
+            val directory = tempDir("empty-$name")
+            val writer = OfflineMediaStore(directory)
+            (1..2).map(::gallery).forEach { writer.save(it, it.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null } }
+
+            assertEquals(name, 0, ending(directory).postCount)
+            assertFalse(name, File(directory, OFFLINE_CATALOG_INDEX).exists())
+        }
+    }
+
+    @Test
     fun `a copy found broken when it is opened or retained leaves the index (ADR 0314)`() = runTest {
         for (opening in listOf(true, false)) {
             val directory = tempDir("broken-$opening")
@@ -115,9 +174,11 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
         val store = OfflineMediaStore(directory, Dispatchers.IO, OfflineManifest.serializer(), disk)
         val posts = (1..3).map(::gallery)
         suspend fun writes(action: suspend () -> Unit): Int {
+            val index = File(directory, OFFLINE_CATALOG_INDEX)
+            val existed = index.exists()
             val before = disk.indexWrites
             action()
-            return disk.indexWrites - before
+            return disk.indexWrites - before + if (existed && !index.exists()) 1 else 0
         }
 
         assertEquals(0, writes { store.load() })
@@ -131,6 +192,7 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
         assertEquals(1, writes { store.removeOwner("codex:a") })
         assertEquals(1, writes { store.clear() })
         assertEquals(0, writes { store.clear() })
+        assertFalse(File(directory, OFFLINE_CATALOG_INDEX).exists())
 
         posts.forEach { post -> store.save(post, post.media, "series:c") { ref, file -> file.writeText(ref.url!!); null } }
         assertEquals(1, writes { store.removeOwner("series:c", posts.take(2).mapTo(HashSet(), Post::id)) })
@@ -176,6 +238,7 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
                 if (random.nextInt(5) == 0) disk.killIn = 1 + random.nextInt(8)
                 if (random.nextInt(10) == 0) disk.failingIndexWrites = 1 + random.nextInt(4)
                 val before = store.snapshot.value
+                val existed = File(directory, OFFLINE_CATALOG_INDEX).exists()
                 val writes = disk.indexWrites
                 val outcome = runCatching {
                     when (random.nextInt(9)) {
@@ -203,15 +266,19 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
                     store = OfflineMediaStore(directory, Dispatchers.IO, OfflineManifest.serializer(), disk)
                     val loaded = store.load()
                     assertEquals(trace, scan(directory), loaded)
+                    assertIndexLists(trace, directory, loaded, mayBeAbsent = false)
                     val reads = AtomicInteger()
                     assertEquals(trace, loaded, OfflineMediaStore(directory, Dispatchers.IO, counting(reads)).load())
                     assertEquals(trace, 0, reads.get())
                 } else {
                     outcome.getOrThrow()
                     assertEquals(trace, scan(directory), store.snapshot.value)
-                    val written = disk.indexWrites - writes
+                    assertIndexLists(trace, directory, store.snapshot.value!!, mayBeAbsent = true)
+                    val removed = existed && !File(directory, OFFLINE_CATALOG_INDEX).exists()
+                    val written = disk.indexWrites - writes + if (removed) 1 else 0
                     assertTrue(trace, written <= 1)
-                    if (store.snapshot.value?.copies() != before?.copies() && !indexFailed) assertEquals(trace, 1, written)
+                    val alreadyAbsent = !existed && store.snapshot.value!!.postCount == 0
+                    if (store.snapshot.value?.copies() != before?.copies() && !indexFailed) assertEquals(trace, if (alreadyAbsent) 0 else 1, written)
                 }
             }
         }
@@ -223,6 +290,21 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
         val scanned = OfflineMediaStore(directory).also { it.refresh() }.snapshot.value!!
         if (kept != null) index.writeBytes(kept) else index.delete()
         return scanned
+    }
+
+    private fun assertIndexLists(trace: String, directory: File, snapshot: OfflineMediaSnapshot, mayBeAbsent: Boolean) {
+        val indexed = OfflineCatalogIndex(directory, DefaultAtomicFileOperations, MANIFEST_VERSION).read()
+        if (indexed == null && mayBeAbsent) return
+        assertEquals(
+            trace,
+            snapshot.availablePostIds.mapTo(HashSet()) { "${it.source.id}:${it.sourcePostId}" },
+            indexed?.values?.mapTo(HashSet()) { "${it.source}:${it.post}" }.orEmpty(),
+        )
+    }
+
+    private fun File.editCopies(edit: (List<JsonObject>) -> List<JsonElement>) {
+        val record = Json.parseToJsonElement(readText()).jsonObject
+        writeText(JsonObject(record + ("copies" to JsonArray(edit(record.getValue("copies").jsonArray.map { it.jsonObject })))).toString())
     }
 
     private fun OfflineMediaSnapshot.copies() = copy(partials = emptyMap(), bytes = bytes - partials.values.sumOf { it.values.sum() })
@@ -297,5 +379,6 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
     private companion object {
         const val SEEDS = 60
         const val STEPS = 60
+        const val MANIFEST_VERSION = 3
     }
 }

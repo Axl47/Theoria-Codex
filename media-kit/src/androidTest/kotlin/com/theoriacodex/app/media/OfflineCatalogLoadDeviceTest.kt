@@ -20,13 +20,14 @@ class OfflineCatalogLoadDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun aFreshStoreLoadsAFewHundredChaptersAndMatchesAFullScan() = runBlocking<Unit> {
+    fun aFreshStoreLoadsAChapterLibraryAndMatchesAFullScan() = runBlocking<Unit> {
         assumeTrue(
             "Pass -e $OPT_IN true to run the offline catalog bench",
             InstrumentationRegistry.getArguments().getString(OPT_IN) == "true",
         )
-        val directory = File(instrumentation.targetContext.filesDir, "offline-catalog-bench")
-        if (OfflineMediaStore(directory).load().postCount != CHAPTERS) generate(directory)
+        val chapters = InstrumentationRegistry.getArguments().getString(CHAPTERS_ARGUMENT)?.toInt() ?: CHAPTERS
+        val directory = File(instrumentation.targetContext.filesDir, "offline-catalog-bench-$chapters")
+        if (OfflineMediaStore(directory).load().postCount != chapters) generate(directory, chapters)
 
         val loads = ArrayList<Long>()
         val scans = ArrayList<Long>()
@@ -35,27 +36,27 @@ class OfflineCatalogLoadDeviceTest {
             val loaded = timed(loads) { store.load() }
             val scanned = timed(scans) { store.refresh(); checkNotNull(store.snapshot.value) }
             assertEquals(loaded, scanned)
-            assertEquals(CHAPTERS, loaded.postCount)
+            assertEquals(chapters, loaded.postCount)
         }
         val changes = ArrayList<Long>()
-        val store = OfflineMediaStore(directory)
+        val store = OfflineMediaStore(directory).apply { load() }
         val chapter = PostId(SourceKey.PIXIV, "chapter-0")
         repeat(RUNS) {
             timed(changes) { store.retain(chapter, EXTRA_OWNER) }
             timed(changes) { store.removeOwner(EXTRA_OWNER, chapter) }
         }
-        val report = "chapters=$CHAPTERS pages=${CHAPTERS * PAGES} load_ms=${loads.map(::millis)} " +
+        val report = "chapters=$chapters pages=${chapters * PAGES} load_ms=${loads.map(::millis)} " +
             "load_median_ms=${millis(loads.sorted()[RUNS / 2])} scan_ms=${scans.map(::millis)} " +
             "scan_median_ms=${millis(scans.sorted()[RUNS / 2])} change_median_ms=${millis(changes.sorted()[RUNS])}"
         Log.i(TAG, report)
         instrumentation.sendStatus(0, android.os.Bundle().apply { putString("stream", "$TAG $report\n") })
     }
 
-    private suspend fun generate(directory: File) {
+    private suspend fun generate(directory: File, chapters: Int) {
         directory.deleteRecursively()
         val store = OfflineMediaStore(directory)
         val bytes = ByteArray(PAGE_BYTES) { it.toByte() }
-        repeat(CHAPTERS) { chapter ->
+        repeat(chapters) { chapter ->
             val pages = List(PAGES) { page -> ImageRef("https://fixture.test/$chapter/$page.png", null, "image/png") }
             val post = Post(
                 PostId(SourceKey.PIXIV, "chapter-$chapter"), pages.first(), pages.first(), pages, pageUrl = null,
@@ -76,6 +77,7 @@ class OfflineCatalogLoadDeviceTest {
     private companion object {
         const val TAG = "OfflineCatalogBench"
         const val OPT_IN = "offlineCatalogBench"
+        const val CHAPTERS_ARGUMENT = "offlineCatalogChapters"
         const val OWNER = "series:fixture"
         const val EXTRA_OWNER = "codex:bench"
         const val CHAPTERS = 300
