@@ -35,8 +35,9 @@ class MergedCreatorPagingTest {
         members: List<CreatorProfile>,
         token: String?,
         supports: (CreatorProfile) -> Boolean = { true },
+        resting: Set<String> = emptySet(),
         pages: suspend (CreatorProfile, String?) -> Page<Post>,
-    ) = loadMergedCreatorPage(members, token, supports, pages)
+    ) = loadMergedCreatorPage(members, token, supports, resting, pages)
 
     @Test fun `every member contributes round robin and every post appears once across pages (ADR 0251)`() = runTest {
         val sizes = mapOf(pixiv to 5, iwara to 2, danbooru to 3)
@@ -199,8 +200,10 @@ class MergedCreatorPagingTest {
             repeat(40) {
                 val effect = transition.effect as? CreatorEffect.LoadPage ?: return@repeat
                 val request = requireNotNull(transition.state.activeRequest)
+                val asked = mutableSetOf<String>()
                 val result = runCatching {
-                    load(group, effect.pageToken) { member, token ->
+                    load(group, effect.pageToken, resting = effect.resting) { member, token ->
+                        asked += member.followKey()
                         if (random.nextInt(12) == 0) error("down")
                         val start = token?.substringBefore('#')?.toInt() ?: 0
                         val all = uploads.getValue(member)
@@ -209,6 +212,7 @@ class MergedCreatorPagingTest {
                         Page(all.drop(start).take(sizes.getValue(member)), end.takeIf { it < all.size }?.toString())
                     }
                 }
+                assertTrue("seed $seed: a member below the date floor is not asked", asked.none { it in effect.resting })
                 val state = when {
                     random.nextInt(10) == 0 -> transition.state.reduce(CreatorAction.RequestCancelled(request)).state
                     result.isFailure -> transition.state.reduce(CreatorAction.RequestFailed(request, "down")).state
@@ -228,6 +232,29 @@ class MergedCreatorPagingTest {
                 if (transition.state.activeRequest?.kind == com.theoriacodex.app.creator.state.CreatorRequestKind.REFRESH) failed = false
             }
         }
+    }
+
+    @Test fun `a linked member already below the date floor keeps its place without fetching until the others reach it (ADR 0327)`() = runTest {
+        val dated = { source: SourceKey, id: String, at: Long -> post(source, id).copy(createdAtEpochMs = at) }
+        val busy = listOf(100L, 99L, 98L, 97L).mapIndexed { index, at -> dated(SourceKey.PIXIV, "busy$index", at) }
+        val dormant = listOf(10L, 9L).mapIndexed { index, at -> dated(SourceKey.IWARA, "dormant$index", at) }
+        val asked = mutableListOf<String>()
+        val pages: suspend (CreatorProfile, String?) -> Page<Post> = { member, token ->
+            asked += member.followKey()
+            val all = if (member == pixiv) busy else dormant
+            val start = token?.toInt() ?: 0
+            Page(all.drop(start).take(1), (start + 1).takeIf { it < all.size }?.toString())
+        }
+        var transition = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = listOf(pixiv, iwara)))
+        repeat(6) {
+            val effect = transition.effect as? CreatorEffect.LoadPage ?: return@repeat
+            val merged = load(listOf(pixiv, iwara), effect.pageToken, resting = effect.resting, pages = pages)
+            transition = transition.state.reduce(CreatorAction.PageLoaded(requireNotNull(transition.state.activeRequest), merged.page,
+                merged.failedMembers, merged.suppliers)).let { it.state.reduce(CreatorAction.LoadNextPage) }
+        }
+
+        assertEquals(listOf(pixiv, iwara, pixiv, pixiv, pixiv, iwara).map { it.followKey() }, asked)
+        assertEquals((busy + dormant).map(Post::id), transition.state.results.map(Post::id))
     }
 
     @Test fun `posts merge by id only, keeping the first position`() {

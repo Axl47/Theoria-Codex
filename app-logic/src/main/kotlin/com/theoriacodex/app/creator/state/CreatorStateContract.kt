@@ -5,6 +5,7 @@ import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.related.requestOrNull
 import com.theoriacodex.app.creator.mergeGroupPosts
 import com.theoriacodex.app.creator.DatedRelease
+import com.theoriacodex.app.creator.membersBelowFloor
 import com.theoriacodex.app.creator.releaseByDate
 import com.theoriacodex.app.creator.withSuppliers
 import com.theoriacodex.app.feed.mergeFeedPosts
@@ -132,6 +133,7 @@ sealed interface CreatorEffect {
         val pageToken: String?,
         val feed: AccountFeed = AccountFeed.UPLOADS,
         val members: List<CreatorProfile> = listOf(creator),
+        val resting: Set<String> = emptySet(),
     ) : CreatorEffect
     data class OpenViewer(
         val posts: List<Post>,
@@ -254,7 +256,8 @@ private fun CreatorUiState.beginRequest(kind: CreatorRequestKind): CreatorTransi
             nextRequestGeneration = request.generation + 1L,
             activeRequest = request,
         ),
-        CreatorEffect.LoadPage(request, selected, token, selectedFeed, members.ifEmpty { listOf(selected) }),
+        CreatorEffect.LoadPage(request, selected, token, selectedFeed, members.ifEmpty { listOf(selected) },
+            if (token == null) emptySet() else membersBelowFloor(results + heldPosts, suppliers, pagedMembers())),
     )
 }
 
