@@ -21,7 +21,9 @@ internal val VideoPlaybackRequest.transferKey get() = videoCacheKey(location, he
 
 private fun VideoPlaybackRequest.frozen() = copy(headers = headers.toMap())
 
-internal enum class VideoDemand { VISIBLE, LOOKAHEAD, NEXT_ROW_WARM, PRESS, VIEWER, VIEWER_WARM }
+internal enum class VideoDemand(val warmOnly: Boolean = false) {
+    VISIBLE, LOOKAHEAD, NEXT_ROW_WARM(warmOnly = true), PRESS(warmOnly = true), VIEWER, VIEWER_WARM(warmOnly = true)
+}
 
 class FeedVideoWindow internal constructor(private val transfers: VideoTransfers) {
     internal var visible: List<VideoPlaybackRequest>? = null
@@ -173,7 +175,7 @@ internal class VideoTransfers(
 
     suspend fun warmNextRow(request: VideoPlaybackRequest): Boolean {
         val work = synchronized(this) {
-            if (request !in window.value.requests) return false
+            if (!window.value.enabled || request !in window.value.requests) return false
             reserve(request, VideoDemand.NEXT_ROW_WARM, 1L) ?: return false
         }
         return work.awaitResult(VideoDemand.NEXT_ROW_WARM).outcome == ViewerPrefetchOutcome.WARMED
@@ -232,9 +234,12 @@ internal class VideoTransfers(
         val entry = entries.getOrPut(key, ::Entry)
         if (entry.readers > 0 || entry.idle != null) return null
         val existing = entry.work
-        if (existing != null && (existing.reason != VideoDemand.NEXT_ROW_WARM || reason == VideoDemand.NEXT_ROW_WARM)) {
+        val download = !reason.warmOnly && request.usesSharedCache()
+        if (existing != null && !(existing.reason == VideoDemand.NEXT_ROW_WARM && download)) {
             if (reason != VideoDemand.VISIBLE) return null
-            if (existing.reason == VideoDemand.LOOKAHEAD) existing.reason = VideoDemand.VISIBLE
+            if (existing.reason == VideoDemand.LOOKAHEAD || existing.reason == VideoDemand.NEXT_ROW_WARM) {
+                existing.reason = VideoDemand.VISIBLE
+            }
             if (existing.reason != VideoDemand.PRESS || !request.usesSharedCache()) return null
         }
         val work = Transfer(key, request, reason, bytes, wait, generation)

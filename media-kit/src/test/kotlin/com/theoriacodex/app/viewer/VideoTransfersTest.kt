@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -425,13 +426,41 @@ class VideoTransfersTest {
         assertEquals(listOf("/redirect.mov", "/clip.mov"), server.paths())
     }
 
-    @Test fun `a next-row warm-up repeats for a host that any other warm-up leaves alone (ADR 0302)`() = runBlocking {
+    @Test fun `next-row warm-ups take no permit and leave no repeat window, so other warm-ups still go out (ADR 0302)`() = runBlocking {
         hold = 0
-        val warmer = VideoConnectionWarmer(OkHttpClient())
+        val held = CountDownLatch(2)
+        val warmer = VideoConnectionWarmer(OkHttpClient.Builder().addInterceptor { chain ->
+            if (chain.request().header("Next-Row") != null) {
+                held.countDown()
+                resume.await(4, TimeUnit.SECONDS)
+            }
+            chain.proceed(chain.request())
+        }.build())
+        val row = List(2) {
+            async(start = CoroutineStart.UNDISPATCHED) {
+                warmer.warm(clip.location, clip.headers + ("Next-Row" to "$it"), rateLimited = false)
+            }
+        }
+        assertTrue(held.await(3, TimeUnit.SECONDS))
+
         assertTrue(warmer.warm(clip.location, clip.headers))
         assertFalse(warmer.warm(clip.location, clip.headers))
-        assertTrue(warmer.warm(clip.location, clip.headers, oncePerOrigin = false))
+
+        resume.countDown()
+        assertEquals(listOf(true, true), row.awaitAll())
+    }
+
+    @Test fun `a next-row warm-up asks for one byte each time and stores nothing (ADR 0302)`() = runBlocking {
+        hold = 0
+        video.feedWindow().run {
+            show()
+            adjacent(listOf(clip))
+        }
+        assertTrue(video.transfers.warmNextRow(clip))
+        assertTrue(video.transfers.warmNextRow(clip))
+
         assertEquals(listOf("bytes=0-0", "bytes=0-0"), server.ranges.toList())
+        assertEquals(0L, video.cachedBytes(clip.location, clip.headers))
     }
 
     private fun awaitCall() = assertTrue(started.await(3, TimeUnit.SECONDS))

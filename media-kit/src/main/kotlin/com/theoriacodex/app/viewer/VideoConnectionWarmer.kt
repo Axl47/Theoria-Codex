@@ -26,21 +26,20 @@ internal class VideoConnectionWarmer(
         location: String,
         headers: Map<String, String>,
         transfer: VideoTransfers.Transfer? = null,
-        oncePerOrigin: Boolean = true,
+        rateLimited: Boolean = true,
     ): Boolean {
         val url = location.toHttpUrlOrNull() ?: return false
+        if (!rateLimited) return runCatchingPreservingCancellation { exchange(url, headers, transfer) }.isSuccess
         val origin = url.origin()
         val at = now()
         if (warmedAt.size > WARMED_ORIGINS_KEPT) warmedAt.values.removeIf { last -> at - last >= WARM_UP_REPEAT_MS }
-        if (oncePerOrigin) {
-            var reserved = false
-            warmedAt.compute(origin) { _, last ->
-                if (last != null && at - last < WARM_UP_REPEAT_MS) last else at.also { reserved = true }
-            }
-            if (!reserved) return false
+        var reserved = false
+        warmedAt.compute(origin) { _, last ->
+            if (last != null && at - last < WARM_UP_REPEAT_MS) last else at.also { reserved = true }
         }
+        if (!reserved) return false
         if (!inFlight.tryAcquire()) {
-            if (oncePerOrigin) warmedAt.remove(origin, at)
+            warmedAt.remove(origin, at)
             return false
         }
         var finished = false
@@ -49,7 +48,7 @@ internal class VideoConnectionWarmer(
             finished = result.exceptionOrNull() !is RevokedVideoTransfer
             result.isSuccess
         } finally {
-            if (!finished && oncePerOrigin) warmedAt.remove(origin, at)
+            if (!finished) warmedAt.remove(origin, at)
             inFlight.release()
         }
     }

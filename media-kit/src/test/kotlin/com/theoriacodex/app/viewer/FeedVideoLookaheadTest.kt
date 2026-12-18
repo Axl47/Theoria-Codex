@@ -92,6 +92,7 @@ class FeedVideoLookaheadTest {
         assertTrue(feed.warmed.isEmpty())
         advanceTimeBy(2)
         assertEquals(listOf("clip_1", "clip_2"), feed.warmed)
+        assertTrue(feed.started.isEmpty())
 
         feed.idle.value = true
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
@@ -102,6 +103,43 @@ class FeedVideoLookaheadTest {
         feed.grid.adjacent(clips(3, 4, 5, 6))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
         assertEquals(listOf("clip_1", "clip_2", "clip_3", "clip_4"), feed.warmed)
+    }
+
+    @Test fun `a stream warmed while players were idle is not warmed again when they turn busy (ADR 0302)`() = runTest {
+        val feed = FakeFeed(this)
+        feed.grid.adjacent(listOf(MANIFEST))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        feed.idle.value = false
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+
+        assertEquals(listOf("index.m3u8"), feed.warmed)
+    }
+
+    @Test fun `only a download replaces a next-row warm-up, and a stream that scrolls on keeps it (ADR 0302)`() = runTest {
+        val feed = FakeFeed(this, holdWarmUps = true)
+        feed.idle.value = false
+        feed.grid.adjacent(listOf(MANIFEST))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        checkNotNull(feed.transfers.press()).invoke(MANIFEST)
+        feed.grid.visible(listOf(MANIFEST))
+        feed.grid.adjacent(emptyList())
+        runCurrent()
+        assertEquals(listOf("index.m3u8"), feed.warmed)
+        assertEquals(listOf("index.m3u8"), feed.running)
+
+        feed.release("index.m3u8")
+        feed.grid.visible(emptyList())
+        feed.grid.adjacent(clips(1))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        checkNotNull(feed.transfers.press()).invoke(clips(1).single())
+        runCurrent()
+        assertEquals(listOf("index.m3u8", "clip_1"), feed.warmed)
+        assertTrue(feed.started.isEmpty())
+
+        feed.grid.visible(clips(1))
+        runCurrent()
+        assertEquals(listOf("clip_1"), feed.started)
+        assertEquals(listOf("clip_1"), feed.running)
     }
 
     @Test fun `a warm-up that did not go out is tried again, and a fling cancels the ones in flight (ADR 0302)`() = runTest {
@@ -274,9 +312,8 @@ class FeedVideoLookaheadTest {
 
     @Test fun `streams the cache cannot hold get a warm-up and local files nothing (ADR 0263)`() = runTest {
         val feed = FakeFeed(this)
-        val manifest = VideoPlaybackRequest("https://cdn.example/index.m3u8", HEADERS)
         val local = VideoPlaybackRequest("/storage/emulated/0/clip.mp4", HEADERS)
-        feed.grid.adjacent(listOf(manifest, local) + clips(2))
+        feed.grid.adjacent(listOf(MANIFEST, local) + clips(2))
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
 
         assertEquals(listOf("index.m3u8"), feed.warmed)
@@ -388,6 +425,7 @@ class FeedVideoLookaheadTest {
 private const val RANDOM_RUNS = 150
 private const val RANDOM_STEPS = 60
 private val HEADERS = mapOf("Referer" to "https://example.test/")
+private val MANIFEST = VideoPlaybackRequest("https://cdn.example/index.m3u8", HEADERS)
 
 private fun clips(vararg numbers: Int) = numbers.map { VideoPlaybackRequest("https://cdn.example/clip_$it.mp4", HEADERS) }
 

@@ -40,7 +40,7 @@ internal class FeedVideoLookahead(
                 delay(FEED_VIDEO_LOOKAHEAD_SETTLE_MS)
                 if (!allowed) {
                     requests.asSequence().filter { isHttpVideoLocation(it.location) }.take(FEED_VIDEO_WARM_CARDS)
-                        .filter { (!it.usesSharedCache() || it.transferKey !in done) && warmed.add(it.transferKey) }
+                        .filter { it.transferKey !in done && warmed.add(it.transferKey) }
                         .forEach { request ->
                             transfers.scope.launch {
                                 if (!transfers.warmNextRow(request)) warmed.remove(request.transferKey)

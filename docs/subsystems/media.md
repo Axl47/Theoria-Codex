@@ -144,8 +144,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   and otherwise only warms the next two cards' connections. [0302](../adr/0302-next-row-connection-warm-up.md) Leaving
   the grid, opening the Viewer or a metered network cancels feed prefetch and warm-ups, not the Viewer's own prefetch.
   [0263](../adr/0263-feed-video-lookahead-prefetch.md) [0275](../adr/0275-speculative-video-transfers.md)
-- A warm-up is one single-byte range request on playback's own client, capped in flight and, but for the next row's,
-  per origin, and ends with the press, grid or Viewer request that asked for it.
+- A warm-up is one single-byte range request on playback's own client, capped in flight and per origin (the next row's
+  only by the look-ahead), and ends with the press, grid or Viewer request that asked for it.
   [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md) [0275](../adr/0275-speculative-video-transfers.md)
 - Prefetch reads a bounded head once from its first missing byte, plus a small trailing movie box accepted only as the
   exact 206 for that span. [0117](../adr/0117-video-cache-bounded-locks.md)
