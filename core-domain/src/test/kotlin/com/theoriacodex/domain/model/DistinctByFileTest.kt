@@ -67,7 +67,7 @@ class DistinctByFileTest {
             post(SourceKey.GELBOORU, "7", HASH_B),
         )
 
-        assertEquals(listOf("1", "2", "3", "6"), shown.plusDistinctFiles(incoming).map { it.id.sourcePostId })
+        assertEquals(listOf("1", "2", "3", "6"), shown.plusFiles(emptyList(), incoming).kept.map { it.id.sourcePostId })
     }
 
     @Test

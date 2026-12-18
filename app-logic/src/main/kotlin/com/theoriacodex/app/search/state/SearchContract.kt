@@ -11,6 +11,7 @@ import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.DateRange
+import com.theoriacodex.domain.model.FileGroups
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.NhentaiLanguageFilter
 import com.theoriacodex.domain.model.Post
@@ -175,7 +176,13 @@ data class SearchContentUiState(
     val hasExecutedSearch: Boolean = false,
     val error: SearchErrorUiState? = null,
     val displayVersion: Int = 0,
-)
+    val folded: List<Post> = emptyList(),
+    val copies: Map<PostId, Set<PostId>> = emptyMap(),
+) {
+    fun showing(files: FileGroups): SearchContentUiState = copy(results = files.kept, folded = files.folded, copies = files.copies)
+
+    fun cleared(): SearchContentUiState = copy(results = emptyList(), folded = emptyList(), copies = emptyMap())
+}
 
 data class SearchSuggestionsUiState(
     val input: String = "",

@@ -28,6 +28,11 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.first
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import com.theoriacodex.app.checks.observeUnits
+import com.theoriacodex.data.checks.CheckUnitKind
+import com.theoriacodex.domain.model.SearchTerm
 import org.junit.Test
 
 class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
@@ -164,6 +169,34 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
             io { newPosts().marks.getValue(saved).newPostIds == listOf(belowFold) }
         }
     }
+
+    @Test
+    fun theSearchAnInboxRowOpensShowsOneCardForTwoNewCopiesAndSeeingItClearsTheRow() {
+        val (fresh, copy) = foldedPair()
+        val query = Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(listOf(SearchTerm("landscape")))
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }
+        val shown = uploads.drop(2).take(20).map { it.id.markKey() }
+        val copies = listOf(fresh, copy).map { it.id.markKey() }
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts {
+                it.copy(marks = mapOf(saved.id to NewPostMarks(copies, copies + shown, System.currentTimeMillis())))
+            }
+        }
+        waitFor("the Inbox row counts each copy") { io { savedSearchUnread() == 2 } }
+        library(LibrarySection.History)
+        activate(compose.onNodeWithContentDescription("Inbox"))
+        activate(compose.onNode(hasText("Landscapes") and hasText("Saved search") and hasClickAction()))
+
+        waitFor("Search shows one card for the file") { shows(fresh.id) != shows(copy.id) }
+        waitFor("seeing the card clears both copies") { io { newPosts().marks.getValue(saved.id).newPostIds.isEmpty() } }
+        waitFor("the Inbox row has nothing new left") { io { savedSearchUnread() == 0 } }
+        check(shows(fresh.id) != shows(copy.id)) { "Search shows a second card for the file" }
+    }
+
+    private suspend fun savedSearchUnread() =
+        container.observeUnits().first().units.filter { it.kind == CheckUnitKind.SEARCH }.sumOf { it.unread }
 
     private fun foldedPair(): Pair<Post, Post> {
         val fresh = uploads.last().copy(id = PostId(SourceKey.PIXIV, "fold-new"), createdAtEpochMs = 10_000L, contentHash = "e".repeat(32))

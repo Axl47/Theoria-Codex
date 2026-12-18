@@ -160,10 +160,11 @@ fun Iterable<Post>.groupedByFile(): FileGroups {
     return FileGroups(kept, sieve.folded, sieve.copies)
 }
 
-fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> {
+fun List<Post>.plusFiles(folded: List<Post>, incoming: Iterable<Post>): FileGroups {
     val sieve = FileSieve()
     forEach(sieve::remember)
-    return this + incoming.filter(sieve::admit)
+    val added = (folded + incoming).filter(sieve::admit)
+    return FileGroups(this + added, sieve.folded, sieve.copies)
 }
 
 private class FileSieve {

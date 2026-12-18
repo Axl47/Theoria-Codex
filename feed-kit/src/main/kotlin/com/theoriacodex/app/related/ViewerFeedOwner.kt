@@ -29,4 +29,5 @@ data class ViewerFeedSnapshot(
     val pageFailed: Boolean = false,
     val retainedLikedPostIds: Set<PostId> = emptySet(),
     val relatedPosts: RelatedPostsUiState = RelatedPostsUiState.Idle,
+    val copies: Map<PostId, Set<PostId>> = emptyMap(),
 )

@@ -31,6 +31,12 @@ import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.search.state.SearchUiState
+import com.theoriacodex.app.search.state.SearchRestorationUiState
+import com.theoriacodex.app.search.state.SearchQueryUiState
+import com.theoriacodex.app.search.state.SearchContentUiState
+import com.theoriacodex.app.search.SearchScreen
+import com.theoriacodex.app.related.testRelatedShelf
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.components.FeedDurations
@@ -220,6 +226,36 @@ class NewPostMarkersTest {
         copies.value = mapOf(posts[0].id to setOf(posts[1].id))
         compose.waitForIdle()
         compose.onNodeWithText("new: none").assertExists()
+    }
+
+    @Test
+    fun `scrolling a Search card clears every copy the search folded into it, wherever it is new (ADR 0019, 0248)`() {
+        val data = graph.data
+        val card = posts[0]
+        val copies = mapOf(card.id to setOf(posts[1].id))
+        runBlocking {
+            val id = saveSearch()
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = listOf(posts[1].id.markKey()), checkedAtEpochMs = 1)))
+            }
+        }
+        val state = SearchUiState(
+            query = SearchQueryUiState(appliedQueryHash = "query"),
+            content = SearchContentUiState(results = listOf(card), hasExecutedSearch = true, copies = copies),
+            restoration = SearchRestorationUiState.Restored(false),
+        )
+        compose.setContent {
+            if (show.value) {
+                val seen = rememberNewPostsSeen(data)
+                val newPosts = remember(seen) { seen.withCopies(state.content.copies) }
+                SearchScreen(
+                    state = state, related = testRelatedShelf(), onAction = {}, resolvePostById = { null },
+                    recoverPostMedia = { _, _ -> null }, onRequestSaveToCodex = {},
+                    newPostIds = remember(newPosts) { newPosts.among(state.content.results) }, onNewPostsSeen = newPosts.onSeen,
+                )
+            }
+        }
+        awaitLiveNewPosts(data)
     }
 
     private suspend fun saveSearch(): String {
