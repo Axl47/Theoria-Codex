@@ -32,6 +32,5 @@ class NhentaiFilterRulesTest {
         excludeTerms = exclude,
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
     )
 }

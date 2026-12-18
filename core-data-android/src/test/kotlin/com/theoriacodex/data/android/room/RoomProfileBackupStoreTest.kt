@@ -469,4 +469,4 @@ private fun post(id: String) = Post(PostId(SourceKey.PIXIV, id),
     pageUrl = "https://example.test/$id", width = 100, height = 100, canonicalTags = listOf("cat"),
     rawTags = listOf("cat"), authorName = "Artist", createdAtEpochMs = 1L, title = "Existing title")
 
-private fun query() = Query(QueryMode.Source(SourceKey.PIXIV), listOf("cat"), emptyList<String>(), SortMode.NEWEST, null, null)
+private fun query() = Query(QueryMode.Source(SourceKey.PIXIV), listOf("cat"), emptyList<String>(), SortMode.NEWEST, null)

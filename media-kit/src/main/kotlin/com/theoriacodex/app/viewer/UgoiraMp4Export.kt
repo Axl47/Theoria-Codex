@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer
 
+import android.graphics.Bitmap
 import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -8,6 +9,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import androidx.core.graphics.scale
 import com.theoriacodex.app.media.AnimationExportDestination
+import com.theoriacodex.app.media.AnimationSourceFailure
 import java.io.File
 import java.io.FileDescriptor
 import java.io.IOException
@@ -18,7 +20,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal typealias UgoiraMp4Encoder = (Sequence<UgoiraFrame>, FileDescriptor, () -> Unit) -> Unit
+internal typealias UgoiraExportFrames = (borrow: (UgoiraFrame) -> Unit) -> Unit
+
+internal typealias UgoiraMp4Encoder = (UgoiraExportFrames, FileDescriptor, () -> Unit) -> Unit
 
 internal suspend fun saveUgoiraMp4(
     destination: AnimationExportDestination,
@@ -30,97 +34,95 @@ internal suspend fun saveUgoiraMp4(
 ): Uri {
     val context = currentCoroutineContext()
     val checkActive = { context.ensureActive() }
-    return destination.save(fileName, marker, checkActive) { descriptor ->
-        ZipFile(archive).use { zip -> encode(ugoiraExportFrames(zip, specs), descriptor, checkActive) }
-    }
-}
-
-internal fun encodeUgoiraMp4(
-    frames: Sequence<UgoiraFrame>,
-    outputFileDescriptor: FileDescriptor,
-    checkActive: () -> Unit = {},
-) {
-    val remaining = frames.iterator()
-    if (!remaining.hasNext()) throw IOException("Pixiv ugoira has no frames")
-    val first = remaining.next()
-
-    val width = normalizedVideoDimension(first.bitmap.width)
-    val height = normalizedVideoDimension(first.bitmap.height)
-    val frameDurationUs = 1_000_000L / UGOIRA_EXPORT_FPS
-    val bitRate = (width * height * UGOIRA_BITRATE_PER_PIXEL)
-        .coerceIn(UGOIRA_MIN_BITRATE, UGOIRA_MAX_BITRATE)
-
-    val mediaFormat = MediaFormat.createVideoFormat(UGOIRA_MP4_MIME_TYPE, width, height).apply {
-        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-        setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
-        setInteger(MediaFormat.KEY_FRAME_RATE, UGOIRA_EXPORT_FPS)
-        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-    }
-
-    val muxer = MediaMuxer(outputFileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    UgoiraMuxerOutput(muxer).use { output ->
-        val codec = MediaCodec.createEncoderByType(UGOIRA_MP4_MIME_TYPE)
-        AutoCloseable(codec::release).use {
-            try {
-                val all = sequence {
-                    yield(first)
-                    yieldAll(remaining)
-                }
-                encodeWithCodec(all, codec, mediaFormat, output, width, height, frameDurationUs, checkActive)
-            } finally {
-                runCatching { codec.stop() }
-            }
+    return openCheckedUgoiraZip(archive, specs).use { zip ->
+        destination.save(fileName, marker, checkActive) { descriptor ->
+            encode({ borrow -> forEachUgoiraExportFrame(zip, specs, checkActive, borrow) }, descriptor, checkActive)
         }
     }
 }
 
-private fun encodeWithCodec(
-    frames: Sequence<UgoiraFrame>,
-    codec: MediaCodec,
-    mediaFormat: MediaFormat,
-    output: UgoiraMuxerOutput,
-    width: Int,
-    height: Int,
-    frameDurationUs: Long,
+private fun forEachUgoiraExportFrame(
+    zip: ZipFile,
+    specs: List<UgoiraFrameSpec>,
     checkActive: () -> Unit,
+    borrow: (UgoiraFrame) -> Unit,
 ) {
-    val bufferInfo = MediaCodec.BufferInfo()
-    fun drain(timeoutUs: Long) = drainEncoder(codec, bufferInfo, timeoutUs, output::onFormatChanged, output::onEncodedSample)
-    codec.configure(mediaFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-    codec.start()
-
-    val awaitInput = { awaitInputBuffer(codec, checkActive) { drain(timeoutUs = 0) } }
-    val presentationTimeUs = encodeFrames(frames, codec, width, height, frameDurationUs, checkActive, awaitInput)
-
-    val eosIndex = awaitInput()
-    codec.queueInputBuffer(
-        eosIndex,
-        0,
-        0,
-        presentationTimeUs,
-        MediaCodec.BUFFER_FLAG_END_OF_STREAM,
-    )
-
-    var reachedEnd = false
-    while (!reachedEnd) {
+    val decoding = UgoiraFrameDecoding()
+    specs.forEach { spec ->
         checkActive()
-        reachedEnd = drain(UGOIRA_CODEC_TIMEOUT_US)
+        val bitmap = try {
+            decoding.decode(readUgoiraFrame(zip, zip.frameEntry(spec), verify = true, checkActive), Bitmap.Config.ARGB_8888)
+        } catch (unreadable: IOException) {
+            throw AnimationSourceFailure(unreadable)
+        }
+        try {
+            borrow(UgoiraFrame(bitmap, spec.delayMs))
+        } finally {
+            bitmap.recycle()
+        }
     }
 }
 
-private fun encodeFrames(
-    frames: Sequence<UgoiraFrame>,
-    codec: MediaCodec,
-    width: Int,
-    height: Int,
-    frameDurationUs: Long,
-    checkActive: () -> Unit,
-    awaitInput: () -> Int,
-): Long {
-    var presentationTimeUs = 0L
-    val argb = IntArray(width * height)
-    val yuv = UgoiraYuvFrame(width, height)
-    frames.forEach { frame ->
+internal fun encodeUgoiraMp4(
+    frames: UgoiraExportFrames,
+    outputFileDescriptor: FileDescriptor,
+    checkActive: () -> Unit = {},
+) {
+    UgoiraMp4Writer(outputFileDescriptor, checkActive).use { writer ->
+        frames(writer::write)
+        writer.finish()
+    }
+}
+
+private class UgoiraMp4Writer(
+    private val descriptor: FileDescriptor,
+    private val checkActive: () -> Unit,
+) : AutoCloseable {
+    private var output: UgoiraMuxerOutput? = null
+    private var codec: MediaCodec? = null
+    private var encoding: UgoiraEncoding? = null
+
+    fun write(frame: UgoiraFrame) = (encoding ?: start(frame.bitmap)).write(frame)
+
+    fun finish() = (encoding ?: throw IOException("Pixiv ugoira has no frames")).finish()
+
+    override fun close() {
+        AutoCloseable { output?.close() }.use {
+            codec?.let { codec -> AutoCloseable(codec::release).use { runCatching { codec.stop() } } }
+        }
+    }
+
+    private fun start(first: Bitmap): UgoiraEncoding {
+        val width = normalizedVideoDimension(first.width)
+        val height = normalizedVideoDimension(first.height)
+        val bitRate = (width * height * UGOIRA_BITRATE_PER_PIXEL).coerceIn(UGOIRA_MIN_BITRATE, UGOIRA_MAX_BITRATE)
+        val mediaFormat = MediaFormat.createVideoFormat(UGOIRA_MP4_MIME_TYPE, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, UGOIRA_EXPORT_FPS)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+        }
+        val muxerOutput = UgoiraMuxerOutput(MediaMuxer(descriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)).also { output = it }
+        val encoder = MediaCodec.createEncoderByType(UGOIRA_MP4_MIME_TYPE).also { codec = it }
+        encoder.configure(mediaFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        encoder.start()
+        return UgoiraEncoding(encoder, muxerOutput, width, height, checkActive).also { encoding = it }
+    }
+}
+
+private class UgoiraEncoding(
+    private val codec: MediaCodec,
+    private val output: UgoiraMuxerOutput,
+    private val width: Int,
+    private val height: Int,
+    private val checkActive: () -> Unit,
+) {
+    private val bufferInfo = MediaCodec.BufferInfo()
+    private val argb = IntArray(width * height)
+    private val yuv = UgoiraYuvFrame(width, height)
+    private var presentationTimeUs = 0L
+
+    fun write(frame: UgoiraFrame) {
         checkActive()
         val sizedBitmap = if (frame.bitmap.width != width || frame.bitmap.height != height) {
             frame.bitmap.scale(width, height, filter = true)
@@ -130,20 +132,13 @@ private fun encodeFrames(
         try {
             sizedBitmap.getPixels(argb, 0, width, 0, 0, width, height)
             yuv.convert(argb)
-            val repeats = delayToFrameRepeat(frame.delayMs)
-            repeat(repeats) {
+            repeat(delayToFrameRepeat(frame.delayMs)) {
                 val inputIndex = awaitInput()
                 val inputImage = codec.getInputImage(inputIndex)
                     ?: throw IOException("Video encoder did not return input image")
                 inputImage.use { writeYuvToImage(yuv, it) }
-                codec.queueInputBuffer(
-                    inputIndex,
-                    0,
-                    width * height * 3 / 2,
-                    presentationTimeUs,
-                    0,
-                )
-                presentationTimeUs += frameDurationUs
+                codec.queueInputBuffer(inputIndex, 0, width * height * 3 / 2, presentationTimeUs, 0)
+                presentationTimeUs += UGOIRA_FRAME_DURATION_US
             }
         } finally {
             if (sizedBitmap !== frame.bitmap) {
@@ -151,7 +146,19 @@ private fun encodeFrames(
             }
         }
     }
-    return presentationTimeUs
+
+    fun finish() {
+        codec.queueInputBuffer(awaitInput(), 0, 0, presentationTimeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+        var reachedEnd = false
+        while (!reachedEnd) {
+            checkActive()
+            reachedEnd = drain(UGOIRA_CODEC_TIMEOUT_US)
+        }
+    }
+
+    private fun drain(timeoutUs: Long) = drainEncoder(codec, bufferInfo, timeoutUs, output::onFormatChanged, output::onEncodedSample)
+
+    private fun awaitInput() = awaitInputBuffer(codec, checkActive) { drain(timeoutUs = 0) }
 }
 
 private fun drainEncoder(
@@ -311,6 +318,7 @@ internal class UgoiraMuxerOutput(private val muxer: MediaMuxer) : AutoCloseable 
 
 private const val UGOIRA_MP4_MIME_TYPE = "video/avc"
 private const val UGOIRA_EXPORT_FPS = 30
+private const val UGOIRA_FRAME_DURATION_US = 1_000_000L / UGOIRA_EXPORT_FPS
 private const val UGOIRA_CODEC_TIMEOUT_US = 10_000L
 private const val UGOIRA_MIN_DELAY_MS = 16
 private const val UGOIRA_BITRATE_PER_PIXEL = 6

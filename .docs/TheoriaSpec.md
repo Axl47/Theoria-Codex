@@ -179,8 +179,7 @@ data class Query(
   val includeTags: List<String>,
   val excludeTags: List<String>,
   val sort: SortMode,
-  val dateRange: DateRange?,     // optional in MVP (used for quick queries)
-  val minScore: Int?             // optional; may not be supported by all sources
+  val dateRange: DateRange?      // optional in MVP (used for quick queries)
 )
 
 sealed class QueryMode {
@@ -255,8 +254,7 @@ data class SourceCapabilities(
   val supportsSortTop: Boolean,
   val supportsSortRandom: Boolean,
   val supportsExcludeTagsServerSide: Boolean,
-  val supportsDateRangeServerSide: Boolean,
-  val supportsMinScoreServerSide: Boolean
+  val supportsDateRangeServerSide: Boolean
 )
 
 enum class QuickQueryKind {
@@ -480,10 +478,6 @@ Sections (each separated by 12dp):
 2. Date Range (optional MVP; still show for templates)
 
 * chips: Today / 7d / 30d / Custom (Custom can be disabled in MVP)
-
-3. Min Score (optional)
-
-* numeric input (disabled if mode/source does not support; still allowed in DraftQuery with strict exclusion later)
 
 Bottom buttons (sticky within sheet):
 
@@ -840,7 +834,7 @@ Compute a stable `queryHash` from AppliedQuery:
 * include tags (sorted)
 * exclude tags (sorted)
 * sort
-* dateRange/minScore if present
+* dateRange if present
 
 Store `scrollOffset` keyed by `queryHash`.
 

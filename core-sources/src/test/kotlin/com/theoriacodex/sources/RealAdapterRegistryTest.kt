@@ -123,7 +123,7 @@ class RealAdapterRegistryTest {
 
     private suspend fun browseOutcomes(http: FailingTransport): Map<String, String> = buildMap {
         for ((label, adapter) in everyAdapter(http)) {
-            val query = Query(QueryMode.Source(adapter.sourceKey), listOf("genshin"), emptyList(), SortMode.NEWEST, dateRange = null, minScore = null)
+            val query = Query(QueryMode.Source(adapter.sourceKey), listOf("genshin"), emptyList(), SortMode.NEWEST, dateRange = null)
             val operations = listOfNotNull(
                 "search" to suspend { adapter.search(query, pageToken = null) },
                 "autocompleteTags" to suspend { adapter.autocompleteTags("genshin", limit = 10) },

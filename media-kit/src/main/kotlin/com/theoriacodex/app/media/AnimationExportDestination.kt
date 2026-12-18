@@ -22,11 +22,18 @@ internal class AnimationExportDestination(private val context: Context) {
 
     fun findCompleted(marker: String): Uri? = findCompletedKey(markerKey(marker))
 
-    fun save(fileName: String, marker: String?, checkActive: () -> Unit = {}, encode: (FileDescriptor) -> Unit): Uri {
-        val key = marker?.let(::markerKey)
+    fun save(fileName: String, marker: String?, checkActive: () -> Unit = {}, encode: (FileDescriptor) -> Unit): Uri = try {
+        saveAnywhere(fileName, marker?.let(::markerKey), checkActive, encode)
+    } catch (unreadable: AnimationSourceFailure) {
+        throw unreadable.cause
+    }
+
+    private fun saveAnywhere(fileName: String, key: String?, checkActive: () -> Unit, encode: (FileDescriptor) -> Unit): Uri {
         key?.let { findCompletedKey(it)?.let { uri -> return uri } }
         return try {
             savePublic(fileName, key, checkActive, encode)
+        } catch (unreadable: AnimationSourceFailure) {
+            throw unreadable
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             key?.let { findCompletedKey(it)?.let { uri -> return uri } }
@@ -139,3 +146,5 @@ internal class AnimationExportDestination(private val context: Context) {
     private fun description(key: String, complete: Boolean): String =
         "theoria-export:$key:${if (complete) "complete" else "pending"}"
 }
+
+internal class AnimationSourceFailure(override val cause: IOException) : Exception(cause.message, cause)
