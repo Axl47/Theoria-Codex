@@ -5,8 +5,10 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.OkHttpClient
@@ -18,6 +20,7 @@ import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StalledPageRescueTest {
@@ -62,6 +65,11 @@ class StalledPageRescueTest {
                 exchange.sendResponseHeaders(200, long.size.toLong())
                 runCatching { exchange.responseBody.write(long) }
             }
+            runCatching { exchange.close() }
+        }
+        createContext("/dead") { exchange ->
+            requests += exchange.requestHeaders.getFirst("Range")
+            Thread.sleep(LONG_STALL_MS)
             runCatching { exchange.close() }
         }
         createContext("/long") { exchange ->
@@ -124,6 +132,25 @@ class StalledPageRescueTest {
 
         call.cancel()
         assertThrows(IOException::class.java) { source.readByteArray(long.size - 64 * 1024L) }
+    }
+
+    @Test
+    fun `cancelling the call abandons a rescue that is still waiting for its headers (ADR 0346)`() {
+        val client = OkHttpClient.Builder()
+            .addInterceptor(StalledPageRescue(rescue = { OkHttpClient() }, stallMs = 200, appliesTo = { true }))
+            .build()
+        val call = client.newCall(Request.Builder().url("http://127.0.0.1:${server.address.port}/dead").build())
+        val failure = CompletableFuture<Throwable?>()
+        Thread { failure.complete(runCatching { call.execute().close() }.exceptionOrNull()) }.start()
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (requests.size < 2) {
+            check(System.nanoTime() < deadline) { "The rescue never started" }
+            Thread.sleep(5)
+        }
+
+        call.cancel()
+
+        assertTrue(failure.get(1, TimeUnit.SECONDS) is IOException)
     }
 
     @Test
