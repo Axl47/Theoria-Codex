@@ -36,6 +36,7 @@ extensions.configure<LibraryExtension> {
 }
 
 dependencies {
+    androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(platform(libs.androidx.compose.bom))
