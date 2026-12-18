@@ -81,6 +81,7 @@
 - Custom Sites whose redirects contain spaces or other unencoded characters load instead of failing.
 - Rule34Video posts and posts on similar video sites whose page lists very long titles or tags load instead of failing.
 - A Custom Site whose address contains an underscore can no longer redirect the app, with your API key, to a different site.
+- Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - New Hitomi searches no longer show newly uploaded galleries that have an excluded tag, or miss new ones with a second tag, after the app has been open for a while.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
