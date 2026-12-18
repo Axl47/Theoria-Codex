@@ -9,6 +9,9 @@ is not an error: the workflow then runs the check itself.
 `prepare <version> <notes-file>` writes a release commit's files: the version and its Android code,
 the notes, and the dated CHANGELOG.md section.
 
+`push` sends the release commit at HEAD to main, as the repository's release deploy key when this machine has
+one (see the theoria-release skill), and with the checkout's own credentials otherwise.
+
 The other subcommands share the result refs with check.sh and the workflows:
   input-key [<commit>]          print the key naming every result for that commit's inputs
   record <kind> [<commit>]      push refs/<kind ref>/<key> to origin
@@ -25,11 +28,13 @@ import hashlib
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 
 
 APP_BUILD = "app/build.gradle.kts"
+RELEASE_KEY = "~/.ssh/theoria-release"
 VERSION_CODE_BASE = 1_500_000_000
 VERSION_LINE = re.compile(r"^[+-]\s*version(Name|Code)\s*=")
 UNRELEASED = "## [Unreleased]\n\n"
@@ -120,6 +125,35 @@ def prepare(version: str, notes_file: str) -> Release:
     dated = date_changelog(changelog.read_text(encoding="utf-8"), release, datetime.date.today())
     changelog.write_text(dated, encoding="utf-8")
     return release
+
+
+def deploy_url(origin: str) -> str | None:
+    """The SSH address of a GitHub origin, or None for any other remote."""
+    repository = re.search(r"github\.com[:/]+(.+?)(?:\.git)?/?$", origin)
+    return f"git@github.com:{repository.group(1)}.git" if repository else None
+
+
+def push_release(key: pathlib.Path) -> int:
+    """Push HEAD to main as the release deploy key. The checkout's own credentials remain the fallback, which
+    main's ruleset refuses once the owner's bypass is gone."""
+    refspec = "HEAD:refs/heads/main"
+    url = deploy_url(git("config", "--get", "remote.origin.url"))
+    if key.is_file() and url is not None:
+        # No ssh config or agent identity, which would let the owner's own key answer as this one.
+        ssh = (f"ssh -F /dev/null -i {shlex.quote(str(key))} -o IdentitiesOnly=yes -o IdentityAgent=none "
+               "-o BatchMode=yes -o StrictHostKeyChecking=accept-new")
+        pushed = subprocess.run(["git", "push", "--quiet", url, refspec], capture_output=True, text=True,
+                                env={**os.environ, "GIT_SSH_COMMAND": ssh})
+        if pushed.returncode == 0:
+            print("Pushed with the release deploy key.")
+            return 0
+        print(f"The release deploy key could not push:\n{pushed.stderr.strip()}", file=sys.stderr)
+    pushed = subprocess.run(["git", "push", "--quiet", "origin", refspec], capture_output=True, text=True)
+    if pushed.returncode != 0:
+        print(pushed.stderr.strip(), file=sys.stderr)
+        return 1
+    print("Pushed with this checkout's own credentials, not the release deploy key.")
+    return 0
 
 
 def require_newer_than_published(release: Release, tags: list[str]) -> None:
@@ -220,6 +254,7 @@ def main() -> int:
     prepare_command = commands.add_parser("prepare", help="Write a release commit's files.")
     prepare_command.add_argument("version")
     prepare_command.add_argument("notes_file")
+    commands.add_parser("push", help="Push the release commit at HEAD to main.")
     key_command = commands.add_parser("input-key", help="Print the result key for a commit.")
     key_command.add_argument("commit", nargs="?", default="HEAD")
     for name, help_text in [("record", "Push a result ref."), ("has", "Exit 0 when a result exists.")]:
@@ -234,6 +269,8 @@ def main() -> int:
         except ReleaseError as error:
             print(f"::error::{error}", file=sys.stderr)
             return 1
+    if arguments.command == "push":
+        return push_release(pathlib.Path(os.environ.get("THEORIA_RELEASE_KEY", RELEASE_KEY)).expanduser())
     if arguments.command is not None:
         return run_result_command(arguments)
     try:

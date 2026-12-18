@@ -210,5 +210,56 @@ class ResultRefTest(unittest.TestCase):
         self.assertEqual(1, self.gate("has", "check"))
 
 
+class ReleasePushTest(unittest.TestCase):
+    """GitHub's two addresses are rewritten to local repositories, one per identity."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        self.repo = self.root / "repo"
+        self.own, self.deploy = self.root / "own.git", self.root / "deploy.git"
+        for bare in (self.own, self.deploy):
+            subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        self.git("config", "user.name", "t")
+        self.git("config", "user.email", "t@t")
+        self.git("remote", "add", "origin", "https://github.com/owner/name.git")
+        self.git("config", f"url.{self.own}.insteadOf", "https://github.com/owner/name.git")
+        self.git("config", f"url.{self.deploy}.insteadOf", "git@github.com:owner/name.git")
+        self.git("commit", "-q", "--allow-empty", "-m", "release")
+        self.key = self.root / "release-key"
+
+    def git(self, *arguments: str) -> str:
+        return subprocess.run(["git", *arguments], cwd=self.repo, check=True, capture_output=True, text=True).stdout
+
+    def push(self) -> str:
+        result = subprocess.run(
+            [sys.executable, SCRIPTS_DIR / "release_gate.py", "push"], cwd=self.repo, capture_output=True, text=True,
+            env={**os.environ, "THEORIA_RELEASE_KEY": str(self.key)},
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        return result.stdout
+
+    def received(self, bare: pathlib.Path) -> bool:
+        return subprocess.run(["git", "-C", bare, "rev-parse", "--verify", "-q", "main"], capture_output=True).returncode == 0
+
+    def test_without_a_key_the_checkouts_own_credentials_push(self) -> None:
+        self.assertIn("own credentials", self.push())
+        self.assertEqual((True, False), (self.received(self.own), self.received(self.deploy)))
+
+    def test_the_release_key_pushes_when_it_exists(self) -> None:
+        self.key.write_text("key")
+        self.assertIn("Pushed with the release deploy key.", self.push())
+        self.assertEqual((False, True), (self.received(self.own), self.received(self.deploy)))
+
+    def test_a_refused_key_still_releases_and_says_so(self) -> None:
+        self.key.write_text("key")
+        self.git("config", "--unset", f"url.{self.deploy}.insteadOf")
+        self.git("config", f"url.{self.root / 'missing.git'}.insteadOf", "git@github.com:owner/name.git")
+        self.assertIn("own credentials", self.push())
+        self.assertTrue(self.received(self.own))
+
+
 if __name__ == "__main__":
     unittest.main()
