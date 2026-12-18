@@ -86,6 +86,7 @@
 - Shared series links now open for sources that identify series by a number or code.
 - Dragging the timeline of a video that can't be previewed, such as a long WebM file without a length, says so at once instead of spinning for six seconds.
 - A video card that hits a passing video decoder error now starts playing again instead of staying on its still picture.
+- Reading a series, a chapter whose cover fails to load is no longer looked up a second time while its pages are still on the way.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - New Hitomi searches no longer show newly uploaded galleries that have an excluded tag, or miss new ones with a second tag, after the app has been open for a while.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
