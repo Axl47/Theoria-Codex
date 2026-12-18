@@ -149,12 +149,14 @@ class PostMediaTest {
     @Test
     fun `a Viewer plan names the candidates that only show the post's preview (ADR 0178)`() {
         val page = ref("page.jpg", "image/jpeg")
-        val post = post(SourceKey.DANBOORU, page)
+        val second = ref("second.jpg", "image/jpeg")
+        val post = post(SourceKey.DANBOORU, ref("full.jpg", "image/jpeg")).copy(media = listOf(page, second))
 
         assertEquals(
-            listOf(false, true),
-            viewerMediaDeliveryPlan(post, page).candidates.map { it.previewFallback }.distinct(),
+            listOf("page.jpg" to false, "full.jpg" to false, "preview.jpg" to true),
+            viewerMediaDeliveryPlan(post, page).candidates.map { it.location.substringAfterLast('/') to it.previewFallback },
         )
+        assertEquals(listOf(false), viewerMediaDeliveryPlan(post, second).candidates.map { it.previewFallback }.distinct())
         assertEquals(listOf(false), viewerMediaDeliveryPlan(post, post.preview).candidates.map { it.previewFallback }.distinct())
     }
 

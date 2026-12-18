@@ -23,7 +23,7 @@ class AnimatedFramesReadyTest {
         val final = mutableStateOf(false)
         val active = mutableStateOf(false)
         val events = ViewerRendererEvents(
-            onPlaybackCompleted = {}, onError = {}, onReady = { ready += 1 }, onDurationKnown = { durations += it },
+            onPlaybackCompleted = {}, onError = {}, onReady = { ready += 1 }, onPreviewFallbackReady = {}, onDurationKnown = { durations += it },
             onTogglePlayback = {}, onRestartPlayback = {}, onPlaybackIntentChanged = {}, onTimelineInteractionActiveChanged = {},
         )
         compose.setContent {

@@ -9,7 +9,7 @@ internal fun ViewerUiState.reduceMediaFailed(action: ViewerAction.MediaFailed): 
         val media = pages.firstOrNull { page -> page.post.id == key?.postId }?.media?.firstOrNull { it.key == key }
         val named = media != null || selected
         if (!named || (action.loadGeneration != null && action.loadGeneration != media?.loadGeneration)) return@ifCurrentSession this
-        val kept = if (media == null) this else withMedia(media.key, media.loadGeneration) { it.copy(ready = false, failure = action.error) }
+        val kept = if (media == null) this else withMedia(media.key, media.loadGeneration) { it.copy(ready = false, showsPreviewFallback = false, failure = action.error) }
         if (selected) kept.stoppedBy(action.error) else kept
     }
 
@@ -49,7 +49,8 @@ internal fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady, now
                 })
             },
         )
-        if (action.ready && currentMedia?.key == action.key && !page.standsInForFailedLookup && !fallback) {
+        val keepsLookupError = fallback && page.resolution.status == ViewerResolutionStatus.FAILED
+        if (action.ready && currentMedia?.key == action.key && !page.standsInForFailedLookup && !keepsLookupError) {
             readied.resumingAfterError(hadError).copy(mediaError = null).channelMediaReady(action.key, nowMs)
         } else readied
     }
@@ -110,6 +111,7 @@ internal fun ViewerUiState.retryMedia(session: ViewerSessionIdentity): ViewerRed
     val retriedMedia = page.media[mediaIndex].copy(
         loadGeneration = page.media[mediaIndex].loadGeneration + 1L,
         ready = false,
+        showsPreviewFallback = false,
         failure = null,
     )
     val updatedMedia = page.media.toMutableList().also { media -> media[mediaIndex] = retriedMedia }

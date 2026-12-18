@@ -35,6 +35,7 @@ data class ViewerMediaState(
     init {
         require(loadGeneration >= 0L) { "Viewer media load generation must not be negative" }
         require(failure == null || !ready) { "Viewer media that failed must not be ready" }
+        require(ready || !showsPreviewFallback) { "Viewer media that shows its preview fallback must be ready" }
     }
 }
 

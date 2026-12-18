@@ -129,6 +129,8 @@ class ViewerPageOutcomeTest {
         }
         val paintedFirst = opened(image).act(ViewerAction.SelectPage(1)).act(fallback).lookupFailed(recoverable = true)
         assertTrue(paintedFirst.mediaError is ViewerMediaError.Recoverable)
+        val loadFailed = opened(image).act(ViewerAction.SelectPage(1)).failed()
+        assertNull(loadFailed.act(fallback).mediaError)
     }
 
     @Test
