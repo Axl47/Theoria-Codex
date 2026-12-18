@@ -79,6 +79,13 @@ const val MAX_NEW_POST_MARK_IDS = 200
 
 fun PostId.markKey(): String = "${source.id}:$sourcePostId"
 
+fun NewPostMarks.unitNewCount(): Int = unitNewKeys { it }.size
+
+fun List<FollowedCreator>.unitNewCount(): Int =
+    flatMapTo(HashSet()) { follow -> follow.marks.unitNewKeys { PostId(follow.creator.source, it).markKey() } }.size
+
+private fun NewPostMarks.unitNewKeys(key: (String) -> String): List<String> = newPostIds.map(key)
+
 @Serializable
 data class SavedSearchNewPosts(
     @SerialName("attempts") val attempts: Map<String, Long> = emptyMap(),

@@ -77,8 +77,5 @@ fun List<FollowedCreator>.allFollowed(members: List<CreatorProfile>): Boolean {
     return members.all { it.followKey() in keys }
 }
 
-fun List<FollowedCreator>.distinctNewPostCount(): Int =
-    flatMapTo(mutableSetOf()) { follow -> follow.newPostIds.map(PostId::markKey) }.size
-
 fun AppSettings.followedUnitCount(): Int =
     followedCreators.mapTo(mutableSetOf()) { creatorGroupKey(creatorAliases.membersOf(it.creator)) }.size

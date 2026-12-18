@@ -4,7 +4,7 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.followKey
-import com.theoriacodex.data.repository.markKey
+import com.theoriacodex.data.repository.unitNewCount
 import com.theoriacodex.domain.model.CreatorProfile
 
 fun creatorUnits(follows: List<FollowedCreator>, groups: List<List<CreatorProfile>> = emptyList()): List<CheckedUnit> {
@@ -24,7 +24,7 @@ fun creatorUnits(follows: List<FollowedCreator>, groups: List<List<CreatorProfil
             id = CheckUnitId("creator:${head.membershipId}"),
             kind = CheckUnitKind.CREATOR,
             title = primary.displayName,
-            unread = ordered.flatMap { follow -> follow.newPostIds.map { it.markKey() } }.distinct().size,
+            unread = ordered.unitNewCount(),
             unannounced = pending.isNotEmpty(),
             comeback = pending.any { it.comeback },
             unannouncedThrough = pending.maxOfOrNull { it.addedAtEpochMs ?: 0L },
@@ -42,7 +42,7 @@ fun searchUnits(searches: List<SavedSearchEntry>, marks: Map<String, NewPostMark
             id = searchUnitId(search.id),
             kind = CheckUnitKind.SEARCH,
             title = search.name,
-            unread = own.newPostCount,
+            unread = own.unitNewCount(),
             unannounced = own.unannounced,
             comeback = own.unannounced && own.comeback,
             unannouncedThrough = own.addedAtEpochMs.takeIf { own.unannounced },

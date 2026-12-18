@@ -4,7 +4,7 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.GroupFollowChange
 import com.theoriacodex.data.repository.RemovedFollows
 import com.theoriacodex.data.repository.creatorGroupKey
-import com.theoriacodex.data.repository.distinctNewPostCount
+import com.theoriacodex.data.repository.unitNewCount
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.membersOf
 import com.theoriacodex.domain.model.CreatorProfile
@@ -16,12 +16,12 @@ internal sealed interface FollowedCreatorRow {
 
     data class Followed(override val members: List<CreatorProfile>, val follows: List<FollowedCreator>) : FollowedCreatorRow {
         override val key: String get() = follows.first().membershipId
-        override val newPostCount: Int get() = follows.distinctNewPostCount()
+        override val newPostCount: Int get() = follows.unitNewCount()
     }
 
     data class Vacated(override val members: List<CreatorProfile>, val removed: RemovedFollows) : FollowedCreatorRow {
         override val key: String get() = "vacated:${removed.items.first().follow.membershipId}"
-        override val newPostCount: Int get() = removed.items.map { it.follow }.distinctNewPostCount()
+        override val newPostCount: Int get() = removed.items.map { it.follow }.unitNewCount()
     }
 }
 
