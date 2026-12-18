@@ -9,7 +9,13 @@ import com.theoriacodex.sources.pixiv.PixivAuthApi
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -24,7 +30,12 @@ class PixivPkceController constructor(
     private val random: SecureRandom = SecureRandom(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val sessionLifetimeMs: Long = DEFAULT_PIXIV_PKCE_SESSION_LIFETIME_MS,
+    private val signInScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
+    private val signIns = SharedSignIn(signInScope, ::handleAuthorizationCallback)
+
+    suspend fun completeSignIn(uri: Uri): Result<Unit> = signIns.join(uri).await()
+
     suspend fun startAuthorizationUri(): Uri = pixivPkceControllerMutex.withLock {
         val session = PixivPkceSession(
             state = randomToken(length = 24),
@@ -39,7 +50,7 @@ class PixivPkceController constructor(
         authorizationUri
     }
 
-    suspend fun handleAuthorizationCallback(uri: Uri): Result<Unit> {
+    internal suspend fun handleAuthorizationCallback(uri: Uri): Result<Unit> {
         return runCatchingPreservingCancellation {
             pixivPkceControllerMutex.withLock {
                 if (!isPixivAuthorizationCallback(uri)) {
@@ -81,6 +92,21 @@ class PixivPkceController constructor(
             }
         }
     }
+}
+
+internal class SharedSignIn(
+    private val scope: CoroutineScope,
+    private val exchange: suspend (Uri) -> Result<Unit>,
+) {
+    private var latest: Pair<Uri, Deferred<Result<Unit>>>? = null
+
+    @Synchronized
+    fun join(callback: Uri): Deferred<Result<Unit>> =
+        latest?.takeIf { (joined, result) -> joined == callback && result.mayStillSucceed() }?.second
+            ?: scope.async { exchange(callback) }.also { latest = callback to it }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun Deferred<Result<Unit>>.mayStillSucceed() = !isCompleted || (!isCancelled && getCompleted().isSuccess)
 }
 
 private val tokenAlphabet: List<Char> = PIXIV_PKCE_TOKEN_ALPHABET.toList()

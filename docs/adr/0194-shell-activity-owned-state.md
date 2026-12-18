@@ -9,7 +9,7 @@ Android recreates the host Activity on rotation and similar changes, and a singl
 ## Decision
 
 - `AppShellViewModel.beginStartup` is idempotent: recomposition or recreation cannot start a second update check, a download belongs to the process rather than the visit ([0204](0204-update-feed-and-download-rules.md)), and a visit restored after process death does not check again unless the installed version changed (`KEY_CHECKED_VERSION`). Entry never waits on it ([0236](0236-app-entry-never-waits-on-the-updater.md)).
-- A Pixiv sign-in's token exchange runs in `AppShellViewModel` (`completeSignIns`), not in the screen: a code can be spent once, so App Lock or recreation must not cancel an exchange and run it again. It waits for stored credentials to be readable, only a different callback replaces it, and its result waits in the effect channel until a screen reads it. Process death runs it again from the saved callback.
+- A Pixiv sign-in's token exchange runs on `PixivPkceController`'s own scope (`completeSignIn`), and `AppShellViewModel` (`completeSignIns`) only holds the saved callback and waits for it: a code can be spent once, so App Lock or recreation must not cancel an exchange, and it also runs on when the activity is destroyed while the process lives. Swiping the app from Recents ends the process and the exchange with it. A second caller with the same callback joins the running or successful exchange, and a failed one is forgotten so the next caller tries again. It waits for stored credentials to be readable, only a different callback replaces the one waited for, and its result waits in the effect channel until a screen reads it. Process death runs it again from the saved callback. While a callback is saved, Settings shows that it is waiting and keeps Connect disabled.
 - Whether What's New is open, and the result of its last manual check, live in `AppShellViewModel`: they survive recreation and App Lock, which disposes the shell, and are gone after process death, where reopening shows the recovered update.
 - `IncomingUriWorkflow` owns one pending link or file, and a Pixiv sign-in callback in a slot of its own, across Activity recreation and process restoration, in the `SavedStateHandle`. `ShellIncomingUriEffects` passes an incoming link to it and then empties the Activity's slot (`IncomingDeliveries`, `onIncomingUriConsumed`). A recreated Activity takes that slot from its saved instance state, never from its intent, so recreation cannot enqueue the same URI a second time ([0246](0246-shared-pictures-stay-on-the-device.md)). AndroidX hands an intent's extras to every Activity-scoped ViewModel created later as saved-state starting values, so the payload also leaves the intent: a link or Codex file once the shell accepts it, a shared picture or sign-in callback as soon as it arrives, a share with nothing to deliver at once, and whatever the system redelivers to a restored Activity.
 - `ViewerSessionRetentionViewModel` is Activity-scoped and process-local on purpose. A Viewer session contains resolved posts and transient stream bindings, so it must not be promoted to the application container or serialized as durable state. The destination consumes and clears the holder immediately; `ViewerViewModel` is the only owner while the Viewer route is active.
@@ -25,6 +25,7 @@ After process death the Viewer's retained session and a triage hand-off are gone
 ## Applies to
 
 - `app/src/main/java/com/theoriacodex/app/appshell/AppShellViewModel.kt`: `beginStartup`, `completeSignIns`, `openWhatsNew`, `closeWhatsNew`
+- `feature-settings/src/main/kotlin/com/theoriacodex/app/sourceauth/PixivPkceController.kt`: `completeSignIn`
 - `app/src/main/java/com/theoriacodex/app/appshell/IncomingUriWorkflow.kt`: `IncomingUriWorkflow`
 - `app/src/main/java/com/theoriacodex/app/appshell/ViewerSessionRetentionViewModel.kt`: `ViewerSessionRetentionViewModel`, `handoffTo`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`: `RouteOwners`
@@ -34,6 +35,9 @@ After process death the Viewer's retained session and a triage hand-off are gone
 
 ## Guarded by
 
+- `feature-settings/src/test/kotlin/com/theoriacodex/app/sourceauth/PixivPkceControllerTest.kt`: `a sign-in outlives its caller, and a later caller joins it (ADR 0194)`
+- `feature-settings/src/test/kotlin/com/theoriacodex/app/sourceauth/PixivPkceControllerTest.kt`: `whatever order callers arrive and leave and answers land, one exchange serves a callback until it fails (ADR 0194)`
+- `feature-settings/src/test/kotlin/com/theoriacodex/app/settings/SettingsAccountRefreshTest.kt`: `a saved sign-in callback keeps Connect disabled until it is answered (ADR 0194)`
 - `app/src/test/java/com/theoriacodex/app/appshell/AppShellSignInTest.kt`: `a sign-in is exchanged once, waits for stored credentials, and reports even if no screen is collecting (ADR 0194)`
 - `app/src/test/java/com/theoriacodex/app/appshell/AppShellSignInTest.kt`: `whatever order sign-ins, answers, recovery changes and process death come in, one exchange runs for the latest and none is lost (ADR 0194)`
 - `app/src/androidTest/java/com/theoriacodex/app/SharedPayloadSavedStateDeviceTest.kt`: `aLinkTheShellAcceptedLeavesNothingForLaterSavedState_adr_0194`

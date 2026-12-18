@@ -129,8 +129,11 @@ internal fun ShellIncomingUriEffects(
     LaunchedEffect(appShellOwner) {
         val sources = shell.sources
         appShellOwner.completeSignIns(sources.accounts.recoveryState) { callback ->
-            sources.pixivAuthController.handleAuthorizationCallback(callback.toUri())
+            sources.pixivAuthController.completeSignIn(callback.toUri())
         }
+    }
+    LaunchedEffect(appShellOwner) {
+        appShellOwner.pendingSignIn.collect { shell.owners.settings.onAction(SettingsAction.PixivSignInPending(it != null)) }
     }
     val pendingCodexImport = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.CODEX_IMPORT }
     LaunchedEffect(pendingCodexImport) {

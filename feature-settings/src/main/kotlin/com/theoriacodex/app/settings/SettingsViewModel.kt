@@ -374,6 +374,7 @@ class SettingsViewModel(
             }
             SettingsAction.RefreshAccounts -> refreshAccounts()
             is SettingsAction.PixivCallbackCompleted -> handlePixivCallback(action.errorMessage)
+            is SettingsAction.PixivSignInPending -> updateAccounts { copy(pixivSignInPending = action.pending) }
             SettingsAction.DismissCredentialRecovery -> updateAccounts { copy(showRecoveryDialog = false) }
             SettingsAction.ResetCredentialStore -> resetCredentialStore()
             SettingsAction.OpenCustomSites -> {
@@ -444,7 +445,7 @@ class SettingsViewModel(
             }
             authorization.onSuccess { uri ->
                 updateAccounts {
-                    copy(pixivStatusLabel = "Awaiting authorization callback...", pixivConnected = false)
+                    copy(pixivStatusLabel = PIXIV_AWAITING_SIGN_IN, pixivConnected = false)
                 }
                 effectChannel.send(SettingsEffect.OpenExternalUri(uri))
             }.onFailure {

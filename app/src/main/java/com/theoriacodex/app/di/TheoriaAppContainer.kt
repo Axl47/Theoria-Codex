@@ -314,6 +314,7 @@ internal class DefaultTheoriaAppContainer(
         authApi = pixivAuthApi,
         credentialsProvider = accountStore,
         sessionStore = AndroidPixivPkceSessionStore(appContext),
+        signInScope = durableStoreScope,
     )
     private val pixivUgoiraMetadataCache = PixivUgoiraMetadataCache()
     private val pixivUgoiraClient = PixivUgoiraClient(
