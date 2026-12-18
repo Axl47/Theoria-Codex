@@ -37,7 +37,7 @@ class ViewerOpenWarmupTest {
         assertEquals(listOf("https://cdn.test/full-480.mp4"), warmed)
     }
 
-    @Test fun `a press warms only a video the Viewer opens on, never one later in a gallery (ADR 0229)`() = runTest {
+    @Test fun `with no saved page a press warms only a video the Viewer opens on, never one later in a gallery (ADR 0229)`() = runTest {
         val warmed = mutableListOf<String>()
         val warmup = warmup(warmed)
 
@@ -48,10 +48,25 @@ class ViewerOpenWarmupTest {
         assertEquals(listOf("https://cdn.test/full-480.mp4"), warmed)
     }
 
-    private fun TestScope.warmup(warmed: MutableList<String>) = ViewerOpenWarmup(
+    @Test fun `a press also warms the page a saved reading position resumes on (ADR 0229)`() = runTest {
+        val warmed = mutableListOf<String>()
+        val warmup = warmup(warmed, savedPages = listOf(1, 7))
+
+        warmup.onPress(post(SourceKey.PIXIV, media = listOf(image, full)))
+        advanceUntilIdle()
+        assertEquals(listOf("https://cdn.test/full-480.mp4"), warmed)
+
+        warmed.clear()
+        warmup.onPress(post(SourceKey.PIXIV, media = listOf(clip, full)))
+        advanceUntilIdle()
+        assertEquals(listOf("https://cdn.test/full-480.mp4", "https://cdn.test/preview.mp4"), warmed)
+    }
+
+    private fun TestScope.warmup(warmed: MutableList<String>, savedPages: List<Int> = emptyList()) = ViewerOpenWarmup(
         mediaLookup = { MediaLookupSources(expiringLinks = setOf(SourceKey.RULE34VIDEO, SourceKey.DANBOORU), omittedPages = emptySet()) },
         quality = { VideoQuality.DATA_SAVER },
         capture = { { request -> warmed += request.location } },
+        savedPages = { savedPages },
         scope = this,
         dispatcher = StandardTestDispatcher(testScheduler),
     )
