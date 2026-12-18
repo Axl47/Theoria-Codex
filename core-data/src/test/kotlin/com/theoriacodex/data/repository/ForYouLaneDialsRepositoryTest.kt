@@ -42,6 +42,22 @@ class ForYouLaneDialsRepositoryTest {
     }
 
     @Test
+    fun `a snooze alone keeps its profile in the file, and a file from before snoozes reads as none (ADR 0347)`() = runTest {
+        val directory = temporary.newFolder()
+        val file = directory.resolve(FOR_YOU_LANE_DIALS_FILE_NAME)
+        file.writeText("""{"schemaVersion":1,"profiles":{"main":{"showLess":[{"source":"DANBOORU","tag":"cat ears"}]}}}""")
+        val repository = FileBackedForYouLaneDialsRepository(directory, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        assertEquals(ForYouLaneDials(showLess = setOf(cat)), repository.observe("main").first())
+
+        repository.update("main") { ForYouLaneDials(snoozed = mapOf(sky to 20805L)) }
+
+        val reopened = FileBackedForYouLaneDialsRepository(directory, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        assertEquals(ForYouLaneDials(snoozed = mapOf(sky to 20805L)), reopened.observe("main").first())
+        assertEquals(setOf(sky), reopened.observe("main").first().snoozedOn(20805L))
+        assertEquals(emptySet<ForYouLaneDialKey>(), reopened.observe("main").first().snoozedOn(20806L))
+    }
+
+    @Test
     fun `a write that fails publishes nothing and the stored value stays`() = runTest {
         var failing = false
         val cell = FileStateCell(emptyMap<String, ForYouLaneDials>()) { if (failing) throw IOException("disk full") }
@@ -175,11 +191,14 @@ class ForYouLaneDialsRepositoryTest {
     @Test
     fun `the golden is what the store writes and pins every key (ADR 0034)`() = runTest {
         val golden = checkNotNull(javaClass.getResource("/golden/for-you-lane-dials/written.json")).readText()
-        val dials = ForYouLaneDials(setOf(cat))
+        val dials = ForYouLaneDials(setOf(cat), snoozed = mapOf(sky to 20805L))
         assertStoredFormat(
             golden to ForYouLaneDialsFile(
                 profiles = mapOf(
-                    "main" to ForYouLaneDialsRecord(showLess = listOf(ForYouLaneDialRecord("DANBOORU", "cat ears"))),
+                    "main" to ForYouLaneDialsRecord(
+                        showLess = listOf(ForYouLaneDialRecord("DANBOORU", "cat ears")),
+                        snoozed = listOf(ForYouLaneSnoozeRecord("GELBOORU", "sky", 20805L)),
+                    ),
                 ),
             ),
         )
