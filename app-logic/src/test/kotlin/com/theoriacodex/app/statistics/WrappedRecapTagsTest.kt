@@ -52,7 +52,7 @@ class WrappedRecapTagsTest {
 
         val tags = inputs.build().slide<WrappedSlide.Tags>()!!.distinctiveTags
 
-        assertEquals(listOf(WrappedTag("Long Hair", SourceKey.GELBOORU, 3)), tags)
+        assertEquals(listOf(WrappedTag("Long Hair", 3)), tags)
     }
 
     @Test

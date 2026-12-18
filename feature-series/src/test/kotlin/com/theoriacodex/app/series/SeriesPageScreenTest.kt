@@ -36,7 +36,9 @@ import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesPage
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.SeriesStatus
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -112,7 +114,7 @@ class SeriesPageScreenTest {
     @Test
     fun topBarSearchSortFilterPillsChapterHoldMenuAndUndoWork() {
         val harness = pageHarness(chapterCount = 4, readIndices = setOf(0))
-        val undoSlot = UndoSlot()
+        val undoSlot = UndoSlot(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         compose.setContent {
             ProvideUndoSlot(undoSlot) {
                 MaterialTheme {

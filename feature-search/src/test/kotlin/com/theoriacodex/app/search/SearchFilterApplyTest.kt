@@ -40,7 +40,6 @@ class SearchFilterApplyTest {
                         }
                     },
                     resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
-                    onRequestSaveToCodex = {},
                 )
             }
         }

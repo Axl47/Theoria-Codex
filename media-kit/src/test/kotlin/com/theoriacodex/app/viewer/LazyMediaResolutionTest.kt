@@ -52,6 +52,16 @@ class LazyMediaResolutionTest {
     }
 
     @Test
+    fun `a listing's stand-in clip resolves whatever its source, and only a clip it marks is one (ADR 0320)`() {
+        val clip = video.copy(isStandIn = true)
+        val listing = post(clip).copy(full = null)
+
+        assertEquals(sources.toSet(), resolving(listing))
+        assertEquals(sources.toSet() - SourceKey.PIXIV - SourceKey.NHENTAI, resolving(listing.copy(media = listOf(video))))
+        assertEquals(emptySet<SourceKey>(), resolving(listing.copy(media = listOf(video.copy(localPath = "/saved/v.mp4")))))
+    }
+
+    @Test
     fun `a post whose listing named no media address resolves whatever its source (ADR 0105)`() {
         assertEquals(sources.toSet(), resolving(post(unnamed)))
         assertEquals(sources.toSet(), resolving(post(unnamed).copy(isVideo = true)))

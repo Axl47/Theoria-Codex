@@ -1,5 +1,7 @@
 package com.theoriacodex.app.codex
 
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FileBackedCacheRepository
 import com.theoriacodex.data.repository.InMemoryCacheRepository
@@ -36,6 +38,22 @@ import org.junit.rules.TemporaryFolder
 class CodexCollectionSourceTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun `saved posts are read again after a failed read, instead of staying empty (ADR 0296)`() = runTest {
+        val stored = InMemoryCodexRepository()
+        val held = testPost(sourcePostId = "held")
+        stored.ensureCodex("cats", "Cats")
+        stored.addItem("cats", held)
+        var failures = 1
+        val repository = object : CodexRepository by stored {
+            override fun observeLibraryPosts(codexIds: Set<String>): Flow<List<Post>> = flow {
+                check(failures-- <= 0) { "disk" }
+                emitAll(stored.observeLibraryPosts(codexIds))
+            }
+        }
+        val source = CodexCollectionSource(repository, folder.root, InMemoryCacheRepository(), StandardTestDispatcher(testScheduler))
+        assertEquals(listOf(held.id), source.observeSavedLibrary(setOf("cats")).first { it["cats"].orEmpty().isNotEmpty() }.getValue("cats").map(Post::id))
+    }
+
     @Test fun `cleaning matches are the target's posts each comparison also holds`() = runTest {
         val repository = InMemoryCodexRepository()
         listOf("target", "a", "b").forEach { repository.ensureCodex(it, it) }
@@ -59,7 +77,6 @@ class CodexCollectionSourceTest {
             override val revision = MutableStateFlow(0L)
             override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
             override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
-            override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()
             override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>): Map<String, Set<PostId>> {
                 asked += Triple(profileId, targetCodexId, comparisonCodexIds)
                 if (fails) error("vision")

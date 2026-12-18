@@ -37,12 +37,12 @@ Risks:
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolGifFetcher.kt`: `SpoolGifFetcher`, `SpoolGifFetcher.Factory`, `ProgressiveGif`, `PROGRESSIVE_GIF_PARAMETER`, `SpoolFetch`, `feedGifRequest`, `classify`, `feedGifStart`, `SPOOL_GIF_HOLD_TIMEOUT_MS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolGif.kt`: `awaitPreparedGif`, `timingFirstBytes`, `startPath`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifStream.kt`: `loadStreamedViewerGif`, `ViewerGifStream`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifStream.kt`: `loadStreamedViewerGif`, `ViewerGifStream`, `isRemoteGifLocation`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifBytes.kt`: `viewerGifPageRole`, `gifRequest`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/FileBackedGifDecoder.kt`: `PreparedGifMetadata`, `PreparedGifFiles`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/RemoteMediaRecovery.kt`: `isHttpNotFound`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/MediaRequestFactory.kt`: `MediaRequestFactory.imageRequest`, `copyCachedImageEntry`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaLoading.kt`: `loadGifMovie`, `isRemoteGifLocation`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaLoading.kt`: `loadFirstGifMovie`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifPlayer.kt`: `ViewerGifPlayer`, `ViewerGifFrameCanvas`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifRecord.kt`: `ViewerGifRecord.fallbackShown`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifFrameRenderer.kt`: `ViewerGifFrameRenderer.of`

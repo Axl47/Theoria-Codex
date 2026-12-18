@@ -21,9 +21,7 @@ A subsystem doc may not link a superseded record; link the one that replaced it.
 
 Number a new record as the highest number on the latest `main` plus one, and rebase right before pushing.
 Two records may not share a number. The check sees a clash once both files are on one branch, which is the
-second PR after it is updated with `main`, so that PR renumbers its record. Six numbers were used twice
-before the check existed (`GRANDFATHERED_DUPLICATES` in `scripts/check_adrs.py`); those records keep their
-numbers, because tests carry them, so cite them by file name.
+second PR after it is updated with `main`, so that PR renumbers its record.
 
 ## Finding records
 
@@ -82,7 +80,7 @@ CI). Superseded records are skipped. It fails when:
   `Guarded by` line names no guard, or the section lists nothing;
 - a live record has no `Guarded by` section and is not in `unguarded.txt`, or, on push, the change adds a name
   to that list;
-- two records share a number, unless both are among the grandfathered duplicates;
+- two records share a number;
 - a Markdown file other than `README.md` and `template.md` is not named `NNNN-kebab-case-title.md`.
 
 Test files are Kotlin and Java files under source sets named `test`, `androidTest` or `sharedTest`, with any

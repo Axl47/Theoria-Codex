@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolPolicy
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.heldHost
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.File
 import java.io.IOException
@@ -402,6 +405,23 @@ class PixivUgoiraClientTest {
     }
 
     @Test
+    fun `a card whose frame list is held is refused once without a retry, then starts by itself once the hold lifts (ADR 0112)`() = runIo {
+        val outages = HostOutageTracker().apply { record("https://app-api.pixiv.net/", HostOutageKind.RATE_LIMITED, holdMs = 300) }
+        val asks = AtomicInteger()
+        val client = temporaryFolder.fixtureClient(outages = outages, metadataFetcher = { _, _ ->
+            asks.incrementAndGet()
+            outages.ensureNotRateLimited("https://app-api.pixiv.net/v1/ugoira/metadata")
+            fixtureMetadata(framesJson("0001.png"))
+        })
+
+        val results = client.observeLoad("held", UgoiraSizeBucket.CARD).toList()
+
+        assertEquals(listOf("app-api.pixiv.net", null), results.map { it.exceptionOrNull()?.heldHost })
+        assertTrue(results.last().getOrThrow().isComplete)
+        assertEquals(2, asks.get())
+    }
+
+    @Test
     fun `offline archive survives disposable clearing and works without credentials`() = runIo {
         val original = temporaryFolder.fixtureClient()
         val offline = File(temporaryFolder.newFolder("offline"), "animation.zip")
@@ -421,7 +441,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `metadata requests retry an I-O failure and 5xx with growing waits but stop at a 429, archive requests leave 429 and 5xx to the spool, and both stop (ADR 0112)`() = runIo {
+    fun `metadata requests retry an I-O failure and 5xx with growing waits but stop at a 429, archive requests leave 429, 5xx and transport failures to the spool, and both stop (ADR 0112)`() = runIo {
         val metadataAt = mutableListOf<Long>()
         val zipAt = mutableListOf<Long>()
         val metadataAnswers = ArrayDeque(listOf<() -> TextResponse>({ throw IOException("reset") }, { TextResponse(503, "") }))
@@ -452,6 +472,10 @@ class PixivUgoiraClientTest {
         val failing = ScriptedMediaHost(ByteArray(0)).apply { status = 500 }
         assertTrue(temporaryFolder.fixtureClient(host = failing).load("down", UgoiraSizeBucket.CARD).isFailure)
         assertEquals("The spool alone retries a failing archive, four tries in all", SpoolPolicy().maxFailures + 1, failing.requests.size)
+
+        val dropping = ScriptedMediaHost(frameZip("0001.png")).apply { truncateAt = DROPPED_AFTER_BYTES }
+        assertTrue(temporaryFolder.fixtureClient(host = dropping).load("dropped", UgoiraSizeBucket.CARD).isFailure)
+        assertEquals("The spool alone retries a dropping archive, four tries in all", SpoolPolicy().maxFailures + 1, dropping.requests.size)
     }
 
     @Test
@@ -489,7 +513,7 @@ class PixivUgoiraClientTest {
     @Test
     fun `a moved archive is asked for again at its new address, and a gone one still fails (ADR 0112)`() = runIo {
         fun movedHost() = ScriptedMediaHost(frameZip("0001.png")).apply {
-            onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
+            statusFor = { request -> 404.takeIf { request.url.encodedPath == "/old.zip" } }
         }
         fun listedAt(zip: String) = fixtureMetadata(framesJson("0001.png"), "https://example.test/$zip.zip").body
         val fetches = AtomicInteger()
@@ -522,7 +546,7 @@ class PixivUgoiraClientTest {
         val random = kotlin.random.Random(1069)
         repeat(8) { round ->
             val host = ScriptedMediaHost(frameZip("0001.png")).apply {
-                onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
+                statusFor = { request -> 404.takeIf { request.url.encodedPath == "/old.zip" } }
             }
             val cache = PixivUgoiraMetadataCache().apply {
                 put("raced", fixtureMetadata(framesJson("0001.png"), "https://example.test/old.zip").body)
@@ -609,3 +633,5 @@ class PixivUgoiraClientTest {
         }
     }
 }
+
+private const val DROPPED_AFTER_BYTES = 10

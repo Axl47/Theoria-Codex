@@ -47,7 +47,7 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun `a Skip stored while a check clears an old decision survives and keeps the release hidden (ADR 0237)`() = runTest {
+    fun `a Skip stored while a check clears an old decision survives and keeps the release hidden (ADR 0333)`() = runTest {
         harness.publish(release)
         val updater = harness.updater(backgroundScope)
         updater.checkForEligibleUpdate()
@@ -157,7 +157,7 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun `the highest version is chosen before Skip applies and an older release never takes its place (ADR 0237)`() = runTest {
+    fun `the highest version is chosen before Skip applies and an older release never takes its place (ADR 0333)`() = runTest {
         val skipped = sampleRemote(releaseId = 801L, versionCode = 13, publishedAtEpochMs = 1L)
         val olderButNewerPublished = sampleRemote(releaseId = 802L, versionCode = 12, publishedAtEpochMs = 9L)
         harness.feed.serve(olderButNewerPublished, skipped)

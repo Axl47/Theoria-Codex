@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -159,7 +159,7 @@ private fun RestoreBackupDialog(
     onApplyPreferences: (Boolean) -> Unit,
     onRestore: () -> Unit,
 ) {
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = { if (!state.busy) onDismiss() },
         title = { Text("Restore backup") },
         text = {
@@ -197,7 +197,7 @@ private fun ImportSeriesDialog(import: BackupPreview.Series, busy: Boolean, onDi
         countLabel(preview.chaptersRead, "chapter read", "chapters read").takeIf { preview.chaptersRead > 0 },
         countLabel(preview.episodesWatched, "episode watched", "episodes watched").takeIf { preview.episodesWatched > 0 },
     )
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Import series") },
         text = {
