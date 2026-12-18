@@ -77,6 +77,7 @@
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
+- Dragging the timeline of a video that can't be previewed, such as a long WebM file without a length, says so at once instead of spinning for six seconds.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - New Hitomi searches no longer show newly uploaded galleries that have an excluded tag, or miss new ones with a second tag, after the app has been open for a while.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
@@ -121,6 +122,7 @@
 - A download that keeps failing for at least three days now stops retrying and is reported as failed. Before, it stayed queued forever. One that waits for an extension you turned off stays queued.
 - If the app closes in the middle of switching a series' source, the old source's downloads are now removed at the next start. Before, they stayed and kept taking up storage.
 - Codex covers in the Library appear and update sooner when you have many saved posts.
+- Adding a tag to a trail in landscape shows many suggestions at once instead of only one.
 
 ## [2.3.0] - 2026-12-05
 

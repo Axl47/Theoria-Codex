@@ -111,11 +111,13 @@ private fun rememberTrailChips(
     feedShare: Map<String, Double>,
 ) = remember(post, affinity, feedShare, trail, similarSupported, creatorBrowsing, opener) {
     if (opener == TrailOpener.None) emptyList() else trailForks(
+        post,
+        trail.levelTrailKey,
         creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile },
         similarSupported,
         tagAffinities(post, affinity, feedShare),
         trail.levelQuery?.includeTags.orEmpty(),
-    ).filterNot { it.request(post, trail.levelQuery).trailKey() == trail.levelTrailKey }
+    )
 }
 
 @Composable
