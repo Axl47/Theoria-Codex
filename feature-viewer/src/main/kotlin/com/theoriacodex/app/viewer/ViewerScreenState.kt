@@ -30,7 +30,7 @@ internal class ViewerScreenState(val activityClock: ViewerActivityClock = Viewer
     val imageSession = ViewerImageSession()
     val activeTracks = ViewerActiveTracks()
     val streamAttempts = ViewerStreamAttempts()
-    val mediaPagers = mutableMapOf<PostId, ViewerMediaPager>()
+    val mediaPagers = mutableStateMapOf<PostId, ViewerMediaPager>()
     var chapterCard by mutableStateOf<ViewerChapterCardSpot?>(null)
     val verticalGalleries = mutableStateMapOf<PostId, ViewerVerticalGalleryState>()
     val verticalGalleryPositions = mutableMapOf<PostId, ViewerVerticalGalleryState>()

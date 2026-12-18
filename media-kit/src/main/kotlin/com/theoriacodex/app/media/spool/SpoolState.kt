@@ -321,7 +321,7 @@ internal data class SpoolState private constructor(
     companion object {
         private const val MAX_GROWTH_STEPS = 30
 
-        fun start(policy: SpoolPolicy = SpoolPolicy()): SpoolState = SpoolState(
+        fun start(policy: SpoolPolicy = SpoolPolicy(), pausedUntil: Long? = null): SpoolState = SpoolState(
             transferId = 1,
             head = null,
             completed = emptyList(),
@@ -334,6 +334,7 @@ internal data class SpoolState private constructor(
             extent = 0,
             nextClaimId = 1,
             policy = policy,
+            pausedUntil = pausedUntil,
         )
 
         fun complete(length: Long, policy: SpoolPolicy = SpoolPolicy()): SpoolState {

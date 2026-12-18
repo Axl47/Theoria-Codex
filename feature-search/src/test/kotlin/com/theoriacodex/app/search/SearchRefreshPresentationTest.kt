@@ -45,8 +45,7 @@ class SearchRefreshPresentationTest {
         compose.setContent {
             MaterialTheme { Box(Modifier.size(400.dp, 700.dp)) {
                 SearchScreen(state.value, testRelatedShelf(), actions::add,
-                    resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
- onRequestSaveToCodex = {})
+                    resolvePostById = { null }, recoverPostMedia = { _, _ -> null })
             } }
         }
         val card = compose.onNodeWithTag(searchCardTestTag(post.id))
@@ -71,7 +70,6 @@ class SearchRefreshPresentationTest {
                 SearchScreen(
                     state = state.value, related = testRelatedShelf(), onAction = {},
                     resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
- onRequestSaveToCodex = {},
                 )
             } }
         }

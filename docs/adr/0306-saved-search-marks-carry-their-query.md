@@ -24,7 +24,7 @@ Editing back before the next check still starts over once the keeper has seen th
 
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/NewPostMarks.kt`: `SavedSearchNewPosts`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/SavedSearchRepository.kt`: `replayKey`
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/DataStoreRepositories.kt`: `followSavedSearches`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/CellUiRestoreRepository.kt`: `followSavedSearches`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SavedSearchNewPosts.kt`: `followSavedSearchQueries`, `SavedSearchNewPostsChecker.checkIfStale`
 - `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `keepSavedSearchMarksCurrent`
 
