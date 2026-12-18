@@ -8,15 +8,7 @@ import com.theoriacodex.app.BuildConfig
 import com.theoriacodex.app.R
 import com.theoriacodex.app.sourceauth.AndroidCredentialEnvelopeStore
 import com.theoriacodex.app.sourceauth.CredentialStoreWriteResult
-import com.theoriacodex.data.android.room.RoomProfileBackupStore
-import com.theoriacodex.data.android.room.TheoriaRoomDatabase
-import com.theoriacodex.data.android.room.openProfileLibrary
-import com.theoriacodex.data.repository.DataStoreSettingsRepository
-import com.theoriacodex.data.repository.FileBackedReadingPositionRepository
-import com.theoriacodex.data.repository.FileBackedSavedSearchRepository
-import com.theoriacodex.data.repository.ProfileBackupService
 import com.theoriacodex.data.storage.DurableJson
-import com.theoriacodex.data.storage.withDataStoreScope
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -29,6 +21,7 @@ import kotlinx.coroutines.withTimeout
 import androidx.core.net.toUri
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 class DeveloperCopyActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -75,7 +68,7 @@ class DeveloperCopyActivity : Activity() {
     private fun consumeRequest(job: String): String? = runCatching {
         val file = File(noBackupFilesDir, "$COPY_DIRECTORY/request.json")
         require(file.length() in 1..4096)
-        val request = DurableJson.decodeFromString(DeveloperCopyRequest.serializer(), file.readText())
+        val request = DurableJson.decodeFromString(serializer<DeveloperCopyRequest>(), file.readText())
         require(request.job == job)
         require(System.currentTimeMillis() - request.issuedAtEpochMs in 0..60_000)
         val signer = request.productionCertificateSha256
@@ -85,31 +78,15 @@ class DeveloperCopyActivity : Activity() {
     }.getOrNull()
 
     private suspend fun importCopy(payload: DeveloperCopyPayload) {
-        val storage = File(filesDir, "theoria_codex")
-        val database = TheoriaRoomDatabase.create(this)
-        try {
-            withDataStoreScope { storesScope ->
-                val settings = DataStoreSettingsRepository(storage, storesScope)
-                settings.awaitReady()
-                openProfileLibrary(database)
-                val backup = ProfileBackupService(
-                    settings, RoomProfileBackupStore(database), FileBackedSavedSearchRepository(storage),
-                    FileBackedReadingPositionRepository(storage), File(storage, "pending_profile_restore.json"),
-                )
-                backup.recoverPendingRestore()
-                backup.restore(payload.backup, applyPreferences = true, selectImportedProfile = true)
-                check(AndroidCredentialEnvelopeStore(this).writeVerified(payload.credentials) == CredentialStoreWriteResult.Success)
-            }
-        } finally {
-            database.close()
-        }
+        restoreDeveloperCopy(this, payload.backup)
+        check(AndroidCredentialEnvelopeStore(this).writeVerified(payload.credentials) == CredentialStoreWriteResult.Success)
     }
 
     private fun writeStatus(job: String, state: String) {
         val status = AtomicFile(File(noBackupFilesDir, "$COPY_DIRECTORY/status.json"))
         val output = status.startWrite()
         try {
-            val bytes = DurableJson.encodeToString(DeveloperCopyStatus.serializer(), DeveloperCopyStatus(job, state))
+            val bytes = DurableJson.encodeToString(serializer<DeveloperCopyStatus>(), DeveloperCopyStatus(job, state))
                 .toByteArray(Charsets.UTF_8)
             output.write(bytes)
             status.finishWrite(output)

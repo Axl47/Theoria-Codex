@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.serializer
 
 sealed class LocalPostPayloadException(message: String, cause: Throwable? = null) :
     IllegalStateException(message, cause)
@@ -37,7 +38,7 @@ internal object LocalPostPayloadCodec {
 
     fun encode(post: Post): String = encode(PostStorageCodec.encode(post))
 
-    fun encode(record: PostStorageRecord): String = DurableJson.encodeToString(PostStorageRecord.serializer(), record)
+    fun encode(record: PostStorageRecord): String = DurableJson.encodeToString(serializer<PostStorageRecord>(), record)
 
     fun decode(entity: PostEntity): Post {
         val root = parseRoot(entity.payloadJson)
@@ -48,7 +49,7 @@ internal object LocalPostPayloadCodec {
         validateCurrentShape(root)
 
         val record = try {
-            DurableJson.decodeFromJsonElement(PostStorageRecord.serializer(), root)
+            DurableJson.decodeFromJsonElement(serializer<PostStorageRecord>(), root)
         } catch (error: RuntimeException) {
             throw MalformedLocalPostPayloadException("record cannot be decoded", error)
         }

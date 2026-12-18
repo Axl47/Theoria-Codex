@@ -33,7 +33,7 @@ class AniyomiSeriesSource internal constructor(
     private val http = source as? AnimeHttpSource
     internal val streams = AniyomiStreams(source, host, calls, limits)
 
-    internal val sourceImages: SourceImages? = http?.let { SourceImages { _, url, _, caller -> it.imageCall(url).executeFor(caller) } }
+    internal val sourceImages: SourceImages? = http?.let { SourceImages { _, url, _, caller -> it.imageCall(url).fetchPictureFor(caller) } }
     override val name: String get() = source.name
     override val language: String get() = source.lang
 

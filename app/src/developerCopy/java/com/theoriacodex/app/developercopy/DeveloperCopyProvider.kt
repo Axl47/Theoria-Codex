@@ -10,11 +10,6 @@ import com.theoriacodex.app.BuildConfig
 import com.theoriacodex.app.sourceauth.AndroidCredentialEnvelopeStore
 import com.theoriacodex.app.sourceauth.CredentialEnvelopeReadResult
 import com.theoriacodex.app.sourceauth.SourceCredentialSnapshot
-import com.theoriacodex.data.android.room.RoomProfileBackupStore
-import com.theoriacodex.data.android.room.TheoriaRoomDatabase
-import com.theoriacodex.data.repository.ProfileBackup
-import com.theoriacodex.data.repository.ProfileBackupCodec
-import com.theoriacodex.data.repository.ReadOnlyProfileBackupFiles
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -69,19 +64,12 @@ class DeveloperCopyProvider : ContentProvider() {
 
     private suspend fun snapshot(): DeveloperCopyPayload {
         val app = requireNotNull(context)
-        val files = ReadOnlyProfileBackupFiles.capture(File(app.filesDir, "theoria_codex"))
         val credentials = readCredentials()
         val staging = File(app.cacheDir, "developer-copy-${UUID.randomUUID()}")
         check(staging.mkdir())
         try {
-            val databaseFile = File(staging, "snapshot.db")
-            stageReadOnlyLibrary(app.getDatabasePath(TheoriaRoomDatabase.DEFAULT_DATABASE_NAME), databaseFile)
-            val database = TheoriaRoomDatabase.create(app, databaseFile.path)
-            val library = try { RoomProfileBackupStore(database).snapshot(true) } finally { database.close() }
-            files.requireUnchanged()
+            val backup = readProductionBackup(app, staging)
             require(credentials == readCredentials()) { "Accounts changed during export" }
-            val backup = ProfileBackupCodec().encode(ProfileBackup(0, files.settings, library,
-                files.savedSearches, files.readingPositions))
             return DeveloperCopyPayload(backup, credentials)
         } finally {
             staging.deleteRecursively()

@@ -52,6 +52,20 @@ class MihonImagesTest {
     }
 
     @Test
+    fun `a page whose picture answered 429 keeps its image address, so the next try asks the source nothing (ADR 0050)`() {
+        val source = LimitedPictureSource()
+        val pages = MihonImages(source, MihonKind.sourceKey(source.id), HostServices(ExtensionImages()))
+        val page = Page(0, "${source.baseUrl}/p/1")
+        val address = checkNotNull(pages.pageAddress(SChapter.create().apply { url = "/c/1" }, page)).also { pages.remember(it, page) }
+        val url = address.toHttpUrl().newBuilder().fragment(null).build()
+        val data = address.toHttpUrl().fragment!!.substringAfter('/')
+        fun fetch() = pages.fetch(address, url, data, OkHttpClient().newCall(Request.Builder().url(url).build())).use { it.code }
+
+        assertEquals(listOf(429, 200), listOf(fetch(), fetch()))
+        assertEquals(1, source.lookups.get())
+    }
+
+    @Test
     fun `a named page no longer held is fetched with the request its source builds for it, where that request asks for the same address (ADR 0059)`() {
         val rewriting = RequestBuildingSource { checkNotNull(it.imageUrl).toHttpUrl().newBuilder().setQueryParameter("quality", "full").build() }
         val page = Page(3, "https://reader.test/c/1", imageUrl = "https://img.test/3.jpg")
@@ -124,6 +138,26 @@ class MihonImagesTest {
 
         companion object {
             const val PAGE_HEADER = "X-Page"
+        }
+    }
+
+    private class LimitedPictureSource : HttpSource() {
+        override val id = 11L
+        override val name = "Limited"
+        override val lang = "en"
+        override val baseUrl = "https://reader.test"
+        override val supportsLatest = false
+        private val answers = AtomicInteger()
+        override val client: OkHttpClient = OkHttpClient.Builder()
+            .addInterceptor(answering { cannedResponse(it, code = if (answers.getAndIncrement() == 0) 429 else 200) })
+            .build()
+        val lookups = AtomicInteger()
+
+        override fun headersBuilder() = Headers.Builder()
+
+        override suspend fun getImageUrl(page: Page): String {
+            lookups.incrementAndGet()
+            return "https://img.test/1.jpg"
         }
     }
 

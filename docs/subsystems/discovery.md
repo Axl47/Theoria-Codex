@@ -44,7 +44,7 @@ compare and describe saved pictures.
 ### Library pictures
 
 1. `keepLibraryPicturesScheduled` schedules both `LibraryJob` kinds at start, when a model becomes ready or absent,
-   and when the Library gains or loses a post.
+   and when the Library gains or loses a post; a `PICTURES` run also wakes itself when a failed preview may retry.
 2. The `PICTURES` job (`AppPictures.indexLibrary`) hashes, then `StillDrain.drain` runs the tagger over stills, then
    the description model over the same stills, releasing each model when its pass ends.
 3. The `FRAMES` job replaces a playing post's still analysis with one that read its frames
@@ -151,7 +151,7 @@ compare and describe saved pictures.
 - Indexing works at most half the time, stops when the device runs hot, and fetches a broken preview at most once a
   day. [0094](../adr/0094-library-vision-backfill.md)
 - One post's frame sampling shares one byte budget, and `frameSample` alone decides whether a failure is worth a
-  retry. [0107](../adr/0107-frame-sampling-for-tagger.md)
+  retry; a post whose hosts are rate limited is not sampled at all. [0107](../adr/0107-frame-sampling-for-tagger.md) [0094](../adr/0094-library-vision-backfill.md)
 - A failure preparing the input marks that picture unreadable; a throw inside the model is model-wide and retried
   on a later run. [0261](../adr/0261-search-by-description.md)
 
