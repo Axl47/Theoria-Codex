@@ -1,6 +1,7 @@
 package com.theoriacodex.app.codex
 
 import com.theoriacodex.app.media.AnimatedDurationRange
+import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
@@ -36,3 +37,5 @@ fun FeedFabRestoreState.savedCollectionFilters() = CodexCollectionFilters(
     fullColorOnly = fullColorOnly,
 )
 
+fun CodexCollectionFilters.visibility() =
+    SearchVisibilityFilters(animatedOnly = animatedOnly, animatedDurationRange = animatedDurationRange)

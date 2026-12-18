@@ -391,9 +391,7 @@ internal fun rememberCodexDetailFeed(
     tagKeys: List<String> = emptyList(),
     maxVisible: Int? = null,
 ): FeedView {
-    val visibility = remember(filters.animatedOnly, filters.animatedDurationRange) {
-        SearchVisibilityFilters(animatedOnly = filters.animatedOnly, animatedDurationRange = filters.animatedDurationRange)
-    }
+    val visibility = remember(filters.animatedOnly, filters.animatedDurationRange) { filters.visibility() }
     return rememberFeedView(
         "codex-detail:$codexId", posts, visibility, durations, relatedShelf?.state ?: RelatedPostsUiState.Idle,
         revealInOrder = !sortMode.usesDuration,

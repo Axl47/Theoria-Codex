@@ -79,6 +79,54 @@ prepare_emulator_dialogs() {
   }
 }
 
+# Restarts adbd with `adb root` or `adb unroot` until it runs as the wanted uid. Right after a boot the restart can
+# fail, and wait-for-device can answer from the adbd that is about to go.
+restart_adbd() {
+  local adb=("${ADB:-adb}" -s "$1") attempt
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    "${adb[@]}" "$2" > /dev/null 2>&1 || true
+    "${adb[@]}" wait-for-device
+    [[ "$("${adb[@]}" shell id -u 2> /dev/null | tr -d '\r')" == "$3" ]] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# Emulators only: app processes reach nothing but the device itself, so no launch sends a live provider request.
+# Loopback, which adb reverse uses, stays open, and Android still reports the network as online. iptables needs adbd
+# as root, which restarts it and drops adb reverses, so call this before setting any up. A property that a reboot
+# clears, along with the rules, records the block. THEORIA_LIVE_PROVIDERS=1 lifts it. CI runners are left alone.
+set_emulator_provider_access() {
+  local adb=("${ADB:-adb}" -s "$1") wanted=blocked qemu current user rules status=0
+  [[ -z "${CI:-}" ]] || return 0
+  qemu="$("${adb[@]}" shell getprop ro.kernel.qemu | tr -d '\r')" || return 2
+  [[ "$qemu" == 1 ]] || return 0
+  [[ "${THEORIA_LIVE_PROVIDERS:-}" == 1 ]] && wanted=live
+  current="$("${adb[@]}" shell getprop debug.theoria.providers | tr -d '\r')"
+  [[ "${current:-live}" == "$wanted" ]] && return 0
+  rules='set -e
+    setprop debug.theoria.providers changing
+    for tables in iptables ip6tables; do
+      $tables -w -N theoria_offline 2>/dev/null || $tables -w -F theoria_offline
+      if [ '"$wanted"' = blocked ]; then
+        app="! -o lo -m owner --uid-owner 10000-99999"
+        $tables -w -A theoria_offline $app -p tcp -j REJECT --reject-with tcp-reset
+        $tables -w -A theoria_offline $app -j REJECT
+        $tables -w -C OUTPUT -j theoria_offline 2>/dev/null || $tables -w -I OUTPUT -j theoria_offline
+      fi
+    done
+    setprop debug.theoria.providers '"$wanted"
+  user="$("${adb[@]}" shell id -u | tr -d '\r')"
+  restart_adbd "$1" root 0 && "${adb[@]}" shell "$rules" || status=2
+  [[ "$user" == 0 ]] || restart_adbd "$1" unroot 2000 || status=2
+  if (( status )); then
+    echo "Could not set provider access on $1, which needs an emulator image that allows adb root." >&2
+  else
+    echo "providers=$wanted" >&2
+  fi
+  return "$status"
+}
+
 # The APKs one instrumentation owner installs, as "<application ID> <Gradle task> <path>" lines in install
 # order; the last is the test APK. Each owner is a module with its own device tests.
 owner_apks() {

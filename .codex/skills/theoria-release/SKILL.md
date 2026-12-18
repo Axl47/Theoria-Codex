@@ -85,9 +85,9 @@ t3 workflow start theoria-release --key "vX.Y.Z/$(date +%s)" --input "$input" --
 - If T3 says workflows are off, ask the user to turn on Settings → Labs → Workflows. If it doesn't know `theoria-release`, link `~/.t3/workflows/theoria-release.ts` to the main checkout's copy of this skill's `theoria-release.ts` and start again. The server reloads the file only when that link is recreated (`ln -sfn`), not when the file changes, so relink after `theoria-release.ts` changes on main.
 - Add `dryRun: true` to rehearse: the run makes and gates the release commit, returns its diff, and pushes nothing.
 
-The workflow writes the release files with `scripts/release_gate.py prepare` (`versionName`, `versionCode`, `release-notes/vX.Y.Z.md`, and `[Unreleased]` moved under a dated `[X.Y.Z]` heading in `CHANGELOG.md`), runs the release gate, and pushes `chore(release): prepare vX.Y.Z` straight to `main` from a worktree of its own, so your checkout stays as it is. It then dispatches Release with `expected-sha` set to that commit, so a PR merged in between can't ship in it. Release signs, builds, and publishes in about 6 minutes, or about 15 when a Main result is still missing and runs inside it. Last, it checks that the prerelease is not a draft, has the tag on the release commit, has the approved notes, and has `theoria-codex-main.apk`.
+The workflow writes the release files with `scripts/release_gate.py prepare` (`versionName`, `versionCode`, `release-notes/vX.Y.Z.md`, and `[Unreleased]` moved under a dated `[X.Y.Z]` heading in `CHANGELOG.md`), runs the release gate, and pushes `chore(release): prepare vX.Y.Z` straight to `main` from a worktree of its own, so your checkout stays as it is. It pushes with `scripts/release_gate.py push` (see Release Push Identity). It then dispatches Release with `expected-sha` set to that commit, so a PR merged in between can't ship in it. Release signs, builds, and publishes in about 6 minutes, or about 15 when a Main result is still missing and runs inside it. Last, it checks that the prerelease is not a draft, has the tag on the release commit, has the approved notes, and has `theoria-codex-main.apk`.
 
-Wait until `t3 workflow show <run> --json` reports `.run.status` as `completed`, `stopped`, `cancelled`, or `paused`: poll it from a background command and wait on that with the tool built for it. Then report the release URL, or the reason the run gives.
+Wait until `t3 workflow show <run> --json` reports `.run.status` as `completed`, `stopped`, `cancelled`, or `paused`: poll it from a background command and wait on that with the tool built for it. Then report the release URL, the run's `pushedAs` line when it has one, or the reason the run gives.
 
 ## When The Run Doesn't Complete
 
@@ -98,4 +98,21 @@ No tag exists until Release succeeds, so a failure never uses up the version.
 
 ## Without T3 Workflows
 
-If the workflow can't run, do its steps by hand from a clean checkout of `origin/main`: `python3 scripts/release_gate.py prepare X.Y.Z <notes file>`, `python3 scripts/release_gate.py`, commit the three files as `chore(release): prepare vX.Y.Z`, wait for Main on the parent as in step 3, push to `main`, run `gh workflow run release.yml --ref main -f expected-sha=<that commit>`, watch the run, rerun runner trouble once with `gh run rerun <run-id> --failed`, and check the prerelease as above.
+If the workflow can't run, do its steps by hand from a clean checkout of `origin/main`: `python3 scripts/release_gate.py prepare X.Y.Z <notes file>`, `python3 scripts/release_gate.py`, commit the three files as `chore(release): prepare vX.Y.Z`, wait for Main on the parent as in step 3, push to `main` with `python3 scripts/release_gate.py push`, run `gh workflow run release.yml --ref main -f expected-sha=<that commit>`, watch the run, rerun runner trouble once with `gh run rerun <run-id> --failed`, and check the prerelease as above.
+
+## Release Push Identity
+
+The release commit goes straight to `main`, past the ruleset "Require Verify on main". It is meant to do that as the repository's release deploy key, so that the owner's own account needs no bypass (#469). `release_gate.py push` uses `~/.ssh/theoria-release` on the machine that releases when that file exists, and falls back to the checkout's own credentials when it is missing or GitHub refuses it; its output says which one pushed. The key has no passphrase and guards against accidents, not against an agent that means to use it.
+
+Creating the key is the owner's call; never make one or change the ruleset unasked. When the owner asks for it:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C theoria-release -f ~/.ssh/theoria-release && cat ~/.ssh/theoria-release.pub
+```
+
+Then, in this order, so a release is never left without a way to push:
+
+1. The owner adds the public key at Settings → Deploy keys with write access.
+2. The owner adds "Deploy keys" to the bypass list of "Require Verify on main".
+3. One release says "Pushed with the release deploy key." Any other line, or none, does not count.
+4. The owner removes the "Repository admin" bypass.

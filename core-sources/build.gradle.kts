@@ -25,6 +25,10 @@ tasks.withType<Test>().configureEach {
     // Release builds run without coroutine stack-trace recovery, which copies an exception each time it crosses
     // the dispatcher switch every source entry point makes. Tests match release so exception identity holds.
     systemProperty("kotlinx.coroutines.stacktrace.recovery", "false")
+    // SourceEntryPointCompletenessTest scans every module's production code.
+    inputs.files(rootProject.layout.projectDirectory.asFileTree.matching { include("*/src/main/**/*.kt") })
+        .withPropertyName("repositorySourcesReadByTests")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 tasks.register<JavaExec>("providerHealthCheck") {

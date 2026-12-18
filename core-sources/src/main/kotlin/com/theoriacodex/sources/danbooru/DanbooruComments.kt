@@ -1,7 +1,5 @@
 package com.theoriacodex.sources.danbooru
 
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.model.CommentHint
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.PostComment
@@ -11,13 +9,16 @@ import com.theoriacodex.sources.common.longValue
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.parseOffsetDateTimeMs
 import com.theoriacodex.sources.common.stringValue
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 
 internal const val DANBOORU_COMMENTS_PAGE_SIZE = 100
 
 internal const val DANBOORU_COMMENT_FIELDS = "id,body,created_at,is_deleted,creator"
 
 internal fun parseDanbooruComment(element: JsonElement, source: SourceKey, baseUrl: String): PostComment? {
-    val raw = element.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+    val raw = element as? JsonObject ?: return null
     if (raw.booleanValue("is_deleted") == true) return null
     val id = raw.longValue("id")?.toString() ?: return null
     val creator = raw.optionalJsonObject("creator")
@@ -48,8 +49,8 @@ internal fun danbooruDTextToPlain(dtext: String): String =
         .trim()
 
 internal fun JsonObject.danbooruCommentHint(): CommentHint? = when {
-    !has("last_commented_at") -> null
-    get("last_commented_at").isJsonNull -> CommentHint.None
+    "last_commented_at" !in this -> null
+    get("last_commented_at") is JsonNull -> CommentHint.None
     else -> CommentHint.Some
 }
 

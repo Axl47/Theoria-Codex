@@ -69,6 +69,7 @@ The host tests' `mp4-fixture/trailing-moov.mov` is a 30 s 440 Hz sine as 8 kHz m
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/StandInClipHoldTest.kt`: `a page off screen keeps its hold until it is first shown or preloaded, then ends on one deadline (ADR 0229)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerStreamPrefetchTest.kt`: `an episode, which plays outside the shared video cache, is never warmed into it, only its connection is (ADR 0229)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/StandInClipHoldTest.kt`: `a final video is never held (ADR 0229)`
+- `app/src/test/java/com/theoriacodex/app/ui/routes/ViewerStandInClipPageTest.kt`: `a full video that resolves inside the hold is the only one the page plays (ADR 0229)`, `a full video that resolves after the hold replaces the clip once (ADR 0229)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerStreamPrefetchTest.kt`: `the next episode's warm-up goes to the server the session picked, which the player will also use, not the first one (ADR 0229)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlannerTest.kt`: `a neighbor episode's request names the stream the player would pick, and late servers change it only when they change that pick (ADR 0229)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerViewModelPrefetchTest.kt`: `a changed stream selection re-keys the neighbor's prefetch, stopping the old server's pending warm-up and running the new one once (ADR 0229)`
