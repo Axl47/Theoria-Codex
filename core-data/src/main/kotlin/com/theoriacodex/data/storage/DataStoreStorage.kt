@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -125,6 +126,7 @@ internal class JsonDataStore<T>(
     private val status = MutableStateFlow(DurableStoreStatus())
     private val opening = Mutex()
     private val closed: Job = Job().also { done -> storeJob.invokeOnCompletion { done.complete() } }
+    private val lease = FileLeases.Lease(file, closed)
 
     override val storageStatus: StateFlow<DurableStoreStatus> = status.asStateFlow()
 
@@ -141,7 +143,8 @@ internal class JsonDataStore<T>(
     private suspend fun open() = opening.withLock {
         if (status.value.phase == DurableStorePhase.READY) return@withLock
         runCatchingExceptionsPreservingCancellation {
-            FileLeases.acquire(file, closed, releaseTimeout)
+            check(storeJob.isActive) { "${file.name} is closed" }
+            lease.acquire(releaseTimeout)
             whileOpen { store.data.first() }
         }.onFailure { failure ->
             status.value = DurableStoreStatus(DurableStorePhase.FAILED, failure.message ?: failure::class.simpleName)
@@ -241,21 +244,38 @@ internal fun <S : Any, T : Any> openDecodedJsonDataStore(
 internal object FileLeases {
     private val holders = ConcurrentHashMap<String, Job>()
 
-    suspend fun acquire(file: File, released: Job, timeout: Duration) {
-        val key = file.absoluteFile.normalize().path
-        val won = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(timeout) {
-                while (true) {
-                    val holder = holders.putIfAbsent(key, released) ?: break
-                    if (holder === released) return@withTimeoutOrNull false
-                    holder.join()
-                    holders.remove(key, holder)
+    class Lease(private val file: File, private val released: Job) {
+        private val key = file.absoluteFile.normalize().path
+
+        init {
+            released.invokeOnCompletion { holders.remove(key, released) }
+        }
+
+        suspend fun acquire(timeout: Duration) {
+            if (holders[key] === released) return
+            var acquired = false
+            try {
+                val won = withContext(Dispatchers.IO) { withTimeoutOrNull(timeout) { awaitSlot() } }
+                checkNotNull(won) {
+                    "${file.name} is still held by an earlier store that did not release it within $timeout"
                 }
-                true
+                acquired = true
+            } finally {
+                if (!acquired) holders.remove(key, released)
             }
         }
-        checkNotNull(won) { "${file.name} is still held by an earlier store that did not release it within $timeout" }
-        if (won) released.invokeOnCompletion { holders.remove(key, released) }
+
+        private suspend fun awaitSlot() {
+            while (true) {
+                val holder = holders.putIfAbsent(key, released) ?: return
+                select {
+                    holder.onJoin {}
+                    released.onJoin {}
+                }
+                check(released.isActive) { "${file.name} is closed" }
+                holders.remove(key, holder)
+            }
+        }
     }
 }
 

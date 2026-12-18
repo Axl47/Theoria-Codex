@@ -1,5 +1,7 @@
 package com.theoriacodex.data.storage
 
+import androidx.datastore.core.DataStoreFactory
+import androidx.datastore.core.FileStorage
 import com.theoriacodex.data.repository.DataStoreSettingsRepository
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -8,11 +10,13 @@ import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -135,12 +139,16 @@ class DataStoreLeaseTest {
         second.close()
     }
 
-    @Test fun `a store whose open gave up waiting does not hold its file for the stores after it (ADR 0335)`() = runBlocking {
+    @Test fun `a store whose open gave up waiting or was cancelled does not hold its file for the stores after it (ADR 0335)`() = runBlocking {
         val file = temporary.root.resolve("note.json")
         val first = open(file)
         first.update { it.copy(text = "first") }
         val second = open(file, releaseTimeout = 100.milliseconds)
         assertTrue(runCatching { second.awaitReady() }.exceptionOrNull() is IllegalStateException)
+        val cancelled = open(file)
+        val waiting = launch { cancelled.awaitReady() }
+        delay(100.milliseconds)
+        waiting.cancelAndJoin()
 
         first.close()
         val third = open(file, releaseTimeout = 2.seconds)
@@ -176,12 +184,12 @@ class DataStoreLeaseTest {
         delay(100.milliseconds)
 
         second.close()
-        first.close()
-        val failure = withTimeout(5.seconds) { opening.await() }
+        val failure = withTimeout(2.seconds) { opening.await() }
 
         assertTrue("$failure", failure is IllegalStateException)
         assertTrue(failure?.message.orEmpty().contains("is closed"))
         assertEquals(DurableStorePhase.FAILED, second.storageStatus.value.phase)
+        first.close()
     }
 
     @Test fun `closing a store from the scope it was opened in neither hangs nor cancels that scope (ADR 0335)`() = runBlocking {
@@ -211,6 +219,22 @@ class DataStoreLeaseTest {
         release.countDown()
         writing.join()
         store.close()
+    }
+
+    @Test fun `DataStore lets go of a file before completion handlers registered after the store was built run (ADR 0335)`() = runBlocking {
+        val file = temporary.root.resolve("note.json")
+        val job = SupervisorJob()
+        val serializer = JsonDataStoreSerializer("note.json", 1, NoteRecord(), serializer<NoteRecord>())
+        val store = DataStoreFactory.create(serializer = serializer, scope = CoroutineScope(job + Dispatchers.IO)) { file }
+        store.data.first()
+        val reclaimed = CompletableDeferred<Result<Unit>>()
+        job.invokeOnCompletion {
+            reclaimed.complete(runCatching { FileStorage(serializer) { file }.createConnection().close() })
+        }
+
+        job.cancel()
+
+        assertTrue("${reclaimed.await().exceptionOrNull()}", reclaimed.await().isSuccess)
     }
 
     private fun parent() = CoroutineScope(SupervisorJob() + Dispatchers.IO).also(parents::add)
