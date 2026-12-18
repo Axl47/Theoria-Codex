@@ -174,8 +174,9 @@ class ExtensionCatalog(
             val extension = packages().firstOrNull { it.id == id && it.origin == ExtensionOrigin.PRIVATE } ?: return@withContext
             withContext(NonCancellable) {
                 choices.update { it.copy(trusted = it.trusted - extension.identity) }
-                extension.apk.delete()
+                val deleted = extension.apk.delete()
                 onChanged()
+                if (!deleted) throw IOException("${extension.apk.name} could not be deleted")
             }
         }
     }

@@ -428,6 +428,21 @@ class ExtensionCatalogTest {
     }
 
     @Test
+    fun `an uninstall that cannot delete the file says so (ADR 0319)`() = runTest {
+        serve(Triple("new", 2, "16"))
+        catalog.add(listOf(NewExtensionRepo(repoUrl)))
+        apk("new", key, 2)
+        assertNull(catalog.install(repoUrl, "new"))
+        folder.setWritable(false)
+
+        val failure = runCatching { catalog.uninstall(File(folder, "new.apk").path) }.exceptionOrNull()
+        folder.setWritable(true)
+
+        assertTrue(failure is IOException)
+        assertTrue(File(folder, "new.apk").exists())
+    }
+
+    @Test
     fun `adding a repo installs and turns on nothing (ADR 0007)`() = runTest {
         serve(Triple("new", 2, "16"))
         apk("new", key, 2)

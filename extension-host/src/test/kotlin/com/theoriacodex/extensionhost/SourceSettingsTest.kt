@@ -76,6 +76,30 @@ class SourceSettingsTest {
     }
 
     @Test
+    fun `a change a listener saved itself but the store could not write is reported and not kept (ADR 0319)`() {
+        val savesItself = listOf<(SharedPreferences, Boolean) -> Boolean>(
+            { preferences, on -> preferences.edit().putBoolean("data", on).apply(); true },
+            { preferences, on -> preferences.edit().putBoolean("data", on).commit() },
+        )
+        savesItself.forEach { save ->
+            val unwritable = FilePreferences(File(File.createTempFile("not-a-folder", null), "source_7.json"))
+            val settings = SourceSettings(context, SettingsHook({ unwritable }) { screen ->
+                screen.addPreference(
+                    SwitchPreferenceCompat(screen.context).apply {
+                        key = "data"
+                        onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, value -> save(unwritable, value as Boolean) }
+                    },
+                )
+            })
+            val data = settings.list().single() as ExtensionSetting.Toggle
+
+            assertThrows(IOException::class.java) { settings.change(data.copy(on = true)) }
+
+            assertEquals(data, settings.list().single())
+        }
+    }
+
+    @Test
     fun `a change listener that returns false keeps the old value`() {
         val seen = mutableListOf<Any?>()
         val settings = settings { screen ->

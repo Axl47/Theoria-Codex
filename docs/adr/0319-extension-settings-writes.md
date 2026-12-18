@@ -20,17 +20,21 @@ coroutine or, for a source setting, was discarded while the setting kept its new
 - A write that throws `IOException` sets `notSaved`, and `ExtensionAnswers`, which both the Extensions page and the
   series page's missing-extension sheet show, says "Change not saved" once. Other failures and cancellation are not
   caught there.
-- "Not saved" means nothing changed. `SourceSettings.change` puts the previous value back in memory before it
-  throws `IOException` for a failed commit, and `ExtensionRegistry.change` passes that one failure to its caller;
+- "Not saved" means nothing changed. `SourceSettings.change` notes the stored value before the extension's change
+  listener runs, commits whether the listener accepted or refused (a listener often saves the value itself), and on a
+  failed commit puts the noted value back in memory before it throws `IOException`; `ExtensionRegistry.change` passes that one failure to its caller;
   an `IOException` from the extension's own change listener is passed on the same way, since that change was not
   saved either, and anything else an extension throws stays a skipped setting
   ([0060](0060-extension-isolation-and-failures.md)). `ExtensionCatalog.uninstall` removes the trust before
-  deleting the file, so a failed write leaves the extension installed and on.
+  deleting the file, so a failed write leaves the extension installed and on; a file it cannot delete leaves it
+  installed and off, and says so.
 
 ## Consequences
 
 A write the user asked for can finish after the page is gone, so a slow extension load it waits behind keeps
-running too; a failure that late has no page left to report it. A new setting write must go through `save`, or it
+running too; a failure that late has no page left to report it, and the series page's sheet, whose view model
+outlives it, says so the next time it opens. The extension's own listener has already seen a value that was then not
+saved, and keeps it until the app restarts. A new setting write must go through `save`, or it
 loses both guarantees. A source setting change that runs past its time limit is still reported as nothing.
 
 ## Applies to
@@ -44,7 +48,7 @@ loses both guarantees. A source setting change that runs past its time limit is 
 ## Guarded by
 
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/ExtensionsViewModelTest.kt`: `every extension setting that fails to save says so once (ADR 0319)`, `leaving the page while a setting waits to be written still writes it (ADR 0319)`
-- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/SourceSettingsTest.kt`: `a change the store could not write is reported and not kept (ADR 0319)`
+- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/SourceSettingsTest.kt`: `a change the store could not write is reported and not kept (ADR 0319)`, `a change a listener saved itself but the store could not write is reported and not kept (ADR 0319)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryTest.kt`: `a source setting that could not be written reaches the caller (ADR 0319)`
-- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionCatalogTest.kt`: `an uninstall whose choice cannot be written keeps the extension and says so (ADR 0319)`
+- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionCatalogTest.kt`: `an uninstall whose choice cannot be written keeps the extension and says so (ADR 0319)`, `an uninstall that cannot delete the file says so (ADR 0319)`
 - `app/src/androidTest/java/com/theoriacodex/app/series/ExtensionSettingWriteDeviceTest.kt`: `turningOnAnExtensionTheDiskRefusesSaysSoAndLeavesItOff_adr_0319`

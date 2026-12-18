@@ -318,7 +318,11 @@ class ExtensionRegistry(
     private suspend fun <T> withSettingsBudget(block: suspend (SettingsBudget) -> T): T = withContext(Dispatchers.IO) {
         settingsMutex.withLock {
             val budget = SettingsBudget(services.clock() + TimeUnit.MILLISECONDS.toNanos(limitMs))
-            block(budget).also { budget.reportSkipped() }
+            try {
+                block(budget)
+            } finally {
+                budget.reportSkipped()
+            }
         }
     }
 
