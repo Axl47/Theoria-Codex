@@ -45,11 +45,12 @@ internal class HitomiSearchPager(
             throw hitomiParseFailure("Hitomi page token contained a negative primary offset")
         }
 
+        val startsSearch = decodedToken == null
         val secondaryIncludes = compiled.secondaryIncludes(primary.key)
-            .map { index -> nozomiReader.membershipFor(index) }
+            .map { index -> nozomiReader.membershipFor(index, startsSearch) }
         if (secondaryIncludes.any(IntArray::isEmpty)) return EMPTY_PAGE
         val exclusions = compiled.exclusions
-            .map { index -> nozomiReader.membershipFor(index) }
+            .map { index -> nozomiReader.membershipFor(index, startsSearch) }
 
         return if (query.sort == SortMode.RANDOM) {
             randomPage(walk, decodedToken?.randomSnapshotFingerprint, secondaryIncludes, exclusions)

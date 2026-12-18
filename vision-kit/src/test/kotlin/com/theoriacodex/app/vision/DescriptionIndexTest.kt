@@ -49,6 +49,7 @@ class DescriptionIndexTest {
     private class Vectors(private val library: List<Post>) : DescriptionVectorRepository {
         val stored = LinkedHashMap<PostId, ByteArray?>()
         val resting = mutableListOf<PostId>()
+        val cleared = mutableListOf<String?>()
 
         override suspend fun putDescriptions(entries: List<DescriptionVector>) {
             entries.forEach { stored[it.postId] = it.embedding }
@@ -64,7 +65,10 @@ class DescriptionIndexTest {
 
         override fun observeDescriptionProgress(modelId: String): Flow<DescriptionProgress> = flowOf(DescriptionProgress(0, 0, 0))
 
-        override suspend fun clearDescriptions(keepModelId: String?) = stored.clear()
+        override suspend fun clearDescriptions(keepModelId: String?) {
+            cleared += keepModelId
+            stored.clear()
+        }
     }
 
     private class Pictures(private val still: suspend (Post) -> Bitmap?, private val hasStill: (Post) -> Boolean = { true }) : PictureSource {
@@ -120,6 +124,17 @@ class DescriptionIndexTest {
         assertEquals((posts - post("dead")).map(Post::id).toSet(), vectors.stored.keys)
         assertNull(vectors.stored.getValue(post("blank").id))
         assertEquals(emptyList<Post>(), vectors.libraryPostsWithoutDescription("m", 10, 0))
+    }
+
+    @Test
+    fun `reconcile keeps only the installed model's rows, and none when no model is installed (ADR 0261)`() = runBlocking {
+        val vectors = Vectors(emptyList())
+        val absent = VisualModelStore(spec, folder.newFolder(), OkHttpClient(), scope) { }
+
+        DescriptionIndex(absent, vectors, Pictures(still = { null }), scope).reconcile()
+        DescriptionIndex(readyStore(), vectors, Pictures(still = { null }), scope).reconcile()
+
+        assertEquals(listOf(null, spec.id), vectors.cleared)
     }
 
     @Test

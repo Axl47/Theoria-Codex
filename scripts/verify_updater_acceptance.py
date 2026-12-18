@@ -145,6 +145,14 @@ def require_emulator(serial: str) -> None:
     print(f"{serial}: ro.kernel.qemu={qemu} ro.build.version.sdk={sdk}")
 
 
+def emulator_step(serial: str, commands: str, *arguments: str) -> None:
+    subprocess.run(
+        ["bash", "-c", f"source scripts/device_validation_common.sh && {commands}", "bash", serial, *arguments],
+        cwd=ROOT, check=True,
+        env={**os.environ, "ADB": os.environ.get("ADB") or str(sdk_directory() / "platform-tools/adb")},
+    )
+
+
 def device_check(serial: str) -> None:
     require_emulator(serial)
     packages = adb(serial, "shell", "pm", "list", "packages", "com.theoriacodex").split()
@@ -156,6 +164,7 @@ def install(reports: Path, serial: str, name: str) -> None:
         raise ValueError(f"{name} is not installable; choose one of {', '.join(INSTALLABLE)}")
     preflight(reports)
     require_emulator(serial)
+    emulator_step(serial, 'set_emulator_provider_access "$1"')
     print(adb(serial, "install", "-r", "-t", str(apk(reports, name))).strip())
     adb(serial, "reverse", f"tcp:{PORT}", f"tcp:{PORT}")
 
@@ -165,15 +174,10 @@ def instrument(reports: Path, serial: str) -> None:
     for name in tested:
         verify(apk(reports, name), INSTALLABLE[name])
     require_emulator(serial)
+    emulator_step(serial, 'set_emulator_provider_access "$1"')
     for name in tested:
         adb(serial, "install", "-r", "-t", str(apk(reports, name)))
-    dialogs = reports / "emulator-dialogs.log"
-    subprocess.run(
-        ["bash", "-c", 'source scripts/device_validation_common.sh && prepare_emulator_dialogs "$1" "$2"', "bash",
-         serial, str(dialogs)],
-        cwd=ROOT, check=True,
-        env={**os.environ, "ADB": os.environ.get("ADB") or str(sdk_directory() / "platform-tools/adb")},
-    )
+    emulator_step(serial, 'prepare_emulator_dialogs "$1" "$2"', str(reports / "emulator-dialogs.log"))
     output = adb(serial, "shell", "am", "instrument", "-w", "-e", "class", TEST_CLASS, RUNNER)
     (reports / "file-provider-test.log").write_text(output)
     print(output.strip())

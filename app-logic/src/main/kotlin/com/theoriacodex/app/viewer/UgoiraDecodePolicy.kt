@@ -7,20 +7,22 @@ enum class UgoiraSizeBucket(
 ) {
     CARD(720),
     VIEWER(2_048),
-    EXPORT(Int.MAX_VALUE),
 }
 
 fun ugoiraPlaybackBudget(bucket: UgoiraSizeBucket): Long = when (bucket) {
     UgoiraSizeBucket.CARD -> 16L * 1024L * 1024L
     UgoiraSizeBucket.VIEWER -> 64L * 1024L * 1024L
-    UgoiraSizeBucket.EXPORT -> UGOIRA_MAX_DECODED_PLAYBACK_BYTES
+}
+
+fun checkUgoiraFrameDimensions(width: Int, height: Int) {
+    if (width <= 0 || height <= 0 || width > UGOIRA_MAX_FRAME_DIMENSION || height > UGOIRA_MAX_FRAME_DIMENSION ||
+        width.toLong() * height > UGOIRA_MAX_FRAME_PIXELS
+    ) throw IOException("Pixiv ugoira frame dimensions exceed supported limits")
 }
 
 fun ugoiraFrameSampleSize(width: Int, height: Int, frameCount: Int, bucket: UgoiraSizeBucket): Int {
-    if (width <= 0 || height <= 0 || width > UGOIRA_MAX_FRAME_DIMENSION || height > UGOIRA_MAX_FRAME_DIMENSION ||
-        width.toLong() * height > UGOIRA_MAX_FRAME_PIXELS || frameCount !in 1..UGOIRA_MAX_FRAME_COUNT
-    ) throw IOException("Pixiv ugoira frame dimensions exceed supported limits")
-    if (bucket == UgoiraSizeBucket.EXPORT) return 1
+    checkUgoiraFrameDimensions(width, height)
+    if (frameCount !in 1..UGOIRA_MAX_FRAME_COUNT) throw IOException("Pixiv ugoira frame count is outside the supported range")
     val frameBudget = ugoiraPlaybackBudget(bucket) / frameCount
     var sample = 1
     while (true) {
@@ -33,7 +35,6 @@ fun ugoiraFrameSampleSize(width: Int, height: Int, frameCount: Int, bucket: Ugoi
     }
 }
 
-const val UGOIRA_MAX_DECODED_PLAYBACK_BYTES = 192L * 1024L * 1024L
 const val UGOIRA_MAX_FRAME_COUNT = 400
 private const val UGOIRA_MAX_FRAME_DIMENSION = 8_192
 private const val UGOIRA_MAX_FRAME_PIXELS = 40_000_000L

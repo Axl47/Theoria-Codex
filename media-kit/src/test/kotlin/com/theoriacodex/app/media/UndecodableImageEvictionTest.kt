@@ -1,12 +1,16 @@
 package com.theoriacodex.app.media
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import coil.EventListener
+import coil.ImageLoader
 import coil.decode.DataSource
+import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import coil.fetch.DrawableResult
 import coil.fetch.FetchResult
@@ -15,10 +19,19 @@ import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.Options
 import coil.network.HttpException
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.Base64
+import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -28,7 +41,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -119,6 +134,85 @@ class UndecodableImageEvictionTest {
         assertEquals(listOf(animated.data), discarded)
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a truncated image the platform decoder refuses leaves the disk cache, so the next load downloads it again (ADR 0108)`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val cache = DiskCache.Builder().directory(folder.newFolder().toOkioPath()).maxSizeBytes(1_000_000L).build()
+        var body = ByteArray(0)
+        var downloads = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            downloads++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build()
+        val loader = ImageLoader.Builder(context)
+            .components {
+                add(FileBackedGifDecoder.Factory())
+                add(ImageDecoderDecoder.Factory())
+            }
+            .diskCache(cache)
+            .memoryCache(null)
+            .respectCacheHeaders(false)
+            .okHttpClient(client)
+            .eventListenerFactory(UndecodableImageEviction.factory(cache))
+            .build()
+
+        val outcomes = truncatedImages().map { (name, bytes) ->
+            body = bytes
+            downloads = 0
+            val url = "https://media.example/$name"
+            val request = ImageRequest.Builder(context).data(url).allowHardware(false).build()
+            val first = onMain { loader.execute(request) }
+            val kept = cache.openSnapshot(url)?.also { it.close() } != null
+            onMain { loader.execute(request) }
+            val failure = (first as? ErrorResult)?.throwable?.javaClass?.simpleName ?: "shown"
+            "$name: $failure, ${if (kept) "kept" else "evicted"}, $downloads download(s)"
+        }
+        loader.shutdown()
+
+        assertEquals(
+            listOf(
+                "header.jpg: IllegalStateException, evicted, 2 download(s)",
+                "half.jpg: shown, kept, 1 download(s)",
+                "header.png: IllegalStateException, evicted, 2 download(s)",
+                "half.png: shown, kept, 1 download(s)",
+                "header.webp: DecodeException, evicted, 2 download(s)",
+                "half.webp: DecodeException, evicted, 2 download(s)",
+                "header.gif: DecodeException, evicted, 2 download(s)",
+                "half.gif: DecodeException, evicted, 2 download(s)",
+            ),
+            outcomes,
+        )
+    }
+
+    private fun truncatedImages(): List<Pair<String, ByteArray>> {
+        val noise = Random(1)
+        val picture = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+            for (x in 0 until width) for (y in 0 until height) setPixel(x, y, noise.nextInt() or (0xFF shl 24))
+        }
+        val encoded = listOf(
+            "jpg" to Bitmap.CompressFormat.JPEG,
+            "png" to Bitmap.CompressFormat.PNG,
+            "webp" to Bitmap.CompressFormat.WEBP_LOSSY,
+        ).map { (name, format) -> name to ByteArrayOutputStream().also { picture.compress(format, 90, it) }.toByteArray() }
+        val gif = "gif" to Base64.getDecoder().decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+        return (encoded + gif).flatMap { (format, bytes) ->
+            listOf("header.$format" to bytes.copyOf(20), "half.$format" to bytes.copyOf(bytes.size / 2))
+        }
+    }
+
+    private fun <T> onMain(block: suspend () -> T): T {
+        val running = CoroutineScope(Dispatchers.IO).async { block() }
+        val deadline = System.nanoTime() + LOAD_TIMEOUT_NS
+        while (!running.isCompleted) {
+            check(System.nanoTime() < deadline) { "The image loader did not finish" }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(1)
+        }
+        return runBlocking { running.await() }
+    }
+
     private fun fail(cache: DiskCache, request: ImageRequest, failure: Throwable, fetcher: (ImageRequest) -> Fetcher? = { null }) {
         val listener = UndecodableImageEviction.factory(cache).create(request)
         fetcher(request)?.let { listener.fetched(request, it, served()) }
@@ -140,6 +234,8 @@ class UndecodableImageEvictionTest {
 
     private fun request(url: String) = ImageRequest.Builder(ApplicationProvider.getApplicationContext()).data(url).build()
 }
+
+private const val LOAD_TIMEOUT_NS = 20_000_000_000L
 
 internal fun decodeFailure(error: Int): Throwable =
     ImageDecoder.DecodeException::class.java

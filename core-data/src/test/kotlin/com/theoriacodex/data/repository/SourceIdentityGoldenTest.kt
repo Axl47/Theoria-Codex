@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
+import com.theoriacodex.data.storage.withoutRetiredKeys
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
@@ -15,7 +16,10 @@ import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
-import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -40,8 +44,11 @@ class SourceIdentityGoldenTest {
 
     private fun assertGolden(name: String, actual: String) {
         val expected = javaClass.classLoader.getResource("golden/source-identity/$name")?.readText()?.let { golden ->
-            assertTrue("$name lacks its retired keys", RETIRED_SETTING.containsMatchIn(golden))
-            golden.replace(RETIRED_SETTING, "")
+            val stored = DurableJson.parseToJsonElement(golden).jsonObject
+            assertEquals("$name is not the bytes its tree encodes to", golden, DurableJson.encodeToString(JsonElement.serializer(), stored))
+            val current = stored.withoutRetiredKeys()
+            assertNotEquals("$name lacks its retired keys", stored, current)
+            DurableJson.encodeToString(JsonElement.serializer(), current)
         }
         if (expected != actual) {
             val written = File("build/golden-actual/source-identity/$name").apply {
@@ -52,8 +59,6 @@ class SourceIdentityGoldenTest {
         }
     }
 }
-
-private val RETIRED_SETTING = Regex(""""(scenarioPreset":"[A-Z_]+"|viewerAutoRotateVideos":(true|false)),""")
 
 private val pixivCreator = CreatorProfile(SourceKey.PIXIV, "Artist", "3", "https://www.pixiv.net/users/3", "user:3")
 private val gelbooruCreator = CreatorProfile(SourceKey.GELBOORU, "uploader", "uploader", null, "user:uploader")

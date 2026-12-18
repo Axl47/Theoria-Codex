@@ -23,6 +23,7 @@ assemblies=()
 while read -r _ task _; do assemblies+=("$task"); done < <(owner_apks "$owner")
 ./gradlew "${assemblies[@]}" --console=plain > "$evidence/build.log" 2>&1 || { tail -n 40 "$evidence/build.log" >&2; exit 1; }
 verify_owner_apks "$owner"
+set_emulator_provider_access "$serial"
 while read -r package _ apk; do
   "${device[@]}" install -r -t "$apk" < /dev/null
   test_package="$package"
