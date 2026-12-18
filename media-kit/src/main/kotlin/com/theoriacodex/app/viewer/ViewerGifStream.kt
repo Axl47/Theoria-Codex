@@ -228,7 +228,7 @@ internal fun interface CompleteViewerGif {
     fun readWithinLimits(): ByteArray?
 }
 
-internal fun File.completeViewerGif() = CompleteViewerGif { inputStream().use { readViewerGifWithinLimitsOrNull(it, length()) } }
+internal fun File.asCompleteViewerGif() = CompleteViewerGif { inputStream().use { readViewerGifWithinLimitsOrNull(it, length()) } }
 
 private suspend fun followCurrentPage(stream: ViewerGifStream, current: Flow<Boolean>, start: MediaStart?) {
     var wasCurrent: Boolean? = null
@@ -253,7 +253,7 @@ internal class ViewerGifStream(
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
     constructor(lease: SpoolLease, idleTimeoutMs: Long = VIEWER_GIF_STREAM_IDLE_MS) : this(
-        lease.startPath(), { lease.view }, lease.views, lease::read, { lease.awaitComplete().completeViewerGif() }, idleTimeoutMs,
+        lease.startPath(), { lease.view }, lease.views, lease::read, { lease.awaitComplete().asCompleteViewerGif() }, idleTimeoutMs,
     ) {
         this.lease = lease
     }

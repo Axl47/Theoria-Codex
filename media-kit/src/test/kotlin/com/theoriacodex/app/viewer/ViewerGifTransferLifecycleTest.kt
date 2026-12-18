@@ -78,7 +78,7 @@ class ViewerGifTransferLifecycleTest {
                         }
                         copyPrefix(gifB, view, position, buffer, offset, length)
                     },
-                    awaitFile = { complete.await().completeViewerGif() },
+                    awaitFile = { complete.await().asCompleteViewerGif() },
                     clock = { 0L },
                 )
                 val load = async { streamDecoded(stream, MutableStateFlow(true), start = null, show = shown::add) { it } }
@@ -180,7 +180,7 @@ class ViewerGifTransferLifecycleTest {
             currentView = { views.value },
             views = views,
             readSpool = { view, position, buffer, offset, length -> copyPrefix(corrupt, view, position, buffer, offset, length) },
-            awaitFile = { ready.await().completeViewerGif() },
+            awaitFile = { ready.await().asCompleteViewerGif() },
             io = StandardTestDispatcher(testScheduler),
             clock = { 0L },
         )
@@ -266,7 +266,7 @@ class ViewerGifTransferLifecycleTest {
                     val bytes = if (view.transferId == 1L) corrupt else gifB
                     copyPrefix(bytes, view, position, buffer, offset, length)
                 },
-                awaitFile = { complete.await().completeViewerGif() },
+                awaitFile = { complete.await().asCompleteViewerGif() },
                 io = dispatcher,
                 clock = { testScheduler.currentTime },
             )
@@ -305,7 +305,7 @@ class ViewerGifTransferLifecycleTest {
                     val bytes = if (view.transferId == 1L) gifA else gifB
                     copyPrefix(bytes, view, position, buffer, offset, length)
                 },
-                awaitFile = { readComplete.await().completeViewerGif() },
+                awaitFile = { readComplete.await().asCompleteViewerGif() },
                 io = dispatcher,
                 clock = { testScheduler.currentTime },
             )
@@ -364,7 +364,7 @@ class ViewerGifTransferLifecycleTest {
                     val bytes = if (view.transferId == 1L) gifA else gifB
                     copyPrefix(bytes, view, position, buffer, offset, length)
                 },
-                awaitFile = { complete.await().completeViewerGif() },
+                awaitFile = { complete.await().asCompleteViewerGif() },
                 io = dispatcher,
                 clock = { testScheduler.currentTime },
             )
@@ -409,7 +409,7 @@ class ViewerGifTransferLifecycleTest {
                 currentView = { views.value },
                 views = views,
                 readSpool = { view, position, buffer, offset, length -> copyPrefix(steady, view, position, buffer, offset, length) },
-                awaitFile = { complete.await().completeViewerGif() },
+                awaitFile = { complete.await().asCompleteViewerGif() },
                 io = dispatcher,
                 clock = { testScheduler.currentTime },
             )
@@ -482,7 +482,7 @@ class ViewerGifTransferLifecycleTest {
                         }
                         copyPrefix(currentBytes, view, position, buffer, offset, length)
                     },
-                    awaitFile = { complete.await().completeViewerGif() },
+                    awaitFile = { complete.await().asCompleteViewerGif() },
                     idleTimeoutMs = RANDOM_IDLE_MS,
                     io = dispatcher,
                     clock = { testScheduler.currentTime },

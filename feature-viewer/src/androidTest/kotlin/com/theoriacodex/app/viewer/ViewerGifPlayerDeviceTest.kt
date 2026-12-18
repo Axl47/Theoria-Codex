@@ -131,8 +131,8 @@ class ViewerGifPlayerDeviceTest {
             shown = now
         }
 
-        val loops = loopStarts.zipWithNext { first, next -> next - first }
-        loops.forEach { assertEquals("loops took $loops ms, Movie plays one in $movieLoopMs ms", movieLoopMs.toDouble(), it.toDouble(), PACE_TOLERANCE_MS) }
+        val loopLengths = loopStarts.zipWithNext { first, next -> next - first }
+        loopLengths.forEach { assertEquals("loops took $loopLengths ms, Movie plays one in $movieLoopMs ms", movieLoopMs.toDouble(), it.toDouble(), PACE_TOLERANCE_MS) }
     }
 
     private fun solid(index: Int, delayCentiseconds: Int = 30, graphicControl: Boolean = true) = FixtureFrame(
