@@ -53,9 +53,9 @@ class SavedSearchesCodexViewModel(
         runtime = settings.runtime
         this.profileId = profileId
         if (!changed) return
-        val enabled = settings.runtime.enabledSources.intersect(sources)
+        val allowed = loader.sourcesOf(selected)
         val key = profileId?.let { KeptShelfKey.of(it, selected.map { entry -> "${entry.id}\t${entry.search.replayKey()}" }) }
-        feed.reset(entries.map(::SavedSearchBranch), key) { it.id.source in enabled }
+        feed.reset(entries.map(::SavedSearchBranch), key) { it.id.source in allowed }
     }
 
     override fun keptScrolled() = feed.keptScrolled()

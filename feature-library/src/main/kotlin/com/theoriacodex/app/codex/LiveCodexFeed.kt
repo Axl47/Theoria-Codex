@@ -102,8 +102,8 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
     private var generation = 0L
     private var coverPostId: PostId? = null
     private var loadedAt: Long? = null
-    private var keptBranches: Map<String, B>? = null
-    private var keptLoadedAt: Long? = null
+    private var previousBranches: Map<String, B>? = null
+    private var previousLoadedAt: Long? = null
     private var refreshErrors = emptyMap<String, String>()
     private var refreshes = 0
     private val loadedOnce = mutableSetOf<String>()
@@ -148,7 +148,7 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
         related.clear("live codex reset")
         generation++
         coverPostId = null
-        keptBranches = null
+        previousBranches = null
         refreshErrors = emptyMap()
         loadedOnce.clear()
         slots.clear()
@@ -163,9 +163,9 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
 
     fun reload(initial: List<B>, only: Set<String>? = null) {
         val fresh = initial.filter { only == null || it.id in only }
-        if (keptBranches != null || fresh.isEmpty()) return
-        keptBranches = LinkedHashMap(branches)
-        keptLoadedAt = loadedAt
+        if (previousBranches != null || fresh.isEmpty()) return
+        previousBranches = LinkedHashMap(branches)
+        previousLoadedAt = loadedAt
         if (only == null) pagedMore = false
         job?.cancel()
         related.clear("live codex reloaded")
@@ -194,7 +194,7 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
         if (ids.isEmpty()) return
         val admitted = ++generation
         batch = slots.values.maxOfOrNull(FeedSlot::batch)?.plus(1) ?: 0
-        mutableState.value = state.value.copy(loading = true, refreshing = keptBranches != null, generation = generation)
+        mutableState.value = state.value.copy(loading = true, refreshing = previousBranches != null, generation = generation)
         job = scope.launch {
             val wait = if (initial && kept.key != null) launch { waitForKeptAnswers(admitted) } else null
             try {
@@ -208,19 +208,19 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
     }
 
     private suspend fun settle(admitted: Long, ids: List<String>, initial: Boolean, reloading: Boolean) {
-        settleKept(final = true)
         if (reloading) {
             finishReload(admitted, ids)
         } else {
+            settleKept(final = true)
             publish(loading = true)
             cacheFirstPost(admitted, root = initial)
         }
     }
 
     private fun end(reloading: Boolean, firstPage: Boolean) {
-        if (reloading) keptBranches = null
+        if (reloading) previousBranches = null
         publish(loading = false)
-        if (firstPage && !pagedMore && answered(final = true)) rememberPage()
+        if (firstPage && !pagedMore && refreshErrors.isEmpty() && answered(final = true)) rememberPage()
     }
 
     private suspend fun fetchBranch(id: String, retry: Boolean, admitted: Long, progressive: Boolean) {
@@ -236,12 +236,13 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
     }
 
     private suspend fun finishReload(admitted: Long, reloaded: List<String>) {
-        refreshes++
-        val previous = keptBranches.orEmpty()
+        val previous = previousBranches.orEmpty()
         val failed = reloaded.filter { id -> id in previous && branches.getValue(id).run { posts.isEmpty() && error != null } }
         refreshErrors = failed.associateWith { id -> checkNotNull(branches.getValue(id).error) }
         failed.forEach { branches[it] = previous.getValue(it) }
-        if (reloaded.any { branches.getValue(it).error != null } || failed.isNotEmpty()) loadedAt = keptLoadedAt
+        settleKept(final = true)
+        if (!kept.shows) refreshes++
+        if (reloaded.any { branches.getValue(it).error != null } || failed.isNotEmpty()) loadedAt = previousLoadedAt
         if (reloaded.any { branches.getValue(it).error == null }) kept.forgetLeft()
         val unchanged = branches.keys - reloaded.toSet() + failed
         slots.keys.retainAll(unchanged.flatMapTo(kept.left.mapTo(HashSet(), Post::id)) { id -> branches.getValue(id).posts.map(Post::id) })
@@ -251,16 +252,23 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
     }
 
     fun keptScrolled() {
-        if (kept.scrolled()) mutableState.value = state.value.copy(kept = kept.page)
+        if (!kept.scrolled()) return
+        if (previousBranches == null && settleKept(final = false)) {
+            publish(state.value.loading)
+            val admitted = generation
+            scope.launch { cacheFirstPost(admitted, root = true) }
+        } else {
+            mutableState.value = state.value.copy(kept = kept.page)
+        }
     }
 
     private fun readKept(key: KeptShelfKey) {
         scope.launch {
             val posts = keptPage.load(key)
             kept.read(key, posts, admitted = !answered(final = !state.value.loading))
-            if (!kept.shows) return@launch
+            if (kept.page == CachedFirstPage.NONE) return@launch
             learnKept(posts)
-            mutableState.value = keptState(state.value.loading)
+            if (kept.shows) mutableState.value = keptState(state.value.loading)
         }
     }
 
@@ -301,12 +309,12 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
     }
 
     private fun keptState(loading: Boolean): LiveCodexFeedState {
-        val errors = if (loading) emptyMap() else branches.values.mapNotNull { branch -> branch.error?.let { branch.id to it } }.toMap()
-        val grouped = kept.visible.groupedByFile()
+        val errors = if (loading) emptyMap() else errors(loadErrors())
+        val grouped = kept.visible.sortedWith(feedOrder()).groupedByFile()
         return LiveCodexFeedState(
-            posts = grouped.kept.sortedWith(feedOrder()),
+            posts = grouped.kept,
             loading = loading,
-            refreshing = loading && keptBranches != null,
+            refreshing = loading && previousBranches != null,
             refreshes = refreshes,
             errors = errors,
             refreshFailedOnly = errors.isNotEmpty(),
@@ -340,12 +348,12 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
         val posts = grouped.kept
         posts.forEach { post -> slots.getOrPut(post.id) { FeedSlot(batch, post.createdAtEpochMs) } }
         if (posts.isNotEmpty()) kept.end()
-        val loadErrors = branches.values.mapNotNull { branch -> branch.error?.let { branch.id to it } }.toMap()
-        val errors = loadErrors + refreshErrors.filterKeys { it in branches }
+        val loadErrors = loadErrors()
+        val errors = errors(loadErrors)
         mutableState.value = LiveCodexFeedState(
             posts = posts.sortedWith(feedOrder()),
             loading = loading,
-            refreshing = loading && keptBranches != null,
+            refreshing = loading && previousBranches != null,
             refreshes = refreshes,
             canLoadMore = branches.values.any { it.canLoadMore },
             errors = errors,
@@ -355,6 +363,10 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
             represents = grouped.folded,
         )
     }
+
+    private fun loadErrors() = branches.values.mapNotNull { branch -> branch.error?.let { branch.id to it } }.toMap()
+
+    private fun errors(loadErrors: Map<String, String>) = loadErrors + refreshErrors.filterKeys { it in branches }
 
     private fun feedOrder(): Comparator<Post> {
         val slot = { post: Post -> slots[post.id] ?: FeedSlot(0, post.createdAtEpochMs) }

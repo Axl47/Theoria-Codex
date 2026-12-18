@@ -171,6 +171,81 @@ class LiveCodexKeptPageTest {
         assertEquals(CachedFirstPage.NONE, feed.state.value.kept)
     }
 
+    @Test fun `a reload during the wait that fails keeps the kept page with a refresh failure until Retry answers (ADR 0337)`() = runTest {
+        val kept = FakeKeptPage(main to listOf(post("k1", 50)))
+        var phase = 0
+        val feed = controller(kept) { id, _ ->
+            when (phase) {
+                0 -> delay(60_000)
+                1 -> throw IOException("down")
+            }
+            listOf(post("f-$id", 100))
+        }
+        feed.reset(branches("a", "b"), main)
+        advanceTimeBy(1_000)
+        phase = 1
+        feed.reload(branches("a", "b"))
+        advanceUntilIdle()
+        assertEquals(listOf("k1"), feed.ids())
+        assertEquals(setOf("a", "b"), feed.state.value.errors.keys)
+        assertTrue(feed.state.value.refreshFailedOnly)
+        assertEquals(0, feed.state.value.refreshes)
+        assertTrue(kept.writes.isEmpty())
+        phase = 2
+        feed.retry(branches("a", "b"))
+        advanceUntilIdle()
+        assertEquals(setOf("f-a", "f-b"), feed.ids().toSet())
+        assertEquals(CachedFirstPage.NONE, feed.state.value.kept)
+    }
+
+    @Test fun `a failed reload settles the kept page on the posts that answered before it (ADR 0337)`() = runTest {
+        val kept = FakeKeptPage(main to listOf(post("k1", 50)))
+        var reloaded = false
+        val feed = controller(kept) { id, _ ->
+            if (reloaded) throw IOException("down")
+            delay(if (id == "a") 100 else 60_000)
+            listOf(post("f-$id", 100))
+        }
+        feed.reset(branches("a", "b"), main)
+        advanceTimeBy(1_000)
+        assertEquals(listOf("k1"), feed.ids())
+        reloaded = true
+        feed.reload(branches("a", "b"))
+        advanceUntilIdle()
+        assertEquals(listOf("f-a"), feed.ids())
+        assertEquals(CachedFirstPage.NONE, feed.state.value.kept)
+        assertEquals(setOf("a", "b"), feed.state.value.errors.keys)
+        assertTrue(kept.writes.isEmpty())
+    }
+
+    @Test fun `scrolling after a branch answered settles the kept page at once (ADR 0337)`() = runTest {
+        val feed = controller(FakeKeptPage(main to listOf(post("k1", 50)))) { id, _ -> delay(if (id == "a") 100 else 60_000); listOf(post("f-$id", 100)) }
+        feed.reset(branches("a", "b"), main)
+        advanceTimeBy(1_000)
+        assertEquals(listOf("k1"), feed.ids())
+        feed.keptScrolled()
+        assertEquals(listOf("k1", "f-a"), feed.ids())
+        assertTrue(feed.state.value.loading)
+    }
+
+    @Test fun `a pull to refresh that fails after more pages loaded writes nothing (ADR 0337)`() = runTest {
+        val kept = FakeKeptPage()
+        var down = false
+        val feed = controller(kept) { id, token ->
+            if (down) throw IOException("down")
+            listOf(post("f-$id-${token ?: "0"}", 100L - (token?.toLong() ?: 0)))
+        }
+        feed.reset(branches("a"), main)
+        advanceUntilIdle()
+        feed.loadMore()
+        advanceUntilIdle()
+        down = true
+        feed.reload(branches("a"))
+        advanceUntilIdle()
+        assertEquals(listOf("f-a-0", "f-a-1"), feed.ids())
+        assertEquals(listOf(listOf("f-a-0")), kept.writes.map { (_, posts) -> posts.map { it.id.sourcePostId } })
+    }
+
     @Test fun `a retry after more pages loaded does not overwrite the kept first page (ADR 0337)`() = runTest {
         val kept = FakeKeptPage()
         var failNext = false

@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -45,9 +46,10 @@ fun ShowNewestAfterRefresh(owner: LiveCodexFeedOwner, scrollToStart: suspend () 
 
 @Composable
 fun KeepScrolledKeptPage(owner: LiveCodexFeedOwner, scrolledPastStart: () -> Boolean) {
+    val scrolled by rememberUpdatedState(scrolledPastStart)
     if (owner.state.collectAsStateWithLifecycle().value.kept != CachedFirstPage.SHOWN) return
     LaunchedEffect(owner) {
-        snapshotFlow(scrolledPastStart).first { it }
+        snapshotFlow { scrolled() }.first { it }
         owner.keptScrolled()
     }
 }
