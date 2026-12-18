@@ -4,6 +4,7 @@ import com.theoriacodex.app.media.isLikelyImageLocation
 import com.theoriacodex.app.viewer.ViewerPlaybackProgress
 import com.theoriacodex.app.viewer.ViewerPageFraction
 import com.theoriacodex.app.viewer.ViewerSeries
+import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.viewer.ViewerStripMark
 import com.theoriacodex.app.viewer.decodeViewerPostId
 import com.theoriacodex.app.viewer.encodeViewerPostId
@@ -34,10 +35,13 @@ import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesSource
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -144,6 +148,25 @@ class SeriesReaderTest {
         assertEquals(GalleryReadingMode.LEFT_TO_RIGHT, mode(webtoon.copy(readingMode = GalleryReadingMode.LEFT_TO_RIGHT)))
         val paired = reader(webtoon.copy(pageLayout = PageLayout.SPREAD)).session(id, "/c1")?.series as ViewerSeries.Reading
         assertEquals(PageLayout.SPREAD, paired.pageLayout)
+    }
+
+    @Test
+    fun `a viewer rebuilt after a pick reads the series' latest choices first, and never another series' choices`() = runTest {
+        val stored = StoredSeries(Series(id, "Title"), readingMode = GalleryReadingMode.LEFT_TO_RIGHT)
+        val reader = SeriesReader(dependencies(StoredOnly(stored, listOf(chapter)), sources = { error("No extension may load") }))
+        val session = checkNotNull(reader.session(id, "/c1"))
+        val sessions = MutableStateFlow<ViewerSession?>(session)
+        val choices = SeriesViewerChoices(reader, sessions, backgroundScope)
+        runCurrent()
+
+        reader.setPageLayout(session, PageLayout.SPREAD)
+        reader.setReadingMode(session, GalleryReadingMode.RIGHT_TO_LEFT)
+        runCurrent()
+        assertEquals(SeriesChoices(session.context.queryHash, GalleryReadingMode.RIGHT_TO_LEFT, PageLayout.SPREAD), choices.latest.first())
+
+        val other = session.copy(context = session.context.copy(queryHash = "series:other"))
+        assertEquals(SeriesChoices("series:other", GalleryReadingMode.LEFT_TO_RIGHT, PageLayout.SINGLE), choices.shownFor(other))
+        choices.close()
     }
 
     @Test fun `a session names each chapter and the numbers missing before it, not ones the source lists (ADR 0312)`() = runTest {
