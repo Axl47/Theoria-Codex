@@ -27,6 +27,17 @@ class ForYouLaneControlsJourneyTest : AppJourneyFixture() {
         assertEquals(lane, origin())
     }
 
+    @Test
+    fun snoozeTakesTheLaneOffTheCardAndSavesItForToday() {
+        openDeck()
+        val lane = checkNotNull(origin())
+        longPress(compose.onNodeWithTag(FOR_YOU_ORIGIN_TAG))
+        waitFor("the menu offers Snooze for today") { compose.onAllNodesWithText("Snooze for today").fetchSemanticsNodes().isNotEmpty() }
+        activate(compose.onNodeWithText("Snooze for today"))
+        waitFor("the snooze is saved") { dials().snoozed.isNotEmpty() }
+        waitFor("the card no longer names the snoozed lane") { origin() != lane }
+    }
+
     private fun openDeck() {
         launch()
         tab("For You")

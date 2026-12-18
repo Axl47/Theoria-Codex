@@ -7,6 +7,7 @@ import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancell
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.sources.http.isRateLimitHold
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -232,6 +233,7 @@ class OfflineMediaCoordinator(
         var settled = 0
         var drained = false
         val failed = linkedSetOf<PostId>()
+        var rateLimited = false
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -240,7 +242,7 @@ class OfflineMediaCoordinator(
                     pending.getOrNull(settled).also { next ->
                         if (next == null) {
                             drained = true
-                            update(owner, OfflineMediaJob(pending.size, completed, failed, isRunning = false))
+                            update(owner, OfflineMediaJob(pending.size, completed, failed, isRunning = false, rateLimited = rateLimited))
                             active.remove(owner)
                         }
                     }
@@ -248,18 +250,19 @@ class OfflineMediaCoordinator(
                 runCatchingExceptionsPreservingCancellation {
                     savePost(post, owner)
                     completed++
-                }.onFailure {
+                }.onFailure { failure ->
                     failed += post.id
+                    rateLimited = rateLimited || failure.isRateLimitHold
                 }
                 settled++
                 checkpoint()
                 synchronized(lock) {
-                    update(owner, OfflineMediaJob(requests[owner].orEmpty().size, completed, failed.toSet()))
+                    update(owner, OfflineMediaJob(requests[owner].orEmpty().size, completed, failed.toSet(), rateLimited = rateLimited))
                 }
             }
         } finally {
             if (!drained) synchronized(lock) {
-                update(owner, OfflineMediaJob(requests[owner].orEmpty().size, completed, failed, isRunning = false, isCancelled = true))
+                update(owner, OfflineMediaJob(requests[owner].orEmpty().size, completed, failed, isRunning = false, isCancelled = true, rateLimited = rateLimited))
             }
             com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation { checkpoint() }
         }
@@ -275,9 +278,13 @@ data class OfflineMediaJob(
     val isRunning: Boolean = true,
     val isCancelled: Boolean = false,
     val failureReason: String? = null,
+    val rateLimited: Boolean = false,
 ) {
-    val failureMessage: String? get() = failureReason ?: if (failedPosts.isEmpty()) null else
-        "Some posts could not be saved. Check your connection and download preferences, then retry."
+    val failureMessage: String? get() = failureReason ?: when {
+        failedPosts.isEmpty() -> null
+        rateLimited -> "Some posts could not be saved because a site is limiting requests. Retry later."
+        else -> "Some posts could not be saved. Check your connection and download preferences, then retry."
+    }
 }
 
 class OfflineAwareCacheRepository(

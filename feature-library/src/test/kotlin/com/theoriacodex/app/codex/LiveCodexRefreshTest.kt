@@ -25,7 +25,7 @@ import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
 import com.theoriacodex.app.search.searchCardTestTag
-import com.theoriacodex.app.search.state.CachedFirstPage
+import com.theoriacodex.app.feed.CachedFirstPage
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.data.repository.CodexSortMode

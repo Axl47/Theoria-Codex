@@ -11,6 +11,7 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.app.network.appHttpClients
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.standingDownWhileHeld
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -99,7 +100,7 @@ suspend fun downloadMediaFile(
     client: OkHttpClient,
 ) {
     withContext(Dispatchers.IO) {
-        client.withResponse(mediaRequest(url, headers)) { response ->
+        client.withResponse(mediaRequest(url, headers).newBuilder().standingDownWhileHeld().build()) { response ->
             writeWholeMedia(response, destination, maxBytes, checkedMediaLength(response, maxBytes))
         }
     }
