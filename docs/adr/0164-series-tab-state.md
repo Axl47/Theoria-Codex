@@ -21,7 +21,7 @@ Source calls are slow, sources and extensions can change while answers are in fl
 
 ## Consequences
 
-Anything new that must survive process death goes through the saved-state handle; everything else is expected to restart. `SeriesTabViewModel.state` follows its listings one dispatch later, which on the main dispatcher is the same call.
+Anything new that must survive process death goes through the saved-state handle; everything else is expected to restart. `SeriesTabViewModel.state` is rebuilt from the current query, sources and listings whenever one of them changes, and shows a listing only while its source is one of those and, for a search row, its query is the one searched; no emission pairs a query or source with another's answer.
 
 ## Applies to
 

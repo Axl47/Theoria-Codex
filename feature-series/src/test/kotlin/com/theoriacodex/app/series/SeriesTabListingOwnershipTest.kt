@@ -15,7 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -32,8 +34,8 @@ class SeriesTabListingOwnershipTest {
 
     @Test
     fun answersArrivingInAnyOrderOnlyEverShowUnderTheQueryThatAskedForThem_adr_0164() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         repeat(SEEDS) { seed ->
+            Dispatchers.setMain(if (seed % 2 == 0) StandardTestDispatcher(testScheduler) else UnconfinedTestDispatcher(testScheduler))
             val random = Random(seed)
             val waiting = mutableListOf<CompletableDeferred<Boolean>>()
             val instances = mutableMapOf<String, Int>()
@@ -43,13 +45,26 @@ class SeriesTabListingOwnershipTest {
             val viewModel = SeriesTabViewModel(NothingStored, { on }, changed) { _, _ -> NOTHING_CHECKED }
             advanceUntilIdle()
             val trail = mutableListOf<String>()
+            val emitted = mutableListOf<SeriesTabState>()
+            val collecting = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect(emitted::add) }
+            var searched = ""
+            fun assertEveryEmission() {
+                emitted.forEach { assertOwnAnswers("seed $seed: $trail", it) }
+                emitted.clear()
+            }
             fun key() = SourceKey.parseOrThrow(listOf(FIRST, SECOND).random(random))
             fun answerOne() {
                 if (waiting.isNotEmpty()) waiting.removeAt(random.nextInt(waiting.size)).complete(random.nextInt(5) > 0)
             }
             val moves: List<Pair<String, () -> Unit>> = listOf(
-                "search" to { viewModel.search(listOf("one", "two", "").random(random)) },
-                "clear" to { viewModel.clearSearch() },
+                "search" to {
+                    searched = listOf("one", "two", "").random(random)
+                    viewModel.search(searched)
+                },
+                "clear" to {
+                    searched = ""
+                    viewModel.clearSearch()
+                },
                 "retry search" to { viewModel.retrySearch(key()) },
                 "search more" to { viewModel.searchMore(key()) },
                 "browse" to { viewModel.browse(key()) },
@@ -83,7 +98,7 @@ class SeriesTabListingOwnershipTest {
                     move()
                 }
                 if (random.nextBoolean()) advanceUntilIdle()
-                assertOwnAnswers("seed $seed: $trail", viewModel.state.value)
+                assertEveryEmission()
             }
             advanceUntilIdle()
             while (waiting.isNotEmpty()) {
@@ -91,8 +106,11 @@ class SeriesTabListingOwnershipTest {
                 advanceUntilIdle()
             }
 
+            assertEveryEmission()
+            collecting.cancel()
             val state = viewModel.state.value
-            assertOwnAnswers("seed $seed: $trail", state)
+            assertEquals("seed $seed: $trail", searched, state.searchQuery)
+            assertEquals("seed $seed: $trail", on, state.sources)
             val stuck = state.listings().filter { (listing, _) ->
                 listing.listing == SeriesListing.Loading || (listing.listing as? SeriesListing.Loaded)?.loadingMore == true
             }
