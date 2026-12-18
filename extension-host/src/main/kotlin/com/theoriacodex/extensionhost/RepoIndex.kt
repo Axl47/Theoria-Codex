@@ -6,13 +6,13 @@ import com.theoriacodex.domain.series.extensionSourceKey
 import java.io.ByteArrayInputStream
 import java.util.zip.GZIPInputStream
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
+import kotlinx.serialization.serializer
 
 data class RepoIndex(val name: String, val signingKey: String, val extensions: List<IndexedExtension>)
 
@@ -49,7 +49,7 @@ internal object RepoReader {
                 read(address.removeSuffix("/index.min.json") + "/repo.json", get, followed)
             }
             '{' -> {
-                val repo = json.decodeFromString(LegacyRepo.serializer(), body.decodeToString())
+                val repo = json.decodeFromString(serializer<LegacyRepo>(), body.decodeToString())
                 val next = repo.indexV2
                 if (next != null && !followed) return read(next, get, followed = true)
                 val folder = address.substringBeforeLast('/')
@@ -57,18 +57,20 @@ internal object RepoReader {
                 RepoIndex(repo.meta.name, repo.meta.signingKeyFingerprint.lowercase(), list.map { it.indexed(folder) })
             }
             else -> {
-                val anime = runCatching { protoStore(body, AnimeEntry.serializer(), get) }
-                    .onFailure { if (it !is SerializationException && it !is IllegalArgumentException) throw it }
-                    .getOrNull()
-                val store = anime?.takeUnless { (_, _, entries) -> entries.any { '.' in it.extensionLib } } ?: protoStore(body, MangaEntry.serializer(), get)
+                val anime = try {
+                    protoStore<AnimeEntry>(body, get)
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+                val store = anime?.takeUnless { (_, _, entries) -> entries.any { '.' in it.extensionLib } } ?: protoStore<MangaEntry>(body, get)
                 RepoIndex(store.first, store.second.lowercase(), store.third.map(ProtoEntry::indexed))
             }
         }
     }
 
-    private suspend fun <E : ProtoEntry> protoStore(body: ByteArray, entry: KSerializer<E>, get: suspend (String) -> ByteArray): Triple<String, String, List<E>> {
-        val store = protobuf.decodeFromByteArray(ProtoStore.serializer(entry), body)
-        val list = store.extensionList ?: store.extensionListUrl?.let { protobuf.decodeFromByteArray(ProtoList.serializer(entry), gunzipped(get(it))) }
+    private suspend inline fun <reified E : ProtoEntry> protoStore(body: ByteArray, get: suspend (String) -> ByteArray): Triple<String, String, List<E>> {
+        val store = protobuf.decodeFromByteArray(serializer<ProtoStore<E>>(), body)
+        val list = store.extensionList ?: store.extensionListUrl?.let { protobuf.decodeFromByteArray(serializer<ProtoList<E>>(), gunzipped(get(it))) }
             ?: throw SerializationException("The repo lists no extensions")
         return Triple(store.name, store.signingKey, list.extensions)
     }
@@ -80,7 +82,7 @@ internal object RepoReader {
     private const val GZIP_SECOND = 0x8b.toByte()
     private val json = Json { ignoreUnknownKeys = true }
     private val protobuf = ProtoBuf
-    private val LegacyList = kotlinx.serialization.builtins.ListSerializer(LegacyExtension.serializer())
+    private val LegacyList = kotlinx.serialization.builtins.ListSerializer(serializer<LegacyExtension>())
 }
 
 private const val ANIYOMI_LABEL = "Aniyomi: "
