@@ -24,11 +24,28 @@ private fun parseJsonOrNull(body: String): JsonElement? {
 private fun malformedJson(message: String): Nothing =
     throw SourceAdapterException(reason = SourceFailureReason.PARSE, message = message)
 
+internal fun JsonElement?.asLongOrNull(): Long? {
+    val primitive = (this as? JsonPrimitive)?.takeUnless { it is JsonNull } ?: return null
+    if (primitive.isString) return primitive.content.trim().toLongOrNull()
+    return primitive.content.toLongOrNull()
+        ?: primitive.content.toDoubleOrNull()
+            ?.takeIf { value -> value >= Long.MIN_VALUE && value < Long.MAX_VALUE }
+            ?.toLong()
+}
+
 internal fun JsonObject.stringValue(name: String): String? = get(name).asStringOrNull()
 
 internal fun JsonObject.intValue(name: String): Int? = get(name).asIntOrNull()
 
+internal fun JsonObject.longValue(name: String): Long? = get(name).asLongOrNull()
+
 internal fun JsonObject.optionalJsonArray(name: String): JsonArray? = get(name) as? JsonArray
+
+internal fun JsonObject.optionalJsonObject(name: String): JsonObject? = get(name) as? JsonObject
+
+internal fun JsonObject.objects(name: String): List<JsonObject> = optionalJsonArray(name).objects()
+
+internal fun JsonArray?.objects(): List<JsonObject> = orEmpty().filterIsInstance<JsonObject>()
 
 internal fun JsonElement?.asStringOrNull(): String? = (this as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content
 
