@@ -443,6 +443,7 @@ private fun ViewerUiState.selectMedia(mediaIndex: Int): ViewerReduction {
     val selected = mediaIndex.coerceInMedia(page.media)
     val updatedPage = page.copy(
         selectedMediaIndex = selected,
+        readThrough = page.readThrough.takeIf { selected == page.selectedMediaIndex },
         pendingMediaIndex = mediaIndex.takeIf {
             it > page.media.lastIndex && page.resolution.status != ViewerResolutionStatus.NOT_REQUIRED &&
                 page.resolution.status != ViewerResolutionStatus.RESOLVED
@@ -578,7 +579,7 @@ internal fun ViewerUiState.requestResolution(session: ViewerSessionIdentity, pos
 
 private fun ViewerUiState.recordReadThrough(action: ViewerAction.ReadThrough): ViewerUiState = copy(
     pages = pages.map { page ->
-        val further = action.read.selected == page.selectedMediaIndex && action.read.last > page.readThroughIndex
+        val further = action.read.selected == page.selectedMediaIndex && action.read.last in page.readThroughIndex + 1..page.media.lastIndex
         if (page.post.id == action.postId && further) page.copy(readThrough = action.read) else page
     },
 )
@@ -619,7 +620,7 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
 }
 
 private fun ViewerPageState.withPageFacts(previous: ViewerPageState): ViewerPageState = copy(
-    readThrough = previous.readThrough,
+    readThrough = previous.readThrough?.takeIf { it.last <= media.lastIndex },
     media = media.map { media ->
         previous.media.firstOrNull { it.key == media.key }?.let { media.copy(shape = it.shape, everFailed = it.everFailed) } ?: media
     },

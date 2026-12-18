@@ -16,6 +16,7 @@ import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.viewer.state.ViewerUiState
+import com.theoriacodex.app.viewer.state.readThroughIndex
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
@@ -171,6 +172,17 @@ class ViewerSpreadTest {
         assertEquals(listOf(true, true, true, true), requests.map { it.recordShape })
         val single = viewerPrefetchAction(state.value.pages, state.value.currentMedia?.key, swipeTarget = null).requests
         assertTrue(single.none { it.recordShape })
+    }
+
+    @Test
+    fun `moving off a read pair drops its record (ADR 0342)`() {
+        show(widths = listOf(40, 40, 40, 40), layout = PageLayout.SPREAD)
+        compose.waitUntilSettled(5_000) { read.lastOrNull() == 2 }
+        compose.runOnIdle {
+            state.onAction(ViewerAction.SelectMedia(2))
+            state.onAction(ViewerAction.SelectMedia(0))
+            assertEquals(0, state.value.currentPage?.readThroughIndex)
+        }
     }
 
     private fun fail(page: Int) {

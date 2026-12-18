@@ -185,9 +185,10 @@ internal class ViewerPrefetchCoordinator(
 }
 
 private fun ViewerUiState.isAhead(key: ViewerMediaKey): Boolean {
-    val page = pages.indexOfFirst { it.post.id == key.postId }
-    val selected = currentPage?.selectedMediaIndex ?: return false
-    return page > currentPageIndex || page == currentPageIndex && key.mediaIndex > selected
+    val page = currentPage ?: return false
+    if (page.post.id == key.postId) return key.mediaIndex > page.selectedMediaIndex
+    val navigation = viewerPostNavigation(this)
+    return navigation.pages.indexOfFirst { it.post.id == key.postId } > navigation.currentIndex
 }
 
 private data class ViewerPrefetchTarget(val key: ViewerMediaKey, val streamLabel: String?, val metered: Boolean)

@@ -218,7 +218,7 @@ private fun ViewerPostPage(
         return ViewerVerticalPostPage(postPage, pageState, frame, screen, controls, swipe, dismissDrag, readReturnProgress, host, config)
     }
     val knownDurationMs by remember(post, host.durations) { host.durations.observe(post) }.collectAsStateWithLifecycle(null)
-    val units = rememberViewerUnits(pageState, config.shownPageLayout(post.id, frame.isLandscape), swipe.settling || swipe.dragging)
+    val units = rememberViewerUnits(pageState, config.shownPageLayout(pageState, frame.uiState.series, frame.isLandscape), swipe.settling || swipe.dragging)
     val plan = config.mediaPagerPlan(pageState, units, postPage, frame, screen)
     val mediaPagerState = rememberMediaPager(screen, post.id, units, plan, swiping = swipe.settling || swipe.dragging)
     ViewerPostPageEffects(postPage, post, pageState, units, plan.restingPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)

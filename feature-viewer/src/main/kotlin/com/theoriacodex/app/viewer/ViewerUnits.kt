@@ -7,8 +7,8 @@ import androidx.compose.runtime.remember
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaState
 import com.theoriacodex.app.viewer.state.ViewerPageState
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
-import com.theoriacodex.domain.model.PostId
 
 internal class ViewerMediaPager(val state: PagerState, val units: ViewerUnits)
 
@@ -46,8 +46,8 @@ internal fun unitsOf(page: ViewerPageState?): ViewerUnits = viewerUnits(page?.me
 internal fun viewerUnits(page: ViewerPageState, layout: PageLayout): ViewerUnits =
     viewerUnits(page.media.size, layout) { pairable(page.media[it]) }
 
-internal fun ViewerScreenConfig.shownPageLayout(postId: PostId, landscape: Boolean): PageLayout =
-    pageLayouts[postId]?.takeIf { landscape } ?: PageLayout.SINGLE
+internal fun ViewerScreenConfig.shownPageLayout(page: ViewerPageState, series: ViewerSeries?, landscape: Boolean): PageLayout =
+    pageLayouts[page.post.id]?.takeIf { landscape && readingModeOf(page, series) != GalleryReadingMode.VERTICAL } ?: PageLayout.SINGLE
 
 private const val PORTRAIT_MAX_ASPECT_RATIO = 1f
 

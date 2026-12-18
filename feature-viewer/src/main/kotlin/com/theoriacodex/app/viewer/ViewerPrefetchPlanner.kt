@@ -33,14 +33,14 @@ internal fun planAdjacentViewerPrefetch(
     current: ViewerMediaKey?,
     leftCount: Int = VIEWER_PREFETCH_LEFT_COUNT,
     rightCount: Int = VIEWER_PREFETCH_RIGHT_COUNT,
-    pageLayout: (ViewerPageState) -> PageLayout = { PageLayout.SINGLE },
-): List<ViewerMediaKey> {
+): List<ViewerMediaKey> = pages.screens { PageLayout.SINGLE }.neighboursOf(current, leftCount, rightCount)
+
+private fun List<List<ViewerMediaState>>.neighboursOf(current: ViewerMediaKey?, leftCount: Int, rightCount: Int): List<ViewerMediaKey> {
     if (current == null || leftCount < 0 || rightCount < 0) return emptyList()
-    val screens = pages.screens(pageLayout)
-    val currentScreen = screens.screenOf(current)
+    val currentScreen = screenOf(current)
     if (currentScreen < 0) return emptyList()
 
-    fun neighbours(offset: Int) = screens.getOrNull(currentScreen + offset).orEmpty().filterNot { media ->
+    fun neighbours(offset: Int) = getOrNull(currentScreen + offset).orEmpty().filterNot { media ->
         (media.kind == ViewerMediaKind.VIDEO || media.kind == ViewerMediaKind.UGOIRA) &&
             abs(offset) > VIEWER_VIDEO_PREFETCH_DISTANCE
     }.map(ViewerMediaState::key)
@@ -68,7 +68,7 @@ fun viewerPrefetchAction(
     val vertical = current?.let(::pageWidthPx) != null
     val rightCount = if (vertical) VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT else VIEWER_PREFETCH_RIGHT_COUNT
     val targets = swipeTarget?.let { target -> screens.getOrNull(screens.screenOf(target))?.map(ViewerMediaState::key) ?: listOf(target) }
-    val keys = (targets.orEmpty() + planAdjacentViewerPrefetch(pages, current, rightCount = rightCount, pageLayout = pageLayout)).distinct()
+    val keys = (targets.orEmpty() + screens.neighboursOf(current, VIEWER_PREFETCH_LEFT_COUNT, rightCount)).distinct()
     return ViewerAction.QueuePrefetch(
         keys.map { key ->
             val screen = screens.screenOf(key)
