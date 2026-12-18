@@ -226,6 +226,7 @@ private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPrefer
         oldSearchBar = preferences.oldSearchBar,
         seriesUpdateInterval = preferences.seriesUpdateInterval,
         checkUpdatesOnWifiOnly = preferences.checkUpdatesOnWifiOnly,
+        seriesDeleteAfterReading = preferences.seriesDeleteAfterReading,
         codexLibrarySort = preferences.codexLibrarySort,
         runtime = preferences.runtime,
         cache = preferences.cache,
