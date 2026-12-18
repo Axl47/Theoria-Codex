@@ -32,6 +32,7 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.serializer
 
 data class ForYouLaneDialKey(val source: SourceKey, val tag: String) {
     companion object {
@@ -80,7 +81,7 @@ private fun fileBackedDials(
             recoveryRegistry.registerStore(LOGICAL_STORE, file)
             decodeLaneDials(store.read(file, ForYouLaneDialsFile(), VersionedLaneDialsFile, LOGICAL_STORE, recoveryRegistry::record))
         },
-        write = { profiles -> store.write(file, encodeLaneDials(profiles), ForYouLaneDialsFile.serializer()) },
+        write = { profiles -> store.write(file, encodeLaneDials(profiles), serializer<ForYouLaneDialsFile>()) },
     )
     return CellForYouLaneDialsRepository(cell, isRetired)
 }
@@ -140,7 +141,7 @@ internal data class ForYouLaneDialRecord(
 )
 
 internal object VersionedLaneDialsFile : KSerializer<ForYouLaneDialsFile> {
-    private val plain = ForYouLaneDialsFile.serializer()
+    private val plain = serializer<ForYouLaneDialsFile>()
 
     override val descriptor: SerialDescriptor = plain.descriptor
 

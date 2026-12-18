@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 class ProfileDeletionPendingException(cause: Throwable) : IllegalStateException(
     "Profile removal paused. Retry removal or reopen the app to finish safely.", cause,
@@ -46,7 +47,7 @@ class ProfileDeletionService(
             }
             withContext(NonCancellable) {
                 if (!pending) {
-                    fileStore.writeIntent(journalFile, ProfileDeletionJournal(1, profileId), ProfileDeletionJournal.serializer(),
+                    fileStore.writeIntent(journalFile, ProfileDeletionJournal(1, profileId), serializer<ProfileDeletionJournal>(),
                         maxBytes = 4_096)
                 }
                 finish(profileId)
@@ -88,7 +89,7 @@ class ProfileDeletionService(
         require(journalFile.length() in 1..4_096L) { "Invalid profile removal journal size" }
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .decode(ByteBuffer.wrap(journalFile.readBytes())).toString()
-        val record = DurableJson.decodeFromString(ProfileDeletionJournal.serializer(), text)
+        val record = DurableJson.decodeFromString(serializer<ProfileDeletionJournal>(), text)
         require(record.version == 1) { "Unsupported profile removal journal" }
         return record.profileId.also { require(it.isNotBlank() && it.length <= 500) }
     }

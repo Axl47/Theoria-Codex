@@ -16,6 +16,7 @@ import com.theoriacodex.app.network.AndroidBrowserCookieStore
 import com.theoriacodex.app.customsites.SiteCookieBridge
 import com.theoriacodex.app.customsites.SiteCookieBridgeOwner
 import com.theoriacodex.app.di.DefaultTheoriaAppContainer
+import com.theoriacodex.app.di.persistRateLimits
 import com.theoriacodex.app.di.StartupFeedPrefetch
 import com.theoriacodex.app.extensions.ExtensionSourceHost
 import com.theoriacodex.app.series.addExtensionIcons
@@ -48,6 +49,7 @@ import com.theoriacodex.app.viewer.VideoPlaybackInfrastructureOwner
 import com.theoriacodex.data.storage.ApplicationDataReadiness
 import com.theoriacodex.data.storage.ApplicationDataState
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import java.io.File
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +85,8 @@ class TheoriaApplication :
         get() = networkMonitor.value.meteredChanges
 
     private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }) }
+
+    private val savedRateLimits by lazy { persistRateLimits(File(noBackupFilesDir, "rate_limit_holds.json"), hostOutages, applicationScope) }
 
     val challengeBrowsers = ChallengeBrowsers(AndroidBrowserCookieStore, WebViewChallengeBrowser(this))
 
@@ -127,10 +131,12 @@ class TheoriaApplication :
             applicationScope = applicationScope,
             initializationDispatcher = Dispatchers.IO,
         ) {
+            val savedHolds = savedRateLimits
             val container = initializingContainer
                 ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost).also { created ->
                     initializingContainer = created
                 }
+            savedHolds.join()
             runCatchingPreservingCancellation { container.awaitDurableStores() }
                 .onFailure { startupFeedPrefetch.stop() }.getOrThrow()
             container
