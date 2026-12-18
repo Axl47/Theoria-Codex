@@ -47,6 +47,18 @@ class SeenPostsTest {
         compose.runOnIdle { assertEquals(listOf(posts[2].id), written.toList()) }
     }
 
+    @Test fun `a post marked unread again during the visit is written again (ADR 0152)`() {
+        var eligible by mutableStateOf(setOf(posts[2].id))
+        compose.setContent { Grid(eligible) { written += it } }
+        compose.waitForIdle()
+
+        compose.runOnIdle { eligible = emptySet() }
+        compose.waitForIdle()
+        compose.runOnIdle { eligible = setOf(posts[2].id) }
+
+        compose.runOnIdle { assertEquals(listOf(posts[2].id, posts[2].id), written.toList()) }
+    }
+
     @Test fun `a card taller than the viewport counts once it fills at least half of it (ADR 0152)`() {
         compose.setContent { Grid(eligible = posts.map { it.id }.toSet(), cardHeight = 600.dp) { written += it } }
 

@@ -74,7 +74,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         val shown = uploads.take(20).map { it.id.markKey() }
         val belowFoldId = uploads.first().id
         val belowFold = belowFoldId.markKey()
-        val followedOnly = uploads[19].id
+        val followedOnly = uploads[18].id
         uploads.add(0, fresh)
         io {
             container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
@@ -90,6 +90,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
             io { newPosts().marks.getValue(saved.id).newPostIds == listOf(belowFold) }
         }
         waitFor("the seen card keeps its marker for the visit") { newCards() == 1 && !shows(belowFoldId) }
+        check(shows(followedOnly)) { "the card to follow is not on screen" }
         followWithUnread(followedOnly)
         waitFor("a card on screen that only Followed still counts as new is seen there too") {
             io { followedUnread().isEmpty() }

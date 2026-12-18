@@ -42,6 +42,7 @@ fun SeenPostsEffect(
                 else grid.isScrollInProgress to grid.layoutInfo.mostlyVisibleKeys().mapNotNullTo(mutableSetOf()) { current[it] }
             }
                 .collect { (scrolling, seen) ->
+                    reported.retainAll { feedPostItemKey(it) in targets }
                     pending += seen - reported
                     if (!scrolling) flush()
                 }
