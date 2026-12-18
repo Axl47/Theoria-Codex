@@ -474,7 +474,7 @@ private fun CreatorFeedBody(
     }
     FeedContinueLoading(pageDemand)
     when {
-        state.isRefreshing && feed.visiblePosts.isEmpty() -> FeedLoadingState()
+        state.isRefreshing && feed.visiblePosts.isEmpty() || state.results.isEmpty() && state.heldPosts.isNotEmpty() -> FeedLoadingState()
 
         state.errorMessage != null && !state.canLoadMore && feed.visiblePosts.isEmpty() -> {
             FeedFailureTile(

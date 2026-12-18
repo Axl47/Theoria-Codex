@@ -134,7 +134,7 @@ class CreatorLinkJourneyTest : AppJourneyFixture() {
         const val RECENT_SEARCH = "journey:creator-link"
         const val SETTLE_MS = 3_000L
         const val ARTIST_NEWEST = 1_000L
-        const val PARTNER_NEWEST = 3_000L
+        const val PARTNER_NEWEST = 1_002L
         const val SEARCH_CARD_PREFIX = "search_card_"
         val PARTNER_POST = PostId(SourceKey.PIXIV, "journey-1")
         val PARTNER = CreatorProfile(SourceKey.PIXIV, "Journey partner", "journey-partner", uploadsQuery = "journey-partner")

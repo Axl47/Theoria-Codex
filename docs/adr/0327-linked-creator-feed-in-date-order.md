@@ -18,7 +18,8 @@ after the floor, newest first. Each member's reach is the oldest dated post it h
 members that still have pages; a member that still pages but has sent nothing yet holds back every dated post. A
 member that sends an empty page keeps its earlier reach, so a source that lists a creator's uploads newest first
 can never send a post above one already shown. While posts are held the page is not empty. Older posts wait in
-`CreatorUiState.heldPosts`; when no member that still pages has a dated reach, everything held is shown. Undated
+`CreatorUiState.heldPosts`; when no member still pages, or every member that still pages has sent only undated
+posts, everything held is shown. Undated
 posts are shown at once, after the dated ones of their batch. A refresh, opening the page and a failure that
 clears the results drop the held posts. Equal dates keep the order the members' pages arrived in.
 
