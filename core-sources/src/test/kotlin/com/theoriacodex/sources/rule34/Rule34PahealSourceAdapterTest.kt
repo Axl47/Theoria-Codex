@@ -10,6 +10,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
+import com.theoriacodex.sources.testing.sourceFailureReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -134,6 +135,45 @@ class Rule34PahealSourceAdapterTest {
         val suggestions = adapter.autocompleteTags("gensh", limit = 10)
 
         assertEquals(listOf("genshin_impact", "genshinman"), suggestions.map { it.text })
+    }
+
+    @Test
+    fun `autocomplete reads any primitive suggestion and skips the rest`() = runTest {
+        val httpClient = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(
+                statusCode = 200,
+                body = """["a", [" spaced ", 2014, false, null, "", {"text": "x"}, ["y"]]]""",
+            )
+        }
+
+        val suggestions = Rule34PahealSourceAdapter(httpClient = httpClient).autocompleteTags("a", limit = 10)
+
+        assertEquals(listOf("spaced", "2014", "false"), suggestions.map { it.text })
+    }
+
+    @Test
+    fun `autocomplete reads a body that starts with a byte order mark`() = runTest {
+        val httpClient = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(statusCode = 200, body = "\uFEFF[\"a\", [\"ab\"]]")
+        }
+
+        val suggestions = Rule34PahealSourceAdapter(httpClient = httpClient).autocompleteTags("a", limit = 10)
+
+        assertEquals(listOf("ab"), suggestions.map { it.text })
+    }
+
+    @Test
+    fun `autocomplete returns nothing without a suggestion list and fails on a body that is not an array`() = runTest {
+        val httpClient = FakeHttpClient()
+        val adapter = Rule34PahealSourceAdapter(httpClient = httpClient)
+
+        httpClient.nextGetResponse = SourceHttpResponse(statusCode = 200, body = """["a", {}]""")
+        assertEquals(emptyList<String>(), adapter.autocompleteTags("a", limit = 10).map { it.text })
+
+        listOf("", "null", "{}", "<html><body>Just a moment</body></html>", "[1,").forEach { body ->
+            httpClient.nextGetResponse = SourceHttpResponse(statusCode = 200, body = body)
+            assertEquals(body, SourceFailureReason.PARSE, sourceFailureReason { adapter.autocompleteTags("a", limit = 10) })
+        }
     }
 
     @Test

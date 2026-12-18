@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.gelbooru
 
-import com.google.gson.JsonParser
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.CommentHint
@@ -14,6 +13,8 @@ import com.theoriacodex.sources.testing.FakeCredentialsProvider
 import com.theoriacodex.sources.testing.ScriptedHttpClient
 import com.theoriacodex.sources.testing.commentTestPost
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -225,7 +226,7 @@ class GelbooruCommentsTest {
 
     @Test
     fun `listing hints prefer an exact count and read has_comments as a flag or a string (ADR 0001)`() {
-        fun hint(json: String) = JsonParser.parseString(json).asJsonObject.gelbooruCommentHint()
+        fun hint(json: String) = Json.parseToJsonElement(json).jsonObject.gelbooruCommentHint()
 
         assertEquals(CommentHint(3), hint("""{"comment_count":3,"has_comments":"false"}"""))
         assertEquals(CommentHint.None, hint("""{"comment_count":"0"}"""))

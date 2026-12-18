@@ -1,5 +1,14 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithTag
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.MediaFilter
+import com.theoriacodex.data.repository.RecentSearchEntry
+import com.theoriacodex.data.repository.FeedFabRestoreState
+import com.theoriacodex.app.ui.components.codexFeedFabContext
+import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
 import com.theoriacodex.app.library.LibrarySection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
@@ -69,4 +78,40 @@ class SavedSearchJourneyTest : AppJourneyFixture() {
         })
         assertTrue(io { container.data.queryRepository.observeAppliedQuery("unified").first() == null })
     }
+
+    @Test
+    fun aTrailFromAShelfKeepsThatCodexsAnimatedOnly() {
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        io {
+            container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1))
+            container.data.uiRestoreRepository.setFeedFabRestoreState(
+                codexFeedFabContext(SAVED_SEARCHES_CODEX_ID), FeedFabRestoreState(animatedOnly = true),
+            )
+        }
+        launch()
+        library(LibrarySection.Saved)
+        val animated = posts.getValue(SourceKey.PIXIV)[ANIMATED_INDEX]
+        val card = compose.onNodeWithTag(searchCardTestTag(animated.id))
+        waitFor("the Searches shelf holds the animated post", timeoutMillis = 15_000) {
+            compose.onAllNodesWithTag(searchCardTestTag(animated.id)).fetchSemanticsNodes().isNotEmpty()
+        }
+        card.performScrollTo()
+        activate(card)
+        waitFor("the Viewer shows the animated post") { selectedPost() == animated.id.sourcePostId }
+        val before = container.registry.requests.size
+
+        activate(compose.onNodeWithTag("viewer-trail-chip-tag:green"))
+
+        waitFor("the trail searches for animated posts only", timeoutMillis = 15_000) {
+            container.registry.requests.drop(before).any { it.query.media == MediaFilter.ANIMATED }
+        }
+    }
+
+    override fun customizePost(index: Int, post: Post): Post {
+        if (index != ANIMATED_INDEX) return post
+        val media = requireNotNull(post.full).copy(isAnimated = true)
+        return post.copy(preview = media, full = media, media = listOf(media))
+    }
 }
+
+private const val ANIMATED_INDEX = 1

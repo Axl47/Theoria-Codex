@@ -67,6 +67,7 @@ import org.junit.Rule
 import org.junit.rules.ExternalResource
 
 internal const val CHANNEL_CLOCK_STEP_MS = 250L
+private const val IME_WINDOW_VISIBLE = 0x2
 
 abstract class AppJourneyFixture {
     @get:Rule(order = 0) val teardown = object : ExternalResource() {
@@ -312,6 +313,14 @@ abstract class AppJourneyFixture {
         return compose.onAllNodesWithTag(tag).fetchSemanticsNodes().singleOrNull()?.takeIf { node ->
             val bounds = node.boundsInRoot
             bounds.height > 0f && bounds.bottom > viewport.top && bounds.top < viewport.bottom
+        }
+    }
+
+    protected fun waitForKeyboard(shown: Boolean) {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        waitFor(if (shown) "the keyboard comes up" else "the keyboard leaves the screen") {
+            val window = device.executeShellCommand("dumpsys input_method").substringAfter("mImeWindowVis=").takeWhile(Char::isDigit).toInt()
+            (window and IME_WINDOW_VISIBLE != 0) == shown
         }
     }
 

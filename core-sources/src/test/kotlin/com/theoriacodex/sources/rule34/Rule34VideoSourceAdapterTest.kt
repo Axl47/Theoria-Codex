@@ -1,5 +1,6 @@
 package com.theoriacodex.sources.rule34
 
+import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.PostId
@@ -10,6 +11,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
+import com.theoriacodex.sources.testing.sourceFailureReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -119,6 +121,52 @@ class Rule34VideoSourceAdapterTest {
         )
         assertEquals(listOf("animation", "anime"), tags.map { it.text })
         assertEquals(listOf("trending", "trending"), tags.map { it.type })
+    }
+
+    @Test
+    fun `tag lookup reads loose titles and totals and skips what is not a tag`() = runTest {
+        val body = """
+            {"items": [
+              {"title": " spaced ", "total": " 12 "},
+              {"title": 2014, "total": 7},
+              {"title": true, "total": 1.9},
+              {"title": "no total"},
+              {"title": "odd total", "total": "1.5"},
+              {"title": "null total", "total": null},
+              {"title": "list total", "total": [3], "extra": {"unknown": 1}},
+              {"title": null, "total": "1"},
+              {"title": "  "},
+              {"total": "1"},
+              "not an object", null, 5, []
+            ]}
+        """
+        val adapter = KvsVideoSourceAdapter(
+            KvsVideoSite.RULE34VIDEO,
+            httpClient = QueueHttpClient(SourceHttpResponse(statusCode = 200, body = body)),
+        )
+
+        val tags = adapter.autocompleteTags(prefix = "a", limit = 20)
+
+        assertEquals(
+            listOf("spaced" to 12, "2014" to 7, "true" to 1, "no total" to null, "odd total" to null,
+                "null total" to null, "list total" to null),
+            tags.map { it.text to it.count },
+        )
+    }
+
+    @Test
+    fun `tag lookup fails on a body that is not an object and is empty without a list`() = runTest {
+        suspend fun lookup(body: String) = KvsVideoSourceAdapter(
+            KvsVideoSite.RULE34VIDEO,
+            httpClient = QueueHttpClient(SourceHttpResponse(statusCode = 200, body = body)),
+        ).autocompleteTags("a", limit = 5)
+
+        listOf("", "  ", "null", "[]", "<html><body>Just a moment</body></html>", "Unauthorized", "{").forEach { body ->
+            assertEquals(body, SourceFailureReason.PARSE, sourceFailureReason { lookup(body) })
+        }
+        listOf("""{"items": null}""", """{"items": {}}""", "{}").forEach { body ->
+            assertEquals(body, emptyList<TagSuggestion>(), lookup(body))
+        }
     }
 
     @Test

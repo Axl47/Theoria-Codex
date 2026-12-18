@@ -17,6 +17,9 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.hitomi.HitomiNozomi
 import com.theoriacodex.sources.hitomi.HitomiNozomiRequest
 import com.theoriacodex.sources.hitomi.HitomiProtocol
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 enum class ProviderHealthStatus {
     OK,
@@ -93,6 +96,13 @@ data class ProviderProbeStepResult(
     val samplePostId: String? = null,
     val requestUrl: String? = null,
 )
+
+@OptIn(ExperimentalSerializationApi::class)
+private val CASE_FILE_JSON = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    explicitNulls = false
+}
 
 object ProviderProbeCases {
     val defaults: List<ProviderProbeCase> = listOf(
@@ -188,7 +198,7 @@ object ProviderProbeCases {
     )
 
     fun fromJson(json: String): List<ProviderProbeCase> {
-        val parsed = com.google.gson.Gson().fromJson(json, Array<ProviderProbeCaseRecord>::class.java)
+        val parsed = CASE_FILE_JSON.decodeFromString<List<ProviderProbeCaseRecord>>(json)
         return parsed.map { record ->
             ProviderProbeCase(
                 source = SourceKey.parseOrThrow(record.source),
@@ -223,6 +233,7 @@ object ProviderProbeCases {
         }
     }
 
+    @Serializable
     private data class ProviderProbeCaseRecord(
         val source: String,
         val includeTags: List<String>? = null,
@@ -239,12 +250,14 @@ object ProviderProbeCases {
         val diagnosticUrls: Map<String, String>? = null,
     )
 
+    @Serializable
     private data class ProviderProbeTermRecord(
         val value: String,
         val facet: String? = null,
         val sourceNamespace: String? = null,
     )
 
+    @Serializable
     private data class ProviderAutocompleteProbeRecord(
         val prefix: String,
         val checkName: String? = null,
