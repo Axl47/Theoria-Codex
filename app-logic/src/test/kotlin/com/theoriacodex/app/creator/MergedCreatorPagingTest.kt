@@ -13,6 +13,7 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import kotlin.random.Random
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -136,6 +137,49 @@ class MergedCreatorPagingTest {
                 load(order, null) { member, _ -> if (member == pixiv) throw signIn else error("network") }
             }.exceptionOrNull()
             assertEquals(signIn, (failure as MergedPageFailure).cause)
+        }
+    }
+
+    @Test fun `every loaded post names the members that supplied it, across pages, refreshes, cancels and failures (ADR 0251)`() = runTest {
+        val partner = CreatorProfile(SourceKey.PIXIV, "A", "2", uploadsQuery = "user:2")
+        val group = listOf(pixiv, partner, iwara)
+        repeat(200) { seed ->
+            val random = Random(seed)
+            val uploads = group.associateWith { member ->
+                (0 until 8).filter { random.nextBoolean() }.map { post(member.source, "p$it") }
+            }
+            var transition = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = group))
+            var expected = emptyMap<PostId, Set<String>>()
+            repeat(12) {
+                val effect = transition.effect as? CreatorEffect.LoadPage ?: return@repeat
+                val request = requireNotNull(transition.state.activeRequest)
+                val served = mutableMapOf<PostId, Set<String>>()
+                val result = runCatching {
+                    load(group, effect.pageToken) { member, token ->
+                        if (random.nextInt(10) == 0) error("down")
+                        val start = token?.toInt() ?: 0
+                        val items = uploads.getValue(member).drop(start).take(2)
+                        items.forEach { served[it.id] = served[it.id].orEmpty() + member.followKey() }
+                        Page(items, (start + 2).takeIf { it < uploads.getValue(member).size }?.toString())
+                    }
+                }
+                val refresh = request.kind == com.theoriacodex.app.creator.state.CreatorRequestKind.REFRESH
+                val state = when {
+                    random.nextInt(8) == 0 -> transition.state.reduce(CreatorAction.RequestCancelled(request)).state
+                    result.isFailure -> {
+                        if (refresh) expected = emptyMap()
+                        transition.state.reduce(CreatorAction.RequestFailed(request, "down")).state
+                    }
+                    else -> {
+                        val merged = result.getOrThrow()
+                        expected = (if (refresh) emptyMap() else expected).withSuppliers(served)
+                        transition.state.reduce(CreatorAction.PageLoaded(request, merged.page, merged.failedMembers, merged.suppliers)).state
+                    }
+                }
+                assertEquals("seed $seed", expected, state.suppliers)
+                assertTrue("seed $seed", state.results.all { it.id in state.suppliers })
+                transition = state.reduce(if (random.nextInt(5) == 0 || state.errorMessage != null) CreatorAction.Refresh else CreatorAction.LoadNextPage)
+            }
         }
     }
 

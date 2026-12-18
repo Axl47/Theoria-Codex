@@ -206,6 +206,9 @@ public interface CodexLikesDao {
             + "ORDER BY liked_at_epoch_ms DESC, source ASC, source_post_id ASC")
     List<LikedPostEntity> likesForProfile(String profileId);
 
+    @Query("SELECT DISTINCT profile_id FROM liked_posts")
+    List<String> likedProfileIds();
+
     @Query("SELECT * FROM liked_posts "
             + "ORDER BY profile_id ASC, source ASC, source_post_id ASC")
     List<LikedPostEntity> allLikes();

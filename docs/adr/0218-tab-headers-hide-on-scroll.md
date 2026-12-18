@@ -47,7 +47,8 @@ button) must stay put. The Viewer has its own chrome rules and is out of scope.
   accessibility focus instead was rejected: Voice Access and Switch Access act on a node without moving
   accessibility focus to it.
 - Wired screens: Series (view switch, Following controls, Browse header), For You in grid mode (bar,
-  crumbs, failure row), and Library (the shared `LibraryHeader`). Search keeps its existing collapse into the
+  crumbs, failure row), Library (the shared `LibraryHeader`), and the Creator page's bar, which is no tab and
+  reports its grid's top through `ScrollChromeTopEffect(scrollable)` (ADR 0323). Search keeps its existing collapse into the
   corner strip, and the bottom navigation bar stays pinned at the owner's choice.
 
 ## Consequences
@@ -63,6 +64,7 @@ is why it was left out.
 - `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/components/TouchExploration.kt`: `rememberTouchExplorationEnabled`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesTabScreen.kt`: `SeriesTabHomeContent`, `SeriesViewSwitch`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckScreen.kt`: `ForYouDeckScreen`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/creator/CreatorProfileScreen.kt`: `CreatorBar`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/library/LibraryHeader.kt`: `LibraryHeader`
 - `app/src/main/java/com/theoriacodex/app/ui/LibraryDestination.kt`: `LibraryDestination`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/SavedCodexRoute.kt`: `SavedCodexRoute`
