@@ -6,25 +6,26 @@ Status: Accepted
 
 The spool fails an entry after four failed tries in a row (`SpoolPolicy.maxFailures`, ADR 0232, 0233), and before this change a single committed byte reset that count. A response that ended early after writing new bytes was not a failed try at all: the transfer simply continued from its prefix. A host that answers at once, sends a few new bytes and then drops or ends the connection on every request therefore never reached the bound (#1106). The trickle rule (ADR 0233, #744) does not catch it either, because it counts only time spent inside body reads, and such a host spends almost none: at a few hundred bytes per request it takes thousands of requests to reach 120 s of reads.
 
-A slow but honest host looks different. It keeps a connection open and streams, so it fails no try at all, however slow it is; the trickle rule alone bounds it, at about 550 bytes a second (64 KiB in 120 s of reads). An honest host that does cut connections, such as a mobile link that drops or a CDN that caps response length, still brings tens of KiB or more per connection: even at the trickle floor, a connection that lives the 120 s window carries 64 KiB.
+A slow but honest host looks different. One that keeps its connection open fails no try, however slow it is, and only the trickle rule bounds it, at about 550 bytes a second. One that cuts connections, a mobile link that drops or a CDN that caps response length, still brings some seconds of its rate per connection. At the trickle floor, a connection that lives 30 s carries about 16 KiB; 2 KB/s dropping every 30 s carries 60 KB; 1 KB/s stalling out every 20 s carries 20 KB; a CDN cap is 64 KiB or more.
 
 ## Decision
 
-- A response that ends before its claim is done counts as a failed try (`SpoolState.endOfStream` → `attemptFailed`). This applies to a range, and to a sequential response whose length is known. A sequential response of unknown length that ends still sets the length, as before.
-- A failed try counts toward the bound only if it did not make real progress. Real progress means its own response wrote `SpoolPolicy.trickleBytes` (64 KiB) of new bytes, or the transfer as a whole committed that much since the last failed try, which covers ranges running in parallel. A failed try with real progress starts the count again at one; a committed byte no longer resets it.
-- The progress bound reuses the trickle rule's 64 KiB, so both rules draw the line in the same place. A host that delivers at least as much per connection as the slowest download the spool accepts keeps going. One that delivers less fails as `Transport` after four tries in a row.
+- A response that ends before its claim is done counts as a failed try (`SpoolState.endOfStream` → `attemptFailed`). This applies to a range, and to a sequential response whose length is known. A sequential response of unknown length that ends still sets the length or restarts, as before.
+- A failed try counts toward the bound only if it did not make real progress: its own response wrote `SpoolPolicy.progressBytes` (16 KiB) of new bytes, or the transfer as a whole committed that much since the last failed try, which covers ranges running in parallel. A failed try with real progress starts the count again at one. Bytes a resume reads again are not new and never count. A committed byte alone no longer resets the count.
+- The last reader leaving clears the count, so a reopen of a kept partial starts fresh, as any commit used to make it.
+- 16 KiB is the trickle floor over a 30 s connection: every case above keeps going, while a host that brings a few hundred bytes per connection fails as `Transport` after four tries in a row.
 
 ## Consequences
 
-A host that drops after a few new bytes every time costs four requests and then fails the entry, instead of thousands. A host that ends every response after 64 KiB or more still finishes the file, one response at a time (16 requests for 1 MiB in the test). A host that alternates a few short responses with one that brings 64 KiB also keeps going; that is the same progress the trickle floor demands. The replaying host in `MediaSpoolTest` now fails one request earlier, since its last short end counts as well.
+A host that drops after a few new bytes every time costs four requests and then fails the entry, instead of thousands. A host that ends every response after 16 KiB or more still finishes the file, one response at a time (64 requests for 1 MiB in the test). A host slower than the trickle floor that also cuts every connection within 30 s now fails after four short tries, where it used to retry until the trickle rule caught it; that host is below the floor the spool already accepts. A file smaller than 16 KiB whose host cuts every response also fails after four tries. In `MediaSpoolTest`, the replaying host now fails one request earlier: its first response wrote 100,000 bytes but ended short, so it is now a failed try with progress, counted as the first of four.
 
 Cross-source parity: the rule lives in `SpoolState`, so it applies to every file the spool downloads, whichever source supplied the post, Custom Sites included. Downloads outside the spool (Media3 playback, the image client) have their own retry rules and are not affected.
 
 ## Applies to
 
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolState.kt`: `SpoolState.endOfStream`, `SpoolState.attemptFailed`, `SpoolState.commit`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolState.kt`: `SpoolPolicy.progressBytes`, `SpoolState.endOfStream`, `SpoolState.attemptFailed`, `SpoolState.commit`, `SpoolState.detach`
 
 ## Guarded by
 
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolStateTest.kt`: `a response that ends short counts as a failed try unless the requests since the last failure brought the progress bound, so a host that drops after a few new bytes every time fails the entry (ADR 0232, 0233, 0321)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolStateTest.kt`: `a response that ends short counts as a failed try unless the requests since the last failure brought the progress bound, so a host that drops after a few new bytes every time fails the entry, and a reopen starts a fresh count (ADR 0232, 0233, 0321)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/MediaSpoolRefusalTest.kt`: `a host that ends every response after a few new bytes fails the entry after four tries, and one whose every response brings the progress bound finishes (ADR 0233, 0321)`

@@ -26,9 +26,10 @@ internal data class SpoolPolicy(
     val backoffMs: Long = 2_000L,
     val trickleMs: Long = 120_000L,
     val trickleBytes: Long = 64L * 1024,
+    val progressBytes: Long = 16L * 1024,
 ) {
     init {
-        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0 && maxRangeRefusals >= 1 && backoffMs >= 0 && trickleMs > 0 && trickleBytes > 0)
+        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0 && maxRangeRefusals >= 1 && backoffMs >= 0 && trickleMs > 0 && trickleBytes > 0 && progressBytes > 0)
     }
 }
 
@@ -190,7 +191,7 @@ internal data class SpoolState private constructor(
 
     fun attemptFailed(claimId: Long, cause: SpoolFailure, throttledAt: Long? = null): SpoolState {
         val claim = claim(claimId) ?: return this
-        val counted = if (claim.written >= policy.trickleBytes || sinceFailure >= policy.trickleBytes) 0 else failures
+        val counted = if (claim.written >= policy.progressBytes || sinceFailure >= policy.progressBytes) 0 else failures
         if (counted >= policy.maxFailures) return fail(claimId, cause)
         return copy(failures = counted + 1, sinceFailure = 0, pausedUntil = throttledAt?.let(::pausedFrom) ?: pausedUntil).release(claimId)
     }
@@ -202,7 +203,7 @@ internal data class SpoolState private constructor(
     fun detach(): SpoolState {
         check(readers > 0) { "Every detach follows an attach" }
         if (readers > 1 || outcome != null) return copy(readers = readers - 1)
-        return copy(readers = 0, claims = emptyList(), nextClaimId = nextClaimId + 1)
+        return copy(readers = 0, claims = emptyList(), nextClaimId = nextClaimId + 1, failures = 0, sinceFailure = 0)
     }
 
     private fun restarted(): SpoolState = if (restarts >= policy.maxRestarts) end(SpoolOutcome.Failed) else SpoolState(
