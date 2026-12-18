@@ -92,7 +92,7 @@ class ExtensionRegistrySettingsTest {
 
             screenDelays += LIMIT_MS + 500
             runBlocking { registry.settings("/a.apk") }
-            assertEquals(1, logged.count { it.startsWith("Skipped") })
+            assertEquals(listOf("Skipped ${source.name} settings"), logged)
         } finally {
             Diagnostics.install(before ?: DiagnosticSink { _, _, _ -> })
         }

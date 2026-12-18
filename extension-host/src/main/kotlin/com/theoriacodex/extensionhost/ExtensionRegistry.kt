@@ -207,11 +207,7 @@ class ExtensionRegistry(
         val hook = source?.settings
         return settingsLocked {
             if (hook != null) {
-                when (val failure = limited(limitMs) { settings(hook).change(setting) }.exceptionOrNull()) {
-                    null -> Unit
-                    is IOException -> throw failure
-                    else -> throw IOException("${source.name} settings were not saved", failure)
-                }
+                limited(limitMs) { settings(hook).change(setting) }.exceptionOrNull()?.let { throw IOException("${source.name} settings were not saved", it) }
             }
             listSettings(sources)
         }
@@ -307,7 +303,7 @@ class ExtensionRegistry(
         }
     }
 
-    private suspend fun load(extension: ExtensionPackage): Loaded = limited(limitMs, ends = { false }) { load.invoke(extension, services) }.skipped(extension.name).fold(
+    private suspend fun load(extension: ExtensionPackage): Loaded = limited(limitMs, ends = { false }) { load.invoke(extension, services) }.loggedAsSkipped(extension.name).fold(
         onSuccess = { sources ->
             log("Loaded ${extension.name} ${extension.versionName}: ${sources.size} sources, signer ${extension.signer}")
             Loaded(sources, NO_SOURCES.takeIf { sources.isEmpty() })
@@ -341,7 +337,7 @@ class ExtensionRegistry(
                 skipped += what
                 return Result.failure(TimeoutException(tookLongerThan(limitMs)))
             }
-            return limited(leftMs, block = block).skipped(what)
+            return limited(leftMs, block = block).loggedAsSkipped(what)
         }
 
         fun reportSkipped() {
@@ -355,16 +351,15 @@ class ExtensionRegistry(
         ends: (Throwable) -> Boolean = Throwable::endsTheProcess,
         block: () -> T,
     ): Result<T> {
-        val outcome = try {
+        return try {
             Result.success(services.work.limited(services.loads, runMs, ends = ends) { block() } ?: throw TimeoutException(tookLongerThan(limitMs)))
         } catch (error: Throwable) {
             if (error is CancellationException) currentCoroutineContext().ensureActive()
             Result.failure(error)
         }
-        return outcome
     }
 
-    private fun <T> Result<T>.skipped(what: String) = onFailure { Diagnostics.report(LOG_AREA, "Skipped $what", it) }
+    private fun <T> Result<T>.loggedAsSkipped(what: String) = onFailure { Diagnostics.report(LOG_AREA, "Skipped $what", it) }
 
     private val ExtensionPackage.label: String get() = if (origin == ExtensionOrigin.FILE) "$name (file)" else name
 
