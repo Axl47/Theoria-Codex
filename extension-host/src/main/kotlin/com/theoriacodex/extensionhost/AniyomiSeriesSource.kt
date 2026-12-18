@@ -11,9 +11,11 @@ import com.theoriacodex.domain.series.SeriesFilter
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesPage
 import com.theoriacodex.domain.series.SeriesSource
-import com.theoriacodex.domain.series.SEASON_SEPARATOR
 import com.theoriacodex.domain.series.UnsupportedEntriesException
 import com.theoriacodex.domain.series.addressInSeason
+import com.theoriacodex.domain.series.inSeason
+import com.theoriacodex.domain.series.seasonAddress
+import com.theoriacodex.domain.series.seasonalAddress
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.FetchType
@@ -72,17 +74,20 @@ class AniyomiSeriesSource internal constructor(
                 }.listed()
             }.getOrElse { error ->
                 failures += error
-                val prefix = runCatching { season.url }.getOrNull()?.takeIf(String::isNotBlank)?.plus(SEASON_SEPARATOR) ?: return@getOrElse emptyList()
-                stored.filter { it.address.startsWith(prefix) }.map { it.copy(season = label) }
+                val address = runCatching { season.url }.getOrNull()?.takeIf(String::isNotBlank) ?: return@getOrElse emptyList()
+                stored.filter { it.seasonAddress == address }.map { it.copy(season = label) }
             }
         }
-        if (seasons.isNotEmpty() && failures.size == seasons.size) failures.sortedBy { it is UnsupportedEntriesException }.mostUseful()?.let { throw it }
+        val turning = stored.isNotEmpty() && stored.none(SeriesEntry::inSeason)
+        if (seasons.isNotEmpty() && (failures.size == seasons.size || turning && failures.isNotEmpty())) {
+            failures.sortedBy { it is UnsupportedEntriesException }.mostUseful()?.let { throw it }
+        }
         return SeriesEntries(entries, partial = failures.isNotEmpty())
     }
 
     private suspend fun episodes(series: Series, anime: SAnime, season: String?): List<Pair<SEpisode, SeriesEntry>> =
         source.getEpisodeList(anime).map { episode ->
-            val address = season?.let { anime.url + SEASON_SEPARATOR + episode.url } ?: episode.url
+            val address = season?.let { seasonalAddress(anime.url, episode.url) } ?: episode.url
             episode to extensionEntry(series.title, address, episode.name, episode.episode_number, episode.scanlator, episode.date_upload).copy(season = season)
         }
 
