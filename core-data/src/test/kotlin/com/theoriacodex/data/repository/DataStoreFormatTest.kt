@@ -55,6 +55,9 @@ class DataStoreFormatTest {
             golden("settings-follow-baseline.json") to SettingsDataStoreFile(
                 settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", baselineAtEpochMs = 12L))),
             ),
+            golden("settings-follow-time.json") to SettingsDataStoreFile(
+                settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", followedAtEpochMs = 11L))),
+            ),
             retiredKeys = setOf("settings.scenarioPreset", "settings.viewerAutoRotateVideos"),
         )
     }
