@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.components.TrailCrumb
-import com.theoriacodex.app.ui.components.TrailCrumbArrow
 
 internal data class ForYouCrumb(val id: String, val label: String)
 
@@ -48,7 +47,7 @@ private fun ForYouCrumb(crumb: ForYouCrumb, depth: Int, last: Int, onCrumb: (dep
         current = depth == last,
         color = MaterialTheme.colorScheme.onSurface,
         dimColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        arrow = if (depth > 0) TrailCrumbArrow.Before else TrailCrumbArrow.None,
+        arrowBefore = depth > 0,
         maxWidth = 160.dp,
         verticalPadding = 12.dp,
         testTag = "$FOR_YOU_CRUMB_TAG_PREFIX$depth",

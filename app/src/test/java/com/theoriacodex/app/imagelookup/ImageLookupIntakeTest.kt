@@ -36,7 +36,7 @@ class ImageLookupIntakeTest {
         IncomingImages.drop()
     }
 
-    private val deliveries = IncomingDeliveries()
+    private val deliveries = IncomingDeliveries {}
 
     private fun Intent.routed(): Uri? {
         deliveries.receive(this)
@@ -67,7 +67,7 @@ class ImageLookupIntakeTest {
         IncomingImages.drop()
         val state = Bundle().also(deliveries::save)
         val redelivered = send("image/jpeg") { clipData = ClipData.newRawUri("shared", stream) }
-        IncomingDeliveries().restore(state, redelivered)
+        IncomingDeliveries {}.restore(state, redelivered)
         assertNull(IncomingImages.offered.value)
         assertNull(redelivered.clipData)
     }
