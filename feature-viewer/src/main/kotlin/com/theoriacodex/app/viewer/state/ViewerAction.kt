@@ -109,6 +109,7 @@ sealed interface ViewerAction {
         val key: ViewerMediaKey,
         val loadGeneration: Long,
         val ready: Boolean = true,
+        val previewFallback: Boolean = false,
     ) : ViewerAction
 
     data object RetryMedia : ViewerAction

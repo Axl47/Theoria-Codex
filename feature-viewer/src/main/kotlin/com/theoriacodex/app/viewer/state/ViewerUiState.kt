@@ -27,6 +27,7 @@ data class ViewerMediaState(
     val displayLocation: String?,
     val loadGeneration: Long = 0L,
     val ready: Boolean = false,
+    val showsPreviewFallback: Boolean = false,
     val durationMs: Long? = null,
     val decodedStill: Boolean = false,
     val failure: ViewerMediaError? = null,

@@ -38,6 +38,7 @@ data class MediaDeliveryCandidate(
     val ref: ImageRef,
     val activation: MediaDeliveryActivation,
     val requestHeaders: Map<String, String>,
+    val previewFallback: Boolean = false,
 )
 
 data class MediaDeliveryPlan(
@@ -194,6 +195,7 @@ fun viewerMediaDeliveryPlan(post: Post, media: ImageRef): MediaDeliveryPlan {
         refs = listOf(media) + samePageFallbacks,
         qualityUpgradeRefs = setOf(media),
         preferredUrlFirst = null,
+        previewFallbackRef = post.preview.takeIf { it != media },
     )
 }
 
@@ -205,6 +207,7 @@ private fun mediaDeliveryPlan(
     animationUpgradeRef: ImageRef? = null,
     nonUpgradeLocations: Set<String> = emptySet(),
     upgradesToSmallOriginal: Boolean = false,
+    previewFallbackRef: ImageRef? = null,
 ): MediaDeliveryPlan {
     val seen = linkedSetOf<String>()
     val candidates = buildList {
@@ -235,6 +238,7 @@ private fun mediaDeliveryPlan(
                         ref = normalizedRef,
                         activation = activation,
                         requestHeaders = post.id.source.requestHeaders(),
+                        previewFallback = ref == previewFallbackRef,
                     )
                 )
             }

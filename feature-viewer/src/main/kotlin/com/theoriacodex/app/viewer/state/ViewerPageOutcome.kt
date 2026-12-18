@@ -36,14 +36,20 @@ internal fun ViewerUiState.reduceMediaReady(action: ViewerAction.MediaReady, now
         val mediaIndex = page.media.indexOfFirst { media -> media.key == action.key && media.loadGeneration == action.loadGeneration }
         if (mediaIndex < 0) return@ifCurrentSession this
         val hadError = mediaError != null || page.media[mediaIndex].failure != null
-        val readied = if (page.media[mediaIndex].ready == action.ready) this else copy(
+        val fallback = action.ready && action.previewFallback
+        val current = page.media[mediaIndex]
+        val readied = if (current.ready == action.ready && current.showsPreviewFallback == fallback) this else copy(
             pages = pages.toMutableList().also { updated ->
                 updated[pageIndex] = page.copy(media = page.media.toMutableList().also {
-                    it[mediaIndex] = it[mediaIndex].copy(ready = action.ready, failure = it[mediaIndex].failure.takeUnless { action.ready })
+                    it[mediaIndex] = it[mediaIndex].copy(
+                        ready = action.ready,
+                        showsPreviewFallback = fallback,
+                        failure = it[mediaIndex].failure.takeUnless { action.ready },
+                    )
                 })
             },
         )
-        if (action.ready && currentMedia?.key == action.key && !page.standsInForFailedLookup) {
+        if (action.ready && currentMedia?.key == action.key && !page.standsInForFailedLookup && !fallback) {
             readied.resumingAfterError(hadError).copy(mediaError = null).channelMediaReady(action.key, nowMs)
         } else readied
     }
@@ -89,7 +95,7 @@ private val ViewerPageState.failedForGood: Boolean
     get() = resolution.status == ViewerResolutionStatus.FAILED && !resolution.recoverable && !showsOwnMedia
 
 private val ViewerPageState.showsOwnMedia: Boolean
-    get() = selectedMedia?.ready == true && !standsInForFailedLookup
+    get() = selectedMedia?.let { it.ready && !it.showsPreviewFallback } == true && !standsInForFailedLookup
 
 private val ViewerPageState.standsInForFailedLookup: Boolean
     get() = resolution.status == ViewerResolutionStatus.FAILED && postMediaIsPreviewStandIn(post)

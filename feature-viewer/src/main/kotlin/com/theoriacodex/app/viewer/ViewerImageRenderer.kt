@@ -87,7 +87,7 @@ internal fun ViewerImageRenderer(
         }
     }
     ViewerImageUpgrade(candidates, state, post.id.source, imageSession, pageWidthPx)
-    val onReady = { state.ready(location, imageSession, events) }
+    val onReady = { state.ready(location, imageSession, events, previewFallback = candidate?.previewFallback == true) }
     val onError = { error: Throwable -> state.failed(error, post, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!state.visible) ViewerLoadingPreview(post, media, mediaModifier)
@@ -147,11 +147,11 @@ private class ViewerImageState {
     var loading by mutableStateOf(false)
     var visible by mutableStateOf(false)
 
-    fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents) {
+    fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents, previewFallback: Boolean) {
         loading = false
         visible = true
         location?.let { session.loadedLocations += it }
-        events.onReady()
+        if (previewFallback) events.onPreviewFallbackReady() else events.onReady()
     }
 
     fun failed(
