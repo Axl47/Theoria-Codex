@@ -22,21 +22,21 @@ fun leaveSkippedUnfiled(scope: CoroutineScope, turn: Mutex, likesCodexId: String
             scope.launch {
                 turn.withLock {
                     runCatchingPreservingCancellation {
-                        store.updateLeftUnfiled { left ->
-                            if (event is TriageDecisionEvent.Decided) {
-                                if (key !in left) added += key
-                                left + key
-                            } else if (added.remove(key)) {
-                                left - key
-                            } else {
-                                left
-                            }
-                        }
+                        store.updateLeftUnfiled { left -> left.afterSwipe(key, event is TriageDecisionEvent.Decided, added) }
                     }
                 }
             }
         }
     }
+}
+
+private fun Set<String>.afterSwipe(key: String, decided: Boolean, added: MutableSet<String>): Set<String> = when {
+    decided -> {
+        if (key !in this) added += key
+        this + key
+    }
+    added.remove(key) -> this - key
+    else -> this
 }
 
 suspend fun leftUnfiledAfterSwipes(turn: Mutex, store: LeftUnfiledStore): Set<String> =
