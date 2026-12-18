@@ -166,8 +166,6 @@ A Triage deck:
   [0123](../adr/0123-failure-presentation.md)
 - On reconnect Search retries the whole search if it failed, else each source that could recover, one at a time;
   a source whose browser check passes reloads by itself. [0140](../adr/0140-search-results-notices-and-recovery.md)
-- Full display at launch is reported from the branch that draws the content, never from a full-screen loader.
-  [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 
 ### Triage, lift and tag sheets
 

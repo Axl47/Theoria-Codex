@@ -182,8 +182,6 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   on screen. [0161](../adr/0161-series-page-refresh.md)
 - A text setting can hold a token, so it shows its value only inside its dialog (`ExtensionSettingRows`).
   [0160](../adr/0160-extensions-page-flow.md)
-- Full display at launch is reported from the branch that draws the content, never from a full-screen loader.
-  [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 
 ## Threading and lifetime
 
