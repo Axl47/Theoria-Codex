@@ -16,11 +16,8 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.delay
 import com.theoriacodex.domain.query.SearchTermLimit
-import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.domain.testing.FakeSourceAdapter
 import com.theoriacodex.domain.testing.fakeCapabilities
-
-fun TestRegistry(adapters: List<SourceAdapter>) = FakeRegistry(adapters)
 
 class TestAdapter(
     sourceKey: SourceKey,
