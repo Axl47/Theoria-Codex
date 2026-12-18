@@ -29,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import androidx.core.net.toUri
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 class DeveloperCopyActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -75,7 +76,7 @@ class DeveloperCopyActivity : Activity() {
     private fun consumeRequest(job: String): String? = runCatching {
         val file = File(noBackupFilesDir, "$COPY_DIRECTORY/request.json")
         require(file.length() in 1..4096)
-        val request = DurableJson.decodeFromString(DeveloperCopyRequest.serializer(), file.readText())
+        val request = DurableJson.decodeFromString(serializer<DeveloperCopyRequest>(), file.readText())
         require(request.job == job)
         require(System.currentTimeMillis() - request.issuedAtEpochMs in 0..60_000)
         val signer = request.productionCertificateSha256
@@ -109,7 +110,7 @@ class DeveloperCopyActivity : Activity() {
         val status = AtomicFile(File(noBackupFilesDir, "$COPY_DIRECTORY/status.json"))
         val output = status.startWrite()
         try {
-            val bytes = DurableJson.encodeToString(DeveloperCopyStatus.serializer(), DeveloperCopyStatus(job, state))
+            val bytes = DurableJson.encodeToString(serializer<DeveloperCopyStatus>(), DeveloperCopyStatus(job, state))
                 .toByteArray(Charsets.UTF_8)
             output.write(bytes)
             status.finishWrite(output)
