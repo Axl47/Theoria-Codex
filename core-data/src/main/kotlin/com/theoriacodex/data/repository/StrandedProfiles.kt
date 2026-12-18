@@ -7,10 +7,9 @@ suspend fun SettingsRepository.reclaimStrandedProfiles(codices: List<Codex>, lik
     val codexNames = codices.associate { it.codexId to it.name }
     fun recordedName(profileId: String) =
         codexNames[ProfileLibraryIds.likes(profileId)]?.let(ProfileLibraryIds::profileNameFromLikes)
-    val defaults = defaultRecommendationProfiles().toSet()
     updateSettings { current ->
         val renamed = current.recommendationProfiles.map { profile ->
-            val recorded = recordedName(profile.profileId).takeIf { profile in defaults }
+            val recorded = recordedName(profile.profileId).takeIf { profile.hasItsDefaultName() }
             if (recorded == null) profile else profile.copy(name = recorded)
         }
         val known = renamed.mapTo(hashSetOf()) { it.profileId }
