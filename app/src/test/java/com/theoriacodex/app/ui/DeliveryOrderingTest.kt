@@ -291,10 +291,19 @@ class DeliveryOrderingTest {
         assertEquals(null, AppShellViewModel(locked.saved, scope).state.value.pendingIncomingUri)
         locked.unlock()
         assertEquals(null, locked.navigated)
+        assertEquals(listOf(Shown.Image(LookupPicture.Shared("content://com.example.chat/shared/1".toUri()))), locked.modal())
+
+        val raced = App()
+        raced.lock()
+        raced.deliver(Intent(picture))
+        raced.shell.accept(link, isPixivAuthorizationCallback = false)
+        IncomingImages.offered.value?.takeIf(IncomingImages::take)?.let { raced.shell.present(it, raced.lookup) }
+        assertEquals(null, raced.appShell.state.value.pendingIncomingUri)
 
         listOf<App.() -> Unit>(
             { deliver(Intent(picture)) },
             { shell.accept("https://example.test/post/2", isPixivAuthorizationCallback = false) },
+            { shell.openPicked("content://files/picked.json") },
         ).forEach { newer ->
             val app = App()
             app.shell.accept(link, isPixivAuthorizationCallback = false)

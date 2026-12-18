@@ -6,10 +6,8 @@ import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.transfer.CodexImportViewModel
 import com.theoriacodex.app.imagelookup.ImageLookupRequest
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
 
 internal class ShellDeliveries(
     private val appShell: AppShellViewModel,
@@ -18,6 +16,7 @@ internal class ShellDeliveries(
     fun present(request: ImageLookupRequest, lookup: ImageLookupViewModel) {
         when (request) {
             is ImageLookupRequest.Open -> {
+                appShell.withdrawIncomingUri()
                 imports.withdrawPrompt()
                 lookup.start(request.picture)
             }
@@ -37,15 +36,10 @@ internal class ShellDeliveries(
     }
 
     suspend fun openLink(pending: PendingIncomingUri, awaitReady: suspend () -> Unit, open: suspend (String) -> Unit) {
-        coroutineScope {
-            launch {
-                if (appShell.openingIncomingUri(pending, coroutineContext.job)) {
-                    awaitReady()
-                    ensureActive()
-                    open(pending.value)
-                    consume(pending)
-                }
-            }
+        appShell.openIncomingUri(pending) {
+            awaitReady()
+            currentCoroutineContext().ensureActive()
+            open(pending.value)
         }
     }
 

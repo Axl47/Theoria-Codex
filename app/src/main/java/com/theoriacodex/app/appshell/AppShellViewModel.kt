@@ -18,11 +18,13 @@ import com.theoriacodex.app.update.mergeReleaseHistory
 import com.theoriacodex.app.update.release
 import com.theoriacodex.app.update.toReleaseHistoryEntry
 import com.theoriacodex.domain.coroutines.SoleJob
+import com.theoriacodex.domain.coroutines.launchRecorded
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -107,10 +109,20 @@ internal class AppShellViewModel @JvmOverloads constructor(
         }
     }
 
-    fun openingIncomingUri(incoming: PendingIncomingUri, opening: Job): Boolean {
-        if (incomingUriWorkflow.pending.value != incoming) return false
-        openingLink = opening
-        return true
+    suspend fun openIncomingUri(incoming: PendingIncomingUri, open: suspend () -> Unit) {
+        coroutineScope {
+            launchRecorded(
+                record = { next ->
+                    openingLink?.cancel()
+                    openingLink = next
+                },
+            ) {
+                if (incomingUriWorkflow.pending.value == incoming) {
+                    open()
+                    onAction(AppShellAction.ConsumeIncomingUri(incoming))
+                }
+            }
+        }
     }
 
     fun withdrawIncomingUri() {

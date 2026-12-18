@@ -66,7 +66,7 @@ it was not needed for this feature.
 
 - `app/src/main/java/com/theoriacodex/app/MainActivity.kt`: `IncomingDeliveries`, `imagePicker`, `onDestroy`
 - `app/src/main/java/com/theoriacodex/app/ui/IncomingDeliveryRule.kt`: `ShellDeliveries`
-- `app/src/main/java/com/theoriacodex/app/appshell/AppShellViewModel.kt`: `withdrawIncomingUri`, `openingIncomingUri`
+- `app/src/main/java/com/theoriacodex/app/appshell/AppShellViewModel.kt`: `withdrawIncomingUri`, `openIncomingUri`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `IncomingImages`, `ImageLookupRequest`, `isImageShare`, `sharedImageUri`, `readIncomingPicture`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/ImageLookupViewModel.kt`: `ImageLookupViewModel`
 - `app/src/main/java/com/theoriacodex/app/imagelookup/IncomingImages.kt`: `LookupPicture`
