@@ -29,7 +29,7 @@ class SearchRequestReducerTest {
         val state = SearchUiState(
             content = SearchContentUiState(
                 results = listOf(existing),
-                error = SearchErrorUiState("old", SearchRequestKind.RETRY, retryable = true),
+                error = SearchErrorUiState("old", SearchRequestKind.RETRY),
             ),
         )
         val submitted = query("new")
@@ -154,7 +154,7 @@ class SearchRequestReducerTest {
         assertTrue(failed.content.results.isEmpty())
         assertEquals(listOf(status), failed.content.statuses)
         assertFalse(failed.content.canLoadMore)
-        assertEquals(SearchErrorUiState("offline", SearchRequestKind.REPLACE, retryable = true), failed.content.error)
+        assertEquals(SearchErrorUiState("offline", SearchRequestKind.REPLACE), failed.content.error)
         assertEquals(answer.continuation, failed.execution.continuation)
         assertNull(failed.execution.activeRequestId)
     }
@@ -217,7 +217,6 @@ class SearchRequestReducerTest {
         assertEquals(listOf(existing), failed.content.results)
         assertEquals("network unavailable", failed.content.error?.message)
         assertEquals(SearchRequestKind.RETRY, failed.content.error?.requestKind)
-        assertTrue(failed.content.error?.retryable == true)
         assertNull(failed.execution.activeRequestId)
     }
 

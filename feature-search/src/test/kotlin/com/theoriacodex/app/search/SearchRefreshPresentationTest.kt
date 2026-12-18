@@ -45,14 +45,13 @@ class SearchRefreshPresentationTest {
         compose.setContent {
             MaterialTheme { Box(Modifier.size(400.dp, 700.dp)) {
                 SearchScreen(state.value, testRelatedShelf(), actions::add,
-                    resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
- onRequestSaveToCodex = {})
+                    resolvePostById = { null }, recoverPostMedia = { _, _ -> null })
             } }
         }
         val card = compose.onNodeWithTag(searchCardTestTag(post.id))
         val originalNode = card.fetchSemanticsNode().id
         compose.runOnIdle { state.value = state.value.copy(content = state.value.content.copy(
-            error = SearchErrorUiState("Page failed", SearchRequestKind.PAGE, retryable = true))) }
+            error = SearchErrorUiState("Page failed", SearchRequestKind.PAGE))) }
         card.assertIsDisplayed()
         assertEquals(originalNode, card.fetchSemanticsNode().id)
         compose.onNodeWithText("Page failed").assertIsDisplayed()
@@ -71,7 +70,6 @@ class SearchRefreshPresentationTest {
                 SearchScreen(
                     state = state.value, related = testRelatedShelf(), onAction = {},
                     resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
- onRequestSaveToCodex = {},
                 )
             } }
         }

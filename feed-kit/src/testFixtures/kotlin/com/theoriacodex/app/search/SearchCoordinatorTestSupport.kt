@@ -1,13 +1,10 @@
 package com.theoriacodex.app.search
 
-import kotlin.coroutines.EmptyCoroutineContext
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedSearchSourceAdapter
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -17,28 +14,28 @@ import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import kotlinx.coroutines.delay
 import com.theoriacodex.domain.query.SearchTermLimit
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
+import kotlin.coroutines.EmptyCoroutineContext
+import com.theoriacodex.domain.testing.FakeSourceAdapter
+import com.theoriacodex.domain.testing.fakeCapabilities
 
-class TestRegistry(adapters: List<SourceAdapter>) : SourceAdapterRegistry {
-    private val bySource = adapters.associateBy(SourceAdapter::sourceKey)
-    private val orchestrator = UnifiedSearchOrchestrator(bySource, providerContext = EmptyCoroutineContext, keptByMedia = List<Post>::keptByMedia)
-    override fun availableSources(): Set<SourceKey> = bySource.keys
-    override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = bySource[sourceKey]
-    override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = orchestrator
+fun TestRegistry(adapters: List<SourceAdapter>) = FakeRegistry(adapters) {
+    UnifiedSearchOrchestrator(it, providerContext = EmptyCoroutineContext, keptByMedia = List<Post>::keptByMedia)
 }
 
 class TestAdapter(
-    override val sourceKey: SourceKey,
+    sourceKey: SourceKey,
     searchTermLimit: SearchTermLimit? = null,
     requiresExactTags: Boolean = sourceKey == SourceKey.GELBOORU,
-) : SourceAdapter {
+) : FakeSourceAdapter(sourceKey, fakeCapabilities.copy(searchTermLimit = searchTermLimit, requiresExactTags = requiresExactTags)) {
     var failure: Throwable? = null
     var autocompleteFailure: Throwable? = null
     var autocomplete: List<TagSuggestion> = emptyList()
     val autocompleteByPrefix = mutableMapOf<String, List<TagSuggestion>>()
-    val autocompletePrefixes = mutableListOf<String>()
+    val autocompletePrefixes: List<String> get() = autocompletes
     var autocompleteResponseDelayMs = 0L
     val searchedTags = mutableListOf<List<String>>()
     val searchedQueries = mutableListOf<Query>()
@@ -46,46 +43,32 @@ class TestAdapter(
     var resolvedPost: Post? = null
     var fixedPosts: List<Post>? = null
     var resolveFailure: Throwable? = null
-    var resolveCalls = 0
-    override val capabilities = SourceCapabilities(
-        supportsSortNewest = true,
-        supportsSortPopular = true,
-        supportsSortTop = true,
-        supportsSortRandom = true,
-        supportsExcludeTagsServerSide = true,
-        mediaLinksExpire = false,
-        listingOmitsPages = false,
-        searchTermLimit = searchTermLimit,
-        requiresExactTags = requiresExactTags,
-    )
+    val resolveCalls: Int get() = resolvedIds.size
+    val trendingCalls: Int get() = trendingLimits.size
 
-    override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-        failure?.let { throw it }
-        searchedQueries += query
-        searchedTags += query.includeTags
-        searchedExclusions += query.excludeTags
-        val tag = query.includeTags.firstOrNull().orEmpty()
-        val index = if (pageToken == null) 0 else 1
-        return Page(
-            items = fixedPosts ?: listOf(post(sourceKey, "$tag-$index")),
-            nextPageToken = "next".takeIf { pageToken == null },
-        )
-    }
-
-    var trendingCalls = 0
-    override suspend fun trendingTags(limit: Int): List<TagSuggestion> = autocomplete.take(limit).also { trendingCalls++ }
-
-    override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> {
-        autocompleteFailure?.let { throw it }
-        autocompletePrefixes += prefix
-        if (autocompleteResponseDelayMs > 0L) delay(autocompleteResponseDelayMs)
-        return autocompleteByPrefix[prefix]?.take(limit) ?: autocomplete.take(limit)
-    }
-
-    override suspend fun resolvePost(id: PostId): Post? {
-        resolveCalls += 1
-        resolveFailure?.let { throw it }
-        return resolvedPost
+    init {
+        onSearch = { query, pageToken ->
+            failure?.let { throw it }
+            searchedQueries += query
+            searchedTags += query.includeTags
+            searchedExclusions += query.excludeTags
+            val tag = query.includeTags.firstOrNull().orEmpty()
+            val index = if (pageToken == null) 0 else 1
+            Page(
+                items = fixedPosts ?: listOf(post(sourceKey, "$tag-$index")),
+                nextPageToken = "next".takeIf { pageToken == null },
+            )
+        }
+        onTrending = { limit -> autocomplete.take(limit) }
+        onAutocomplete = { prefix, limit ->
+            autocompleteFailure?.let { throw it }
+            if (autocompleteResponseDelayMs > 0L) delay(autocompleteResponseDelayMs)
+            autocompleteByPrefix[prefix]?.take(limit) ?: autocomplete.take(limit)
+        }
+        onResolve = {
+            resolveFailure?.let { throw it }
+            resolvedPost
+        }
     }
 }
 
@@ -167,7 +150,6 @@ fun query(source: SourceKey, tag: String) = Query(
     excludeTerms = emptyList(),
     sort = SortMode.NEWEST,
     dateRange = null,
-    minScore = null,
 )
 
 fun unifiedQuery(tag: String) = query(SourceKey.PIXIV, tag).copy(mode = QueryMode.Unified)

@@ -140,7 +140,7 @@ internal fun viewerVideoListener(
             if (state.player !== player) return
             com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Viewer video error: ${error.errorCodeName}", error)
             if (state.pending != null) return
-            val decision = recovery.decide(ViewerRecoveryEvent.PlayerError(error.errorCode, player.currentPosition.coerceAtLeast(0L)))
+            val decision = recovery.decide(ViewerRecoveryEvent.PlayerError(error.errorCode, player.currentPosition.coerceAtLeast(0L), error.answeredTooManyRequests))
             state.follow(decision, viewerVideoFailureMessage(error.errorCode, error.message), events)
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -212,7 +212,7 @@ internal class ViewerStartedPlayback(
 ) : Player.Listener {
     private var settled = resumeMs == 0L
     private var shown = false
-    private var endedAtItemEnd = false
+    private val itemEnd = ViewerItemEnd()
     var atPosition = false
         private set
 
@@ -248,13 +248,10 @@ internal class ViewerStartedPlayback(
         arrive()
     }
 
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        endedAtItemEnd = !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
-    }
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = itemEnd.onPlayWhenReadyChanged(playWhenReady, reason)
 
-    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) endedAtItemEnd = false
-    }
+    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) =
+        itemEnd.onPositionDiscontinuity(oldPosition, newPosition, reason)
 
     private fun arrive() {
         if (atPosition || !settled || !shown) return
@@ -269,7 +266,7 @@ internal class ViewerStartedPlayback(
 
     fun resumeMs(): Long? = if (!atPosition) null else if (ended) 0L else player.currentPosition.coerceAtLeast(0L)
 
-    private val ended get() = player.playbackState == Player.STATE_ENDED || endedAtItemEnd
+    private val ended get() = player.playbackState == Player.STATE_ENDED || itemEnd.ended
 }
 
 internal class ViewerSeekReports(

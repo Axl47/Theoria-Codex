@@ -45,7 +45,6 @@ internal data class CreatorRouteConfig(
 internal data class CreatorRouteCallbacks(
     val onOpenViewer: suspend (CreatorEffect.OpenViewer) -> Unit,
     val onNavigateBack: () -> Unit,
-    val onToggleLike: (Post) -> Unit,
     val onToggleFollow: (CreatorProfile, List<Post>, UndoSlot) -> Unit = { _, _, _ -> },
     val onLink: (CreatorProfile, CreatorProfile) -> Unit = { _, _ -> },
     val onUnlink: (CreatorProfile) -> Unit = {},
@@ -140,7 +139,6 @@ private fun CreatorRouteContent(
         pixivUgoiraClient = pixivUgoiraClient,
         durations = duration.owner.feedDurations(duration.states, config.resolveUnknownAnimatedDurations),
         resolvePostById = owner::resolvePost,
-        onToggleLike = callbacks.onToggleLike,
         onAction = owner::onAction,
         onOpenUrl = callbacks.onOpenUrl,
         linkCandidates = { callbacks.linkCandidates(state.members.ifEmpty { listOfNotNull(state.creator) }) },

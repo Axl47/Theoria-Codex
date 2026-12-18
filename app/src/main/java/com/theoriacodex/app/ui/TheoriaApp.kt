@@ -12,6 +12,8 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -56,6 +58,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.theoriacodex.app.ui.components.PostMenuActions
 import com.theoriacodex.app.ui.components.PostQueueActions
+import com.theoriacodex.app.post.StoredLikes
+import com.theoriacodex.app.post.rememberShownLikes
 import com.theoriacodex.app.ui.components.sharePostLink
 import com.theoriacodex.app.media.copyPostTagsToClipboard
 import com.theoriacodex.app.media.copyTextToClipboard
@@ -192,7 +196,7 @@ private fun TheoriaAppShellContent(
                 shell.features.search::fetchSearchTermCounts,
                 search.postTagSearchActions, savedTags,
                 shell.features.search::tagVideoCount, shell.features.search::fetchTagVideoCounts,
-                shell.features.search.suggestions::sourceTagSuggestions,
+                shell.features.search.suggestions::sourceTagSuggestions, shell.features.search::tagNamesSeries,
             ) {
                 TheoriaNightTheme {
                     ShellOverlaySheets(shell)
@@ -330,9 +334,11 @@ private fun ShellDialogs(shell: TheoriaShell, appShellState: AppShellUiState) {
 
 @Composable
 internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
-    val metadata = browsingMetadataOwner(shell.data)
-    val liked = remember(metadata) { metadata.state.map { it?.likedPostIds.orEmpty() }.distinctUntilChanged() }
-        .collectAsStateWithLifecycle(emptySet())
+    val metadataState = browsingMetadataOwner(shell.data).state.collectAsStateWithLifecycle()
+    val stored = remember(metadataState) {
+        derivedStateOf(structuralEqualityPolicy()) { metadataState.value?.let { StoredLikes(it.settings.activeRecommendationProfile().profileId, it.likedPostIds) } }
+    }
+    val liked = rememberShownLikes(stored, shell.owners.postMutations)
     val creatorBrowsing = remember(shell) {
         shell.sources.availableSources.map { available -> shell.sources.registry.creatorBrowsing(available) }
     }.collectAsStateWithLifecycle(CreatorBrowsing.Empty)

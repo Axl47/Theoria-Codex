@@ -17,20 +17,20 @@ class CanonicalQueryGroupsTest {
         val a = SearchTerm("a")
         val b = SearchTerm("b")
         val group = SearchTermGroup(listOf(a, b))
-        val query = Query(QueryMode.Unified, listOf(group), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Unified, listOf(group), emptyList(), SortMode.NEWEST, null)
         assertEquals(listOf(a, b), query.includeTerms)
         val replaced = query.copy(includeTermGroups = listOf(SearchTermGroup.single(a)))
         assertEquals(listOf(a), replaced.includeTerms)
         assertEquals(listOf(group), query.effectiveIncludeTermGroups)
         assertTrue(runCatching { Query(QueryMode.Unified, includeTerms = listOf(a), excludeTerms = emptyList(),
-            SortMode.NEWEST, null, null, includeTermGroups = listOf(group)) }.isFailure)
+            SortMode.NEWEST, null, includeTermGroups = listOf(group)) }.isFailure)
     }
 
     @Test fun `one mode normalization policy preserves portable groups and reports removed source terms`() {
         val portable = SearchTermGroup(listOf(SearchTerm("a"), SearchTerm("b")))
         val owned = SearchTermGroup.single(SearchTerm("artist", SearchFacet.ARTIST, "artist"))
         val query = Query(QueryMode.Source(SourceKey.HITOMI), listOf(portable, owned),
-            listOf(SearchTerm("excluded")), SortMode.NEWEST, null, null)
+            listOf(SearchTerm("excluded")), SortMode.NEWEST, null)
         val normalized = query.normalizedForMode(QueryMode.Unified)
         assertTrue(normalized.removedSourceOwnedTerms)
         assertEquals(listOf(portable), normalized.query.includeTermGroups)

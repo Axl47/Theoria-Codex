@@ -59,10 +59,12 @@ internal fun ViewerPageScrubber(
     onPageSelected: (Int) -> Unit,
     onInteractionActiveChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    pageHidden: Boolean = false,
 ) {
     val instantSeek = LocalViewerInstantSeek.current
     val pageCount = items.size
     val latestPage by rememberUpdatedState(pageIndex)
+    val latestHidden by rememberUpdatedState(pageHidden)
     val callbacks = rememberUpdatedState(PageScrubCallbacks(onPageSelected, onInteractionActiveChanged))
     val scrub = remember { PageScrubState(callbacks) }
     DisposableEffect(Unit) { onDispose(scrub::abandon) }
@@ -85,7 +87,7 @@ internal fun ViewerPageScrubber(
                 pageCount, mirrored,
                 onBegin = { x ->
                     val touched = viewerPageAt(x, scrub.widthPx, pageCount, mirrored)
-                    scrub.begin(latestPage)
+                    scrub.begin(latestPage, latestHidden)
                     scrub.moveTo(touched, instantSeek)
                 },
                 onMove = { x -> scrub.moveTo(viewerPageAt(x, scrub.widthPx, pageCount, mirrored, scrub.target, holdPx), instantSeek) },
@@ -123,15 +125,17 @@ private class PageScrubState(private val callbacks: State<PageScrubCallbacks>) {
     var startPage by mutableIntStateOf(0)
         private set
     var widthPx = 1f
+    private var anyPageMoves = false
     val active get() = target != null
 
-    fun begin(fromPage: Int) {
+    fun begin(fromPage: Int, pageHidden: Boolean) {
         startPage = fromPage
+        anyPageMoves = pageHidden
         callbacks.value.onActiveChanged(true)
     }
 
     fun moveTo(page: Int, instantSeek: Boolean) {
-        val moved = page != (target ?: startPage)
+        val moved = page != (target ?: startPage.takeUnless { anyPageMoves })
         target = page
         if (instantSeek && moved) callbacks.value.onPageSelected(page)
     }
@@ -140,7 +144,7 @@ private class PageScrubState(private val callbacks: State<PageScrubCallbacks>) {
         val landed = target
         if (landed != null) {
             target = null
-            if (released && !instantSeek && landed != startPage) callbacks.value.onPageSelected(landed)
+            if (released && !instantSeek && (anyPageMoves || landed != startPage)) callbacks.value.onPageSelected(landed)
             callbacks.value.onActiveChanged(false)
         }
     }

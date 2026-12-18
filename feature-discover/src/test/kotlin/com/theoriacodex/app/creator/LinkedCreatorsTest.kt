@@ -11,7 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.related.testRelatedShelf
-import com.theoriacodex.app.search.TestRegistry
+import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.components.FeedMarks
 import com.theoriacodex.app.ui.undo.UndoSlot
@@ -51,7 +51,7 @@ class LinkedCreatorFollowsTest {
         val store = ViewModelStore()
         try {
             val settings = InMemorySettingsRepository()
-            val owner = CreatorFollowsViewModel(settings, TestRegistry(emptyList()))
+            val owner = CreatorFollowsViewModel(settings, FakeRegistry(emptyList()))
             store.put("follows", owner)
             block(owner, CreatorFollowsRepository(settings))
         } finally { store.clear(); Dispatchers.resetMain() }
@@ -149,7 +149,7 @@ class LinkedCreatorScreenTest {
         compose.setContent {
             MaterialTheme {
                 CreatorProfileScreen(
-                    state = state, related = testRelatedShelf(), marks = FeedMarks.NONE, onToggleLike = {}, onAction = {},
+                    state = state, related = testRelatedShelf(), marks = FeedMarks.NONE, onAction = {},
                     onOpenUrl = {}, linkCandidates = { candidates }, onLink = onLink, onUnlink = onUnlink,
                 )
             }

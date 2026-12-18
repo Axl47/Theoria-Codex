@@ -32,7 +32,7 @@ import kotlin.math.abs
 
 internal data class ViewerMediaGestureActions(
     val seek: (Long) -> Unit,
-    val zoom: (Offset?) -> Unit,
+    val zoom: ((Offset?) -> Unit)?,
     val toggleControls: () -> Unit,
     val showInfo: () -> Unit,
     val hold: ((Boolean) -> Unit)? = null,
@@ -49,6 +49,7 @@ internal fun Modifier.viewerMediaGestures(
     touchExplorationEnabled: Boolean,
     actions: ViewerMediaGestureActions,
     readingMode: GalleryReadingMode = GalleryReadingMode.LEFT_TO_RIGHT,
+    description: String? = "Media actions",
 ): Modifier {
     val currentActions by rememberUpdatedState(actions)
     val currentZoomed by rememberUpdatedState(zoomed)
@@ -73,8 +74,8 @@ internal fun Modifier.viewerMediaGestures(
         )
     }
     if (!active) return gestures
-    return gestures.semantics {
-        contentDescription = "Media actions"
+    return gestures.semantics(mergeDescendants = description == null) {
+        description?.let { contentDescription = it }
         onClick(label = "Media information") { actions.showInfo(); true }
         customActions = mediaAccessibilityActions(seekable, zoomed, chromeVisible, touchExplorationEnabled, actions)
     }
@@ -111,10 +112,14 @@ private fun ViewerMediaGestureActions.tap(
 }
 
 private fun ViewerMediaGestureActions.doubleTap(offset: Offset, size: IntSize, seekable: Boolean, zoomed: Boolean) {
-    if (zoomed || !seekable) return zoom(offset)
-    when (viewerGestureColumn(offset.x, size)) {
+    val column = viewerGestureColumn(offset.x, size)
+    if (zoomed || !seekable || column == ViewerGestureColumn.Center) {
+        zoom?.invoke(offset)
+        return
+    }
+    when (column) {
         ViewerGestureColumn.Leading -> seek(-10_000L)
-        ViewerGestureColumn.Center -> zoom(offset)
+        ViewerGestureColumn.Center -> Unit
         ViewerGestureColumn.Trailing -> seek(10_000L)
     }
 }
@@ -130,7 +135,7 @@ internal fun mediaAccessibilityActions(
         add(CustomAccessibilityAction("Rewind 10 seconds") { actions.seek(-10_000L); true })
         add(CustomAccessibilityAction("Forward 10 seconds") { actions.seek(10_000L); true })
     }
-    add(CustomAccessibilityAction(if (zoomed) "Reset zoom" else "Zoom in") { actions.zoom(null); true })
+    actions.zoom?.let { zoom -> add(CustomAccessibilityAction(if (zoomed) "Reset zoom" else "Zoom in") { zoom(null); true }) }
     actions.turn?.takeUnless { zoomed }?.let { turn ->
         add(CustomAccessibilityAction("Next page") { turn(ViewerHorizontalSwipeDirection.Next); true })
         add(CustomAccessibilityAction("Previous page") { turn(ViewerHorizontalSwipeDirection.Previous); true })

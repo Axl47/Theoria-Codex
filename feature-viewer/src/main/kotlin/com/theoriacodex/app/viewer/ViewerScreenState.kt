@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -31,7 +30,8 @@ internal class ViewerScreenState(val activityClock: ViewerActivityClock = Viewer
     val imageSession = ViewerImageSession()
     val activeTracks = ViewerActiveTracks()
     val streamAttempts = ViewerStreamAttempts()
-    val mediaPagers = mutableMapOf<PostId, PagerState>()
+    val mediaPagers = mutableStateMapOf<PostId, ViewerMediaPager>()
+    var chapterCard by mutableStateOf<ViewerChapterCardSpot?>(null)
     val verticalGalleries = mutableStateMapOf<PostId, ViewerVerticalGalleryState>()
     val verticalGalleryPositions = mutableMapOf<PostId, ViewerVerticalGalleryState>()
     val pendingMediaJumpByPost = mutableStateMapOf<PostId, Int>()
@@ -138,8 +138,11 @@ internal class ViewerControls(
         screen.activityClock.tick()
     }
 
+    fun showsChapterCard(frame: ViewerFrame): Boolean = screen.showsChapterCard(frame)
+
     fun jumpToMedia(postId: PostId, mediaIndex: Int) {
         onAction(ViewerAction.SelectMedia(mediaIndex))
+        screen.chapterCard = null
         screen.pendingMediaJumpByPost[postId] = mediaIndex
         markInteraction()
     }

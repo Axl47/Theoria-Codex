@@ -63,6 +63,7 @@ dependencies {
 
     testFixturesImplementation(project(":app-logic"))
     testFixturesImplementation(project(":core-domain"))
+    testFixturesApi(testFixtures(project(":core-domain")))
     testFixturesImplementation(project(":core-data"))
     testFixturesImplementation(project(":media-kit"))
     testFixturesImplementation(testFixtures(project(":core-data")))

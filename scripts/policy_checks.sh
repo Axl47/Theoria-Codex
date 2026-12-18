@@ -30,9 +30,10 @@ subsystem_docs() {
   python3 scripts/check_subsystems.py ${1:+--base "$1"}
 }
 
-# Project names a build file depends on, in either spelling: project(":x") or project(path = ":x").
+# Project names a build file depends on, in either spelling: project(":x") or project(path = ":x"), even split
+# across lines.
 project_dependencies() {
-  grep -oE 'project\([[:space:]]*(path[[:space:]]*=[[:space:]]*)?"[^"]+"' "$1" | sed -E 's/.*":?([^"]+)"$/\1/'
+  tr '\n' ' ' < "$1" | grep -oE 'project\([[:space:]]*(path[[:space:]]*=[[:space:]]*)?"[^"]+"' | sed -E 's/.*":?([^"]+)"$/\1/'
 }
 
 # Module layering that Gradle cannot see: a feature never depends on another feature, a kit never on a

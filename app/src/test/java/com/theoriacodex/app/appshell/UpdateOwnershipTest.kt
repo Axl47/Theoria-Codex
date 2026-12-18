@@ -161,7 +161,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `once Download is tapped the prompt takes no decision (ADR 0236)`() = runTest {
+    fun `once Download is tapped the prompt takes no decision (ADR 0332)`() = runTest {
         val owner = visit()
 
         owner.downloadUpdate()
@@ -175,7 +175,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a decision being stored takes no download (ADR 0236)`() = runTest {
+    fun `a decision being stored takes no download (ADR 0332)`() = runTest {
         val owner = visit()
         val written = CompletableDeferred<Unit>()
         harness.store.beforeWrite = { written.await() }
@@ -192,7 +192,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a decision being stored takes no install (ADR 0236)`() = runTest {
+    fun `a decision being stored takes no install (ADR 0332)`() = runTest {
         harness.apk(release).writeText(apkBytes(release))
         harness.store.snapshot = harness.store.snapshot.withPendingTarget(release.key)
         val owner = visit()
@@ -211,7 +211,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `once Install is tapped the prompt takes no decision (ADR 0236)`() = runTest {
+    fun `once Install is tapped the prompt takes no decision (ADR 0332)`() = runTest {
         harness.apk(release).writeText(apkBytes(release))
         harness.store.snapshot = harness.store.snapshot.withPendingTarget(release.key)
         val owner = visit()
@@ -225,7 +225,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a prompt whose release is already downloading takes no decision (ADR 0236)`() = runTest {
+    fun `a prompt whose release is already downloading takes no decision (ADR 0332)`() = runTest {
         harness.transport = ApkTransport { _, _, _ -> awaitCancellation() }
         val updater = harness.updater(backgroundScope)
         val owner = visit(updater = updater)
@@ -251,7 +251,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a failed background check stays silent and does not repeat (ADR 0236)`() = runTest {
+    fun `a failed background check stays silent and does not repeat (ADR 0332)`() = runTest {
         harness.store.snapshot = harness.store.snapshot.copy(releaseFeedCache = null)
         harness.feed.answer = { throw IOException("offline") }
         val updater = harness.updater(backgroundScope)
@@ -269,7 +269,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a failure after the user started shows at once and offers a retry (ADR 0236)`() = runTest {
+    fun `a failure after the user started shows at once and offers a retry (ADR 0332)`() = runTest {
         val working = harness.transport
         harness.transport = ApkTransport { _, _, _ -> throw IOException("connection reset") }
         val owner = visit()
@@ -287,7 +287,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a failure after the update was closed still tells the user at once (ADR 0236)`() = runTest {
+    fun `a failure after the update was closed still tells the user at once (ADR 0332)`() = runTest {
         val transfer = CompletableDeferred<Unit>()
         harness.transport = ApkTransport { _, _, _ ->
             transfer.await()
@@ -307,7 +307,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `an install permission screen that cannot open says so at once (ADR 0236)`() = runTest {
+    fun `an install permission screen that cannot open says so at once (ADR 0332)`() = runTest {
         installer.permitted = false
         installer.settingsFailure = IOException("no settings")
         val owner = visit()
@@ -344,7 +344,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `continuing with the current version during a download stops it and closes the update (ADR 0236)`() = runTest {
+    fun `continuing with the current version during a download stops it and closes the update (ADR 0332)`() = runTest {
         var stopped = false
         harness.transport = ApkTransport { _, _, _ ->
             try {
@@ -367,7 +367,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `continuing with the current version while a download is stored closes the update (ADR 0236)`() = runTest {
+    fun `continuing with the current version while a download is stored closes the update (ADR 0332)`() = runTest {
         val written = CompletableDeferred<Unit>()
         harness.validator.beforeAnswer = { harness.store.duringWrite = { written.await() } }
         val updater = harness.updater(backgroundScope)
@@ -384,7 +384,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a failure that lands before Continue on the progress card runs stays on screen (ADR 0236)`() = runTest {
+    fun `a failure that lands before Continue on the progress card runs stays on screen (ADR 0332)`() = runTest {
         val transfer = CompletableDeferred<Unit>()
         harness.transport = ApkTransport { _, _, _ ->
             transfer.await()
@@ -405,7 +405,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a download that fails after Continue was refused while storing is still announced (ADR 0236)`() = runTest {
+    fun `a download that fails after Continue was refused while storing is still announced (ADR 0332)`() = runTest {
         val written = CompletableDeferred<Unit>()
         harness.validator.beforeAnswer = {
             harness.store.duringWrite = {
@@ -427,7 +427,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `dismissing a failed update forgets the failure (ADR 0236)`() = runTest {
+    fun `dismissing a failed update forgets the failure (ADR 0332)`() = runTest {
         harness.validator.rejection = "bad"
         val updater = harness.updater(backgroundScope)
         val owner = visit(updater = updater)
@@ -441,7 +441,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a stale Continue from the failure card after Retry keeps the sheet and the new download (ADR 0236)`() = runTest {
+    fun `a stale Continue from the failure card after Retry keeps the sheet and the new download (ADR 0332)`() = runTest {
         harness.transport = ApkTransport { _, _, _ -> throw IOException("connection reset") }
         val updater = harness.updater(backgroundScope)
         val owner = visit(updater = updater)
@@ -459,7 +459,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a second failure survives the first card's Continue (ADR 0236)`() = runTest {
+    fun `a second failure survives the first card's Continue (ADR 0332)`() = runTest {
         harness.transport = ApkTransport { _, _, _ -> throw IOException("connection reset") }
         val updater = harness.updater(backgroundScope)
         val owner = visit(updater = updater)
@@ -476,7 +476,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `an installer return keeps the update below its version and closes it once installed (ADR 0236)`() = runTest {
+    fun `an installer return keeps the update below its version and closes it once installed (ADR 0332)`() = runTest {
         val updater = harness.updater(backgroundScope)
         val owner = visit(updater = updater)
         owner.downloadUpdate()
@@ -502,17 +502,23 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `a visit that arrives with a link or notification never gets the automatic prompt (ADR 0236)`() = runTest {
+    fun `a visit that arrives with a link or notification never gets the automatic prompt (ADR 0332)`() = runTest {
         val answer = CompletableDeferred<Unit>()
         harness.feed.answer = {
             answer.await()
             ReleaseFeedResponse.Releases(listOf(release), etag = null)
         }
         val linked = visit()
-        linked.onAction(AppShellAction.AcceptIncomingUri("https://example.test/post", false))
+        linked.onAction(AppShellAction.AcceptIncomingUri("https://example.test/post"))
+        val handle = SavedStateHandle()
+        val signingIn = visit(handle)
+        signingIn.onAction(AppShellAction.AcceptSignInCallback("theoriacodex://pixiv-auth/callback?code=1"))
+        val restoredSigningIn = visit(SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }))
         answer.complete(Unit)
         runCurrent()
         assertNull(linked.state.value.updateSheet)
+        assertNull(signingIn.state.value.updateSheet)
+        assertNull(restoredSigningIn.state.value.updateSheet)
 
         val prompted = visit()
         assertEquals(prompt(UpdateSheetPrimary.Download), prompted.content)
@@ -523,7 +529,7 @@ class UpdateOwnershipTest {
     }
 
     @Test
-    fun `an external entry never interrupts an operation the user started (ADR 0236)`() = runTest {
+    fun `an external entry never interrupts an operation the user started (ADR 0332)`() = runTest {
         harness.transport = ApkTransport { _, _, _ -> awaitCancellation() }
         val owner = visit()
         owner.downloadUpdate()

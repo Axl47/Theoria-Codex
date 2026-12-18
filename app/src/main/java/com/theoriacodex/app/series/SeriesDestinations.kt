@@ -54,9 +54,10 @@ internal val extensionsArguments = listOf(optionalArgument("page"))
 
 internal val sharedExtensionsArguments = listOf("page", "addRepo", "extension").map(::optionalArgument)
 
-internal val seriesGenreArguments = listOf(
+internal val seriesSourceResultsArguments = listOf(
     navArgument("source") { type = NavType.StringType },
-    navArgument("genre") { type = NavType.StringType },
+    optionalArgument("genre"),
+    optionalArgument("query"),
 )
 
 internal val seriesArguments = listOf(
@@ -110,6 +111,7 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
             series.downloads.downloadedCounts(),
             download = { id, choice -> series.downloads.download(id, choice) },
             shelves = series.shelves,
+            handover = series.sourceResults,
         ) { only, onProgress -> series.checkFollowed(only = only, onProgress = onProgress) }
     }
     val tabShown = LocalTabShown.current
@@ -126,9 +128,11 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
     }
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
     val alerts by series.extensionAlerts.collectAsStateWithLifecycle()
+    val onHome = { shell.navController.currentBackStackEntry?.destination?.route == AppRoute.Home }
     SeriesTabScreen(
         viewModel,
-        onOpenSeries = { id -> shell.navController.navigate(AppRoute.series(id)) },
+        onOpenSeries = { id -> if (onHome()) shell.navController.navigate(AppRoute.series(id)) },
+        onOpenSource = { key, search -> if (onHome()) shell.navController.navigate(AppRoute.seriesSource(key, search)) },
         onOpenExtensions = shell::openExtensions,
         onOpenSettings = { shell.openSettings() },
         extensionAlerts = alerts,
@@ -244,16 +248,19 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
 }
 
 @Composable
-internal fun SeriesGenreDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
+internal fun SeriesSourceResultsDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
     val series = shell.container.series ?: return
     val source = entry.arguments?.getString("source")?.let(SourceKey::parse) ?: return
-    val genre = entry.arguments?.getString("genre") ?: return
-    val viewModel = viewModel { SeriesGenreViewModel(source, genre, series.repository, series.sources, series.extensions.revision) }
+    val genre = entry.arguments?.getString("genre")
+    val search = entry.arguments?.getString("query").orEmpty()
+    val viewModel = viewModel {
+        SeriesSourceResultsViewModel(source, genre, series.repository, series.sources, series.extensions.revision, search, series.sourceResults)
+    }
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
     val state by viewModel.state.collectAsStateWithLifecycle()
     if (state.sourceGone) LeaveWhenOnTop(shell, entry)
     val onResults = { shell.navController.currentBackStackEntry?.id == entry.id }
-    SeriesGenreScreen(
+    SeriesSourceResultsScreen(
         viewModel,
         onBack = { if (onResults()) shell.navController.popBackStack() },
         onOpenSeries = { opened -> if (onResults()) shell.navController.navigate(AppRoute.series(opened)) },

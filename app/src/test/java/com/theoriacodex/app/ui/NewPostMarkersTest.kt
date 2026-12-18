@@ -242,7 +242,7 @@ class NewPostMarkersTest {
         val state = SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "query"),
             content = SearchContentUiState(results = listOf(card), hasExecutedSearch = true, copies = copies),
-            restoration = SearchRestorationUiState.Restored(false),
+            restoration = SearchRestorationUiState.Restored(),
         )
         compose.setContent {
             if (show.value) {
@@ -250,7 +250,7 @@ class NewPostMarkersTest {
                 val newPosts = remember(seen) { seen.forCopies(state.content.copies) }
                 SearchScreen(
                     state = state, related = testRelatedShelf(), onAction = {}, resolvePostById = { null },
-                    recoverPostMedia = { _, _ -> null }, onRequestSaveToCodex = {},
+                    recoverPostMedia = { _, _ -> null },
                     newPostIds = remember(newPosts) { newPosts.among(state.content.results) }, onNewPostsSeen = newPosts.onSeen,
                 )
             }
@@ -259,7 +259,7 @@ class NewPostMarkersTest {
     }
 
     private suspend fun saveSearch(): String {
-        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
         return graph.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)).id
     }
 

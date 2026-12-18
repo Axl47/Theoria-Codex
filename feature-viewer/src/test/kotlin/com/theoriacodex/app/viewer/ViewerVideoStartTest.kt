@@ -85,11 +85,12 @@ class ViewerVideoStartTest {
         assertEquals(ViewerPlaybackProgress(90_000, 1_440_000), started.releaseProgress())
     }
 
-    @Test fun `an episode paused at the end of its item, with the next one queued behind it, has ended (ADR 0228)`() {
+    @Test fun `an episode paused at the end of its item, with the next one queued behind it, has ended, however often it is paused again (ADR 0228)`() {
         val player = EpisodePlayer()
         val started = ViewerVideoStart({ 0L }) { _, _ -> null }.applyTo(player).apply { onIsPlayingChanged(true) }
         player.seekTo(1_440_000L)
         started.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM)
+        started.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
         assertEquals(0L, started.resumeMs())
         assertEquals(ViewerPlaybackProgress(1_440_000, 1_440_000), started.releaseProgress())
 

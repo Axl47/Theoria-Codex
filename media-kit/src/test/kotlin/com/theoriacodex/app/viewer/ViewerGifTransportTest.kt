@@ -5,12 +5,12 @@ import androidx.test.core.app.ApplicationProvider
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.domain.model.SourceKey
+import java.io.File
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -42,8 +42,8 @@ class ViewerGifTransportTest {
         server.start()
         val url = "http://127.0.0.1:${server.address.port}/media.gif"
         try {
-            assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = flowOf(true)))
-            assertArrayEquals(bytes, loadRemoteViewerGifBytes(context, SourceKey.PIXIV, url, current = flowOf(true)))
+            assertArrayEquals(bytes, readRemoteViewerGif(context, SourceKey.PIXIV, url, MutableStateFlow(AdmissionRole.ACTIVE), hold = {}, read = File::readBytes))
+            assertArrayEquals(bytes, readRemoteViewerGif(context, SourceKey.PIXIV, url, MutableStateFlow(AdmissionRole.ACTIVE), hold = {}, read = File::readBytes))
             assertEquals(1, calls.get())
             assertEquals("https://www.pixiv.net/", referer)
         } finally { server.stop(0) }
@@ -86,7 +86,7 @@ class ViewerGifTransportTest {
         server.start()
         try {
             val request = async {
-                loadRemoteViewerGifBytes(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/stalled.gif", current = flowOf(true))
+                readRemoteViewerGif(context, SourceKey.PIXIV, "http://127.0.0.1:${server.address.port}/stalled.gif", MutableStateFlow(AdmissionRole.ACTIVE), hold = {}, read = File::readBytes)
             }
             withTimeout(2_000L) { started.await(); request.cancelAndJoin() }
         } finally { release.countDown(); server.stop(0) }

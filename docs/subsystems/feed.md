@@ -20,8 +20,7 @@ pools are [media.md](media.md); the paged Viewer is [viewer.md](viewer.md).
 - The composer sheet, the omnibox, and tag suggestions and their store (`FileBackedTagSuggestionStore`).
 - The Triage deck, card lift and post tag sheets (`TriageDeck`, `LiftController`, `PostTagEditor`).
 - Not owned: source adapters ([sources.md](sources.md)); Codices, likes and saved searches ([library.md](library.md));
-  For You ([discovery.md](discovery.md)); navigation ([shell.md](shell.md)); stored formats
-  ([persistence.md](persistence.md)).
+  For You ([discovery.md](discovery.md)); navigation ([shell.md](shell.md)); stored formats ([persistence.md](persistence.md)).
 
 ## Flow
 
@@ -133,7 +132,7 @@ A Triage deck:
 
 ### Cards and autoplay
 
-- Every visible animated or video card autoplays. Media is visible while placed and partly inside both its feed
+- Every visible animated or video card autoplays, except a Pixiv animation whose frame list waits out a rate limit ([0112](../adr/0112-pixiv-ugoira-playback.md)). Media is visible while placed and partly inside both its feed
   viewport and the window. [0216](../adr/0216-feed-cards-skip-parent-passes.md) [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md)
 - Card video uses TextureView, not SurfaceView. [0307](../adr/0307-feed-cards-stay-on-textureview.md)
 - While a card's video plays in a feed that stands still, the window asks for 60 Hz until any input or another window takes focus. [0317](../adr/0317-standing-feed-asks-for-60-hz.md)
@@ -150,6 +149,7 @@ A Triage deck:
   card. [0216](../adr/0216-feed-cards-skip-parent-passes.md)
 - Hot state reaches cards through stable holders, and cards read the current feed at tap time.
   [0124](../adr/0124-feed-pipeline-and-grid.md) [0140](../adr/0140-search-results-notices-and-recovery.md)
+- A card's heart and its hold menu like, save and read likes from one screen context, `ProvidePostActions`. [0341](../adr/0341-one-post-action-context-per-screen.md)
 
 ### Viewer round trip
 
@@ -226,11 +226,11 @@ A Triage deck:
   `DurationFilterReadiness.kt`: `DurationReveal`, `DurationDemandScheduler`, `DurationFilterReadiness`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/related/`: `RelatedFeedProjection`, `RelatedPostsUiState`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/search/`: `SearchCoordinator`, `SearchResultCard`,
-  `FeedCardGate`, `FeedCardGate.canStartImmediately`, `rememberCarriedFilter`, `SeenTagRecorder`,
-  `SearchSuggestionCoordinator`
+  `FeedCardGate`, `FeedCardGate.canStartImmediately`, `rememberCarriedFilter`, `SeenTagRecorder`, `SearchSuggestionCoordinator`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/`: `rememberFeedView`, `AdaptivePostGrid`,
   `FeedMotion`, `ProvideFeedMotion`, `FeedViewport`, `FeedCardEnvironment`, `FeedFailureTile`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/post/FileMirrorIndex.kt`: `FileMirrorIndex`
+- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/components/PostMenuActions.kt`: `ProvidePostActions`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/related/`: `RelatedPostsRouteController`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/triage/`: `TriageDeck`, `TriageDeck.decide`, `TriageDeckViewModel`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/lift/`: `LiftSession`, `LiftOverlay`

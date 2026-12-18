@@ -2,8 +2,8 @@ package com.theoriacodex.app.source
 
 import com.theoriacodex.app.codex.CodexCoverCandidate
 import com.theoriacodex.app.codex.resolveNamedCodexCoverCandidates
-import com.theoriacodex.app.ui.routes.decodeCreatorNavigationIdentity
-import com.theoriacodex.app.ui.routes.encodeCreatorNavigationIdentity
+import com.theoriacodex.app.creator.decodeCreatorNavigationIdentity
+import com.theoriacodex.app.creator.encodeCreatorNavigationIdentity
 import com.theoriacodex.app.statistics.statisticsPostKey
 import com.theoriacodex.app.viewer.decodeViewerPostId
 import com.theoriacodex.app.viewer.encodeViewerPostId

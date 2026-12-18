@@ -23,6 +23,9 @@ interface TagSuggestionStore {
         .firstOrNull { sourceTagKey(source, it.text) == sourceTagKey(source, tag) }?.count
     fun put(source: SourceKey, suggestions: List<TagSuggestion>)
 
+    fun namesSeries(source: SourceKey, tag: String): Boolean? = get(source, Int.MAX_VALUE)
+        .firstOrNull { sourceTagKey(source, it.text) == sourceTagKey(source, tag) }?.namesSeries
+
     fun find(source: SourceKey, prefix: String, limit: Int): List<TagSuggestion> =
         get(source, Int.MAX_VALUE)
             .asSequence()

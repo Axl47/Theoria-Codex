@@ -3,6 +3,7 @@ package com.theoriacodex.app.appshell
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
 import com.theoriacodex.app.ui.state.RouteStateOwner
 import com.theoriacodex.app.update.ApkInstaller
 import com.theoriacodex.app.update.AppUpdater
@@ -29,8 +30,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -56,17 +60,15 @@ internal data class AppShellUiState(
 }
 
 internal sealed interface AppShellAction {
-    data class AcceptIncomingUri(
-        val uri: String,
-        val isPixivAuthorizationCallback: Boolean,
-    ) : AppShellAction
-
+    data class AcceptIncomingUri(val uri: String) : AppShellAction
     data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
+    data class AcceptSignInCallback(val uri: String) : AppShellAction
     data object ExternalEntry : AppShellAction
 }
 
 internal sealed interface AppShellEffect {
     data class UpdateFailed(val message: String) : AppShellEffect
+    data class SignInFinished(val errorMessage: String?) : AppShellEffect
 }
 
 internal class AppShellViewModel @JvmOverloads constructor(
@@ -81,29 +83,33 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private val typeLookup = SoleJob(workScope)
     private var lookedUpArrival: Long? = null
     private var openingLink: Job? = null
-    private var externalEntry = incomingUriWorkflow.pending.value != null
-    private val mutableState = MutableStateFlow(AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value))
+    private val signInExchanges = SoleJob(workScope)
+    private var externalEntry = incomingUriWorkflow.pending.value != null || incomingUriWorkflow.signIn.value != null
+    private val mutableState = MutableStateFlow(
+        AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value),
+    )
     private val effectChannel = Channel<AppShellEffect>(capacity = Channel.BUFFERED)
 
     override val state: StateFlow<AppShellUiState> = mutableState.asStateFlow()
     override val effects: Flow<AppShellEffect> = effectChannel.receiveAsFlow()
 
+    val pendingSignIn: StateFlow<String?> get() = incomingUriWorkflow.signIn
+
     override fun onAction(action: AppShellAction) {
         when (action) {
             is AppShellAction.AcceptIncomingUri -> {
                 openingLink?.cancel()
-                val pending = incomingUriWorkflow.accept(
-                    uri = action.uri,
-                    isPixivAuthorizationCallback = action.isPixivAuthorizationCallback,
-                )
-                mutableState.update { it.copy(pendingIncomingUri = pending) }
+                incomingUriWorkflow.accept(action.uri)
+                publishIncoming()
+                withdrawOfferForExternalEntry()
+            }
+            is AppShellAction.AcceptSignInCallback -> {
+                incomingUriWorkflow.acceptSignIn(action.uri)
                 withdrawOfferForExternalEntry()
             }
             is AppShellAction.ConsumeIncomingUri -> {
                 incomingUriWorkflow.consume(action.incoming)
-                mutableState.update { it.copy(
-                    pendingIncomingUri = incomingUriWorkflow.pending.value,
-                ) }
+                publishIncoming()
             }
             AppShellAction.ExternalEntry -> withdrawOfferForExternalEntry()
         }
@@ -126,10 +132,13 @@ internal class AppShellViewModel @JvmOverloads constructor(
     }
 
     fun withdrawIncomingUri() {
-        val pending = incomingUriWorkflow.pending.value
-        if (pending == null || pending.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK) return
+        val pending = incomingUriWorkflow.pending.value ?: return
         openingLink?.cancel()
         onAction(AppShellAction.ConsumeIncomingUri(pending))
+    }
+
+    private fun publishIncoming() {
+        mutableState.update { it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value) }
     }
 
     fun classifyIncomingUri(incoming: PendingIncomingUri, isCodexImport: suspend () -> Boolean) {
@@ -138,7 +147,18 @@ internal class AppShellViewModel @JvmOverloads constructor(
         lookedUpArrival = incoming.arrival
         typeLookup.launchReplacing {
             incomingUriWorkflow.classify(incoming, isCodexImport())
-            mutableState.update { it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value) }
+            publishIncoming()
+        }
+    }
+
+    fun completeSignIns(recovery: Flow<CredentialStoreRecoveryState>, exchange: suspend (String) -> Result<Unit>) {
+        signInExchanges.launchIfIdle {
+            incomingUriWorkflow.signIn.filterNotNull().collectLatest { callback ->
+                recovery.first { it == CredentialStoreRecoveryState.Ready }
+                val failure = exchange(callback).exceptionOrNull()
+                incomingUriWorkflow.consumeSignIn(callback)
+                effectChannel.send(AppShellEffect.SignInFinished(failure?.let { it.message ?: "Unknown error" }))
+            }
         }
     }
 

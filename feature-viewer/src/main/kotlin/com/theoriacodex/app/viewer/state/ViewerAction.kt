@@ -50,6 +50,10 @@ sealed interface ViewerAction {
         val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val looped: Boolean = false,
     ) : ViewerAction
     data class DurationKnown(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val durationMs: Long) : ChannelAction
+    data class ReadThrough(val session: ViewerSessionIdentity, val postId: PostId, val read: ViewerReadThrough) : ViewerAction
+    data class DecodedShape(
+        val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val shape: ViewerPageShape,
+    ) : ChannelAction
     data class DecodedStill(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long) : ChannelAction
     data class AdvanceDue(val visit: Long) : ChannelAction
     data class SetBlocker(val blocker: ViewerBlocker, val active: Boolean) : ChannelAction
@@ -132,6 +136,7 @@ data class ViewerPrefetchRequest(
     val pageWidthPx: Int? = null,
     val streamLabel: String? = null,
     val metered: Boolean = false,
+    val recordShape: Boolean = false,
 )
 
 sealed interface ViewerEffect {
