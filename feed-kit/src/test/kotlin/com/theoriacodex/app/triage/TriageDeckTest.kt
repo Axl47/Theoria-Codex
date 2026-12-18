@@ -1,5 +1,7 @@
 package com.theoriacodex.app.triage
 
+import kotlinx.coroutines.test.runCurrent
+import com.theoriacodex.data.repository.LeftUnfiledStore
 import kotlinx.coroutines.flow.first
 import kotlin.random.Random
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
@@ -129,6 +131,25 @@ class TriageDeckTest {
             }
             deck.close()
         }
+    }
+
+    @Test fun `an Undo that overtakes its swipe's write still leaves the like unmarked`() = runTest {
+        val store = InMemoryUiRestoreRepository()
+        val firstWrite = CompletableDeferred<Unit>()
+        var writes = 0
+        val slowStart = object : LeftUnfiledStore by store {
+            override suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>) {
+                if (writes++ == 0) firstWrite.await()
+                store.updateLeftUnfiled(transform)
+            }
+        }
+        val leave = leaveSkippedUnfiled(this, "likes", slowStart)
+        leave(TriageDecisionEvent.Decided(TriageDecision.Skipped(posts[0])))
+        leave(TriageDecisionEvent.Reverted(TriageDecision.Skipped(posts[0])))
+        runCurrent()
+        firstWrite.complete(Unit)
+        runCurrent()
+        assertEquals(emptySet<String>(), store.observeLeftUnfiled().first())
     }
 
     @Test fun `like moves on, likes the post once and confirms once committed`() = runTest {

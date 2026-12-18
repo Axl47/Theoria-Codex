@@ -64,7 +64,6 @@ internal fun NavBackStackEntry.triageRequest(): TriageRequest {
         feedKey = arguments?.getString("feedKey").orEmpty(),
         mode = when {
             arguments?.getBoolean("removes") == true -> TriageMode.RemoveFromCodex(alsoIn.toSet())
-            arguments?.getBoolean("unfiled") == true -> TriageMode.SortUnfiled
             else -> TriageMode.Browse
         },
     )
@@ -166,7 +165,7 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
 
 private fun TheoriaShell.onTriageDecision(request: TriageRequest, seed: TriageSeed, scope: CoroutineScope): (TriageDecisionEvent) -> Unit {
     val markSeen = markSeenOnDecision(request, seed, scope)
-    if (request.mode != TriageMode.SortUnfiled) return markSeen
+    if (!seed.leavesSkippedUnfiled) return markSeen
     val leave = leaveSkippedUnfiled(scope, requireNotNull(request.codexId), data.uiRestoreRepository)
     return { event ->
         markSeen(event)

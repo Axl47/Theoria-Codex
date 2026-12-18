@@ -86,7 +86,7 @@ internal object AppRoute {
     private fun query(vararg params: Pair<String, String?>): String =
         params.filter { it.second != null }.joinToString("&") { (key, value) -> "$key=${Uri.encode(value)}" }.let { if (it.isEmpty()) "" else "?$it" }
 
-    const val Triage = "triage/{source}?feedKey={feedKey}&removes={removes}&alsoIn={alsoIn}&unfiled={unfiled}"
+    const val Triage = "triage/{source}?feedKey={feedKey}&removes={removes}&alsoIn={alsoIn}"
 
     fun codexDetail(codexId: String): String {
         return "codex/detail/$codexId"
@@ -97,8 +97,7 @@ internal object AppRoute {
     fun triage(request: TriageRequest): String {
         val removal = request.mode as? TriageMode.RemoveFromCodex
         val alsoIn = removal?.alsoIn.orEmpty().joinToString(TRIAGE_ID_SEPARATOR)
-        return "triage/${request.source.name}?feedKey=${Uri.encode(request.feedKey)}&removes=${removal != null}&alsoIn=${Uri.encode(alsoIn)}" +
-            "&unfiled=${request.mode == TriageMode.SortUnfiled}"
+        return "triage/${request.source.name}?feedKey=${Uri.encode(request.feedKey)}&removes=${removal != null}&alsoIn=${Uri.encode(alsoIn)}"
     }
 
     const val TRIAGE_ID_SEPARATOR = ","

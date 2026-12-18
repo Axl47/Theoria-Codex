@@ -73,7 +73,7 @@ internal fun TheoriaShell.triageRemoval(request: TriageRequest): TriageRemoval? 
 }
 
 internal suspend fun TheoriaShell.settledTriage(request: TriageRequest, seed: TriageSeed): Pair<TriageRequest, TriageSeed> {
-    if (request.mode == TriageMode.SortUnfiled) return request to seed.offeringUnfiled(request, data.uiRestoreRepository)
+    if (seed.leavesSkippedUnfiled) return request to seed.offeringUnfiled(request, data.uiRestoreRepository)
     val search = currentSearch.current?.takeIf { request.source == ViewerStreamSource.SEARCH } ?: return request to seed
     search.onAction(SearchAction.SettleSearch)
     val query = search.state.first { state -> !state.loading }.query

@@ -185,7 +185,7 @@ internal fun rememberSortUnfiledAction(codexId: String, likes: List<Post>): (() 
     }
     return remember(opener, codexId, unfiled) {
         if (opener === TriageOpener.None || unfiled.isEmpty()) null
-        else ({ opener.openTriage(TriageRequest.codex(codexId, TriageMode.SortUnfiled), TriageSeed.Unfiltered.copy(posts = unfiled)) })
+        else ({ opener.openTriage(TriageRequest.codex(codexId, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unfiled, leavesSkippedUnfiled = true)) })
     }
 }
 
