@@ -27,7 +27,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.graphics.drawable.Drawable
+import android.graphics.drawable.Animatable
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.memory.MemoryCache
@@ -65,7 +65,7 @@ internal fun ViewerImageRenderer(
     imageSession: ViewerImageSession,
     onImageRecovery: ((Post, ImageRef) -> Unit)?,
     onPainted: ((Size) -> Unit)? = null,
-    onDecoded: (Drawable) -> Unit = {},
+    onDecodedMotion: (Boolean) -> Unit = {},
     spinnerModifier: Modifier = Modifier,
     fillWidth: Boolean = false,
 ) {
@@ -97,7 +97,7 @@ internal fun ViewerImageRenderer(
                         modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
                         controls = controls, events = events,
                         onLoading = { state.loading = true }, onError = onError,
-                        onSuccess = { onDecoded(it); onReady() },
+                        onSuccess = { onDecodedMotion(it is Animatable); onReady() },
                         onStill = { imageSession.stills += media; events.onDecodedStill() },
                     )
                 model != null -> {
@@ -107,7 +107,7 @@ internal fun ViewerImageRenderer(
                         onLoading = { state.loading = true },
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
-                            onDecoded(it.result.drawable)
+                            onDecodedMotion(it.result.drawable is Animatable)
                             onPainted?.invoke(it.painter.intrinsicSize)
                             onReady()
                         },

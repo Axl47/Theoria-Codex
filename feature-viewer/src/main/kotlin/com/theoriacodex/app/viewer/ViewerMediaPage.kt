@@ -3,7 +3,6 @@ package com.theoriacodex.app.viewer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
-import android.graphics.drawable.Animatable
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
@@ -86,6 +85,14 @@ internal class ViewerEpisodeOptions(
     val next: ViewerNextEpisode? = null,
 )
 
+private fun viewerContentTransform(transform: State<ViewerTransformState>) = Modifier.graphicsLayer {
+    val current = transform.value
+    scaleX = current.zoom
+    scaleY = current.zoom
+    translationX = current.panX
+    translationY = current.panY
+}
+
 @Composable
 internal fun ViewerMediaPage(
     post: Post,
@@ -119,15 +126,7 @@ internal fun ViewerMediaPage(
     val interactions = remember(key) { ViewerMediaInteractions() }
     val holdScrub = LocalViewerHoldScrub.current?.takeIf { controls.isActive }
     DisposableEffect(holdScrub) { onDispose { holdScrub?.abandon() } }
-    val transformModifier = remember(transform) {
-        Modifier.graphicsLayer {
-            val current = transform.value
-            scaleX = current.zoom
-            scaleY = current.zoom
-            translationX = current.panX
-            translationY = current.panY
-        }
-    }
+    val transformModifier = remember(transform) { viewerContentTransform(transform) }
     var pageSize by remember { mutableStateOf(IntSize.Zero) }
     val transformAspectRatio = if (controls.fillScreen) null else viewerMediaAspectRatio(post, media)
     val overlayAspectRatio = if (controls.fillScreen) null else viewerAspectRatio(post)
@@ -154,7 +153,7 @@ internal fun ViewerMediaPage(
                         playbackRate = if (interactions.holdingSpeed) VIEWER_HOLD_PLAYBACK_RATE else controls.playbackRate,
                     ),
                     events, videoOptions, videoPositions, imageSession, pixivUgoiraClient, transformModifier, onRequestMediaRecovery,
-                    onDecoded = { decodedMotion = it is Animatable },
+                    onDecodedMotion = { decodedMotion = it },
                 )
             }
             FittedSeekJumpFeedbackOverlay(interactions.feedback, overlayAspectRatio, interactions::clearFeedback, Modifier.matchParentSize())

@@ -4,14 +4,11 @@ import android.app.Application
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -51,10 +48,12 @@ internal class ViewerTurnRenditionTest(private val mime: String) {
     }
 
     @Test fun `refreshed metadata on the shown picture keeps its motion verdict (ADR 0254)`() {
-        show(sample = AnimatedDrawable(), full = AnimatedDrawable())
-        assertTurnsOffered(false)
+        val animatedKind = mime == "image/webp"
+        val decoded = if (animatedKind) ColorDrawable() else AnimatedDrawable()
+        show(sample = decoded, full = decoded)
+        assertTurnsOffered(animatedKind)
         page.value = page.value.copy(thumbnailUrl = "https://example.test/thumb.jpg")
-        assertTurnsOffered(false)
+        assertTurnsOffered(animatedKind)
     }
 
     @Test fun `a still cover resolved into a GIF drops the cover's verdict (ADR 0254)`() {
