@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.IdlingResource
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -166,8 +167,7 @@ abstract class AppJourneyFixture {
     }
 
     protected fun coldGraphRelaunch(beforeLaunch: () -> Unit = {}) {
-        scenario.close()
-        JourneyTestActivity.fixtureContainer = null
+        closeApp()
         io { container.shutdown() }
         openGraph()
         beforeLaunch()
@@ -376,11 +376,29 @@ abstract class AppJourneyFixture {
     protected fun watchTimes(): String =
         "watched " + watchedPosts().joinToString { "${it.post.id.sourcePostId} at ${it.viewedAtEpochMs}" }
 
-    private fun closeFixture() {
+    private fun closeApp() {
         if (::scenario.isInitialized) scenario.close()
         JourneyTestActivity.fixtureContainer = null
-        if (::container.isInitialized) io { container.shutdown() }
-        scope.cancel()
-        if (::directory.isInitialized) directory.deleteRecursively()
+        if (!::container.isInitialized) return
+        val graph = container
+        val stores = object : IdlingResource {
+            override val isIdleNow: Boolean get() = graph.storesIdle
+        }
+        compose.registerIdlingResource(stores)
+        try {
+            compose.waitForIdle()
+        } finally {
+            compose.unregisterIdlingResource(stores)
+        }
+    }
+
+    private fun closeFixture() {
+        try {
+            closeApp()
+        } finally {
+            if (::container.isInitialized) io { container.shutdown() }
+            scope.cancel()
+            if (::directory.isInitialized) directory.deleteRecursively()
+        }
     }
 }
