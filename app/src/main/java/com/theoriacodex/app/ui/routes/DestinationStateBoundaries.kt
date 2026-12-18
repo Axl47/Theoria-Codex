@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -183,8 +184,17 @@ internal fun RecentsDestinationStateBoundary(
     loading: @Composable () -> Unit = {},
     content: @Composable (RecentsDestinationState) -> Unit,
 ) {
-    val recentState = browsingMetadataOwner(data).recents.collectAsStateWithLifecycle().value ?: return loading()
+    val likesLoaded = rememberLikesLoaded(data)
+    val recentState = browsingMetadataOwner(data).recents.collectAsStateWithLifecycle().value
+    if (recentState == null || !likesLoaded) return loading()
     content(recentState)
+}
+
+@Composable
+internal fun rememberLikesLoaded(data: DataDependencies): Boolean {
+    val metadata = browsingMetadataOwner(data).state.collectAsStateWithLifecycle()
+    val loaded by remember(metadata) { derivedStateOf { metadata.value != null } }
+    return loaded
 }
 
 @Composable

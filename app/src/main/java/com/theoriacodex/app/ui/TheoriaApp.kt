@@ -45,7 +45,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import com.theoriacodex.app.ui.routes.activeRecommendationProfile
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transform
 import com.theoriacodex.app.tags.PostTagSavedTags
@@ -58,7 +57,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.theoriacodex.app.ui.components.PostMenuActions
 import com.theoriacodex.app.ui.components.PostQueueActions
-import com.theoriacodex.app.post.withLikeTargets
+import com.theoriacodex.app.post.StoredLikes
+import com.theoriacodex.app.post.rememberShownLikes
 import com.theoriacodex.app.ui.components.sharePostLink
 import com.theoriacodex.app.media.copyPostTagsToClipboard
 import com.theoriacodex.app.media.copyTextToClipboard
@@ -333,20 +333,11 @@ private fun ShellDialogs(shell: TheoriaShell, appShellState: AppShellUiState) {
 
 @Composable
 internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
-    val metadata = browsingMetadataOwner(shell.data)
-    val metadataState = metadata.state.collectAsStateWithLifecycle()
-    val liked = remember(metadataState, shell) {
-        derivedStateOf(structuralEqualityPolicy()) {
-            val current = metadataState.value ?: return@derivedStateOf emptySet()
-            current.likedPostIds.withLikeTargets(shell.likeTargets[current.settings.activeRecommendationProfile().profileId].orEmpty())
-        }
+    val metadataState = browsingMetadataOwner(shell.data).state.collectAsStateWithLifecycle()
+    val stored = remember(metadataState) {
+        derivedStateOf(structuralEqualityPolicy()) { metadataState.value?.let { StoredLikes(it.settings.activeRecommendationProfile().profileId, it.likedPostIds) } }
     }
-    val mutations = shell.owners.postMutations
-    LaunchedEffect(metadata, mutations) {
-        metadata.state.filterNotNull().collect { current ->
-            mutations.settleLikes(current.settings.activeRecommendationProfile().profileId, current.likedPostIds)
-        }
-    }
+    val liked = rememberShownLikes(stored, shell.owners.postMutations)
     val creatorBrowsing = remember(shell) {
         shell.sources.availableSources.map { available -> shell.sources.registry.creatorBrowsing(available) }
     }.collectAsStateWithLifecycle(CreatorBrowsing.Empty)

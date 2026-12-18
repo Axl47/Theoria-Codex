@@ -8,9 +8,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-const val LIKE_TARGET_TIMEOUT_MS = 5_000L
+internal const val LIKE_TARGET_TIMEOUT_MS = 5_000L
 
-class LikeTargets(private val scope: CoroutineScope, private val timeoutMs: Long = LIKE_TARGET_TIMEOUT_MS) {
+internal class LikeTargets(private val scope: CoroutineScope) {
     private class Request(val id: Long, val liked: Boolean, val written: Boolean = false)
 
     private val lock = Any()
@@ -27,23 +27,31 @@ class LikeTargets(private val scope: CoroutineScope, private val timeoutMs: Long
         id
     }
 
-    fun finish(profileId: String, postId: PostId, id: Long, written: Boolean) {
+    fun committed(profileId: String, postId: PostId, id: Long, liked: Boolean) {
         val kept = synchronized(lock) {
-            val current = requests[profileId]?.get(postId)?.takeIf { it.id == id } ?: return
-            val agrees = (postId in stored[profileId].orEmpty()) == current.liked
-            if (!written || agrees) remove(profileId, postId) else put(profileId, postId, Request(id, current.liked, written = true))
-            written && !agrees
+            if (requests[profileId]?.get(postId)?.id != id) return
+            val agrees = (postId in stored[profileId].orEmpty()) == liked
+            if (agrees) remove(profileId, postId) else put(profileId, postId, Request(id, liked, written = true))
+            !agrees
         }
         if (kept) scope.launch {
-            delay(timeoutMs)
+            delay(LIKE_TARGET_TIMEOUT_MS)
             synchronized(lock) { if (requests[profileId]?.get(postId)?.id == id) remove(profileId, postId) }
         }
     }
 
+    fun failed(profileId: String, postId: PostId, id: Long) = synchronized(lock) {
+        if (requests[profileId]?.get(postId)?.id == id) remove(profileId, postId)
+    }
+
     fun settle(profileId: String, liked: Set<PostId>) = synchronized(lock) {
         stored = stored + (profileId to liked)
-        requests[profileId].orEmpty().filter { (postId, request) -> request.written && (postId in liked) == request.liked }
-            .keys.forEach { remove(profileId, it) }
+        val current = requests[profileId] ?: return@synchronized
+        val left = current.filterNot { (postId, request) -> request.written && (postId in liked) == request.liked }
+        if (left.size != current.size) {
+            requests = if (left.isEmpty()) requests - profileId else requests + (profileId to left)
+            publish()
+        }
     }
 
     private fun put(profileId: String, postId: PostId, request: Request) {
@@ -62,5 +70,5 @@ class LikeTargets(private val scope: CoroutineScope, private val timeoutMs: Long
     }
 }
 
-fun Set<PostId>.withLikeTargets(targets: Map<PostId, Boolean>): Set<PostId> =
-    if (targets.isEmpty()) this else this - targets.filterValues { !it }.keys + targets.filterValues { it }.keys
+internal fun Set<PostId>.withLikeTargets(targets: Map<PostId, Boolean>): Set<PostId> =
+    if (targets.isEmpty()) this else toMutableSet().apply { targets.forEach { (postId, liked) -> if (liked) add(postId) else remove(postId) } }

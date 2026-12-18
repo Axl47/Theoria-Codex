@@ -34,23 +34,24 @@ class PostMutationViewModel(
     fun like(profile: RecommendationProfile, post: Post, onCommitted: (LikeToggleOutcome) -> Unit = {}) {
         val request = targets.request(profile.profileId, post.id)
         scope.launch {
-            commands.withLock {
-                var written = false
-                try {
+            var outcome: LikeToggleOutcome? = null
+            try {
+                commands.withLock {
                     val result = runCatchingPreservingCancellation {
                         val tags = withContext(computationDispatcher) { trainingTagsFor(post) }
                         toggle(profile, post, tags)
                     }
-                    result.fold(onSuccess = { outcome ->
-                        written = true
-                        targets.finish(profile.profileId, post.id, request, written = true)
-                        onCommitted(outcome)
+                    result.fold(onSuccess = { written ->
+                        outcome = written
+                        onCommitted(written)
                     }, onFailure = {
                         feedback.add("Could not update Likes. Please try again.")
                     })
-                } finally {
-                    if (!written) targets.finish(profile.profileId, post.id, request, written = false)
                 }
+            } finally {
+                val written = outcome
+                if (written == null) targets.failed(profile.profileId, post.id, request)
+                else targets.committed(profile.profileId, post.id, request, liked = written == LikeToggleOutcome.LIKED)
             }
         }
     }

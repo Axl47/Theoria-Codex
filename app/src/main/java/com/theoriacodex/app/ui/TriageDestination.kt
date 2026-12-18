@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -39,7 +38,7 @@ import com.theoriacodex.app.ui.navigation.TriageMode
 import com.theoriacodex.app.ui.navigation.TriageOpener
 import com.theoriacodex.app.ui.navigation.TriageRequest
 import com.theoriacodex.app.ui.navigation.TriageSeed
-import com.theoriacodex.app.ui.routes.browsingMetadataOwner
+import com.theoriacodex.app.ui.routes.rememberLikesLoaded
 import com.theoriacodex.app.ui.routes.rememberMediaDurationRouteBinding
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
@@ -129,9 +128,7 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
     val candidates by remember(feed, seed) { if (seed.lengthFilterActive) feed.candidates else flowOf(emptyList()) }
         .collectAsStateWithLifecycle(emptyList())
     val durationPosts = remember(deck.posts, candidates) { if (candidates.isEmpty()) deck.posts else (deck.posts + candidates).distinctBy(Post::id) }
-    val metadata = browsingMetadataOwner(shell.data).state.collectAsStateWithLifecycle()
-    val ready by remember(metadata) { derivedStateOf { metadata.value != null } }
-    if (!ready) return
+    if (!rememberLikesLoaded(shell.data)) return
     val duration = rememberMediaDurationRouteBinding(
         coordinator = shell.features.mediaDurationCoordinator,
         routeName = "triage",

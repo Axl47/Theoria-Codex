@@ -84,9 +84,9 @@ class PostMutationViewModelTest {
         val profile = settings.observeSettings().first().recommendationProfiles.first()
         val other = testPost(sourcePostId = "other")
         val release = CompletableDeferred<Unit>()
-        val owner = PostMutationViewModel(settings, { _, _, _ ->
+        val owner = PostMutationViewModel(settings, { _, post, _ ->
             release.await()
-            LikeToggleOutcome.LIKED
+            if (post.id == other.id) LikeToggleOutcome.UNLIKED else LikeToggleOutcome.LIKED
         }, this, StandardTestDispatcher(testScheduler))
         owner.settleLikes(profile.profileId, setOf(other.id))
         owner.like(profile, other)
@@ -100,7 +100,7 @@ class PostMutationViewModelTest {
         assertTrue(owner.likeTargets.value.isEmpty())
     }
 
-    @Test fun `a second tap owns the post's target, a failed write drops only its own, and an unconfirmed one times out (ADR 0341)`() = runTest {
+    @Test fun `a second tap owns the post's target, a commit shows what was written, and an unconfirmed one times out (ADR 0341)`() = runTest {
         val settings = InMemorySettingsRepository()
         val profile = settings.observeSettings().first().recommendationProfiles.first()
         val pending = List(3) { CompletableDeferred<LikeToggleOutcome>() }
@@ -115,15 +115,17 @@ class PostMutationViewModelTest {
         pending[0].completeExceptionally(IllegalStateException("Room unavailable"))
         runCurrent()
         assertEquals(mapOf(testPost().id to false), owner.likeTargets.value[profile.profileId])
-        pending[1].complete(LikeToggleOutcome.UNLIKED)
+        pending[1].complete(LikeToggleOutcome.LIKED)
         runCurrent()
+        assertEquals(mapOf(testPost().id to true), owner.likeTargets.value[profile.profileId])
+        owner.settleLikes(profile.profileId, setOf(testPost().id))
         assertTrue(owner.likeTargets.value.isEmpty())
 
         owner.like(profile, testPost())
         runCurrent()
-        pending[2].complete(LikeToggleOutcome.LIKED)
+        pending[2].complete(LikeToggleOutcome.UNLIKED)
         runCurrent()
-        assertEquals(mapOf(testPost().id to true), owner.likeTargets.value[profile.profileId])
+        assertEquals(mapOf(testPost().id to false), owner.likeTargets.value[profile.profileId])
         advanceTimeBy(LIKE_TARGET_TIMEOUT_MS + 1)
         assertTrue(owner.likeTargets.value.isEmpty())
     }

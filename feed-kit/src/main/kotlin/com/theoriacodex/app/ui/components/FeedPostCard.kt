@@ -45,6 +45,7 @@ fun rememberFeedCardEnvironment(
     showCardLike: Boolean = true,
 ): FeedCardEnvironment {
     val actions = LocalPostMenuActions.current
+    val liked = rememberStateSetAfterComposition(actions.likedPostIds.value)
     val news = rememberStateSetAfterComposition(newPostIds)
     val known = rememberStateSetAfterComposition(acquiredDurations)
     val latestResolve = rememberUpdatedState(resolvePostById)
@@ -55,9 +56,9 @@ fun rememberFeedCardEnvironment(
     val durationStateForPost = durations.stateForPost
     val onViewportChanged = durations.onPostVisibilityChanged
     val onDurationKnown = durations.onAuthoritativeDurationKnown
-    return remember(pixivUgoiraClient, actions.likedPostIds, durationStateForPost, toggleLike, onViewportChanged, onDurationKnown, resolver) {
+    return remember(pixivUgoiraClient, durationStateForPost, toggleLike, onViewportChanged, onDurationKnown, resolver) {
         FeedCardEnvironment(
-            pixivUgoiraClient, actions.likedPostIds, known, durationStateForPost, toggleLike, onViewportChanged, onDurationKnown, resolver, news,
+            pixivUgoiraClient, liked, known, durationStateForPost, toggleLike, onViewportChanged, onDurationKnown, resolver, news,
         )
     }
 }

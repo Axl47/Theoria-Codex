@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -94,6 +95,7 @@ class ForYouDeckScreenTest {
     private var sort by mutableStateOf(SortMode.NEWEST)
     private var media by mutableStateOf(ForYouMedia.Any)
     private val screen = ScreenPostActions()
+    private var parentPass by mutableIntStateOf(0)
 
     private val opened = mutableListOf<Pair<String, PostId>>()
     private val played = mutableListOf<Triple<String, PostId, () -> Boolean>>()
@@ -142,6 +144,7 @@ class ForYouDeckScreenTest {
                         onGoToSearch = { wentToSearch++ },
                     )
                     screen.Provide {
+                        check(parentPass >= 0)
                         val cards = rememberFeedCardEnvironment(null, emptyMap(), FeedDurations.NONE)
                         val config = ForYouScreenConfig(
                             sort, media, grid, creatorBrowsingOf(DECK_SOURCE), FeedDurations.NONE,
@@ -360,12 +363,15 @@ class ForYouDeckScreenTest {
         compose.runOnIdle { assertEquals(listOf(post) to emptyList<PostId>(), screen.screenSaves to screen.appSaves) }
     }
 
-    @Test fun `a like rebuilds the screen's config but recomposes only the liked grid card (ADR 0216)`() = countCompositions { counter ->
+    @Test fun `a like and the parent pass it brings recompose only the liked grid card (ADR 0216)`() = countCompositions { counter ->
         render()
         switchToGrid()
         card("sea-0-0").assertIsDisplayed()
         counter.reset()
-        compose.runOnIdle { screen.liked.value = setOf(lanePost("sea", 0, 0).id) }
+        compose.runOnIdle {
+            screen.liked.value = setOf(lanePost("sea", 0, 0).id)
+            parentPass++
+        }
         compose.waitForIdle()
         assertEquals(1, counter.count(FEED_POST_CARD))
     }
