@@ -1,5 +1,10 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -10,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
@@ -20,7 +26,7 @@ import org.junit.Test
 
 class PostMenuJourneyTest : AppJourneyFixture() {
     @Test
-    fun searchCreatorProfileAndSavedHoldMenusOfferTheSameRows() {
+    fun searchCreatorProfileAndSavedHoldMenusOfferTheSameRowsAndAgreeWithTheHearts() {
         val post = posts.getValue(SourceKey.PIXIV).first()
         val card = compose.onNodeWithTag(searchCardTestTag(post.id))
         io {
@@ -38,14 +44,20 @@ class PostMenuJourneyTest : AppJourneyFixture() {
         longPress(card)
         assertSharedRows("Like")
         activate(compose.onAllNodesWithText("Like").onFirst())
-        waitFor("the post is liked") {
-            io { container.data.likesRepository.observeLikedPostIds("profile-main").first() } == setOf(post.id)
-        }
+        waitFor("the post is liked") { liked() == setOf(post.id) }
+        waitFor("the Search heart reads the menu's like") { heartReads(post.id, "Liked") }
+        activate(compose.onNode(heart(post.id), useUnmergedTree = true))
+        waitFor("the heart unliked it") { liked().isEmpty() }
+        longPress(card)
+        assertSharedRows("Like")
+        activate(compose.onAllNodesWithText("Like").onFirst())
+        waitFor("the post is liked again") { liked() == setOf(post.id) }
         longPress(card)
         assertSharedRows("Liked")
 
         activate(compose.onNodeWithContentDescription(CREATOR_LINK))
         waitFor("creator page shows the post") { card.isDisplayed() }
+        waitFor("the creator page's heart reads the like") { heartReads(post.id, "Liked") }
         waitFor("the creator page itself shows no creator link") { !hasCreatorLink() }
         longPress(card)
         assertSharedRows("Liked", linksCreator = false)
@@ -57,8 +69,17 @@ class PostMenuJourneyTest : AppJourneyFixture() {
         longPress(card)
         assertSharedRows("Liked", alsoInOverflow = listOf("Go to Search"))
         back()
-        assertEquals(setOf(post.id), io { container.data.likesRepository.observeLikedPostIds("profile-main").first() })
+        assertEquals(setOf(post.id), liked())
     }
+
+    private fun liked() = io { container.data.likesRepository.observeLikedPostIds("profile-main").first() }
+
+    private fun heart(id: PostId) = hasContentDescription("Like post") and
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and hasAnyAncestor(hasTestTag(searchCardTestTag(id)))
+
+    private fun heartReads(id: PostId, state: String) = compose.onAllNodes(
+        heart(id) and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state), useUnmergedTree = true,
+    ).fetchSemanticsNodes().isNotEmpty()
 
     private fun assertSharedRows(like: String, linksCreator: Boolean = true, alsoInOverflow: List<String> = emptyList()) {
         listOf(like, "Save to Codex", "Download").forEach { label ->

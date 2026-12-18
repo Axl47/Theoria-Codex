@@ -149,7 +149,7 @@ class LinkedCreatorScreenTest {
         compose.setContent {
             MaterialTheme {
                 CreatorProfileScreen(
-                    state = state, related = testRelatedShelf(), marks = FeedMarks.NONE, onToggleLike = {}, onAction = {},
+                    state = state, related = testRelatedShelf(), marks = FeedMarks.NONE, onAction = {},
                     onOpenUrl = {}, linkCandidates = { candidates }, onLink = onLink, onUnlink = onUnlink,
                 )
             }

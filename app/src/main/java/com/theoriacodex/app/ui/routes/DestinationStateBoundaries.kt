@@ -120,7 +120,6 @@ internal data class CodexDetailDestinationState(
     val follows: List<com.theoriacodex.data.repository.FollowedCreator> = emptyList(),
     val followAliases: List<List<com.theoriacodex.domain.model.CreatorProfile>> = emptyList(),
     val loading: Boolean = false,
-    val likedPostIds: Set<PostId> = emptySet(),
     val newPostIds: Set<PostId> = emptySet(),
 )
 
@@ -279,10 +278,7 @@ internal fun CodexDetailDestinationStateBoundary(
     content: @Composable (CodexDetailDestinationState) -> Unit,
 ) {
     val metadata = browsingMetadataOwner(data).state.collectAsStateWithLifecycle().value ?: return
-    val render: @Composable (CodexDetailDestinationState) -> Unit = { state ->
-        content(state.copy(likedPostIds = if (state.activeProfile.profileId == metadata.settings.activeProfileId)
-            metadata.likedPostIds else emptySet()))
-    }
+    val render = content
     if (codexId == com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID) {
         SavedSearchesCodexBoundary(data, sources, features, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
         return

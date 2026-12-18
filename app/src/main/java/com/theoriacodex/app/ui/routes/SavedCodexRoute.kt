@@ -68,7 +68,6 @@ import com.theoriacodex.app.codex.usesDuration
 import com.theoriacodex.app.media.MediaDurationStates
 import com.theoriacodex.app.media.MediaDurationRouteViewModel
 import com.theoriacodex.app.ui.components.FeedPostActionSheet
-import com.theoriacodex.app.ui.components.LocalPostMenuActions
 import com.theoriacodex.app.ui.components.FeedPostCard
 import com.theoriacodex.app.ui.components.feedDurations
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
@@ -222,9 +221,7 @@ private fun SavedCodexSection(
     val postIds = remember(posts) { posts.map { it.id } }
     val durations = remember(owner, durationStates) { owner.feedDurations(durationStates, state.resolveUnknownAnimatedDurations) }
     val cards = rememberFeedCardEnvironment(
-        sources.pixivUgoiraClient, state.likedPostIds, emptyMap(), durations,
-        LocalPostMenuActions.current.toggleLike.takeIf { liveOwner != null }, actions.resolvePost,
-        newPostIds = state.newPostIds,
+        sources.pixivUgoiraClient, emptyMap(), durations, actions.resolvePost, newPostIds = state.newPostIds, showCardLike = liveOwner != null,
     )
     var menuPost by remember { mutableStateOf<Post?>(null) }
     val triage = LocalTriageOpener.current

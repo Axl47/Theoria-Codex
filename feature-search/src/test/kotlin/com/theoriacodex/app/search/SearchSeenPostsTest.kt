@@ -42,7 +42,6 @@ class SearchSeenPostsTest {
                     onAction = {},
                     resolvePostById = { null },
                     recoverPostMedia = { _, _ -> null },
-                    onRequestSaveToCodex = {},
                     newPostIds = setOf(first, last),
                     onNewPostsSeen = { seen += it },
                 )

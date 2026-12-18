@@ -45,9 +45,7 @@ internal fun CodexDetailOverlays.FilterSheet(
 
 internal class CodexPostSheetActions(
     val onGoToSearch: (() -> Unit)?,
-    val onToggleLike: ((Post) -> Unit)?,
     val onSavePostToDevice: (Post) -> Unit,
-    val onAddToAnotherCodex: (Post) -> Unit,
     val onRemove: ((Post) -> Unit)?,
     val onShowRelated: ((Post) -> Unit)?,
 )
@@ -61,7 +59,7 @@ internal fun CodexPostOverlays(
 ) {
     overlays.actionPost?.let { post ->
         FeedPostActionSheet(
-            post, { overlays.actionPost = null }, actions.onGoToSearch, actions.onToggleLike, actions.onSavePostToDevice, actions.onAddToAnotherCodex,
+            post, { overlays.actionPost = null }, actions.onGoToSearch, actions.onSavePostToDevice,
             saveToCodexLabel = "Add to another Codex",
             onRemoveFromCodex = actions.onRemove?.let { remove -> { remove(post) } },
             onShowRelated = actions.onShowRelated?.let { show -> { show(post) } },

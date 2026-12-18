@@ -66,7 +66,7 @@ class SearchLaunchContentTest {
                 CompositionLocalProvider(LocalLaunchContent provides launch) {
                     MaterialTheme {
                         Box(Modifier.size(400.dp, 700.dp)) {
-                            SearchScreen(state, testRelatedShelf(), {}, resolvePostById = { null }, recoverPostMedia = { _, _ -> null }, onRequestSaveToCodex = {})
+                            SearchScreen(state, testRelatedShelf(), {}, resolvePostById = { null }, recoverPostMedia = { _, _ -> null })
                         }
                     }
                 }

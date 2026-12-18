@@ -1,5 +1,7 @@
 package com.theoriacodex.app.recommend
 
+import com.theoriacodex.app.testing.ScreenPostActions
+import com.theoriacodex.app.testing.assertHeartAndMenuAgree
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -91,7 +93,7 @@ class ForYouDeckScreenTest {
     private var grid by mutableStateOf(false)
     private var sort by mutableStateOf(SortMode.NEWEST)
     private var media by mutableStateOf(ForYouMedia.Any)
-    private var liked by mutableStateOf(emptySet<PostId>())
+    private val screen = ScreenPostActions()
 
     private val opened = mutableListOf<Pair<String, PostId>>()
     private val played = mutableListOf<Triple<String, PostId, () -> Boolean>>()
@@ -99,7 +101,6 @@ class ForYouDeckScreenTest {
     private val selectedProfiles = mutableListOf<String>()
     private val selectedSources = mutableListOf<Set<SourceKey>>()
     private var wentToSearch = 0
-    private val menuActions = mutableListOf<String>()
     private var sourcesOpened = 0
     private var hiddenTagsOpened = 0
 
@@ -136,19 +137,19 @@ class ForYouDeckScreenTest {
                         onOpenPost = { level, post, _ -> opened += level.id to post },
                         onPlayPost = { level, post, owns -> played += Triple(level.id, post, owns) },
                         onPickCodex = { _, _ -> },
-                        onRequestSaveToCodex = { menuActions += "save ${it.id.sourcePostId}" },
                         onSaveSearch = { savedSearches += it },
-                        onToggleLike = { menuActions += "like ${it.id.sourcePostId}" },
                         onOpenSourceAccounts = { sourcesOpened++ },
                         onGoToSearch = { wentToSearch++ },
                     )
-                    val cards = rememberFeedCardEnvironment(null, liked, emptyMap(), FeedDurations.NONE, {})
-                    val config = ForYouScreenConfig(
-                        sort, media, grid, creatorBrowsingOf(DECK_SOURCE), FeedDurations.NONE,
-                        TriageCardSupport(cards, resolvePostById = { null }, recoverPostMedia = { _, _ -> null }),
-                        isSearchSaved = { it in savedSearches },
-                    )
-                    ForYouDeckScreen(owner, config, testRelatedShelf(), callbacks)
+                    screen.Provide {
+                        val cards = rememberFeedCardEnvironment(null, emptyMap(), FeedDurations.NONE)
+                        val config = ForYouScreenConfig(
+                            sort, media, grid, creatorBrowsingOf(DECK_SOURCE), FeedDurations.NONE,
+                            TriageCardSupport(cards, resolvePostById = { null }, recoverPostMedia = { _, _ -> null }),
+                            isSearchSaved = { it in savedSearches },
+                        )
+                        ForYouDeckScreen(owner, config, testRelatedShelf(), callbacks)
+                    }
                 }
             }
         }
@@ -348,15 +349,15 @@ class ForYouDeckScreenTest {
         compose.onNodeWithTag(FOR_YOU_SAVE_SEARCH_TAG).assertIsNotEnabled()
     }
 
-    @Test fun `a held grid card's menu likes and saves through For You's own actions`() {
+    @Test fun `a grid card's heart and its hold menu like and save through For You's one context and agree (ADR 0341)`() {
         render()
         switchToGrid()
-        card("sea-0-0").performSemanticsAction(SemanticsActions.OnLongClick)
-        compose.onNodeWithText("Like").performClick()
+        val post = lanePost("sea", 0, 0).id
+        compose.assertHeartAndMenuAgree(post, screen)
         card("sea-0-0").performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithText("Save to Codex").performClick()
 
-        compose.runOnIdle { assertEquals(listOf("like sea-0-0", "save sea-0-0"), menuActions) }
+        compose.runOnIdle { assertEquals(listOf(post) to emptyList<PostId>(), screen.screenSaves to screen.appSaves) }
     }
 
     @Test fun `a like rebuilds the screen's config but recomposes only the liked grid card (ADR 0216)`() = countCompositions { counter ->
@@ -364,7 +365,7 @@ class ForYouDeckScreenTest {
         switchToGrid()
         card("sea-0-0").assertIsDisplayed()
         counter.reset()
-        compose.runOnIdle { liked = setOf(lanePost("sea", 0, 0).id) }
+        compose.runOnIdle { screen.liked.value = setOf(lanePost("sea", 0, 0).id) }
         compose.waitForIdle()
         assertEquals(1, counter.count(FEED_POST_CARD))
     }

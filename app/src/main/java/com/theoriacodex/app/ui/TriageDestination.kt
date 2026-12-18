@@ -31,6 +31,7 @@ import com.theoriacodex.app.triage.markDecidedPosts
 import com.theoriacodex.app.triage.TriageDeckCallbacks
 import com.theoriacodex.app.triage.TriageDeckScreen
 import com.theoriacodex.app.triage.TriageDeckViewModel
+import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.feedDurations
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
 import com.theoriacodex.app.ui.navigation.TriageMode
@@ -127,7 +128,7 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
     val candidates by remember(feed, seed) { if (seed.lengthFilterActive) feed.candidates else flowOf(emptyList()) }
         .collectAsStateWithLifecycle(emptyList())
     val durationPosts = remember(deck.posts, candidates) { if (candidates.isEmpty()) deck.posts else (deck.posts + candidates).distinctBy(Post::id) }
-    BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
+    BrowsingDestinationStateBoundary(shell.data, shell.sources) { _ ->
         val duration = rememberMediaDurationRouteBinding(
             coordinator = shell.features.mediaDurationCoordinator,
             routeName = "triage",
@@ -137,27 +138,27 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
             resolveInBackground = false,
         )
         LaunchedEffect(duration.owner, seed.lengthFilterActive) { duration.owner.onFilterChanged(seed.lengthFilterActive) }
-        val marks = state.feedMarks(shell.pendingLikePostIds[state.activeProfile.profileId].orEmpty())
         val onToggleLike = remember(shell, request.source, search) { shell.feedLikeAction(request.source, search) }
         val resolvePostById = remember(shell, request.source, search) {
             val workflow = shell.viewerWorkflowFor(search)
             suspend { postId: PostId -> workflow.resolvePost(postId, request.source) }
         }
-        val support = TriageCardSupport(
-            environment = rememberFeedCardEnvironment(
-                shell.sources.pixivUgoiraClient, marks.liked + marks.pendingLikes, emptyMap(),
-                duration.owner.feedDurations(duration.states, resolveInBackground = false),
-                onToggleLike, resolvePostById,
-            ),
-            resolvePostById = resolvePostById,
-            recoverPostMedia = shell.features.search::recoverPostMedia,
-        )
-        TriageDeckScreen(
-            deck = owner.deck,
-            query = query,
-            support = support,
-            callbacks = shell.triageCallbacks(request, seed, query, owner.deck, LocalNewCodexOpener.current, search),
-        )
+        ProvidePostActions(toggleLike = onToggleLike) {
+            val support = TriageCardSupport(
+                environment = rememberFeedCardEnvironment(
+                    shell.sources.pixivUgoiraClient, emptyMap(),
+                    duration.owner.feedDurations(duration.states, resolveInBackground = false), resolvePostById,
+                ),
+                resolvePostById = resolvePostById,
+                recoverPostMedia = shell.features.search::recoverPostMedia,
+            )
+            TriageDeckScreen(
+                deck = owner.deck,
+                query = query,
+                support = support,
+                callbacks = shell.triageCallbacks(request, seed, query, owner.deck, LocalNewCodexOpener.current, search),
+            )
+        }
     }
 }
 

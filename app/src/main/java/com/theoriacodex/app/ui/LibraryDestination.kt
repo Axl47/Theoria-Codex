@@ -3,6 +3,7 @@ package com.theoriacodex.app.ui
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.Flow
 import com.theoriacodex.app.codex.observeCodexCleaningCopies
+import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.ScrollChromeBox
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -170,36 +171,36 @@ private fun RecentsDestination(shell: TheoriaShell, header: LibrarySectionHeader
             key = "recents-related-owner",
             factory = RecentsRelatedViewModel.factory(shell.features.relatedPosts),
         )
-        RecentsScreen(
-            related = rememberRelatedShelfBinding(shell, relatedOwner.state, relatedOwner.related),
-            onShownPostsChanged = relatedOwner::showing,
-            saves = RecentSearchSaves(savedSearches, justSavedSearchId, savedSearchOwner::saveInPlace, savedSearchOwner::rename),
-            onRemoveSearch = removal::removeSearch,
-            onRemovePost = removal::removePost,
-            removedSearch = removedSearch,
-            watchedPosts = state.watchedPosts,
-            codexPosts = state.codexPosts,
-            searches = state.searches,
-            activity = state.activity,
-            pixivUgoiraClient = shell.sources.pixivUgoiraClient,
-            durations = durationOwner.feedDurations(MediaDurationStates.EMPTY, resolveInBackground = false),
-            likedPostIds = state.likedPostIds,
-            onToggleLike = { post ->
-                shell.toggleLikeAndSyncCodex(post) { outcome -> relatedOwner.related.onLikeCommitted(post, outcome) }
-            },
-            onGoToSearch = { shell.navigation.showTab(TopLevelDestination.Search) },
-            onOpenWatchedPost = { entries, index -> shell.openRecentSection(entries, index, RecentPostSection.WATCHED) },
-            onOpenCodexPost = { entries, index -> shell.openRecentSection(entries, index, RecentPostSection.CODEX) },
-            onStartOver = { post, section ->
-                val entries = if (section == RecentPostSection.CODEX) state.codexPosts else state.watchedPosts
-                val index = entries.indexOfFirst { it.post.id == post.id }
-                if (index >= 0) shell.openRecentSection(entries, index, section, startOver = true)
-            },
-            onOpenSearch = shell::openHistoricalSearch,
-            onClear = { target -> shell.clearRecents(target, state, undo) },
-            header = header,
-            inProgress = inProgress,
-        )
+        ProvidePostActions(toggleLike = { post ->
+            shell.toggleLikeAndSyncCodex(post) { outcome -> relatedOwner.related.onLikeCommitted(post, outcome) }
+        }) {
+            RecentsScreen(
+                related = rememberRelatedShelfBinding(shell, relatedOwner.state, relatedOwner.related),
+                onShownPostsChanged = relatedOwner::showing,
+                saves = RecentSearchSaves(savedSearches, justSavedSearchId, savedSearchOwner::saveInPlace, savedSearchOwner::rename),
+                onRemoveSearch = removal::removeSearch,
+                onRemovePost = removal::removePost,
+                removedSearch = removedSearch,
+                watchedPosts = state.watchedPosts,
+                codexPosts = state.codexPosts,
+                searches = state.searches,
+                activity = state.activity,
+                pixivUgoiraClient = shell.sources.pixivUgoiraClient,
+                durations = durationOwner.feedDurations(MediaDurationStates.EMPTY, resolveInBackground = false),
+                onGoToSearch = { shell.navigation.showTab(TopLevelDestination.Search) },
+                onOpenWatchedPost = { entries, index -> shell.openRecentSection(entries, index, RecentPostSection.WATCHED) },
+                onOpenCodexPost = { entries, index -> shell.openRecentSection(entries, index, RecentPostSection.CODEX) },
+                onStartOver = { post, section ->
+                    val entries = if (section == RecentPostSection.CODEX) state.codexPosts else state.watchedPosts
+                    val index = entries.indexOfFirst { it.post.id == post.id }
+                    if (index >= 0) shell.openRecentSection(entries, index, section, startOver = true)
+                },
+                onOpenSearch = shell::openHistoricalSearch,
+                onClear = { target -> shell.clearRecents(target, state, undo) },
+                header = header,
+                inProgress = inProgress,
+            )
+        }
     }
 }
 

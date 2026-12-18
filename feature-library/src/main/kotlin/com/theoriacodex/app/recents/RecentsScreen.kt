@@ -62,8 +62,6 @@ fun RecentsScreen(
     activity: List<RecentActivityEntry>,
     pixivUgoiraClient: PixivUgoiraClient? = null,
     durations: FeedDurations = FeedDurations.NONE,
-    likedPostIds: Set<PostId> = emptySet(),
-    onToggleLike: ((Post) -> Unit)? = null,
     onGoToSearch: () -> Unit,
     onOpenWatchedPost: (List<RecentPostEntry>, Int) -> Unit,
     onOpenCodexPost: (List<RecentPostEntry>, Int) -> Unit,
@@ -92,7 +90,7 @@ fun RecentsScreen(
     var searchMenu by remember { mutableStateOf<RecentSearchEntry?>(null) }
     val openSearchMenu = { entry: RecentSearchEntry -> searchMenu = entry }.takeIf { saving != null || onRemoveSearch != null }
     val rows = RecentsRowActions(saving, removedSearch, onRemoveSearch, onRemovePost, openSearchMenu)
-    val cards = rememberRecentsPostCards(pixivUgoiraClient, likedPostIds, durations, onToggleLike)
+    val cards = rememberRecentsPostCards(pixivUgoiraClient, durations)
     val relatedSlot = rememberRecentsRelated(related, filter, selectedSource, visible, cards, onShownPostsChanged) { selectedActionPost = it }
 
     Column(
@@ -127,7 +125,7 @@ fun RecentsScreen(
 
     selectedActionPost?.let { post ->
         FeedPostActionSheet(
-            post, { selectedActionPost = null }, onGoToSearch, onToggleLike,
+            post, { selectedActionPost = null }, onGoToSearch,
             onStartOver = {
                 onStartOver(post, selectedActionSection)
                 selectedActionPost = null
@@ -239,11 +237,9 @@ internal class RecentsPostCards(
 @Composable
 private fun rememberRecentsPostCards(
     pixivUgoiraClient: PixivUgoiraClient?,
-    likedPostIds: Set<PostId>,
     durations: FeedDurations,
-    onToggleLike: ((Post) -> Unit)?,
 ) = RecentsPostCards(
-    rememberFeedCardEnvironment(pixivUgoiraClient, likedPostIds, emptyMap(), durations, onToggleLike),
+    rememberFeedCardEnvironment(pixivUgoiraClient, emptyMap(), durations),
     durations.onEnvironmentChanged,
 )
 

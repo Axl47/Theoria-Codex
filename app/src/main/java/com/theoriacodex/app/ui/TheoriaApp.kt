@@ -11,6 +11,8 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -55,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.theoriacodex.app.ui.components.PostMenuActions
 import com.theoriacodex.app.ui.components.PostQueueActions
+import com.theoriacodex.app.ui.components.likedWithPending
 import com.theoriacodex.app.ui.components.sharePostLink
 import com.theoriacodex.app.media.copyPostTagsToClipboard
 import com.theoriacodex.app.media.copyTextToClipboard
@@ -330,8 +333,13 @@ private fun ShellDialogs(shell: TheoriaShell, appShellState: AppShellUiState) {
 @Composable
 internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
     val metadata = browsingMetadataOwner(shell.data)
-    val liked = remember(metadata) { metadata.state.map { it?.likedPostIds.orEmpty() }.distinctUntilChanged() }
-        .collectAsStateWithLifecycle(emptySet())
+    val metadataState = metadata.state.collectAsStateWithLifecycle()
+    val liked = remember(metadataState, shell) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val current = metadataState.value ?: return@derivedStateOf emptySet()
+            likedWithPending(current.likedPostIds, shell.pendingLikePostIds[current.settings.activeRecommendationProfile().profileId].orEmpty())
+        }
+    }
     val creatorBrowsing = remember(shell) {
         shell.sources.availableSources.map { available -> shell.sources.registry.creatorBrowsing(available) }
     }.collectAsStateWithLifecycle(CreatorBrowsing.Empty)

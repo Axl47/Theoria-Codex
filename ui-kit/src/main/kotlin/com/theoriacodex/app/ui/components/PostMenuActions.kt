@@ -12,9 +12,14 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.Source
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.theoriacodex.domain.model.Post
@@ -36,9 +41,30 @@ class PostMenuActions(
     val saveToCodex: (Post) -> Unit = {},
     val creatorBrowsing: State<CreatorBrowsing> = mutableStateOf(CreatorBrowsing.Empty),
     val queue: PostQueueActions? = null,
-)
+) {
+    fun forScreen(toggleLike: (Post) -> Unit, saveToCodex: (Post) -> Unit) = PostMenuActions(
+        openOriginalPost, openInBrowser, findOnOtherSites, share, copyTags, copyLink, openCreator, openPostCreator,
+        likedPostIds, toggleLike, saveToDevice, saveToCodex, creatorBrowsing, queue,
+    )
+}
 
 val LocalPostMenuActions = staticCompositionLocalOf { PostMenuActions() }
+
+fun likedWithPending(liked: Set<PostId>, pending: Set<PostId>): Set<PostId> =
+    if (pending.isEmpty()) liked else (liked - pending) + (pending - liked)
+
+@Composable
+fun ProvidePostActions(
+    toggleLike: ((Post) -> Unit)? = null,
+    saveToCodex: ((Post) -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val app = LocalPostMenuActions.current
+    val like by rememberUpdatedState(toggleLike ?: app.toggleLike)
+    val save by rememberUpdatedState(saveToCodex ?: app.saveToCodex)
+    val screen = remember(app) { app.forScreen({ post -> like(post) }, { post -> save(post) }) }
+    CompositionLocalProvider(LocalPostMenuActions provides screen, content = content)
+}
 
 class PostMenuAction(val label: String, val icon: ImageVector, val run: () -> Unit)
 
