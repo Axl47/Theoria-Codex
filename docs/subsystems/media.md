@@ -56,8 +56,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A post's media is looked up again when it names no address, or when its adapter says remote video links expire or
   listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
-  background work without holding back pictures the user opens, and spool range requests never mark it.
-  [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md)
+  background work without holding back pictures the user opens, and spool range requests never mark it. The player never
+  retries a 429, and the Viewer then tries another stream rather than fresh links. [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
 - Video HTTP is HTTP/1.1 only and cancels a half-read response instead of draining it, except that a feed card idle for
   40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
   [0118](../adr/0118-video-http-transport.md)

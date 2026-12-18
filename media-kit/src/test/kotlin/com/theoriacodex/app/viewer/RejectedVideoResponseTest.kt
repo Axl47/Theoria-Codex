@@ -42,6 +42,7 @@ class RejectedVideoResponseTest {
             "/cached.mp4" to FixtureRoute.Body(page, "text/html"),
             "/gif.mp4" to FixtureRoute.Body("GIF89a".toByteArray() + ByteArray(2_000), "video/mp4"),
             "/cut.mp4" to FixtureRoute.Body(movie.copyOf(TRUNCATED_BYTES), "video/mp4"),
+            "/limited.mp4" to FixtureRoute.TooManyRequests,
         ),
         keepAlive = true,
     )
@@ -95,6 +96,12 @@ class RejectedVideoResponseTest {
         assertNull(again.responseStatus)
         assertEquals(MediaBodyKind.HTML, again.responseBody)
         assertTrue(MediaTimings.log.report().lines().last(), "path=CACHE" in MediaTimings.log.report().lines().last() && "status=" !in MediaTimings.log.report().lines().last())
+    }
+
+    @Test fun `a video answered 429 fails without the player asking again (ADR 0050)`() {
+        play("/limited.mp4")
+
+        assertEquals(1, server.paths().count { it == "/limited.mp4" })
     }
 
     private fun play(path: String): MediaTimingEvent {

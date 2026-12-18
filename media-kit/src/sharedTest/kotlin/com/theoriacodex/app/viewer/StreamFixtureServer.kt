@@ -37,6 +37,7 @@ sealed interface FixtureRoute {
     class Redirect(val location: String) : FixtureRoute
     class HeadRangesOnly(val bytes: ByteArray, val tail: TailAnswer = TailAnswer.WHOLE_FILE) : FixtureRoute
     data object Stall : FixtureRoute
+    data object TooManyRequests : FixtureRoute
     class StallAfter(val bytes: ByteArray, val servedBytes: Int) : FixtureRoute
     class FailFirst(val bytes: ByteArray) : FixtureRoute {
         val failed = AtomicInteger()
@@ -119,6 +120,7 @@ class StreamFixtureServer(
         when (route) {
             null -> respond(if (authorised) "404 Not Found" else "403 Forbidden")
             is FixtureRoute.Redirect -> respond("302 Found", "Location: ${route.location}\r\n")
+            FixtureRoute.TooManyRequests -> respond("429 Too Many Requests")
             FixtureRoute.Stall -> {
                 Thread.sleep(CONNECTION_TIMEOUT_MS.toLong())
                 return false
