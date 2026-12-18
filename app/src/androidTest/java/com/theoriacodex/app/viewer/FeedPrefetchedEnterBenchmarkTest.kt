@@ -2,9 +2,11 @@
 
 package com.theoriacodex.app.viewer
 
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
@@ -57,6 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -105,6 +108,7 @@ class FeedPrefetchedEnterBenchmarkTest {
         var playingAfter = 0
         var scrollStartedAt = 0L
         var prefetchedBytes = 0L
+        lateinit var decor: View
         try {
             ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
@@ -115,6 +119,7 @@ class FeedPrefetchedEnterBenchmarkTest {
                     while (runCatching { scenario.state }.getOrNull() != Lifecycle.State.RESUMED) delay(POLL_MS)
                 }
                 scenario.onActivity { activity ->
+                    decor = activity.window.decorView
                     watcher.start(activity.window.decorView)
                     activity.setContent {
                         MaterialTheme {
@@ -162,17 +167,30 @@ class FeedPrefetchedEnterBenchmarkTest {
                     }
                     check(enteringClips.none { activeAt.containsKey(it) }) { "Entering cards must start below the fold: $activeAt" }
                     val dwellMs = arguments.getString("feedEnterDwellMs")?.toLong()
-                    if (dwellMs != null) delay(dwellMs) else withTimeout(PREFETCH_WAIT_MS) {
-                        while (!enteringPosts.all { infrastructure.cachedBytes(checkNotNull(it.full?.url), headers) >= PREFETCH_READY_BYTES }) {
-                            delay(POLL_MS)
+                    if (dwellMs != null) {
+                        delay(dwellMs)
+                    } else {
+                        val warmed = withTimeoutOrNull(PREFETCH_WAIT_MS) {
+                            while (!enteringPosts.all { infrastructure.cachedBytes(checkNotNull(it.full?.url), headers) >= PREFETCH_READY_BYTES }) {
+                                delay(POLL_MS)
+                            }
+                        }
+                        checkNotNull(warmed) {
+                            val cached = posts.map { infrastructure.cachedBytes(checkNotNull(it.full?.url), headers) }
+                            "Look-ahead left the entering cards cold: cached=$cached firstFrames=${watcher.firstFrames.keys} " +
+                                "columns=$columns initialVisible=$initialVisible server=${server.snapshot()}"
                         }
                     }
                     prefetchedBytes = enteringPosts.sumOf { infrastructure.cachedBytes(checkNotNull(it.full?.url), headers) }
                     watcher.resetFrameIntervals()
-                    scrollStartedAt = withContext(Dispatchers.Main) {
-                        val at = SystemClock.elapsedRealtime()
-                        gridState.scrollToItem(columns)
-                        at
+                    scrollStartedAt = if (arguments.getString("feedEnterBy") == "drag") {
+                        dragOneRow(decor)
+                    } else {
+                        withContext(Dispatchers.Main) {
+                            val at = SystemClock.elapsedRealtime()
+                            gridState.scrollToItem(columns)
+                            at
+                        }
                     }
                     withTimeout(PLAYER_TIMEOUT_MS) {
                         while (!enteringClips.all { watcher.firstFrames.containsKey(it) }) delay(POLL_MS)
@@ -297,6 +315,23 @@ class FeedPrefetchedEnterBenchmarkTest {
     private val headers = SOURCE.requestHeaders()
 
     private suspend fun <T> onMain(block: () -> T): T = withContext(Dispatchers.Main) { block() }
+
+    private suspend fun dragOneRow(decor: View): Long = withContext(Dispatchers.IO) {
+        val x = decor.width / 2
+        val from = decor.height * 3 / 4
+        val distance = decor.height * ROW_HEIGHT_FRACTION + 6 * decor.resources.displayMetrics.density +
+            ViewConfiguration.get(decor.context).scaledTouchSlop
+        val at = SystemClock.elapsedRealtime()
+        shell("input motionevent DOWN $x $from")
+        for (step in 1..DRAG_STEPS) shell("input motionevent MOVE $x ${from - (distance * step / DRAG_STEPS).toInt()}")
+        delay(DRAG_HOLD_MS)
+        shell("input motionevent UP $x ${from - distance.toInt()}")
+        at
+    }
+
+    private fun shell(command: String) = ParcelFileDescriptor
+        .AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+        .use { it.readBytes() }
 }
 
 private class PrefetchedEnterWatcher : Choreographer.FrameCallback, ViewTreeObserver.OnPreDrawListener {
@@ -431,8 +466,10 @@ private const val ROW_HEIGHT_FRACTION = 0.58f
 private const val MIN_CARD_RATIO = 0.35f
 private const val MAX_CARD_RATIO = 1.2f
 private const val PREFETCH_READY_BYTES = 1L * 1024L * 1024L
-private const val PREFETCH_WAIT_MS = 15_000L
+private const val PREFETCH_WAIT_MS = 45_000L
 private const val ENTER_WATCH_MS = 1_000L
 private const val TEARDOWN_SETTLE_MS = 150L
 private const val POLL_MS = 20L
+private const val DRAG_STEPS = 8
+private const val DRAG_HOLD_MS = 200L
 private const val NANOS_PER_MS = 1_000_000L

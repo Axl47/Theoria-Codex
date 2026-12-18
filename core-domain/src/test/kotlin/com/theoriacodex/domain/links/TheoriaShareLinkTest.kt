@@ -62,7 +62,7 @@ class TheoriaShareLinkTest {
     @Test
     fun `a series is normalized for sharing so a link is always encodable (ADR 0240)`() {
         val normalized = TheoriaShareLinks.normalizeSeriesForShare(
-            mangaLink.copy(title = " \u0007${"a".repeat(511)}\uD83D\uDE00", entryAddress = "/c\n1", webUrl = "javascript:alert(1)"),
+            mangaLink.copy(title = " \u0007${"a".repeat(511)}\uD83D\uDE00", entryAddress = "/c\r1", webUrl = "javascript:alert(1)"),
         )
 
         assertEquals("a".repeat(511), normalized.title)
@@ -178,6 +178,8 @@ class TheoriaShareLinkTest {
             "v=1&t=series&src=custom_mihon_1&addr=a&title=${"x".repeat(513)}",
             "v=1&t=series&src=custom_mihon_1&addr=${"x".repeat(2049)}&title=t",
             "v=1&t=series&src=custom_mihon_1&addr=a&title=t&entry=",
+            "v=1&t=series&src=custom_mihon_1&addr=a&title=t&entry=%0A",
+            "v=1&t=series&src=custom_mihon_1&addr=a&title=t&entry=%2Fs1%0D%2Fe1",
             "v=1&t=series&src=custom_mihon_1&addr=a&title=t&num=-1",
             "v=1&t=series&src=custom_mihon_1&addr=a&title=t&num=NaN",
             "v=1&t=series&src=custom_mihon_1&addr=a&title=t&num=1e3",
@@ -194,6 +196,14 @@ class TheoriaShareLinkTest {
             "v=1&t=series&src=custom_mihon_1&addr=https%3A%2F%2Fuser%40evil.example%2Fx&title=t",
             "v=1&t=repo&url=https%3A%2F%2Fb%C3%BCcher.example%2Frepo",
         ).forEach { assertEquals(it, TheoriaShareLinkParse.Invalid, parseParams(it)) }
+    }
+
+    @Test
+    fun `an entry address keeps the line feed that joins a season to its episode (ADR 0240)`() {
+        val seasonal = TheoriaShareLink.Series(anime, "/anime/1", "Anime", "/s2\n/e1", 1f, positionSeconds = 90)
+
+        assertEquals(seasonal, TheoriaShareLinks.normalizeSeriesForShare(seasonal))
+        assertEquals(TheoriaShareLinkParse.Matched(seasonal), TheoriaShareLinks.parse(TheoriaShareLinks.encode(seasonal)))
     }
 
     @Test

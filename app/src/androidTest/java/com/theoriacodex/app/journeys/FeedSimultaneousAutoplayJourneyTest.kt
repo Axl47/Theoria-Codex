@@ -56,6 +56,12 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
     }
 
     @Test
+    fun everyAnimatedCardUnderTheCreatorPageHeaderAdvancesInTheSameWindow_adr_0323() {
+        showEveryCardPlaying { openCreatorPage(RECENT_SEARCH) }
+        assertEveryCardAdvances()
+    }
+
+    @Test
     fun videoCardsPlayOnAfterADecoderError() {
         showEveryCardPlaying()
         val failed = mutableSetOf<ExoPlayer>()
@@ -86,8 +92,8 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
         PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
     )
 
-    private fun showEveryCardPlaying() {
-        openRecentSearch(RECENT_SEARCH)
+    private fun showEveryCardPlaying(open: () -> Unit = { openRecentSearch(RECENT_SEARCH) }) {
+        open()
         waitFor("the animated cards and the still card are on screen") {
             (0..STILL_CARD).all { compose.onNodeWithTag(cardTag(it)).isDisplayed() }
         }

@@ -157,7 +157,7 @@ internal class AndroidPostDownloadBackend(
             page.copy(media = post.downloadablePages.getOrNull(page.pageIndex)
                 ?: throw DownloadPreparationException("This gallery page is no longer available."))
         }
-        return PostDownloadService.enqueuePostDownloadId(context, post, selected, settings, request.marker) { appLockOn(context) }
+        return PostDownloadService.enqueuePostDownloadId(context, post, selected, settings, request.marker)
     }
 
     override suspend fun findTransfer(marker: String): Long? = withContext(Dispatchers.IO) {
