@@ -97,7 +97,7 @@ internal class LibraryHolder(
     private val rebuildKeys: Int,
     val profileId: String,
     scope: CoroutineScope,
-    private val changes: Flow<Set<String>> = database.invalidationTracker.createFlow(*LIBRARY_TABLES),
+    private val changes: Flow<Set<String>> = libraryChanges(database),
 ) {
     var collectors = 0
     private val job = SupervisorJob(scope.coroutineContext[Job])
@@ -206,10 +206,12 @@ internal class LibraryHolder(
 
     private fun postId(source: String, sourcePostId: String): PostId? = SourceKey.parse(source)?.let { PostId(it, sourcePostId) }
 
-    internal companion object {
+    companion object {
         private const val POSTS = "posts"
-        val LIBRARY_TABLES = arrayOf("codices", "codex_items", "liked_posts", POSTS)
+        private val LIBRARY_TABLES = arrayOf("codices", "codex_items", "liked_posts", POSTS)
         private const val READ_KEYS = 500
+
+        fun libraryChanges(database: TheoriaRoomDatabase): Flow<Set<String>> = database.invalidationTracker.createFlow(*LIBRARY_TABLES)
     }
 }
 

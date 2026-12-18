@@ -280,23 +280,26 @@ class RoomLibrarySnapshotTest {
     }
 
     @Test
-    fun `a failed change stream answers the readers waiting on it and is not replayed to later ones, who read again (ADR 0296)`() = runBlocking {
+    fun `a failed change stream answers the requests its run had taken, and later ones read again (ADR 0296)`() = runBlocking {
         repository.addItems(codex("saved"), listOf(repositoryTestPost("p0")))
+        val firstRun = CompletableDeferred<Throwable>()
         val started = AtomicInteger()
         val holder = LibraryHolder(database, reads, ::decode, REBUILD, MAIN, loops, flow {
-            if (started.getAndIncrement() == 0) breakNow()
+            if (started.getAndIncrement() == 0) throw firstRun.await()
             emitAll(breakableChanges())
         })
         val scope = mainScope()
-        val ticket = holder.request()
-        val waiting = loops.async(start = CoroutineStart.UNDISPATCHED) { holder.states.first { it.generation >= ticket } }
+        val taken = holder.request()
+        val failed = loops.async(start = CoroutineStart.UNDISPATCHED) { holder.states.first { it.generation >= taken } }
+        withTimeout(SETTLE_MS) { while (started.get() == 0) delay(1) }
+        val later = holder.request()
+        val fresh = loops.async(start = CoroutineStart.UNDISPATCHED) { holder.states.first { it.generation >= later } }
 
-        breaking.value = IllegalStateException("tracker")
-        assertTrue(withTimeout(SETTLE_MS) { waiting.await() }.isFailure())
-        breaking.value = null
+        firstRun.complete(IllegalStateException("tracker"))
 
-        assertEquals(fullRead(scope), withTimeout(SETTLE_MS) { holder.read(scope) })
-        holder.breakWith("again")
+        assertEquals("tracker", withTimeout(SETTLE_MS) { failed.await() }.failure()?.message)
+        assertEquals(fullRead(scope), withTimeout(SETTLE_MS) { fresh.await() }.within(scope.codexIds))
+        holder.breakWith("with no one collecting")
         assertEquals(fullRead(scope), withTimeout(SETTLE_MS) { holder.read(scope) })
     }
 
@@ -333,7 +336,7 @@ class RoomLibrarySnapshotTest {
     private suspend fun breakNow(): Nothing = throw breaking.filterNotNull().first()
 
     private fun breakableChanges(): Flow<Set<String>> =
-        merge(database.invalidationTracker.createFlow(*LibraryHolder.LIBRARY_TABLES), flow { breakNow() })
+        merge(LibraryHolder.libraryChanges(database), flow { breakNow() })
 
     private suspend fun LibraryHolder.read(scope: LibraryScope): LibrarySnapshot {
         val ticket = request()
@@ -341,15 +344,14 @@ class RoomLibrarySnapshotTest {
     }
 
     private suspend fun LibraryHolder.breakWith(message: String) {
-        val before = states.replayCache.firstOrNull()
-        val failed = loops.async(start = CoroutineStart.UNDISPATCHED) { states.first { it !== before && it.isFailure() } }
+        val failed = loops.async(start = CoroutineStart.UNDISPATCHED) { states.first { it.failure()?.message == message } }
         breaking.value = IllegalStateException(message)
         request()
         withTimeout(SETTLE_MS) { failed.await() }
         breaking.value = null
     }
 
-    private fun LibraryState.isFailure() = runCatching { within(emptySet()) }.isFailure
+    private fun LibraryState.failure() = runCatching { within(emptySet()) }.exceptionOrNull()
 
     private inner class RandomLibrary(private val seed: Int) {
         private val random = Random(seed)
