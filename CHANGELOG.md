@@ -91,6 +91,7 @@
 - Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
 - Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
 - A site that answered "too many requests" is still left alone after Android closes the app in the background, until its wait is over, instead of being asked again as soon as the app reopens.
+- Saving a search that is already saved, from the search bar, now offers its saved name instead of renaming it to its tags.
 - More like this Codex: the first cards now come from the Codex instead of your usual interests.
 - More like this Codex says when For You's sources leave the Codex out, instead of "Not enough tags to match".
 - For You: a lane you set to Show less now has its own mark in Filters, and TalkBack says so, instead of looking like one cooled by skips.

@@ -160,15 +160,15 @@ class InMemoryCodexRepository : CodexRepository {
         }
     }
 
-    suspend fun deleteCodex(codexId: String) {
-        mutex.withLock { removeCodex(codexId) }
-    }
+    override suspend fun deleteCodex(codexId: String): Boolean = mutex.withLock { removeCodex(codexId) }
 
-    private fun removeCodex(codexId: String) {
+    private fun removeCodex(codexId: String): Boolean {
+        if (codices.value.none { it.codexId == codexId }) return false
         val removed = itemsByCodex.value[codexId].orEmpty().map(CodexItem::postId)
         codices.value = codices.value.filterNot { it.codexId == codexId }
         itemsByCodex.value = itemsByCodex.value - codexId
         releaseOrphanedPosts(removed)
+        return true
     }
 
     private fun releaseOrphanedPosts(candidates: Collection<PostId>) {
@@ -176,34 +176,11 @@ class InMemoryCodexRepository : CodexRepository {
         postsById.value = postsById.value - (candidates.toSet() - held)
     }
 
-    override suspend fun deleteCodexForUndo(codexId: String): DeletedCodexSnapshot? = mutex.withLock {
-        val position = codices.value.indexOfFirst { it.codexId == codexId }
-        if (position < 0) return@withLock null
-        val items = itemsByCodex.value[codexId].orEmpty()
-        val snapshot = DeletedCodexSnapshot(codices.value[position], position, items, items.mapNotNull { postsById.value[it.postId] })
-        removeCodex(codexId)
-        snapshot
-    }
-
     override suspend fun deleteCodexIfEmpty(codexId: String): Boolean = mutex.withLock {
         if (ProfileLibraryIds.isSmartCodex(codexId) || codices.value.none { it.codexId == codexId } || itemsByCodex.value[codexId].orEmpty().isNotEmpty()) {
             return@withLock false
         }
         removeCodex(codexId)
-        true
-    }
-
-    override suspend fun restoreDeletedCodex(snapshot: DeletedCodexSnapshot) {
-        mutex.withLock {
-            val current = codices.value
-            if (current.none { it.codexId == snapshot.codex.codexId }) {
-                val name = CodexLikesPolicy.resolveUniqueCodexName(snapshot.codex.name, current)
-                codices.value = current.toMutableList().apply {
-                    add(snapshot.position.coerceAtMost(size), snapshot.codex.copy(name = name))
-                }
-            }
-        }
-        restoreItems(snapshot.items, snapshot.posts)
     }
 
     override fun observeCodexItems(codexId: String): Flow<List<CodexItem>> {

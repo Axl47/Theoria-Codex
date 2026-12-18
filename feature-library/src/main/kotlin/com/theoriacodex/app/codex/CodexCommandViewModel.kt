@@ -128,7 +128,7 @@ class CodexCommandViewModel(
     override fun onCleared() = deletions.commitAll()
 
     private suspend fun commitDelete(id: String): Boolean = runCatchingPreservingCancellation {
-        mutex.withLock { repository.deleteCodexForUndo(id) }
+        mutex.withLock { repository.deleteCodex(id) }
         releaseOffline(id)
     }.isSuccess
 
