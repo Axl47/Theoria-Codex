@@ -312,6 +312,9 @@ class PostMediaTest {
         val card = post(SourceKey.HITOMI, animated).copy(preview = animated, full = null, media = emptyList())
 
         assertEquals("https://tn.test/webpbigtn/a.webp", postStillImageCandidate(card)?.url)
+        assertEquals("https://tn.test/webpbigtn/a.webp", card.stillPreview.url)
+        val saved = card.copy(preview = animated.copy(localPath = "/saved/a.webp"))
+        assertEquals(saved.preview, saved.stillPreview)
         assertFalse(requireNotNull(postStillImageCandidate(card)).ref.isAnimated)
         val unnamed = card.copy(preview = animated.copy(thumbnailUrl = null))
         assertEquals(animated.url, postStillImageCandidate(unnamed)?.url)

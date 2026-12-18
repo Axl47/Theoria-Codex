@@ -61,6 +61,9 @@ data class MediaDeliveryPlan(
     }
 }
 
+val Post.stillPreview: ImageRef
+    get() = preview.stillPosterOrNull() ?: preview
+
 fun postStillImageCandidate(post: Post): PostMediaCandidate? {
     val candidate = previewImageCandidate(post) ?: return null
     val poster = candidate.ref.stillPosterOrNull() ?: return candidate

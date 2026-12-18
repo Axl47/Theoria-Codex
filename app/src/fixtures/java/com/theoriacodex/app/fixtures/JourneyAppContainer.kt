@@ -9,6 +9,7 @@ import com.theoriacodex.app.di.FeatureDependencies
 import com.theoriacodex.app.di.SeriesDependencies
 import com.theoriacodex.app.di.SourceDependencies
 import com.theoriacodex.app.fixtures.series.FixtureSeriesStack
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.network.AndroidBrowserCookieStore
 import com.theoriacodex.app.customsites.BuiltInAgentStore
 import com.theoriacodex.app.customsites.CustomSitesController
@@ -150,7 +151,7 @@ class JourneyAppContainer(
     override val data = DataDependencies(
         storageDirectory, content, content, FileBackedQueryRepository(storageDirectory),
         RoomRecentsRepository(database), settings, statistics,
-        OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory), offline),
+        OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory, stillOf = { post -> post.stillPreview }), offline),
         restore, durations, MutableStateFlow(emptyList()),
         readingPositions = FileBackedReadingPositionRepository(
             storageDirectory, writeBehind = writeBehind,
