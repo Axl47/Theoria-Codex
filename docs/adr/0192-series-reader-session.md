@@ -33,7 +33,6 @@ Progress writes cannot be cancelled by closing the Viewer, but they queue behind
 
 - `app/src/main/java/com/theoriacodex/app/series/SeriesReader.kt`: `SeriesReader`, `session`, `resolve`, `record`, `recordPageProgress`, `failureKinds`, `seriesQueryHash`, `seriesIdOf`, `opened`, `closed`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesRepository.kt`: `StoredSeriesEntry`, `PageFraction`, `withProgress`, `resumePageOffset`, `recordProgress`
-- `core-data-android/src/main/java/com/theoriacodex/data/android/room/TheoriaRoomDatabase.java`: `MIGRATION_23_24`
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/SeriesDao.java`: `markAllUnread`, `mergeRestoredEntry`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesSwitch.kt`: `carryProgress`, `carrying`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGallery.kt`: `VerticalGalleryPageReport`, `VerticalGalleryOffsetRestore`, `rememberVerticalGalleryState`, `pageFraction`, `scrollToPageFraction`, `PAGE_OFFSET_STEPS`
@@ -52,7 +51,6 @@ Progress writes cannot be cancelled by closing the Viewer, but they queue behind
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/SeriesProgressTest.kt`: `an offset comes back only with the page it was measured on (ADR 0192)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/ProfileBackupServiceTest.kt`: `a chapter's place inside its page is backed up with its page without raising the version (ADR 0024, 0192)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepositoryTest.kt`: `a restored chapter brings its place inside the page when it is as far or further (ADR 0192)`
-- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomUpgradeJourneyTest.kt`: `chapters read before in-page offsets resume at the top of their page (ADR 0192)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `a chapter reopens where the reader left it inside its page (ADR 0192)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `scrolling inside a chapter's page reports how far into the page the reader is (ADR 0192)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `a chapter whose pages arrive after it opens still reopens inside its page (ADR 0192)`

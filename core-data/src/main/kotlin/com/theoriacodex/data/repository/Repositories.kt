@@ -56,6 +56,7 @@ interface CodexRepository {
         }
     fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> = observeLibrarySnapshot(scope).map { it.posts }.distinctUntilChanged()
     fun releaseLibrarySnapshot() = Unit
+    suspend fun releaseOrphanedPosts() = Unit
     suspend fun getPost(postId: com.theoriacodex.domain.model.PostId): Post?
     suspend fun addItems(codexId: String, posts: List<Post>): Int
     suspend fun addItem(codexId: String, post: Post) {
@@ -523,6 +524,7 @@ data class AppSettings(
     val oldSearchBar: Boolean = false,
     val seriesUpdateInterval: SeriesUpdateInterval = SeriesUpdateInterval.HOURS_12,
     val seriesDeleteAfterReading: Boolean = false,
+    val checkUpdatesOnWifiOnly: Boolean = false,
     val codexLibrarySort: CodexLibrarySort = CodexLibrarySort.MANUAL,
     val followedCreators: List<FollowedCreator> = emptyList(),
     val creatorAliases: List<List<CreatorProfile>> = emptyList(),
@@ -642,7 +644,7 @@ data class SearchAnimationFilterRestoreState(
     @SerialName("durationMaxBucket") val durationMaxBucket: Int = 25,
 )
 
-interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore {
+interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHiddenStore, LeftUnfiledStore {
     suspend fun setLastTab(route: String)
     suspend fun getLastTab(): String?
 
@@ -662,6 +664,11 @@ interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHid
 interface InProgressHiddenStore {
     fun observeInProgressHidden(): Flow<Map<String, String>>
     suspend fun updateInProgressHidden(transform: (Map<String, String>) -> Map<String, String>)
+}
+
+interface LeftUnfiledStore {
+    fun observeLeftUnfiled(): Flow<Set<String>>
+    suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>)
 }
 
 interface SwitchSourceSkips {
