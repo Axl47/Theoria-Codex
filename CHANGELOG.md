@@ -92,6 +92,7 @@
 
 ### Fixed
 
+- An animated WebP whose cached copy was damaged no longer stays blank in grids and the Viewer: it downloads again the next time it loads.
 - Opening or saving a saved video post again from search no longer replaces its saved video with the site's short preview clip.
 - Saving a video from the Viewer before its full version has loaded saves the full video, not the short preview clip some sites list in its place.
 - Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.
