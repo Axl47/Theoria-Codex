@@ -125,7 +125,7 @@ data class DurationAcquisitionFacts(
 sealed interface DurationAcquisitionPlan {
     data object AskProvider : DurationAcquisitionPlan
     data object ProbeAuthoritativeMedia : DurationAcquisitionPlan
-    data class Unsupported(val reason: MediaDurationUnsupportedReason) : DurationAcquisitionPlan
+    data object Unsupported : DurationAcquisitionPlan
 }
 
 fun planDurationAcquisition(facts: DurationAcquisitionFacts): DurationAcquisitionPlan {
@@ -135,5 +135,5 @@ fun planDurationAcquisition(facts: DurationAcquisitionFacts): DurationAcquisitio
     if (facts.hasProviderDurationResolver) {
         return DurationAcquisitionPlan.AskProvider
     }
-    return DurationAcquisitionPlan.Unsupported(MediaDurationUnsupportedReason.NO_AUTHORITATIVE_MEDIA)
+    return DurationAcquisitionPlan.Unsupported
 }

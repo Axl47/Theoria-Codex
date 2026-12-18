@@ -46,7 +46,7 @@ class CreatorFollowsRepositoryTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository()) { 1_000L }
         repository.follow(creator, emptyList())
         val id = repository.observe().first().single().membershipId
-        repository.markShown(creator, listOf("shown"))
+        repository.markShownMembers(listOf(creator), listOf(PostId(creator.source, "shown")))
         val page = listOf(post("new", at = 1_500L), post("shown", at = 1_400L), post("old", at = 500L), post("undated"))
 
         repository.recordChecks(mapOf(id to CheckResult(page, 2_000L)), 2_000L)
@@ -95,7 +95,7 @@ class CreatorFollowsRepositoryTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
         repository.follow(creator, listOf(post("old")))
         val follow = repository.observe().first().single()
-        repository.markShown(creator, listOf("posted after the check"))
+        repository.markShownMembers(listOf(creator), listOf(PostId(creator.source, "posted after the check")))
         repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("posted after the check"), post("unseen"), post("old")), 42L)), 42L)
         assertEquals(listOf("unseen"), repository.observe().first().single().newPostIds.map { it.sourcePostId })
     }

@@ -3,13 +3,10 @@ package com.theoriacodex.app.media
 import android.app.Application
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.data.repository.InMemorySettingsRepository
-import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.SourceHttpClient
@@ -23,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import com.theoriacodex.domain.testing.FakeRegistry
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -34,7 +32,7 @@ class OfflineMediaCacheCopyTest {
         var copiedFromCache = false
         val acquisition = OfflineMediaAcquisition(
             context = RuntimeEnvironment.getApplication(),
-            registry = NoSources,
+            registry = FakeRegistry(),
             settings = InMemorySettingsRepository(),
             ugoira = PixivUgoiraClient(NoCredentials, NoHttp, archiveDirectory = folder.newFolder()),
             copyCachedVideo = { _, _, destination ->
@@ -62,12 +60,6 @@ class OfflineMediaCacheCopyTest {
 
         assertTrue(copiedFromCache)
         assertTrue("An error page from the cache must not count as the saved file", result.isFailure)
-    }
-
-    private object NoSources : SourceAdapterRegistry {
-        override fun availableSources(): Set<SourceKey> = emptySet()
-        override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = null
-        override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = error("Search is not used")
     }
 
     private object NoCredentials : SourceCredentialsProvider {

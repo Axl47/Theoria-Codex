@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.codex.retryingLibraryRead
 import androidx.compose.runtime.Composable
 import com.theoriacodex.app.ui.components.FeedMarks
 import com.theoriacodex.domain.adapter.CreatorBrowsing
@@ -14,7 +15,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.core.net.toUri
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -211,7 +211,7 @@ internal fun CodexDestinationStateBoundary(
 ) {
     val settingsState = rememberRetained("settings") { data.settingsRepository.observeSettings() }
     val settings = settingsState.value ?: return
-    val codicesState = rememberRetained("codices") { data.codexRepository.observeCodices() }
+    val codicesState = rememberRetained("codices") { data.codexRepository.observeCodices().retryingLibraryRead() }
     val availableSourcesState = sources.availableSources.collectAsStateWithLifecycle()
     val codices = codicesState.value ?: return
     val savedSearches = rememberRetained("saved-searches") { data.savedSearches.observeSavedSearches() }.value ?: return
@@ -363,7 +363,7 @@ internal fun SaveToCodexDestinationStateBoundary(
     content: @Composable (SaveToCodexDestinationState) -> Unit,
 ) {
     val settings = browsingMetadataOwner(data).state.collectAsStateWithLifecycle().value?.settings ?: return
-    val stored = rememberRetained("save-codices") { data.codexRepository.observeCodices() }.value ?: return
+    val stored = rememberRetained("save-codices") { data.codexRepository.observeCodices().retryingLibraryRead() }.value ?: return
     val codices = remember(stored) { stored.filter { ProfileLibraryIds.holdsItems(it.codexId) } }
     val collectionIds = remember(codices) { codices.mapTo(linkedSetOf(), Codex::codexId) }
     val collection = rememberCodexCollection(data)
@@ -436,25 +436,6 @@ internal fun CredentialRecoveryOverlay(
         settingsState.value.accounts.showRecoveryDialog &&
             recovery.value == CredentialStoreRecoveryState.ReconnectRequired,
     )
-}
-
-@Composable
-internal fun PixivAuthorizationCallbackEffect(
-    pending: String?,
-    sources: SourceDependencies,
-    onConsumed: (String) -> Unit,
-    onCompleted: (String?) -> Unit,
-) {
-    val recovery = sources.accounts.recoveryState.collectAsStateWithLifecycle()
-    LaunchedEffect(recovery.value, pending) {
-        val callback = pending ?: return@LaunchedEffect
-        if (recovery.value != CredentialStoreRecoveryState.Ready) return@LaunchedEffect
-        val result = sources.pixivAuthController.handleAuthorizationCallback(callback.toUri())
-        onConsumed(callback)
-        onCompleted(
-            if (result.isSuccess) null else result.exceptionOrNull()?.message ?: "Unknown error",
-        )
-    }
 }
 
 @Composable

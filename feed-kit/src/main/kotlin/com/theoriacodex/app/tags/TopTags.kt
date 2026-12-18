@@ -3,7 +3,7 @@ package com.theoriacodex.app.tags
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SearchTerm
 
-data class TagCount(val tag: String, val key: String, val count: Int, val from: Post)
+data class TagCount(val tag: String, val count: Int, val from: Post)
 
 fun postTagKeys(
     post: Post,
@@ -27,7 +27,7 @@ fun topTags(
     val counts = linkedMapOf<String, TagCount>()
     posts.forEach { post ->
         postTagKeys(post, includeTerm, keyOf).forEach { (key, tag) ->
-            counts[key] = counts[key]?.let { it.copy(count = it.count + 1) } ?: TagCount(tag, key, 1, post)
+            counts[key] = counts[key]?.let { it.copy(count = it.count + 1) } ?: TagCount(tag, 1, post)
         }
     }
     return counts.values

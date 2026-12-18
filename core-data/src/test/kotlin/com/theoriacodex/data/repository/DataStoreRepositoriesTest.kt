@@ -3,8 +3,7 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.DurableStorePhase
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
-import com.theoriacodex.data.storage.closeDataStores
-import com.theoriacodex.data.storage.newDataStoreScope
+import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -39,8 +38,7 @@ class DataStoreRepositoriesTest {
     @Test
     fun `viewer preferences survive a fresh settings repository`() = runTest {
         val directory = tempFolder.newFolder("viewer-play-mode")
-        val firstScope = newDataStoreScope()
-        try {
+        withDataStoreScope { firstScope ->
             DataStoreSettingsRepository(directory, firstScope).updateSettings { current ->
                 current.copy(oldSearchBar = true, codexLibrarySort = CodexLibrarySort.MOST_ITEMS, viewer = current.viewer.copy(
                     playbackMode = com.theoriacodex.domain.model.ViewerPlaybackMode.ONCE,
@@ -49,11 +47,8 @@ class DataStoreRepositoriesTest {
                     subtitleSizePercent = 130,
                 ))
             }
-        } finally {
-            firstScope.closeDataStores()
         }
-        val secondScope = newDataStoreScope()
-        try {
+        withDataStoreScope { secondScope ->
             val restored = DataStoreSettingsRepository(directory, secondScope).observeSettings().first()
             assertEquals(com.theoriacodex.domain.model.ViewerPlaybackMode.ONCE, restored.viewer.playbackMode)
             assertTrue(restored.viewer.instantSeek)
@@ -61,8 +56,6 @@ class DataStoreRepositoriesTest {
             assertEquals(130, restored.viewer.subtitleSizePercent)
             assertTrue(restored.oldSearchBar)
             assertEquals(CodexLibrarySort.MOST_ITEMS, restored.codexLibrarySort)
-        } finally {
-            secondScope.closeDataStores()
         }
     }
 
@@ -99,23 +92,20 @@ class DataStoreRepositoriesTest {
     @Test
     fun `source weight memory survives repository reconstruction (ADR 0036)`() = runTest {
         val directory = tempFolder.newFolder("weight-memory")
-        val firstScope = newDataStoreScope()
-        val first = DataStoreSettingsRepository(directory, firstScope)
         val pair = setOf(SourceKey.PIXIV, SourceKey.GELBOORU)
-        first.setEnabledSources(pair)
-        first.updateSettings { it.copy(runtime = it.runtime.copy(sourceWeights = mapOf(SourceKey.PIXIV to 4.0, SourceKey.GELBOORU to 1.0))) }
-        first.setEnabledSources(setOf(SourceKey.HITOMI))
-        firstScope.closeDataStores()
+        withDataStoreScope { firstScope ->
+            val first = DataStoreSettingsRepository(directory, firstScope)
+            first.setEnabledSources(pair)
+            first.updateSettings { it.copy(runtime = it.runtime.copy(sourceWeights = mapOf(SourceKey.PIXIV to 4.0, SourceKey.GELBOORU to 1.0))) }
+            first.setEnabledSources(setOf(SourceKey.HITOMI))
+        }
 
-        val secondScope = newDataStoreScope()
-        try {
+        withDataStoreScope { secondScope ->
             val second = DataStoreSettingsRepository(directory, secondScope)
             second.setEnabledSources(pair)
             val weights = second.observeSettings().first().runtime.sourceWeights
             assertEquals(0.8, weights.getValue(SourceKey.PIXIV), 0.0000001)
             assertEquals(0.2, weights.getValue(SourceKey.GELBOORU), 0.0000001)
-        } finally {
-            secondScope.closeDataStores()
         }
     }
 
@@ -126,21 +116,21 @@ class DataStoreRepositoriesTest {
             .associate { record.getElementName(it) to JsonPrimitive("FUTURE_VALUE") }
         val health = ProviderHealthSnapshotRecord("PIXIV", "FUTURE_VALUE", 1L, 2L, "timeout", "slow")
         val known = mapOf("invertMultiImageScrollDirection" to JsonPrimitive(true))
-        val scope = newDataStoreScope()
-        suspend fun load(name: String, stored: Map<String, JsonElement>): AppSettings {
-            val directory = tempFolder.newFolder(name)
-            directory.resolve(DATASTORE_SETTINGS_FILE_NAME).writeText("""{"schemaVersion":3,"settings":${JsonObject(stored)}}""")
-            return DataStoreSettingsRepository(directory, scope).observeSettings().first()
-                .also { assertTrue(directory.setAsideCopiesOf(DATASTORE_SETTINGS_FILE_NAME).isEmpty()) }
+        withDataStoreScope { scope ->
+            suspend fun load(name: String, stored: Map<String, JsonElement>): AppSettings {
+                val directory = tempFolder.newFolder(name)
+                directory.resolve(DATASTORE_SETTINGS_FILE_NAME).writeText("""{"schemaVersion":3,"settings":${JsonObject(stored)}}""")
+                return DataStoreSettingsRepository(directory, scope).observeSettings().first()
+                    .also { assertTrue(directory.setAsideCopiesOf(DATASTORE_SETTINGS_FILE_NAME).isEmpty()) }
+            }
+
+            val withUnknown = load("settings-unknown-values", known + unknown + ("providerHealth" to JsonArray(listOf(DurableJson.encodeToJsonElement(health)))))
+
+            assertTrue(unknown.keys.containsAll(listOf("codexLibrarySort", "seriesUpdateInterval", "videoQuality", "viewerPlaybackMode")))
+            assertTrue(withUnknown.viewer.invertMultiImageScrollDirection)
+            assertEquals(ProviderHealthSnapshotStatus.UNKNOWN, withUnknown.providerHealth.getValue(SourceKey.PIXIV).status)
+            assertEquals(load("settings-without-them", known), withUnknown.copy(providerHealth = emptyMap()))
         }
-
-        val withUnknown = load("settings-unknown-values", known + unknown + ("providerHealth" to JsonArray(listOf(DurableJson.encodeToJsonElement(health)))))
-
-        assertTrue(unknown.keys.containsAll(listOf("codexLibrarySort", "seriesUpdateInterval", "videoQuality", "viewerPlaybackMode")))
-        assertTrue(withUnknown.viewer.invertMultiImageScrollDirection)
-        assertEquals(ProviderHealthSnapshotStatus.UNKNOWN, withUnknown.providerHealth.getValue(SourceKey.PIXIV).status)
-        assertEquals(load("settings-without-them", known), withUnknown.copy(providerHealth = emptyMap()))
-        scope.closeDataStores()
     }
 
     @Test
@@ -160,24 +150,24 @@ class DataStoreRepositoriesTest {
             "query_store.json" to """{"queries":{},"scrollOffsets":{"legacy":27}}""",
         )
         untouchedFiles.forEach { (name, text) -> directory.resolve(name).writeText(text) }
-        val scope = newDataStoreScope()
-        val settings = DataStoreSettingsRepository(directory, scope)
-        val uiRestore = DataStoreUiRestoreRepository(directory, scope)
+        withDataStoreScope { scope ->
+            val settings = DataStoreSettingsRepository(directory, scope)
+            val uiRestore = DataStoreUiRestoreRepository(directory, scope)
 
-        assertTrue(settings.observeSettings().first().oldSearchBar)
-        assertEquals("search", uiRestore.getLastTab())
-        assertNull(uiRestore.getSearchScrollState("legacy"))
-        listOf(settings.storageStatus.value, uiRestore.storageStatus.value).forEach { status ->
-            assertEquals(DurableStorePhase.READY, status.phase)
+            assertTrue(settings.observeSettings().first().oldSearchBar)
+            assertEquals("search", uiRestore.getLastTab())
+            assertNull(uiRestore.getSearchScrollState("legacy"))
+            listOf(settings.storageStatus.value, uiRestore.storageStatus.value).forEach { status ->
+                assertEquals(DurableStorePhase.READY, status.phase)
+            }
+            assertTrue(directory.setAsideCopiesOf(DATASTORE_SETTINGS_FILE_NAME).isEmpty())
+            assertTrue(directory.setAsideCopiesOf(DATASTORE_UI_RESTORE_FILE_NAME).isEmpty())
+            untouchedFiles.forEach { (name, text) -> assertEquals(text, directory.resolve(name).readText()) }
+            assertEquals(
+                untouchedFiles.keys + DATASTORE_SETTINGS_FILE_NAME + DATASTORE_UI_RESTORE_FILE_NAME,
+                directory.list().orEmpty().toSet(),
+            )
         }
-        assertTrue(directory.setAsideCopiesOf(DATASTORE_SETTINGS_FILE_NAME).isEmpty())
-        assertTrue(directory.setAsideCopiesOf(DATASTORE_UI_RESTORE_FILE_NAME).isEmpty())
-        untouchedFiles.forEach { (name, text) -> assertEquals(text, directory.resolve(name).readText()) }
-        assertEquals(
-            untouchedFiles.keys + DATASTORE_SETTINGS_FILE_NAME + DATASTORE_UI_RESTORE_FILE_NAME,
-            directory.list().orEmpty().toSet(),
-        )
-        scope.closeDataStores()
     }
     @Test
     fun `minimal pre-catalog settings gain every later source and retain legacy defaults (ADR 0029)`() = runTest {
@@ -185,32 +175,32 @@ class DataStoreRepositoriesTest {
         directory.resolve(DATASTORE_SETTINGS_FILE_NAME).writeText(
             """{"schemaVersion":3,"settings":{"enabledSources":["PIXIV"],"cacheFullImageOnSave":true}}"""
         )
-        val scope = newDataStoreScope()
-        val repository = DataStoreSettingsRepository(directory, scope)
+        withDataStoreScope { scope ->
+            val repository = DataStoreSettingsRepository(directory, scope)
 
-        val settings = repository.observeSettings().first()
+            val settings = repository.observeSettings().first()
 
-        assertEquals(
-            setOf(SourceKey.PIXIV, SourceKey.HITOMI, SourceKey.DANBOORU, SourceKey.AIBOORU),
-            settings.runtime.enabledSources,
-        )
-        assertEquals(settings.runtime.enabledSources, settings.runtime.sourceWeights.keys)
-        assertTrue(settings.cache.cacheFullImageOnSave)
-        assertFalse(settings.contentFilters.resolveUnknownAnimatedDurations)
-        scope.closeDataStores()
+            assertEquals(
+                setOf(SourceKey.PIXIV, SourceKey.HITOMI, SourceKey.DANBOORU, SourceKey.AIBOORU),
+                settings.runtime.enabledSources,
+            )
+            assertEquals(settings.runtime.enabledSources, settings.runtime.sourceWeights.keys)
+            assertTrue(settings.cache.cacheFullImageOnSave)
+            assertFalse(settings.contentFilters.resolveUnknownAnimatedDurations)
+        }
     }
     @Test
     fun `settings corruption is backed up and resets to defaults (ADR 0032)`() = runTest {
         val directory = tempFolder.newFolder("settings-corruption")
         directory.resolve(DATASTORE_SETTINGS_FILE_NAME).writeText("{broken")
-        val scope = newDataStoreScope()
-        val recoveries = FileStoreRecoveryRegistry()
-        val recovered = DataStoreSettingsRepository(directory, scope, recoveries)
-        val settings = recovered.observeSettings().first()
+        withDataStoreScope { scope ->
+            val recoveries = FileStoreRecoveryRegistry()
+            val recovered = DataStoreSettingsRepository(directory, scope, recoveries)
+            val settings = recovered.observeSettings().first()
 
-        assertEquals(SettingsDataStoreFile().toDomain(), settings)
-        assertRecorded(recoveries, "Settings", directory.setAsideCopiesOf(DATASTORE_SETTINGS_FILE_NAME).single())
-        scope.closeDataStores()
+            assertEquals(SettingsDataStoreFile().toDomain(), settings)
+            assertRecorded(recoveries, "Settings", directory.setAsideCopiesOf(DATASTORE_SETTINGS_FILE_NAME).single())
+        }
     }
     @Test
     fun `a second corruption keeps the first set-aside file (ADR 0032)`() = runTest {
@@ -218,9 +208,9 @@ class DataStoreRepositoriesTest {
         val storeFile = directory.resolve(DATASTORE_SETTINGS_FILE_NAME)
         listOf("{first broken", "{second broken").forEach { broken ->
             storeFile.writeText(broken)
-            val scope = newDataStoreScope()
-            DataStoreSettingsRepository(directory, scope).awaitReady()
-            scope.closeDataStores()
+            withDataStoreScope { scope ->
+                DataStoreSettingsRepository(directory, scope).awaitReady()
+            }
         }
 
         assertEquals(
@@ -232,21 +222,21 @@ class DataStoreRepositoriesTest {
     @Test
     fun `concurrent settings mutations are serialized without lost profile state (ADR 0035)`() = runTest {
         val directory = tempFolder.newFolder("settings-concurrency")
-        val scope = newDataStoreScope()
-        val repository = DataStoreSettingsRepository(directory, scope)
-        val profile = repository.observeSettings().first().activeProfileId
+        withDataStoreScope { scope ->
+            val repository = DataStoreSettingsRepository(directory, scope)
+            val profile = repository.observeSettings().first().activeProfileId
 
-        coroutineScope {
-            (0 until 40).map { index ->
-                async(Dispatchers.Default) {
-                    repository.addFavoriteTag(profile, SourceKey.PIXIV, listOf("tag-$index"))
-                }
-            }.awaitAll()
+            coroutineScope {
+                (0 until 40).map { index ->
+                    async(Dispatchers.Default) {
+                        repository.addFavoriteTag(profile, SourceKey.PIXIV, listOf("tag-$index"))
+                    }
+                }.awaitAll()
+            }
+
+            val tags = repository.observeSettings().first().favoriteTagsByProfile.getValue(profile).map { it.tags.single() }.toSet()
+            assertEquals((0 until 40).map { index -> "tag-$index" }.toSet(), tags)
         }
-
-        val tags = repository.observeSettings().first().favoriteTagsByProfile.getValue(profile).map { it.tags.single() }.toSet()
-        assertEquals((0 until 40).map { index -> "tag-$index" }.toSet(), tags)
-        scope.closeDataStores()
     }
 
     @Test
@@ -294,24 +284,24 @@ class DataStoreRepositoriesTest {
         val file = directory.resolve(DATASTORE_UI_RESTORE_FILE_NAME)
         val original = """{"schemaVersion":2,"state":$payload}"""
         file.writeText(original)
-        val scope = newDataStoreScope()
-        val repository = DataStoreUiRestoreRepository(directory, scope)
-        assertEquals("codex", repository.getLastTab())
-        assertEquals(SearchScrollState(4, 12), repository.getSearchScrollState("query"))
-        assertTrue(repository.getFeedFabRestoreStates().getValue("search").animatedOnly)
-        assertEquals(2, repository.observeViewerLaunchContext().first()?.startIndex)
-        assertEquals(original, file.readText())
-        repository.setLastTab("search")
-        scope.closeDataStores()
-        val reopenedScope = newDataStoreScope()
-        val reopened = DataStoreUiRestoreRepository(directory, reopenedScope)
-        assertEquals("search", reopened.getLastTab())
-        assertEquals(SearchScrollState(4, 12), reopened.getSearchScrollState("query"))
-        assertTrue(reopened.getFeedFabRestoreStates().getValue("search").animatedOnly)
-        assertEquals(2, reopened.observeViewerLaunchContext().first()?.startIndex)
-        assertTrue(directory.setAsideCopiesOf(DATASTORE_UI_RESTORE_FILE_NAME).isEmpty())
-        assertFalse(file.readText().contains("settingsSectionExpansion"))
-        reopenedScope.closeDataStores()
+        withDataStoreScope { scope ->
+            val repository = DataStoreUiRestoreRepository(directory, scope)
+            assertEquals("codex", repository.getLastTab())
+            assertEquals(SearchScrollState(4, 12), repository.getSearchScrollState("query"))
+            assertTrue(repository.getFeedFabRestoreStates().getValue("search").animatedOnly)
+            assertEquals(2, repository.observeViewerLaunchContext().first()?.startIndex)
+            assertEquals(original, file.readText())
+            repository.setLastTab("search")
+        }
+        withDataStoreScope { reopenedScope ->
+            val reopened = DataStoreUiRestoreRepository(directory, reopenedScope)
+            assertEquals("search", reopened.getLastTab())
+            assertEquals(SearchScrollState(4, 12), reopened.getSearchScrollState("query"))
+            assertTrue(reopened.getFeedFabRestoreStates().getValue("search").animatedOnly)
+            assertEquals(2, reopened.observeViewerLaunchContext().first()?.startIndex)
+            assertTrue(directory.setAsideCopiesOf(DATASTORE_UI_RESTORE_FILE_NAME).isEmpty())
+            assertFalse(file.readText().contains("settingsSectionExpansion"))
+        }
     }
 
     @Test
@@ -324,53 +314,51 @@ class DataStoreRepositoriesTest {
     @Test
     fun `ui restore reconstructs independent feed FAB contexts after reopening`() = runTest {
         val directory = tempFolder.newFolder("ui-feed-fab-contexts")
-        val firstScope = newDataStoreScope()
-        val first = DataStoreUiRestoreRepository(directory, firstScope)
         val search = FeedFabRestoreState(animatedOnly = true, hideLiked = true)
         val codex = FeedFabRestoreState(source = "PIXIV", language = "JAPANESE", sortMode = "OLDEST_SAVED",
             followedSources = listOf("PIXIV", "IWARA"), followedAuthors = listOf("PIXIV:1", "IWARA:1"))
 
         val saved = FeedFabRestoreState(excludedSavedSearches = listOf("pin-a", "pin-b"))
-        first.setFeedFabRestoreState("codex:system:saved-searches", saved)
-        first.setFeedFabRestoreState("search", search)
-        first.setFeedFabRestoreState("codex:one", codex)
-        firstScope.closeDataStores()
+        withDataStoreScope { firstScope ->
+            val first = DataStoreUiRestoreRepository(directory, firstScope)
+            first.setFeedFabRestoreState("codex:system:saved-searches", saved)
+            first.setFeedFabRestoreState("search", search)
+            first.setFeedFabRestoreState("codex:one", codex)
+        }
 
-        val secondScope = newDataStoreScope()
-        val reconstructed = DataStoreUiRestoreRepository(directory, secondScope)
+        withDataStoreScope { secondScope ->
+            val reconstructed = DataStoreUiRestoreRepository(directory, secondScope)
 
-        assertEquals(mapOf("search" to search, "codex:one" to codex, "codex:system:saved-searches" to saved), reconstructed.getFeedFabRestoreStates())
-        secondScope.closeDataStores()
+            assertEquals(mapOf("search" to search, "codex:one" to codex, "codex:system:saved-searches" to saved), reconstructed.getFeedFabRestoreStates())
+        }
     }
 
     @Test
     fun `concurrent ui mutations preserve independent scroll entries`() = runTest {
         val directory = tempFolder.newFolder("ui-concurrency")
-        val scope = newDataStoreScope()
-        val repository = DataStoreUiRestoreRepository(directory, scope)
+        withDataStoreScope { scope ->
+            val repository = DataStoreUiRestoreRepository(directory, scope)
 
-        coroutineScope {
-            (0 until 40).map { index ->
-                async(Dispatchers.Default) {
-                    repository.setSearchScrollState(
-                        "query-$index",
-                        SearchScrollState(index, index * 3),
-                    )
-                }
-            }.awaitAll()
-        }
+            coroutineScope {
+                (0 until 40).map { index ->
+                    async(Dispatchers.Default) {
+                        repository.setSearchScrollState(
+                            "query-$index",
+                            SearchScrollState(index, index * 3),
+                        )
+                    }
+                }.awaitAll()
+            }
 
-        (0 until 40).forEach { index ->
-            assertEquals(index, repository.getSearchScrollState("query-$index")?.firstVisibleItemIndex)
+            (0 until 40).forEach { index ->
+                assertEquals(index, repository.getSearchScrollState("query-$index")?.firstVisibleItemIndex)
+            }
         }
-        scope.closeDataStores()
     }
 
     @Test
     fun `ui restore bounds and reconstructs the most recent scroll states`() = runTest {
         val directory = tempFolder.newFolder("ui-scroll-bound")
-        val firstScope = newDataStoreScope()
-        val first = DataStoreUiRestoreRepository(directory, firstScope)
         val launch = ViewerLaunchContext(
             queryHash = "recents:watched",
             startIndex = 124,
@@ -378,41 +366,43 @@ class DataStoreRepositoriesTest {
             scrollOffsetHint = 15,
             recentsSection = RecentPostSection.WATCHED,
         )
-        first.setLastTab("settings")
-        first.setViewerLaunchContext(launch)
+        withDataStoreScope { firstScope ->
+            val first = DataStoreUiRestoreRepository(directory, firstScope)
+            first.setLastTab("settings")
+            first.setViewerLaunchContext(launch)
 
-        (0 until 125).forEach { index ->
-            first.setSearchScrollState(
-                "query-$index",
-                SearchScrollState(firstVisibleItemIndex = index, firstVisibleItemOffsetPx = index * 2),
-            )
+            (0 until 125).forEach { index ->
+                first.setSearchScrollState(
+                    "query-$index",
+                    SearchScrollState(firstVisibleItemIndex = index, firstVisibleItemOffsetPx = index * 2),
+                )
+            }
+            assertNull(first.getSearchScrollState("query-0"))
+            assertEquals(124, first.getSearchScrollState("query-124")?.firstVisibleItemIndex)
         }
-        assertNull(first.getSearchScrollState("query-0"))
-        assertEquals(124, first.getSearchScrollState("query-124")?.firstVisibleItemIndex)
-        firstScope.closeDataStores()
 
-        val secondScope = newDataStoreScope()
-        val reconstructed = DataStoreUiRestoreRepository(directory, secondScope)
-        assertEquals("settings", reconstructed.getLastTab())
-        assertEquals(launch, reconstructed.observeViewerLaunchContext().first())
-        assertNull(reconstructed.getSearchScrollState("query-24"))
-        assertEquals(25, reconstructed.getSearchScrollState("query-25")?.firstVisibleItemIndex)
-        assertEquals(124, reconstructed.getSearchScrollState("query-124")?.firstVisibleItemIndex)
-        secondScope.closeDataStores()
+        withDataStoreScope { secondScope ->
+            val reconstructed = DataStoreUiRestoreRepository(directory, secondScope)
+            assertEquals("settings", reconstructed.getLastTab())
+            assertEquals(launch, reconstructed.observeViewerLaunchContext().first())
+            assertNull(reconstructed.getSearchScrollState("query-24"))
+            assertEquals(25, reconstructed.getSearchScrollState("query-25")?.firstVisibleItemIndex)
+            assertEquals(124, reconstructed.getSearchScrollState("query-124")?.firstVisibleItemIndex)
+        }
     }
 
     @Test
     fun `ui restore corruption recovers to an explicit empty state`() = runTest {
         val directory = tempFolder.newFolder("ui-corruption")
         directory.resolve(DATASTORE_UI_RESTORE_FILE_NAME).writeText("not-json")
-        val scope = newDataStoreScope()
-        val recoveries = FileStoreRecoveryRegistry()
-        val repository = DataStoreUiRestoreRepository(directory, scope, recoveries)
+        withDataStoreScope { scope ->
+            val recoveries = FileStoreRecoveryRegistry()
+            val repository = DataStoreUiRestoreRepository(directory, scope, recoveries)
 
-        assertNull(repository.getLastTab())
-        assertNull(repository.observeViewerLaunchContext().first())
-        assertRecorded(recoveries, "Last screen", directory.setAsideCopiesOf(DATASTORE_UI_RESTORE_FILE_NAME).single())
-        scope.closeDataStores()
+            assertNull(repository.getLastTab())
+            assertNull(repository.observeViewerLaunchContext().first())
+            assertRecorded(recoveries, "Last screen", directory.setAsideCopiesOf(DATASTORE_UI_RESTORE_FILE_NAME).single())
+        }
     }
 
     private fun representativeLegacySettings(): String {

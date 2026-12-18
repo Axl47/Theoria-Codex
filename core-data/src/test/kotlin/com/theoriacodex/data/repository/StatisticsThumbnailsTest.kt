@@ -18,7 +18,7 @@ class StatisticsThumbnailsTest {
         val posts = (1..6).associate { "post:$it" to CodexPostStatistics(opens = it.toLong()) } +
             ("post:1" to CodexPostStatistics(opens = 1L, videoMs = 20L))
         val stats = LifetimeStatistics(codexStatistics = mapOf("a" to CodexStatistics(posts = posts)))
-        val promoted = promotedStatisticsPostKeys(stats)
+        val promoted = statisticsPostPromotions(stats).mapTo(linkedSetOf()) { it.postKey }
         assertTrue("post:1" in promoted)
         var fetches = 0
         val fetch: suspend (File) -> Boolean = { it.writeText("cached thumbnail"); fetches++; true }
@@ -26,8 +26,8 @@ class StatisticsThumbnailsTest {
         assertEquals(6, files.size)
         store.reconcile(promoted, promoted.associateWith { fetch })
         assertEquals(6, fetches)
-        val remaining = promotedStatisticsPostKeys(stats.copy(codexStatistics = mapOf("a" to
-            CodexStatistics(posts = posts + ("post:1" to CodexPostStatistics(opens = 1L))))))
+        val remaining = statisticsPostPromotions(stats.copy(codexStatistics = mapOf("a" to
+            CodexStatistics(posts = posts + ("post:1" to CodexPostStatistics(opens = 1L)))))).mapTo(linkedSetOf()) { it.postKey }
         store.reconcile(remaining)
         assertFalse(File(files.getValue("post:1")).exists())
         assertEquals(5, directory.listFiles()!!.size)
