@@ -78,6 +78,7 @@
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Videos in feeds go back to the higher quality the next time they start after you return to Wi-Fi, instead of staying on the data-saver version until scrolled away and reloaded.
 - A video card that hits a passing video decoder error now starts playing again instead of staying on its still picture.
+- Posts brought back with Undo keep their picture tags and look-alike matches, instead of being downloaded and analysed again.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - New Hitomi searches no longer show newly uploaded galleries that have an excluded tag, or miss new ones with a second tag, after the app has been open for a while.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
