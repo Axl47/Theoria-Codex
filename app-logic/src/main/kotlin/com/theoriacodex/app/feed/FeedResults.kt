@@ -2,13 +2,12 @@ package com.theoriacodex.app.feed
 
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.FileGroups
-import com.theoriacodex.domain.model.groupedByFile
+import com.theoriacodex.domain.model.plusFiles
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 
 fun mergeFeedPosts(existing: List<Post>, folded: List<Post>, incoming: List<Post>): FileGroups {
-    val byId = LinkedHashMap((existing + folded).associateBy(Post::id))
-    incoming.forEach { post -> byId[post.id] = post }
-    return byId.values.groupedByFile()
+    val fresh = incoming.associateBy(Post::id)
+    return existing.map { post -> fresh[post.id] ?: post }.plusFiles(folded.map { post -> fresh[post.id] ?: post }, incoming)
 }
 
 fun mergeFeedStatuses(previous: List<SourceRunStatus>, incoming: List<SourceRunStatus>): List<SourceRunStatus> =

@@ -47,29 +47,49 @@ class CreatorFoldRecordTest {
     }
 
     @Test
-    fun `whatever pages, refreshes and feed switches a creator page goes through, its cards and record cover what it loaded (ADR 0248)`() {
+    fun `whatever pages, refreshes, feed switches, failures and late answers a creator page goes through, its cards and record cover what it loaded (ADR 0248)`() {
         repeat(300) { seed ->
             val random = Random(seed)
             val files = List(random.nextInt(1, 4)) { "%032x".format(random.nextLong()) }
             val pool = List(12) { index -> post("p$index", files.getOrNull(random.nextInt(files.size + 1))) }
             val loaded = mutableMapOf<AccountFeed, List<Post>>()
-            var transition = CreatorUiState().reduce(CreatorAction.OpenCreator(account, bothFeeds))
-            repeat(random.nextInt(1, 12)) {
-                val load = transition.effect as? CreatorEffect.LoadPage
-                val state = if (load == null) transition.state else {
-                    val page = pool.shuffled(random).take(random.nextInt(0, 5))
-                    val before = if (load.pageToken == null) emptyList() else loaded[load.feed].orEmpty()
-                    loaded[load.feed] = (before + page).distinctBy(Post::id)
-                    transition.state.reduce(CreatorAction.PageLoaded(load.request, Page(page, "more"))).state
+            val stale = mutableListOf<CreatorRequestIdentity>()
+            var pending: CreatorEffect.LoadPage? = null
+            var state = CreatorUiState()
+            fun apply(action: CreatorAction) {
+                val transition = state.reduce(action)
+                state = transition.state
+                (transition.effect as? CreatorEffect.LoadPage)?.let { load -> pending?.let { stale += it.request }; pending = load }
+                if (pending?.request != state.activeRequest) pending?.let { stale += it.request }.also { pending = null }
+            }
+            apply(CreatorAction.OpenCreator(account, bothFeeds))
+            repeat(random.nextInt(1, 16)) {
+                val load = pending
+                when {
+                    load != null && random.nextInt(4) < 2 -> {
+                        val page = pool.shuffled(random).take(random.nextInt(0, 5))
+                        val before = if (load.pageToken == null) emptyList() else loaded[load.feed].orEmpty()
+                        loaded[load.feed] = (before + page).distinctBy(Post::id)
+                        apply(CreatorAction.PageLoaded(load.request, Page(page, "more")))
+                    }
+                    load != null && random.nextInt(4) == 0 -> {
+                        if (load.pageToken == null) loaded[load.feed] = emptyList()
+                        apply(CreatorAction.RequestFailed(load.request, "failed"))
+                    }
+                    stale.isNotEmpty() && random.nextBoolean() -> {
+                        val before = state
+                        apply(CreatorAction.PageLoaded(stale.random(random), Page(pool.shuffled(random).take(3), "more")))
+                        assertEquals("seed $seed: a late answer changes nothing", before, state)
+                    }
+                    else -> apply(
+                        when (random.nextInt(3)) {
+                            0 -> CreatorAction.Refresh
+                            1 -> CreatorAction.RetryPage
+                            else -> CreatorAction.SelectFeed(bothFeeds.first { it != state.selectedFeed })
+                        },
+                    )
                 }
                 assertCovers(seed, loaded[state.selectedFeed].orEmpty(), state)
-                transition = state.reduce(
-                    when (random.nextInt(3)) {
-                        0 -> CreatorAction.Refresh
-                        1 -> CreatorAction.LoadNextPage
-                        else -> CreatorAction.SelectFeed(bothFeeds.first { it != state.selectedFeed })
-                    },
-                )
             }
         }
     }

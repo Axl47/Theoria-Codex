@@ -160,6 +160,19 @@ class SeenPostsTest {
         compose.runOnIdle { assertEquals(listOf(posts[1].id), written.toList()) }
     }
 
+    @Test fun `a card that stays tracked is written again when a later page folds another copy into it (ADR 0248)`() {
+        val copy = PostId(posts[2].id.source, "copy")
+        var copies by mutableStateOf(emptyMap<PostId, Set<PostId>>())
+        compose.setContent { Grid(eligible = setOf(posts[2].id), copies = copies) { written += it } }
+        compose.waitForIdle()
+
+        compose.runOnIdle { copies = mapOf(posts[2].id to setOf(copy)) }
+        compose.waitForIdle()
+        compose.runOnIdle { copies = mapOf(posts[2].id to setOf(copy)) }
+
+        compose.runOnIdle { assertEquals(listOf(posts[2].id, posts[2].id), written.toList()) }
+    }
+
     @Test fun `a card taller than the viewport counts once it fills at least half of it (ADR 0152)`() {
         compose.setContent { Grid(eligible = posts.map { it.id }.toSet(), cardHeight = 600.dp) { written += it } }
 
@@ -180,12 +193,16 @@ class SeenPostsTest {
 
     @Composable
     private fun Grid(
-        eligible: Set<PostId>, cardHeight: Dp = 100.dp, offset: Dp = 70.dp, onSeen: suspend (Set<PostId>) -> Unit,
+        eligible: Set<PostId>,
+        cardHeight: Dp = 100.dp,
+        offset: Dp = 70.dp,
+        copies: Map<PostId, Set<PostId>> = emptyMap(),
+        onSeen: suspend (Set<PostId>) -> Unit,
     ): LazyStaggeredGridState {
         val grid = rememberLazyStaggeredGridState(
             initialFirstVisibleItemScrollOffset = with(LocalDensity.current) { offset.roundToPx() },
         )
-        SeenPostsEffect(grid, eligible, onSeen, visit = null)
+        SeenPostsEffect(grid, eligible, onSeen, visit = null, copies = copies)
         LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.height(260.dp), state = grid) {
             items(posts, key = { feedPostItemKey(it.id) }) { Box(Modifier.height(cardHeight)) }
         }

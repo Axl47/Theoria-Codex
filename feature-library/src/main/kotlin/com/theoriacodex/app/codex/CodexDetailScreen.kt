@@ -341,7 +341,7 @@ private fun CodexDetailBody(
                 onEditSelectionChange, onOpenPostActions, emptyMessage, related,
             )
         }
-        onNewPostsSeen?.let { SeenPostsEffect(gridState, unreadPostIds, it, codexId, covered) }
+        onNewPostsSeen?.let { SeenPostsEffect(gridState, unreadPostIds, it, codexId, covered = covered) }
         if (liveOwner == null) {
             grid()
         } else {
