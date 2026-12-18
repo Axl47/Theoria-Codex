@@ -40,6 +40,7 @@ class SeriesTabJourneyTest : SeriesJourneyFixture() {
         awaitOnly(FixtureSeries.TITLE, without = FixtureSeries.ANIME_TITLE)
         waitFor("the manga source opens on its own") { compose.onNodeWithTag("Dedicated source header").isDisplayed() }
         assertEquals("the source's results were handed over, not asked for again", asked, FixtureSeries.searches.get())
+        waitForKeyboard(shown = false)
 
         pressSystemBack()
         waitFor("Back returns to both sources' results") {
