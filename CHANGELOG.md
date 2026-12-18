@@ -46,6 +46,7 @@
 ### Changed
 
 - GIFs you scroll back to are loaded again far less often: up to 256 of them, 512 MB in all, stay on the phone, up from 64 and 128 MB.
+- Touching a gallery that will open on a saved video page starts connecting for that page, not only for its first one.
 - Saving a Pixiv animation as a video finishes faster, with the same picture and timing.
 - Hitomi searches that narrow results with several tags or excluded tags load each page faster.
 - Clearing History while a source filter is active now asks for confirmation before clearing all sources.
