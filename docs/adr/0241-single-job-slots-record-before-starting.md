@@ -10,7 +10,7 @@ Several owners keep one job in a field: either they skip a launch while that job
 
 - `SoleJob` owns such a slot. `launchIfIdle` skips while the recorded job is busy; `launchReplacing` cancels the recorded job, records the new one and only then starts it, so the replaced job is cancelled before the new body runs and a replaced job that had not started never runs. `cancel` cancels the recorded job, and a job that completed, failed or was cancelled leaves the slot free.
 - `launchRecorded` is the shared rule for owners that keep jobs elsewhere: it hands the job to `record` before its body runs. A dispatched launch is created lazily, recorded, then started; an undispatched one records itself as the first step of its body, which still runs in place before `launchRecorded` returns. The Viewer's keyed session jobs (`launchSessionJob`) use it, since their prefetches must start undispatched to join the current admission batch and the map's keys are read as the set of live work.
-- Skipping slots: Search restoration, Custom Sites' test-all, each open site check, and the feed scroll-settle signal. Replacing slots: a paged series listing and the Viewer's trail fork, which now tells a replaced fork by its cancellation instead of by comparing job identity.
+- Skipping slots: Search restoration, Custom Sites' test-all, each open site check, and the feed scroll-settle signal. Replacing slots: a paged series listing, the shell's opening link and the Viewer's trail fork, which now tells a replaced fork by its cancellation instead of by comparing job identity.
 - The write-behind state cell keeps its own `scheduled` field. Its slot must free once the delay ends, before the flush reads the latest value, and both happen under the cell's mutex; a `SoleJob` stays busy through the flush and has its own lock, so a write landing as the flush starts could be left unscheduled. Every `schedule` call holds that mutex and the body takes it before clearing the field, so the assignment after `launch` cannot be overtaken.
 
 ## Consequences
@@ -22,7 +22,8 @@ A new one-job owner uses `SoleJob` (or `launchRecorded` for keyed work) instead 
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/coroutines/SoleJob.kt`: `SoleJob`, `launchIfIdle`, `launchReplacing`, `launchRecorded`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSessionJobs.kt`: `launchSessionJob`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTrailForks.kt`: `open`
-- `feature-series/src/main/kotlin/com/theoriacodex/app/series/PagedListing.kt`: `launch`
+- `feature-series/src/main/kotlin/com/theoriacodex/app/series/PagedListing.kt`: `load`
+- `feature-series/src/main/kotlin/com/theoriacodex/app/series/SeriesFilters.kt`: `load`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchViewModel.kt`: `restoring`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/sites/CustomSitesViewModel.kt`: `testingAll`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/source/SiteChecks.kt`: `OpenSiteCheck.job`

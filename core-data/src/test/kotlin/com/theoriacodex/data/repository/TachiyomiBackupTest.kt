@@ -120,13 +120,6 @@ class TachiyomiBackupTest {
     }
 
     @Test
-    fun `Aniyomi's anime come from its own field (ADR 0039)`() {
-        val series = decodeTachiyomiBackup(backup { message(3) { long(1, 9); string(2, "/watch/y"); string(3, "Y") } }, now = 0).series
-
-        assertEquals("custom_aniyomi_9", series.single().series.series.id.source.id)
-    }
-
-    @Test
     fun `series neither followed nor started, and the local source's, are left behind (ADR 0039)`() {
         val series = decodeTachiyomiBackup(backup {
             message(1) { long(1, 1); string(2, "/untouched"); string(3, "U"); bool(100, false); message(16) { string(1, "/u/1") } }
@@ -213,6 +206,27 @@ class TachiyomiBackupTest {
         assertEquals(given, repos.given)
         assertEquals(1, result.reposAdded)
         assertEquals(mapOf("https://anime.example/repo" to "Names no signing key"), result.repoProblems)
+    }
+
+    @Test
+    fun `importing keeps the name of every source the backup names, and a name that cannot be kept stops nothing (ADR 0063)`() = runTest {
+        val bytes = backup {
+            message(1) { long(1, 1); string(2, "/m"); string(3, "M") }
+            message(101) { string(1, "MangaDex"); long(2, 1) }
+            message(501) { long(1, 3); string(2, "/b"); string(3, "B") }
+            message(503) { string(1, "Gogoanime"); long(2, 3) }
+        }
+        var learned = emptyMap<SourceKey, String>()
+        val store = RecordingStore()
+        val directory = temporary.newFolder()
+        val service = ProfileBackupService(InMemorySettingsRepository(), store, InMemorySavedSearchRepository(),
+            FileBackedReadingPositionRepository(directory), directory.resolve("restore.json"),
+            learnSourceNames = { learned = it; throw IOException("Disk full") })
+
+        service.importSeries(bytes)
+
+        assertEquals(mapOf("custom_mihon_1" to "MangaDex", "custom_aniyomi_3" to "Gogoanime"), learned.mapKeys { it.key.id })
+        assertEquals(2, store.merged.single().series.size)
     }
 
     @Test
@@ -346,6 +360,36 @@ class TachiyomiBackupTest {
     }
 
     @Test
+    fun `both of Aniyomi's layouts import an anime with its episodes, shelf, source name and repos (ADR 0039)`() {
+        val current = decodeTachiyomiBackup(backup {
+            aniyomiAnime(501); message(502) { string(1, "Shelf"); long(2, 4); long(3, 1); long(100, 0) }
+            animeSource(503); message(504) { string(1, "pkg.name"); string(2, "apk") }
+            extensionStore(505, "https://anime.example/index.json"); extensionRepo(106, "https://manga.example")
+            bool(500, false)
+        }, now = 0)
+        val legacy = decodeTachiyomiBackup(backup {
+            aniyomiAnime(3); message(4) { string(1, "Shelf"); long(2, 4); long(3, 1); long(100, 0) }
+            animeSource(103); message(106) { string(1, "pkg.name"); string(2, "apk") }
+            extensionStore(107, "https://anime.example/index.json"); extensionRepo(108, "https://manga.example")
+        }, now = 0)
+
+        for (imported in listOf(current, legacy)) {
+            val anime = imported.series.single()
+            assertEquals("Show" to "/show/1", anime.series.series.title to anime.series.lastOpenedEntry)
+            assertEquals("custom_aniyomi_9", anime.series.series.id.source.id)
+            val episode = anime.entries.single()
+            assertEquals(listOf(1_000L, 9_000L), listOf(episode.position, episode.length))
+            assertTrue(episode.read)
+            assertEquals(listOf("Shelf"), anime.shelves)
+            assertEquals("AnimeSource", imported.sourceNames[anime.series.series.id.source])
+            assertEquals(
+                setOf("https://anime.example/index.json", "https://manga.example"),
+                imported.repos.mapTo(HashSet(), ExtensionRepo::url),
+            )
+        }
+    }
+
+    @Test
     fun `the legacy Aniyomi layout keeps its anime in field 3 and their categories in field 4 (ADR 0039)`() {
         val imported = decodeTachiyomiBackup(backup {
             message(3) { long(1, 9); string(2, "/y"); string(3, "Y"); long(17, 4) }
@@ -418,6 +462,30 @@ internal class RecordingRepos(private val refuse: String, added: String) : Exten
     override suspend fun uninstall(id: String) = error("unused")
 }
 
+private fun Proto.aniyomiAnime(field: Int) = message(field) {
+    long(1, 9); string(2, "/show"); string(3, "Show"); string(4, "Artist"); string(5, "Author"); string(6, "About")
+    string(7, "Action"); long(8, 1); string(9, "https://img/show.jpg"); long(13, 5)
+    message(16) {
+        string(1, "/show/1"); string(2, "Episode 1"); string(3, "Group"); bool(4, true); bool(5, true); long(6, 1_000)
+        long(7, 20); long(8, 10); float(9, 1f); long(10, 0); long(11, 30); long(12, 2); string(13, "{}"); long(16, 9_000)
+        bool(501, true); string(502, "Summary"); string(503, "https://img/1.jpg")
+    }
+    long(17, 4); long(101, 0); long(103, 0)
+    message(104) { string(1, "/show/1"); long(2, 40); long(3, 1) }
+    long(106, 6); long(109, 3); string(112, "{}"); string(500, "https://img/back.jpg"); long(503, 1); long(504, 0)
+    double(505, -1.0); long(506, 0); long(507, 1)
+}
+
+private fun Proto.animeSource(field: Int) = message(field) { string(1, "AnimeSource"); long(2, 9) }
+
+private fun Proto.extensionStore(field: Int, url: String) = message(field) {
+    string(1, url); string(2, "Store"); string(3, "badge"); string(4, "https://site"); string(5, "key"); string(6, "discord"); bool(7, false)
+}
+
+private fun Proto.extensionRepo(field: Int, url: String) = message(field) {
+    string(1, url); string(2, "Repo"); string(3, "short"); string(4, "https://site"); string(5, "key")
+}
+
 private fun backup(block: Proto.() -> Unit): ByteArray {
     val gzipped = ByteArrayOutputStream()
     GZIPOutputStream(gzipped).use { it.write(Proto().apply(block).bytes()) }
@@ -443,6 +511,11 @@ private class Proto {
     fun long(field: Int, value: Long) { tag(field, 0); varint(value) }
 
     fun bool(field: Int, value: Boolean) = long(field, if (value) 1 else 0)
+
+    fun double(field: Int, value: Double) {
+        tag(field, 1)
+        repeat(8) { out.write((value.toRawBits() ushr (it * 8)).toInt() and 0xff) }
+    }
 
     fun float(field: Int, value: Float) {
         tag(field, 5)

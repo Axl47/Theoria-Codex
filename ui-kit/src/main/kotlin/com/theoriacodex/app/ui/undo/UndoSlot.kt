@@ -57,14 +57,12 @@ class UndoSlot(val scope: CoroutineScope = CoroutineScope(SupervisorJob())) {
 
     val offer: StateFlow<UndoOffer?> = current.asStateFlow()
 
-    var timeout: (Duration) -> Duration = { UndoTimeouts.stretch(it) }
-
     fun offer(scope: CoroutineScope, offer: UndoOffer) {
         if (!scope.isActive) return
         val entry = Live(offer, scope)
         entry.timer = scope.launch(start = CoroutineStart.LAZY) {
             when (val lifetime = offer.lifetime) {
-                is UndoLifetime.Timed -> delay(timeout(lifetime.duration))
+                is UndoLifetime.Timed -> delay(UndoTimeouts.stretch(lifetime.duration))
                 UndoLifetime.UntilLeft -> awaitCancellation()
             }
             if (take(entry)) offer.onExpire()

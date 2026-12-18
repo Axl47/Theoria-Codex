@@ -162,7 +162,7 @@ class RoomRecentsRepository(
         database.withTransaction {
             val removed = dao.watched(postId.source.id, postId.sourcePostId, section.name) ?: return@withTransaction
             dao.deleteWatchedEntry(removed.source, removed.sourcePostId, removed.section)
-            cleanupWatchedPostsInside(listOf(removed))
+            keepForUndo(listOf(removed))
         }
     }
 
@@ -174,7 +174,7 @@ class RoomRecentsRepository(
         database.withTransaction {
             val removed = dao.watched().filter { it.section == section.name }
             dao.deleteWatchedSection(section.name)
-            cleanupWatchedPostsInside(removed)
+            keepForUndo(removed)
         }
     }
 
@@ -190,11 +190,11 @@ class RoomRecentsRepository(
             val removed = dao.watched()
             dao.deleteWatched()
             dao.deleteSearches()
-            cleanupWatchedPostsInside(removed)
+            keepForUndo(removed)
         }
     }
 
-    private fun cleanupWatchedPostsInside(removed: List<RecentWatchedEntity>) {
-        sharedPosts.releaseIfOrphaned(removed.map { it.source to it.sourcePostId })
+    private fun keepForUndo(removed: List<RecentWatchedEntity>) {
+        sharedPosts.keepForUndo(removed.map { it.source to it.sourcePostId })
     }
 }

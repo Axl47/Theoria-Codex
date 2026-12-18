@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -29,9 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import android.widget.Toast
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,8 +36,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -60,6 +55,7 @@ import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.languageName
 import com.theoriacodex.domain.series.languagePart
+import com.theoriacodex.domain.series.readingLanguagesOr
 import com.theoriacodex.domain.series.storedRepoAddress
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -92,12 +88,7 @@ internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, o
         }
     }
     state.addRepo?.let { ask -> AddRepoDialog(ask, onDismiss = { viewModel.askForRepo(false) }, onAdd = viewModel::addRepo) }
-    val context = LocalContext.current
-    LaunchedEffect(state.repoAlreadyAdded) {
-        if (!state.repoAlreadyAdded) return@LaunchedEffect
-        Toast.makeText(context, REPO_ALREADY_ADDED, Toast.LENGTH_SHORT).show()
-        viewModel.repoNoticeShown()
-    }
+    ToastOnce(state.repoAlreadyAdded, REPO_ALREADY_ADDED, viewModel::repoNoticeShown)
 }
 
 @Composable
@@ -152,15 +143,15 @@ internal fun BrowsePage(state: ExtensionsState, viewModel: ExtensionsViewModel, 
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf<SeriesKind?>(null) }
     var language by rememberSaveable(stateSaver = LanguageFilter.Saver) { mutableStateOf<LanguageFilter>(LanguageFilter.Yours) }
-    val deviceLanguages = LocalConfiguration.current.locales.toLanguageTags().split(',')
+    val yours = readingLanguagesOr(state.readingLanguages.orEmpty(), deviceLanguages())
     val listing = state.listing
     val bothKinds = listing?.extensions.orEmpty().map { it.kind }.distinct().size > 1
     val shownKind = kind.takeIf { bothKinds }
-    val rows = remember(listing, query, deviceLanguages, shownKind, language) {
-        listing?.extensions?.let { browseRows(it, query, deviceLanguages, language, shownKind) }
+    val rows = remember(listing, query, yours, shownKind, language) {
+        listing?.extensions?.let { browseRows(it, query, yours, language, shownKind) }
     }
-    val elsewhere = remember(rows) { listing?.extensions?.let { otherLanguageMatches(it, rows, query, deviceLanguages, language, shownKind) } ?: 0 }
-    val languages = remember(listing) { listing?.extensions?.let(::offeredLanguages).orEmpty() }
+    val elsewhere = remember(rows) { listing?.extensions?.let { otherLanguageMatches(it, rows, query, yours, language, shownKind) } ?: 0 }
+    val languages = remember(listing) { listing?.extensions?.let { offeredLanguages(it.flatMap(RepoExtension::languages)) }.orEmpty() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier.widthIn(max = 800.dp).fillMaxSize(),
@@ -168,7 +159,7 @@ internal fun BrowsePage(state: ExtensionsState, viewModel: ExtensionsViewModel, 
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "header") { SettingsHeader(BROWSE_TITLE, onBack, parents = listOf(EXTENSIONS_TITLE)) }
-            item(key = "search") { BrowseSearchField(query) { query = it } }
+            item(key = "search") { SeriesSearchField(query, { query = it.replace("\n", "") }, placeholder = "Search") }
             if (listing != null) {
                 item(key = "filters") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -208,19 +199,6 @@ private fun LazyListScope.browseRowItems(
     }
 }
 
-@Composable
-private fun BrowseSearchField(query: String, onQueryChange: (String) -> Unit) {
-    OutlinedTextField(
-        modifier = Modifier.fillMaxWidth(),
-        value = query,
-        onValueChange = { onQueryChange(it.replace("\n", "")) },
-        placeholder = { Text("Search") },
-        leadingIcon = { Icon(Icons.Default.Search, null) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-    )
-}
-
 internal sealed interface LanguageFilter {
     data object Yours : LanguageFilter
     data object Every : LanguageFilter
@@ -237,15 +215,15 @@ internal sealed interface LanguageFilter {
 internal fun browseRows(
     extensions: List<RepoExtension>,
     query: String,
-    deviceLanguages: List<String>,
+    yourLanguages: Collection<String>,
     language: LanguageFilter = LanguageFilter.Yours,
     kind: SeriesKind? = null,
 ): List<RepoExtension> {
     val search = query.trim()
-    val device = deviceLanguages.mapTo(HashSet(), ::languagePart) + "all"
+    val yours = yourLanguages.mapTo(HashSet(), ::languagePart) + "all"
     fun RepoExtension.inLanguage(): Boolean = when (language) {
         LanguageFilter.Every -> true
-        LanguageFilter.Yours -> languages.any { languagePart(it) in device }
+        LanguageFilter.Yours -> languages.any { languagePart(it) in yours }
         is LanguageFilter.Only -> languages.any { languagePart(it) == language.code || it == "all" }
     }
     return extensions
@@ -253,20 +231,20 @@ internal fun browseRows(
         .sortedBy { it.name.lowercase() }
 }
 
-internal fun offeredLanguages(extensions: List<RepoExtension>): List<String> =
-    extensions.flatMap { it.languages }.map(::languagePart).filter { it.isNotBlank() && it != "all" }.distinct()
+internal fun offeredLanguages(codes: Iterable<String>): List<String> =
+    codes.map(::languagePart).filter { it.isNotBlank() && it != "all" }.distinct()
         .sortedBy { languageName(it).lowercase() }
 
 internal fun otherLanguageMatches(
     extensions: List<RepoExtension>,
     rows: List<RepoExtension>?,
     query: String,
-    deviceLanguages: List<String>,
+    yourLanguages: Collection<String>,
     language: LanguageFilter,
     kind: SeriesKind?,
 ): Int {
     if (rows?.isEmpty() != true || query.isBlank() || language == LanguageFilter.Every) return 0
-    return browseRows(extensions, query, deviceLanguages, LanguageFilter.Every, kind).size
+    return browseRows(extensions, query, yourLanguages, LanguageFilter.Every, kind).size
 }
 
 @Composable

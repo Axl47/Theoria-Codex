@@ -1,7 +1,6 @@
 package com.theoriacodex.app.search.state
 
 import com.theoriacodex.app.related.RelatedPostsUiState
-import com.theoriacodex.app.search.NhentaiLanguageFilter
 import com.theoriacodex.app.search.SearchContinuation
 import com.theoriacodex.app.search.SearchTermLimitNotice
 import com.theoriacodex.app.search.SearchVisibilityFilters
@@ -13,6 +12,7 @@ import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.MediaFilter
+import com.theoriacodex.domain.model.NhentaiLanguageFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -232,7 +232,6 @@ enum class SearchRequestKind {
 data class SearchErrorUiState(
     val message: String,
     val requestKind: SearchRequestKind?,
-    val retryable: Boolean,
 )
 
 sealed interface SearchRestorationUiState {
@@ -240,16 +239,13 @@ sealed interface SearchRestorationUiState {
     data object Restoring : SearchRestorationUiState
 
     data class Restored(
-        val restoredQuery: Boolean,
         val scrollState: SearchScrollState? = null,
         val scrollRequestId: Long = 0L,
         val resetToTop: Boolean = false,
         val keepLiveGrid: Boolean = false,
     ) : SearchRestorationUiState
 
-    data class Failed(
-        val message: String,
-    ) : SearchRestorationUiState
+    data object Failed : SearchRestorationUiState
 }
 
 sealed interface SearchAction {
@@ -367,6 +363,5 @@ fun emptySearchQuery(mode: QueryMode = QueryMode.Unified): Query {
         excludeTerms = emptyList(),
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
     )
 }

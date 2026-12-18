@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.media.DurationFilterMetadata
+import com.theoriacodex.app.ui.components.FeedView
 import com.theoriacodex.app.ui.components.InlineNameField
 import com.theoriacodex.domain.model.Post
 
@@ -53,6 +55,7 @@ internal fun CodexEditableHeader(
     onBack: () -> Unit,
     onAddPostsToAnotherCodex: (List<Post>) -> Unit,
     onRemovePosts: ((List<Post>) -> Unit)?,
+    readFailed: Boolean = false,
 ) {
     val selected = { posts.filter { it.id in editSelection.selectedPostIds } }
     val shown = rememberUpdatedState(visiblePosts)
@@ -63,7 +66,7 @@ internal fun CodexEditableHeader(
             totalCount = posts.size,
             filtersActive = filtersActive,
             selectedCount = editSelection.selectedPostIds.size.takeIf { editSelection.active },
-        ),
+        ).takeUnless { readFailed },
         onRename = headerActions.onRename.takeUnless { editSelection.active },
         onBack = onBack,
     ) {
@@ -89,7 +92,7 @@ internal fun CodexEditableHeader(
 @Composable
 private fun CodexTitleBar(
     codexName: String,
-    summary: String,
+    summary: String?,
     onRename: ((String) -> Unit)?,
     onBack: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
@@ -120,7 +123,7 @@ private fun CodexTitleBar(
 }
 
 @Composable
-private fun CodexTitle(codexName: String, summary: String, modifier: Modifier, onRename: (() -> Unit)?) {
+private fun CodexTitle(codexName: String, summary: String?, modifier: Modifier, onRename: (() -> Unit)?) {
     Column(
         modifier = modifier.then(
             if (onRename != null) Modifier.clickable(onClickLabel = "Rename", onClick = onRename) else Modifier,
@@ -128,13 +131,15 @@ private fun CodexTitle(codexName: String, summary: String, modifier: Modifier, o
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         Text(codexName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            summary,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (summary != null) {
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -162,6 +167,9 @@ private fun CodexSelectionActions(
         }
     }
 }
+
+internal val FeedView.countPending: Boolean
+    get() = durations === DurationFilterMetadata.RESOLVING && visiblePosts.isEmpty()
 
 internal fun codexItemSummary(
     visibleCount: Int,

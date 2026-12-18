@@ -1,10 +1,9 @@
 package com.theoriacodex.sources.hitomi
 
-import com.theoriacodex.domain.diagnostics.OffMainWork
 import com.theoriacodex.sources.common.asIntOrNull
 import com.theoriacodex.sources.common.asStringOrNull
+import com.theoriacodex.sources.common.parseJsonOrNull
 import java.util.Locale
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.theoriacodex.domain.encoding.percentEncode
@@ -116,12 +115,8 @@ object HitomiProtocol {
         else -> character.percentEncode()
     }
 
-    private fun parseJson(body: String, label: String) = try {
-        OffMainWork.note(OffMainWork.SOURCE_PARSE)
-        Json.parseToJsonElement(body)
-    } catch (error: RuntimeException) {
-        throw HitomiProtocolException("Hitomi $label was malformed JSON: ${error.message}", error)
-    }
+    private fun parseJson(body: String, label: String) =
+        parseJsonOrNull(body) ?: throw HitomiProtocolException("Hitomi $label was malformed JSON")
 
     private fun galleryAssignmentBody(script: String): String? {
         val normalized = script.trim().removeSuffix(";").trimEnd()

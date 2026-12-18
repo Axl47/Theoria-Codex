@@ -11,7 +11,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - The extension host: repos, trust, loading and calling Mihon and Aniyomi extensions (`ExtensionCatalog`,
   `ExtensionRegistry`, `ExtensionCalls`), and the extension API reproduced under
   `extension-host/src/main/kotlin/eu/kanade/tachiyomi/`.
-- Extension choices, per-source settings, and the image tags that send covers and pages to a source's own client
+- Extension choices, reading languages, per-source settings, and the image tags that send covers and pages to a source's own client
   (`DeviceExtensionChoices`, `FilePreferences`, `ExtensionImages`).
 - Stored series and their entries: listings, progress, Continue, seasons, other groups' copies, shelves and source
   switches (`SeriesRepository`, `SeriesShelfRepository`, `carryProgress`).
@@ -31,10 +31,11 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 1. A repo is added with the signing key its index names. Installing from it verifies the APK, moves it into the
    private folder and turns the extension on (`ExtensionCatalog.installFrom`).
 2. The first lookup of a source loads only the extension recorded as offering it (`ExtensionChoices.owners`) from a
-   verified read-only copy (`ExtensionLoader`), and `ExtensionRegistry` publishes one complete offer. A package
-   change (`watchPackages`) lists the device again, and a changed offer reloads the Series tab and Extensions page.
+   verified read-only copy (`ExtensionLoader`), and `ExtensionRegistry` publishes one complete offer. A change to an
+   extension's package (`watchPackages`) relists the device; a changed offer reloads the Series tab and Extensions page.
 3. The Series tab and page call sources through `ExtensionCalls.calling`; a refresh stores the entries it lists
    (`storeEntries`). Covers and pages are tagged addresses the app's media client answers through the source.
+   A genre on the series page, or a source in the tab's search, opens that source's results above it.
 4. Opening an entry builds a session over the stored entries (`SeriesReader.session`). Each open asks
    `SeriesReader.resolve` for fresh pages or streams, or reads the offline copy, and progress comes back through
    `SeriesReader.record`.
@@ -63,8 +64,9 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   listed file's package, signer, version and length. Only debug builds also load pushed APK files.
   [0063](../adr/0063-extension-repos-and-install.md) [0189](../adr/0189-extension-host-wiring.md)
 - Extension choices and settings, installed APKs, the image key and the download queue are never backed up or
-  transferred; of these, a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md)
-  [0061](../adr/0061-extension-preferences-storage.md)
+  transferred; a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md) [0061](../adr/0061-extension-preferences-storage.md) A change is written even if its page closes first; a failed one says "Change not saved", or "Not saved. Try again."
+  for a repo add or install, which may leave only a trust. [0319](../adr/0319-extension-settings-writes.md)
+- Saved reading languages set the defaults of extensions turned on afterwards; ones already on keep theirs, without being loaded. [0310](../adr/0310-saved-reading-languages.md)
 - Nothing loads at startup. A lookup loads only the source's recorded owner; only an unknown source, or one its
   owner no longer offers, loads every extension that is on, an image lookup never does, and the offer changes only
   when a listing completes. [0062](../adr/0062-extension-registry-loading.md)
@@ -88,7 +90,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - An extension's error text is never shown, except `UnsupportedEntriesException`, which is written for the user and
   offers no Retry. [0161](../adr/0161-series-page-refresh.md) [0162](../adr/0162-series-source-listing-and-filters.md)
 - `extensionClient` shares the app's connection pool and IPv4/IPv6 handling but keeps Mihon's timeouts, user agent and
-  interceptors, the browser's cookies and its own queue; a challenge a hidden pass cannot clear is never an answer: it
+  interceptors (plus the rate-limit refusal, [0050](../adr/0050-source-host-outages-and-challenges.md)), the browser's cookies and its own queue; a challenge a hidden pass cannot clear is never an answer: it
   is recorded as an outage for the browser check. [0057](../adr/0057-extension-challenge-handling.md)
 
 ### Media
@@ -97,8 +99,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   loads no extension, and an image loads only its source's recorded owner. A page no longer held is rebuilt from its
   tag through the source's own image request. [0059](../adr/0059-extension-image-tags.md)
 - Media addresses and streams expire within minutes, so they are never stored: they are asked for at each open and
-  when a download fetch starts. [0007](../adr/0007-series-sources-and-extensions.md)
-  [0027](../adr/0027-series-download-queue.md)
+  when a download fetch starts. [0007](../adr/0007-series-sources-and-extensions.md) [0027](../adr/0027-series-download-queue.md)
 - Every stream server is asked at once, within `SERVER_LIMIT_MS` each and `LIST_LIMIT_MS` for the list, and
   downloads resolve through the same lookup as playback. [0055](../adr/0055-aniyomi-stream-resolution.md)
 - Only the extension's details decide whether an anime has seasons. A seasonal episode's address is its season's,
@@ -111,8 +112,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   [0287](../adr/0287-followed-checks-read-one-projection.md)
 - A listing reports new entries only against a stored list it matches, or on a first listing those dated after the
   follow; otherwise it is a baseline. A new address continues a dropped entry only when its release is unambiguous,
-  and refreshes of one source store in fetch order.
-  [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
+  and refreshes of one source store in fetch order. [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
 - Memos are stored as the source gave them and handed back; one over `MAX_MEMO_LENGTH` is stored empty. A listing
   without a memo keeps the stored one, an empty memo clears it, and details only add.
   [0064](../adr/0064-extension-source-state.md)
@@ -170,6 +170,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   [0219](../adr/0219-followed-check-progress-pill.md)
 - Extension updates are counted from stored health (`ExtensionHealth`), never by reading a repo; the check job and the
   Extensions page refresh it. [0292](../adr/0292-extension-health-stored.md)
+- With Wi-Fi only chosen the check job waits for an unmetered network. [0015](../adr/0015-series-entry-storage.md)
 - `NEW_CHAPTERS_CHANNEL` and the update job's names never change: Android keys the user's channel choices and the
   persisted job to them. [0207](../adr/0207-series-notifications.md) [0250](../adr/0250-unified-background-checks.md)
 - A notification opens a series only through the unexported `SeriesNotificationActivity`.
@@ -200,8 +201,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Room ([persistence.md](persistence.md)) holds series, entries, shelves and memberships: unlisted rows, each entry's
   position (a page, or milliseconds for an episode) and in-page offset, season labels, preferred groups, check and
   attempt times.
-- No-backup files hold extension choices, repos and health, per-source preferences, installed APKs, the image key, the
-  download queue and its owed removals; offline copies and partial episodes stay out of backups too.
+- No-backup files hold extension choices and source names, repos and health, per-source preferences, installed APKs,
+  the image key, the download queue and its owed removals; offline copies and partial episodes stay out of backups too.
 - Profile backups carry kept series with their entries, the shelves and the repos, never check times, the queue or
   offline files.
 - `NewPostMarks` keep check evidence and baselines with each follow and saved search.
@@ -224,7 +225,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   `extension-host/src/main/kotlin/uy/kohesive/injekt/`: `HttpSource`, `AnimeHttpSource`, `CloudflareInterceptor`,
   `sourceId`, `Preference`, `Injekt`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/`: `ExtensionChoices.owners`, `ExtensionRepos`,
-  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`
+  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`, `missingChapters`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/links/`: `TheoriaShareLinks`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `SeriesRepository`, `checkFollowed`, `checkVerdict`,
   `checkWait`, `SeriesCheckFacts`, `chapterArrivals`, `carryProgress`, `readingChapters`, `SeriesShelfRepository`,

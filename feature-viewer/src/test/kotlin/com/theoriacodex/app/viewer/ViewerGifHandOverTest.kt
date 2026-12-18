@@ -66,7 +66,8 @@ class ViewerGifHandOverTest {
 
     @Test
     fun `until the next decoder paints, its canvas shows nothing of the previous decoder's frame, and the closed renderer's render in flight never reaches it (ADR 0238)`() {
-        val streamed = ViewerGifFrameRenderer(4, 4) { bitmap, frame ->
+        val streamedLane = ViewerGifLane()
+        val streamed = ViewerGifFrameRenderer(4, 4, lane = streamedLane) { bitmap, frame ->
             if (frame > 0) {
                 streamedRenderStarted.countDown()
                 streamedRenderGate.await()
@@ -94,25 +95,27 @@ class ViewerGifHandOverTest {
         movieShown = true
         compose.waitForIdle()
         assertTrue(centre() !in listOf(Color.RED, Color.GREEN))
-        streamedRenderGate.countDown()
         assertTrue(movieRenderStarted.await(TIMEOUT_S, TimeUnit.SECONDS))
-        compose.waitForIdle()
-        assertNull(streamed.frame)
-        assertTrue(centre() !in listOf(Color.RED, Color.GREEN))
-
         movieGate.countDown()
         compose.waitUntilSettled(TIMEOUT_MS) { centre() == Color.BLUE }
+
+        streamedRenderGate.countDown()
+        val drained = CountDownLatch(1)
+        streamedLane.execute { drained.countDown() }
+        assertTrue(drained.await(TIMEOUT_S, TimeUnit.SECONDS))
+        compose.waitForIdle()
         assertNull(streamed.frame)
+        assertEquals(Color.BLUE, centre())
     }
 
     @Test
     @Config(application = Application::class, shadows = [SolidRedMovie::class])
-    fun `a local GIF played through the page shows the loading preview and spinner until the complete-file decoder paints its first frame, then removes both (ADR 0238)`() {
+    fun `a local GIF the streaming decoder rejects shows the loading preview and spinner until the complete-file decoder paints its first frame, then removes both (ADR 0238, 0336)`() {
         SolidRedMovie.decoded = 0
         SolidRedMovie.drawing = movieRenderStarted
         SolidRedMovie.gate = movieGate
         compose.mainClock.autoAdvance = false
-        hostLocalGif(isActive = { true }, onReady = {})
+        hostLocalGif(isActive = { true }, onReady = {}, bytes = LOCAL_GIF.copyOf().also { it[lzwStart] = ALL_BITS; it[lzwStart + 1] = ALL_BITS })
         stepUntil("the complete-file decoder never started to draw") { movieRenderStarted.count == 0L }
         repeat(SETTLE_STEPS) {
             step()
@@ -131,22 +134,25 @@ class ViewerGifHandOverTest {
     @Test
     fun `a ready GIF reports ready again when its page becomes active (ADR 0238)`() {
         var ready = 0
-        var active by mutableStateOf(false)
+        var active by mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
         hostLocalGif(isActive = { active }, onReady = { ready += 1 })
-        compose.waitUntilSettled(TIMEOUT_MS) { ready > 0 }
+        stepUntil("the GIF never reported ready") { ready > 0 }
+        active = false
         repeat(SETTLE_STEPS) { step() }
         assertEquals(1, ready)
 
         active = true
-        compose.waitForIdle()
+        stepUntil("the GIF did not report ready again") { ready > 1 }
+        repeat(SETTLE_STEPS) { step() }
 
         assertEquals(2, ready)
     }
 
-    private fun hostLocalGif(isActive: () -> Boolean, onReady: () -> Unit) {
-        val gif = temporary.newFile("local.gif").apply {
-            writeBytes(FixtureGif(4, 2, listOf(FixtureFrame(0, 0, 4, 2, ByteArray(8))), globalPalette = intArrayOf(0xFF0000, 0x0000FF)).encode())
-        }
+    private val lzwStart = FixtureGif(4, 2, emptyList(), globalPalette = LOCAL_PALETTE, trailer = false).encode().size + FRAME_HEADER_BYTES
+
+    private fun hostLocalGif(isActive: () -> Boolean, onReady: () -> Unit, bytes: ByteArray = LOCAL_GIF) {
+        val gif = temporary.newFile("local.gif").apply { writeBytes(bytes) }
         val events = ViewerRendererEvents.feedCard {}.copy(onReady = onReady)
         compose.setContent {
             Box(Modifier.size(CANVAS_DP.dp).testTag(TAG)) {
@@ -209,6 +215,10 @@ class ViewerGifHandOverTest {
         const val DURATION_MS = 1_000L
         const val SETTLE_STEPS = 20
         const val PREVIEW = 0xFFFF00FF.toInt()
+        const val FRAME_HEADER_BYTES = 20
+        const val ALL_BITS = 0xFF.toByte()
+        val LOCAL_PALETTE = intArrayOf(0xFF0000, 0x0000FF)
+        val LOCAL_GIF = FixtureGif(4, 2, listOf(FixtureFrame(0, 0, 4, 2, ByteArray(8))), globalPalette = LOCAL_PALETTE).encode()
     }
 }
 

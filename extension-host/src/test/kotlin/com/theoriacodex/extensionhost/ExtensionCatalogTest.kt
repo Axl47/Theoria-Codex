@@ -5,9 +5,15 @@ import com.theoriacodex.domain.series.ExtensionChoices
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.NewExtensionRepo
 import com.theoriacodex.domain.series.RepoExtension.Status
+import com.sun.net.httpserver.HttpServer
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.test.runTest
 import java.util.concurrent.atomic.AtomicBoolean
@@ -25,6 +31,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
@@ -44,9 +52,12 @@ class ExtensionCatalogTest {
     private val store = object : ExtensionChoiceStore {
         var choices = ExtensionChoices()
 
+        var full = false
+
         override suspend fun choices() = choices
 
         override suspend fun update(transform: (ExtensionChoices) -> ExtensionChoices) {
+            if (full) throw IOException("No space left on device")
             choices = transform(choices)
         }
     }
@@ -72,7 +83,7 @@ class ExtensionCatalogTest {
         client = client,
         kinds = listOf(MihonKind, AniyomiKind),
         packages = {
-            val private = folder.listFiles { file -> file.extension == "apk" }.orEmpty().mapNotNull { read(it, ExtensionOrigin.PRIVATE) }
+            val private = folder.listFiles { file -> file.isFile && file.extension == "apk" }.orEmpty().mapNotNull { read(it, ExtensionOrigin.PRIVATE) }
             private + system.filter { installed -> private.none { it.packageName == installed.packageName } }
         },
         read = { read(it) },
@@ -88,6 +99,21 @@ class ExtensionCatalogTest {
 
     private fun extension(name: String, signer: String, version: Long, apk: File = File("/data/app/$name/base.apk"), origin: ExtensionOrigin = ExtensionOrigin.PACKAGE) =
         ExtensionPackage(name, name, "16.$version", version, signer, apk, origin, AniyomiKind, listOf(".Source"), size = 1, modified = 1)
+
+    private fun droppingDownloads() = catalog(
+        OkHttpClient.Builder().addInterceptor { chain ->
+            val url = chain.request().url
+            var sent = false
+            val body = object : ForwardingSource(Buffer().write(site.getValue(url.toString()))) {
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    if (sent && url.encodedPath.endsWith(".apk")) throw IOException("Connection reset")
+                    return super.read(sink, byteCount).also { sent = true }
+                }
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("")
+                .body(body.buffer().asResponseBody("application/octet-stream".toMediaType(), -1)).build()
+        }.build(),
+    )
 
     private fun serve(vararg entries: Triple<String, Long, String>) {
         site["$repoUrl/repo.json"] = """{"meta":{"name":"Anime","website":"w","signingKeyFingerprint":"$key"}}""".encodeToByteArray()
@@ -317,6 +343,41 @@ class ExtensionCatalogTest {
     }
 
     @Test
+    fun `a repo that redirects from HTTPS to plain HTTP is refused without the HTTP address being asked (ADR 0063)`() = runBlocking {
+        val asked = AtomicInteger()
+        val plain = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                asked.incrementAndGet()
+                exchange.sendResponseHeaders(200, -1)
+                exchange.close()
+            }
+            start()
+        }
+        val certificate = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
+        val served = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+        val trusted = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        val secure = HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            httpsConfigurator = HttpsConfigurator(served.sslContext())
+            createContext("/") { exchange ->
+                exchange.responseHeaders.add("Location", "http://127.0.0.1:${plain.address.port}${exchange.requestURI.path}")
+                exchange.sendResponseHeaders(302, -1)
+                exchange.close()
+            }
+            start()
+        }
+        try {
+            val repo = "https://127.0.0.1:${secure.address.port}/anime"
+            val redirected = catalog(OkHttpClient.Builder().sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager).build())
+
+            assertEquals("Answered 302", redirected.add(listOf(NewExtensionRepo(repo)))[repo])
+            assertEquals(0, asked.get())
+        } finally {
+            secure.stop(0)
+            plain.stop(0)
+        }
+    }
+
+    @Test
     fun `an extension download declared over its size limit is refused before any of it is read (ADR 0063)`() = runTest {
         serve(Triple("big", 2, "16"))
         var declared = 0L
@@ -363,6 +424,77 @@ class ExtensionCatalogTest {
         assertFalse(File(folder, "new.apk").exists())
         assertEquals(emptyMap<String, String>(), store.choices.trusted)
         assertEquals(3, changes)
+    }
+
+    @Test
+    fun `an uninstall whose choice cannot be written keeps the extension and says so (ADR 0319)`() = runTest {
+        serve(Triple("new", 2, "16"))
+        catalog.add(listOf(NewExtensionRepo(repoUrl)))
+        apk("new", key, 2)
+        assertNull(catalog.install(repoUrl, "new"))
+        store.full = true
+
+        val failure = runCatching { catalog.uninstall(File(folder, "new.apk").path) }.exceptionOrNull()
+
+        assertTrue(failure is IOException)
+
+        assertTrue(File(folder, "new.apk").exists())
+        assertEquals(mapOf("new" to key), store.choices.trusted)
+    }
+
+    @Test
+    fun `an uninstall that cannot delete the file says so (ADR 0319)`() = runTest {
+        serve(Triple("new", 2, "16"))
+        catalog.add(listOf(NewExtensionRepo(repoUrl)))
+        apk("new", key, 2)
+        assertNull(catalog.install(repoUrl, "new"))
+        folder.setWritable(false)
+
+        val failure = runCatching { catalog.uninstall(File(folder, "new.apk").path) }.exceptionOrNull()
+        folder.setWritable(true)
+
+        assertTrue(failure is IOException)
+        assertTrue(File(folder, "new.apk").exists())
+    }
+
+    @Test
+    fun `a repo or an install the device could not save says so and leaves nothing half done (ADR 0319)`() = runTest {
+        serve(Triple("new", 2, "16"))
+        apk("new", key, 2)
+        store.full = true
+
+        assertEquals(mapOf(repoUrl to "Not saved. Try again."), catalog.add(listOf(NewExtensionRepo(repoUrl))))
+        assertEquals(emptyList<ExtensionRepo>(), store.choices.repos)
+
+        store.full = false
+        catalog.add(listOf(NewExtensionRepo(repoUrl)))
+        store.full = true
+
+        assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
+        assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
+        assertEquals(emptyMap<String, String>(), store.choices.trusted)
+
+        store.full = false
+        assertEquals("Couldn't reach it", droppingDownloads().install(repoUrl, "new"))
+        assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
+        assertEquals(emptyMap<String, String>(), store.choices.trusted)
+
+        folder.deleteRecursively()
+        folder.writeText("")
+
+        assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
+        assertEquals(emptyMap<String, String>(), store.choices.trusted)
+
+        folder.delete()
+        File(folder, "new.apk/in-the-way").apply { parentFile.mkdirs() }.writeText("")
+
+        assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
+        assertEquals(listOf("new.apk"), folder.list().orEmpty().toList())
+
+        File(folder, "new.apk").deleteRecursively()
+
+        assertNull(catalog.install(repoUrl, "new"))
+        assertEquals(mapOf("new" to key), store.choices.trusted)
     }
 
     @Test

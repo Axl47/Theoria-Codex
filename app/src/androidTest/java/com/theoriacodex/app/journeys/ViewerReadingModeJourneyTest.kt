@@ -1,7 +1,9 @@
 package com.theoriacodex.app.journeys
 
 import android.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -49,10 +51,35 @@ class ViewerReadingModeJourneyTest : AppJourneyFixture() {
         waitFor("Viewer strip page is gone after swiping to the next post") { !stripPageShown() }
     }
 
+    @Test
+    fun aTapOnTheEdgeOfAFeedGalleryTurnsItsPage() {
+        openGallery()
+        waitFor("the Viewer shows its controls") { controlsShown() }
+        tapAt(CENTRE)
+        waitFor("a centre tap hides the controls") { !controlsShown() }
+        tapAt(RIGHT_EDGE)
+        tapAt(RIGHT_EDGE)
+        tapAt(LEFT_EDGE)
+        tapAt(CENTRE)
+        waitFor("two right taps and one left tap leave page 2") {
+            compose.onNodeWithContentDescription("Page 2 of $PAGES").isDisplayed()
+        }
+    }
+
+    private fun controlsShown() = compose.onNodeWithContentDescription("Back").isDisplayed()
+
+    private fun tapAt(fraction: Float) {
+        compose.onNodeWithContentDescription("Media actions", useUnmergedTree = true).performTouchInput {
+            click(Offset(width * fraction, height * 0.5f))
+        }
+        compose.mainClock.advanceTimeBy(TAP_SETTLE_MS)
+        compose.waitForIdle()
+    }
+
     private fun openGallery() {
         io {
             container.data.recentsRepository.recordSearch(
-                Query(QueryMode.Source(SourceKey.PIXIV), listOf("multi"), emptyList(), SortMode.POPULAR, null, null),
+                Query(QueryMode.Source(SourceKey.PIXIV), listOf("multi"), emptyList(), SortMode.POPULAR, null),
                 RECENT_SEARCH,
             )
         }
@@ -74,6 +101,10 @@ class ViewerReadingModeJourneyTest : AppJourneyFixture() {
     private companion object {
         const val GALLERY = 3
         const val PAGES = 8
+        const val LEFT_EDGE = 0.08f
+        const val CENTRE = 0.5f
+        const val RIGHT_EDGE = 0.92f
+        const val TAP_SETTLE_MS = 600L
         const val RECENT_SEARCH = "journey:modes"
     }
 }

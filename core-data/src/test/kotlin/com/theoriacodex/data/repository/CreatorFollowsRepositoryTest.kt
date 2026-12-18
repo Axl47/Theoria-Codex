@@ -25,7 +25,8 @@ import org.junit.Test
 class CreatorFollowsRepositoryTest {
     private val creator = CreatorProfile(SourceKey.PIXIV, "Artist", "42", uploadsQuery = "user:42")
 
-    private fun post(id: String, source: String = "PIXIV") = requireNotNull(PostStorageCodec.decode(PostStorageRecord(source = source, sourcePostId = id)))
+    private fun post(id: String, source: String = "PIXIV", at: Long? = null) =
+        requireNotNull(PostStorageCodec.decode(PostStorageRecord(source = source, sourcePostId = id, createdAtEpochMs = at)))
 
     @Test fun `identity ignores display changes and remains source scoped (ADR 0019)`() = runTest {
         val settings = InMemorySettingsRepository()
@@ -39,6 +40,42 @@ class CreatorFollowsRepositoryTest {
         repository.follow(creator, emptyList())
         repository.recordChecks(mapOf(oldMembership.membershipId to CheckResult(emptyList(), 123L)), 123L)
         assertEquals(null, repository.observe().first().single().checkedAtEpochMs)
+    }
+
+    @Test fun `a first check leaves posts dated after the follow new, and seeds older and undated ones (ADR 0019)`() = runTest {
+        val repository = CreatorFollowsRepository(InMemorySettingsRepository()) { 1_000L }
+        repository.follow(creator, emptyList())
+        val id = repository.observe().first().single().membershipId
+        repository.markShownMembers(listOf(creator), listOf(PostId(creator.source, "shown")))
+        val page = listOf(post("new", at = 1_500L), post("shown", at = 1_400L), post("old", at = 500L), post("undated"))
+
+        repository.recordChecks(mapOf(id to CheckResult(page, 2_000L)), 2_000L)
+
+        val follow = repository.observe().first().single()
+        assertEquals(listOf("new"), follow.marks.newPostIds)
+        assertEquals(listOf("new"), follow.unannouncedPostIds)
+        assertEquals(2_000L, follow.addedAtEpochMs)
+        assertEquals(false, follow.comeback)
+    }
+
+    @Test fun `a date far past the check counts as no date (ADR 0019)`() = runTest {
+        val repository = CreatorFollowsRepository(InMemorySettingsRepository()) { 1_000L }
+        repository.follow(creator, emptyList())
+        val id = repository.observe().first().single().membershipId
+
+        repository.recordChecks(mapOf(id to CheckResult(listOf(post("future", at = 900_000_000L)), 2_000L)), 2_000L)
+
+        assertEquals(0, repository.observe().first().single().newPostCount)
+    }
+
+    @Test fun `a follow from before follow times were stored seeds its first page (ADR 0019)`() = runTest {
+        val settings = InMemorySettingsRepository()
+        settings.updateSettings { it.copy(followedCreators = listOf(FollowedCreator(creator, "m"))) }
+        val repository = CreatorFollowsRepository(settings)
+
+        repository.recordChecks(mapOf("m" to CheckResult(listOf(post("new", at = 1_500L)), 2_000L)), 2_000L)
+
+        assertEquals(0, repository.observe().first().single().newPostCount)
     }
 
     @Test fun `check reports new ids and seeing them clears them`() = runTest {
@@ -58,9 +95,26 @@ class CreatorFollowsRepositoryTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
         repository.follow(creator, listOf(post("old")))
         val follow = repository.observe().first().single()
-        repository.markShown(creator, listOf("posted after the check"))
+        repository.markShownMembers(listOf(creator), listOf(PostId(creator.source, "posted after the check")))
         repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("posted after the check"), post("unseen"), post("old")), 42L)), 42L)
         assertEquals(listOf("unseen"), repository.observe().first().single().newPostIds.map { it.sourcePostId })
+    }
+
+    @Test fun `a linked group's page records a shown post only for the members that supplied it (ADR 0251)`() = runTest {
+        val repository = CreatorFollowsRepository(InMemorySettingsRepository())
+        val partner = CreatorProfile(SourceKey.PIXIV, "Artist", "43", uploadsQuery = "user:43")
+        repository.follow(creator, emptyList())
+        repository.follow(partner, emptyList())
+        val ids = listOf("mine", "theirs", "shared").associateWith { PostId(SourceKey.PIXIV, it) }
+        val suppliers = mapOf(
+            ids.getValue("mine") to setOf(creator.followKey()),
+            ids.getValue("theirs") to setOf(partner.followKey()),
+            ids.getValue("shared") to setOf(creator.followKey(), partner.followKey()),
+        )
+        repository.markShownMembers(listOf(creator, partner), ids.values, suppliers)
+        val seen = repository.observe().first().associate { it.creator to it.seenPostIds.toSet() }
+        assertEquals(setOf("mine", "shared"), seen.getValue(creator))
+        assertEquals(setOf("theirs", "shared"), seen.getValue(partner))
     }
 
     @Test fun `following marks the posts it was shown as seen, so only later posts count as new (ADR 0019)`() = runTest {

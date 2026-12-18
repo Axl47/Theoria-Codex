@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolPolicy
+import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -34,6 +35,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -186,12 +188,19 @@ class PixivUgoiraClientTest {
         val refused = temporaryFolder.fixtureClient(host = ScriptedMediaHost(ByteArray(0)).apply { status = 404 })
         assertEquals(FrameSample.Refused, refused.sampleFrames("gone", count = 6, sizePx = 2, budget))
 
-        val forbidden = temporaryFolder.fixtureClient(
+        for (status in listOf(401, 403)) {
+            val forbidding = ScriptedMediaHost(ByteArray(0)).apply { this.status = status }
+            val forbidden = temporaryFolder.fixtureClient(host = forbidding)
+            assertEquals(FrameSample.Unreachable, forbidden.sampleFrames("blocked-$status", count = 6, sizePx = 2, budget))
+            assertNull(forbidding.requests.single().header("Authorization"))
+        }
+
+        val signedOut = temporaryFolder.fixtureClient(
             credentials = SavingCredentialsProvider(),
             httpClient = RefreshingHttpClient,
-            host = ScriptedMediaHost(ByteArray(0)).apply { status = 403 },
+            metadataFetcher = { _, _ -> TextResponse(403, "") },
         )
-        assertEquals(FrameSample.Unreachable, forbidden.sampleFrames("locked", count = 6, sizePx = 2, budget))
+        assertEquals(FrameSample.Unreachable, signedOut.sampleFrames("locked", count = 6, sizePx = 2, budget))
 
         withZipServer(frameZip("0001.png")) { zipUrl ->
             val large = temporaryFolder.fixtureClient(
@@ -249,6 +258,60 @@ class PixivUgoiraClientTest {
         assertFalse(client.warmArchive("flaky"))
         assertEquals(1, host.requests.size)
         assertTrue(client.load("flaky", UgoiraSizeBucket.CARD).isSuccess)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `decoded playbacks past the cache's bytes evict the least recently used one`() = runIo {
+        val client = sizedPlaybackClient(mapOf("a" to 2, "b" to 2, "c" to 2, "d" to 3), maxBytes = 2 * frameBytes(2) + frameBytes(2) / 2)
+        client.load("a", UgoiraSizeBucket.CARD).getOrThrow()
+        client.load("b", UgoiraSizeBucket.CARD).getOrThrow()
+        assertNotNull(client.cached("a", UgoiraSizeBucket.CARD))
+
+        client.load("c", UgoiraSizeBucket.CARD).getOrThrow()
+
+        assertNotNull(client.cached("a", UgoiraSizeBucket.CARD))
+        assertNull(client.cached("b", UgoiraSizeBucket.CARD))
+        assertNotNull(client.cached("c", UgoiraSizeBucket.CARD))
+        assertEquals(2 * frameBytes(2), client.cachedDecodedBytes())
+
+        client.load("d", UgoiraSizeBucket.CARD).getOrThrow()
+
+        assertNull(client.cached("a", UgoiraSizeBucket.CARD))
+        assertNull(client.cached("c", UgoiraSizeBucket.CARD))
+        assertNotNull(client.cached("d", UgoiraSizeBucket.CARD))
+        assertEquals(frameBytes(3), client.cachedDecodedBytes())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a decoded playback larger than the whole cache plays without being kept or evicting others`() = runIo {
+        val client = sizedPlaybackClient(mapOf("small" to 2, "large" to 8), maxBytes = frameBytes(8) - 1)
+        client.load("small", UgoiraSizeBucket.CARD).getOrThrow()
+
+        val large = client.load("large", UgoiraSizeBucket.CARD).getOrThrow()
+
+        assertEquals(frameBytes(8), large.allocationBytes)
+        assertNull(client.cached("large", UgoiraSizeBucket.CARD))
+        assertNotNull(client.cached("small", UgoiraSizeBucket.CARD))
+        assertEquals(frameBytes(2), client.cachedDecodedBytes())
+
+        val fitting = sizedPlaybackClient(mapOf("large" to 8), maxBytes = frameBytes(8))
+        fitting.load("large", UgoiraSizeBucket.CARD).getOrThrow()
+        assertNotNull(fitting.cached("large", UgoiraSizeBucket.CARD))
+    }
+
+    private fun frameBytes(sidePx: Int): Long = sidePx.toLong() * sidePx * 4
+
+    private fun sizedPlaybackClient(sides: Map<String, Int>, maxBytes: Long): PixivUgoiraClient {
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val archives = sides.mapValues { (_, side) -> buildZip(listOf(ZipPart("0001.png", pngFrame(sizePx = side)))) }
+        host.onRequest = { request, _ -> host.bytes = archives.getValue(request.url.pathSegments.last().removeSuffix(".zip")) }
+        return temporaryFolder.fixtureClient(
+            host = host,
+            metadataFetcher = { postId, _ -> fixtureMetadata("""[{"file":"0001.png","delay":50}]""", zipUrl = "https://example.test/$postId.zip") },
+            decodedCacheMaxBytes = maxBytes,
+        )
     }
 
     @Test
@@ -358,7 +421,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `metadata requests retry an I-O failure, 429 and 5xx with growing waits, archive requests leave 429 and 5xx to the spool, and both stop (ADR 0112)`() = runIo {
+    fun `metadata requests retry an I-O failure and 5xx with growing waits but stop at a 429, archive requests leave 429, 5xx and transport failures to the spool, and both stop (ADR 0112)`() = runIo {
         val metadataAt = mutableListOf<Long>()
         val zipAt = mutableListOf<Long>()
         val metadataAnswers = ArrayDeque(listOf<() -> TextResponse>({ throw IOException("reset") }, { TextResponse(503, "") }))
@@ -381,33 +444,127 @@ class PixivUgoiraClientTest {
         val zipWaits = zipAt.zipWithNext { earlier, later -> (later - earlier) / 1_000_000 }
         assertTrue("The spool waits out a 429 before its next try: $zipWaits", zipWaits[0] >= 50)
 
+        var limitedAsks = 0
+        val limited = temporaryFolder.fixtureClient(host = ScriptedMediaHost(frameZip("0001.png")), metadataFetcher = { _, _ -> limitedAsks += 1; TextResponse(429, "") })
+        assertTrue(limited.load("limited", UgoiraSizeBucket.CARD).isFailure)
+        assertEquals(1, limitedAsks)
+
         val failing = ScriptedMediaHost(ByteArray(0)).apply { status = 500 }
         assertTrue(temporaryFolder.fixtureClient(host = failing).load("down", UgoiraSizeBucket.CARD).isFailure)
         assertEquals("The spool alone retries a failing archive, four tries in all", SpoolPolicy().maxFailures + 1, failing.requests.size)
+
+        val dropping = ScriptedMediaHost(frameZip("0001.png")).apply { truncateAt = DROPPED_AFTER_BYTES }
+        assertTrue(temporaryFolder.fixtureClient(host = dropping).load("dropped", UgoiraSizeBucket.CARD).isFailure)
+        assertEquals("The spool alone retries a dropping archive, four tries in all", SpoolPolicy().maxFailures + 1, dropping.requests.size)
     }
 
     @Test
-    fun `the first 401 or 403 refreshes the token and retries with it, and a second one fails (ADR 0112)`() = runIo {
+    fun `the frame list's first 401 or 403 refreshes the token and a second one fails, while a refused archive fails at once (ADR 0112)`() = runIo {
         for (status in listOf(401, 403)) {
-            val tokens = mutableListOf<String?>()
-            val recovering = ScriptedMediaHost(frameZip("0001.png"))
-            recovering.onRequest = { request, _ ->
-                tokens += request.header("Authorization")
-                recovering.status = if (tokens.size == 1) status else null
-            }
-            assertTrue(
-                temporaryFolder.fixtureClient(credentials = SavingCredentialsProvider(), httpClient = RefreshingHttpClient, host = recovering)
-                    .load("auth-$status", UgoiraSizeBucket.CARD).isSuccess,
+            val tokens = mutableListOf<String>()
+            fun client(host: ScriptedMediaHost, answer: (Int) -> TextResponse) = temporaryFolder.fixtureClient(
+                credentials = SavingCredentialsProvider(),
+                httpClient = RefreshingHttpClient,
+                host = host,
+                metadataFetcher = { _, token ->
+                    tokens += token
+                    answer(tokens.size)
+                },
             )
-            assertEquals(listOf("Bearer access", "Bearer fresh"), tokens)
 
-            val signedOut = ScriptedMediaHost(ByteArray(0)).apply { this.status = status }
-            assertTrue(
-                temporaryFolder.fixtureClient(credentials = SavingCredentialsProvider(), httpClient = RefreshingHttpClient, host = signedOut)
-                    .load("refused-$status", UgoiraSizeBucket.CARD).isFailure,
-            )
-            assertEquals(2, signedOut.requests.size)
+            val recovering = client(ScriptedMediaHost(frameZip("0001.png"))) { call ->
+                if (call == 1) TextResponse(status, "") else fixtureMetadata(framesJson("0001.png"))
+            }
+            assertTrue(recovering.load("auth-$status", UgoiraSizeBucket.CARD).isSuccess)
+            assertEquals(listOf("access", "fresh"), tokens)
+
+            tokens.clear()
+            val signedOut = client(ScriptedMediaHost(ByteArray(0))) { TextResponse(status, "") }
+            assertTrue(signedOut.load("auth-refused-$status", UgoiraSizeBucket.CARD).isFailure)
+            assertEquals(2, tokens.size)
+
+            val refused = ScriptedMediaHost(ByteArray(0)).apply { this.status = status }
+            val failure = temporaryFolder.fixtureClient(host = refused).load("refused-$status", UgoiraSizeBucket.CARD).exceptionOrNull()
+            assertTrue(failure is IOException && failure !is MediaRefused)
+            assertEquals(1, refused.requests.size)
         }
+    }
+
+    @Test
+    fun `a moved archive is asked for again at its new address, and a gone one still fails (ADR 0112)`() = runIo {
+        fun movedHost() = ScriptedMediaHost(frameZip("0001.png")).apply {
+            onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
+        }
+        fun listedAt(zip: String) = fixtureMetadata(framesJson("0001.png"), "https://example.test/$zip.zip").body
+        val fetches = AtomicInteger()
+        fun client(host: ScriptedMediaHost, cache: PixivUgoiraMetadataCache, zip: String = "new") = temporaryFolder.fixtureClient(
+            host = host,
+            metadataCache = cache,
+            metadataFetcher = { _, _ -> fetches.incrementAndGet(); fixtureMetadata(framesJson("0001.png"), "https://example.test/$zip.zip") },
+        )
+
+        val playing = movedHost()
+        val held = PixivUgoiraMetadataCache().apply { put("moved", listedAt("old")) }
+        assertTrue(client(playing, held).load("moved", UgoiraSizeBucket.VIEWER).isSuccess)
+        assertEquals(listOf("/old.zip", "/new.zip"), playing.requests.map { it.url.encodedPath }.distinct())
+        assertEquals(listedAt("new"), held.get("moved"))
+
+        val sampling = movedHost()
+        val sample = client(sampling, PixivUgoiraMetadataCache().apply { put("sampled", listedAt("old")) })
+            .sampleFrames("sampled", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1_000_000))
+        assertTrue(sample is FrameSample.Frames)
+        assertEquals(listOf("/old.zip", "/new.zip"), sampling.requests.map { it.url.encodedPath }.distinct())
+
+        fetches.set(0)
+        val gone = client(movedHost(), PixivUgoiraMetadataCache(), zip = "old").load("gone", UgoiraSizeBucket.VIEWER)
+        assertTrue(gone.exceptionOrNull() is MediaRefused)
+        assertEquals(2, fetches.get())
+    }
+
+    @Test
+    fun `callers racing on a moved archive all end at the new address (ADR 0112)`() = runIo {
+        val random = kotlin.random.Random(1069)
+        repeat(8) { round ->
+            val host = ScriptedMediaHost(frameZip("0001.png")).apply {
+                onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
+            }
+            val cache = PixivUgoiraMetadataCache().apply {
+                put("raced", fixtureMetadata(framesJson("0001.png"), "https://example.test/old.zip").body)
+            }
+            val client = temporaryFolder.fixtureClient(
+                host = host,
+                metadataCache = cache,
+                metadataFetcher = { _, _ -> fixtureMetadata(framesJson("0001.png"), "https://example.test/new.zip") },
+            )
+            val outcomes = List(6) { index ->
+                val pause = random.nextLong(0, 20)
+                async {
+                    delay(pause)
+                    when (index % 3) {
+                        0 -> client.load("raced", UgoiraSizeBucket.entries[random.nextInt(2)]).isSuccess
+                        1 -> client.warmArchive("raced")
+                        else -> client.sampleFrames("raced", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1_000_000)) is FrameSample.Frames
+                    }
+                }
+            }.awaitAll()
+
+            assertEquals("round $round", List(6) { true }, outcomes)
+            assertTrue(cache.get("raced").orEmpty().contains("new.zip"))
+        }
+    }
+
+    @Test
+    fun `a fresh archive needs no sign-in when the frame list is held`() = runIo {
+        val signInNeeded = CancellationException("The archive must not ask for credentials")
+        fun client(post: String) = temporaryFolder.fixtureClient(
+            credentials = CancellingCredentialsProvider(signInNeeded),
+            host = ScriptedMediaHost(frameZip("0001.png")),
+            metadataCache = heldMetadata(post),
+        )
+
+        assertTrue(client("held-load").load("held-load", UgoiraSizeBucket.CARD).isSuccess)
+        val sample = client("held-sample").sampleFrames("held-sample", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1_000_000))
+        assertTrue(sample is FrameSample.Frames)
     }
 
     @Test
@@ -456,3 +613,5 @@ class PixivUgoiraClientTest {
         }
     }
 }
+
+private const val DROPPED_AFTER_BYTES = 10

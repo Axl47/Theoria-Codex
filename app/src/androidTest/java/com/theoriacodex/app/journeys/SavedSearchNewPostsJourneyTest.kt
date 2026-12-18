@@ -13,9 +13,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.markKey
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -38,7 +40,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
 
     @Test
     fun libraryReturnsToTheChosenSectionEvenWithNewPostsAfterRestart() {
-        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
         val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
         launch()
         waitFor("saved search has been checked") { io { saved.id in newPosts().marks } }
@@ -58,7 +60,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
 
     @Test
     fun reopeningSavedSearchesAfterACheckFoundNewPostsShowsThemFirstAndClearsTheCount() {
-        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
         val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
         launch()
         waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }
@@ -72,6 +74,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         val shown = uploads.take(20).map { it.id.markKey() }
         val belowFoldId = uploads.first().id
         val belowFold = belowFoldId.markKey()
+        val followedOnly = uploads[18].id
         uploads.add(0, fresh)
         io {
             container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
@@ -87,6 +90,11 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
             io { newPosts().marks.getValue(saved.id).newPostIds == listOf(belowFold) }
         }
         waitFor("the seen card keeps its marker for the visit") { newCards() == 1 && !shows(belowFoldId) }
+        check(shows(followedOnly)) { "the card to follow is not on screen" }
+        followWithUnread(followedOnly)
+        waitFor("a card on screen that only Followed still counts as new is seen there too") {
+            io { followedUnread().isEmpty() }
+        }
 
         activate(compose.onNodeWithTag(searchCardTestTag(fresh.id)))
         waitFor("the Viewer opens the new post") { compose.onAllNodesWithContentDescription("Media actions").fetchSemanticsNodes().isNotEmpty() }
@@ -96,6 +104,33 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         check(io { newPosts().marks.getValue(saved.id).newPostIds } == listOf(belowFold)) { "the post never scrolled to lost its mark" }
     }
 
+    @Test
+    fun aPostMarkedNewUnderTheFilterSheetStaysNewUntilTheSheetCloses() {
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }
+        library(LibrarySection.Saved)
+        activate(compose.onNodeWithText("Searches"))
+        val newest = uploads[19].id
+        waitFor("Searches shows the newest post") { inCollection() && shows(newest) }
+        activate(compose.onNodeWithContentDescription("Filter and sort"))
+        waitFor("the filter sheet covers the grid") { compose.onAllNodesWithTag("codex-filter-scroll").fetchSemanticsNodes().isNotEmpty() }
+        val marked = listOf(newest.markKey())
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
+                state.copy(marks = mapOf(saved.id to NewPostMarks(emptyList(), marked, System.currentTimeMillis())))
+            }
+        }
+        repeat(6) {
+            Thread.sleep(500)
+            compose.waitForIdle()
+            check(io { newPosts().marks.getValue(saved.id).newPostIds } == marked) { "the post was marked seen under the sheet" }
+        }
+        pressSystemBack()
+        waitFor("closing the sheet shows the card and counts it as seen") { io { newPosts().marks.getValue(saved.id).newPostIds.isEmpty() } }
+    }
+
     private fun newCards() = compose.onAllNodes(hasStateDescription("New") and hasTestTagPrefix("search_card_"), useUnmergedTree = true)
         .fetchSemanticsNodes().size
 
@@ -103,6 +138,20 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         SemanticsMatcher("TestTag starts with $prefix") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true }
 
     private fun hasStateDescription(value: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
+
+    private fun followWithUnread(id: PostId) {
+        val artist = CreatorProfile(id.source, "Artist", "journey", uploadsQuery = "user:journey")
+        val now = System.currentTimeMillis()
+        io {
+            container.data.settingsRepository.updateSettings { current ->
+                current.copy(followedCreators = listOf(FollowedCreator(artist, "journey", latestPostIds = listOf(id.sourcePostId),
+                    checkedAtEpochMs = now, attemptedAtEpochMs = now)))
+            }
+        }
+    }
+
+    private suspend fun followedUnread() =
+        container.data.settingsRepository.observeSettings().first().followedCreators.flatMap { it.marks.newPostIds }
 
     private suspend fun newPosts() = container.data.uiRestoreRepository.observeSavedSearchNewPosts().first()
 

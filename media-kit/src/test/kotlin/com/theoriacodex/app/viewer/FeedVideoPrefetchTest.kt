@@ -20,8 +20,8 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -46,14 +46,14 @@ class FeedVideoPrefetchTest {
         ),
         keepAlive = true,
     )
-    private val infrastructure = VideoPlaybackInfrastructure(application, OkHttpClient())
-    private val grid = infrastructure.feedWindow().apply { show() }
-    private val stalling = VideoPlaybackRequest("${server.base}/stalls.mov", STREAM_FIXTURE_HEADERS)
-
-    @Before fun unmetered() {
+    init {
         val info = ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, ConnectivityManager.TYPE_WIFI, 0, true, NetworkInfo.State.CONNECTED)
         shadowOf(application.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(info)
     }
+
+    private val infrastructure = VideoPlaybackInfrastructure(application, OkHttpClient())
+    private val grid = infrastructure.feedWindow().apply { show() }
+    private val stalling = VideoPlaybackRequest("${server.base}/stalls.mov", STREAM_FIXTURE_HEADERS)
 
     @After fun stop() {
         grid.hide()
@@ -68,6 +68,7 @@ class FeedVideoPrefetchTest {
         val pool = infrastructure.feedPreviewPlayerPool
         val started = System.nanoTime()
         grid.adjacent(emptyList())
+        until { cached(stalling) > 0L }
         val lease = pool.acquire(stalling.location, stalling.headers)
         assertTrue(Duration.ofNanos(System.nanoTime() - started) < Duration.ofSeconds(1))
         lease.player.playWhenReady = true
@@ -117,7 +118,7 @@ class FeedVideoPrefetchTest {
         runBlocking { first.cancelAndJoin() }
         until { cached(clip) == 64L * 1024L + TAIL_BEFORE_STALL }
 
-        runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L, waitForWriters = false) }
+        runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L) }
 
         assertEquals(64L * 1024L + TRAILING_MOOV_BYTES, cached(clip))
     }
@@ -151,6 +152,20 @@ class FeedVideoPrefetchTest {
         assertEquals(ViewerPrefetchOutcome.FAILED, result.outcome)
         assertEquals(1, server.ranges.size)
         runBlocking { holder.cancelAndJoin() }
+    }
+
+    @Test fun `a feed prefetch that finds the movie box held by another writer reports the card unfinished, and the next pass completes it (ADR 0263)`() {
+        val clip = VideoPlaybackRequest("${server.base}/trailing.mov", STREAM_FIXTURE_HEADERS)
+        val held = checkNotNull(infrastructure.cache.startReadWriteNonBlocking(clip.transferKey, movie.size - 1L, 1L))
+
+        val yielded = runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L, waitForWriters = false) }
+        infrastructure.cache.releaseHoleSpan(held)
+        val retried = runBlocking { infrastructure.prefetch(clip, maxBytes = 64L * 1024L, waitForWriters = false) }
+
+        assertEquals(ViewerPrefetchOutcome.WARMED, yielded.outcome)
+        assertFalse(yielded.complete)
+        assertTrue(retried.complete)
+        assertEquals(64L * 1024L + TRAILING_MOOV_BYTES, cached(clip))
     }
 
     @Test fun `opening the Viewer stops the feed's look-ahead at once (ADR 0263)`() {

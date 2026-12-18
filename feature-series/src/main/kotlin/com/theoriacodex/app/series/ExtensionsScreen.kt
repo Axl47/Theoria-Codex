@@ -1,5 +1,6 @@
 package com.theoriacodex.app.series
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -13,12 +14,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,14 +40,18 @@ import com.theoriacodex.app.ui.components.SettingsRowDivider
 import com.theoriacodex.app.ui.components.SwitchRow
 import com.theoriacodex.domain.series.ExtensionLanguage
 import com.theoriacodex.domain.series.ExtensionRepo
+import com.theoriacodex.domain.series.ExtensionSettingOption
 import com.theoriacodex.domain.series.ExtensionSourceSettings
 import com.theoriacodex.domain.series.InstalledExtension
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.languageName
+import com.theoriacodex.domain.series.readingLanguagesOr
+import com.theoriacodex.domain.series.languagePart
 import com.theoriacodex.domain.series.seriesKind
 
 internal const val EXTENSIONS_TITLE = "Extensions"
+internal const val NOT_SAVED = "Change not saved"
 
 @Composable
 fun ExtensionsScreen(viewModel: ExtensionsViewModel, onBack: () -> Unit, missing: MissingExtensionsActions? = null, onShareRepo: ((ExtensionRepo) -> Unit)? = null) {
@@ -83,7 +91,23 @@ fun ExtensionsScreen(viewModel: ExtensionsViewModel, onBack: () -> Unit, missing
         )
         MissingExtensionsOverlay(request, missingSeries, viewModel, missing)
     }
+    ExtensionAnswers(state, viewModel)
+}
+
+@Composable
+internal fun ExtensionAnswers(state: ExtensionsState, viewModel: ExtensionsViewModel) {
     state.asking?.let { extension -> TurnOnDialog(extension, onDismiss = { viewModel.ask(null) }) { viewModel.setOn(extension, true) } }
+    ToastOnce(state.notSaved, NOT_SAVED, viewModel::notSavedShown)
+}
+
+@Composable
+internal fun ToastOnce(show: Boolean, text: String, onShown: () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(show) {
+        if (!show) return@LaunchedEffect
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        onShown()
+    }
 }
 
 @Composable
@@ -124,9 +148,33 @@ private fun ExtensionsList(state: ExtensionsState, missing: List<Series>, viewMo
                 SettingsRowDivider()
             }
             SettingsRow(REPOS_TITLE, summary = state.repos?.map { it.name }?.distinct()?.joinToString(), onClick = { viewModel.openSubpage(ExtensionsSubpage.REPOS) })
+            state.readingLanguages?.let { saved ->
+                SettingsRowDivider()
+                ReadingLanguagesRow(saved, state, viewModel::chooseReadingLanguages)
+            }
         }
     }
 }
+
+@Composable
+private fun ReadingLanguagesRow(saved: Set<String>, state: ExtensionsState, onChoose: (Set<String>) -> Unit) {
+    val device = deviceLanguages()
+    val chosen = readingLanguagesOr(saved, device)
+    val offered = offeredLanguages(state.listing?.extensions.orEmpty().flatMap { it.languages } + state.extensions.orEmpty().flatMap { extension -> extension.languages.map { it.code } } + chosen + device)
+    var editing by rememberSaveable { mutableStateOf(false) }
+    SettingsRow(READING_LANGUAGES, summary = offered.filter { it in chosen }.joinToString { languageName(it) }, onClick = { editing = true })
+    if (editing) {
+        MultiChoiceDialog(READING_LANGUAGES, offered.map { ExtensionSettingOption(it, languageName(it)) }, chosen, onDismiss = { editing = false }) { picked ->
+            editing = false
+            if (picked != saved) onChoose(picked)
+        }
+    }
+}
+
+@Composable
+internal fun deviceLanguages(): List<String> = LocalConfiguration.current.locales.toLanguageTags().split(',')
+
+internal const val READING_LANGUAGES = "Languages"
 
 @Composable
 private fun ExtensionGroup(

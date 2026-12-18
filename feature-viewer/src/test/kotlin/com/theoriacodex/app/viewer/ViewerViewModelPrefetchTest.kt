@@ -23,8 +23,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -427,7 +429,7 @@ class ViewerViewModelPrefetchTest {
     @Test
     fun `two slow neighbour GIF downloads delay a video and an image prefetch by at most one step lease (ADR 0234)`() = runTest {
         val startedAt = mutableMapOf<com.theoriacodex.app.viewer.state.ViewerMediaKey, Long>()
-        val admission = MediaAdmission()
+        val admission = MediaAdmission(leases = backgroundScope)
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
             mediaPrefetcher = spoolLikePrefetcher(admission) { media ->
@@ -458,7 +460,7 @@ class ViewerViewModelPrefetchTest {
     fun `a neighbour GIF download whose page opens keeps going and gives its prefetch turn to the next neighbour at once (ADR 0234)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val cancelled = CompletableDeferred<Unit>()
-        val admission = MediaAdmission()
+        val admission = MediaAdmission(leases = backgroundScope)
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
             mediaPrefetcher = spoolLikePrefetcher(admission) { media ->
@@ -492,7 +494,7 @@ class ViewerViewModelPrefetchTest {
     @Test
     fun `a swipe re-ranks every waiting neighbour before the turn the opened GIF frees is granted (ADR 0234)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
-        val admission = MediaAdmission()
+        val admission = MediaAdmission(leases = backgroundScope)
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
             mediaPrefetcher = spoolLikePrefetcher(admission) { media ->
@@ -526,7 +528,7 @@ class ViewerViewModelPrefetchTest {
     @Test
     fun `both next-swipe neighbours from the planner start before farther ones, a GIF among them (ADR 0234)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
-        val admission = MediaAdmission()
+        val admission = MediaAdmission(leases = backgroundScope)
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
             mediaPrefetcher = spoolLikePrefetcher(admission) { media ->
@@ -576,7 +578,7 @@ class ViewerViewModelPrefetchTest {
     fun `opening a downloading GIF gives its turn to a newly wanted next-swipe neighbour before an older distant waiter, even when the swipe runs inside a coroutine (ADR 0234)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val immediate = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
-        val admission = MediaAdmission()
+        val admission = MediaAdmission(leases = backgroundScope)
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
             mediaPrefetcher = spoolLikePrefetcher(admission) { media ->
@@ -671,13 +673,13 @@ class ViewerViewModelPrefetchTest {
             if (media.kind != com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) return@ViewerMediaPrefetcher prefetch(media)
             val transfer = admission.transfer()
             val consumer = transfer.join(role.value)
-            if (!role.value.onScreen) transfer.reserve()
+            val reservation = if (role.value.onScreen) null else transfer.reserve(currentCoroutineContext()[Job])
             coroutineScope {
                 val follow = launch { role.collect { consumer.role = it } }
                 try {
                     yield()
                     if (!role.value.onScreen) hold()
-                    transfer.withTurn { prefetch(media) }
+                    transfer.withTurn(reservation) { prefetch(media) }
                 } finally {
                     follow.cancel()
                     consumer.close()

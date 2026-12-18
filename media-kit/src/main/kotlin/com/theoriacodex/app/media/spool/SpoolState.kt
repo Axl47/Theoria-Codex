@@ -1,5 +1,6 @@
 package com.theoriacodex.app.media.spool
 
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 internal data class SpoolHead(
@@ -23,11 +24,17 @@ internal data class SpoolPolicy(
     val maxFailures: Int = 3,
     val maxRangeRefusals: Int = 2,
     val backoffMs: Long = 2_000L,
+    val retryBackoffMs: Long = 500L,
+    val trickleMs: Long = 120_000L,
+    val trickleBytes: Long = 64L * 1024,
+    val progressBytes: Long = 16L * 1024,
 ) {
     init {
-        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0 && maxRangeRefusals >= 1 && backoffMs >= 0)
+        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0 && maxRangeRefusals >= 1 && backoffMs >= 0 && retryBackoffMs >= 0 && trickleMs > 0 && trickleBytes > 0 && progressBytes > 0)
     }
 }
+
+internal data class SpoolReadWindow(val waitedNs: Long = 0L, val bytes: Long = 0L)
 
 internal data class SpoolSpan(val start: Long, val end: Long) {
     val size: Long get() = end - start
@@ -40,6 +47,7 @@ internal data class SpoolClaim(
     val committed: Long,
     val reserved: Long,
     val awaitingHead: Boolean,
+    val written: Long = 0,
 ) {
     val sequential: Boolean get() = end == null
     val inFlight: SpoolSpan get() = SpoolSpan(committed, reserved)
@@ -71,9 +79,12 @@ internal data class SpoolState private constructor(
     private val nextClaimId: Long,
     val policy: SpoolPolicy,
     private val failures: Int = 0,
+    private val sinceFailure: Long = 0,
     val failure: SpoolFailure? = null,
     private val rangeRefusals: Int = 0,
     val pausedUntil: Long? = null,
+    private val newBytes: SpoolReadWindow = SpoolReadWindow(),
+    private val replayedBytes: SpoolReadWindow = SpoolReadWindow(),
 ) {
     val contiguousPrefix: Long get() = completed.firstOrNull()?.takeIf { it.start == 0L }?.end ?: 0L
 
@@ -127,28 +138,32 @@ internal data class SpoolState private constructor(
         return grantSequential(claim, checkNotNull(head).length, bytes)
     }
 
-    fun commit(claimId: Long): SpoolState {
+    fun commit(claimId: Long, waitedNs: Long = 0L): SpoolState {
         val claim = claim(claimId) ?: return this
         if (claim.reserved == claim.committed) return this
-        val done = claim.copy(committed = claim.reserved)
-        return copy(
+        val done = claim.copy(committed = claim.reserved, written = claim.written + claim.inFlight.size)
+        val committed = copy(
             completed = completed.including(claim.inFlight),
             claims = if (done.committed == done.end) claims - claim else claims.replacing(done),
-            failures = 0,
+            sinceFailure = sinceFailure + claim.inFlight.size,
             rangeRefusals = if (claim.sequential) rangeRefusals else 0,
         ).completedIfWhole()
+        return if (committed.outcome != null) committed else committed.timed(waitedNs, written = claim.inFlight.size, replayed = 0)
     }
 
-    fun endOfStream(claimId: Long): SpoolState {
+    fun endOfStream(claimId: Long, nowNanos: Long): SpoolState {
         val claim = claim(claimId) ?: return this
         check(claim.reserved == claim.committed && !claim.awaitingHead) { "A stream ends after its head and its last commit" }
         val head = head
-        if (!claim.sequential || head == null || head.length != null) return release(claimId)
+        if (!claim.sequential || head == null || head.length != null) return attemptFailed(claimId, SpoolFailure.Transport(IOException("The media host ended the response early")), nowNanos)
         if (claim.committed < extent) return restarted()
         return copy(head = head.copy(length = claim.committed), claims = claims - claim).completedIfWhole()
     }
 
     fun release(claimId: Long): SpoolState = claim(claimId)?.let { copy(claims = claims - it) } ?: this
+
+    fun waited(claimId: Long, waitedNs: Long, replayed: Int = 0): SpoolState =
+        if (claim(claimId) == null) this else timed(waitedNs, written = 0L, replayed)
 
     fun refuseRanges(claimId: Long): SpoolState =
         if (claim(claimId) == null) this else copy(rangesRefused = true, claims = claims.filter { it.sequential })
@@ -175,11 +190,16 @@ internal data class SpoolState private constructor(
     fun fail(claimId: Long, cause: SpoolFailure): SpoolState =
         if (claim(claimId) == null) this else end(SpoolOutcome.Failed).copy(failure = cause)
 
-    fun attemptFailed(claimId: Long, cause: SpoolFailure, throttledAt: Long? = null): SpoolState = when {
-        claim(claimId) == null -> this
-        failures >= policy.maxFailures -> fail(claimId, cause)
-        else -> copy(failures = failures + 1, pausedUntil = throttledAt?.let(::pausedFrom) ?: pausedUntil).release(claimId)
+    fun attemptFailed(claimId: Long, cause: SpoolFailure, nowNanos: Long, throttled: Boolean = false): SpoolState {
+        val claim = claim(claimId) ?: return this
+        val counted = if (claim.written >= policy.progressBytes || sinceFailure >= policy.progressBytes) 0 else failures
+        if (counted >= policy.maxFailures) return fail(claimId, cause)
+        val paused = if (throttled) pausedFrom(nowNanos) else retryPause(cause, counted, nowNanos)
+        return copy(failures = counted + 1, sinceFailure = 0, pausedUntil = paused).release(claimId)
     }
+
+    private fun retryPause(cause: SpoolFailure, counted: Int, nowNanos: Long): Long? =
+        if (cause !is SpoolFailure.Transport || counted == 0) pausedUntil else pausedAtLeast(nowNanos, policy.retryBackoffMs shl (counted - 1))
 
     fun lost(cause: SpoolFailure): SpoolState = end(SpoolOutcome.Failed).copy(failure = cause)
 
@@ -187,7 +207,8 @@ internal data class SpoolState private constructor(
 
     fun detach(): SpoolState {
         check(readers > 0) { "Every detach follows an attach" }
-        return copy(readers = readers - 1)
+        if (readers > 1 || outcome != null) return copy(readers = readers - 1)
+        return copy(readers = 0, claims = emptyList(), nextClaimId = nextClaimId + 1, failures = 0, sinceFailure = 0)
     }
 
     private fun restarted(): SpoolState = if (restarts >= policy.maxRestarts) end(SpoolOutcome.Failed) else SpoolState(
@@ -206,8 +227,23 @@ internal data class SpoolState private constructor(
         pausedUntil = pausedUntil,
     )
 
-    private fun pausedFrom(nowNanos: Long): Long =
-        pausedUntil?.takeIf { it - nowNanos > 0 } ?: (nowNanos + TimeUnit.MILLISECONDS.toNanos(policy.backoffMs))
+    private fun timed(waitedNs: Long, written: Long, replayed: Int): SpoolState {
+        val replay = replayed > 0
+        val before = if (replay) replayedBytes else newBytes
+        val window = SpoolReadWindow(before.waitedNs + waitedNs, before.bytes + if (replay) replayed.toLong() else written)
+        if (window.waitedNs >= TimeUnit.MILLISECONDS.toNanos(policy.trickleMs)) {
+            return end(SpoolOutcome.Failed).copy(failure = SpoolFailure.Trickle())
+        }
+        val next = if (window.bytes >= policy.trickleBytes) SpoolReadWindow() else window
+        return if (replay) copy(replayedBytes = next) else copy(newBytes = next)
+    }
+
+    private fun pausedFrom(nowNanos: Long): Long = pausedAtLeast(nowNanos, policy.backoffMs)
+
+    private fun pausedAtLeast(nowNanos: Long, ms: Long): Long {
+        val until = nowNanos + TimeUnit.MILLISECONDS.toNanos(ms)
+        return pausedUntil?.takeIf { it - until > 0 } ?: until
+    }
 
     private fun completedIfWhole(): SpoolState {
         val length = totalLength

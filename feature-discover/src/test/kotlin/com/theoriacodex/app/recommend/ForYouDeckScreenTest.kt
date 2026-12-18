@@ -13,8 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -22,19 +20,21 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.creator.creatorBrowsingOf
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
@@ -47,6 +47,9 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.trails.TrailPage
 import com.theoriacodex.app.trails.TrailPager
 import com.theoriacodex.app.triage.TriageCardSupport
+import com.theoriacodex.app.ui.LaunchContent
+import com.theoriacodex.app.ui.LocalLaunchContent
+import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.components.FeedDurations
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
 import com.theoriacodex.app.ui.navigation.HiddenTagsOpener
@@ -60,11 +63,11 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -100,6 +103,8 @@ class ForYouDeckScreenTest {
     private var sourcesOpened = 0
     private var hiddenTagsOpened = 0
 
+    private val launch = LaunchContent()
+
     @After fun tearDown() = writeScope.cancel()
 
     private fun environment() = deckEnvironment(settings, grid, creatorBrowsing = creatorBrowsingOf(DECK_SOURCE))
@@ -113,7 +118,7 @@ class ForYouDeckScreenTest {
         val owner = ForYouDeckViewModel(engine, deckWiring(writeScope, trails)).also { it.synchronize(environment()) }
         compose.setContent {
             MaterialTheme {
-                CompositionLocalProvider(LocalRelatedPostsSupport provides { true }, LocalHiddenTagsOpener provides HiddenTagsOpener { hiddenTagsOpened++ }) {
+                CompositionLocalProvider(LocalRelatedPostsSupport provides { true }, LocalHiddenTagsOpener provides HiddenTagsOpener { hiddenTagsOpened++ }, LocalLaunchContent provides launch) {
                     val callbacks = ForYouDeckCallbacks(
                         onSelectProfile = { selectedProfiles += it },
                         onSelectSources = { selectedSources += it },
@@ -158,6 +163,41 @@ class ForYouDeckScreenTest {
     }
 
     private fun card(id: String) = compose.onNodeWithTag(searchCardTestTag(PostId(DECK_SOURCE, id)))
+
+    private fun assertDrawn(expected: Boolean) =
+        compose.runOnIdle { assertEquals(if (expected) setOf(TopLevelDestination.ForYou) else emptySet(), launch.drawn) }
+
+    @Test fun `the deck counts as drawn once it deals a card (ADR 0213)`() {
+        val plan = CompletableDeferred<Unit>().also { engine.planGate = it }
+        render()
+        assertDrawn(false)
+
+        compose.runOnIdle { plan.complete(Unit) }
+        assertDrawn(true)
+    }
+
+    @Test fun `the grid counts as drawn once its first page lands (ADR 0213)`() {
+        grid = true
+        engine.hold("fog", "sea")
+        render()
+        assertDrawn(false)
+
+        compose.runOnIdle { listOf("fog", "sea").forEach(engine::release) }
+        assertDrawn(true)
+    }
+
+    @Test fun `a deck whose sources all fail counts as drawn (ADR 0213)`() {
+        engine.failing += engine.tags
+        render()
+        assertDrawn(true)
+    }
+
+    @Test fun `a grid with nothing to show counts as drawn (ADR 0213)`() {
+        grid = true
+        engine.tags = emptyList()
+        render()
+        assertDrawn(true)
+    }
 
     @Test fun `the card says which interest dealt it and Undo brings a skipped card back`() {
         val owner = render()

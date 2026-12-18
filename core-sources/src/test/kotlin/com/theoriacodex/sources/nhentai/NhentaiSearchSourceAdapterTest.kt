@@ -42,7 +42,6 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
                 excludeTags = listOf("loli"),
                 sort = SortMode.POPULAR,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = null,
         )
@@ -78,7 +77,6 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
             ),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
 
         adapter.search(query = query, pageToken = null)
@@ -113,7 +111,6 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
                 excludeTags = emptyList(),
                 sort = SortMode.POPULAR,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = null,
         )
@@ -304,7 +301,50 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
                 excludeTags = emptyList(),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
+            ),
+            pageToken = null,
+        )
+
+        assertEquals("https://nhentai.net/api/v2/galleries/634609", httpClient.lastGet?.url)
+        assertTrue(httpClient.lastGet?.query?.isEmpty() == true)
+        assertEquals(1, page.items.size)
+        assertEquals("634609", page.items.first().id.sourcePostId)
+    }
+
+    @Test
+    fun `a language filter under any namespace still leaves a gallery id to open directly`() = runTest {
+        val httpClient = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(
+                statusCode = 200,
+                body = """
+                    {
+                      "id": 634609,
+                      "media_id": 3822885,
+                      "title": {
+                        "pretty": "Direct ID"
+                      },
+                      "images": {
+                        "thumbnail": {"t": "w", "w": 250, "h": 360},
+                        "cover": {"t": "w", "w": 700, "h": 1000},
+                        "pages": [
+                          {"t": "w", "w": 1200, "h": 1800}
+                        ]
+                      },
+                      "tags": [],
+                      "upload_date": 1710000000
+                    }
+                """.trimIndent(),
+            )
+        }
+        val adapter = NhentaiSourceAdapter(httpClient = httpClient)
+
+        val page = adapter.search(
+            query = Query(
+                mode = QueryMode.Source(SourceKey.NHENTAI),
+                includeTerms = listOf(SearchTerm("english", SearchFacet.LANGUAGE, "other"), SearchTerm("634609", SearchFacet.TAG)),
+                excludeTerms = emptyList(),
+                sort = SortMode.NEWEST,
+                dateRange = null,
             ),
             pageToken = null,
         )

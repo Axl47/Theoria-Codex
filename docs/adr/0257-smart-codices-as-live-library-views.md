@@ -21,7 +21,7 @@ A Smart Codex gathers posts by a rule: source tags, predicted Picture Tags, a so
 
 Liking, saving or tagging a post updates every Smart Codex with no extra write, offline included, and a backup carries rules rather than member lists.
 
-Each evaluation reads the Library from [0296](0296-the-library-is-one-incremental-snapshot.md)'s snapshot, which rereads only what changed. Before it, every evaluation decoded the whole Library: about 4.0 s cold and 3.4 s on re-open with 20,000 posts in a release build. A like made while no grid is open costs nothing extra.
+Each evaluation reads the Library from [0296](0296-the-library-is-one-incremental-snapshot.md)'s snapshot, which rereads only what changed. Before it, every evaluation decoded the whole Library: about 4.0 s cold and 3.4 s on re-open with 20,000 posts in a release build. [0296](0296-the-library-is-one-incremental-snapshot.md) records a before-and-after pair measured in one run. A like made while no grid is open costs nothing extra.
 
 ## Applies to
 

@@ -1,10 +1,11 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.data.storage.newDataStoreScope
-import com.theoriacodex.data.storage.closeDataStores
+import com.theoriacodex.data.storage.AsynchronousStore
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -25,12 +26,13 @@ class DataStoreRepositoryContractsTest(
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private val dataStoreScopes = mutableListOf<CoroutineScope>()
+    private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val openedStores = mutableListOf<AsynchronousStore>()
     private var directoryIndex = 0
 
     @After
     fun closeStores() = runBlocking {
-        dataStoreScopes.forEach { scope -> scope.closeDataStores() }
+        openedStores.forEach { store -> store.close() }
     }
 
     @Test
@@ -111,24 +113,23 @@ class DataStoreRepositoryContractsTest(
         repository.updateSwitchSourceSkipped { setOf(SourceKey.PIXIV, SourceKey.IWARA) }
         repository.updateSwitchSourceSkipped { it - SourceKey.IWARA }
         assertEquals(setOf(SourceKey.PIXIV), repository.observeSwitchSourceSkipped().first())
+        repository.updateLeftUnfiled { it + "a" + "b" }
+        repository.updateLeftUnfiled { it - "a" }
+        assertEquals(setOf("b"), repository.observeLeftUnfiled().first())
     }
 
     private fun createSettingsRepository(): SettingsRepository {
         return when (backend) {
             Backend.IN_MEMORY -> InMemorySettingsRepository()
-            Backend.DATASTORE -> DataStoreSettingsRepository(newDirectory(), trackedScope())
+            Backend.DATASTORE -> DataStoreSettingsRepository(newDirectory(), storeScope).also(openedStores::add)
         }
     }
 
     private fun createUiRestoreRepository(): UiRestoreRepository {
         return when (backend) {
             Backend.IN_MEMORY -> InMemoryUiRestoreRepository()
-            Backend.DATASTORE -> DataStoreUiRestoreRepository(newDirectory(), trackedScope())
+            Backend.DATASTORE -> DataStoreUiRestoreRepository(newDirectory(), storeScope).also(openedStores::add)
         }
-    }
-
-    private fun trackedScope(): CoroutineScope {
-        return newDataStoreScope().also(dataStoreScopes::add)
     }
 
     private fun newDirectory(): File {

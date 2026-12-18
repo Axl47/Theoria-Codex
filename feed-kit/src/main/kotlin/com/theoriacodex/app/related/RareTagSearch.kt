@@ -47,7 +47,6 @@ internal class RareTagSearch(
         excludeTerms = emptyList(),
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
         media = MediaFilter.ANY,
     ).withinTermLimit(adapter.capabilities.searchTermLimit)
 

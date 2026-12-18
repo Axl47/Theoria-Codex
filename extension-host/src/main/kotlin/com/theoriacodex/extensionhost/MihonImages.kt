@@ -1,5 +1,6 @@
 package com.theoriacodex.extensionhost
 
+import com.theoriacodex.sources.http.isRateLimitHold
 import com.theoriacodex.domain.coroutines.SharedFlights
 import com.theoriacodex.domain.model.SourceKey
 import eu.kanade.tachiyomi.source.model.Page
@@ -41,8 +42,8 @@ internal class MihonImages(
     }
 
     override fun fetch(address: String, url: HttpUrl, data: String?, caller: Call): Response {
-        if (data == null) return source.imageCall(url).executeFor(caller)
-        if ('/' !in data) return (pages[address]?.let(source::imageCall) ?: forgottenPageCall(url, data.toInt())).executeFor(caller)
+        if (data == null) return source.imageCall(url).fetchPictureFor(caller)
+        if ('/' !in data) return (pages[address]?.let(source::imageCall) ?: forgottenPageCall(url, data.toInt())).fetchPictureFor(caller)
         val page = unresolvedPage(address, data, caller)
         val (call, named) = page.imageCall(address, caller)
         return fetched(call, caller) { synchronized(page) { if (page.imageUrl == named) page.imageUrl = null } }
@@ -91,16 +92,17 @@ internal class MihonImages(
 
     private inline fun fetched(call: Call, caller: Call, forget: () -> Unit): Response {
         val response = try {
-            call.executeFor(caller)
+            call.fetchPictureFor(caller)
         } catch (failure: IOException) {
-            if (!caller.isCanceled()) forget()
+            if (!caller.isCanceled() && !failure.isRateLimitHold) forget()
             throw failure
         }
-        if (!response.isSuccessful) forget()
+        if (!response.isSuccessful && response.code != HTTP_TOO_MANY_REQUESTS) forget()
         return response
     }
 
     private companion object {
         const val MAX_PAGES = 8_192
+        const val HTTP_TOO_MANY_REQUESTS = 429
     }
 }

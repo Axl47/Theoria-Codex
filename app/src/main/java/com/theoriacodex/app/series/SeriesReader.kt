@@ -1,6 +1,7 @@
 package com.theoriacodex.app.series
 
 import com.theoriacodex.app.di.SeriesDependencies
+import com.theoriacodex.app.viewer.ViewerChapter
 import com.theoriacodex.app.viewer.ViewerPageFraction
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.ViewerPlaybackProgress
@@ -29,8 +30,10 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
+import com.theoriacodex.domain.series.missingChapters
 import com.theoriacodex.domain.series.seriesKind
 import com.theoriacodex.domain.series.seriesReadingMode
+import com.theoriacodex.domain.series.title
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.util.concurrent.atomic.AtomicInteger
@@ -66,7 +69,8 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         forcePeek: Boolean = false,
     ): ViewerSession? {
         val stored = series.repository.series(id) ?: return null
-        val entries = series.repository.entries(id).readingChapters(stored, anchor = entryAddress, present = series.downloads.downloaded(id)).map { it.entry }
+        val listed = series.repository.entries(id)
+        val entries = listed.readingChapters(stored, anchor = entryAddress, present = series.downloads.downloaded(id)).map { it.entry }
         val start = entries.indexOfFirst { it.entry.address == entryAddress }.takeIf { it >= 0 } ?: return null
         val explicitStart = sessionId == null || forcePeek
         val trackProgress = !forcePeek && !(peekIfStarted && series.repository.hasAnyProgress(id))
@@ -87,7 +91,7 @@ internal class SeriesReader(private val series: SeriesDependencies) {
                     entry.resumePageOffset()?.let { postId(entry) to ViewerPageFraction(entry.resumePageIndex(), it) }
                 }.toMap() - setOfNotNull(picked)
                 ViewerSession(
-                    posts, context, initialMediaIndices = resume, series = ViewerSeries.Reading(stored.readingModeOrGuess(), fractions),
+                    posts, context, initialMediaIndices = resume, series = ViewerSeries.Reading(stored.readingModeOrGuess(), fractions, viewerChapters(id.source, entries, listed)),
                     stripMarks = marks,
                 )
             }
@@ -209,6 +213,16 @@ internal class SeriesReader(private val series: SeriesDependencies) {
 
     private suspend fun source(key: SourceKey) =
         checkNotNull(series.source(key)) { "The extension for this series is not installed" }
+}
+
+private fun viewerChapters(source: SourceKey, chapters: List<StoredSeriesEntry>, listed: List<StoredSeriesEntry>): Map<PostId, ViewerChapter> {
+    val numbers = listed.mapNotNull { it.entry.number }
+    var previous: Float? = null
+    return chapters.map { chapter ->
+        val missing = missingChapters(previous, chapter.entry.number, numbers)
+        previous = chapter.entry.number?.takeIf { it.isFinite() && it >= 0f } ?: previous
+        PostId(source, chapter.entry.address) to ViewerChapter(chapter.entry.title, missing)
+    }.toMap()
 }
 
 private fun withPictures(marks: Map<PostId, ViewerStripMark>, posts: List<Post>, downloads: Map<String, List<ImageRef>>, lead: Int) =

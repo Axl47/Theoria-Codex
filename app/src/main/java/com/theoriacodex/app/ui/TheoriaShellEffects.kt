@@ -1,7 +1,10 @@
 package com.theoriacodex.app.ui
 
+import androidx.compose.runtime.withFrameNanos
 import com.theoriacodex.app.ui.routes.codexCollectionOwner
 import com.theoriacodex.app.library.LibrarySection
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filter
@@ -39,10 +42,10 @@ import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.settings.SettingsEffect
 import com.theoriacodex.app.ui.components.MutationFeedbackHost
 import com.theoriacodex.app.ui.routes.CollectRouteEffects
-import com.theoriacodex.app.ui.routes.PixivAuthorizationCallbackEffect
 import com.theoriacodex.app.viewer.ViewerHostActivity
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ShellOwnerHosts(shell: TheoriaShell) {
@@ -74,10 +77,18 @@ internal fun ShellStartupEffects(shell: TheoriaShell) {
     val appContext = shell.appContext
     val appShellOwner = shell.appShellOwner
     LaunchedEffect(shell.owners.settings) { shell.owners.settings.onAction(SettingsAction.RefreshAccounts) }
+    AfterFirstFrame(shell.container) {
+        shell.container.applicationScope.launch {
+            runCatchingPreservingCancellation { shell.data.codexRepository.releaseOrphanedPosts() }
+                .onFailure { Diagnostics.report("library", "Removed posts could not be released", it) }
+        }
+    }
     LaunchedEffect(appShellOwner) {
         appShellOwner.effects.collect { effect ->
             when (effect) {
                 is AppShellEffect.UpdateFailed -> shell.toast(effect.message)
+                is AppShellEffect.SignInFinished ->
+                    shell.owners.settings.onAction(SettingsAction.PixivCallbackCompleted(effect.errorMessage))
             }
         }
     }
@@ -85,6 +96,14 @@ internal fun ShellStartupEffects(shell: TheoriaShell) {
         appShellOwner.beginStartup(
             shell.updates.updater, installedAppVersionCode(appContext), shell.updates.enabled,
         )
+    }
+}
+
+@Composable
+internal fun AfterFirstFrame(key: Any, action: () -> Unit) {
+    LaunchedEffect(key) {
+        withFrameNanos {}
+        action()
     }
 }
 
@@ -99,22 +118,23 @@ internal fun ShellIncomingUriEffects(
     val appShellOwner = shell.appShellOwner
     LaunchedEffect(incomingUri) {
         val uri = incomingUri ?: return@LaunchedEffect
-        appShellOwner.onAction(
-            AppShellAction.AcceptIncomingUri(
-                uri = uri.toString(),
-                isPixivAuthorizationCallback = shell.sources.pixivAuthController.isAuthorizationCallback(uri),
-                isCodexImport = isCodexImportUri(appContext, uri),
-            )
-        )
+        shell.deliveries.accept(uri.toString())
         onIncomingUriConsumed(uri)
     }
-    val pendingPixivCallback = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK }
-    PixivAuthorizationCallbackEffect(
-        pending = pendingPixivCallback,
-        sources = shell.sources,
-        onConsumed = { pending -> appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending)) },
-        onCompleted = { failure -> shell.owners.settings.onAction(SettingsAction.PixivCallbackCompleted(failure)) },
-    )
+    val unclassified = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.UNCLASSIFIED }
+    LaunchedEffect(unclassified) {
+        val pending = unclassified ?: return@LaunchedEffect
+        appShellOwner.classifyIncomingUri(pending) { isCodexImportUri(appContext, pending.value.toUri()) }
+    }
+    LaunchedEffect(appShellOwner) {
+        val sources = shell.sources
+        appShellOwner.completeSignIns(sources.accounts.recoveryState) { callback ->
+            sources.pixivAuthController.completeSignIn(callback.toUri())
+        }
+    }
+    LaunchedEffect(appShellOwner) {
+        appShellOwner.pendingSignIn.collect { shell.owners.settings.onAction(SettingsAction.PixivSignInPending(it != null)) }
+    }
     val pendingCodexImport = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.CODEX_IMPORT }
     LaunchedEffect(pendingCodexImport) {
         pendingCodexImport?.let(shell.deliveries::openFile)
@@ -130,11 +150,7 @@ internal fun ShellIncomingUriEffects(
     val pendingExternalContent = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.EXTERNAL_CONTENT }
     LaunchedEffect(pendingExternalContent) {
         val pending = pendingExternalContent ?: return@LaunchedEffect
-        val deliveries = shell.deliveries
-        deliveries.beforeLink()
-        shell.awaitNavGraph()
-        shell.openExternalContent(pending.value.toUri())
-        deliveries.consume(pending)
+        shell.deliveries.openLink(pending, awaitReady = { shell.awaitNavGraph() }) { shell.openExternalContent(it.toUri()) }
     }
     ShellSeriesNotificationEffect(shell)
     ShellInboxRequestEffect(shell)

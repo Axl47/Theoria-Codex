@@ -5,6 +5,7 @@ import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.library.librarySectionTag
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -70,10 +71,10 @@ internal const val CHANNEL_CLOCK_STEP_MS = 250L
 private const val IME_WINDOW_VISIBLE = 0x2
 
 abstract class AppJourneyFixture {
-    @get:Rule(order = 0) val teardown = object : ExternalResource() {
+    @get:Rule(order = 0) val compose = createEmptyComposeRule()
+    @get:Rule(order = 1) val teardown = object : ExternalResource() {
         override fun after() = closeFixture()
     }
-    @get:Rule(order = 1) val compose = createEmptyComposeRule()
     @get:Rule(order = 2) val playbackErrors = PlaybackErrorRecorder()
     @get:Rule(order = 3) val failureEvidence = JourneyFailureEvidence(compose).apply {
         evidence("requests") { container.registry.requests.joinToString("\n") }
@@ -180,6 +181,12 @@ abstract class AppJourneyFixture {
         }
     }
 
+    protected fun launch(link: Uri) {
+        JourneyTestActivity.fixtureContainer = container
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        scenario = ActivityScenario.launch(Intent(context, JourneyTestActivity::class.java).setData(link))
+    }
+
     protected fun tab(label: String) {
         activate(compose.onNodeWithContentDescription(label))
         compose.waitForIdle()
@@ -224,7 +231,7 @@ abstract class AppJourneyFixture {
     protected fun openRecentSearch(recentSearch: String, source: SourceKey = SourceKey.PIXIV, tags: List<String> = listOf("multi")) {
         io {
             container.data.recentsRepository.recordSearch(
-                Query(QueryMode.Source(source), tags, emptyList(), SortMode.POPULAR, null, null),
+                Query(QueryMode.Source(source), tags, emptyList(), SortMode.POPULAR, null),
                 recentSearch,
             )
         }
@@ -232,6 +239,14 @@ abstract class AppJourneyFixture {
         library(LibrarySection.History)
         openRecentsSection("Searches")
         activate(compose.onNodeWithTag("Recent search:$recentSearch"))
+    }
+
+    protected fun openCreatorPage(recentSearch: String) {
+        openRecentSearch(recentSearch)
+        val card = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV).first().id))
+        waitFor("creator search card is displayed") { card.isDisplayed() }
+        longPress(card)
+        activate(compose.onNodeWithContentDescription("Open Journey artist's profile"))
     }
 
     protected fun activate(node: SemanticsNodeInteraction) {

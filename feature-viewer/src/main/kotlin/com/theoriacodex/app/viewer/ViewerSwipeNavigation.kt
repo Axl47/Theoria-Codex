@@ -5,18 +5,9 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.viewer.state.ViewerPageState
-import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
+import com.theoriacodex.app.viewer.state.hasPendingGalleryMedia
+import com.theoriacodex.domain.model.GalleryReadingMode
 import kotlin.math.abs
-
-internal fun ViewerPageState.hasPendingGalleryMedia(): Boolean {
-    if (resolution.status == ViewerResolutionStatus.RESOLVED ||
-        resolution.status == ViewerResolutionStatus.NOT_REQUIRED
-    ) return false
-    return (post.galleryLengthUnknown && post.media.isEmpty() && post.full == null) || (post.mediaCount ?: 0) > media.size
-}
-
-internal fun ViewerPageState.loadingGalleryMedia(): Boolean =
-    resolution.status != ViewerResolutionStatus.FAILED && hasPendingGalleryMedia()
 
 internal fun ViewerPageState.swipeMediaCount(): Int {
     return if (hasPendingGalleryMedia()) maxOf(media.size, post.mediaCount ?: 2) else media.size
@@ -32,22 +23,52 @@ internal enum class ViewerHorizontalSwipeDirection {
     Next,
 }
 
+internal fun swipeTargetFrom(
+    origin: ViewerHorizontalSwipeTarget,
+    direction: ViewerHorizontalSwipeDirection,
+    pages: List<ViewerPageState>,
+    postCount: Int,
+    units: ViewerUnits,
+    config: ViewerScreenConfig,
+    series: ViewerSeries?,
+): ViewerHorizontalSwipeTarget? {
+    val page = pages.getOrNull(origin.postIndex) ?: return null
+    val back = direction != ViewerHorizontalSwipeDirection.Next
+    val neighbor = pages.getOrNull(origin.postIndex + if (back) -1 else 1)
+    val vertical = config.readingModeOf(page, series) == GalleryReadingMode.VERTICAL
+    val card = if (config.hasChapterCard(page, series)) 1 else 0
+    return viewerHorizontalSwipeTarget(
+        currentPostIndex = origin.postIndex,
+        currentPage = if (vertical) 0 else units.unitOf(origin.mediaIndex),
+        pageCount = if (vertical) 1 else units.count + card,
+        postCount = postCount,
+        targetPostMediaCount = neighbor?.media?.size ?: 0,
+        direction = direction,
+        galleryMediaPending = !vertical && page.hasPendingGalleryMedia(),
+        targetMediaIndex = neighbor?.let {
+            if (back && config.hasChapterCard(it, series)) it.media.size else config.entryMediaIndex(it, series, back)
+        } ?: 0,
+        mediaIndexAt = units::leadOf,
+    )
+}
+
 internal fun viewerHorizontalSwipeTarget(
     currentPostIndex: Int,
-    currentMediaIndex: Int,
-    currentMediaCount: Int,
+    currentPage: Int,
+    pageCount: Int,
     postCount: Int,
     targetPostMediaCount: Int,
     direction: ViewerHorizontalSwipeDirection,
     galleryMediaPending: Boolean = false,
     targetMediaIndex: Int = 0,
+    mediaIndexAt: (Int) -> Int = { it },
 ): ViewerHorizontalSwipeTarget? {
     if (currentPostIndex !in 0 until postCount) return null
-    if (currentMediaCount <= 0) return null
+    if (pageCount <= 0) return null
 
     val step = if (direction == ViewerHorizontalSwipeDirection.Next) 1 else -1
-    val mediaIndex = currentMediaIndex.coerceIn(0, currentMediaCount - 1) + step
-    if (mediaIndex in 0 until currentMediaCount) return ViewerHorizontalSwipeTarget(currentPostIndex, mediaIndex)
+    val page = currentPage.coerceIn(0, pageCount - 1) + step
+    if (page in 0 until pageCount) return ViewerHorizontalSwipeTarget(currentPostIndex, mediaIndexAt(page))
     if (direction == ViewerHorizontalSwipeDirection.Next && galleryMediaPending) return null
     val postIndex = currentPostIndex + step
     if (postIndex !in 0 until postCount || targetPostMediaCount <= 0) return null

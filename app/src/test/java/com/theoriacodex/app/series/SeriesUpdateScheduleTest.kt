@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -80,7 +81,7 @@ class SeriesUpdateScheduleTest {
         val keeping = launch { keepSeriesUpdatesScheduled(context, anythingToCheck(followed, settings, searches, flowOf(false)), settings) }
         assertNull(job())
 
-        searches.value = listOf(SavedSearchEntry("s", "Search", RecentSearchEntry(Query(QueryMode.Unified, listOf("tag"), emptyList(), SortMode.NEWEST, null, null), "s", 1), 1))
+        searches.value = listOf(SavedSearchEntry("s", "Search", RecentSearchEntry(Query(QueryMode.Unified, listOf("tag"), emptyList(), SortMode.NEWEST, null), "s", 1), 1))
         assertTrue(job() != null)
         searches.value = emptyList()
         assertNull(job())
@@ -117,13 +118,37 @@ class SeriesUpdateScheduleTest {
     }
 
     @Test
+    fun `choosing Wi-Fi only schedules the check again to wait for an unmetered network, and back (ADR 0015)`() = runTest {
+        val settings = MutableStateFlow(AppSettings())
+        val keeping = launch { keepSeriesUpdatesScheduled(context, MutableStateFlow(true), settings) }
+        runCurrent()
+        assertEquals(JobInfo.NETWORK_TYPE_ANY, job()!!.networkType)
+
+        settings.value = AppSettings(checkUpdatesOnWifiOnly = true)
+        runCurrent()
+        assertEquals(JobInfo.NETWORK_TYPE_UNMETERED, job()!!.networkType)
+
+        settings.value = AppSettings()
+        runCurrent()
+        assertEquals(JobInfo.NETWORK_TYPE_ANY, job()!!.networkType)
+        keeping.cancel()
+    }
+
+    @Test
+    fun `a run on a metered network does nothing while Wi-Fi only is on (ADR 0015)`() {
+        assertNull(AppSettings(checkUpdatesOnWifiOnly = true).backgroundCheckEvery { true })
+        assertEquals(12.hours, AppSettings(checkUpdatesOnWifiOnly = true).backgroundCheckEvery { false })
+        assertEquals(12.hours, AppSettings().backgroundCheckEvery { true })
+    }
+
+    @Test
     fun `a check scheduled before it waited for a healthy battery is scheduled again with that condition (ADR 0015)`() {
         scheduler.schedule(
             AppJob.SERIES_UPDATE.builder(context).setPeriodic(12.hours.inWholeMilliseconds)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build(),
         )
 
-        scheduleSeriesUpdates(context, 12)
+        scheduleSeriesUpdates(context, 12, wifiOnly = false)
 
         assertTrue(job()!!.isRequireBatteryNotLow)
         assertEquals(12.hours.inWholeMilliseconds, job()!!.intervalMillis)

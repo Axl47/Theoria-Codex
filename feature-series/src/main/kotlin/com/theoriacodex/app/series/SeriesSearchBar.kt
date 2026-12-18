@@ -80,7 +80,8 @@ internal fun SeriesSearchBar(
                     focus.clearFocus()
                     onSearch(query)
                 },
-                modifier = Modifier.weight(1f),
+                inputTag = SERIES_SEARCH_INPUT_TAG,
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
             )
             SeriesSearchClearSlot(showClear = query.isNotEmpty() || searching) {
                 focus.clearFocus()
@@ -92,15 +93,16 @@ internal fun SeriesSearchBar(
 }
 
 @Composable
-private fun SeriesSearchInput(
+internal fun SeriesSearchInput(
     query: String,
     placeholder: String,
     requester: FocusRequester,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    inputTag: String,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+    Box(modifier, contentAlignment = Alignment.CenterStart) {
         if (query.isEmpty()) {
             Text(
                 text = placeholder,
@@ -118,7 +120,7 @@ private fun SeriesSearchInput(
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-            modifier = Modifier.fillMaxWidth().focusRequester(requester).testTag(SERIES_SEARCH_INPUT_TAG),
+            modifier = Modifier.fillMaxWidth().focusRequester(requester).testTag(inputTag),
         )
     }
 }

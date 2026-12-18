@@ -1,6 +1,7 @@
 package com.theoriacodex.app.series
 
 import android.os.Bundle
+import com.theoriacodex.app.ui.LeaveWhenOnTop
 import com.theoriacodex.app.ui.LocalTabShown
 import com.theoriacodex.domain.series.SeriesEntry
 import androidx.compose.runtime.Composable
@@ -53,6 +54,12 @@ internal val extensionsArguments = listOf(optionalArgument("page"))
 
 internal val sharedExtensionsArguments = listOf("page", "addRepo", "extension").map(::optionalArgument)
 
+internal val seriesGenreArguments = listOf(
+    navArgument("source") { type = NavType.StringType },
+    optionalArgument("genre"),
+    optionalArgument("query"),
+)
+
 internal val seriesArguments = listOf(
     navArgument("source") { type = NavType.StringType },
     navArgument("address") { type = NavType.StringType },
@@ -75,21 +82,16 @@ private const val ROUTE_ENTRY_OPENED = "routeEntryOpened"
 internal const val ROUTE_SHARED_CONSUMED = "routeSharedConsumed"
 private const val OPENED_FROM_LINK = "Progress unchanged"
 
-internal sealed interface SeriesSearchRequest {
-    data class Genre(val source: SourceKey, val genre: String) : SeriesSearchRequest
-    data class Title(val text: String) : SeriesSearchRequest
-}
-
 internal class SeriesSearchRequests {
-    private val mutablePending = MutableStateFlow<SeriesSearchRequest?>(null)
-    val pending: StateFlow<SeriesSearchRequest?> = mutablePending.asStateFlow()
+    private val mutablePending = MutableStateFlow<String?>(null)
+    val pending: StateFlow<String?> = mutablePending.asStateFlow()
 
-    fun request(request: SeriesSearchRequest) {
-        mutablePending.value = request
+    fun request(title: String) {
+        mutablePending.value = title
     }
 
-    fun consume(request: SeriesSearchRequest) {
-        if (mutablePending.value == request) mutablePending.value = null
+    fun consume(title: String) {
+        if (mutablePending.value == title) mutablePending.value = null
     }
 }
 
@@ -109,6 +111,7 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
             series.downloads.downloadedCounts(),
             download = { id, choice -> series.downloads.download(id, choice) },
             shelves = series.shelves,
+            handover = series.sourceResults,
         ) { only, onProgress -> series.checkFollowed(only = only, onProgress = onProgress) }
     }
     val tabShown = LocalTabShown.current
@@ -116,25 +119,20 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
     val searchRequests = LocalSeriesSearch.current
     val pendingSearch by searchRequests.pending.collectAsStateWithLifecycle()
     LaunchedEffect(pendingSearch) {
-        pendingSearch?.let { request ->
-            searchRequests.consume(request)
-            when (request) {
-                is SeriesSearchRequest.Genre -> viewModel.openGenreSearch(request.source, request.genre)
-                is SeriesSearchRequest.Title -> {
-                    viewModel.chooseView(SeriesView.BROWSE)
-                    viewModel.chooseKind(null)
-                    viewModel.search(request.text)
-                }
-            }
+        pendingSearch?.let { title ->
+            searchRequests.consume(title)
+            viewModel.chooseView(SeriesView.BROWSE)
+            viewModel.chooseKind(null)
+            viewModel.search(title)
         }
     }
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
-    val content by viewModel.content.collectAsStateWithLifecycle()
     val alerts by series.extensionAlerts.collectAsStateWithLifecycle()
-    ReportLaunchContent(TopLevelDestination.Series, drawn = content.firstContentDrawn)
+    val onHome = { shell.navController.currentBackStackEntry?.destination?.route == AppRoute.Home }
     SeriesTabScreen(
         viewModel,
-        onOpenSeries = { id -> shell.navController.navigate(AppRoute.series(id)) },
+        onOpenSeries = { id -> if (onHome()) shell.navController.navigate(AppRoute.series(id)) },
+        onOpenSource = { key, search -> if (onHome()) shell.navController.navigate(AppRoute.seriesSource(key, search)) },
         onOpenExtensions = shell::openExtensions,
         onOpenSettings = { shell.openSettings() },
         extensionAlerts = alerts,
@@ -209,7 +207,6 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
     val series = shell.container.series ?: return
     val source = entry.arguments?.getString("source")?.let(SourceKey::parse) ?: return
     val id = SeriesId(source, entry.arguments?.getString("address") ?: return)
-    val searchRequests = LocalSeriesSearch.current
     val viewModel = seriesPageViewModel(shell, series, id, entry)
     val switchSource = viewModel {
         val refused = viewModel.state.map { it.addressRefused }.distinctUntilChanged()
@@ -237,10 +234,7 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
         },
         onOpenEntry = openEntry,
         onFindArt = shell::findArt,
-        onSearchGenre = { genre ->
-            searchRequests.request(SeriesSearchRequest.Genre(id.source, genre))
-            shell.navigation.goToTab(TopLevelDestination.Series)
-        },
+        onSearchGenre = { genre -> if (onPage()) shell.navController.navigate(AppRoute.seriesGenre(id.source, genre)) },
         sharedFocus = sharedFocus,
         onConsumeSharedFocus = {
             opener.dismissShared()
@@ -250,6 +244,27 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
         onShareSeries = { shell.shareSeries(viewModel.share()) },
         onShareEntry = { shared -> shell.shareSeries(viewModel.share(shared.entry)) },
         missingExtension = remember(series) { shell.missingExtensionHost(series) },
+    )
+}
+
+@Composable
+internal fun SeriesGenreDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
+    val series = shell.container.series ?: return
+    val source = entry.arguments?.getString("source")?.let(SourceKey::parse) ?: return
+    val genre = entry.arguments?.getString("genre")
+    val search = entry.arguments?.getString("query").orEmpty()
+    val viewModel = viewModel {
+        SeriesGenreViewModel(source, genre, series.repository, series.sources, series.extensions.revision, search, series.sourceResults)
+    }
+    val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    if (state.sourceGone) LeaveWhenOnTop(shell, entry)
+    val onResults = { shell.navController.currentBackStackEntry?.id == entry.id }
+    SeriesGenreScreen(
+        viewModel,
+        onBack = { if (onResults()) shell.navController.popBackStack() },
+        onOpenSeries = { opened -> if (onResults()) shell.navController.navigate(AppRoute.series(opened)) },
+        oldSearchBar = settings?.oldSearchBar == true,
     )
 }
 
@@ -314,15 +329,3 @@ private suspend fun TheoriaShell.openSharedEntry(
     if (peek) toast(OPENED_FROM_LINK)
     return if (peek) SharedEntryOpened.PEEK else SharedEntryOpened.TRACKED
 }
-
-private val SeriesTabContent.firstContentDrawn: Boolean
-    get() {
-        val sources = sources
-        val search = search
-        return when {
-            view == SeriesView.FOLLOWING -> following != null
-            sources == null -> false
-            search != null -> search.firstOrNull()?.listing !is SeriesListing.Loading
-            else -> browse?.let { it.listing !is SeriesListing.Loading } ?: sources.isEmpty()
-        }
-    }

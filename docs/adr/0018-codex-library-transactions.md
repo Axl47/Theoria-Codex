@@ -12,7 +12,7 @@ Likes and system Codex memberships are owned by different repositories but must 
 - Reorder requires a complete, duplicate-free permutation of known ids (`resolveCompleteCodexOrder`), otherwise nothing is applied.
 - Clearing likes removes only the matching system-Codex memberships; independently saved ones stay. `removeProfileLibrary` (profile deletion) removes all the profile's Codices, Likes and For You verdicts; posts shared with other owners stay while still referenced.
 - An automatic Codex tag set matches a post when, within the post's source, every tag group has at least one tag the post carries. `postMatchesAutomaticTagGroups` implements it.
-- Undo payloads (`CodexCleaningSnapshot`, `ClearedLikesSnapshot`, `DeletedCodexSnapshot`) are process-only authority and restore without overwriting newer memberships or Likes.
+- Undo payloads (`CodexCleaningSnapshot`, `ClearedLikesSnapshot`) are process-only authority and restore without overwriting newer memberships or Likes.
 
 ## Consequences
 

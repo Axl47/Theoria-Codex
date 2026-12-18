@@ -33,11 +33,11 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 
 1. Each time the app comes to the foreground, `NewPostsCheckEffect` checks the follows and saved searches whose last
    check is stale, stamping each as attempted when its request starts (`claimCheck`, `SavedSearchNewPostsChecker`).
-2. The check stores each one's latest ids beside those already seen (`NewPostMarks`); a first check sets the baseline.
+2. The check stores each one's latest and seen ids (`NewPostMarks`); a first check sets the baseline, but posts since a follow stay new.
 3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
    draw markers for posts still new.
 4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing the post (`markViewedNewPost`) or a triage
-   decision marks it seen.
+   decision marks it seen, in Followed and in every saved search at once.
 
 ### Keeping offline and downloading
 
@@ -56,6 +56,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 
 ### Codices and Likes
 
+- A left swipe in Sort unfiled leaves that Like out of later decks until only such Likes remain. The mark is
+  phone-only. [0248](../adr/0248-continue-strip-and-swipe-new.md)
 - Cross-Codex and Likes operations commit atomically, and a reorder applies only a complete, duplicate-free permutation
   of known ids (`resolveCompleteCodexOrder`). [0018](../adr/0018-codex-library-transactions.md)
 - Undo payloads are process-only and restore without overwriting newer memberships or Likes; clearing Likes removes
@@ -75,7 +77,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   order always commits. [0145](../adr/0145-codex-library-sorting-and-reorder.md)
 - Collection reads decode covers and payloads once per change, and full tag projections stay off the browsing path. The
   active profile's Smart counts, Library search and Save suggestion share one decoded `LibrarySnapshot`, which rereads
-  only what changed. [0142](../adr/0142-codex-collection-source-reads.md)
+  only what changed; the Library and Smart screens say when a read fails and retry it. [0142](../adr/0142-codex-collection-source-reads.md)
   [0296](../adr/0296-the-library-is-one-incremental-snapshot.md)
 
 ### Smart Codices
@@ -97,8 +99,10 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   [0146](../adr/0146-codex-save-targets.md) [0078](../adr/0078-save-target-ranking.md)
 - Codices that took a save from the same search this session outrank every tag score; recent saves only narrow the
   gap (`SearchSaveMemory`). [0078](../adr/0078-save-target-ranking.md)
-- Relevance is shared per posts and search, stays warm 5 s after its last collector, and is null until first scored,
-  never a placeholder. [0121](../adr/0121-codex-save-relevance.md)
+- A Codex awaiting deletion is neither offered nor saved to, and the search memory learns only from saves that land.
+  [0146](../adr/0146-codex-save-targets.md)
+- Relevance is shared per posts and search, read ahead after start, kept 5 s after its last collector, and null, never a
+  placeholder, until scored. [0121](../adr/0121-codex-save-relevance.md) [0309](../adr/0309-save-suggestions-are-read-ahead-of-the-first-open.md)
 - A chosen Codex is created only when the save runs, and Undo removes only the membership and Codex that save added
   (`QuickSaveRecord`). [0127](../adr/0127-quick-save-and-undo.md)
 - Saves and their Undo finish after the asking surface closes (`QuickSaveViewModel`, `CodexSaveViewModel`).
@@ -113,8 +117,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - Each follow and saved search is stamped as attempted when its request starts, so a failed or cancelled check waits
   out the interval, and as checked when its result arrives, so a result landing during a refresh still counts as newer.
   [0019](../adr/0019-followed-and-saved-new-post-marks.md) [0152](../adr/0152-live-saved-collections.md)
-- A new post stays new until its card is mostly on screen, the Viewer shows it, or a triage decision clears it;
-  opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
+- A new post stays new until its card is mostly on screen with no sheet over it, the Viewer shows it, or a triage
+  decision clears it; opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
   [0152](../adr/0152-live-saved-collections.md) [0248](../adr/0248-continue-strip-and-swipe-new.md)
 - Clearing marks only removes keys, so no stored mark comes back and none a later check adds is dropped.
   [0152](../adr/0152-live-saved-collections.md)
@@ -124,8 +128,10 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   [0152](../adr/0152-live-saved-collections.md)
 - A failed refresh keeps the last good pages; any finished reload, never a first load or load-more, scrolls to
   the newest posts. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md)
-- Editing a saved search updates it in place, refuses a search that replays as another pin, and starts its new posts
-  over. [0218](../adr/0218-editing-saved-searches.md)
+- Two searches are the same saved search when they replay alike (`replaysAs`): saving one again renames it, and
+  duplicates stored earlier are left as they are. [0218](../adr/0218-editing-saved-searches.md)
+- Editing a saved search updates it in place and refuses a search that replays as another pin. Its new-post marks
+  start over when its query changes. [0218](../adr/0218-editing-saved-searches.md) [0306](../adr/0306-saved-search-marks-carry-their-query.md)
 - Retired For You searches convert to ordinary source searches and never displace existing ones.
   [0020](../adr/0020-for-you-retired-searches.md)
 
@@ -162,11 +168,11 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 ### Offline copies and downloads
 
 - A copy's manifest is its commit point, a failed or cancelled download never replaces a completed copy, and owners
-  are salvaged from an undecodable manifest, which is kept. [0022](../adr/0022-offline-media-store.md)
+  are salvaged from an undecodable manifest, which is kept; a load trusts the catalog index only where a manifest
+  keeps its size and time. [0022](../adr/0022-offline-media-store.md) [0314](../adr/0314-offline-catalog-index.md)
 - Offline jobs are admitted only through `OfflineMediaCoordinator.enqueueOffline`, which admits nothing while an
-  owner's removal or a clear runs. [0110](../adr/0110-offline-media-jobs.md)
-- Only a complete, recognized file counts as available; an HTML or error body never becomes an image.
-  [0110](../adr/0110-offline-media-jobs.md)
+  owner's removal or a clear runs, and only a complete, recognized file counts as available; an HTML or error body
+  never becomes an image. [0110](../adr/0110-offline-media-jobs.md)
 - Post downloads have one durable queue and writer whose workers wait for sources; no transfer is duplicated, and
   cancel removes only incomplete transfers, never a finished file. [0113](../adr/0113-post-download-queue.md)
 - Removing offline copies or downloads hides them at once with Undo and deletes files only when the Undo ends; a
@@ -192,8 +198,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - Follows and their marks are saved with settings; saved-search marks (device-local, disposable) and the Library's
   section (by enum name) live in the UI-restore store.
 - Saved searches are one file-backed snapshot, edited in place under one lock (`SavedSearchRepository`).
-- Offline copies are one folder per post, committed by a version 3 manifest; the pending job queue is device-only
-  intent, and an unreadable queue fails rather than empties.
+- Offline copies are one folder per post, committed by a version 3 manifest, with a disposable catalog index beside
+  them; the pending job queue is device-only intent, and an unreadable queue fails rather than empties.
 - The post download job file holds operational identities only (versions 1 to 3): no media URLs, credentials or paths.
 - Exported share files sit in per-share folders, removed after 24 h or past a count limit.
 - Not saved: Undo payloads, per-search save memory (`SearchSaveMemory`), and a Codex screen's chosen tags.
@@ -233,7 +239,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - `app-logic/src/main/kotlin/com/theoriacodex/app/resume/`: `inProgressItems`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `CodexLikesTransactions`, `resolveCompleteCodexOrder`,
   `LibrarySnapshot`, `ProfileLibraryIds.libraryScope`, `ProfileLibraryIds.holdsItems`, `CreatorFollowsRepository`,
-  `followKey`, `claimCheck`, `NewPostMarks`, `SavedSearchRepository`, `OfflineMediaStore`
+  `followKey`, `claimCheck`, `NewPostMarks`, `SavedSearchRepository`, `replaysAs`, `OfflineMediaStore`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/SmartCodexRule.kt`: `SmartRule`, `SmartRuleEdit`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/OfflineMediaCoordinator.kt`, `OfflineMediaAcquisition.kt`:
   `OfflineMediaCoordinator.enqueueOffline`, `OfflineMediaCoordinator.keepOffline`, `OfflineMediaAcquisition`

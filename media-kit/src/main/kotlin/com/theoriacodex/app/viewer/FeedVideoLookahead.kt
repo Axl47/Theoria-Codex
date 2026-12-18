@@ -4,6 +4,7 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,7 @@ import kotlinx.coroutines.launch
 
 const val FEED_VIDEO_LOOKAHEAD_CARDS = 4
 internal const val FEED_VIDEO_PREFETCH_BYTES = 1L * 1024L * 1024L
+internal const val FEED_VIDEO_WARM_CARDS = 2
 internal const val FEED_VIDEO_LOOKAHEAD_SETTLE_MS = FEED_PLAYER_ACTIVATION_DELAY_MS + 120L
 
 internal class FeedVideoLookahead(
@@ -28,14 +30,29 @@ internal class FeedVideoLookahead(
         }
         transfers.scope.launch {
             val done = mutableSetOf<String>()
+            val warmed: MutableSet<String> = ConcurrentHashMap.newKeySet()
             combine(transfers.window, open, ::Pair).distinctUntilChanged().collectLatest { (window, allowed) ->
                 val requests = window.requests
-                done.retainAll(requests.map { it.transferKey }.toSet())
-                if (!allowed || !window.enabled || requests.isEmpty()) return@collectLatest
+                val keys = requests.map { it.transferKey }.toSet()
+                done.retainAll(keys)
+                warmed.retainAll(keys)
+                if (!window.enabled || requests.isEmpty()) return@collectLatest
                 delay(FEED_VIDEO_LOOKAHEAD_SETTLE_MS)
+                if (!allowed) {
+                    window.nextRow
+                        .filter { it.transferKey !in done && warmed.add(it.transferKey) }
+                        .forEach { request ->
+                            transfers.scope.launch {
+                                if (!transfers.warmNextRow(request)) warmed.remove(request.transferKey)
+                            }
+                        }
+                    return@collectLatest
+                }
                 for (request in requests) {
+                    if (transfers.window.value !== window) return@collectLatest
                     val key = request.transferKey
                     if (key in done || !isHttpVideoLocation(request.location)) continue
+                    if (key in warmed && !request.usesSharedCache()) continue
                     val result = runCatchingPreservingCancellation {
                         admission.admitted(role) { transfers.lookAhead(request) }
                     }

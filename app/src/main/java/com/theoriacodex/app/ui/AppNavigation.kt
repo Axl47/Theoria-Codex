@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.SeriesId
 import android.net.Uri
 import androidx.compose.animation.AnimatedContentScope
@@ -66,6 +67,12 @@ internal object AppRoute {
             query("page" to page?.name, "addRepo" to addRepo, "extension" to extension)
 
     const val Series = "series?source={source}&address={address}&entry={entry}"
+
+    const val SeriesGenre = "series-genre?source={source}&genre={genre}&query={query}"
+
+    fun seriesGenre(source: SourceKey, genre: String): String = "series-genre" + query("source" to source.id, "genre" to genre)
+
+    fun seriesSource(source: SourceKey, search: String): String = "series-genre" + query("source" to source.id, "query" to search)
 
     const val SharedSeries = "series-shared?source={source}&address={address}&entry={entry}" +
         "&sharedEntry={sharedEntry}&sharedNumber={sharedNumber}&sharedPage={sharedPage}&sharedAt={sharedAt}&link={link}&sharedWeb={sharedWeb}"

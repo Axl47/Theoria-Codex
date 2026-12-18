@@ -83,8 +83,15 @@ current store, from a fixed seed: four sources each at the full 4,000-tag watche
 counts and floors, 400 days of history, 600 searched tags per source and 24 codices of 150 posts (about
 1.4 MB). Search then shows 24 videos whose 35 tags come from the same distribution, roughly a third of them
 missing from the table, so the full table keeps evicting every few posts, as a long-used store does. The journey opens the Viewer from Search, swipes
-through eight posts and back with the same pixel check on each page, then returns to Search. Changing the
+through eight posts and back with the same pixel check on each page, then returns to Search. Each iteration
+fails unless statistics recorded those eight posts as watched. Changing the
 generator changes the workload hash, so runs on different aged data never compare.
+
+`seriesReaderAndDeck` covers the screens the five-feed journeys never reach. The fixture follows one manga
+whose pages are solid-colour images and opens it in the vertical reader. Each iteration starts a fresh process,
+opens the Series tab, the series page and a chapter, drags the reader until a later page shows, returns to the Series
+tab, opens For You and swipes four cards off the deck, checking that each one leaves. The baseline profile generator runs the
+same steps from `benchmark-journeys/`, so the profile and this measurement cannot drift apart.
 
 The full app fixture uses `app/src/fixtures` with a fresh activity-owned storage directory inside
 its isolated app sandbox. Providers, media and credentials are controlled local fixtures; there
@@ -106,6 +113,7 @@ Memory metrics describe the fixture process, not the whole device.
 | `viewerPrepareCount` | Viewer player preparations. |
 | `viewerFirstFrameCount` | First rendered Viewer frame per player/listener. |
 | `mediaLoadCount` | Media3 load starts, including retries and later loads. |
+| `statisticsWriteCount` | Durable replacements of the statistics file. Recording is write-behind, so this stays far below the number of posts viewed. |
 | `previewPlayerCreateCount` | Actual feed ExoPlayer object creation. |
 | `previewPlayerPrepareCount` | Preparations that reach the paced queue. |
 | `previewPlayerRebindCount` | Existing players rebound after clearing the previous media. |

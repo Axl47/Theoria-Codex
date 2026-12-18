@@ -29,31 +29,36 @@ private suspend fun CreatorFollowsRepository.changeFollow(
                 change = GroupFollowChange(members, removed)
                 without
             }
-            members.size > 1 -> current.copy(followedCreators = followed + members.missingFollows(followed))
-            else -> current.withFollow(creator, visiblePosts)
+            members.size > 1 -> current.copy(followedCreators = followed + members.missingFollows(followed, clock()))
+            else -> current.withFollow(creator, visiblePosts, clock())
         }
     }
     return change
 }
 
-private fun List<CreatorProfile>.missingFollows(followed: List<FollowedCreator>): List<FollowedCreator> {
+private fun List<CreatorProfile>.missingFollows(followed: List<FollowedCreator>, at: Long): List<FollowedCreator> {
     val present = followed.mapTo(mutableSetOf()) { it.creator.followKey() }
     val missing = filter { it.followKey() !in present }.distinctBy(CreatorProfile::followKey)
     require(missing.all { !it.uploadsQuery.isNullOrBlank() }) { "Creator has no uploads query" }
     require(followed.size + missing.size <= MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
-    return missing.map { FollowedCreator(it, UUID.randomUUID().toString()) }
+    return missing.map { FollowedCreator(it, UUID.randomUUID().toString(), followedAtEpochMs = at) }
 }
 
 internal suspend fun CreatorFollowsRepository.followMembers(members: List<CreatorProfile>) {
     settings.updateSettings { current ->
-        val missing = members.missingFollows(current.followedCreators)
+        val missing = members.missingFollows(current.followedCreators, clock())
         if (missing.isEmpty()) current else current.copy(followedCreators = current.followedCreators + missing)
     }
 }
 
-suspend fun CreatorFollowsRepository.markShownMembers(members: List<CreatorProfile>, shown: Collection<PostId>) {
+suspend fun CreatorFollowsRepository.markShownMembers(
+    members: List<CreatorProfile>,
+    shown: Collection<PostId>,
+    suppliers: Map<PostId, Set<String>>? = null,
+) {
     val shownIds = members.associate { member ->
-        member.followKey() to shown.filter { it.source == member.source }.map(PostId::sourcePostId)
+        val key = member.followKey()
+        key to shown.filter { it.source == member.source && (suppliers == null || suppliers[it]?.contains(key) == true) }.map(PostId::sourcePostId)
     }
     settings.updateSettings { current ->
         val marked = current.followedCreators.map { follow ->

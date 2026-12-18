@@ -82,7 +82,7 @@ class DanbooruProviderJourneyTest {
 
     private fun query() = Query(
         mode = QueryMode.Source(SourceKey.AIBOORU), includeTags = listOf("landscape"), excludeTags = listOf("comic"),
-        sort = SortMode.TOP, dateRange = null, minScore = 100,
+        sort = SortMode.TOP, dateRange = null,
     )
 
     private fun searchParams(page: String) = mapOf(

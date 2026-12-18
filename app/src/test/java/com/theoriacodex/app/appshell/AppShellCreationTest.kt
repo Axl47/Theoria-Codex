@@ -20,7 +20,7 @@ class AppShellCreationTest {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val owner = ViewModelProvider(activity.get())[AppShellViewModel::class.java]
         assertSame(owner, ViewModelProvider(activity.get())[AppShellViewModel::class.java])
-        owner.onAction(AppShellAction.AcceptIncomingUri("content://fixture/import.json", false, true))
+        owner.onAction(AppShellAction.AcceptIncomingUri("content://fixture/import.json"))
         val pending = requireNotNull(owner.state.value.pendingIncomingUri)
         val savedState = Bundle()
         activity.saveInstanceState(savedState).pause().stop().destroy()

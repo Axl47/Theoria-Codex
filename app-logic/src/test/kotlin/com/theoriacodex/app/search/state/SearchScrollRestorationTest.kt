@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchScrollRestorationTest {
-    private val pending = SearchRestorationUiState.Restored(false, SearchScrollState(22, 17), 1L)
+    private val pending = SearchRestorationUiState.Restored(SearchScrollState(22, 17), 1L)
     private val state = SearchUiState(restoration = pending,
         content = SearchContentUiState(hasExecutedSearch = true, canLoadMore = true))
 
@@ -27,14 +27,14 @@ class SearchScrollRestorationTest {
         }
         assertFalse(exhausted.copy(content = exhausted.content.copy(hasExecutedSearch = false)).canApplyScrollRestoration)
         assertFalse(exhausted.copy(content = exhausted.content.copy(
-            error = SearchErrorUiState("Retry", SearchRequestKind.PAGE, true),
+            error = SearchErrorUiState("Retry", SearchRequestKind.PAGE),
         )).canApplyScrollRestoration)
     }
 
     @Test fun `only acknowledged restoration allows scroll persistence (ADR 0081)`() {
         assertFalse(SearchRestorationUiState.NotStarted.allowsScrollPersistence)
         assertFalse(SearchRestorationUiState.Restoring.allowsScrollPersistence)
-        assertFalse(SearchRestorationUiState.Failed("Retry").allowsScrollPersistence)
+        assertFalse(SearchRestorationUiState.Failed.allowsScrollPersistence)
         assertFalse(pending.allowsScrollPersistence)
         assertTrue(pending.copy(scrollState = null).allowsScrollPersistence)
     }
@@ -59,7 +59,7 @@ class SearchScrollRestorationTest {
 
     private val jump = ScrollStep.Jump(1L, 22, 17)
     private val finish = ScrollStep.Finish(1L)
-    private val failure = SearchErrorUiState("Retry", SearchRequestKind.PAGE, true)
+    private val failure = SearchErrorUiState("Retry", SearchRequestKind.PAGE)
     private val reset = pending.copy(scrollState = SearchScrollState(0, 0), resetToTop = true)
 
     @Test fun `no open request waits`() {

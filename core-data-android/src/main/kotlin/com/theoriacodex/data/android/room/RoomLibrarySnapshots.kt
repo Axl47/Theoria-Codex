@@ -19,7 +19,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -27,6 +26,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 
@@ -97,19 +97,25 @@ internal class LibraryHolder(
     private val rebuildKeys: Int,
     val profileId: String,
     scope: CoroutineScope,
+    private val changes: Flow<Set<String>> = libraryChanges(database),
 ) {
     var collectors = 0
     private val job = SupervisorJob(scope.coroutineContext[Job])
     private val holderScope = CoroutineScope(scope.coroutineContext + job)
     private val journal = PostChangeJournal.of(database)
     private val requests = AtomicLong()
+    private val taken = AtomicLong()
     private val membershipMoved = AtomicBoolean(true)
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var held: HeldLibrary? = null
-    private var answered = 0L
 
     val states: SharedFlow<LibraryState> = syncs()
-        .catch { failure -> emit(LibraryState(Long.MAX_VALUE, Result.failure(failure))) }
+        .retryWhen { failure, _ ->
+            val answered = taken.get()
+            emit(LibraryState(answered, Result.failure(failure)))
+            while (requests.get() <= answered) wake.receive()
+            true
+        }
         .shareIn(holderScope, SharingStarted.WhileSubscribed(), replay = 1)
 
     fun close() {
@@ -118,26 +124,29 @@ internal class LibraryHolder(
     }
 
     fun request(): Long {
-        val ticket = requests.incrementAndGet()
         membershipMoved.set(true)
+        val ticket = requests.incrementAndGet()
         wake.trySend(Unit)
         return ticket
     }
 
     private fun syncs(): Flow<LibraryState> = channelFlow {
-        val changes = database.invalidationTracker.createFlow(*LIBRARY_TABLES).produceIn(this)
-        changes.receive()
+        taken.set(requests.get())
+        val changed = changes.produceIn(this)
+        changed.receive()
         membershipMoved.set(true)
         launch {
-            for (tables in changes) {
+            for (tables in changed) {
                 if (tables.any { it != POSTS }) membershipMoved.set(true)
                 wake.send(Unit)
             }
         }
         wake.trySend(Unit)
+        var answered = 0L
         while (true) {
             wake.receive()
             val ticket = requests.get()
+            taken.set(ticket)
             val membership = membershipMoved.getAndSet(false)
             val previous = held
             val synced = runCatchingPreservingCancellation { sync(previous, membership) }.onFailure { membershipMoved.set(true) }
@@ -197,10 +206,12 @@ internal class LibraryHolder(
 
     private fun postId(source: String, sourcePostId: String): PostId? = SourceKey.parse(source)?.let { PostId(it, sourcePostId) }
 
-    private companion object {
-        const val POSTS = "posts"
-        val LIBRARY_TABLES = arrayOf("codices", "codex_items", "liked_posts", POSTS)
-        const val READ_KEYS = 500
+    companion object {
+        private const val POSTS = "posts"
+        private val LIBRARY_TABLES = arrayOf("codices", "codex_items", "liked_posts", POSTS)
+        private const val READ_KEYS = 500
+
+        fun libraryChanges(database: TheoriaRoomDatabase): Flow<Set<String>> = database.invalidationTracker.createFlow(*LIBRARY_TABLES)
     }
 }
 

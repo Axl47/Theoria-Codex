@@ -22,6 +22,7 @@ data class FollowedCreator(
     val unannouncedPostIds: List<String> = emptyList(),
     val comeback: Boolean = false,
     val baselineAtEpochMs: Long? = null,
+    val followedAtEpochMs: Long? = null,
 ) {
     val marks: NewPostMarks get() = NewPostMarks(seenPostIds, latestPostIds, checkedAtEpochMs, addedAtEpochMs, unannouncedPostIds, comeback, baselineAtEpochMs)
     val unannounced: Boolean get() = marks.unannounced
@@ -46,12 +47,13 @@ data class RemovedFollow(val follow: FollowedCreator, val index: Int)
 
 data class RemovedFollows(val items: List<RemovedFollow>)
 
-internal fun AppSettings.withFollow(creator: CreatorProfile, visiblePosts: List<Post>): AppSettings {
+internal fun AppSettings.withFollow(creator: CreatorProfile, visiblePosts: List<Post>, at: Long): AppSettings {
     require(!creator.uploadsQuery.isNullOrBlank()) { "Creator has no uploads query" }
     if (followedCreators.any { it.creator.followKey() == creator.followKey() }) return this
     require(followedCreators.size < MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
     val ids = visiblePosts.filter { it.id.source == creator.source }.map { it.id.sourcePostId }.distinct().take(MAX_FOLLOW_POST_IDS)
-    return copy(followedCreators = followedCreators + FollowedCreator(creator, UUID.randomUUID().toString(), ids, ids))
+    val follow = FollowedCreator(creator, UUID.randomUUID().toString(), ids, ids, followedAtEpochMs = at)
+    return copy(followedCreators = followedCreators + follow)
 }
 
 internal fun AppSettings.withoutFollows(members: List<CreatorProfile>): Pair<AppSettings, RemovedFollows?> {
@@ -63,11 +65,16 @@ internal fun AppSettings.withoutFollows(members: List<CreatorProfile>): Pair<App
     return copy(followedCreators = followedCreators.filterIndexed { i, _ -> items.none { it.index == i } }) to RemovedFollows(items)
 }
 
-class CreatorFollowsRepository(internal val settings: SettingsRepository) {
+private const val MAX_PUBLISH_CLOCK_SKEW_MS = 24L * 60 * 60 * 1000
+
+class CreatorFollowsRepository(
+    internal val settings: SettingsRepository,
+    internal val clock: () -> Long = System::currentTimeMillis,
+) {
     fun observe() = settings.observeSettings().map { it.followedCreators }.distinctUntilChanged()
 
     suspend fun follow(creator: CreatorProfile, visiblePosts: List<Post>) {
-        settings.updateSettings { current -> current.withFollow(creator, visiblePosts) }
+        settings.updateSettings { current -> current.withFollow(creator, visiblePosts, clock()) }
     }
 
     suspend fun unfollow(members: List<CreatorProfile>): RemovedFollows? {
@@ -113,8 +120,16 @@ class CreatorFollowsRepository(internal val settings: SettingsRepository) {
             if (!results.containsKey(follow.membershipId)) return@map follow
             if ((follow.attemptedAtEpochMs ?: 0L) > at) return@map follow
             val result = results[follow.membershipId] ?: return@map follow.copy(attemptedAtEpochMs = at)
-            val ids = result.posts.filter { it.id.source == follow.creator.source }.map { it.id.sourcePostId }
-            follow.withMarks(follow.marks.checked(ids, result.arrivedAtEpochMs))
+            val page = result.posts.filter { it.id.source == follow.creator.source }
+            val latestPlausible = result.arrivedAtEpochMs + MAX_PUBLISH_CLOCK_SKEW_MS
+            val arrivedIds = follow.followedAtEpochMs?.let { since ->
+                page.filter { it.createdAtEpochMs in since + 1..latestPlausible }.mapTo(mutableSetOf()) { it.id.sourcePostId }
+            }.orEmpty()
+            follow.withMarks(follow.marks.checked(
+                ids = page.map { it.id.sourcePostId },
+                atEpochMs = result.arrivedAtEpochMs,
+                arrivedIds = arrivedIds,
+            ))
         }) }
     }
 
@@ -124,17 +139,6 @@ class CreatorFollowsRepository(internal val settings: SettingsRepository) {
             current.copy(followedCreators = current.followedCreators.map { follow ->
                 val ids = announced[follow.membershipId] ?: return@map follow
                 follow.withMarks(follow.marks.announced(ids))
-            })
-        }
-    }
-
-    suspend fun markShown(creator: CreatorProfile, sourcePostIds: Collection<String>) {
-        settings.updateSettings { current ->
-            val key = creator.followKey()
-            val follow = current.followedCreators.firstOrNull { it.creator.followKey() == key }
-            if (follow == null || follow.seenPostIds.containsAll(sourcePostIds)) current
-            else current.copy(followedCreators = current.followedCreators.map {
-                if (it.creator.followKey() == key) it.withMarks(it.marks.including(sourcePostIds)) else it
             })
         }
     }

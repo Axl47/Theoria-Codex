@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -58,7 +59,6 @@ import com.theoriacodex.app.media.fileComesFromDetails
 import com.theoriacodex.app.media.isAuthoritativeDurationMedia
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isHttpNotFound
-import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.isPixivUgoiraPost
 import com.theoriacodex.app.media.mergeResolvedPostForPresentation
 import com.theoriacodex.app.media.postMediaItems
@@ -78,8 +78,8 @@ import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.PixivUgoiraPlayer
 import com.theoriacodex.app.viewer.UgoiraSizeBucket
+import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.app.viewer.ViewerRendererControls
-import com.theoriacodex.app.viewer.feedPreviewPlayback
 import com.theoriacodex.app.viewer.ViewerRendererEvents
 import com.theoriacodex.app.viewer.ViewerReturnCorners
 import com.theoriacodex.app.viewer.ViewerReturnRequest
@@ -131,7 +131,9 @@ fun SearchResultCard(
         post.id, autoplayProbe, mediaGeometry::visibleBoundsInWindow, { visibility.inWindow },
         { visibility.inFeed.takeIf { visibility.hasFeedViewport } }, { lifecycleStarted },
     )
-    val resolution = remember(post.id) { SearchCardResolution(post.id) }
+    val videoActivation = remember(post.id) { FeedVideoActivation() }
+    DisposableEffect(videoActivation) { onDispose { videoActivation.end() } }
+    val resolution = remember(post.id) { SearchCardResolution(post.id, videoActivation::lookupFinished) }
     val cardShape = CardDefaults.elevatedShape
     val layoutDirection = LocalLayoutDirection.current
     val cardDensity = LocalDensity.current
@@ -169,7 +171,7 @@ fun SearchResultCard(
             post, resolution, pixivUgoiraClient, playbackActive, visibility.visible, acquiredDurationMs, showSourceBadge, metadataLabel,
             viewedMediaNumber, showWatchHistory, mediaAspectRatio, showTitle, liked, isNew, onToggleLike, resolvePostById,
             recoverPostMedia, refreshOnPreviewError, playbackDiagnosticsEnabled, onAuthoritativeDurationKnown,
-            mediaGeometry, mediaTracking, autoplayProbe, bareMedia,
+            mediaGeometry, mediaTracking, autoplayProbe, bareMedia, videoActivation,
         )
     }
     if (bareMedia) Box(cardModifier) { content() } else ElevatedCard(cardModifier) { content() }
@@ -261,7 +263,7 @@ private class SearchCardMediaGeometry {
 }
 
 @Stable
-private class SearchCardResolution(private val postId: PostId) {
+internal class SearchCardResolution(private val postId: PostId, private val onResolved: () -> Unit) {
     var resolvedPost by mutableStateOf<Post?>(null)
         private set
     var pending by mutableStateOf(false)
@@ -276,6 +278,7 @@ private class SearchCardResolution(private val postId: PostId) {
         scope.launch {
             try {
                 resolvedPost = runCatchingPreservingCancellation { resolver(postId) }.getOrNull() ?: return@launch
+                onResolved()
             } finally {
                 pending = false
             }
@@ -290,8 +293,10 @@ private class SearchCardResolution(private val postId: PostId) {
         failedRef: ImageRef,
         recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
     ): Boolean {
-        val recovered = runCatchingPreservingCancellation { recoverPostMedia?.invoke(current, failedRef) }.getOrNull()
-        if (recovered == null || recovered == current) return false
+        val shown = resolvedPost
+        val base = shown ?: current
+        val recovered = runCatchingPreservingCancellation { recoverPostMedia?.invoke(base, failedRef) }.getOrNull()
+        if (resolvedPost !== shown || recovered == null || recovered == base) return false
         resolvedPost = recovered
         return true
     }
@@ -373,6 +378,7 @@ private fun SearchCardContent(
     mediaTracking: Modifier,
     autoplayProbe: FeedAutoplayProbe?,
     bareMedia: Boolean,
+    videoActivation: FeedVideoActivation,
 ) {
     val resolvedPost = resolution.resolvedPost
     val effectivePost = remember(post, resolvedPost) {
@@ -404,7 +410,7 @@ private fun SearchCardContent(
     SearchCardImageUpgradeEffect(
         imageDeliveryPlan, progress, decodeSize, effectivePost, playbackActive, resolution, recoverPostMedia,
     )
-    val videoActivation = rememberCardVideoActivation(effectivePost, videoRef, resolution, resolvePostById, playbackActive)
+    CardVideoLookupEffect(effectivePost, videoRef, resolution, resolvePostById, playbackActive, videoActivation)
     val titleBelowMedia = !bareMedia && showTitle && supportingContent.showTitleFooter
     SideEffect { mediaGeometry.titleBelowMedia = titleBelowMedia }
     Box(
@@ -428,27 +434,25 @@ private fun SearchCardContent(
 }
 
 @Composable
-private fun rememberCardVideoActivation(
+private fun CardVideoLookupEffect(
     post: Post,
     videoRef: ImageRef?,
     resolution: SearchCardResolution,
     resolvePostById: (suspend (PostId) -> Post?)?,
     playbackActive: Boolean,
-): FeedVideoActivation {
+    activation: FeedVideoActivation,
+) {
     val scope = rememberCoroutineScope()
     val currentResolvePostById by rememberUpdatedState(resolvePostById)
-    val activation = remember(post.id) { FeedVideoActivation() }
-    DisposableEffect(activation) { onDispose { activation.end() } }
-    LaunchedEffect(post.id, videoRef?.url, videoRef?.localPath, resolvePostById != null, playbackActive) {
+    LaunchedEffect(post.id, videoRef?.url, videoRef?.localPath, resolvePostById != null, playbackActive, post.fileComesFromDetails) {
         if (playbackActive && videoRef == null && resolution.resolvedPost == null && post.fileComesFromDetails) {
             resolution.requestPreview(scope, currentResolvePostById)
         }
     }
     val awaitingVideo = playbackActive && videoRef == null && resolution.pending
-    LaunchedEffect(activation, awaitingVideo) {
+    LaunchedEffect(activation, awaitingVideo, videoRef == null) {
         if (awaitingVideo) activation.begin() else if (videoRef == null) activation.end()
     }
-    return activation
 }
 
 @Composable
@@ -576,10 +580,9 @@ private fun SearchCardMedia(
     autoplayProbe: FeedAutoplayProbe?,
     videoActivation: FeedVideoActivation,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val videoPlayback = remember(videoRef, post.id.source) { videoRef?.feedPreviewPlayback(post.id.source, context.isMediaNetworkMetered()) }
-    var videoPlaybackFailed by remember(post.id.source, post.id.sourcePostId, videoPlayback) { mutableStateOf(false) }
+    val videoPlayback = rememberCardVideoPlayback(videoRef, post.id.source, videoActivation)
+    var videoPlaybackFailed by rememberCardVideoFailure(post, videoPlayback, videoActivation, resolution.pending, playbackActive)
     FeedAutoplayVideoEffect(autoplayProbe, videoRef, post, videoPlaybackFailed)
     when {
         isPixivUgoiraPost(post) && pixivUgoiraClient != null -> PixivUgoiraPlayer(
@@ -609,12 +612,11 @@ private fun SearchCardMedia(
             onPlaybackError = {
                 videoPlaybackFailed = true
                 if (resolution.resolvedPost == null && (refreshOnPreviewError || post.isVideo)) {
+                    videoActivation.restartIfShown()
                     resolution.requestPreview(scope, resolvePostById)
                 }
             },
-            onDurationKnown = { durationMs ->
-                if (isAuthoritativeDurationMedia(post, videoRef)) onAuthoritativeDurationKnown(durationMs)
-            },
+            onDurationKnown = { durationMs -> if (isAuthoritativeDurationMedia(post, videoRef)) onAuthoritativeDurationKnown(durationMs) },
         )
         imageModel != null -> FeedAsyncImage(
             model = imageModel,
@@ -634,6 +636,22 @@ private fun SearchCardMedia(
             Text(text = "No preview", style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+@Composable
+private fun rememberCardVideoFailure(
+    post: Post,
+    playback: VideoPlaybackRequest?,
+    activation: FeedVideoActivation,
+    lookupPending: Boolean,
+    playbackActive: Boolean,
+): MutableState<Boolean> {
+    val failed = remember(post.id.source, post.id.sourcePostId, playback) { mutableStateOf(false) }
+    LaunchedEffect(activation, failed.value, lookupPending, playbackActive) {
+        if (!failed.value) return@LaunchedEffect
+        if (lookupPending && playbackActive) activation.begin() else activation.end()
+    }
+    return failed
 }
 
 @Composable

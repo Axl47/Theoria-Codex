@@ -14,9 +14,11 @@ import com.theoriacodex.domain.series.SeriesExtensions
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.SourceAvailability
 import com.theoriacodex.domain.series.SourceOff
-import com.theoriacodex.domain.series.defaultLanguages
+import com.theoriacodex.domain.series.languagesFor
+import com.theoriacodex.domain.series.readingLanguagesOr
 import com.theoriacodex.domain.series.trusts
 import com.theoriacodex.sources.http.HostOutageTracker
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.Dispatchers
@@ -44,13 +46,15 @@ class ExtensionRegistry(
     private val log: (String) -> Unit = {},
     fatal: (Throwable) -> Unit = ::endTheProcess,
 ) : SeriesExtensions {
-    private class Loaded(val sources: List<HostedSource>, val problem: String? = null)
+    private class Loaded(val sources: List<HostedSource>, val problem: String? = null, val timedOut: Boolean = false)
 
     private val mutex = Mutex()
 
     private val settingsMutex = Mutex()
 
     private val loaded = HashMap<ExtensionPackage, Loaded>()
+
+    private val retried = HashSet<ExtensionPackage>()
 
     @Volatile
     private var active: Map<String, List<HostedSource>> = emptyMap()
@@ -104,7 +108,7 @@ class ExtensionRegistry(
                     .forEach { off.putIfAbsent(it, SourceOff(extension.label)) }
             }
         }
-        SourceAvailability(on, off)
+        SourceAvailability(on, off, choices.sourceNames())
     }
 
     suspend fun source(key: SourceKey, searchAll: Boolean = true): SeriesSource? {
@@ -150,7 +154,7 @@ class ExtensionRegistry(
         locked { if (listed) refresh() }
     }
 
-    override suspend fun installed(): List<InstalledExtension> = locked { refresh(all = true) }
+    override suspend fun installed(): List<InstalledExtension> = locked { refresh(all = true, retry = true) }
 
     override suspend fun setOn(id: String, signer: String, on: Boolean): List<InstalledExtension> = locked {
         val onDevice = packages()
@@ -171,10 +175,22 @@ class ExtensionRegistry(
         val extension = onDevice.firstOrNull { it.id == id }
         val languages = extension?.let { loaded[it] }?.sources?.map { it.language }
         if (extension != null && languages != null) {
-            val current = choices.choices().languages[extension.packageName] ?: defaultLanguages(languages.distinct(), deviceLanguages())
+            val current = choices.choices().languagesFor(extension.packageName, languages.distinct(), deviceLanguages())
             choices.update { it.copy(languages = it.languages + (extension.packageName to if (on) current + language else current - language)) }
         }
         refresh(onDevice, all = true)
+    }
+
+    override suspend fun readingLanguages(): Set<String> = choices.choices().readingLanguages
+
+    override suspend fun setReadingLanguages(languages: Set<String>) = withContext(Dispatchers.IO) {
+        val onDevice = packages()
+        choices.update { current ->
+            val before = readingLanguagesOr(current.readingLanguages, deviceLanguages())
+            val on = onDevice.filter { current.trusts(it.identity, it.signer) }.map { it.packageName }
+            val kept = (on - current.defaultsFrom.keys).associateWith { before }
+            current.copy(readingLanguages = languages, defaultsFrom = current.defaultsFrom + kept)
+        }
     }
 
     override suspend fun settings(id: String): List<ExtensionSourceSettings> {
@@ -182,16 +198,22 @@ class ExtensionRegistry(
             loadEverything()
             active[id].orEmpty()
         }
-        return withSettingsBudget { budget -> sources.mapNotNull { settingsOf(it, budget) } }
+        return settingsLocked { listSettings(sources) }
     }
 
     override suspend fun change(id: String, sourceId: String, setting: ExtensionSetting): List<ExtensionSourceSettings> {
         val sources = locked { active[id].orEmpty() }
-        return withSettingsBudget { budget ->
-            val source = sources.firstOrNull { it.key.id == sourceId }
-            val hook = source?.settings
-            if (hook != null) budget.run("${source.name} settings") { settings(hook).change(setting) }
-            sources.mapNotNull { settingsOf(it, budget) }
+        val source = sources.firstOrNull { it.key.id == sourceId }
+        val hook = source?.settings
+        return settingsLocked {
+            if (hook != null) {
+                when (val failure = limited("${source.name} settings", limitMs) { settings(hook).change(setting) }.exceptionOrNull()) {
+                    null -> Unit
+                    is IOException -> throw failure
+                    else -> throw IOException("${source.name} settings were not saved", failure)
+                }
+            }
+            listSettings(sources)
         }
     }
 
@@ -210,7 +232,11 @@ class ExtensionRegistry(
         refresh(all = true)
     }
 
-    private suspend fun refresh(found: List<ExtensionPackage>? = null, all: Boolean = everything): List<InstalledExtension> {
+    private suspend fun refresh(
+        found: List<ExtensionPackage>? = null,
+        all: Boolean = everything,
+        retry: Boolean = false,
+    ): List<InstalledExtension> {
         listed = true
         if (all) everything = true
         val onDevice = found ?: packages()
@@ -220,6 +246,7 @@ class ExtensionRegistry(
         val on = LinkedHashMap<String, List<HostedSource>>()
         val learned = HashMap<String, String>()
         val disabledLearned = HashMap<String, String>()
+        val named = HashMap<String, String>()
         loaded.keys.retainAll(onDevice.toSet())
         val listed = try {
             val mapped = onDevice.map { extension ->
@@ -236,13 +263,15 @@ class ExtensionRegistry(
                     icon = ApkIcon(extension.packageName, extension.versionCode, extension.apk.path, extension.modified, extension.size),
                 )
                 if (!trusted || extension.unsupported != null) return@map listing
-                val code = loaded[extension] ?: if (all || extension.identity in wanted) {
+                val kept = loaded[extension]?.takeUnless { retry && it.timedOut && retried.add(extension) }
+                val code = kept ?: if (all || extension.identity in wanted) {
                     load(extension).also { loaded[extension] = it }
                 } else {
                     return@map listing
                 }
+                code.sources.forEach { source -> source.name.trim().takeIf { it.isNotEmpty() }?.let { named.putIfAbsent(source.key.id, it) } }
                 val languages = code.sources.map { it.language }.distinct()
-                val chosen = choices.languages[extension.packageName] ?: defaultLanguages(languages, device)
+                val chosen = choices.languagesFor(extension.packageName, languages, device)
                 val activeSources = code.sources.filter { it.language in chosen && taken.add(it.key) }
                 activeSources.forEach { learned.putIfAbsent(it.key.id, extension.identity) }
                 code.sources.filter { it.language !in chosen }.forEach { disabledLearned.putIfAbsent(it.key.id, extension.identity) }
@@ -252,7 +281,7 @@ class ExtensionRegistry(
             if (all) addDisabledFallbacks(learned, disabledLearned, on)
             mapped
         } finally {
-            persistLearnedOwners(learned, choices.owners)
+            persistLearned(learned, named, choices)
         }
         active = on
         val sources = on.values.flatten()
@@ -271,11 +300,12 @@ class ExtensionRegistry(
         disabledLearned.forEach { (id, owner) -> if (id !in activeIds) learned.putIfAbsent(id, owner) }
     }
 
-    private suspend fun persistLearnedOwners(learned: Map<String, String>, existing: Map<String, String>) {
-        val updates = learned.filter { (id, owner) -> existing[id] != owner }
-        if (updates.isEmpty()) return
+    private suspend fun persistLearned(learned: Map<String, String>, named: Map<String, String>, existing: ExtensionChoices) {
+        val owners = learned.filter { (id, owner) -> existing.owners[id] != owner }
+        val names = named.filter { (id, name) -> name.isNotEmpty() && existing.names[id] != name }
+        if (owners.isEmpty() && names.isEmpty()) return
         withContext(NonCancellable) {
-            runCatchingPreservingCancellation { choices.update { it.copy(owners = it.owners + updates) } }
+            runCatchingPreservingCancellation { choices.update { it.copy(owners = it.owners + owners, names = it.names + names) } }
                 .onFailure { Diagnostics.report(LOG_AREA, "Which extension offers each source could not be kept", it) }
         }
     }
@@ -285,7 +315,7 @@ class ExtensionRegistry(
             log("Loaded ${extension.name} ${extension.versionName}: ${sources.size} sources, signer ${extension.signer}")
             Loaded(sources, NO_SOURCES.takeIf { sources.isEmpty() })
         },
-        onFailure = { error -> Loaded(emptyList(), error.message ?: error.toString()) },
+        onFailure = { error -> Loaded(emptyList(), error.message ?: error.toString(), timedOut = error is TimeoutException) },
     )
 
     private suspend fun settingsOf(source: HostedSource, budget: SettingsBudget): ExtensionSourceSettings? {
@@ -294,10 +324,14 @@ class ExtensionRegistry(
         return list.takeIf { it.isNotEmpty() }?.let { ExtensionSourceSettings(source.key.id, source.name, source.language, it) }
     }
 
-    private suspend fun <T> withSettingsBudget(block: suspend (SettingsBudget) -> T): T = withContext(Dispatchers.IO) {
-        settingsMutex.withLock {
-            val budget = SettingsBudget(services.clock() + TimeUnit.MILLISECONDS.toNanos(limitMs))
-            block(budget).also { budget.reportSkipped() }
+    private suspend fun <T> settingsLocked(block: suspend () -> T): T = withContext(Dispatchers.IO) { settingsMutex.withLock { block() } }
+
+    private suspend fun listSettings(sources: List<HostedSource>): List<ExtensionSourceSettings> {
+        val budget = SettingsBudget(services.clock() + TimeUnit.MILLISECONDS.toNanos(limitMs))
+        return try {
+            sources.mapNotNull { settingsOf(it, budget) }
+        } finally {
+            budget.reportSkipped()
         }
     }
 

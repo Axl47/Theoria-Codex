@@ -27,6 +27,7 @@ data class ViewerMediaState(
     val displayLocation: String?,
     val loadGeneration: Long = 0L,
     val ready: Boolean = false,
+    val showsPreviewFallback: Boolean = false,
     val durationMs: Long? = null,
     val decodedStill: Boolean = false,
     val failure: ViewerMediaError? = null,
@@ -34,6 +35,7 @@ data class ViewerMediaState(
     init {
         require(loadGeneration >= 0L) { "Viewer media load generation must not be negative" }
         require(failure == null || !ready) { "Viewer media that failed must not be ready" }
+        require(ready || !showsPreviewFallback) { "Viewer media that shows its preview fallback must be ready" }
     }
 }
 
@@ -71,6 +73,19 @@ data class ViewerPageState(
     val targetMediaIndex: Int
         get() = pendingMediaIndex ?: selectedMediaIndex
 }
+
+internal fun ViewerPageState.hasPendingGalleryMedia(): Boolean {
+    if (resolution.status == ViewerResolutionStatus.RESOLVED ||
+        resolution.status == ViewerResolutionStatus.NOT_REQUIRED
+    ) return false
+    return (post.galleryLengthUnknown && post.media.isEmpty() && post.full == null) || (post.mediaCount ?: 0) > media.size
+}
+
+internal fun ViewerPageState.hasPendingChapterPages(series: ViewerSeries?): Boolean =
+    series is ViewerSeries.Reading && hasPendingGalleryMedia()
+
+internal fun ViewerPageState.loadingChapterPages(series: ViewerSeries?): Boolean =
+    resolution.status != ViewerResolutionStatus.FAILED && hasPendingChapterPages(series)
 
 data class ViewerPlaybackControlsState(
     val available: Boolean = false,

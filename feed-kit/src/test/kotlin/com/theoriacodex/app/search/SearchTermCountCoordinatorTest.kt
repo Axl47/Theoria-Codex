@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchTermCountCoordinatorTest {
@@ -35,7 +36,7 @@ class SearchTermCountCoordinatorTest {
                         if (scope.facet == SearchFacet.ARTIST) 12 else 34),
                 )
             }
-            val owner = SearchTermCountCoordinator(TestRegistry(listOf(adapter)),
+            val owner = SearchTermCountCoordinator(FakeRegistry(listOf(adapter)),
                 dispatcher = StandardTestDispatcher(testScheduler))
             val expected = mapOf(artist to 12, character to 34, female to 34)
             assertEquals(expected, owner.fetch(source, terms))
@@ -51,7 +52,7 @@ class SearchTermCountCoordinatorTest {
             calls++
             listOf(FacetedTagSuggestion("shared", SearchFacet.CHARACTER, "character", 99))
         }
-        val owner = SearchTermCountCoordinator(TestRegistry(listOf(adapter)), clock = { now },
+        val owner = SearchTermCountCoordinator(FakeRegistry(listOf(adapter)), clock = { now },
             dispatcher = StandardTestDispatcher(testScheduler))
         assertEquals(mapOf(artist to null), owner.fetch(SourceKey.NHENTAI, listOf(artist)))
         owner.fetch(SourceKey.NHENTAI, listOf(artist))
@@ -72,7 +73,7 @@ class SearchTermCountCoordinatorTest {
             try { delay(20_000) } finally { active-- }
             emptyList()
         }
-        val owner = SearchTermCountCoordinator(TestRegistry(listOf(adapter)),
+        val owner = SearchTermCountCoordinator(FakeRegistry(listOf(adapter)),
             dispatcher = StandardTestDispatcher(testScheduler))
         val start = testScheduler.currentTime
         owner.fetch(SourceKey.HITOMI, listOf(artist, character, female))

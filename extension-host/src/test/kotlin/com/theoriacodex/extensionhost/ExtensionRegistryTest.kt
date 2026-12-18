@@ -14,7 +14,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.MangasPage
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
+import java.io.IOException
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -31,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -559,6 +560,18 @@ class ExtensionRegistryTest {
     }
 
     @Test
+    fun `a source setting change that failed in any way reaches the caller as not saved (ADR 0319)`() {
+        listOf(IOException("No space left on device"), IllegalStateException("Broken listener")).forEach { failure ->
+            sourcesOf = { listOf(ConfigurableStub {}) }
+            val registry = registry { throw failure }
+            runBlocking { registry.setOn("/a.apk", "key-1", true) }
+            val turnOn = ExtensionSetting.Toggle("k", "", null, enabled = true, on = true)
+
+            assertThrows(IOException::class.java) { runBlocking { registry.change("/a.apk", "custom_mihon_7", turnOn) } }
+        }
+    }
+
+    @Test
     fun `an extension without a signing certificate cannot be turned on (ADR 0007)`() = runBlocking {
         onDevice = listOf(extension("a", signer = null))
         store.choices = ExtensionChoices(trusted = mapOf("a" to ""))
@@ -684,9 +697,4 @@ class ExtensionRegistryTest {
 
     private fun hosted(extension: ExtensionPackage, host: HostServices): List<HostedSource> =
         sourcesOf(extension).flatMap { checkNotNull(extension.kind.adapt(it, host)) }
-
-    private fun extension(name: String, signer: String?, apk: String = "/$name.apk", origin: ExtensionOrigin = ExtensionOrigin.PACKAGE) = ExtensionPackage(
-        packageName = name, name = name, versionName = "1.0", versionCode = 1, signer = signer, apk = File(apk), origin = origin,
-        kind = MihonKind, sourceClasses = listOf(".Source"),
-    )
 }

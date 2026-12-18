@@ -96,9 +96,42 @@ class SavedSearchControlsTest {
     }
 
     @Test
+    fun `History marks a search saved when it replays like a saved one, whatever its stored hash or source order (ADR 0218)`() {
+        val recorded = search(RecentSearchKind.MULTI_SEARCH)
+        val saved = SavedSearchEntry("id", "Evening", recorded.copy(queryHash = "older", sources = recorded.sources.reversed()), 1)
+        var saving: RecentSearchSaving? = null
+        compose.setContent { saving = rememberRecentSearchSaving(RecentSearchSaves(listOf(saved), null, { _, _ -> }, { _, _ -> })) }
+
+        compose.runOnIdle { assertEquals(saved, saving?.savedFor(recorded)) }
+    }
+
+    @Test
+    fun `renaming from one of two History rows that replay alike opens one name field (ADR 0218)`() {
+        val recorded = search(RecentSearchKind.MULTI_SEARCH)
+        val other = recorded.copy(queryHash = "older", sources = recorded.sources.reversed())
+        val pin = SavedSearchEntry("pin", "Evening", recorded, savedAtEpochMs = 1)
+        val renamed = mutableListOf<Pair<String, String>>()
+        compose.setContent { MaterialTheme {
+            TestRecents(
+                searches = listOf(recorded, other),
+                saves = RecentSearchSaves(listOf(pin), null, { _, _ -> }, { id, name -> renamed += id to name }),
+            )
+        } }
+        openSearches()
+
+        compose.onNodeWithTag("Recent search:${other.queryHash}")
+            .performSemanticsAction(SemanticsActions.OnLongClick) { it() }
+        compose.onNodeWithText("Rename saved search").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Morning")
+        compose.onNode(hasSetTextAction()).performImeAction()
+
+        assertEquals(listOf("pin" to "Morning"), renamed)
+    }
+
+    @Test
     fun `a tile with a long query still shows its bookmark`() {
         val long = search(RecentSearchKind.SOURCE).copy(query = Query(QueryMode.Source(SourceKey.PIXIV),
-            List(12) { "very_long_tag_$it" }, emptyList(), SortMode.NEWEST, null, null))
+            List(12) { "very_long_tag_$it" }, emptyList(), SortMode.NEWEST, null))
         val saving = RecentSearchSaving(RecentSearchSaves(emptyList(), null, { _, _ -> }, { _, _ -> }), emptyMap(), null, {}, {})
         compose.setContent { MaterialTheme { RecentSearchTile(long, now = 200, onClick = {}, onLongPress = null, saving = saving) } }
         val bookmark = compose.onNodeWithContentDescription("Save search").fetchSemanticsNode()
@@ -193,7 +226,7 @@ class SavedSearchControlsTest {
             query = Query(
                 mode = if (source) QueryMode.Source(SourceKey.PIXIV) else QueryMode.Unified,
                 includeTags = listOf("night"), excludeTags = listOf("comic"), sort = SortMode.NEWEST,
-                dateRange = null, minScore = null,
+                dateRange = null,
             ),
             queryHash = "query-$kind", searchedAtEpochMs = 100, kind = kind,
             sources = if (source) listOf(SourceKey.PIXIV) else listOf(SourceKey.PIXIV, SourceKey.GELBOORU),

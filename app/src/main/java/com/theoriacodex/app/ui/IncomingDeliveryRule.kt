@@ -2,11 +2,12 @@ package com.theoriacodex.app.ui
 
 import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellViewModel
-import com.theoriacodex.app.appshell.IncomingUriKind
 import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.transfer.CodexImportViewModel
 import com.theoriacodex.app.imagelookup.ImageLookupRequest
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal class ShellDeliveries(
     private val appShell: AppShellViewModel,
@@ -15,8 +16,7 @@ internal class ShellDeliveries(
     fun present(request: ImageLookupRequest, lookup: ImageLookupViewModel) {
         when (request) {
             is ImageLookupRequest.Open -> {
-                appShell.state.value.pendingIncomingUri?.takeIf { it.kind != IncomingUriKind.PIXIV_AUTH_CALLBACK }
-                    ?.let(::consume)
+                appShell.withdrawIncomingUri()
                 imports.withdrawPrompt()
                 lookup.start(request.picture)
             }
@@ -24,14 +24,33 @@ internal class ShellDeliveries(
         }
     }
 
+    fun accept(uri: String) {
+        imports.withdrawPrompt()
+        appShell.onAction(AppShellAction.AcceptIncomingUri(uri))
+    }
+
     fun openFile(pending: PendingIncomingUri) {
+        if (!isPending(pending)) return
         imports.start(pending.value)
         consume(pending)
     }
 
-    fun beforeLink() = imports.withdrawPrompt()
+    suspend fun openLink(pending: PendingIncomingUri, awaitReady: suspend () -> Unit, open: suspend (String) -> Unit) {
+        appShell.openIncomingUri(pending) {
+            awaitReady()
+            currentCoroutineContext().ensureActive()
+            open(pending.value)
+        }
+    }
 
-    fun consume(pending: PendingIncomingUri) = appShell.onAction(AppShellAction.ConsumeIncomingUri(pending))
+    fun openPicked(uri: String) {
+        appShell.withdrawIncomingUri()
+        imports.start(uri)
+    }
+
+    private fun isPending(pending: PendingIncomingUri): Boolean = appShell.state.value.pendingIncomingUri == pending
+
+    private fun consume(pending: PendingIncomingUri) = appShell.onAction(AppShellAction.ConsumeIncomingUri(pending))
 }
 
 internal val TheoriaShell.deliveries: ShellDeliveries

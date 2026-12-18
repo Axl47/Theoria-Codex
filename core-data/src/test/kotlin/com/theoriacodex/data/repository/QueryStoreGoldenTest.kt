@@ -43,7 +43,6 @@ internal class QueryStoreGoldenTest : FileBackedRepositoryTestFixture() {
                 excludeTags = listOf("c"),
                 sort = SortMode.TOP,
                 dateRange = null,
-                minScore = 5,
             ),
             repository.observeAppliedQuery("old").first(),
         )
@@ -63,6 +62,7 @@ internal class QueryStoreGoldenTest : FileBackedRepositoryTestFixture() {
             golden("gson-written.json") to QueryStoreFile(queries.mapValues { QueryStorageCodec.encode(it.value) }),
             golden("animated.json") to QueryStoreFile(animated.mapValues { QueryStorageCodec.encode(it.value) }),
             golden("last-days.json") to QueryStoreFile(lastWeek.mapValues { QueryStorageCodec.encode(it.value) }),
+            retiredKeys = setOf("queries{}.minScore"),
         )
     }
 
@@ -85,7 +85,6 @@ internal class QueryStoreGoldenTest : FileBackedRepositoryTestFixture() {
         excludeTags = emptyList(),
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
     ).copy(media = MediaFilter.ANIMATED)
 
     private val lastWeekSearch = animatedSearch.copy(media = MediaFilter.ANY, dateRange = DateRange.LastDays(7))
@@ -105,7 +104,6 @@ internal class QueryStoreGoldenTest : FileBackedRepositoryTestFixture() {
             excludeTerms = listOf(SearchTerm("english", SearchFacet.LANGUAGE, "language")),
             sort = SortMode.NEWEST,
             dateRange = DateRange.Between(1_700_000_000_000L, 1_790_000_000_000L),
-            minScore = 10,
             includeTermGroups = listOf(SearchTermGroup(escaped), SearchTermGroup.single(artist)),
         )
     }
@@ -116,7 +114,6 @@ internal class QueryStoreGoldenTest : FileBackedRepositoryTestFixture() {
         excludeTerms = emptyList(),
         sort = SortMode.TOP,
         dateRange = null,
-        minScore = null,
     )
 
     private fun golden(name: String) =

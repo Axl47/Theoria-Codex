@@ -1,6 +1,8 @@
 package com.theoriacodex.app.viewer
 
 import android.content.Context
+import android.graphics.drawable.Animatable
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -17,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,8 +31,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.graphics.drawable.Animatable
-import android.graphics.drawable.Drawable
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.memory.MemoryCache
@@ -49,20 +51,8 @@ internal class ViewerImageSession {
     val loadedLocations = mutableSetOf<String>()
     val recoveryRequests = mutableSetOf<String>()
     val stills = mutableStateSetOf<ImageRef>()
-    val decodedMotion = mutableStateSetOf<ImageRef>()
 
     fun isAnimated(kind: ViewerMediaKind, media: ImageRef): Boolean = kind.animated && media !in stills
-
-    fun recordDecoded(media: ImageRef, drawable: Drawable) {
-        if (drawable is Animatable) decodedMotion += media
-    }
-
-    fun recordStill(media: ImageRef, drawable: Drawable) {
-        recordDecoded(media, drawable)
-        stills += media
-    }
-
-    fun moves(kind: ViewerMediaKind, media: ImageRef): Boolean = isAnimated(kind, media) || media in decodedMotion
 }
 
 @Composable
@@ -77,7 +67,8 @@ internal fun ViewerImageRenderer(
     events: ViewerRendererEvents,
     imageSession: ViewerImageSession,
     onImageRecovery: ((Post, ImageRef) -> Unit)?,
-    onPainted: ((Size) -> Unit)? = null,
+    onPainted: ((Size, SuccessResult) -> Unit)? = null,
+    onDecodedMotion: (Boolean?) -> Unit = {},
     spinnerModifier: Modifier = Modifier,
     fillWidth: Boolean = false,
 ) {
@@ -96,30 +87,34 @@ internal fun ViewerImageRenderer(
         }
     }
     ViewerImageUpgrade(candidates, state, post.id.source, imageSession, pageWidthPx)
-    val onReady = { state.ready(location, imageSession, events) }
+    val onReady = { state.ready(location, imageSession, events, previewFallback = candidate?.previewFallback == true) }
     val onError = { error: Throwable -> state.failed(error, post, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!state.visible) ViewerLoadingPreview(post, media, mediaModifier)
         key(generation) {
             when {
-                animated && location != null ->
+                animated && location != null -> {
+                    val decoded = rememberDecodedMotion(key, onDecodedMotion)
                     ViewerAnimatedWebPPlayer(
                         sourceKey = post.id.source, location = location,
                         contentDescription = post.title ?: post.id.sourcePostId,
                         modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
                         controls = controls, events = events,
-                        onLoading = { state.loading = true }, onSuccess = onReady, onError = onError,
-                        onStill = { imageSession.recordStill(media, it); events.onDecodedStill() },
+                        onLoading = { state.loading = true }, onError = onError,
+                        onSuccess = { decoded(it); onReady() },
+                        onStill = { imageSession.stills += media; events.onDecodedStill() },
                     )
+                }
                 model != null -> {
+                    val decoded = rememberDecodedMotion(key, onDecodedMotion)
                     AsyncImage(
                         model = model, contentDescription = post.title ?: post.id.sourcePostId,
                         modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
                         onLoading = { state.loading = true },
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
-                            imageSession.recordDecoded(media, it.result.drawable)
-                            onPainted?.invoke(it.painter.intrinsicSize)
+                            decoded(it.result.drawable)
+                            onPainted?.invoke(it.painter.intrinsicSize, it.result)
                             onReady()
                         },
                         onError = { onError(it.result.throwable) },
@@ -136,16 +131,27 @@ internal fun ViewerImageRenderer(
     }
 }
 
+@Composable
+private fun rememberDecodedMotion(key: ViewerMediaKey, onDecodedMotion: (Boolean?) -> Unit): (Drawable) -> Unit {
+    var moves by remember(key.toString()) { mutableStateOf<Boolean?>(null) }
+    val report by rememberUpdatedState(onDecodedMotion)
+    DisposableEffect(moves) {
+        report(moves)
+        onDispose { report(null) }
+    }
+    return { moves = it is Animatable }
+}
+
 private class ViewerImageState {
     var index by mutableIntStateOf(0)
     var loading by mutableStateOf(false)
     var visible by mutableStateOf(false)
 
-    fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents) {
+    fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents, previewFallback: Boolean) {
         loading = false
         visible = true
         location?.let { session.loadedLocations += it }
-        events.onReady()
+        if (previewFallback) events.onPreviewFallbackReady() else events.onReady()
     }
 
     fun failed(

@@ -8,7 +8,6 @@ import com.theoriacodex.app.statistics.WrappedRecap
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CacheSnapshot
-import com.theoriacodex.data.repository.ForYouBlacklistEntry
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.data.repository.SettingChoice
 import com.theoriacodex.data.repository.SettingToggle
@@ -19,6 +18,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.SubtitleAdjustment
+import com.theoriacodex.domain.series.ExtensionAlerts
 
 enum class SettingsPage { HOME, CONTROLS, DOWNLOADS, SITES, STORAGE, BACKUP, STATS, STATS_SHARE, STATS_COMPARE, DIAGNOSTICS, PICTURE_TAGS }
 
@@ -56,6 +56,22 @@ class SettingsDiagnosticsEntry(
     val clear: suspend () -> Unit,
 )
 
+class SettingsHost(
+    val storageSummary: String? = null,
+    val sites: SettingsSitesEntry? = null,
+    val backup: SettingsBackupEntry? = null,
+    val pictures: SettingsPicturesEntry? = null,
+    val diagnostics: SettingsDiagnosticsEntry? = null,
+    val series: SettingsSeriesEntry? = null,
+    val statsActions: StatsActions = StatsActions(),
+    val storageTools: (@Composable () -> Unit)? = null,
+    val appLock: (@Composable () -> Unit)? = null,
+    val onClose: () -> Unit = {},
+    val closesFrom: SettingsPage = SettingsPage.HOME,
+)
+
+class SettingsSeriesEntry(val onOpenExtensions: () -> Unit, val extensionAlerts: ExtensionAlerts = ExtensionAlerts())
+
 class SettingsSitesEntry(val summary: String, val page: @Composable (onBack: () -> Unit, accounts: BuiltInAccounts) -> Unit)
 
 class SettingsPicturesEntry(val summary: String, val page: @Composable (onBack: () -> Unit) -> Unit)
@@ -75,17 +91,21 @@ data class SettingsAccountUiState(
     val rule34XxxStatusLabel: String = "Not configured",
     val mutationsEnabled: Boolean = false,
     val showRecoveryDialog: Boolean = false,
+    val pixivSignInPending: Boolean = false,
 ) {
+    val pixivStatusText: String
+        get() = if (pixivSignInPending && mutationsEnabled && !pixivConnected) PIXIV_AWAITING_SIGN_IN else pixivStatusLabel
+
     val pixivConnectEnabled: Boolean
-        get() = mutationsEnabled && !pixivConnected &&
-            !pixivStatusLabel.startsWith("Awaiting authorization callback")
+        get() = mutationsEnabled && !pixivConnected && pixivStatusText != PIXIV_AWAITING_SIGN_IN
 }
+
+internal const val PIXIV_AWAITING_SIGN_IN = "Awaiting authorization callback..."
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val activeProfile: RecommendationProfile = settings.recommendationProfiles.first(),
     val activeProfileLikesCount: Int = 0,
-    val activeProfileBlacklist: List<ForYouBlacklistEntry> = emptyList(),
     val availableSources: List<SourceKey> = emptyList(),
     val cacheSnapshot: CacheSnapshot = CacheSnapshot(thumbnailCount = 0, fullImageCount = 0),
     val page: SettingsPage = SettingsPage.HOME,
@@ -151,8 +171,6 @@ sealed interface SettingsAction {
     data class RequestRemoveProfile(val profileId: String) : SettingsAction
     data object DismissRemoveProfile : SettingsAction
     data object ConfirmRemoveProfile : SettingsAction
-    data class RemoveBlacklistEntry(val source: SourceKey, val tags: List<String>) : SettingsAction
-    data class SetEnabledSources(val sources: Set<SourceKey>) : SettingsAction
     data class SetSourceWeights(val sources: Set<SourceKey>, val weights: Map<SourceKey, Double>) : SettingsAction
     data class SetToggle(val toggle: SettingToggle, val enabled: Boolean) : SettingsAction
 
@@ -179,6 +197,7 @@ sealed interface SettingsAction {
     data object ClearRule34XxxCredentials : SettingsAction
     data object RefreshAccounts : SettingsAction
     data class PixivCallbackCompleted(val errorMessage: String? = null) : SettingsAction
+    data class PixivSignInPending(val pending: Boolean) : SettingsAction
     data object DismissCredentialRecovery : SettingsAction
     data object ResetCredentialStore : SettingsAction
 

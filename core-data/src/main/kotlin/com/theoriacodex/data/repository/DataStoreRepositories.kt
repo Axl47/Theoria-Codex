@@ -1,9 +1,9 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.checks.UnitAlert
+import com.theoriacodex.data.checks.searchUnitId
 
 import com.theoriacodex.data.storage.AsynchronousStore
-import com.theoriacodex.data.storage.DurableStoreStatus
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.JsonDataStore
 import com.theoriacodex.data.storage.openDecodedJsonDataStore
@@ -14,10 +14,10 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.serializer
 
 class DataStoreSettingsRepository private constructor(
     store: JsonDataStore<AppSettings>,
@@ -34,7 +34,7 @@ class DataStoreSettingsRepository private constructor(
             logicalStore = "Settings",
             schemaVersion = SETTINGS_DATASTORE_SCHEMA_VERSION,
             defaultValue = SettingsDataStoreFile(),
-            serializer = SettingsDataStoreFile.serializer(),
+            serializer = serializer<SettingsDataStoreFile>(),
             scope = scope,
             validate = SettingsDataStoreFile::validate,
             recoveries = recoveryRegistry,
@@ -165,26 +165,25 @@ internal class CellSettingsRepository(
     }
 }
 
-class DataStoreUiRestoreRepository(
-    baseDirectory: File,
-    scope: CoroutineScope,
-    recoveryRegistry: FileStoreRecoveryRegistry = FileStoreRecoveryRegistry(),
-) : UiRestoreRepository, AsynchronousStore {
-    private val storeFile = baseDirectory.resolve(DATASTORE_UI_RESTORE_FILE_NAME)
-    private val dataStore: JsonDataStore<UiRestoreDataStoreFile> = openJsonDataStore(
-        file = storeFile,
-        logicalStore = "Last screen",
-        schemaVersion = UI_RESTORE_DATASTORE_SCHEMA_VERSION,
-        defaultValue = UiRestoreDataStoreFile(),
-        serializer = UiRestoreDataStoreFile.serializer(),
-        scope = scope,
-        validate = UiRestoreDataStoreFile::validate,
-        recoveries = recoveryRegistry,
+class DataStoreUiRestoreRepository private constructor(
+    private val dataStore: JsonDataStore<UiRestoreDataStoreFile>,
+) : UiRestoreRepository, AsynchronousStore by dataStore {
+    constructor(
+        baseDirectory: File,
+        scope: CoroutineScope,
+        recoveryRegistry: FileStoreRecoveryRegistry = FileStoreRecoveryRegistry(),
+    ) : this(
+        openJsonDataStore(
+            file = baseDirectory.resolve(DATASTORE_UI_RESTORE_FILE_NAME),
+            logicalStore = "Last screen",
+            schemaVersion = UI_RESTORE_DATASTORE_SCHEMA_VERSION,
+            defaultValue = UiRestoreDataStoreFile(),
+            serializer = serializer<UiRestoreDataStoreFile>(),
+            scope = scope,
+            validate = UiRestoreDataStoreFile::validate,
+            recoveries = recoveryRegistry,
+        ),
     )
-
-    override val storageStatus: StateFlow<DurableStoreStatus> = dataStore.storageStatus
-
-    override suspend fun awaitReady() = dataStore.awaitReady()
 
     override suspend fun setLastTab(route: String) {
         mutateState { current -> current.copy(lastTab = route) }
@@ -207,6 +206,17 @@ class DataStoreUiRestoreRepository(
 
     override suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts) {
         mutateState { current -> current.copy(savedSearchNewPosts = transform(current.savedSearchNewPosts)) }
+    }
+
+    override suspend fun followSavedSearches(queries: Map<String, String>) {
+        mutateState { current ->
+            val news = current.savedSearchNewPosts
+            val changed = news.changedQueries(queries).mapTo(mutableSetOf()) { searchUnitId(it).value }
+            current.copy(
+                savedSearchNewPosts = news.following(queries),
+                unitAlerts = current.unitAlerts.mapValues { (id, alert) -> if (id in changed) alert.reset() else alert },
+            )
+        }
     }
 
     override fun observeUnitAlerts(): Flow<Map<String, UnitAlert>> =
@@ -268,6 +278,13 @@ class DataStoreUiRestoreRepository(
 
     override suspend fun updateInProgressHidden(transform: (Map<String, String>) -> Map<String, String>) {
         mutateState { current -> current.copy(inProgressHidden = transform(current.inProgressHidden)) }
+    }
+
+    override fun observeLeftUnfiled(): Flow<Set<String>> =
+        dataStore.data.map { it.toMemoryState().leftUnfiled }.distinctUntilChanged()
+
+    override suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>) {
+        mutateState { current -> current.copy(leftUnfiled = transform(current.leftUnfiled)) }
     }
 
     private suspend fun mutateState(

@@ -18,15 +18,17 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.CommentPage
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.NHENTAI_ARTIST_QUERY_PREFIX
+import com.theoriacodex.domain.model.NHENTAI_TAG_NAMESPACE
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostComment
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
-import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchFacet
+import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.directNhentaiGalleryId
 import com.theoriacodex.domain.model.nhentaiArtistCreatorProfile
 import com.theoriacodex.sources.common.BoundedLruCache
 import com.theoriacodex.sources.common.asIntOrNull
@@ -35,6 +37,7 @@ import com.theoriacodex.sources.common.canonicalPostPage
 import com.theoriacodex.sources.common.classifyHttpFailure
 import com.theoriacodex.sources.common.isSuccessful
 import com.theoriacodex.sources.common.matchesChallenge
+import com.theoriacodex.sources.common.objects
 import com.theoriacodex.sources.common.optionalJsonArray
 import com.theoriacodex.sources.common.parseJsonArray as parseSourceJsonArray
 import com.theoriacodex.sources.common.parseJsonObject as parseSourceJsonObject
@@ -47,7 +50,6 @@ import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.http.THEORIA_SOURCE_USER_AGENT
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
-import com.theoriacodex.sources.common.objects
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -78,7 +80,7 @@ class NhentaiSourceAdapter(
     private val mirror = NhentaiMirror(httpClient, pacer)
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> = sourceCall(callContext) {
-        val directGalleryId = query.directNhentaiGalleryIdCandidate()
+        val directGalleryId = query.directNhentaiGalleryId()
         if (directGalleryId != null) {
             val resolved = resolvePost(
                 PostId(
@@ -159,7 +161,6 @@ class NhentaiSourceAdapter(
                 excludeTerms = emptyList(),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = pageToken,
         )

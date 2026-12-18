@@ -4,11 +4,15 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -83,36 +87,45 @@ class MediaSpoolRetentionTest {
     }
 
     @Test
-    fun `a drain that drops its entry and hands a queued reopen to a new seed still runs retention for other keys (ADR 0236)`() = spoolTest {
+    fun `a download stopped by its last reader runs no retention when it ends after the spool went quiet (ADR 0236, 0308)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL)).apply {
+            holdWholeAfter = 1
+            ignoresCancel = true
+        }
+        val passes = AtomicInteger()
+        val spool = spool(host, budget = SpoolBudget(), observer = { site, _, _ -> if (site == SpoolLockSite.RETAIN) passes.incrementAndGet() })
+        val driver = CompletableDeferred<Job>()
+        spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            until { host.heldBodies.get() == 1 }
+            driver.complete(checkNotNull(lease.entry.transfer))
+        }
+        spool.awaitQuiescent()
+        val quiet = passes.get()
+        assertFalse("the stopped download ended before the spool went quiet", driver.await().isCompleted)
+        host.release()
+        driver.await().join()
+        spool.awaitQuiescent()
+        assertEquals("the stopped download ran retention after the spool went quiet", quiet, passes.get())
+    }
+
+    @Test
+    fun `a last close that drops its entry still runs retention for other keys (ADR 0236)`() = spoolTest {
         val host = ScriptedMediaHost(gif(SMALL))
-        val spool = spool(host, budget = SpoolBudget(maxFiles = 1), drainMs = HANDOFF_DRAIN_MS)
+        val spool = spool(host, budget = SpoolBudget(maxFiles = 1))
         val third = SpoolRequest("$URL?third", emptyMap())
         spool.markCurrent(listOf(request.key, other.key))
         spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry.transfer?.join() }
         spool.open(other, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete(); lease.entry.transfer?.join() }
         spool.awaitQuiescent()
         spool.markCurrent(listOf(other.key))
-        val requested = CountDownLatch(1)
-        val gate = CountDownLatch(1)
-        host.onRequest = { asked, _ -> if (asked.url.toString().endsWith("third")) { requested.countDown(); gate.await() } }
-        val seeding = CountDownLatch(1)
-        val releaseSeed = CountDownLatch(1)
+        assertNotNull("nothing ran retention since the page stopped protecting the file", spool.keptFile(request.key))
+        val answer = CountDownLatch(1)
+        host.onRequest = { _, _ -> answer.await() }
         try {
-            val first = scope.async { spool.open(third, AdmissionRole.ACTIVE) { requested.await() } }
-            until { requested.count == 0L && third.key in spool.audit().ops.keys }
-            val reopen = scope.async {
-                spool.open(third, AdmissionRole.ACTIVE, seed = { seeding.countDown(); releaseSeed.await(); false }) { }
-            }
-            until { (spool.audit().waiters[third.key] ?: 0) == 1 }
-            assertNotNull("the file the page stopped protecting was evicted before the drain ended", spool.keptFile(request.key))
-            first.await()
-            seeding.await()
+            spool.open(third, AdmissionRole.ACTIVE) { until { host.requests.size == 3 } }
             withTimeout(OTHER_KEY_MS) { until { spool.keptFile(request.key) == null } }
-            assertTrue("the successor was still seeding", third.key in spool.audit().ops.keys)
-            reopen.cancel()
         } finally {
-            releaseSeed.countDown()
-            gate.countDown()
+            answer.countDown()
         }
     }
 
@@ -145,6 +158,26 @@ class MediaSpoolRetentionTest {
         } finally {
             resume.countDown()
         }
+    }
+
+    @Test
+    fun `a finished download lists the directory for its stale parts before it publishes, so none of its listings follow a reader seeing it complete (ADR 0233, 0236)`() = spoolTest {
+        val leased = CountDownLatch(1)
+        val entry = AtomicReference<SpoolEntry?>()
+        val publishedWhenListed = Collections.synchronizedList(mutableListOf<Boolean>())
+        val directory = object : File(temporary.newFolder().path) {
+            override fun listFiles(): Array<File>? = super.listFiles().also {
+                entry.get()?.takeIf(Thread::holdsLock)?.let { held -> publishedWhenListed += held.finalFile.value != null }
+            }
+        }
+        val host = ScriptedMediaHost(gif(SMALL)).apply { onRequest = { _, _ -> leased.await(TIMEOUT_MS, TimeUnit.MILLISECONDS) } }
+        spool(host, budget = SpoolBudget(), directory = directory).open(request, AdmissionRole.ACTIVE) { lease ->
+            entry.set(lease.entry)
+            leased.countDown()
+            lease.awaitComplete()
+        }
+
+        assertEquals(listOf(false), publishedWhenListed.toList())
     }
 
     @Test
@@ -235,7 +268,6 @@ class MediaSpoolRetentionTest {
         const val SMALL = 4_000
         const val STALL_MS = 10_000L
         const val SHORT_DRAIN_MS = 100L
-        const val HANDOFF_DRAIN_MS = 1_000L
         const val OTHER_KEY_MS = 3_000L
         const val TIMEOUT_MS = 30_000L
         const val POLL_MS = 5L

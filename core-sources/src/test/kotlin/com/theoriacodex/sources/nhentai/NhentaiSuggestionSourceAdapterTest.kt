@@ -146,7 +146,6 @@ internal class NhentaiSuggestionSourceAdapterTest : NhentaiSourceAdapterTestFixt
                 excludeTags = emptyList(),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = null,
         )

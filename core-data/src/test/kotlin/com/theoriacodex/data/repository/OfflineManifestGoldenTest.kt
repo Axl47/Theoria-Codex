@@ -21,7 +21,7 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
         val directory = tempDir("manifest-golden-write")
         OfflineMediaStore(directory).save(source, source.media, "codex:b") { _, file -> file.writeText("bytes"); null }
         OfflineMediaStore(directory).retain(source.id, "codex:a")
-        val folder = directory.listFiles().orEmpty().single()
+        val folder = directory.listFiles().orEmpty().single(File::isDirectory)
         val generation = folder.listFiles().orEmpty().single(File::isDirectory)
         val actual = folder.resolve("manifest.json").readText().replace(jsonPath(generation), GENERATION)
         assertEquals(golden(), actual)
@@ -56,6 +56,8 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             golden("kotlinx-gallery.json") to galleryManifest(),
             golden("kotlinx-video.json") to videoManifest(),
             golden("kotlinx-labelled.json") to labelledManifest(),
+            golden("kotlinx-series-tag.json") to seriesTagManifest(),
+            golden("kotlinx-animated-cover.json") to animatedCoverManifest(),
         )
     }
 
@@ -70,6 +72,19 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             ),
         )
         return OfflineManifest(3, gallery, gallery, listOf("codex:a"), emptyList())
+    }
+
+    private fun seriesTagManifest(): OfflineManifest {
+        val post = PostStorageCodec.encode(
+            Post(
+                id = PostId(SourceKey.DANBOORU, "8"),
+                preview = ImageRef("https://example.test/8.jpg", null, "image/jpeg"),
+                full = null, media = emptyList(), pageUrl = "https://example.test/posts/8", width = null, height = null,
+                canonicalTags = listOf("chainsaw_man"), rawTags = listOf("chainsaw_man"), authorName = null, createdAtEpochMs = null,
+                taxonomy = listOf(PostTaxonomyTerm("chainsaw_man", namesSeries = true)),
+            ),
+        )
+        return OfflineManifest(3, post, post, listOf("codex:a"), emptyList())
     }
 
     private fun labelledManifest(): OfflineManifest {
@@ -88,6 +103,22 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             ),
         )
         return OfflineManifest(3, episode, episode, listOf("codex:a"), listOf(5L, 5L))
+    }
+
+    private fun animatedCoverManifest(): OfflineManifest {
+        val cover = PostStorageCodec.encode(
+            Post(
+                id = PostId(SourceKey.HITOMI, "13"),
+                preview = ImageRef(
+                    "https://example.test/13.gif", null, "image/gif",
+                    isAnimated = true, thumbnailUrl = "https://example.test/13-thumb.webp",
+                ),
+                full = null, media = emptyList(), pageUrl = "https://example.test/g/13", width = null, height = null,
+                canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+                title = "Animated cover",
+            ),
+        )
+        return OfflineManifest(3, cover, cover, listOf("codex:a"), emptyList())
     }
 
     private fun videoManifest(): OfflineManifest {

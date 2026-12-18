@@ -2,7 +2,9 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.SavedSearchSnapshotSerializer
+import com.theoriacodex.domain.series.ExtensionRepo
 import java.io.File
+import kotlinx.serialization.serializer
 
 class ReadOnlyProfileBackupFiles private constructor(
     private val directory: File,
@@ -11,7 +13,7 @@ class ReadOnlyProfileBackupFiles private constructor(
 
     val settings: AppSettings = (
         documents[DATASTORE_SETTINGS_FILE_NAME]?.let { bytes ->
-            DurableJson.decodeFromString(SettingsDataStoreFile.serializer(), decodeDocumentUtf8(bytes)).also { record ->
+            DurableJson.decodeFromString(serializer<SettingsDataStoreFile>(), decodeDocumentUtf8(bytes)).also { record ->
                 require(record.schemaVersion == SETTINGS_DATASTORE_SCHEMA_VERSION)
                 record.validate()
             }
@@ -21,12 +23,28 @@ class ReadOnlyProfileBackupFiles private constructor(
         DurableJson.decodeFromString(SavedSearchSnapshotSerializer, decodeDocumentUtf8(bytes)).entries
     }.orEmpty()
     val readingPositions: List<ReadingPosition> = documents[READING_POSITIONS_FILE_NAME]?.let { bytes ->
-        decodeReadingPositions(DurableJson.decodeFromString(ReadingPositionsFile.serializer(), decodeDocumentUtf8(bytes)))
+        decodeReadingPositions(DurableJson.decodeFromString(serializer<ReadingPositionsFile>(), decodeDocumentUtf8(bytes)))
+    }.orEmpty()
+
+    private val customSources = documents[SITE_PROFILES_FILE_NAME]?.let { bytes ->
+        DurableJson.decodeFromString(serializer<SiteProfileStoreFile>(), decodeDocumentUtf8(bytes)).also { record ->
+            require(record.schemaVersion == SITE_PROFILES_SCHEMA_VERSION)
+        }.profiles()
+    }.orEmpty()
+    private val statistics = documents[DATASTORE_STATISTICS_FILE_NAME]?.let { bytes ->
+        DurableJson.decodeFromString(serializer<StatisticsDataStoreFile>(), decodeDocumentUtf8(bytes)).also { record ->
+            require(record.schemaVersion in OLDEST_STATISTICS_DATASTORE_SCHEMA_VERSION..STATISTICS_DATASTORE_SCHEMA_VERSION)
+            record.validate()
+        }.toDomain()
     }.orEmpty()
 
     init {
         requireNoPendingOperations()
     }
+
+    fun backup(library: BackupLibrary, extensionRepos: List<ExtensionRepo>): ByteArray = ProfileBackupCodec().encode(
+        profileBackupOf(0, settings, library, savedSearches, readingPositions, customSources, extensionRepos, statistics),
+    )
 
     suspend fun requireUnchanged() {
         requireNoPendingOperations()
@@ -44,7 +62,8 @@ class ReadOnlyProfileBackupFiles private constructor(
     }
 
     companion object {
-        private val names = listOf(DATASTORE_SETTINGS_FILE_NAME, "pinned_searches.json", READING_POSITIONS_FILE_NAME)
+        private val names = listOf(DATASTORE_SETTINGS_FILE_NAME, "pinned_searches.json", READING_POSITIONS_FILE_NAME,
+            SITE_PROFILES_FILE_NAME, DATASTORE_STATISTICS_FILE_NAME)
 
         suspend fun capture(directory: File): ReadOnlyProfileBackupFiles = ReadOnlyProfileBackupFiles(
             directory, names.associateWith { name -> read(directory, name) },

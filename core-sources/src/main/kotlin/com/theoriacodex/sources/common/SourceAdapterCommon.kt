@@ -1,6 +1,8 @@
 package com.theoriacodex.sources.common
 
+import com.theoriacodex.sources.http.isRateLimitHold
 import com.google.gson.Gson
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostUnavailableException
 import com.google.gson.JsonArray
@@ -38,7 +40,7 @@ private const val PIXIV_ARTWORK_URL = "https://www.pixiv.net/artworks/"
 private val PXIMG_ARTWORK_ID_REGEX = Regex("""^https?://i\d*\.pximg\.net/.*/(\d+)_(?:p\d+|ugoira)""")
 
 internal fun parseJsonObject(body: String, gson: Gson, errorLabel: String): JsonObject {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return runCatching { gson.fromJson(body, JsonObject::class.java) }.getOrNull()
         ?: throw SourceAdapterException(
             reason = SourceFailureReason.PARSE,
@@ -47,17 +49,17 @@ internal fun parseJsonObject(body: String, gson: Gson, errorLabel: String): Json
 }
 
 internal fun parseHtml(html: String, baseUri: String = ""): Document {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return Jsoup.parse(html, baseUri)
 }
 
 internal fun parseXml(xml: String, baseUri: String = ""): Document {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return Jsoup.parse(xml, baseUri, Parser.xmlParser())
 }
 
 internal fun parseHtmlFragment(html: String): Document {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return Jsoup.parseBodyFragment(html)
 }
 
@@ -65,9 +67,9 @@ internal fun sourceNetworkFailure(siteLabel: String, error: IOException): Nothin
     networkFailure("$siteLabel request failed", error)
 
 internal fun networkFailure(message: String, error: IOException): Nothing {
-    val unavailable = error as? HostUnavailableException
+    val unavailable = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HostUnavailableException>().firstOrNull()
     throw SourceAdapterException(
-        reason = if (unavailable?.kind == HostOutageKind.RATE_LIMITED) SourceFailureReason.RATE_LIMITED else SourceFailureReason.NETWORK,
+        reason = if (error.isRateLimitHold) SourceFailureReason.RATE_LIMITED else SourceFailureReason.NETWORK,
         message = unavailable?.message ?: message,
         cause = error,
     )

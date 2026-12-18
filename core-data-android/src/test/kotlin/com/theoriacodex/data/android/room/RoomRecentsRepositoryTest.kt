@@ -108,7 +108,7 @@ class RoomRecentsRepositoryTest {
         )
     }
 
-    @Test fun `filtered clears clean only newly orphaned posts`() = runTest {
+    @Test fun `filtered clears keep their posts for Undo, even past a later release (ADR 0016)`() = runTest {
         val recents = RoomRecentsRepository(database, clock = { now++ })
         val codex = RoomCodexLikesRepository(database, clock = { now++ }, newId = { "codex" })
         val shared = recentPost("shared")
@@ -120,7 +120,7 @@ class RoomRecentsRepositoryTest {
         recents.recordWatchedPost(recentsOnly, ViewerStreamSource.SEARCH, null)
 
         recents.clearWatchedPosts(RecentPostSection.WATCHED)
-        assertNull(codex.getPost(recentsOnly.id))
+        assertEquals(recentsOnly, codex.getPost(recentsOnly.id))
         assertEquals(shared, codex.getPost(shared.id))
         assertEquals(
             listOf(RecentPostSection.CODEX),
@@ -129,8 +129,8 @@ class RoomRecentsRepositoryTest {
 
         recents.clearWatchedPosts(RecentPostSection.CODEX)
         assertEquals(shared, codex.getPost(shared.id))
-        codex.deleteCodexForUndo(codexId)
-        assertNull(codex.getPost(shared.id))
+        codex.deleteCodex(codexId)
+        assertEquals(shared, codex.getPost(shared.id))
     }
 
     @Test fun `same post retains independent watched and codex memberships`() = runTest {
@@ -324,7 +324,6 @@ private fun recentQuery(tag: String) = Query(
     excludeTerms = emptyList(),
     sort = SortMode.NEWEST,
     dateRange = null,
-    minScore = null,
 )
 
 private fun recentPost(id: String) = Post(

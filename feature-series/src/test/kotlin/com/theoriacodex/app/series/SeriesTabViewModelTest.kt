@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import androidx.lifecycle.SavedStateHandle
@@ -26,6 +27,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import com.theoriacodex.domain.model.SourceKey
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -429,6 +431,7 @@ class SeriesTabViewModelTest {
         viewModel.filterFollowing("blue")
 
         viewModel.searchAllSources()
+        runCurrent()
         val state = viewModel.state.value
         assertEquals(Triple(SeriesView.BROWSE, "", "blue"), Triple(state.view, state.followingQuery, state.searchQuery))
         assertEquals("Results of both kinds show", null, state.kind)
@@ -476,134 +479,70 @@ class SeriesTabViewModelTest {
         viewModel.filterFollowing("saga")
         assertEquals(LibraryShow.NOT_STARTED, kept.options.show)
 
+        runCurrent()
+        assertEquals(SeriesKind.ANIME, viewModel.state.value.kind)
+
         viewModel.showAllFollowing()
+        runCurrent()
         val state = viewModel.state.value
         assertEquals(LibraryOptions(LibrarySort.TITLE.choice(), LibraryShow.ALL), kept.options)
         assertEquals(Triple(null, "", LibraryShow.ALL), Triple(state.kind, state.followingQuery, state.library.show))
     }
 
     @Test
-    fun openingDedicatedSearchFromGlobalSearchReusesLoadedResultsAndPreservesGlobalSearch() = runTest {
+    fun aSourceOpenedFromGlobalSearchShowsTheResultsAlreadyLoadedWithoutAskingAgain_adr_0164() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val first = Answering("custom_mihon_7", pages = 2, language = "en")
         val second = Answering("custom_mihon_8", pages = 1, language = "es-419")
-        val viewModel = SeriesTabViewModel(NothingStored, { listOf(first, second) }) { _, _ -> NOTHING_CHECKED }
+        val handover = SourceResultsHandover()
+        val viewModel = SeriesTabViewModel(NothingStored, { listOf(first, second) }, handover = handover) { _, _ -> NOTHING_CHECKED }
         advanceUntilIdle()
-
         viewModel.search("reincarnation")
         advanceUntilIdle()
         assertEquals(1, first.searchedWith.size)
 
-        viewModel.openDedicatedSearch(first.key)
+        var opened: Pair<SourceKey, String>? = null
+        viewModel.openSource(first.key) { key, query -> opened = key to query }
+        assertEquals(first.key to "reincarnation", opened)
+        val results = SeriesGenreViewModel(first.key, null, NothingStored, { listOf(first, second) }, query = "reincarnation", handover = handover)
         advanceUntilIdle()
 
-        val dedicated = viewModel.state.value.dedicated!!
-        assertEquals(first.key, dedicated.source.key)
-        assertEquals("Fake", dedicated.source.sourceName)
-        assertEquals("en", dedicated.source.language)
-        assertEquals(BrowseKind.Filtered("reincarnation", emptyList(), changed = 0), dedicated.kind)
+        val shown = results.state.value.results!!
+        assertEquals(BrowseKind.Filtered("reincarnation", emptyList(), changed = 0), shown.kind)
+        assertEquals(listOf("/found"), (shown.source.listing as SeriesListing.Loaded).series.map { it.id.address })
         assertEquals(1, first.searchedWith.size)
-        assertEquals(listOf("/found"), (dedicated.source.listing as SeriesListing.Loaded).series.map { it.id.address })
-
-        viewModel.dedicatedMore()
-        advanceUntilIdle()
-        val paged = viewModel.state.value.dedicated!!.source.listing as SeriesListing.Loaded
-        assertEquals(listOf("/found", "/found2"), paged.series.map { it.id.address })
-
-        viewModel.closeDedicatedSearch()
-        assertEquals(null, viewModel.state.value.dedicated)
         assertEquals(2, viewModel.state.value.search?.size)
+
+        results.more()
+        advanceUntilIdle()
+        assertEquals(listOf("/found", "/found2"), (results.state.value.results!!.source.listing as SeriesListing.Loaded).series.map { it.id.address })
     }
 
     @Test
-    fun dedicatedSearchSupportsQueryEditingSwitchingKindsAndFiltersWithoutAlteringBrowse() = runTest {
+    fun aSourceScreenWithNothingHandedOverAsksTheSourceItself_adr_0164() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val defaults = listOf(SeriesFilter.Check("Completed", false))
-        val chosen = listOf(SeriesFilter.Check("Completed", true))
-        val source = Answering().apply { offered = { defaults } }
-        val viewModel = SeriesTabViewModel(NothingStored, { listOf(source) }) { _, _ -> NOTHING_CHECKED }
+        val source = Answering()
+        val handover = SourceResultsHandover()
+        val viewModel = SeriesTabViewModel(NothingStored, { listOf(source) }, handover = handover) { _, _ -> NOTHING_CHECKED }
         advanceUntilIdle()
         viewModel.search("reincarnation")
         advanceUntilIdle()
+        viewModel.openSource(source.key) { _, _ -> }
 
-        viewModel.openDedicatedSearch(source.key)
+        val rebuilt = SeriesGenreViewModel(source.key, null, NothingStored, { listOf(source) }, query = "reincarnation", handover = SourceResultsHandover())
         advanceUntilIdle()
+        assertEquals(2, source.searchedWith.size)
+        assertTrue(rebuilt.state.value.results!!.source.listing is SeriesListing.Loaded)
 
-        viewModel.openFilters()
+        SeriesGenreViewModel(source.key, null, NothingStored, { listOf(source) }, query = "other", handover = handover)
         advanceUntilIdle()
-        viewModel.editFilters { it.copy(text = "solo", draft = chosen) }
-        viewModel.searchSource()
-        advanceUntilIdle()
+        assertEquals(3, source.searchedWith.size)
+        assertEquals(null, handover.take(source.key, "reincarnation"))
 
-        assertEquals(BrowseKind.Filtered("solo", chosen, changed = 1), viewModel.state.value.dedicated?.kind)
-        assertEquals(BrowseKind.Popular, viewModel.state.value.browseKind)
-
-        viewModel.searchDedicated("tower")
-        advanceUntilIdle()
-        assertEquals(BrowseKind.Filtered("tower", chosen, changed = 1), viewModel.state.value.dedicated?.kind)
-
-        viewModel.chooseDedicated(BrowseKind.Latest)
-        advanceUntilIdle()
-        assertEquals(BrowseKind.Latest, viewModel.state.value.dedicated?.kind)
-        assertEquals(listOf("latest"), (viewModel.state.value.dedicated?.source?.listing as SeriesListing.Loaded).series.map { it.title })
-
-        viewModel.searchDedicated("")
-        advanceUntilIdle()
-        assertEquals(BrowseKind.Popular, viewModel.state.value.dedicated?.kind)
-    }
-
-    @Test
-    fun dedicatedSearchClosesWhenItsSourceIsTurnedOff() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        var offered = listOf(Answering("custom_mihon_7"), Answering("custom_mihon_8"))
-        val changed = MutableStateFlow(0)
-        val viewModel = SeriesTabViewModel(NothingStored, { offered }, changed) { _, _ -> NOTHING_CHECKED }
-        advanceUntilIdle()
-        viewModel.search("reincarnation")
-        advanceUntilIdle()
-        viewModel.openDedicatedSearch(offered[1].key)
-        advanceUntilIdle()
-        assertEquals(offered[1].key, viewModel.state.value.dedicated?.source?.key)
-
-        offered = listOf(offered[0])
-        changed.value = 1
-        advanceUntilIdle()
-        assertEquals(null, viewModel.state.value.dedicated)
-    }
-
-    @Test
-    fun openGenreSearchAppliesMatchingGenreFilterOrFallsBackToSourceTextSearch() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val source = Answering("custom_mihon_1").apply {
-            offered = {
-                listOf(
-                    SeriesFilter.Group(
-                        "Genres",
-                        listOf(
-                            SeriesFilter.TriState("Fantasy", Inclusion.IGNORE),
-                            SeriesFilter.Check("Action", checked = false),
-                        ),
-                    ),
-                )
-            }
-        }
-        val viewModel = SeriesTabViewModel(NothingStored, { listOf(source) }) { _, _ -> NOTHING_CHECKED }
-        advanceUntilIdle()
-
-        viewModel.openGenreSearch(source.key, "fantasy")
-        advanceUntilIdle()
-
-        val filtered = viewModel.state.value.dedicated?.kind as BrowseKind.Filtered
-        assertEquals("", filtered.text)
-        assertEquals(1, filtered.changed)
-        val group = filtered.filters.single() as SeriesFilter.Group
-        assertEquals(Inclusion.INCLUDE, (group.filters.first() as SeriesFilter.TriState).state)
-
-        viewModel.openGenreSearch(source.key, "Mecha")
-        advanceUntilIdle()
-        val fallback = viewModel.state.value.dedicated?.kind as BrowseKind.Filtered
-        assertEquals("Mecha", fallback.text)
-        assertEquals(0, fallback.changed)
+        viewModel.openSource(source.key) { _, _ -> }
+        viewModel.search("tower")
+        viewModel.openSource(source.key) { _, _ -> }
+        assertEquals(null, handover.take(source.key, "reincarnation"))
     }
 
     private fun TestScope.searchFor(viewModel: SeriesTabViewModel, text: String) {

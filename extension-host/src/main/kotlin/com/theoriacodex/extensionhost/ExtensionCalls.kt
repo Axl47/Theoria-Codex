@@ -11,6 +11,7 @@ import com.theoriacodex.domain.series.extensionSeriesStatus
 import com.theoriacodex.domain.series.hasUrlScheme
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostUnavailableException
+import com.theoriacodex.sources.http.isRateLimitHold
 import eu.kanade.tachiyomi.network.HttpException
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -57,7 +58,7 @@ internal class ExtensionCalls(
                 else -> SourceFailureReason.NETWORK
             }
             error.isBrowserCheck() -> SourceFailureReason.BLOCKED
-            error is HostUnavailableException && error.kind == HostOutageKind.RATE_LIMITED -> SourceFailureReason.RATE_LIMITED
+            error.isRateLimitHold -> SourceFailureReason.RATE_LIMITED
             error is SocketTimeoutException || error is TimeoutCancellationException ||
                 error is InterruptedIOException && error.message == OKHTTP_CALL_TIMEOUT -> SourceFailureReason.TIMED_OUT
             error is IOException -> SourceFailureReason.NETWORK
@@ -95,10 +96,12 @@ internal suspend fun extensionFailure(error: Throwable): Throwable {
     return error
 }
 
-internal fun List<Throwable>.mostUseful(): Throwable? = firstOrNull { it.isBrowserCheck() } ?: firstOrNull()
+internal fun List<Throwable>.mostUseful(): Throwable? = firstOrNull { it.isBrowserCheck() } ?: firstOrNull { it.isRateLimitHold } ?: firstOrNull()
 
-internal fun Throwable.isBrowserCheck(): Boolean =
-    generateSequence(this) { it.cause }.any { it is HostUnavailableException && it.kind == HostOutageKind.CHALLENGE }
+internal fun Throwable.isBrowserCheck(): Boolean = isHostUnavailable(HostOutageKind.CHALLENGE)
+
+private fun Throwable.isHostUnavailable(kind: HostOutageKind): Boolean =
+    generateSequence(this) { it.cause }.any { it is HostUnavailableException && it.kind == kind }
 
 internal fun <T> recentlyListed(): MutableMap<String, T> = Collections.synchronizedMap(
     object : LinkedHashMap<String, T>() {
@@ -144,10 +147,17 @@ internal fun extensionAcceptsAddress(address: String, baseUrl: String?): Boolean
             target.host.removePrefix("www.").equals(base.host.removePrefix("www."), ignoreCase = true)
     }
     if (address.startsWith("//") || address.startsWith("@")) return false
-    if (base == null) return true
+    if (base == null || isBareId(address) && endsInWord(base.host)) return true
     val joined = (baseUrl + address).toHttpUrlOrNull() ?: return false
     return joined.hasNoCredentials() && joined.host.equals(base.host, ignoreCase = true)
 }
+
+private fun isBareId(address: String): Boolean = BARE_ID_CHARS.matches(address) && address.any(Char::isDigit)
+
+private fun endsInWord(host: String): Boolean =
+    '.' in host && host.substringAfterLast('.').let { it.isNotEmpty() && it.all(Char::isLetter) }
+
+private val BARE_ID_CHARS = Regex("[A-Za-z0-9_-]+")
 
 private fun HttpUrl.hasNoCredentials(): Boolean = username.isEmpty() && password.isEmpty()
 

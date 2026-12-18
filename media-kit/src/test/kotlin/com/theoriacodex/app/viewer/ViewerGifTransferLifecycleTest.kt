@@ -16,7 +16,6 @@ import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.gif.GifFrameIndex
 import com.theoriacodex.app.media.gif.GifInput
 import com.theoriacodex.app.media.gif.randomGif
-import com.theoriacodex.app.media.spool.PreparedGifFile
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolView
 import java.io.File
@@ -64,7 +63,7 @@ class ViewerGifTransferLifecycleTest {
                 val threw = CountDownLatch(1)
                 val liveView = AtomicReference(SpoolView(1L, gifA.size.toLong(), gifA.size.toLong(), null))
                 val views = MutableStateFlow(liveView.get())
-                val complete = CompletableDeferred<PreparedGifFile>()
+                val complete = CompletableDeferred<File>()
                 val shown = CopyOnWriteArrayList<StreamedViewerGif?>()
                 val stream = ViewerGifStream(
                     path = MediaStartPath.NETWORK,
@@ -79,7 +78,7 @@ class ViewerGifTransferLifecycleTest {
                         }
                         copyPrefix(gifB, view, position, buffer, offset, length)
                     },
-                    awaitPreparedGif = { complete.await() },
+                    awaitFile = { complete.await().asCompleteViewerGif() },
                     clock = { 0L },
                 )
                 val load = async { streamDecoded(stream, MutableStateFlow(true), start = null, show = shown::add) { it } }
@@ -94,7 +93,7 @@ class ViewerGifTransferLifecycleTest {
 
                 views.value = nextView
                 val bFile = temporary.newFile("s56-b.gif").apply { writeBytes(gifB) }
-                complete.complete(PreparedGifFile(bFile, playsFromFile = false))
+                complete.complete(bFile)
                 while (shown.lastOrNull()?.transferId != 2L || shown.lastOrNull()?.timeline?.value?.complete != true) {
                     kotlinx.coroutines.delay(POLL_MS)
                 }
@@ -108,7 +107,7 @@ class ViewerGifTransferLifecycleTest {
                     currentView = { liveViews.value },
                     views = liveViews,
                     readSpool = { _, _, _, _, _ -> throw IOException("live index unreadable") },
-                    awaitPreparedGif = { CompletableDeferred<PreparedGifFile>().await() },
+                    awaitFile = { CompletableDeferred<CompleteViewerGif>().await() },
                     clock = { 0L },
                 )
                 val failed = runCatching { streamDecoded(failing, MutableStateFlow(true), start = null, show = {}) { it } }
@@ -139,7 +138,7 @@ class ViewerGifTransferLifecycleTest {
                         }
                         copyPrefix(gifA, view, position, buffer, offset, length)
                     },
-                    awaitPreparedGif = { CompletableDeferred<PreparedGifFile>().await() },
+                    awaitFile = { CompletableDeferred<CompleteViewerGif>().await() },
                     io = StandardTestDispatcher(testScheduler),
                     clock = { 0L },
                 )
@@ -167,7 +166,7 @@ class ViewerGifTransferLifecycleTest {
         val corrupt = gifA.copyOf().also { bytes -> secondFrameLzw(bytes).let { bytes[it] = ALL_BITS; bytes[it + 1] = ALL_BITS } }
         val file = temporary.newFile("rejected.gif").apply { writeBytes(corrupt) }
         val views = MutableStateFlow(SpoolView(1L, corrupt.size - 1L, corrupt.size.toLong(), null))
-        val ready = CompletableDeferred<PreparedGifFile>()
+        val ready = CompletableDeferred<File>()
         var rejected = WeakReference<StreamedViewerGif>(null)
         var releasedWhenReading: Boolean? = null
         val observed = object : File(file.path) {
@@ -181,7 +180,7 @@ class ViewerGifTransferLifecycleTest {
             currentView = { views.value },
             views = views,
             readSpool = { view, position, buffer, offset, length -> copyPrefix(corrupt, view, position, buffer, offset, length) },
-            awaitPreparedGif = { ready.await() },
+            awaitFile = { ready.await().asCompleteViewerGif() },
             io = StandardTestDispatcher(testScheduler),
             clock = { 0L },
         )
@@ -197,7 +196,7 @@ class ViewerGifTransferLifecycleTest {
         assertFalse("the load must still hold the rejected player while the download is open", isCollected(rejected))
 
         views.value = views.value.copy(contiguousPrefix = corrupt.size.toLong(), outcome = SpoolOutcome.Complete)
-        ready.complete(PreparedGifFile(observed, playsFromFile = false))
+        ready.complete(observed)
 
         assertEquals(corrupt.size, checkNotNull(load.await()).value.size)
         assertEquals(true, releasedWhenReading)
@@ -220,7 +219,7 @@ class ViewerGifTransferLifecycleTest {
                             release.await(TIMEOUT_S, TimeUnit.SECONDS)
                             throw IOException("read failed during cancellation")
                         },
-                        awaitPreparedGif = { CompletableDeferred<PreparedGifFile>().await() },
+                        awaitFile = { CompletableDeferred<CompleteViewerGif>().await() },
                         clock = { 0L },
                     )
                     var outcome: Result<ViewerGifDecoded<ByteArray>?>? = null
@@ -255,7 +254,7 @@ class ViewerGifTransferLifecycleTest {
             val display = ViewerGifRecord(start)
             var liveView = SpoolView(1L, corrupt.size.toLong(), corrupt.size.toLong() + 32, null)
             val views = MutableStateFlow(liveView)
-            val complete = CompletableDeferred<PreparedGifFile>()
+            val complete = CompletableDeferred<File>()
             val shown = mutableListOf<StreamedViewerGif?>()
             var unreadable = false
             val stream = ViewerGifStream(
@@ -267,7 +266,7 @@ class ViewerGifTransferLifecycleTest {
                     val bytes = if (view.transferId == 1L) corrupt else gifB
                     copyPrefix(bytes, view, position, buffer, offset, length)
                 },
-                awaitPreparedGif = { complete.await() },
+                awaitFile = { complete.await().asCompleteViewerGif() },
                 io = dispatcher,
                 clock = { testScheduler.currentTime },
             )
@@ -286,7 +285,7 @@ class ViewerGifTransferLifecycleTest {
 
             views.value = nextView
             val bFile = temporary.newFile("self1-b.gif").apply { writeBytes(gifB) }
-            complete.complete(PreparedGifFile(bFile, playsFromFile = false))
+            complete.complete(bFile)
             runCurrent()
 
             assertTrue(load.isActive)
@@ -296,7 +295,7 @@ class ViewerGifTransferLifecycleTest {
 
             val readViews = MutableStateFlow(SpoolView(1L, gifA.size.toLong(), gifA.size.toLong() + 32, null))
             val readShown = mutableListOf<StreamedViewerGif?>()
-            val readComplete = CompletableDeferred<PreparedGifFile>()
+            val readComplete = CompletableDeferred<File>()
             val readStream = ViewerGifStream(
                 path = MediaStartPath.NETWORK,
                 currentView = { readViews.value },
@@ -306,7 +305,7 @@ class ViewerGifTransferLifecycleTest {
                     val bytes = if (view.transferId == 1L) gifA else gifB
                     copyPrefix(bytes, view, position, buffer, offset, length)
                 },
-                awaitPreparedGif = { readComplete.await() },
+                awaitFile = { readComplete.await().asCompleteViewerGif() },
                 io = dispatcher,
                 clock = { testScheduler.currentTime },
             )
@@ -317,7 +316,7 @@ class ViewerGifTransferLifecycleTest {
             assertNull(played.decodeFrame(0))
             assertTrue(played.failure.value is IOException)
             readViews.value = SpoolView(2L, gifB.size.toLong(), gifB.size.toLong(), SpoolOutcome.Complete)
-            readComplete.complete(PreparedGifFile(bFile, playsFromFile = false))
+            readComplete.complete(bFile)
             runCurrent()
 
             assertTrue(readLoad.isActive)
@@ -335,7 +334,7 @@ class ViewerGifTransferLifecycleTest {
                     if (unreadable) throw IOException("live raster disk error")
                     copyPrefix(gifA, view, position, buffer, offset, length)
                 },
-                awaitPreparedGif = { CompletableDeferred<PreparedGifFile>().await() },
+                awaitFile = { CompletableDeferred<CompleteViewerGif>().await() },
                 io = dispatcher,
                 clock = { testScheduler.currentTime },
             )
@@ -355,7 +354,7 @@ class ViewerGifTransferLifecycleTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             var live = SpoolView(1L, endOfFrame(gifA, 1), gifA.size.toLong() + 64, null)
             val views = MutableStateFlow(live)
-            val complete = CompletableDeferred<PreparedGifFile>()
+            val complete = CompletableDeferred<File>()
             val shown = mutableListOf<StreamedViewerGif?>()
             val stream = ViewerGifStream(
                 path = MediaStartPath.NETWORK,
@@ -365,7 +364,7 @@ class ViewerGifTransferLifecycleTest {
                     val bytes = if (view.transferId == 1L) gifA else gifB
                     copyPrefix(bytes, view, position, buffer, offset, length)
                 },
-                awaitPreparedGif = { complete.await() },
+                awaitFile = { complete.await().asCompleteViewerGif() },
                 io = dispatcher,
                 clock = { testScheduler.currentTime },
             )
@@ -403,14 +402,14 @@ class ViewerGifTransferLifecycleTest {
             val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { testScheduler.currentTime }, log = MediaTimingLog(), trace = SilentTrace)
             val pages = MutableStateFlow(false)
             val views = MutableStateFlow(SpoolView(1L, endOfFrame(steady, 7), steady.size.toLong(), null))
-            val complete = CompletableDeferred<PreparedGifFile>()
+            val complete = CompletableDeferred<File>()
             val shown = mutableListOf<StreamedViewerGif?>()
             val stream = ViewerGifStream(
                 path = MediaStartPath.NETWORK,
                 currentView = { views.value },
                 views = views,
                 readSpool = { view, position, buffer, offset, length -> copyPrefix(steady, view, position, buffer, offset, length) },
-                awaitPreparedGif = { complete.await() },
+                awaitFile = { complete.await().asCompleteViewerGif() },
                 io = dispatcher,
                 clock = { testScheduler.currentTime },
             )
@@ -459,7 +458,7 @@ class ViewerGifTransferLifecycleTest {
                 var movesDuringRead: Long? = null
                 var failedReads = 0
                 val views = MutableStateFlow(live)
-                val complete = CompletableDeferred<PreparedGifFile>()
+                val complete = CompletableDeferred<File>()
                 val shown = mutableListOf<StreamedViewerGif?>()
                 val writers = LinkedHashMap<StreamedViewerGif, ViewerGifWriter>()
                 fun replacement(bytes: ByteArray): SpoolView {
@@ -483,7 +482,7 @@ class ViewerGifTransferLifecycleTest {
                         }
                         copyPrefix(currentBytes, view, position, buffer, offset, length)
                     },
-                    awaitPreparedGif = { complete.await() },
+                    awaitFile = { complete.await().asCompleteViewerGif() },
                     idleTimeoutMs = RANDOM_IDLE_MS,
                     io = dispatcher,
                     clock = { testScheduler.currentTime },
@@ -571,7 +570,7 @@ class ViewerGifTransferLifecycleTest {
                         }
                         9 -> if (step >= STEPS_PER_SEED / 2 && !terminal) {
                             deliver(live.copy(contiguousPrefix = currentBytes.size.toLong(), outcome = SpoolOutcome.Complete))
-                            complete.complete(PreparedGifFile(readyFile, playsFromFile = false))
+                            complete.complete(readyFile)
                             idleElapsedMs = 0L
                         } else if (!terminal) {
                             val next = grown()

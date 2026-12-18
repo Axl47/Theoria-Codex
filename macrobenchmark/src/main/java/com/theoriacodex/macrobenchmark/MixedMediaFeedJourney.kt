@@ -30,9 +30,9 @@ internal fun UiDevice.completeFiveFeedJourney() {
     exerciseCurrentFeed("Search")
     clickDescription("For You")
     requireChangingMedia("For You deck", minimumVisible = 1)
-    clickDescription("Grid")
+    switchForYouView("Switch to grid")
     exerciseCurrentFeed("For You grid")
-    clickDescription("Deck")
+    switchForYouView("Switch to deck")
     clickDescription("Library")
     clickText("History")
     clickDescription("Filter History by section")
@@ -45,7 +45,7 @@ internal fun UiDevice.completeFiveFeedJourney() {
     clickDescription("Search")
     requireMovingFeedPreviews("Search before creator")
     findObjects(By.res(MEDIA_PATTERN)).first().longClick()
-    clickText("Benchmark creator")
+    clickDescription("Open Benchmark creator's profile")
     exerciseCurrentFeed("Creator Profile")
     pressBack()
     clickDescription("Library")
@@ -92,6 +92,12 @@ internal fun UiDevice.completeViewerSwipes(pages: Int) {
     }
     pressBack()
     requireMovingFeedPreviews("Search after Viewer swipes")
+}
+
+internal fun UiDevice.requireWatchedPosts(count: Int) {
+    check(wait(Until.hasObject(By.res(STATUS_TAG).descContains(" watched=$count ")), JOURNEY_TIMEOUT_MS) == true) {
+        "Viewer statistics did not record $count watched posts: ${findObject(By.res(STATUS_TAG))?.contentDescription}"
+    }
 }
 
 private fun UiDevice.exerciseCurrentFeed(label: String) {
@@ -210,6 +216,11 @@ private fun pixelsAdvanced(before: IntArray, after: IntArray): Boolean = before.
     kotlin.math.abs(Color.red(a) - Color.red(b)) + kotlin.math.abs(Color.green(a) - Color.green(b)) +
         kotlin.math.abs(Color.blue(a) - Color.blue(b)) > 30
 } >= 12
+
+private fun UiDevice.switchForYouView(option: String) {
+    clickDescription("View options")
+    clickText(option)
+}
 
 private fun UiDevice.clickDescription(label: String) {
     val item = wait(Until.findObject(By.desc(label)), JOURNEY_TIMEOUT_MS)

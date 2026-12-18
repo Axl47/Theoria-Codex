@@ -56,7 +56,7 @@ class StartupFeedDestinationTest {
         launch()
         compose.runOnIdle {
             assertFalse(stopped)
-            search.value = SearchUiState(restoration = SearchRestorationUiState.Failed("Failed"))
+            search.value = SearchUiState(restoration = SearchRestorationUiState.Failed)
         }
         compose.runOnIdle { assertTrue(stopped) }
     }

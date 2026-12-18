@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 class SearchedTermHistoryTest {
     @Test
@@ -25,7 +26,7 @@ class SearchedTermHistoryTest {
         val artistScope = FacetedSearchScope(SearchFacet.ARTIST, "artist")
         val adapter = FacetedAdapter(SourceKey.HITOMI, linkedSetOf(FacetedSearchScope.All, artistScope), emptyList(), emptyList())
         val statistics = InMemoryStatisticsRepository()
-        val coordinator = testSearchCoordinator(TestRegistry(listOf(adapter, TestAdapter(SourceKey.PIXIV))), statisticsRepository = statistics)
+        val coordinator = testSearchCoordinator(FakeRegistry(listOf(adapter, TestAdapter(SourceKey.PIXIV))), statisticsRepository = statistics)
         coordinator.initializeRoute()
         val artist = SearchTerm("najar", SearchFacet.ARTIST, "artist")
         val hitomi = SearchSourceScope.Single(SourceKey.HITOMI)
@@ -52,7 +53,7 @@ class SearchedTermHistoryTest {
         val alt = settings.addRecommendationProfile("Alt").profileId
         settings.setActiveProfile(DEFAULT_MAIN_PROFILE_ID)
         val statistics = InMemoryStatisticsRepository()
-        val coordinator = testSearchCoordinator(TestRegistry(listOf(TestAdapter(SourceKey.PIXIV))),
+        val coordinator = testSearchCoordinator(FakeRegistry(listOf(TestAdapter(SourceKey.PIXIV))),
             settingsRepository = settings, statisticsRepository = statistics)
         coordinator.initializeRoute()
         val pixiv = SearchSourceScope.Single(SourceKey.PIXIV)
@@ -70,7 +71,7 @@ class SearchedTermHistoryTest {
         val settings = InMemorySettingsRepository()
         val alt = settings.addRecommendationProfile("Alt").profileId
         settings.setActiveProfile(DEFAULT_MAIN_PROFILE_ID)
-        val coordinator = testSearchCoordinator(TestRegistry(listOf(TestAdapter(SourceKey.PIXIV))),
+        val coordinator = testSearchCoordinator(FakeRegistry(listOf(TestAdapter(SourceKey.PIXIV))),
             settingsRepository = settings, statisticsRepository = InMemoryStatisticsRepository())
         coordinator.initializeRoute()
         val pixiv = SearchSourceScope.Single(SourceKey.PIXIV)

@@ -1,8 +1,8 @@
 package com.theoriacodex.extensionhost
 
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.series.ExtensionChoiceStore
-import com.theoriacodex.domain.series.ExtensionChoices
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
 import com.theoriacodex.domain.series.NewExtensionRepo
@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.awaitSuccess
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -33,7 +34,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -52,6 +52,8 @@ class ExtensionCatalog(
 
     private val health = ExtensionHealth(health)
 
+    private val stored = StoredExtensionRepoList(choices)
+
     private val indexes = ConcurrentHashMap<String, Fetched>()
 
     private val installing = Mutex()
@@ -62,7 +64,7 @@ class ExtensionCatalog(
 
     override val changes: Flow<Unit> = changed
 
-    override suspend fun repos(): List<ExtensionRepo> = choices.choices().repos
+    override suspend fun repos(): List<ExtensionRepo> = stored.repos()
 
     override suspend fun add(repos: List<NewExtensionRepo>): Map<String, String> = withContext(Dispatchers.IO) {
         val problems = LinkedHashMap<String, String>()
@@ -75,34 +77,19 @@ class ExtensionCatalog(
         problems
     }
 
-    override suspend fun restore(repos: List<ExtensionRepo>): Map<String, String> {
-        val problems = LinkedHashMap<String, String>()
-        val accepted = LinkedHashMap<String, ExtensionRepo>()
-        for (repo in repos) {
-            val url = storedRepoAddress(repo.url)
-            val key = repo.signingKey.lowercase()
-            when {
-                !isHttps(url) -> problems[repo.url] = NOT_HTTPS
-                !key.matches(FINGERPRINT) -> problems[repo.url] = "Names no signing key"
-                else -> accepted.putIfAbsent(url, ExtensionRepo(url, repo.name.ifBlank { url }, key))
-            }
-        }
-        choices.update { current ->
-            val held = current.repos.mapTo(HashSet()) { it.url }
-            current.copy(repos = current.repos + accepted.values.filter { it.url !in held })
-        }
-        changed.tryEmit(Unit)
-        return problems
-    }
+    override suspend fun restore(repos: List<ExtensionRepo>): Map<String, String> =
+        stored.restore(repos).also { changed.tryEmit(Unit) }
 
     private suspend fun addOne(url: String, knownKey: String?) {
         if (!isHttps(url)) throw RepoProblem(NOT_HTTPS)
         val index = RepoReader.read(url, ::get)
         if (!index.signingKey.matches(FINGERPRINT)) throw RepoProblem("Names no signing key")
         if (knownKey != null && !knownKey.equals(index.signingKey, ignoreCase = true)) throw RepoProblem("Now signed with another key")
-        choices.update { current ->
-            if (current.repos.any { it.url == url }) current
-            else current.copy(repos = current.repos + ExtensionRepo(url, index.name.ifBlank { url }, index.signingKey))
+        saving {
+            choices.update { current ->
+                if (current.repos.any { it.url == url }) current
+                else current.copy(repos = current.repos + ExtensionRepo(url, index.name.ifBlank { url }, index.signingKey))
+            }
         }
         indexes[url] = Fetched(index, now())
     }
@@ -172,8 +159,12 @@ class ExtensionCatalog(
     override suspend fun uninstall(id: String) = installing.withLock {
         withContext(Dispatchers.IO) {
             val extension = packages().firstOrNull { it.id == id && it.origin == ExtensionOrigin.PRIVATE } ?: return@withContext
-            if (!extension.apk.delete()) return@withContext
-            withContext(NonCancellable) { commit { it.copy(trusted = it.trusted - extension.identity) } }
+            withContext(NonCancellable) {
+                choices.update { it.copy(trusted = it.trusted - extension.identity) }
+                val deleted = extension.apk.delete()
+                onChanged()
+                if (!deleted) throw IOException("${extension.apk.name} could not be deleted")
+            }
         }
     }
 
@@ -197,18 +188,15 @@ class ExtensionCatalog(
             if (problem != null) return problem
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
-                Files.move(download.toPath(), File(folder, "$packageName.apk").toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                commit { if (before == null) it.copy(trusted = it.trusted + (packageName to repo.signingKey)) else it }
+                if (before == null) saving { choices.update { it.copy(trusted = it.trusted + (packageName to repo.signingKey)) } }
+                val installed = File(folder, "$packageName.apk")
+                saving { Files.move(download.toPath(), installed.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }
+                onChanged()
             }
             return null
         } finally {
             download.delete()
         }
-    }
-
-    private suspend fun commit(change: (ExtensionChoices) -> ExtensionChoices) {
-        choices.update(change)
-        onChanged()
     }
 
     private suspend fun index(repo: ExtensionRepo, refresh: Boolean): Fetched {
@@ -236,7 +224,12 @@ class ExtensionCatalog(
     private suspend fun get(url: String): ByteArray = fetch(url, MAX_INDEX_BYTES) { readAtMost(it, MAX_INDEX_BYTES) }
 
     private suspend fun download(url: String, file: File) {
-        fetch(url, MAX_APK_BYTES) { input -> file.outputStream().use { output -> copyAtMost(input, output, MAX_APK_BYTES) } }
+        fetch(url, MAX_APK_BYTES) { input ->
+            SavingStream(saving { file.outputStream() }).use { output ->
+                copyAtMost(input, output, MAX_APK_BYTES)
+                output.sync()
+            }
+        }
     }
 
     private suspend fun <T> fetch(url: String, limit: Long, read: (InputStream) -> T): T = client.newCall(request(url)).awaitSuccess().use { response ->
@@ -255,10 +248,9 @@ class ExtensionCatalog(
         return request
     }
 
-    private fun isHttps(url: String) = url.toHttpUrlOrNull()?.isHttps == true
-
     private fun describe(error: Throwable): String = when (error) {
         is RepoProblem -> error.message.orEmpty()
+        is NotSaved -> NOT_SAVED.also { Diagnostics.report(LOG_AREA, "An extension repo or install could not be saved", error.cause) }
         is HttpException -> "Answered ${error.code}"
         is SerializationException, is IllegalArgumentException -> "Not an extension repo"
         is IOException -> "Couldn't reach it"
@@ -266,10 +258,10 @@ class ExtensionCatalog(
     }
 
     private companion object {
-        val FINGERPRINT = Regex("[0-9a-f]{64}")
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*")
         const val MAX_APK_BYTES = 64L * 1024 * 1024
-        const val NOT_HTTPS = "Not an https address"
+        const val NOT_SAVED = "Not saved. Try again."
+        const val LOG_AREA = "extensions"
         const val STALE_MS = 24L * 60 * 60 * 1000
         const val STALE_ON_METERED_MS = 7 * STALE_MS
     }
@@ -278,6 +270,24 @@ class ExtensionCatalog(
 private class Fetched(val index: RepoIndex, val atEpochMs: Long)
 
 internal class RepoProblem(message: String) : Exception(message)
+
+private class NotSaved(cause: IOException) : IOException(cause)
+
+private inline fun <T> saving(write: () -> T): T = try {
+    write()
+} catch (failure: IOException) {
+    throw NotSaved(failure)
+}
+
+private class SavingStream(private val file: FileOutputStream) : OutputStream() {
+    override fun write(b: Int) = saving { file.write(b) }
+
+    override fun write(b: ByteArray, off: Int, len: Int) = saving { file.write(b, off, len) }
+
+    fun sync() = saving { file.fd.sync() }
+
+    override fun close() = saving { file.close() }
+}
 
 internal const val TOO_LARGE = "Too large"
 

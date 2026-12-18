@@ -1,6 +1,7 @@
 package com.theoriacodex.app.search
 
 import com.theoriacodex.app.search.state.emptySearchQuery
+import com.theoriacodex.domain.model.NhentaiLanguageFilter
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
@@ -51,7 +52,7 @@ class CollapsedSearchContextTest {
 
     @Test
     fun `filter count includes query and route local filters`() {
-        val query = emptySearchQuery().copy(sort = SortMode.POPULAR, minScore = 10)
+        val query = emptySearchQuery().copy(sort = SortMode.POPULAR)
 
         assertEquals(
             5,

@@ -1,6 +1,5 @@
 package com.theoriacodex.app.search
 
-import com.theoriacodex.app.related.RelatedShelfBinding
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,11 +29,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.theoriacodex.uikit.R
-import com.theoriacodex.app.source.LocalSourceHealth
+import com.theoriacodex.app.related.RelatedShelfBinding
 import com.theoriacodex.app.search.state.SearchAction
+import com.theoriacodex.app.search.state.SearchRestorationUiState
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.app.search.state.SearchUiState
+import com.theoriacodex.app.source.LocalSourceHealth
+import com.theoriacodex.app.source.retryWhenVerified
+import com.theoriacodex.app.ui.ReportLaunchContent
+import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.components.DismissibleFailure
 import com.theoriacodex.app.ui.components.FeedContinueLoading
 import com.theoriacodex.app.ui.components.FeedLoadingState
@@ -42,12 +45,12 @@ import com.theoriacodex.app.ui.components.FeedPageDemandControl
 import com.theoriacodex.app.ui.components.FeedPostCard
 import com.theoriacodex.app.ui.components.FeedRelatedPostsShelf
 import com.theoriacodex.app.ui.components.TwoColumnProjectedPostStaggeredGrid
-import com.theoriacodex.app.source.retryWhenVerified
-import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.orchestration.SourceRunState
+import com.theoriacodex.uikit.R
 
 @Composable
 internal fun ColumnScope.SearchResultsBody(
@@ -88,12 +91,15 @@ internal fun ColumnScope.SearchResultsBody(
     when {
         state.loading && !state.retainsResultsWhileRefreshing -> FeedLoadingState(modifier = tapToClearFocus.fillMaxWidth())
         state.content.error != null && state.pageFailure == null -> {
+            ReportSearchDrawn(state.restoration)
             SearchFailureSurface(requireNotNull(state.content.error), state.content.statuses, retrySearch, tapToClearFocus)
         }
         feed.related.projection.entries.isEmpty() -> Box(modifier = tapToClearFocus) {
+            ReportSearchDrawn(state.restoration)
             SearchEmptyResults(state, feed, pageDemand, sourceAuthErrorMessage, outageNotices, retrySearch)
         }
         else -> Column(modifier = tapToClearFocus, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReportSearchDrawn(state.restoration)
             sourceAuthErrorMessage?.let { message ->
                 DismissibleFailure(message) { dismiss -> SourceAccountNotice(message, state.content.statuses, dismiss) }
             }
@@ -106,6 +112,12 @@ internal fun ColumnScope.SearchResultsBody(
             }
         }
     }
+}
+
+@Composable
+private fun ReportSearchDrawn(restoration: SearchRestorationUiState) {
+    val restored = restoration is SearchRestorationUiState.Restored || restoration is SearchRestorationUiState.Failed
+    ReportLaunchContent(TopLevelDestination.Search, drawn = restored)
 }
 
 @Composable

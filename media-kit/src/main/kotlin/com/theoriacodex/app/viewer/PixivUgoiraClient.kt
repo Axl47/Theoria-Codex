@@ -14,10 +14,10 @@ import com.theoriacodex.app.media.spool.SpoolOrigin
 import com.theoriacodex.app.media.spool.SpoolPolicy
 import com.theoriacodex.app.media.spool.SpoolRequest
 import com.theoriacodex.app.media.spool.SpoolRestartedException
+import com.theoriacodex.app.media.spool.failWhenIdle
 import com.theoriacodex.domain.coroutines.SharedFlights
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
-import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.pixiv.PixivAuthApi
@@ -78,8 +78,11 @@ class PixivUgoiraClient constructor(
     private val metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
     private val downloadClient: OkHttpClient = OkHttpClient(),
     private val admission: MediaAdmission = MediaAdmission.shared,
+    private val decodedCacheMaxBytes: Long = UGOIRA_DECODED_CACHE_MAX_BYTES,
     retiredArchiveDirectory: File? = null,
     archiveCacheMaxFiles: Int = UGOIRA_ARCHIVE_CACHE_MAX_FILES,
+    private val idleTimeoutMs: Long = UGOIRA_IDLE_TIMEOUT_MS,
+    trickleMs: Long = SpoolPolicy().trickleMs,
 ) {
     private val transport = PixivUgoiraTransport(downloadClient, tokenCoordinator)
     private val cacheLock = Any()
@@ -90,7 +93,7 @@ class PixivUgoiraClient constructor(
     private val spool = MediaSpool(
         File(archiveDirectory, "archives"),
         downloadClient,
-        SpoolPolicy(maxBytes = UGOIRA_MAX_COMPRESSED_BYTES),
+        SpoolPolicy(maxBytes = UGOIRA_MAX_COMPRESSED_BYTES, trickleMs = trickleMs),
         SpoolBudget(maxBytes = UGOIRA_ARCHIVE_CACHE_MAX_BYTES, maxFiles = archiveCacheMaxFiles, maxAgeMs = Long.MAX_VALUE),
         scope = loadScope,
         admission = admission,
@@ -105,7 +108,7 @@ class PixivUgoiraClient constructor(
         true,
     )
     private val loadFlights = mutableMapOf<UgoiraLoadKey, SharedUgoiraLoad>()
-    private val metadataFlights = SharedFlights<String, Pair<ParsedMetadata, PixivAuthTokens>>()
+    private val metadataFlights = SharedFlights<String, ParsedMetadata>()
     private var decodedCacheBytes = 0L
 
     init {
@@ -133,16 +136,16 @@ class PixivUgoiraClient constructor(
     ): Boolean = withContext(Dispatchers.IO) {
         runCatchingPreservingCancellation {
             if (offlineArchive(postId) != null) return@runCatchingPreservingCancellation
-            withCompleteDeadline {
-                withArchive(postId, role, hold) { lease, frames -> lease.discardingDamage { checkStructure(it, frames) } }
-            }
+            withArchive(postId, role, hold) { lease, frames -> lease.discardingDamage { checkStructure(it, frames) } }
         }.isSuccess
     }
 
     suspend fun sampleFrames(postId: String, count: Int, sizePx: Int, budget: NetworkBudget): FrameSample =
         withContext(Dispatchers.IO) {
             try {
-                val frames = offlineArchive(postId)?.let { (file, specs) -> sampleUgoiraFrames(file, specs, count, sizePx, verify = false) }
+                val frames = offlineArchive(postId)?.let { (file, specs) ->
+                    unlessDamaged { finalUnlessDamaged { sampleUgoiraFrames(file, specs, count, sizePx, verify = false) } }
+                }
                     ?: sampledSpoolArchive(postId, count, sizePx)
                     ?: downloadedFrames(postId, count, sizePx, budget)
                 frameSample(frames, failure = null)
@@ -153,23 +156,23 @@ class PixivUgoiraClient constructor(
 
     private suspend fun sampledSpoolArchive(postId: String, count: Int, sizePx: Int): List<Bitmap>? {
         val metadata = metadataStore.storedMetadata(postId) ?: return null
-        return spool.openIfComplete(ugoiraArchiveRequest(metadata.zipUrl, accessToken = "")) { lease ->
-            lease.discardingDamage { file ->
-                checkStructure(file, metadata.frames)
-                sampleUgoiraFrames(file, metadata.frames, count, sizePx, verify = true)
-            }
+        return spool.openIfComplete(ugoiraArchiveRequest(metadata.zipUrl)) { lease ->
+            lease.discardingDamage { file -> finalUnlessDamaged { sampleUgoiraFrames(file, metadata.frames, count, sizePx, verify = true) } }
         }
     }
 
-    private suspend fun downloadedFrames(postId: String, count: Int, sizePx: Int, budget: NetworkBudget): List<Bitmap> {
-        val (metadata, tokens) = fetchMetadataWithRetry(postId, tokenCoordinator.activeTokens())
+    private suspend fun downloadedFrames(postId: String, count: Int, sizePx: Int, budget: NetworkBudget): List<Bitmap> =
+        followingMovedArchive(postId, fetchMetadataWithRetry(postId), refetch = { fetchMetadataWithRetry(postId) }) { metadata ->
+            downloadedFrames(metadata, count, sizePx, budget)
+        }
+
+    private suspend fun downloadedFrames(metadata: ParsedMetadata, count: Int, sizePx: Int, budget: NetworkBudget): List<Bitmap> {
         val temporary = File.createTempFile("ugoira-sample", ".zip")
         try {
             val budgeted = PixivUgoiraTransport(downloadClient.newBuilder().addNetworkInterceptor(budget.interceptor).build(), tokenCoordinator)
-            withTimeoutOrNull(operationTimeoutMs) { budgeted.downloadZipWithRetry(metadata.zipUrl, tokens, temporary) }
-                ?: throw IOException("Pixiv animation download timed out")
+            withTimeoutOrNull(operationTimeoutMs) { budgeted.downloadZipWithRetry(metadata.zipUrl, temporary) }
+                ?: throw AnimationDownloadTimedOut()
             if (temporary.length() > budget.maxBytes) throw UgoiraArchiveTooLarge()
-            if (!isStructurallyValidArchive(temporary, metadata.frames)) throw InvalidUgoiraArchive()
             return try {
                 sampleUgoiraFrames(temporary, metadata.frames, count, sizePx, verify = true)
             } catch (_: IOException) {
@@ -277,10 +280,8 @@ class PixivUgoiraClient constructor(
 
     suspend fun copyArchiveForOffline(postId: String, destination: File) = withContext(Dispatchers.IO) {
         offlineArchive(postId)?.let { (file, frames) -> return@withContext writeOfflineCopy(file, frames, destination) }
-        withCompleteDeadline {
-            withArchive(postId, MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)) { lease, frames ->
-                lease.discardingDamage { writeOfflineCopy(it, frames, destination) }
-            }
+        withArchive(postId, MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)) { lease, frames ->
+            lease.discardingDamage { writeOfflineCopy(it, frames, destination) }
         }
     }
 
@@ -301,9 +302,6 @@ class PixivUgoiraClient constructor(
         val context = currentCoroutineContext()
         runInterruptible(Dispatchers.IO) { validateUgoiraArchive(archive, frames) { context.ensureActive() } }
     }
-
-    private suspend fun <T> withCompleteDeadline(block: suspend () -> T): T =
-        withTimeoutOrNull(UGOIRA_COMPLETE_TIMEOUT_MS) { block() } ?: throw IOException("Pixiv animation download timed out")
 
     suspend fun clearDisposableCache(): Boolean = withContext(Dispatchers.IO) {
         releaseMemoryCaches()
@@ -328,11 +326,26 @@ class PixivUgoiraClient constructor(
         publish: suspend (UgoiraPlayback) -> Unit,
     ): UgoiraPlayback = withContext(Dispatchers.IO) {
         offlineArchive(postId)?.let { (file, frames) ->
-            return@withContext ZipFileUgoiraFrames(file, verify = false).use { source -> decode(source, frames, sizeBucket, publish) }
+            unlessDamaged { ZipFileUgoiraFrames(file, verify = false).use { source -> decode(source, frames, sizeBucket, publish) } }
+                ?.let { return@withContext it }
         }
         retryingDamagedCache {
             withArchive(postId, role) { lease, frames -> decodeArchive(lease, frames, sizeBucket, publish) }
         }
+    }
+
+    private inline fun <T> finalUnlessDamaged(block: () -> T): T = try {
+        block()
+    } catch (damaged: UgoiraArchiveDamaged) {
+        throw damaged
+    } catch (_: IOException) {
+        throw InvalidUgoiraArchive()
+    }
+
+    private suspend fun <T> unlessDamaged(block: suspend () -> T): T? = try {
+        block()
+    } catch (_: UgoiraArchiveDamaged) {
+        null
     }
 
     private suspend fun <T> retryingDamagedCache(block: suspend () -> T): T = try {
@@ -375,18 +388,21 @@ class PixivUgoiraClient constructor(
         throw if (origin == SpoolOrigin.COMPLETE) CachedArchiveInvalid(damaged) else damaged
     }
 
-    private suspend fun openCompleteArchive(file: File, frames: List<UgoiraFrameSpec>): CompleteUgoiraFrames {
-        checkStructure(file, frames)
-        return ZipFileUgoiraFrames(file, verify = true)
-    }
+    private fun openCompleteArchive(file: File, frames: List<UgoiraFrameSpec>): CompleteUgoiraFrames =
+        ZipFileUgoiraFrames(openCheckedUgoiraZip(file, frames), verify = true)
 
     private suspend fun <T> SpoolLease.discardingDamage(block: suspend (File) -> T): T {
-        val file = awaitComplete()
+        val file = awaitCompleteWhileArriving()
         return try {
             block(file)
         } catch (damaged: UgoiraArchiveDamaged) {
             discardDamaged(damaged)
         }
+    }
+
+    private suspend fun SpoolLease.awaitCompleteWhileArriving(): File = coroutineScope {
+        val idle = launch { failWhenIdle(views, idleTimeoutMs, ::AnimationDownloadTimedOut) }
+        awaitComplete().also { idle.cancel() }
     }
 
     private suspend fun SpoolLease.discardArchive() = withContext(NonCancellable) { discard(view) }
@@ -396,13 +412,36 @@ class PixivUgoiraClient constructor(
         role: StateFlow<AdmissionRole>,
         hold: suspend () -> Unit = {},
         block: suspend (SpoolLease, List<UgoiraFrameSpec>) -> T,
+    ): T = followingMovedArchive(postId, archiveMetadata(postId, role), refetch = { admission.admitted(role) { fetchMetadataWithRetry(postId) } }) {
+        withArchiveAt(postId, it, role, hold, block)
+    }
+
+    private suspend fun <T> followingMovedArchive(
+        postId: String,
+        metadata: ParsedMetadata,
+        refetch: suspend () -> ParsedMetadata,
+        block: suspend (ParsedMetadata) -> T,
+    ): T = try {
+        block(metadata)
+    } catch (refused: MediaRefused) {
+        metadataStore.forget(postId, metadata.zipUrl)
+        block(refetch().takeIf { it.zipUrl != metadata.zipUrl } ?: throw refused)
+    }
+
+    private suspend fun <T> withArchiveAt(
+        postId: String,
+        metadata: ParsedMetadata,
+        role: StateFlow<AdmissionRole>,
+        hold: suspend () -> Unit,
+        block: suspend (SpoolLease, List<UgoiraFrameSpec>) -> T,
     ): T {
-        val (metadata, initialTokens) = archiveMetadata(postId, role)
         val key = archiveKey(metadata.zipUrl)
-        synchronized(metadataLock) { openArchives.merge(key, 1, Int::plus) }
         try {
-            synchronized(metadataLock) { metadataStore.persistMetadata(postId, metadata) }
-            return openArchive(metadata, initialTokens, role, hold, block)
+            synchronized(metadataLock) {
+                openArchives.merge(key, 1, Int::plus)
+                metadataStore.persistMetadata(postId, metadata)
+            }
+            return openArchive(metadata, role, hold, block)
         } finally {
             synchronized(metadataLock) { openArchives.computeIfPresent(key) { _, count -> (count - 1).takeIf { it > 0 } } }
         }
@@ -410,55 +449,25 @@ class PixivUgoiraClient constructor(
 
     private suspend fun <T> openArchive(
         metadata: ParsedMetadata,
-        initialTokens: PixivAuthTokens?,
         role: StateFlow<AdmissionRole>,
         hold: suspend () -> Unit,
         block: suspend (SpoolLease, List<UgoiraFrameSpec>) -> T,
-    ): T {
-        var tokens = initialTokens
-        var didRefreshAfterAuthFailure = false
-        repeat(UGOIRA_NETWORK_MAX_ATTEMPTS) { attempt ->
-            val failure = try {
-                return spool.open(ugoiraArchiveRequest(metadata.zipUrl, tokens?.accessToken.orEmpty()), role, hold = hold) { lease ->
-                    block(lease, metadata.frames)
-                }
-            } catch (failure: SpoolFailure) {
-                failure
-            }
-            val status = (failure as? SpoolFailure.Http)?.code
-            when {
-                failure is SpoolFailure.TooLarge -> throw UgoiraArchiveTooLarge()
-
-                failure.cause is InvalidUgoiraArchive -> throw failure
-
-                status == 401 || status == 403 -> {
-                    val current = tokens
-                    tokens = transport.tokensAfterAuthFailure(current, didRefreshAfterAuthFailure, status)
-                    didRefreshAfterAuthFailure = didRefreshAfterAuthFailure || current != null
-                }
-
-                attempt < UGOIRA_NETWORK_MAX_ATTEMPTS - 1 && status == null -> {
-                    delay(ugoiraRetryDelayMs(attempt))
-                }
-
-                status != null && refusesMedia(status) -> throw MediaRefused("Pixiv ugoira zip request failed ($status)")
-
-                else -> throw failure
-            }
-        }
-        throw IOException("Pixiv ugoira zip request failed (retry limit reached)")
+    ): T = try {
+        spool.open(ugoiraArchiveRequest(metadata.zipUrl), role, hold = hold) { lease -> block(lease, metadata.frames) }
+    } catch (failure: SpoolFailure.TooLarge) {
+        throw UgoiraArchiveTooLarge().apply { initCause(failure) }
+    } catch (failure: SpoolFailure.Http) {
+        throw if (refusesUgoira(failure.code)) MediaRefused("Pixiv ugoira zip request failed (${failure.code})") else failure
     }
 
-    private suspend fun archiveMetadata(postId: String, role: StateFlow<AdmissionRole>): Pair<ParsedMetadata, PixivAuthTokens?> {
-        val stored = metadataStore.storedMetadata(postId)
-        if (stored != null && isArchiveCached(stored.zipUrl)) return stored to null
-        val tokens = tokenCoordinator.activeTokens()
-        metadataStore.cachedMetadata(postId)?.let { return it to tokens }
-        return admission.admitted(role) { fetchMetadataWithRetry(postId, tokens) }
+    private suspend fun archiveMetadata(postId: String, role: StateFlow<AdmissionRole>): ParsedMetadata {
+        metadataStore.cachedMetadata(postId)?.let { return it }
+        metadataStore.storedMetadata(postId)?.takeIf { isArchiveCached(it.zipUrl) }?.let { return it }
+        return admission.admitted(role) { fetchMetadataWithRetry(postId) }
     }
 
     private suspend fun isArchiveCached(zipUrl: String): Boolean =
-        spool.openIfComplete(ugoiraArchiveRequest(zipUrl, accessToken = "")) { true } == true
+        spool.openIfComplete(ugoiraArchiveRequest(zipUrl)) { true } == true
 
     private suspend fun offlineArchive(postId: String): Pair<File, List<UgoiraFrameSpec>>? {
         val offline = offlineArchiveLookup(postId) ?: return null
@@ -472,23 +481,18 @@ class PixivUgoiraClient constructor(
     private suspend fun checkStructure(archive: File, frames: List<UgoiraFrameSpec>) =
         runInterruptible(Dispatchers.IO) { checkUgoiraArchiveStructure(archive, frames) }
 
-    private fun archiveKey(zipUrl: String): String = ugoiraArchiveRequest(zipUrl, accessToken = "").key
+    private fun archiveKey(zipUrl: String): String = ugoiraArchiveRequest(zipUrl).key
 
-    private suspend fun fetchMetadataWithRetry(
-        postId: String,
-        initialTokens: PixivAuthTokens,
-    ): Pair<ParsedMetadata, PixivAuthTokens> {
-        metadataStore.cachedMetadata(postId)?.let { cached -> return cached to initialTokens }
+    private suspend fun fetchMetadataWithRetry(postId: String): ParsedMetadata {
+        metadataStore.cachedMetadata(postId)?.let { return it }
         return metadataFlights.share(postId) {
-            metadataStore.cachedMetadata(postId)?.let { cached -> return@share cached to initialTokens }
-            val (response, tokens) = transport.withUgoiraAuthRetry("metadata", initialTokens, TextResponse::statusCode) { accessToken ->
+            metadataStore.cachedMetadata(postId)?.let { return@share it }
+            val response = transport.withUgoiraAuthRetry { accessToken ->
                 metadataFetcher?.let { fetch ->
                     runInterruptible(Dispatchers.IO) { fetch(postId, accessToken) }
                 } ?: transport.fetchMetadata(postId, accessToken)
             }
-            val parsed = metadataStore.parseMetadata(response.body)
-            metadataCache.put(postId, response.body)
-            parsed to tokens
+            metadataStore.parseMetadata(response.body).also { metadataCache.put(postId, response.body) }
         }
     }
 
@@ -501,15 +505,11 @@ class PixivUgoiraClient constructor(
         val destination = AnimationExportDestination(context)
         marker?.let { destination.findCompleted(it)?.let { uri -> return@withContext uri } }
         val fileName = ugoiraMp4FileName(postId = postId, title = title)
-        suspend fun save(archive: File, frames: List<UgoiraFrameSpec>): Uri {
-            checkContents(archive, frames)
-            return saveUgoiraMp4(destination, fileName, marker, archive, frames, encode)
-        }
-        offlineArchive(postId)?.let { (file, frames) -> return@withContext save(file, frames) }
+        suspend fun save(archive: File, frames: List<UgoiraFrameSpec>): Uri =
+            saveUgoiraMp4(destination, fileName, marker, archive, frames, encode)
+        offlineArchive(postId)?.let { (file, frames) -> unlessDamaged { save(file, frames) }?.let { return@withContext it } }
         retryingDamagedCache {
-            withArchive(postId, MutableStateFlow(AdmissionRole.ACTIVE)) { lease, frames ->
-                lease.discardingDamage { save(it, frames) }
-            }
+            withArchive(postId, MutableStateFlow(AdmissionRole.ACTIVE)) { lease, frames -> lease.discardingDamage { save(it, frames) } }
         }
     }
 
@@ -517,12 +517,12 @@ class PixivUgoiraClient constructor(
         synchronized(cacheLock) {
             if (!playback.isComplete) return
             val weight = playback.allocationBytes
-            if (weight > UGOIRA_DECODED_CACHE_MAX_BYTES) return
+            if (weight > decodedCacheMaxBytes) return
             playbackCache.put(key, playback.copy(streamed = false))?.let { previous ->
                 decodedCacheBytes -= previous.allocationBytes
             }
             decodedCacheBytes += weight
-            while (decodedCacheBytes > UGOIRA_DECODED_CACHE_MAX_BYTES) {
+            while (decodedCacheBytes > decodedCacheMaxBytes) {
                 val eldestKey = playbackCache.entries.firstOrNull()?.key ?: break
                 playbackCache.remove(eldestKey)?.let { removed ->
                     decodedCacheBytes -= removed.allocationBytes
@@ -564,11 +564,13 @@ private class SharedUgoiraLoad(
 )
 
 private const val UGOIRA_ARCHIVE_CACHE_MAX_FILES = 128
-private const val UGOIRA_COMPLETE_TIMEOUT_MS = 120_000L
+internal const val UGOIRA_IDLE_TIMEOUT_MS = 120_000L
 internal const val UGOIRA_DECODED_CACHE_MAX_BYTES = 96L * 1024L * 1024L
 internal const val UGOIRA_ARCHIVE_CACHE_MAX_BYTES = 512L * 1024L * 1024L
 
 private class InvalidUgoiraArchive : UnreadableMedia("Pixiv ugoira archive is invalid")
+
+internal class AnimationDownloadTimedOut : IOException("Pixiv animation download timed out")
 
 private class CachedArchiveInvalid(cause: IOException) : IOException(cause.message, cause)
 
@@ -577,8 +579,7 @@ fun ugoiraRole(sizeBucket: UgoiraSizeBucket, active: Boolean): AdmissionRole = w
     UgoiraSizeBucket.VIEWER -> if (active) AdmissionRole.ACTIVE else AdmissionRole.NEXT_SWIPE
 }
 
-internal fun ugoiraArchiveRequest(zipUrl: String, accessToken: String): SpoolRequest =
-    SpoolRequest(zipUrl, ugoiraRequestHeaders(accessToken), unkeyedHeaders = setOf(UGOIRA_AUTHORIZATION_HEADER))
+internal fun ugoiraArchiveRequest(zipUrl: String): SpoolRequest = SpoolRequest(zipUrl, UGOIRA_ARCHIVE_HEADERS)
 
 private fun checkZipSignature(file: File) {
     val signature = ByteArray(ZIP_SIGNATURE.size)

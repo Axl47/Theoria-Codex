@@ -24,8 +24,10 @@ internal class FixtureSeriesSource(
 
     override suspend fun popular(page: Int) = SeriesPage(listOf(series), hasNextPage = false)
 
-    override suspend fun search(text: String, page: Int, filters: List<SeriesFilter>) =
-        SeriesPage(listOf(series).filter { it.title.contains(text, ignoreCase = true) }, hasNextPage = false)
+    override suspend fun search(text: String, page: Int, filters: List<SeriesFilter>): SeriesPage {
+        FixtureSeries.searches.incrementAndGet()
+        return SeriesPage(listOf(series).filter { it.title.contains(text, ignoreCase = true) }, hasNextPage = false)
+    }
 
     override suspend fun details(series: Series) = series
 

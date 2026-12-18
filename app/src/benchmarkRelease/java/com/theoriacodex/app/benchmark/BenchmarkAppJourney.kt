@@ -1,6 +1,7 @@
 package com.theoriacodex.app.benchmark
 
 import android.content.Context
+import android.os.FileObserver
 import android.os.Trace
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import com.theoriacodex.app.di.TheoriaAppContainer
 import com.theoriacodex.app.fixtures.AgedStatistics
 import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.JourneyNoNetworkHttpClient
+import com.theoriacodex.app.fixtures.series.FixtureSeries
 import com.theoriacodex.app.media.MediaDurationState
 import com.theoriacodex.app.media.mediaDurationKey
 import com.theoriacodex.app.network.AppHttpClients
@@ -33,8 +35,10 @@ import com.theoriacodex.app.ui.TheoriaAppContent
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.TextResponse
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
+import com.theoriacodex.data.repository.DATASTORE_STATISTICS_FILE_NAME
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.Post
@@ -53,7 +57,9 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
@@ -68,10 +74,13 @@ internal class BenchmarkAppJourney private constructor(
     val posts: List<Post>,
     val transport: BenchmarkByteTransport,
     private val storage: File,
+    val watched: Flow<Long>,
+    private val statisticsWrites: FileObserver,
 ) : AutoCloseable {
     val sessionId = storage.name
 
     override fun close() {
+        statisticsWrites.stopWatching()
         fixture.close()
         storage.deleteRecursively()
     }
@@ -81,15 +90,19 @@ internal class BenchmarkAppJourney private constructor(
             context: Context,
             scope: CoroutineScope,
             agedStatistics: Boolean = false,
+            withSeries: Boolean = false,
         ): BenchmarkAppJourney = withContext(Dispatchers.IO) {
             val storage = File(context.cacheDir, "benchmark-journey-${System.nanoTime()}").apply { mkdirs() }
             if (agedStatistics) AgedStatistics.write(storage)
             val mediaUri = "android.resource://${context.packageName}/${R.raw.benchmark_motion}"
-            val transport = BenchmarkByteTransport(mediaUri, context.resources.openRawResource(R.raw.benchmark_motion).use { it.readBytes() })
+            val motion = context.resources.openRawResource(R.raw.benchmark_motion).use { it.readBytes() }
+            val transport = BenchmarkByteTransport(mediaUri, motion)
             val posts = journeyPosts(context, agedStatistics)
+            val episodeVideo = if (withSeries) storage.resolve("series-episode.mp4").apply { writeBytes(motion) } else null
             val fixture = JourneyAppContainer(context, storage, mapOf(SourceKey.PIXIV to posts), scope,
-                pageSize = 12, httpClient = transport, realWriteTimers = true)
+                pageSize = 12, httpClient = transport, realWriteTimers = true, episodeVideo = episodeVideo)
             fixture.awaitReady()
+            fixture.series?.repository?.setReadingMode(FixtureSeries.manga.id, GalleryReadingMode.VERTICAL)
             fixture.sources.accounts.savePixivTokens(PixivAuthTokens("offline-fixture", "offline-fixture", Long.MAX_VALUE))
             val ugoira = PixivUgoiraClient(
                 fixture.sources.accounts, JourneyNoNetworkHttpClient, archiveDirectory = storage.resolve("ugoira"),
@@ -105,14 +118,18 @@ internal class BenchmarkAppJourney private constructor(
             fixture.workflows.likesCodexSync.toggle(profile, posts.first(), listOf("benchmark"))
             val codexId = profileScopedCodexId(profile.profileId, "benchmark")
             fixture.content.ensureCodex(codexId, BENCHMARK_COLLECTION_NAME)
-            fixture.content.addItems(codexId, posts)
+            fixture.content.addItems(codexId, posts.map(::codexCopy))
             posts.asReversed().forEach { post ->
                 fixture.data.recentsRepository.recordWatchedPost(post, ViewerStreamSource.SEARCH, "benchmark")
             }
-            val query = Query(QueryMode.Source(SourceKey.PIXIV), emptyList<String>(), emptyList(), SortMode.NEWEST, null, null)
+            val query = Query(QueryMode.Source(SourceKey.PIXIV), emptyList<String>(), emptyList(), SortMode.NEWEST, null)
             fixture.data.queryRepository.upsertAppliedQuery(modeKey(query.mode), query)
             fixture.data.queryRepository.upsertAppliedQuery(LAST_ACTIVE_QUERY_KEY, query)
-            BenchmarkAppJourney(fixture, container, posts, transport, storage)
+            val statistics = fixture.data.statisticsRepository.observeAllProfiles()
+                .map { it[profile.profileId]?.lifetime?.watchedPostCount ?: 0L }
+            val alreadyWatched = statistics.first()
+            val statisticsWrites = statisticsWriteTrace(storage).apply { startWatching() }
+            BenchmarkAppJourney(fixture, container, posts, transport, storage, statistics.map { it - alreadyWatched }, statisticsWrites)
         }
     }
 }
@@ -153,8 +170,9 @@ internal fun BenchmarkAppJourneyContent(
             delay(200)
         }
     }
+    val watched by journey.watched.collectAsState(0L)
     val status = "Journey v2 id=${journey.sessionId} settled=$settled/${keys.size} ranges=${journey.transport.requests.get()} " +
-        "bytes=${journey.transport.bytes.get()} cancelled=${journey.transport.cancelled.get()} active=$activePlayers"
+        "bytes=${journey.transport.bytes.get()} cancelled=${journey.transport.cancelled.get()} watched=$watched active=$activePlayers"
     Box(Modifier.fillMaxSize().semantics {
         testTagsAsResourceId = true
         contentDescription = status
@@ -201,6 +219,14 @@ internal class BenchmarkByteTransport(
     }
 }
 
+private fun statisticsWriteTrace(directory: File) = object : FileObserver(directory, MOVED_TO) {
+    override fun onEvent(event: Int, path: String?) {
+        if (path != DATASTORE_STATISTICS_FILE_NAME) return
+        Trace.beginSection("TheoriaStatisticsWrite")
+        Trace.endSection()
+    }
+}
+
 private fun journeyPosts(context: Context, agedStatistics: Boolean): List<Post> {
     val agedTags = if (agedStatistics) AgedStatistics.postTags(JOURNEY_POSTS) else null
     return List(JOURNEY_POSTS) { index ->
@@ -229,6 +255,9 @@ private fun journeyPosts(context: Context, agedStatistics: Boolean): List<Post> 
         )
     }
 }
+
+private fun codexCopy(post: Post): Post =
+    post.copy(id = post.id.copy(sourcePostId = "${post.id.sourcePostId}_codex"), durationMs = BENCHMARK_MEDIA_DURATION_MS)
 
 private const val JOURNEY_POSTS = 24
 

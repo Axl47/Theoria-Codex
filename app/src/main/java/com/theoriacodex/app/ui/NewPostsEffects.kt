@@ -53,58 +53,57 @@ internal fun NewPostsCheckEffect(shell: TheoriaShell) {
     }
 }
 
-internal fun newPostsSeenHandler(data: DataDependencies, codexId: String, everywhere: Boolean = false): (suspend (Set<PostId>) -> Unit)? =
-    if (codexId !in newPostCodexIds) null else { seen ->
-        val keys = seen.mapTo(mutableSetOf()) { it.markKey() }
-        if (everywhere) data.markKeysSeen(keys) else data.markNewPostsSeen(codexId, keys)
-    }
-
 internal fun newPostsDecisionHandler(data: DataDependencies, codexId: String, represents: Map<PostId, Set<PostId>>): (suspend (Set<PostId>) -> Unit)? =
-    newPostsSeenHandler(data, codexId, everywhere = true)?.let { mark ->
-        { decided -> mark(decided + decided.flatMap { represents[it].orEmpty() }) }
-    }
+    if (codexId !in newPostCodexIds) null else { decided -> data.markPostsSeen(decided + decided.flatMap { represents[it].orEmpty() }) }
 
 private val newPostCodexIds = setOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID)
 
 internal class NewPostsSeen(
     private val keys: Set<String>,
     private val members: List<CreatorProfile>,
-    private val mark: suspend (Set<PostId>, List<CreatorProfile>) -> Unit,
+    private val suppliers: Map<PostId, Set<String>>? = null,
+    private val mark: suspend (Set<PostId>, List<CreatorProfile>, Map<PostId, Set<String>>?) -> Unit,
 ) {
     val following: Boolean get() = members.isNotEmpty()
 
-    val onSeen: suspend (Set<PostId>) -> Unit = { seen -> mark(seen, members) }
+    val onSeen: suspend (Set<PostId>) -> Unit = { seen -> mark(seen, members, suppliers) }
 
     fun among(posts: List<Post>, withFollowed: Boolean = true): Set<PostId> {
         val sources = members.mapTo(mutableSetOf(), CreatorProfile::source).takeIf { withFollowed }.orEmpty()
         return posts.mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf { it.markKey() in keys || it.source in sources } }
     }
 
-    fun forMembers(shown: List<CreatorProfile>): NewPostsSeen {
+    fun forMembers(shown: List<CreatorProfile>, suppliedBy: Map<PostId, Set<String>>? = null): NewPostsSeen {
         val shownKeys = shown.mapTo(mutableSetOf(), CreatorProfile::followKey)
         val bound = members.filter { it.followKey() in shownKeys }
-        return if (bound == members) this else NewPostsSeen(keys, bound, mark)
+        return if (bound == members && suppliedBy == suppliers) this else NewPostsSeen(keys, bound, suppliedBy, mark)
     }
 }
 
 @Composable
+internal fun rememberCollectionNewPostsSeen(data: DataDependencies, codexId: String): NewPostsSeen? =
+    if (codexId in newPostCodexIds) rememberNewPostsSeen(data) else null
+
+@Composable
 internal fun rememberNewPostsSeen(data: DataDependencies, followed: List<CreatorProfile> = emptyList()): NewPostsSeen {
     val keys = rememberSavedNewPosts(data).values.flatMapTo(mutableSetOf()) { it }
-    return remember(data, followed, keys) { NewPostsSeen(keys, followed) { seen, members -> data.markPostsSeen(seen, members) } }
+    return remember(data, followed, keys) {
+        NewPostsSeen(keys, followed) { seen, members, suppliers -> data.markPostsSeen(seen, members, suppliers) }
+    }
 }
 
-private suspend fun DataDependencies.markPostsSeen(seen: Set<PostId>, followed: List<CreatorProfile>) {
-    if (followed.isNotEmpty()) CreatorFollowsRepository(settingsRepository).markShownMembers(followed, seen)
+private suspend fun DataDependencies.markPostsSeen(
+    seen: Set<PostId>,
+    followed: List<CreatorProfile> = emptyList(),
+    suppliers: Map<PostId, Set<String>>? = null,
+) {
+    if (followed.isNotEmpty()) CreatorFollowsRepository(settingsRepository).markShownMembers(followed, seen, suppliers)
     markKeysSeen(seen.mapTo(mutableSetOf()) { it.markKey() })
 }
 
-private suspend fun DataDependencies.markKeysSeen(keys: Set<String>) = newPostCodexIds.forEach { markNewPostsSeen(it, keys) }
-
-private suspend fun DataDependencies.markNewPostsSeen(codexId: String, shown: Set<String>) {
-    when (codexId) {
-        FOLLOWED_CODEX_ID -> CreatorFollowsRepository(settingsRepository).markSeen(shown)
-        SAVED_SEARCHES_CODEX_ID -> uiRestoreRepository.markSavedSearchPostsSeen(shown)
-    }
+private suspend fun DataDependencies.markKeysSeen(keys: Set<String>) {
+    CreatorFollowsRepository(settingsRepository).markSeen(keys)
+    uiRestoreRepository.markSavedSearchPostsSeen(keys)
 }
 
 internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: ViewerSession?) {

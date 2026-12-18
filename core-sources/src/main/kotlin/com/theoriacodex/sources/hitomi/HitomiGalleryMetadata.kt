@@ -1,7 +1,6 @@
 package com.theoriacodex.sources.hitomi
 
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.encoding.decodePercentEncodedUtf8Strict
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.HITOMI_ARTIST_QUERY_PREFIX
 import com.theoriacodex.domain.model.PostTaxonomyTerm
@@ -10,7 +9,6 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.canonicalHitomiArtistIdentity
 import com.theoriacodex.sources.common.FacetNamespaces
 import com.theoriacodex.sources.common.asStringOrNull
-import java.net.URI
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -19,7 +17,6 @@ import java.util.Locale
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.theoriacodex.sources.common.parseEpochMs
-import com.theoriacodex.domain.encoding.percentEncode
 
 internal data class ParsedHitomiGallery(
     val id: Int,
@@ -45,16 +42,16 @@ internal data class ParsedHitomiGallery(
 }
 
 internal fun parseHitomiGallery(json: JsonObject, fallbackGalleryId: Int): ParsedHitomiGallery = with(json) {
-    val galleryId = stringValue("id")?.toIntOrNull() ?: fallbackGalleryId
+    val galleryId = nonBlankString("id")?.toIntOrNull() ?: fallbackGalleryId
     val files = (get("files") as? JsonArray)?.mapIndexed { index, element ->
         (element as? JsonObject)?.toHitomiMediaFile() ?: throw HitomiGalleryException(
             SourceFailureReason.PARSE, "Hitomi gallery $galleryId had invalid file metadata at index $index")
     }.orEmpty()
     val result = ParsedHitomiGallery(
-        galleryId, files, parseTaxonomy(), parseCreatorProfiles(), stringValue("type")?.lowercase(Locale.ROOT),
-        stringValue("videofilename"), stringValue("galleryurl"),
-        parseHitomiDate(stringValue("date"), stringValue("datepublished")),
-        stringValue("title") ?: stringValue("japanese_title") ?: "Hitomi #$galleryId",
+        galleryId, files, parseTaxonomy(), parseCreatorProfiles(), nonBlankString("type")?.lowercase(Locale.ROOT),
+        nonBlankString("videofilename"), nonBlankString("galleryurl"),
+        parseHitomiDate(nonBlankString("date"), nonBlankString("datepublished")),
+        nonBlankString("title") ?: nonBlankString("japanese_title") ?: "Hitomi #$galleryId",
     )
     if (result.files.isEmpty() && !result.hasPlayableVideo) throw HitomiGalleryException(
         SourceFailureReason.PARSE, "Hitomi gallery $galleryId did not contain usable media files")
@@ -65,45 +62,21 @@ private fun JsonObject.parseCreatorProfiles(): List<CreatorProfile> {
     return (get("artists") as? JsonArray)
         ?.mapNotNull { element ->
             val artist = element as? JsonObject ?: return@mapNotNull null
-            artist["artist"].asStringOrNull()?.let { name -> hitomiArtistProfile(name, artist.stringValue("url")) }
+            artist["artist"].asStringOrNull()?.let { name -> hitomiArtistProfile(name) }
         }
         .orEmpty()
         .distinctBy { creator -> creator.profileId }
 }
 
-internal fun hitomiArtistProfile(displayName: String, providerRelativeUrl: String? = null): CreatorProfile? {
+internal fun hitomiArtistProfile(displayName: String): CreatorProfile? {
     val identity = canonicalHitomiArtistIdentity(displayName) ?: return null
     return CreatorProfile(
         source = SourceKey.HITOMI,
         displayName = displayName.trim(),
         profileId = identity,
-        profileUrl = canonicalHitomiArtistUrl(artistIdentity = identity, providerRelativeUrl = providerRelativeUrl),
+        profileUrl = HitomiLinks.artistUrl(identity),
         uploadsQuery = "$HITOMI_ARTIST_QUERY_PREFIX$identity",
     )
-}
-
-private fun canonicalHitomiArtistUrl(
-    artistIdentity: String,
-    providerRelativeUrl: String?,
-): String {
-    providerRelativeUrl
-        ?.takeIf { value -> value.isSafeHitomiArtistPathFor(artistIdentity) }
-        ?.let { value -> return "https://hitomi.la$value" }
-    val encoded = artistIdentity.percentEncode()
-    return "https://hitomi.la/artist/$encoded-all.html"
-}
-
-private fun String.isSafeHitomiArtistPathFor(artistIdentity: String): Boolean {
-    if ('+' in this) return false
-    val parsed = runCatching { URI(this) }.getOrNull() ?: return false
-    if (parsed.isAbsolute || parsed.host != null || parsed.rawQuery != null || parsed.rawFragment != null) {
-        return false
-    }
-    val path = parsed.rawPath ?: return false
-    if (!path.startsWith("/artist/") || !path.endsWith("-all.html")) return false
-    val encodedSlug = path.removePrefix("/artist/").removeSuffix("-all.html")
-    val decodedSlug = decodePercentEncodedUtf8Strict(encodedSlug) ?: return false
-    return canonicalHitomiArtistIdentity(decodedSlug) == artistIdentity
 }
 
 private fun JsonObject.parseTaxonomy(): List<PostTaxonomyTerm> {
@@ -111,7 +84,7 @@ private fun JsonObject.parseTaxonomy(): List<PostTaxonomyTerm> {
     return buildList {
         (gallery["tags"] as? JsonArray)?.forEach { element ->
             val tag = element as? JsonObject ?: return@forEach
-            val value = tag.stringValue("tag") ?: return@forEach
+            val value = tag.nonBlankString("tag") ?: return@forEach
             val namespace = when {
                 tag.truthy("female") -> HITOMI_FEMALE_NAMESPACE
                 tag.truthy("male") -> HITOMI_MALE_NAMESPACE
@@ -147,10 +120,10 @@ private fun JsonObject.parseTaxonomy(): List<PostTaxonomyTerm> {
             facet = SearchFacet.GROUP,
             namespace = HITOMI_GROUP_NAMESPACE,
         )
-        gallery.stringValue("type")?.let { value ->
+        gallery.nonBlankString("type")?.let { value ->
             add(PostTaxonomyTerm(value, SearchFacet.TYPE, HITOMI_TYPE_NAMESPACE))
         }
-        gallery.stringValue("language")?.let { value ->
+        gallery.nonBlankString("language")?.let { value ->
             add(PostTaxonomyTerm(value, SearchFacet.LANGUAGE, HITOMI_LANGUAGE_NAMESPACE))
         }
     }.distinctBy { term -> "${term.facet.name}|${term.sourceNamespace.orEmpty().lowercase(Locale.ROOT)}|${term.value.trim().lowercase(Locale.ROOT)}" }
@@ -164,7 +137,7 @@ private fun JsonObject.addObjectTaxonomy(
     target: MutableList<PostTaxonomyTerm>,
 ) {
     (get(field) as? JsonArray)?.forEach { element ->
-        val value = (element as? JsonObject)?.stringValue(valueField) ?: return@forEach
+        val value = (element as? JsonObject)?.nonBlankString(valueField) ?: return@forEach
         target += PostTaxonomyTerm(value, facet, namespace)
     }
 }

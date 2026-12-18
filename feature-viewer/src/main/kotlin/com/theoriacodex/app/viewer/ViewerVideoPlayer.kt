@@ -56,6 +56,7 @@ import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.snapshotFlow
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.rememberMediaNetworkMetered
 import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.mediaDebugRef
 import kotlin.math.roundToInt
@@ -83,9 +84,8 @@ internal fun ViewerVideoPlayer(
     subtitleTuning: SubtitleTuning = SubtitleTuning(),
 ) {
     val context = LocalContext.current
-    val playback = remember(media, sourceKey, quality, qualityHeight, streamLabel) {
-        media.viewerPlayback(sourceKey, quality, context.isMediaNetworkMetered(), qualityHeight, streamLabel)
-    }
+    val metered by rememberMediaNetworkMetered()
+    val playback = rememberViewerPlayback(media, sourceKey, quality, qualityHeight, streamLabel, metered, playing = controls.isActive)
     if (!terminalMessage.isNullOrBlank()) {
         ViewerVideoMessage(terminalMessage, modifier)
         return
@@ -255,7 +255,7 @@ private fun ViewerVideoStreamRecovery(state: ViewerVideoState, recovery: ViewerV
     LaunchedEffect(state, state.pending) {
         when (val pending = state.pending) {
             ViewerRecoveryDecision.RetryInPlace -> {
-                delay(250L)
+                delay(VIDEO_DECODER_RETRY_DELAY_MS)
                 state.pending = null
                 state.bindings += 1
             }
@@ -494,3 +494,26 @@ internal const val VIEWER_VIDEO_PLACEHOLDER_TAG = "viewer-video-placeholder"
 internal const val VIEWER_VIDEO_POSTER_TAG = "viewer-video-poster"
 internal const val VIEWER_VIDEO_RESUME_FRAME_TAG = "viewer-video-resume-frame"
 private const val VIEWER_RESUME_FRAME_EDGE_PX = 1080f
+
+@Composable
+internal fun rememberViewerPlayback(
+    media: ImageRef,
+    sourceKey: SourceKey,
+    quality: com.theoriacodex.domain.model.VideoQuality,
+    qualityHeight: Int?,
+    streamLabel: String?,
+    metered: Boolean,
+    playing: Boolean,
+): VideoPlaybackRequest? {
+    val played = remember(media, sourceKey, quality, qualityHeight, streamLabel) { ViewerPlayedNetwork(metered) }.follow(metered, playing)
+    return remember(media, sourceKey, quality, qualityHeight, streamLabel, played) {
+        media.viewerPlayback(sourceKey, quality, played, qualityHeight, streamLabel)
+    }
+}
+
+private class ViewerPlayedNetwork(private var metered: Boolean) {
+    fun follow(current: Boolean, playing: Boolean): Boolean {
+        if (!playing) metered = current
+        return metered
+    }
+}

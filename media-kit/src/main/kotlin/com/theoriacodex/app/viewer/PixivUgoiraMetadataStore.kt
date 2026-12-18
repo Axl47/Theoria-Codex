@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.decodeEachOrSkip
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.File
@@ -24,6 +25,10 @@ internal class PixivUgoiraMetadataStore(
 ) {
     fun cachedMetadata(postId: String): ParsedMetadata? =
         metadataCache.get(postId)?.let { runCatching { parseMetadata(it) }.getOrNull() }
+
+    fun forget(postId: String, zipUrl: String) {
+        metadataCache.remove(postId) { body -> runCatching { parseMetadata(body).zipUrl == zipUrl }.getOrDefault(true) }
+    }
 
     fun storedMetadata(postId: String): ParsedMetadata? = cachedMetadata(postId)
         ?: metadataFile(postId).takeIf(File::isFile)?.let { file -> runCatching { parseMetadata(file.readText()) }.getOrNull() }
@@ -57,7 +62,7 @@ internal class PixivUgoiraMetadataStore(
     private fun metadataFile(postId: String): File = File(metadataDirectory, "${postId.safeCacheComponent()}.json")
 
     fun parseMetadata(body: String): ParsedMetadata {
-        OffMainWork.note(OffMainWork.SOURCE_PARSE)
+        OffMainWork.note(OffMainLabel.SOURCE_PARSE)
         val root = try {
             DurableJson.decodeFromString<UgoiraMetadataResponse>(body)
         } catch (_: SerializationException) {

@@ -15,11 +15,10 @@ import com.theoriacodex.sources.http.ChallengeBrowsers
 import com.theoriacodex.sources.http.ChallengePass
 import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.HostUnavailableException
+import com.theoriacodex.sources.http.RateLimitInterceptor
 import com.theoriacodex.sources.http.isCloudflareChallenge
 import java.io.File
 import java.net.URLEncoder
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -72,6 +71,7 @@ object ExtensionHost {
         outages: HostOutageTracker,
     ): OkHttpClient {
         val shared = base()
+        val rateLimits = RateLimitInterceptor(outages) { !it.fetchesPicture() }
         return shared.newBuilder()
             .apply { interceptors().clear() }
             .dispatcher(Dispatcher())
@@ -81,8 +81,10 @@ object ExtensionHost {
             .callTimeout(CALL_TIMEOUT_MINUTES, TimeUnit.MINUTES)
             .cookieJar(BrowserCookieJar(cookies) { true })
             .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(rateLimits.beforeConnecting)
             .addInterceptor(UserAgentInterceptor { DEFAULT_USER_AGENT })
             .addInterceptor(CloudflareInterceptor(ChallengePass(browsers, outages::holdsOffChallengePass), outages))
+            .addNetworkInterceptor(rateLimits)
             .addNetworkInterceptor { chain ->
                 requestCount.incrementAndGet()
                 chain.proceed(chain.request())
@@ -108,11 +110,7 @@ object ExtensionHost {
         val file = File(context.noBackupFilesDir, "extension_image_key")
         runCatching { file.readBytes() }.getOrNull()?.takeIf { it.size == ExtensionImages.KEY_BYTES }?.let { return it }
         val key = ByteArray(ExtensionImages.KEY_BYTES).also(SecureRandom()::nextBytes)
-        runCatching {
-            val pending = File(file.path + ".new")
-            pending.writeBytes(key)
-            Files.move(pending.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        }
+        runCatching { file.replaceDurably(key) }
         return key
     }
 

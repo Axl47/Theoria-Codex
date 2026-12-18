@@ -14,9 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,7 +52,6 @@ import com.theoriacodex.domain.series.languageName
 
 @Composable
 internal fun BrowseBody(
-    state: SeriesTabState,
     content: SeriesTabContent,
     grid: LazyGridState,
     supportsLatest: Boolean,
@@ -71,12 +68,15 @@ internal fun BrowseBody(
     var picking by rememberSaveable { mutableStateOf(false) }
     when {
         sources == null -> LoadingState()
-        sources.isEmpty() -> EmptyState("No extensions on", actionLabel = EXTENSIONS_TITLE, onAction = onOpenExtensions)
+        sources.isEmpty() -> {
+            ReportSeriesDrawn()
+            EmptyState("No extensions on", actionLabel = EXTENSIONS_TITLE, onAction = onOpenExtensions)
+        }
         else -> Column(Modifier.fillMaxSize()) {
             if (browse != null) {
                 BrowseHeader(
                     browse = browse,
-                    kind = state.browseKind,
+                    kind = content.browseKind,
                     latest = supportsLatest,
                     onPick = { picking = true },
                     onChoose = onChoose,
@@ -84,15 +84,8 @@ internal fun BrowseBody(
                     modifier = Modifier.hidesOnScroll().padding(horizontal = 16.dp),
                 )
             }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(CARD_WIDTH),
-                state = grid,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (browse != null) browseListing(browse, state.browseRun, content.followedIds, onRetry, onMore, onOpenSeries)
+            SeriesGrid(grid) {
+                if (browse != null) browseListing(browse, content.followedIds, onRetry, onMore, onOpenSeries)
             }
         }
     }

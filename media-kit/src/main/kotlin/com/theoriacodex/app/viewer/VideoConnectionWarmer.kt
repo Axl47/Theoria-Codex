@@ -22,8 +22,14 @@ internal class VideoConnectionWarmer(
     private val inFlight = Semaphore(MAX_WARM_UPS_IN_FLIGHT)
     private val warmedAt = ConcurrentHashMap<String, Long>()
 
-    suspend fun warm(location: String, headers: Map<String, String>, transfer: VideoTransfers.Transfer? = null): Boolean {
+    suspend fun warm(
+        location: String,
+        headers: Map<String, String>,
+        transfer: VideoTransfers.Transfer? = null,
+        rateLimited: Boolean = true,
+    ): Boolean {
         val url = location.toHttpUrlOrNull() ?: return false
+        if (!rateLimited) return runCatchingPreservingCancellation { exchange(url, headers, transfer) }.isSuccess
         val origin = url.origin()
         val at = now()
         if (warmedAt.size > WARMED_ORIGINS_KEPT) warmedAt.values.removeIf { last -> at - last >= WARM_UP_REPEAT_MS }

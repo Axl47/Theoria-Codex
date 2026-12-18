@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.checks.UnitAlert
+import com.theoriacodex.data.checks.searchUnitId
 
 import com.theoriacodex.data.storage.MemoryStateCell
 import com.theoriacodex.domain.model.Codex
@@ -159,15 +160,15 @@ class InMemoryCodexRepository : CodexRepository {
         }
     }
 
-    suspend fun deleteCodex(codexId: String) {
-        mutex.withLock { removeCodex(codexId) }
-    }
+    override suspend fun deleteCodex(codexId: String): Boolean = mutex.withLock { removeCodex(codexId) }
 
-    private fun removeCodex(codexId: String) {
+    private fun removeCodex(codexId: String): Boolean {
+        if (codices.value.none { it.codexId == codexId }) return false
         val removed = itemsByCodex.value[codexId].orEmpty().map(CodexItem::postId)
         codices.value = codices.value.filterNot { it.codexId == codexId }
         itemsByCodex.value = itemsByCodex.value - codexId
         releaseOrphanedPosts(removed)
+        return true
     }
 
     private fun releaseOrphanedPosts(candidates: Collection<PostId>) {
@@ -175,34 +176,11 @@ class InMemoryCodexRepository : CodexRepository {
         postsById.value = postsById.value - (candidates.toSet() - held)
     }
 
-    override suspend fun deleteCodexForUndo(codexId: String): DeletedCodexSnapshot? = mutex.withLock {
-        val position = codices.value.indexOfFirst { it.codexId == codexId }
-        if (position < 0) return@withLock null
-        val items = itemsByCodex.value[codexId].orEmpty()
-        val snapshot = DeletedCodexSnapshot(codices.value[position], position, items, items.mapNotNull { postsById.value[it.postId] })
-        removeCodex(codexId)
-        snapshot
-    }
-
     override suspend fun deleteCodexIfEmpty(codexId: String): Boolean = mutex.withLock {
         if (ProfileLibraryIds.isSmartCodex(codexId) || codices.value.none { it.codexId == codexId } || itemsByCodex.value[codexId].orEmpty().isNotEmpty()) {
             return@withLock false
         }
         removeCodex(codexId)
-        true
-    }
-
-    override suspend fun restoreDeletedCodex(snapshot: DeletedCodexSnapshot) {
-        mutex.withLock {
-            val current = codices.value
-            if (current.none { it.codexId == snapshot.codex.codexId }) {
-                val name = CodexLikesPolicy.resolveUniqueCodexName(snapshot.codex.name, current)
-                codices.value = current.toMutableList().apply {
-                    add(snapshot.position.coerceAtMost(size), snapshot.codex.copy(name = name))
-                }
-            }
-        }
-        restoreItems(snapshot.items, snapshot.posts)
     }
 
     override fun observeCodexItems(codexId: String): Flow<List<CodexItem>> {
@@ -500,6 +478,15 @@ class InMemoryUiRestoreRepository : UiRestoreRepository {
 
     private val unitAlerts = MutableStateFlow<Map<String, UnitAlert>>(emptyMap())
 
+    override suspend fun followSavedSearches(queries: Map<String, String>) {
+        mutex.withLock {
+            val news = savedSearchNewPosts.value
+            val changed = news.changedQueries(queries).mapTo(mutableSetOf()) { searchUnitId(it).value }
+            savedSearchNewPosts.value = news.following(queries)
+            unitAlerts.value = unitAlerts.value.mapValues { (id, alert) -> if (id in changed) alert.reset() else alert }
+        }
+    }
+
     override fun observeUnitAlerts(): Flow<Map<String, UnitAlert>> = unitAlerts
 
     override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) {
@@ -512,6 +499,14 @@ class InMemoryUiRestoreRepository : UiRestoreRepository {
 
     override suspend fun updateInProgressHidden(transform: (Map<String, String>) -> Map<String, String>) {
         mutex.withLock { inProgressHidden.value = transform(inProgressHidden.value) }
+    }
+
+    private val leftUnfiled = MutableStateFlow<Set<String>>(emptySet())
+
+    override fun observeLeftUnfiled(): Flow<Set<String>> = leftUnfiled
+
+    override suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>) {
+        mutex.withLock { leftUnfiled.value = transform(leftUnfiled.value) }
     }
 
     override suspend fun setLastTab(route: String) {

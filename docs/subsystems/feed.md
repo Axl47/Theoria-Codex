@@ -125,8 +125,7 @@ A Triage deck:
 
 - Date, length and animated filters run on the device, with one animated rule for every source; an unknown length
   stays hidden. [0084](../adr/0084-search-visibility-filters.md)
-- Visibility filters follow the applied search, not the draft.
-  [0140](../adr/0140-search-results-notices-and-recovery.md)
+- Visibility filters follow the applied search, not the draft. [0140](../adr/0140-search-results-notices-and-recovery.md)
 - A length filter reveals append-only: a post decided late joins below what is showing.
   [0068](../adr/0068-duration-filter.md)
 - Refiltering keeps the previous list on screen; each filter keeps or drops a post on its own and compares by
@@ -135,17 +134,18 @@ A Triage deck:
 ### Cards and autoplay
 
 - Every visible animated or video card autoplays. Media is visible while placed and partly inside both its feed
-  viewport and the window. [0216](../adr/0216-feed-cards-skip-parent-passes.md)
-  [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md)
+  viewport and the window. [0216](../adr/0216-feed-cards-skip-parent-passes.md) [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md)
+- Card video uses TextureView, not SurfaceView. [0307](../adr/0307-feed-cards-stay-on-textureview.md)
+- While a card's video plays in a feed that stands still, the window asks for 60 Hz until any input or another window takes focus. [0317](../adr/0317-standing-feed-asks-for-60-hz.md)
 - A card starts at once when the feed stands still; while any enclosing container scrolls, and two frames after,
   it waits up to 180 ms. [0262](../adr/0262-feed-players-start-at-once-when-the-feed-stands-still.md)
 - One gate decides video leases, animated upgrades and card Ugoira, and starts nothing while a closing Viewer's
   media settles. [0262](../adr/0262-feed-players-start-at-once-when-the-feed-stands-still.md)
 - A card scrolled fully off screen returns its player to the pool at once; a visible card covered by an opening
-  Viewer keeps it for 1 s. [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md)
-  [0090](../adr/0090-viewer-and-feed-playback.md)
+  Viewer keeps it for 1 s. [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md) [0090](../adr/0090-viewer-and-feed-playback.md)
 - Detail requests and whole-file upgrades run only for cards whose playback is active, decided from what the post
   offers, never from a list of sources. [0090](../adr/0090-viewer-and-feed-playback.md)
+- A card keeps its video rendition while it holds a player, else follows the network; visible prefetch skips a card playing Data saver. [0302](../adr/0302-feed-card-rendition.md), [0322](../adr/0322-renditions-follow-the-network-until-played.md)
 - Cells receive identity-stable values and cards share state after composition, so a parent pass recomposes no
   card. [0216](../adr/0216-feed-cards-skip-parent-passes.md)
 - Hot state reaches cards through stable holders, and cards read the current feed at tap time.
@@ -211,7 +211,7 @@ A Triage deck:
 
 ## More decisions
 
-- Feed chrome without layout jumps or per-frame recomposition: [0091](../adr/0091-feed-chrome-stability.md)
+- Feed chrome without layout jumps or per-frame recomposition: [0091](../adr/0091-feed-chrome-stability.md); grid headers: [0323](../adr/0323-grid-headers-scroll-with-their-posts.md)
 - Animated cards and the Viewer share one clock and timeline: [0130](../adr/0130-viewer-animated-playback.md)
 - Tag sheets read a post's match words from the one shared extractor: [0258](../adr/0258-one-post-evidence-extractor.md)
 - Search and Discover tests step virtual time by hand: [0136](../adr/0136-search-and-discover-test-timing.md)

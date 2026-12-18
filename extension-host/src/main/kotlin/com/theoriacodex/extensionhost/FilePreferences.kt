@@ -133,10 +133,7 @@ internal class FilePreferences(
     }
 
     private fun write(values: Map<String, Any>) {
-        file.parentFile?.mkdirs()
-        val pending = File(file.path + ".new")
-        pending.writeText(JsonObject(values.mapValues { (_, value) -> encode(value) }).toString())
-        Files.move(pending.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        file.replaceDurably(JsonObject(values.mapValues { (_, value) -> encode(value) }).toString().toByteArray())
     }
 
     private companion object {

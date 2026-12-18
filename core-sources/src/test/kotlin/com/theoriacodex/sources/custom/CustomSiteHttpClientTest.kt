@@ -1,6 +1,8 @@
 package com.theoriacodex.sources.custom
 
 import com.sun.net.httpserver.HttpServer
+import com.theoriacodex.sources.http.holdingRateLimits
+import com.theoriacodex.domain.source.SiteProbeResult
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.source.ProbeFailure
 import com.theoriacodex.sources.http.HttpRequestSpec
@@ -54,6 +56,14 @@ class CustomSiteHttpClientTest {
     }
 
     @Test
+    fun `follows a redirect whose address is written loosely (ADR 0051)`() = runTest {
+        val http = client(mapOf("https://booru.example/a" to redirect("/posts list?tags=cat|dog")))
+
+        assertEquals("ok", http.get("https://booru.example/a").body)
+        assertEquals("https://booru.example/posts%20list?tags=cat%7Cdog", requested.last())
+    }
+
+    @Test
     fun `refuses a redirect to plain HTTP without requesting it (ADR 0051)`() = runTest {
         val http = client(mapOf("https://booru.example/a?api_key=k" to redirect("http://booru.example/a?api_key=k")))
 
@@ -79,6 +89,17 @@ class CustomSiteHttpClientTest {
             assertEquals(target, ProbeFailure.CROSS_HOST_REDIRECT, (failure as? CustomSiteRedirectException)?.failure)
             assertEquals(listOf("https://booru.example/a"), requested)
         }
+    }
+
+    @Test
+    fun `a host name with an underscore is still a different site from another one (ADR 0051)`() = runTest {
+        val start = "https://my_booru.example/a"
+        val http = client(mapOf(start to redirect("https://other_booru.example/a")))
+
+        val failure = runCatching { http.get(start) }.exceptionOrNull()
+
+        assertEquals(ProbeFailure.CROSS_HOST_REDIRECT, (failure as? CustomSiteRedirectException)?.failure)
+        assertEquals(listOf(start), requested)
     }
 
     @Test
@@ -154,6 +175,18 @@ class CustomSiteHttpClientTest {
             server.stop(0)
         }
         return result to synchronized(hits) { hits.toList() }
+    }
+
+    @Test
+    fun `a probe through the shipped client records its first 429 and the next probe sends nothing (ADR 0050)`() {
+        val outages = HostOutageTracker()
+        val (results, hits) = withLoopbackSite({ _, _, _ -> 429 to null }) { okHttp ->
+            val prober = SiteProber(SiteFamilyRegistry.default(), CustomSiteHttpClient(okHttpClient = okHttp.holdingRateLimits(outages)))
+            List(2) { prober.probe("booru.example") }
+        }
+
+        assertEquals(List(2) { ProbeFailure.RATE_LIMITED }, results.map { (it as? SiteProbeResult.Unreachable)?.reason })
+        assertEquals(1, hits.size)
     }
 
     @Test
