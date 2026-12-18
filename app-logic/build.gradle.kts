@@ -15,5 +15,6 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(testFixtures(project(":core-data")))
+    testImplementation(testFixtures(project(":core-domain")))
     testImplementation(libs.kotlinx.coroutines.test)
 }
