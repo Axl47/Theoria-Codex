@@ -444,7 +444,7 @@ class PixivUgoiraClient constructor(
     ): T = try {
         spool.open(ugoiraArchiveRequest(metadata.zipUrl), role, hold = hold) { lease -> block(lease, metadata.frames) }
     } catch (failure: SpoolFailure.TooLarge) {
-        throw UgoiraArchiveTooLarge()
+        throw UgoiraArchiveTooLarge().apply { initCause(failure) }
     } catch (failure: SpoolFailure.Http) {
         throw if (refusesUgoira(failure.code)) MediaRefused("Pixiv ugoira zip request failed (${failure.code})") else failure
     }
