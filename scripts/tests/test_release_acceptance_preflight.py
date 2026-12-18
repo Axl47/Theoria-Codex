@@ -142,7 +142,8 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
     def test_every_package_command_names_only_the_acceptance_package_adr_0250(self) -> None:
         lines = SCRIPT.read_text().replace("\\\n", " ").splitlines()
         self.assertIn('readonly package_name="com.theoriacodex.acceptance"', lines)
-        commands = [line for line in lines if re.search(r"\bshell (pm|am|cmd)\b", line)]
+        barrier = "adb_run shell am wait-for-broadcast-barrier --flush-broadcast-loopers > /dev/null"
+        commands = [line for line in lines if re.search(r"\bshell (pm|am|cmd)\b", line) and line.strip() != barrier]
         self.assertTrue(all(any(f"shell {tool} " in line for line in commands) for tool in ["pm", "am", "cmd"]))
         launcher = 'output="$(adb_run shell am start -W "$@")"'
         launches = [line for line in lines if re.match(r"\s*assert_clean_launch\s", line)]
@@ -179,6 +180,14 @@ class ReleaseAcceptancePreflightTest(unittest.TestCase):
             self.assertEqual(1, len(run_tokens))
             tokens += run_tokens
         self.assertNotEqual(tokens[0], tokens[1])
+
+    def test_the_force_stop_broadcast_is_delivered_before_the_checks_job_is_scheduled(self) -> None:
+        result = self.invoke(device="true")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        commands = [json.loads(line)[2:] for line in self.adb_log.read_text().splitlines()]
+        seed = next(index for index, command in enumerate(commands) if "seed" in command)
+        stop = max(index for index in range(seed) if commands[index][:3] == ["shell", "am", "force-stop"])
+        self.assertIn(["shell", "am", "wait-for-broadcast-barrier", "--flush-broadcast-loopers"], commands[stop:seed])
 
     def test_verifier_can_be_used_as_a_host_only_artifact_check(self) -> None:
         result = subprocess.run(
