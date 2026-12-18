@@ -22,6 +22,7 @@ import com.theoriacodex.sources.http.withByteRange
 import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 
 class CustomSiteHttpClient internal constructor(
@@ -70,7 +71,7 @@ class CustomSiteHttpClient internal constructor(
                 )
             }
             val location = response.redirectLocation() ?: return response
-            current = vetRedirect(from = current, to = current.resolve(parseUri(location)))
+            current = vetRedirect(from = current, to = redirectTarget(current, location))
         }
         throw IOException("Too many redirects")
     }
@@ -112,6 +113,9 @@ internal fun vetRedirect(from: URI, to: URI): URI {
 
 private fun SourceByteResponse.redirectLocation(): String? =
     takeIf { statusCode in REDIRECT_STATUSES }?.headers?.header("Location")?.takeIf(String::isNotBlank)
+
+private fun redirectTarget(from: URI, location: String): URI =
+    from.toASCIIString().toHttpUrlOrNull()?.resolve(location)?.toUri() ?: from.resolve(parseUri(location))
 
 private fun siteHost(uri: URI): String? = uri.host?.let(HostOutageTracker::normalizeHost)
 
