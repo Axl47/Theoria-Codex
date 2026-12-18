@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -44,9 +45,11 @@ class RedirectRateLimitTest {
         assertEquals(1, hitsOn("/limited"))
     }
 
-    @Test fun `the startup site check holds the host a redirect reached when it answers 429, not the site it asked (ADR 0050)`() = runBlocking {
-        SiteHealthCheck(tracker).check(moved, emptyMap(), countChallenges = true)
+    @Test fun `the startup site check holds the host a redirect reached when it answers 429, not the site it asked, and a challenge check there is not cleared (ADR 0050)`() = runBlocking {
+        val check = SiteHealthCheck(tracker)
+        check.check(moved, emptyMap(), countChallenges = true)
 
+        assertFalse(check.clearsChallenge(moved, emptyMap()))
         assertEquals(setOf("localhost"), tracker.rateLimits().keys)
         assertEquals(1, hitsOn("/limited"))
     }

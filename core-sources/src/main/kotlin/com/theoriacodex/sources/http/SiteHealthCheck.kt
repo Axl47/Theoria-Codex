@@ -33,6 +33,7 @@ class SiteHealthCheck internal constructor(
 
     suspend fun clearsChallenge(url: String, headers: Map<String, String>): Boolean = sourceCall {
         val response = runCatchingPreservingCancellation { fetch(url, headers) }.getOrElse { error ->
+            if (error.isRateLimitHold) return@sourceCall false
             if (error is IOException) throw error
             return@sourceCall true
         }

@@ -41,7 +41,9 @@ class RateLimitInterceptor(
     }
 }
 
-fun OkHttpClient.holdingRateLimits(outages: HostOutageTracker): OkHttpClient {
+fun OkHttpClient.holdingRateLimits(outages: HostOutageTracker): OkHttpClient = newBuilder().holdingRateLimits(outages).build()
+
+fun OkHttpClient.Builder.holdingRateLimits(outages: HostOutageTracker): OkHttpClient.Builder {
     val rateLimits = RateLimitInterceptor(outages) { true }
-    return newBuilder().addInterceptor(rateLimits.beforeConnecting).addNetworkInterceptor(rateLimits).build()
+    return addInterceptor(rateLimits.beforeConnecting).addNetworkInterceptor(rateLimits)
 }

@@ -165,7 +165,7 @@ internal fun httpTransport(
         .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
         .followRedirects(followRedirects)
         .followSslRedirects(false)
-        .apply { outages?.let { RateLimitInterceptor(it) { true } }?.let { addInterceptor(it.beforeConnecting).addNetworkInterceptor(it) } }
+        .apply { outages?.let { holdingRateLimits(it) } }
         .build()
     return { spec -> client.newCall(spec.toRequest()).await { response -> response.toSourceResponse(spec.maxBodyBytes) } }
 }
