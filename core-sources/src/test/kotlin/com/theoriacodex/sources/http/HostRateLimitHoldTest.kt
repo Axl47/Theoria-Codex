@@ -103,7 +103,7 @@ class HostRateLimitHoldTest {
                 0, 1 -> {
                     val seconds = listOf(null, 0L, 30L, 300L, 1_800L, 7_200L).random(random)
                     tracker.recordResponse("https://$host/x", 429, seconds?.let { mapOf("Retry-After" to listOf("$it")) } ?: emptyMap())
-                    model.merge(host, now.get() + maxOf(FLOOR, minOf(HOUR, (seconds ?: 0L) * 1_000L)), ::maxOf)
+                    model.merge(host, now.get() + (seconds?.takeIf { it > 0L }?.let { minOf(HOUR, it * 1_000L) } ?: FLOOR), ::maxOf)
                 }
                 2 -> {
                     val until = now.get() + random.nextLong(-HOUR, 3 * HOUR)
