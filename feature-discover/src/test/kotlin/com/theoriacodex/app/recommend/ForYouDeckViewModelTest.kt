@@ -158,6 +158,22 @@ class ForYouDeckViewModelTest {
         assertEquals(DeckOrigin.Similar(saved.id), owner.originOf(fresh.id))
     }
 
+    @Test fun `a short Similar list is topped up from the creator (ADR 0307)`() {
+        val similar = testPost(DECK_SOURCE, "s-1")
+        val theirs = listOf(testPost(DECK_SOURCE, "c-1"), testPost(DECK_SOURCE, "c-2"))
+        trails.similar = listOf(similar)
+        trails.creator = theirs
+        val owner = owner(deckEnvironment(creatorBrowsing = creatorBrowsingOf(DECK_SOURCE)))
+        val liked = owner.current
+        owner.decide(TriageChoice.Like)
+        owner.skip(1)
+
+        assertEquals(listOf(similar, theirs[0]), owner.posts.subList(4, 6))
+        assertEquals(DeckOrigin.Similar(liked.id), owner.originOf(similar.id))
+        assertEquals(DeckOrigin.Creator(liked.id, checkNotNull(liked.creatorProfile)), owner.originOf(theirs[0].id))
+        assertTrue(theirs[1] !in owner.posts)
+    }
+
     @Test fun `a save on a source without similar posts asks its creator instead`() {
         trails.creator = listOf(testPost(DECK_SOURCE, "s-1"))
         val owner = owner(deckEnvironment(creatorBrowsing = creatorBrowsingOf(DECK_SOURCE)))

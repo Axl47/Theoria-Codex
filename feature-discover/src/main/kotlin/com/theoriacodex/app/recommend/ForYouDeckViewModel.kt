@@ -126,7 +126,7 @@ class ForYouDeckViewModel(
     private val relatedPosts = RelatedPostsRouteController(
         scope = viewModelScope,
         loader = object : RelatedPostsLoading by wiring.relatedLoader {
-            override suspend fun load(seed: PostId): List<Post> = wiring.relatedLoader.load(seed).filter(media::admits)
+            override suspend fun load(seed: Post): List<Post> = wiring.relatedLoader.load(seed).filter(media::admits)
         },
         currentState = { relatedState.value },
         canonicalPosts = { top.feed.value.posts },
@@ -644,17 +644,17 @@ class ForYouDeckViewModel(
         val animatedOnly = media == ForYouMedia.Animated
         val creator = creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile }
         val job = workScope.launch(start = CoroutineStart.LAZY) {
-            val similar = wiring.trails(TrailRequest.Similar(post), animatedOnly)
-            val (spec, origin) = when {
-                similar != null -> similar to DeckOrigin.Similar(post.id)
-                creator != null -> wiring.trails(TrailRequest.Creator(creator, post), animatedOnly) to DeckOrigin.Creator(post.id, creator)
-                else -> null to null
+            suspend fun more(request: TrailRequest, origin: DeckOrigin): List<DeckCard> {
+                val spec = wiring.trails(request, animatedOnly) ?: return emptyList()
+                val page = withContext(wiring.fetchContext) { spec.pager.nextOrNull() }
+                return vetting.vetted(page?.posts.orEmpty().map { DeckCard(it, origin) }.filter { card ->
+                    !card.post.copyOfAny { it == post.id || isKnown(it) } && !mix.isDealt(card.post.id) && shows(card.post)
+                }.distinctBy { it.post.id })
             }
-            val page = withContext(wiring.fetchContext) { spec?.pager?.nextOrNull() }
-            val found = if (origin == null) emptyList() else page?.posts.orEmpty().map { DeckCard(it, origin) }
-            val fresh = vetting.vetted(found.filter { card ->
-                !card.post.copyOfAny { it == post.id || isKnown(it) } && !mix.isDealt(card.post.id) && shows(card.post)
-            }.distinctBy { it.post.id })
+            var fresh = more(TrailRequest.Similar(post), DeckOrigin.Similar(post.id))
+            if (fresh.size < INJECTED && creator != null) {
+                fresh = (fresh + more(TrailRequest.Creator(creator, post), DeckOrigin.Creator(post.id, creator))).distinctBy { it.post.id }.take(INJECTED)
+            }
             if (fresh.isEmpty()) return@launch
             mix.steering = mix.steering.inject(fresh)
             if (mix.wanted) makeUp(mix) else publish()

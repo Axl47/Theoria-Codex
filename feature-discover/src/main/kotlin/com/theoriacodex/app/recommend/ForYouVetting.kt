@@ -11,6 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
+internal const val INJECTED = 2
+
 internal class ForYouVetting(
     private val pictures: PictureTags,
     private val hiddenTokens: StateFlow<Map<SourceKey, Set<String>>>,
@@ -57,7 +59,6 @@ internal class ForYouVetting(
 
     private companion object {
         const val BLIND_RETRY_MS = 5_000L
-        const val INJECTED = 2
         const val VET_AHEAD = 3
     }
 }

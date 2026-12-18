@@ -160,6 +160,8 @@ Adding a custom site:
 - Adapters are rebuilt on every profile or key change, and a site's presentation is installed before its adapter is
   published and withdrawn after it, so an available source always has one. [0188](../adr/0188-custom-source-runtime.md)
   [0115](../adr/0115-source-presentation-catalog.md)
+- A source without related posts still offers Similar, by searching the post's rarest tags within its term limit.
+  [0307](../adr/0307-similar-searches-rare-tags.md)
 
 ## Threading and lifetime
 

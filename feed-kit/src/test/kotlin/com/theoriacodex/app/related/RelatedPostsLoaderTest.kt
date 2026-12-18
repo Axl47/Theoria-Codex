@@ -33,7 +33,7 @@ class RelatedPostsLoaderTest {
         val fresh = (0..7).map { testPost(sourcePostId = "fresh-$it") }
         val loader = RelatedPostsLoader(FakeRelatedRegistry(FakeRelatedAdapter(alreadyVisible + fresh)))
         val loading = RelatedPostsUiState.Idle.begin(seed, 0, 1)
-        val loaded = loading.complete(loading.request, loader.load(seed.id), alreadyVisible.mapTo(mutableSetOf(), Post::id))
+        val loaded = loading.complete(loading.request, loader.load(seed), alreadyVisible.mapTo(mutableSetOf(), Post::id))
         assertEquals(fresh.take(6), loaded.loadedPosts)
     }
 
@@ -49,7 +49,7 @@ class RelatedPostsLoaderTest {
                 cancelled.complete(Unit)
             }
         }
-        val job = launch { RelatedPostsLoader(FakeRelatedRegistry(adapter)).load(PostId(SourceKey.PIXIV, "seed")) }
+        val job = launch { RelatedPostsLoader(FakeRelatedRegistry(adapter)).load(testPost(sourcePostId = "seed")) }
         assertSame(Dispatchers.Default, started.await())
         job.cancel()
         cancelled.await()
@@ -58,7 +58,7 @@ class RelatedPostsLoaderTest {
 
     @Test
     fun `loader derives support from adapter and publishes bounded same source unique posts`() = runTest {
-        val seed = PostId(SourceKey.PIXIV, "seed")
+        val seed = testPost(sourcePostId = "seed")
         val candidates = buildList {
             add(testPost(sourcePostId = "seed"))
             add(testPost(sourcePostId = "one"))

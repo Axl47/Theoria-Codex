@@ -297,7 +297,7 @@ internal fun CodexDetailDestinationStateBoundary(
         return
     }
     if (codexId == com.theoriacodex.app.codex.FOLLOWED_CODEX_ID) {
-        FollowedCodexDestinationStateBoundary(data, sources, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
+        FollowedCodexDestinationStateBoundary(data, sources, features, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
         return
     }
     val content = rememberCodexContentFlows()
@@ -527,6 +527,7 @@ internal fun AppSettings.activeRecommendationProfile(): RecommendationProfile {
 private fun FollowedCodexDestinationStateBoundary(
     data: DataDependencies,
     sources: SourceDependencies,
+    features: com.theoriacodex.app.di.FeatureDependencies,
     settings: AppSettings,
     filters: com.theoriacodex.data.repository.FeedFabRestoreState,
     sort: CodexSortMode,
@@ -538,7 +539,7 @@ private fun FollowedCodexDestinationStateBoundary(
     val owner = androidx.lifecycle.viewmodel.compose.viewModel<com.theoriacodex.app.codex.FollowedCodexViewModel>(
         viewModelStoreOwner = com.theoriacodex.app.codex.LocalSavedCodexSessionOwner.current
             ?: checkNotNull(androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current),
-        factory = com.theoriacodex.app.codex.FollowedCodexViewModel.factory(sources.registry, data.cacheRepository, data.fileMirrors),
+        factory = com.theoriacodex.app.codex.FollowedCodexViewModel.factory(sources.registry, data.cacheRepository, features.relatedPosts, data.fileMirrors),
     )
     val selected = remember(settings.followedCreators, filters.followedSources, filters.followedAuthors) {
         com.theoriacodex.app.codex.selectFollowedCreators(

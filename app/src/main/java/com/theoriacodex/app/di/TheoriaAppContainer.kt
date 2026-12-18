@@ -37,6 +37,7 @@ import com.theoriacodex.app.recommend.shareTagAffinityInputs
 import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.comments.CommentsLoading
 import com.theoriacodex.app.related.RelatedPostsLoader
+import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.loadSeedTagSuggestions
@@ -601,7 +602,9 @@ internal class DefaultTheoriaAppContainer(
             deckWritable = { !profileWriteGuard.isRetired(it) },
         ),
         tagAffinity = tagAffinity,
-        relatedPosts = RelatedPostsLoader(sourceRegistry, data.fileMirrors),
+        relatedPosts = RelatedPostsLoader(
+            sourceRegistry, data.fileMirrors, TagCountCoordinator(sourceRegistry, tagSuggestionStore, { _, tag -> tag }), pictures.tagger,
+        ),
         comments = CommentsLoader(sourceRegistry),
         creatorProfile = CreatorProfileCoordinator(registry = sourceRegistry,
             follows = com.theoriacodex.data.repository.CreatorFollowsRepository(settingsRepository),
