@@ -14,8 +14,11 @@ data class NewPostMarks(
     @SerialName("unannounced") val unannouncedPostIds: List<String> = emptyList(),
     @SerialName("comeback") val comeback: Boolean = false,
     @SerialName("baselineAt") val baselineAtEpochMs: Long? = null,
+    @SerialName("baseline") val baselinePostIds: List<String> = emptyList(),
 ) {
     val newPostIds: List<String> get() = latestPostIds.filter { it !in seenPostIds }
+    val userSeenPostIds: List<String>
+        get() = if (baselinePostIds.isEmpty()) seenPostIds else baselinePostIds.toHashSet().let { baseline -> seenPostIds.filter { it !in baseline } }
     val newPostCount: Int get() = newPostIds.size
     val unannounced: Boolean get() = unannouncedPostIds.any { it in newPostIds }
 
@@ -29,8 +32,9 @@ data class NewPostMarks(
         val baseline = baselineAtEpochMs ?: checkedAtEpochMs ?: atEpochMs
         if (checkedAtEpochMs == null && latestPostIds.isEmpty()) {
             val arrived = page.filter { it in arrivedIds && it !in seenPostIds }
+            val listed = (page - arrived.toSet()).filter { it !in seenPostIds }
             val first = copy(latestPostIds = page, checkedAtEpochMs = atEpochMs, baselineAtEpochMs = baseline)
-                .including(page - arrived.toSet())
+                .including(listed).listedAtBaseline(listed)
             return if (arrived.isEmpty()) first else first.copy(addedAtEpochMs = atEpochMs, unannouncedPostIds = arrived)
         }
         val previous = latestPostIds.toHashSet()
@@ -68,10 +72,17 @@ data class NewPostMarks(
         val already = seenPostIds.toHashSet()
         val seen = (ids.filter { it !in already } + seenPostIds).distinct()
         val excess = seen.size - MAX_NEW_POST_MARK_IDS
-        if (excess <= 0) return copy(seenPostIds = seen)
-        val current = latestPostIds.toSet()
-        val evicted = seen.asReversed().asSequence().filter { it !in current }.take(excess).toSet()
-        return copy(seenPostIds = seen.filter { it !in evicted })
+        val kept = if (excess <= 0) seen else {
+            val current = latestPostIds.toSet()
+            val evicted = seen.asReversed().asSequence().filter { it !in current }.take(excess).toSet()
+            seen.filter { it !in evicted }
+        }
+        return copy(seenPostIds = kept).listedAtBaseline(baselinePostIds - ids.toSet())
+    }
+
+    private fun listedAtBaseline(ids: List<String>): NewPostMarks {
+        val seen = seenPostIds.toHashSet()
+        return copy(baselinePostIds = ids.filter { it in seen })
     }
 }
 

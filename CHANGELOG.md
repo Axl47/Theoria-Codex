@@ -99,6 +99,7 @@
 - Search: seeing or opening a card now also clears the new copies of the same picture folded into it, so a saved search opened from the Inbox no longer keeps counting posts you saw.
 - Search, Followed and Searches: a card you already scrolled past no longer turns new again when another copy of its picture loads later; that copy counts as seen too.
 - Followed and Searches: a card whose picture you already saw as a copy on another site this session no longer shows as new; its Inbox count clears once you scroll past it.
+- Followed and Searches: a post that is new for one follow or search shows as new even when another saved search or follow only listed it when it began.
 - Search no longer shows a second card for a picture already on screen when a later page, or a search you reopen, lists another copy of it.
 - Searches: an Animated saved search no longer drops an animated post because a still copy of the same picture was found first and then hidden.
 - A GIF downloading over several connections no longer fails when the network drops them all at once.

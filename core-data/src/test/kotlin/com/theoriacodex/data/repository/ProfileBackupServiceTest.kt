@@ -101,6 +101,19 @@ class ProfileBackupServiceTest {
         assertEquals(statistics.watchedTagFloors, codec.decode(codec.encode(plain.copy(statistics = statistics))).statistics?.watchedTagFloors)
     }
 
+    @Test fun `a follow's baseline posts survive a backup without raising its version, and an older backup restores none (ADR 0019)`() {
+        val plain = backup()
+        val follow = plain.settings.followedCreators.single()
+            .copy(seenPostIds = listOf("1", "2"), latestPostIds = listOf("3", "2", "1"), baselinePostIds = listOf("1"))
+        val written = plain.copy(settings = plain.settings.copy(followedCreators = listOf(follow)))
+
+        val restored = codec.decode(codec.encode(written)).settings.followedCreators.single()
+        assertEquals(listOf("1"), restored.baselinePostIds)
+        assertEquals(follow.marks, restored.marks)
+        assertEquals(encodedTree(plain)["version"], encodedTree(written)["version"])
+        assertEquals(emptyList<String>(), codec.decode(codec.encode(plain)).settings.followedCreators.single().baselinePostIds)
+    }
+
     @Test fun `a chapter's place inside its page is backed up with its page without raising the version (ADR 0024, 0192)`() {
         val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
         val inside = StoredSeriesEntry(SeriesEntry("/chapter/2", "Ch.2"), sourceOrder = 0, firstSeenAtEpochMs = 6L, position = 3, length = 20, pageFraction = PageFraction(3, 0.4f))
