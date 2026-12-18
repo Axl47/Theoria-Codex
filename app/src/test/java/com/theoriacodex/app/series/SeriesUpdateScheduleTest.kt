@@ -135,6 +135,13 @@ class SeriesUpdateScheduleTest {
     }
 
     @Test
+    fun `a run on a metered network does nothing while Wi-Fi only is on (ADR 0015)`() {
+        assertNull(AppSettings(checkUpdatesOnWifiOnly = true).backgroundCheckEvery { true })
+        assertEquals(12.hours, AppSettings(checkUpdatesOnWifiOnly = true).backgroundCheckEvery { false })
+        assertEquals(12.hours, AppSettings().backgroundCheckEvery { true })
+    }
+
+    @Test
     fun `a check scheduled before it waited for a healthy battery is scheduled again with that condition (ADR 0015)`() {
         scheduler.schedule(
             AppJob.SERIES_UPDATE.builder(context).setPeriodic(12.hours.inWholeMilliseconds)

@@ -75,7 +75,7 @@ object SettingToggles {
     )
 
     val CheckUpdatesOnWifiOnly = SettingToggle(
-        "check-on-wifi", "Check on Wi-Fi only", listOf("series", "updates", "mobile data", "metered", "background"),
+        "check-on-wifi", "Check on Wi-Fi only", listOf("series", "updates", "wifi", "unmetered", "mobile data", "background"),
         read = { it.checkUpdatesOnWifiOnly }, write = { settings, on -> settings.copy(checkUpdatesOnWifiOnly = on) },
     )
 

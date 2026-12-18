@@ -7,9 +7,11 @@ import com.theoriacodex.app.AppJobRunner
 import com.theoriacodex.app.checks.runBackgroundChecks
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.series.ExtensionRepos
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.flow.first
 
@@ -19,7 +21,7 @@ class SeriesUpdateJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         runner.start(params, SeriesUpdatePolicy) {
             val container = (application as TheoriaAppContainerOwner).awaitAppContainer()
-            val runEvery = container.data.settingsRepository.observeSettings().first().seriesUpdateInterval.hours?.hours
+            val runEvery = container.data.settingsRepository.observeSettings().first().backgroundCheckEvery(::isMediaNetworkMetered)
             if (runEvery != null) {
                 runBackgroundChecks(this, container, runEvery)
                 container.series?.repos?.let { refreshExtensionHealth(it, isMediaNetworkMetered()) }
@@ -35,6 +37,9 @@ class SeriesUpdateJobService : JobService() {
         super.onDestroy()
     }
 }
+
+internal fun AppSettings.backgroundCheckEvery(metered: () -> Boolean): Duration? =
+    seriesUpdateInterval.hours?.hours?.takeUnless { checkUpdatesOnWifiOnly && metered() }
 
 internal object SeriesUpdatePolicy : AppJobPolicy<Unit> {
     override val area = "series"
