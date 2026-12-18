@@ -63,10 +63,8 @@ class ProfileBackupService(
                     allStatistics == statisticsFor(includeRecents) &&
                     (!includeRecents || positions == readingPositions.snapshot())
                 ) {
-                    val profileIds = initialSettings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId }
-                    val profileStatistics = allStatistics?.filterKeys(profileIds::contains)?.takeIf { it.isNotEmpty() }
                     return@withLock codec.encode(
-                        ProfileBackup(clock(), initialSettings, library, pins, positions, null, sites, repos, profileStatistics),
+                        profileBackupOf(clock(), initialSettings, library, pins, positions, sites, repos, allStatistics),
                     )
                 }
             }
@@ -215,6 +213,22 @@ class ProfileBackupService(
         require(selection == null || selection.isBackupBoolean())
         return PendingRestore(preferences.isTrue(), backup, selection?.isTrue() ?: false)
     }
+}
+
+internal fun profileBackupOf(
+    createdAtEpochMs: Long,
+    settings: AppSettings,
+    library: BackupLibrary,
+    savedSearches: List<SavedSearchEntry>,
+    readingPositions: List<ReadingPosition>,
+    customSources: List<SiteProfile>,
+    extensionRepos: List<ExtensionRepo>,
+    statistics: Map<String, ProfileStatisticsSnapshot>?,
+): ProfileBackup {
+    val profileIds = settings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId }
+    return ProfileBackup(createdAtEpochMs, settings, library, savedSearches, readingPositions,
+        customSources = customSources, extensionRepos = extensionRepos,
+        profileStatistics = statistics?.filterKeys(profileIds::contains)?.takeIf { it.isNotEmpty() })
 }
 
 private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPreferences: Boolean): AppSettings {

@@ -82,8 +82,10 @@ class DeveloperCopyTransferTest {
     }
 
     private fun productionBytes() = listOf(context.filesDir, context.noBackupFilesDir, databaseDirectory())
-        .flatMap { root -> root.walk().filter { it.isFile && !it.name.endsWith("-shm") && it.length() > 0 } }
+        .flatMap { root -> root.walk().filter { it.isFile && !it.isSqliteSideFile() } }
         .associate { it.path to it.readBytes().toList() }
+
+    private fun File.isSqliteSideFile() = name.endsWith("-shm") || (name.endsWith("-wal") && length() == 0L)
 
     private fun wipeApp() {
         listOf(context.filesDir, context.noBackupFilesDir, databaseDirectory()).forEach { root ->

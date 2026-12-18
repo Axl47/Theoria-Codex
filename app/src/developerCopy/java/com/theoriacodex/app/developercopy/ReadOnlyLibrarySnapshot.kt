@@ -16,7 +16,7 @@ internal suspend fun stageReadOnlyLibrary(sourceFile: File, destination: File) {
             try {
                 schema.filter { it.type == "table" }.forEach { table ->
                     staged.execSQL(table.sql)
-                    if (table.name !in derivedTables) copyRows(source, staged, table.name)
+                    if (table.name !in tablesNotInBackup) copyRows(source, staged, table.name)
                 }
                 schema.filter { it.type == "index" }.forEach { staged.execSQL(it.sql) }
                 staged.version = source.version
@@ -70,6 +70,6 @@ private suspend fun copyRows(source: SQLiteDatabase, destination: SQLiteDatabase
 
 private fun quoteIdentifier(name: String): String = "\"${name.replace("\"", "\"\"")}\""
 
-private val derivedTables = setOf(
+private val tablesNotInBackup = setOf(
     "media_durations", "for_you_verdicts", "post_visual_signatures", "post_description_vectors",
 )

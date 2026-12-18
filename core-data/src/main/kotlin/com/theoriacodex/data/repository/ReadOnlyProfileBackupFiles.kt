@@ -41,11 +41,9 @@ class ReadOnlyProfileBackupFiles private constructor(
         requireNoPendingOperations()
     }
 
-    fun backup(library: BackupLibrary, extensionRepos: List<ExtensionRepo>): ByteArray {
-        val profileIds = settings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId }
-        return ProfileBackupCodec().encode(ProfileBackup(0, settings, library, savedSearches, readingPositions, null,
-            customSources, extensionRepos, statistics.filterKeys(profileIds::contains).takeIf { it.isNotEmpty() }))
-    }
+    fun backup(library: BackupLibrary, extensionRepos: List<ExtensionRepo>): ByteArray = ProfileBackupCodec().encode(
+        profileBackupOf(0, settings, library, savedSearches, readingPositions, customSources, extensionRepos, statistics),
+    )
 
     suspend fun requireUnchanged() {
         requireNoPendingOperations()
