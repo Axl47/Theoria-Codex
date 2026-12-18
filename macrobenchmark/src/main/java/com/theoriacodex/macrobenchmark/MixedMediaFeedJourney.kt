@@ -30,9 +30,9 @@ internal fun UiDevice.completeFiveFeedJourney() {
     exerciseCurrentFeed("Search")
     clickDescription("For You")
     requireChangingMedia("For You deck", minimumVisible = 1)
-    clickDescription("Grid")
+    switchForYouView("Switch to grid")
     exerciseCurrentFeed("For You grid")
-    clickDescription("Deck")
+    switchForYouView("Switch to deck")
     clickDescription("Library")
     clickText("History")
     clickDescription("Filter History by section")
@@ -216,6 +216,11 @@ private fun pixelsAdvanced(before: IntArray, after: IntArray): Boolean = before.
     kotlin.math.abs(Color.red(a) - Color.red(b)) + kotlin.math.abs(Color.green(a) - Color.green(b)) +
         kotlin.math.abs(Color.blue(a) - Color.blue(b)) > 30
 } >= 12
+
+private fun UiDevice.switchForYouView(option: String) {
+    clickDescription("View options")
+    clickText(option)
+}
 
 private fun UiDevice.clickDescription(label: String) {
     val item = wait(Until.findObject(By.desc(label)), JOURNEY_TIMEOUT_MS)
