@@ -32,10 +32,8 @@ class AnimatedCoverStillJourneyTest : AppJourneyFixture() {
     private val root = File(instrumentation.targetContext.cacheDir, "journey-cover-still").apply {
         mkdirs()
         resolve(ANIMATION).writeBytes(literalGif(GIF_SIZE, GIF_SIZE, GIF_FRAMES))
-        resolve(PAGE).writeBytes(literalGif(GIF_SIZE, GIF_SIZE, GIF_FRAMES))
-        val still = Bitmap.createBitmap(GIF_SIZE, GIF_SIZE, Bitmap.Config.ARGB_8888).apply { eraseColor(STILL_COLOUR) }
-        resolve(STILL).outputStream().use { still.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        still.recycle()
+        writeSolidPng(resolve(PAGE), PAGE_COLOUR)
+        writeSolidPng(resolve(STILL), STILL_COLOUR)
     }
     private val server = BenchMediaServer(root, bytesPerSecond = UNTHROTTLED, ttfbMs = 0L)
     private val frames = FrameStepper(compose)
@@ -50,7 +48,7 @@ class AnimatedCoverStillJourneyTest : AppJourneyFixture() {
     override fun customizePost(index: Int, post: Post): Post {
         if (index != COVER) return post
         val animation = ImageRef("${server.baseUrl}/$ANIMATION", null, "image/gif", isAnimated = true, thumbnailUrl = "${server.baseUrl}/$STILL")
-        val page = ImageRef("${server.baseUrl}/$PAGE", null, "image/gif", isAnimated = true)
+        val page = ImageRef("${server.baseUrl}/$PAGE", null, "image/png")
         return post.copy(preview = animation, full = page, media = listOf(page))
     }
 
@@ -129,6 +127,12 @@ class AnimatedCoverStillJourneyTest : AppJourneyFixture() {
         }
     }
 
+    private fun writeSolidPng(file: File, colour: Int) {
+        val bitmap = Bitmap.createBitmap(GIF_SIZE, GIF_SIZE, Bitmap.Config.ARGB_8888).apply { eraseColor(colour) }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+    }
+
     private fun <T> screen(read: (Bitmap) -> T): T {
         val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
         return try {
@@ -143,8 +147,9 @@ class AnimatedCoverStillJourneyTest : AppJourneyFixture() {
         const val COVER = 0
         const val STILL = "cover-still.png"
         const val ANIMATION = "cover.gif"
-        const val PAGE = "page.gif"
+        const val PAGE = "page.png"
         const val STILL_COLOUR = Color.MAGENTA
+        const val PAGE_COLOUR = Color.YELLOW
         const val GIF_SIZE = 160
         const val GIF_FRAMES = 20
         const val UNTHROTTLED = 1L shl 40
