@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.serializer
 
 class FirstPageStore(
     private val file: File,
@@ -43,7 +44,7 @@ class FirstPageStore(
             }
             root.getValue(POSTS).jsonArray.mapNotNull { element ->
                 val stored = element.jsonObject
-                PostStorageCodec.decode(DurableJson.decodeFromJsonElement(PostStorageRecord.serializer(), stored))
+                PostStorageCodec.decode(DurableJson.decodeFromJsonElement(serializer<PostStorageRecord>(), stored))
                     ?.copy(
                         commentHint = stored[COMMENT_HINT]?.jsonPrimitive?.int?.toCommentHint(),
                         pictureHash = stored[PICTURE_HASH]?.jsonPrimitive?.long,
@@ -68,7 +69,7 @@ class FirstPageStore(
                 put(KEY, key)
                 putJsonArray(POSTS) {
                     posts.take(MAX_POSTS).forEach { post ->
-                        val stored = DurableJson.encodeToJsonElement(PostStorageRecord.serializer(), PostStorageCodec.encode(post))
+                        val stored = DurableJson.encodeToJsonElement(serializer<PostStorageRecord>(), PostStorageCodec.encode(post))
                             .jsonObject
                         val live = listOfNotNull(
                             post.commentHint?.let { COMMENT_HINT to JsonPrimitive(it.count ?: SOME_COMMENTS) },

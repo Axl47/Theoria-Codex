@@ -164,6 +164,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Benchmark journeys drive the real UI; the five-feed journeys judge playback from sampled pixels, while the
   Search autoplay and Viewer benchmarks still read the player's Playing description.
   [0199](../adr/0199-macrobenchmark-journeys.md)
+- Typed Detekt runs no compiler plugins, so analysed code looks up a same-module serializer with the reified
+  serializer<Foo>(), never Foo.serializer(). [0316](../adr/0316-reified-serializers-for-typed-detekt.md)
 - Every live record is linked from the subsystem doc whose rule it supports, and every doc keeps the `HEADINGS`
   sections, stays within `MAX_LINES` and maps only code that exists. [0299](../adr/0299-living-subsystem-docs.md)
 
