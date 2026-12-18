@@ -28,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.ui.components.rememberQuickReturn
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -437,8 +436,7 @@ internal fun visiblePartShift(pageOffset: Int, pageSize: Int, viewportStart: Int
 private fun VerticalGalleryNextCard(next: Post?, modifier: Modifier, onOpen: () -> Unit) {
     next ?: return
     val context = LocalContext.current
-    val still = next.stillPreview
-    val location = still.localPath ?: still.url
+    val location = next.preview.localPath ?: next.preview.url
     val request = remember(context, location, next.id.source) { location?.let { buildViewerImageRequest(context, it, next.id.source) } }
     Row(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp)
