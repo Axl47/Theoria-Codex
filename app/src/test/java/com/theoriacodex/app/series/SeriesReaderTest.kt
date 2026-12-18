@@ -138,11 +138,22 @@ class SeriesReaderTest {
         fun reader(stored: StoredSeries) =
             SeriesReader(dependencies(StoredOnly(stored, listOf(chapter)), sources = { error("No extension may load") }))
 
-        assertEquals(ViewerSeries.Reading(GalleryReadingMode.VERTICAL), reader(webtoon).session(id, "/c1")?.series)
-        assertEquals(
-            ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT),
-            reader(webtoon.copy(readingMode = GalleryReadingMode.LEFT_TO_RIGHT)).session(id, "/c1")?.series,
+        suspend fun mode(stored: StoredSeries) = (reader(stored).session(id, "/c1")?.series as ViewerSeries.Reading).mode
+        assertEquals(GalleryReadingMode.VERTICAL, mode(webtoon))
+        assertEquals(GalleryReadingMode.LEFT_TO_RIGHT, mode(webtoon.copy(readingMode = GalleryReadingMode.LEFT_TO_RIGHT)))
+    }
+
+    @Test fun `a session names each chapter and the numbers missing before it, not ones the source lists (ADR 0312)`() = runTest {
+        fun chapter(number: Int, order: Int, group: String = "a") = StoredSeriesEntry(
+            SeriesEntry("/c$number$group", "Ch. $number", number = number.toFloat(), translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0,
         )
+        val entries = listOf(chapter(6, 0), chapter(3, 1), chapter(2, 2, "other"), chapter(2, 3), chapter(1, 4))
+        val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(id, "Title")), entries), sources = { emptyList() }))
+
+        val chapters = (reader.session(id, "/c1a")?.series as ViewerSeries.Reading).chapters.values.toList()
+
+        assertEquals(listOf("Ch. 1", "Ch. 2", "Ch. 3", "Ch. 6"), chapters.map { it.name })
+        assertEquals(listOf(emptyList(), emptyList(), emptyList(), listOf(4..5)), chapters.map { it.missingBefore })
     }
 
     @Test

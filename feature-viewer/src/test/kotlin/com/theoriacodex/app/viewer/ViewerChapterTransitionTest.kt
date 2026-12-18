@@ -1,0 +1,207 @@
+package com.theoriacodex.app.viewer
+
+import android.app.Application
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
+import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.app.viewer.state.ViewerMediaKey
+import com.theoriacodex.app.viewer.state.ViewerPanel
+import com.theoriacodex.app.viewer.state.ViewerUiState
+import com.theoriacodex.app.viewer.state.reduceViewerState
+import com.theoriacodex.data.repository.ViewerLaunchContext
+import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.PostId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.random.Random
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, qualifiers = "w400dp-h800dp-port")
+class ViewerChapterTransitionTest {
+    @get:Rule val compose = createComposeRule()
+    private val chapters = (1..2).map { chapter ->
+        val pages = (1..PAGES).map { ImageRef(null, "/missing/c$chapter-$it.jpg", "image/jpeg") }
+        testPost(sourcePostId = "c$chapter").copy(title = "Series · Chapter $chapter", preview = pages.first(), full = pages.first(), media = pages)
+    }
+    private val actions = mutableListOf<ViewerAction>()
+    private val reported = mutableListOf<Pair<PostId, Int>>()
+    private lateinit var state: ViewerTestState
+
+    @Test
+    fun `turns walk every page and one transition page after each chapter, however fast they come (ADR 0312)`() {
+        show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT)
+        compose.mainClock.autoAdvance = false
+        val random = Random(296)
+        var position = 0
+        var forward = true
+        repeat(120) { step ->
+            val quick = random.nextInt(3) == 0
+            if (!quick) settle()
+            if (!quick && random.nextBoolean()) forward = !forward
+            position = (position + if (forward) 1 else -1).coerceIn(0, LAST_POSITION)
+            compose.onRoot().performTouchInput {
+                if (forward) swipeLeft(startX = width * 0.8f, endX = width * 0.2f) else swipeRight(startX = width * 0.2f, endX = width * 0.8f)
+            }
+            if (quick) {
+                compose.mainClock.advanceTimeBy(48)
+            } else {
+                settle()
+                assertAt(position, "step $step")
+            }
+            assertTrue("step $step reported $reported", reported.all { it.second in 1..PAGES })
+        }
+    }
+
+    @Test
+    fun `the transition page names both chapters and the gap, and keeps the next chapter's first page prefetched (ADR 0312)`() {
+        show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT, missing = listOf(2..3))
+        turn(forward = true)
+        actions.clear()
+        turn(forward = true)
+        assertCard("Chapter 1", "Chapter 2")
+        assertEquals(1, compose.onAllNodesWithText("Missing chapters 2–3").fetchSemanticsNodes().size)
+        val spoken = compose.onNodeWithText("Finished").fetchSemanticsNode().config
+        val offered = spoken[SemanticsActions.CustomActions].map { it.label }
+        assertTrue("$offered", "Next page" in offered && "Previous page" in offered && offered.none { "zoom" in it.lowercase() })
+        assertTrue("the page is read by its own text", SemanticsProperties.ContentDescription !in spoken)
+        compose.runOnIdle { assertEquals(PAGES - 1, state.value.currentPage?.selectedMediaIndex) }
+        val queued = actions.filterIsInstance<ViewerAction.QueuePrefetch>().lastOrNull()
+            ?: error("the card must not stop prefetch: $actions")
+        assertTrue(queued.requests.any { it.key == ViewerMediaKey(chapters[1].id, 0) })
+        assertTrue(actions.none { it is ViewerAction.SelectMedia })
+    }
+
+    @Test
+    fun `turning back onto an unread chapter's transition page records no progress there (ADR 0312)`() {
+        show(startChapter = 1, mode = GalleryReadingMode.LEFT_TO_RIGHT)
+        reported.clear()
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.8f) }
+        compose.mainClock.advanceTimeBy(64)
+        assertEquals("sliding in", 1, compose.onAllNodesWithText("Finished").fetchSemanticsNodes().size)
+        compose.mainClock.autoAdvance = true
+        assertCard("Chapter 1", "Chapter 2")
+        compose.runOnIdle {
+            assertEquals(0, state.value.currentPage?.selectedMediaIndex)
+            assertTrue("$reported", reported.all { it == chapters[0].id to 1 })
+        }
+        turn(forward = false)
+        compose.runOnIdle { assertEquals(PAGES - 1, state.value.currentPage?.selectedMediaIndex) }
+    }
+
+    @Test
+    fun `the last chapter ends on a page with no next chapter, and right to left turns the other way (ADR 0312)`() {
+        show(startChapter = 1, mode = GalleryReadingMode.RIGHT_TO_LEFT)
+        repeat(PAGES + 1) {
+            compose.onRoot().performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.8f) }
+            compose.waitForIdle()
+        }
+        assertEquals(1, compose.onAllNodesWithText("No next chapter").fetchSemanticsNodes().size)
+        compose.runOnIdle { assertEquals(1, state.value.currentPageIndex) }
+    }
+
+    @Test
+    fun `a scrubber jump to the page under the transition page shows the page again (ADR 0312)`() {
+        show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT)
+        turn(forward = true)
+        turn(forward = true)
+        compose.runOnIdle { state.onAction(ViewerAction.SetChromeVisible(true)) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Page $PAGES of $PAGES")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it((PAGES - 1).toFloat()) }
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText("Finished").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `a vertical reader's last chapter ends on a card and a push up there opens nothing (ADR 0312)`() {
+        show(startChapter = 1, mode = GalleryReadingMode.VERTICAL)
+        repeat(3) {
+            compose.onRoot().performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.1f) }
+            compose.waitForIdle()
+        }
+        assertEquals(1, compose.onAllNodesWithText("No next chapter").fetchSemanticsNodes().size)
+        compose.runOnIdle { assertTrue(state.value.controls.panel != ViewerPanel.INFO) }
+    }
+
+    private fun turn(forward: Boolean) {
+        compose.onRoot().performTouchInput {
+            if (forward) swipeLeft(startX = width * 0.8f, endX = width * 0.2f) else swipeRight(startX = width * 0.2f, endX = width * 0.8f)
+        }
+        compose.waitForIdle()
+    }
+
+    private fun settle() {
+        compose.mainClock.advanceTimeBy(900)
+    }
+
+    private fun assertCard(finished: String, next: String) {
+        compose.waitForIdle()
+        assertEquals(1, compose.onAllNodesWithText("Finished").fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText(finished, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText(next, useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    private fun assertAt(position: Int, step: String) {
+        val chapter = position / (PAGES + 1)
+        val page = position % (PAGES + 1)
+        val card = page == PAGES
+        compose.runOnIdle {
+            assertEquals("$step position $position", chapter, state.value.currentPageIndex)
+            assertEquals("$step position $position", page.coerceAtMost(PAGES - 1), state.value.currentPage?.selectedMediaIndex)
+        }
+        assertEquals("$step position $position", if (card) 1 else 0, compose.onAllNodesWithText("Finished").fetchSemanticsNodes().size)
+    }
+
+    private fun show(startChapter: Int, mode: GalleryReadingMode, missing: List<IntRange> = emptyList()) {
+        val series = ViewerSeries.Reading(
+            mode,
+            chapters = mapOf(
+                chapters[0].id to ViewerChapter("Chapter 1"),
+                chapters[1].id to ViewerChapter("Chapter 2", missing),
+            ),
+        )
+        val session = ViewerSession(
+            chapters, ViewerLaunchContext("query", startChapter, ViewerStreamSource.SERIES, 0), sessionId = "transition", series = series,
+        )
+        state = ViewerTestState(reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state)
+        compose.setContent {
+            MaterialTheme {
+                ViewerScreen(
+                    uiState = state.value,
+                    chrome = state.chrome,
+                    host = ViewerScreenHost(
+                        onAction = { actions += it; state.onAction(it) },
+                        onVisibleMediaChanged = { post, number, _ -> reported += post.id to number },
+                    ),
+                    config = ViewerScreenConfig(galleryReadingModes = chapters.associate { it.id to mode }),
+                )
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private companion object {
+        const val PAGES = 2
+        const val LAST_POSITION = 2 * (PAGES + 1) - 1
+    }
+}

@@ -32,6 +32,7 @@ internal class ViewerScreenState(val activityClock: ViewerActivityClock = Viewer
     val activeTracks = ViewerActiveTracks()
     val streamAttempts = ViewerStreamAttempts()
     val mediaPagers = mutableMapOf<PostId, PagerState>()
+    var chapterCard by mutableStateOf<ViewerChapterCardSpot?>(null)
     val verticalGalleries = mutableStateMapOf<PostId, ViewerVerticalGalleryState>()
     val verticalGalleryPositions = mutableMapOf<PostId, ViewerVerticalGalleryState>()
     val pendingMediaJumpByPost = mutableStateMapOf<PostId, Int>()
@@ -140,6 +141,7 @@ internal class ViewerControls(
 
     fun jumpToMedia(postId: PostId, mediaIndex: Int) {
         onAction(ViewerAction.SelectMedia(mediaIndex))
+        screen.chapterCard = null
         screen.pendingMediaJumpByPost[postId] = mediaIndex
         markInteraction()
     }

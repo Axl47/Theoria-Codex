@@ -34,9 +34,11 @@ import com.theoriacodex.app.viewer.state.ViewerEpisodeChoice
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerPageState
+import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerResolutionState
 import com.theoriacodex.domain.model.SubtitleTuning
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.CoroutineScope
@@ -85,7 +87,7 @@ internal fun ViewerPostPagerSurface(
                 ),
                 viewerGestureHandler(
                     swipe, dismissDrag, controls, haptics, flingVelocity, scope, frame.uiState.controls.slideshow,
-                    openNextChapter = nextPostOpener(frame.navigation.currentIndex, frame, swipe, config).takeIf { vertical && frame.reading },
+                    openNextChapter = verticalChapterOpener(frame, swipe, config).takeIf { vertical },
                 ),
             )
             .graphicsLayer { translationX = swipe.edgeOffset },
@@ -158,6 +160,11 @@ internal fun previousPostOpener(index: Int, frame: ViewerFrame, swipe: ViewerSwi
     return { swipe.navigateTo(ViewerHorizontalSwipeTarget(index - 1, config.entryMediaIndex(previous, frame.uiState.series, back = true))) }
 }
 
+private fun verticalChapterOpener(frame: ViewerFrame, swipe: ViewerSwipeController, config: ViewerScreenConfig): (() -> Unit)? {
+    if (!frame.reading) return null
+    return nextPostOpener(frame.navigation.currentIndex, frame, swipe, config) ?: {}
+}
+
 internal fun nextPostOpener(index: Int, frame: ViewerFrame, swipe: ViewerSwipeController, config: ViewerScreenConfig): (() -> Unit)? {
     val next = frame.navigation.pages.getOrNull(index + 1) ?: return null
     return { swipe.navigateTo(ViewerHorizontalSwipeTarget(index + 1, config.entryMediaIndex(next, frame.uiState.series))) }
@@ -209,22 +216,20 @@ private fun ViewerPostPage(
     }
     val postMedia = pageState.media
     val knownDurationMs by remember(post, host.durations) { host.durations.observe(post) }.collectAsStateWithLifecycle(null)
-    val initialMediaPage = pageState.selectedMediaIndex.coerceIn(0, postMedia.lastIndex)
-    val mediaPagerState = rememberPagerState(initialPage = initialMediaPage, pageCount = { postMedia.size })
-    DisposableEffect(post.id, mediaPagerState) {
-        screen.mediaPagers[post.id] = mediaPagerState
-        onDispose { if (screen.mediaPagers[post.id] === mediaPagerState) screen.mediaPagers.remove(post.id) }
-    }
+    val plan = config.mediaPagerPlan(pageState, postPage, frame, screen.chapterCard)
+    val initialMediaPage = plan.restingPage
+    val mediaPagerState = rememberMediaPager(screen, post.id, plan)
     ViewerPostPageEffects(postPage, post, pageState, postMedia.size, initialMediaPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
-    val mode = config.readingModeOf(pageState, frame.uiState.series)
-    val turnable = viewerTapTurnable(frame.uiState.series, postMedia.size) && !frame.leaving && !frame.opening
-    val pageTurn = remember(swipe, mode, turnable) { ViewerPageTurn(mode, turnable, swipe::turn) }
+    val pageTurn = rememberViewerPageTurn(config.readingModeOf(pageState, frame.uiState.series), postMedia.size, frame, swipe)
     HorizontalPager(
         state = mediaPagerState,
         userScrollEnabled = false,
-        reverseLayout = mode.reversed,
+        reverseLayout = pageTurn.mode.reversed,
         modifier = Modifier.fillMaxSize(),
     ) { mediaPage ->
+        if (mediaPage >= postMedia.size) return@HorizontalPager ViewerChapterCardPage(
+            postPage, mediaPage, frame, controls, dismissDrag, readReturnProgress, host.onAction, pageTurn,
+        )
         val media = postMedia[mediaPage].ref
         val loadGeneration = pageState.media.getOrNull(mediaPage)?.loadGeneration ?: 0L
         val key = ViewerMediaKey(post.id, mediaPage)
@@ -260,6 +265,54 @@ private fun ViewerPostPage(
             pageTurn = pageTurn,
         )
     }
+}
+
+@Composable
+private fun rememberMediaPager(screen: ViewerScreenState, postId: PostId, plan: ViewerMediaPagerPlan): PagerState {
+    val state = rememberPagerState(initialPage = plan.restingPage, pageCount = { plan.pageCount })
+    DisposableEffect(postId, state) {
+        screen.mediaPagers[postId] = state
+        onDispose { if (screen.mediaPagers[postId] === state) screen.mediaPagers.remove(postId) }
+    }
+    return state
+}
+
+@Composable
+private fun rememberViewerPageTurn(mode: GalleryReadingMode, shownPages: Int, frame: ViewerFrame, swipe: ViewerSwipeController): ViewerPageTurn {
+    val turnable = viewerTapTurnable(frame.uiState.series, shownPages) && !frame.leaving && !frame.opening
+    return remember(swipe, mode, turnable) { ViewerPageTurn(mode, turnable, swipe::turn) }
+}
+
+@Composable
+private fun ViewerChapterCardPage(
+    postPage: Int,
+    mediaPage: Int,
+    frame: ViewerFrame,
+    controls: ViewerControls,
+    dismissDrag: ViewerDismissDrag,
+    readReturnProgress: () -> Float,
+    onAction: (ViewerAction) -> Unit,
+    pageTurn: ViewerPageTurn,
+) {
+    val series = frame.uiState.series as? ViewerSeries.Reading ?: return
+    val post = frame.posts[postPage]
+    val active = postPage == frame.navigation.currentIndex
+    val gestures = Modifier.viewerMediaGestures(
+        mediaKey = ViewerMediaKey(post.id, mediaPage), active = active && !frame.inPictureInPicture, seekable = false,
+        zoomed = false, chromeVisible = frame.chromeVisible, touchExplorationEnabled = frame.touchExplorationEnabled,
+        actions = ViewerMediaGestureActions(
+            seek = {}, zoom = null,
+            toggleControls = { controls.toggleChrome() },
+            showInfo = { onAction(ViewerAction.ShowPanel(ViewerPanel.INFO)); controls.markInteraction() },
+            turn = pageTurn.go.takeIf { pageTurn.turnable },
+        ),
+        readingMode = pageTurn.mode,
+        description = null,
+    )
+    ViewerChapterCard(
+        post, frame.posts.getOrNull(postPage + 1), series,
+        Modifier.viewerDismissDrag(dismissDrag.takeIf { active }, if (active) readReturnProgress else restingReturnProgress).then(gestures),
+    )
 }
 
 @Composable
@@ -370,7 +423,7 @@ private fun ViewerPostPageEffects(
     val selectedMediaIndex = frame.selection.mediaIndex
     val isCurrentPost = postPage == currentPostIndex
     val swipeActive = swipe.settling || swipe.dragging
-    LaunchedEffect(initialMediaPage, mediaCount, swipeActive) {
+    LaunchedEffect(initialMediaPage, mediaCount, mediaPagerState.pageCount, swipeActive) {
         if (!swipeActive && mediaPagerState.currentPage != initialMediaPage) {
             mediaPagerState.scrollToPage(initialMediaPage)
         }
@@ -383,7 +436,7 @@ private fun ViewerPostPageEffects(
         }
     }
     LaunchedEffect(mediaPagerState.settledPage, currentPostIndex, pageState.pendingMediaIndex, swipe.dragging, swipe.settling, mediaCount) {
-        if (swipeActive || pageState.pendingMediaIndex != null) return@LaunchedEffect
+        if (swipeActive || pageState.pendingMediaIndex != null || mediaPagerState.settledPage >= mediaCount) return@LaunchedEffect
         reportSettledMedia(isCurrentPost, mediaPagerState.settledPage, selectedMediaIndex, post, onAction, onVisibleMediaChanged)
         if (postPage == postPagerState.currentPage) controls.markPassiveInteraction()
     }
