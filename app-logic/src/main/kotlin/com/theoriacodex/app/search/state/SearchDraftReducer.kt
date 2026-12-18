@@ -563,7 +563,7 @@ internal fun Query.nhentaiLanguageFilter(): NhentaiLanguageFilter =
         ?: NhentaiLanguageFilter.ANY
 
 private fun SearchTerm.nhentaiLanguageFilterOrNull(): NhentaiLanguageFilter? =
-    nhentaiLanguageFilterTag?.let { tag -> NHENTAI_LANGUAGE_TAG_BY_FILTER.entries.first { it.value == tag }.key }
+    nhentaiLanguageFilterTag?.let { tag -> NHENTAI_LANGUAGE_TAG_BY_FILTER.entries.firstOrNull { it.value == tag }?.key }
 
 internal fun Query.nhentaiFullColorFilter(): Boolean = includeTerms.any(SearchTerm::isNhentaiFullColorFilter)
 
