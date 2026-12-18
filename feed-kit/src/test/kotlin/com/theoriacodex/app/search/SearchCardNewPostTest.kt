@@ -32,7 +32,7 @@ class SearchCardNewPostTest {
         val ordinary = testPost(sourcePostId = "ordinary")
         compose.setContent {
             MaterialTheme {
-                val cards = rememberFeedCardEnvironment(null, emptySet(), emptyMap(), FeedDurations.NONE, null, newPostIds = setOf(fresh.id))
+                val cards = rememberFeedCardEnvironment(null, emptyMap(), FeedDurations.NONE, newPostIds = setOf(fresh.id), showCardLike = false)
                 Column {
                     listOf(fresh, ordinary).forEach { post ->
                         FeedPostCard(post, cards, onClick = {}, onLongPress = null, modifier = Modifier.size(160.dp))

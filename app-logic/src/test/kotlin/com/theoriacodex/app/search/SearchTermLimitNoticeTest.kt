@@ -45,5 +45,5 @@ class SearchTermLimitNoticeTest {
     }
 
     private fun query(mode: QueryMode, tags: List<String>, sort: SortMode = SortMode.NEWEST) =
-        Query(mode = mode, includeTags = tags, excludeTags = emptyList(), sort = sort, dateRange = null, minScore = null)
+        Query(mode = mode, includeTags = tags, excludeTags = emptyList(), sort = sort, dateRange = null)
 }

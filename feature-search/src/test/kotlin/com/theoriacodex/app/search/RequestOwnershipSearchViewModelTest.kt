@@ -89,7 +89,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                         excludeTerms = emptyList(),
                         sort = SortMode.NEWEST,
                         dateRange = null,
-                        minScore = null,
                     ),
                 ),
             )
@@ -108,7 +107,7 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
         }
 
     @Test
-    fun `root search timeout clears loading and publishes retryable failure`() =
+    fun `root search timeout clears loading and publishes a failure`() =
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = viewModel(
                 adapter = ViewModelSearchAdapter(),
@@ -140,7 +139,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                 "Search timed out. Check your connection and try again.",
                 viewModel.state.value.content.error?.message,
             )
-            assertTrue(viewModel.state.value.content.error?.retryable == true)
         }
 
     @Test
@@ -391,7 +389,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                         excludeTerms = emptyList(),
                         sort = SortMode.NEWEST,
                         dateRange = null,
-                        minScore = null,
                     ),
                 ),
             )
@@ -426,7 +423,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                         excludeTerms = emptyList(),
                         sort = SortMode.NEWEST,
                         dateRange = null,
-                        minScore = null,
                     ),
                     sourceScope = scope,
                 )

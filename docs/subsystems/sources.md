@@ -91,7 +91,7 @@ Adding a custom site:
 - `Diagnostics.report` never throws or names browsing content, and `DiagnosticRedaction` strips identifying text
   before anything is stored or shared. [0002](../adr/0002-coroutine-and-diagnostics-rules.md)
 - A single-job slot (`SoleJob`) records its job before starting it, whether it skips or replaces.
-  [0241](../adr/0241-single-job-slots-record-before-starting.md)
+  [0334](../adr/0334-single-job-slots-record-before-starting.md)
 
 ### Requests
 
@@ -108,8 +108,8 @@ Adding a custom site:
   become IO failures. [0051](../adr/0051-source-http-transport.md)
 - A 429 is never retried: it becomes a rate limit on the host and its subdomains, lifted only by time, during which
   every source call to it fails at once, extensions' included, and no check or hidden browser runs; pictures the user
-  opens whose address is known still load. Source clients record a 429 as they settle it; media, warm-up, extension and
-  Custom Site probe clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
+  opens whose address is known still load. Source clients record a 429 as they settle it, and one met past a redirect
+  under the host that answered; media, warm-up, extension and Custom Site probe clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
 - One outage tracker and one set of challenge browsers serve the whole process, extensions and the app's own clients
   included, so every source shows and clears the same record. [0050](../adr/0050-source-host-outages-and-challenges.md)
 
@@ -197,7 +197,7 @@ Adding a custom site:
   [0044](../adr/0044-nhentai-adapter.md), Pixiv [0046](../adr/0046-pixiv-provider.md), KVS video sites
   [0052](../adr/0052-kvs-site-scraping.md), Paheal [0053](../adr/0053-paheal-source-limits.md)
 - Parser compatibility with providers and older encodings: [0054](../adr/0054-source-parsing-compat.md)
-- Tag spelling and text decoding per provider: [0010](../adr/0010-tag-and-text-normalization.md)
+- Tag spelling and text decoding per provider: [0010](../adr/0010-tag-and-text-normalization.md); tags naming a series: [0326](../adr/0326-tags-that-name-a-series.md)
 - Card renditions per provider: [0048](../adr/0048-provider-media-urls.md)
 - Provider health probes and their public output: [0047](../adr/0047-provider-health-probes.md)
 

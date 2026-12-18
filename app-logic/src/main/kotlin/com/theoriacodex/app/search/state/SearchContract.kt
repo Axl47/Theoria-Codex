@@ -241,7 +241,6 @@ enum class SearchRequestKind {
 data class SearchErrorUiState(
     val message: String,
     val requestKind: SearchRequestKind?,
-    val retryable: Boolean,
 )
 
 sealed interface SearchRestorationUiState {
@@ -249,16 +248,13 @@ sealed interface SearchRestorationUiState {
     data object Restoring : SearchRestorationUiState
 
     data class Restored(
-        val restoredQuery: Boolean,
         val scrollState: SearchScrollState? = null,
         val scrollRequestId: Long = 0L,
         val resetToTop: Boolean = false,
         val keepLiveGrid: Boolean = false,
     ) : SearchRestorationUiState
 
-    data class Failed(
-        val message: String,
-    ) : SearchRestorationUiState
+    data object Failed : SearchRestorationUiState
 }
 
 sealed interface SearchAction {
@@ -376,6 +372,5 @@ fun emptySearchQuery(mode: QueryMode = QueryMode.Unified): Query {
         excludeTerms = emptyList(),
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
     )
 }

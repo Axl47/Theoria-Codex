@@ -1,6 +1,6 @@
 package com.theoriacodex.app.search
 
-import androidx.compose.material3.DatePickerDialog
+import com.theoriacodex.app.ui.components.TheoriaDatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.rememberDateRangePickerState
@@ -110,7 +110,7 @@ internal fun DateRangeFilterSection(range: DateRange?, onRangeChange: (DateRange
             override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= now
         },
     )
-    DatePickerDialog(
+    TheoriaDatePickerDialog(
         onDismissRequest = { picking = false },
         dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
         confirmButton = {

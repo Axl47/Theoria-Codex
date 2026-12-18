@@ -16,6 +16,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 
 class JourneySourceRegistry(
     postsBySource: Map<SourceKey, List<Post>>,
@@ -26,6 +27,7 @@ class JourneySourceRegistry(
     data class Request(val source: SourceKey, val query: Query, val pageToken: String?)
     val requests = CopyOnWriteArrayList<Request>()
     @Volatile var failingSources: Set<SourceKey> = emptySet()
+    @Volatile var creatorPostsGate: CompletableDeferred<Unit>? = null
     val resolveRequests = CopyOnWriteArrayList<PostId>()
     private val adapters: Map<SourceKey, SourceAdapter> = postsBySource.mapValues { (source, posts) ->
         providerShaped[source]?.adapter(source) ?: FixtureAdapter(source, posts)
@@ -54,6 +56,7 @@ class JourneySourceRegistry(
             return page(eligible, pageToken)
         }
         override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> {
+            creatorPostsGate?.await()
             failIfAsked()
             return page(posts.filter { it.creatorProfile?.uploadsQuery == creator.uploadsQuery }.ifEmpty { posts }, pageToken)
         }

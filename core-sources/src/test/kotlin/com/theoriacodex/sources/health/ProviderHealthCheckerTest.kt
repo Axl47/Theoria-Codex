@@ -5,10 +5,7 @@ import com.theoriacodex.domain.adapter.FacetedSearchSourceAdapter
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.RelatedPostsSourceAdapter
-import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
-import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.ImageRef
@@ -19,22 +16,21 @@ import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class ProviderHealthCheckerTest {
     @Test
     fun `a problem during a browser challenge cannot be checked while a real failure stays failed (ADR 0047)`() = runTest {
         val registry = FakeRegistry(
-            mapOf(
-                SourceKey.AIBOORU to FakeAdapter(
-                    SourceKey.AIBOORU,
-                    failure = SourceAdapterException(SourceFailureReason.NETWORK, "request failed"),
-                ),
+            FakeAdapter(
+                SourceKey.AIBOORU,
+                failure = SourceAdapterException(SourceFailureReason.NETWORK, "request failed"),
             ),
         )
         val cases = listOf(ProviderProbeCase(source = SourceKey.AIBOORU, mediaProbe = false, trendingProbe = false))
@@ -99,16 +95,14 @@ class ProviderHealthCheckerTest {
             id = PostId(SourceKey.GELBOORU, "2"),
         )
         val registry = FakeRegistry(
-            mapOf(
-                SourceKey.GELBOORU to FakeAdapter(
-                    sourceKey = SourceKey.GELBOORU,
-                    page = Page(items = listOf(post), nextPageToken = null),
-                    trending = listOf(TagSuggestion(text = "landscape", type = "trending", count = 100)),
-                    autocomplete = listOf(TagSuggestion(text = "landscape", type = "tag", count = 100)),
-                    resolvedPost = post,
-                    related = listOf(relatedPost),
-                )
-            )
+            FakeAdapter(
+                sourceKey = SourceKey.GELBOORU,
+                page = Page(items = listOf(post), nextPageToken = null),
+                trending = listOf(TagSuggestion(text = "landscape", type = "trending", count = 100)),
+                autocomplete = listOf(TagSuggestion(text = "landscape", type = "tag", count = 100)),
+                resolvedPost = post,
+                related = listOf(relatedPost),
+            ),
         )
 
         val results = ProviderProbeRunner(registry, nowProvider = { 456L }).runAll(
@@ -142,12 +136,10 @@ class ProviderHealthCheckerTest {
             rawTags = listOf("portrait"),
         )
         val registry = FakeRegistry(
-            mapOf(
-                SourceKey.GELBOORU to FakeAdapter(
-                    sourceKey = SourceKey.GELBOORU,
-                    page = Page(items = listOf(matching, nonMatching), nextPageToken = null),
-                )
-            )
+            FakeAdapter(
+                sourceKey = SourceKey.GELBOORU,
+                page = Page(items = listOf(matching, nonMatching), nextPageToken = null),
+            ),
         )
 
         val result = ProviderProbeRunner(registry).runAll(
@@ -169,12 +161,10 @@ class ProviderHealthCheckerTest {
     @Test
     fun `probe runner skips credential gated cases without credentials`() = runTest {
         val registry = FakeRegistry(
-            mapOf(
-                SourceKey.PIXIV to FakeAdapter(
-                    sourceKey = SourceKey.PIXIV,
-                    page = Page(items = listOf(samplePost(SourceKey.PIXIV)), nextPageToken = null),
-                )
-            )
+            FakeAdapter(
+                sourceKey = SourceKey.PIXIV,
+                page = Page(items = listOf(samplePost(SourceKey.PIXIV)), nextPageToken = null),
+            ),
         )
 
         val results = ProviderProbeRunner(registry).runAll(
@@ -206,7 +196,7 @@ class ProviderHealthCheckerTest {
         )
         val probeCase = ProviderProbeCases.defaults.single { it.source == SourceKey.HITOMI }
 
-        val results = ProviderProbeRunner(FakeRegistry(mapOf(SourceKey.HITOMI to adapter))).runAll(
+        val results = ProviderProbeRunner(FakeRegistry(adapter)).runAll(
             listOf(probeCase),
         )
 
@@ -242,7 +232,7 @@ class ProviderHealthCheckerTest {
         )
 
         val failure = runCatching {
-            ProviderProbeRunner(FakeRegistry(mapOf(SourceKey.HITOMI to adapter))).runAll(
+            ProviderProbeRunner(FakeRegistry(adapter)).runAll(
                 listOf(
                     ProviderProbeCase(
                         source = SourceKey.HITOMI,
@@ -257,44 +247,29 @@ class ProviderHealthCheckerTest {
         assertTrue(failure is CancellationException)
     }
 
-    private class FakeRegistry(
-        private val adapters: Map<SourceKey, SourceAdapter>,
-    ) : SourceAdapterRegistry {
-        override fun availableSources(): Set<SourceKey> = adapters.keys
-        override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adapters[sourceKey]
-        override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = UnifiedSearchOrchestrator(adapters)
-    }
-
     private class FakeAdapter(
-        override val sourceKey: SourceKey,
-        private val page: Page<Post> = Page(emptyList(), null),
-        private val failure: Throwable? = null,
-        private val trending: List<TagSuggestion> = emptyList(),
+        sourceKey: SourceKey,
+        page: Page<Post> = Page(emptyList(), null),
+        failure: Throwable? = null,
+        trending: List<TagSuggestion> = emptyList(),
         private val autocomplete: List<TagSuggestion> = emptyList(),
-        private val resolvedPost: Post? = null,
+        resolvedPost: Post? = null,
         private val related: List<Post> = emptyList(),
-    ) : SourceAdapter, FacetedSearchSourceAdapter, RelatedPostsSourceAdapter {
-        val capturedQueries = mutableListOf<Query>()
+    ) : FakeSourceAdapter(
+        sourceKey,
+        onSearch = { _, _ ->
+            failure?.let { throw it }
+            page
+        },
+        onTrending = { limit -> trending.take(limit) },
+        onAutocomplete = { _, limit -> autocomplete.take(limit) },
+        onResolve = { id -> resolvedPost?.takeIf { it.id == id } },
+    ),
+        FacetedSearchSourceAdapter,
+        RelatedPostsSourceAdapter {
+        val capturedQueries: List<Query> get() = searches.map { it.query }
         val capturedAutocompleteScopes = mutableListOf<FacetedSearchScope>()
 
-        override val capabilities = SourceCapabilities(
-            supportsSortNewest = true,
-            supportsSortPopular = true,
-            supportsSortTop = true,
-            supportsSortRandom = true,
-            supportsExcludeTagsServerSide = true,
-            mediaLinksExpire = false,
-            listingOmitsPages = false,
-        )
-
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-            capturedQueries += query
-            failure?.let { throw it }
-            return page
-        }
-
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = trending.take(limit)
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = autocomplete.take(limit)
         override val supportedSearchScopes: Set<FacetedSearchScope> = setOf(
             FacetedSearchScope.All,
             FacetedSearchScope(SearchFacet.ARTIST, "artist"),
@@ -317,7 +292,6 @@ class ProviderHealthCheckerTest {
             }
         }
 
-        override suspend fun resolvePost(id: PostId): Post? = resolvedPost?.takeIf { it.id == id }
         override suspend fun relatedPosts(seed: PostId, limit: Int): List<Post> = related.take(limit)
     }
 

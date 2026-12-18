@@ -3,6 +3,7 @@ package com.theoriacodex.sources.gelbooru
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.RelatedPostsSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
+import com.theoriacodex.domain.adapter.TagCount
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.CreatorRole
@@ -275,7 +276,7 @@ class GelbooruSourceAdapterTest {
         adapter.search(sampleQuery().withIncludeTermGroups(emptyList()), pageToken = null)
         assertEquals("", httpClient.lastGet?.query?.get("tags"))
 
-        val sketchOnly = Query(QueryMode.Source(SourceKey.GELBOORU), emptyList<String>(), listOf("sketch"), SortMode.NEWEST, null, null)
+        val sketchOnly = Query(QueryMode.Source(SourceKey.GELBOORU), emptyList<String>(), listOf("sketch"), SortMode.NEWEST, null)
         adapter.search(sketchOnly, pageToken = null)
         assertEquals("-sketch sort:id:desc", httpClient.lastGet?.query?.get("tags"))
     }
@@ -381,6 +382,36 @@ class GelbooruSourceAdapterTest {
         assertEquals(1200, counts["blue_hair"])
         assertEquals(560, counts["landscape"])
         assertNull(counts["missing"])
+    }
+
+    @Test
+    fun `a count answer marks the tags its site types as copyright, and says nothing for a tag with no type (ADR 0326)`() = runTest {
+        val httpClient = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(
+                statusCode = 200,
+                body = """
+                    {"@attributes":{"limit":3,"offset":0,"count":3},"tag":[
+                      {"id":50,"name":"touhou","count":822584,"type":3,"ambiguous":0},
+                      {"id":61,"name":"blue_hair","count":"1200","type":"0","ambiguous":0},
+                      {"id":72,"name":"original","count":90000,"type":3,"ambiguous":0},
+                      {"id":83,"name":"landscape","count":560}
+                    ]}
+                """.trimIndent(),
+            )
+        }
+        var answered = emptyMap<String, TagCount>()
+
+        gelbooru(httpClient).fetchTagCountsWithKinds(listOf("touhou", "blue hair", "original", "landscape")) { answered = it }
+
+        assertEquals(
+            mapOf(
+                "touhou" to TagCount(822584, namesSeries = true),
+                "blue_hair" to TagCount(1200, namesSeries = false),
+                "original" to TagCount(90000, namesSeries = true),
+                "landscape" to TagCount(560, namesSeries = null),
+            ),
+            answered,
+        )
     }
 
     @Test
@@ -517,7 +548,6 @@ class GelbooruSourceAdapterTest {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 
@@ -528,7 +558,6 @@ class GelbooruSourceAdapterTest {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 

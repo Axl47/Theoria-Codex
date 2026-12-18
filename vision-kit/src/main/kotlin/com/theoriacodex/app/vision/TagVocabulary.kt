@@ -21,8 +21,6 @@ class TagVocabulary private constructor(
         }.sortedByDescending(PredictedTag::score)
     }
 
-    fun baseRate(name: String): Double? = rateByName[name]
-
     fun baseRates(): Map<String, Double> = rateByName
 
     companion object {

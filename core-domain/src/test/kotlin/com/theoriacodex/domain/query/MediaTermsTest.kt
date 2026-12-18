@@ -29,7 +29,7 @@ class MediaTermsTest {
     )
 
     private fun query(vararg tags: String, sort: SortMode = SortMode.NEWEST, media: MediaFilter = MediaFilter.ANIMATED) =
-        Query(QueryMode.Source(SourceKey.DANBOORU), tags.toList(), emptyList(), sort, null, null).copy(media = media)
+        Query(QueryMode.Source(SourceKey.DANBOORU), tags.toList(), emptyList(), sort, null).copy(media = media)
 
     @Test
     fun `an animated search gains the source's term while it fits the limit (ADR 0008)`() {

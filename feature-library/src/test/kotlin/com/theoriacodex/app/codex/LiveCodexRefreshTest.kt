@@ -12,17 +12,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
 import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.app.search.state.CachedFirstPage
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.data.repository.CodexSortMode
@@ -115,15 +118,40 @@ class LiveCodexRefreshTest {
         }
     }
 
+    @Test fun `moving a collection that shows its kept page counts as scrolled (ADR 0337)`() {
+        val owner = FakeOwner().apply { state.value = LiveCodexFeedState(kept = CachedFirstPage.SHOWN) }
+        val posts = (1..30).map { testPost(sourcePostId = "p$it") }
+        compose.setContent { MaterialTheme { LiveCollection(owner, posts) } }
+
+        compose.runOnIdle { assertEquals(0, owner.keptScrolls) }
+        compose.onNodeWithTag(searchCardTestTag(posts.first().id)).performTouchInput {
+            down(center)
+            repeat(4) { moveBy(Offset(0f, -100f)) }
+            up()
+        }
+        compose.runOnIdle { assertEquals(1, owner.keptScrolls) }
+    }
+
+    @Test fun `opening the Viewer from a kept card counts as scrolled before the Viewer opens (ADR 0337)`() {
+        val owner = FakeOwner().apply { state.value = LiveCodexFeedState(kept = CachedFirstPage.SHOWN) }
+        val posts = (1..4).map { testPost(sourcePostId = "p$it") }
+        var scrollsAtOpen = -1
+        compose.setContent { MaterialTheme { LiveCollection(owner, posts) { scrollsAtOpen = owner.keptScrolls } } }
+
+        compose.onNodeWithTag(searchCardTestTag(posts.first().id)).performClick()
+        compose.runOnIdle { assertEquals(1, scrollsAtOpen) }
+    }
+
     @Composable
-    private fun LiveCollection(owner: LiveCodexFeedOwner, posts: List<Post>) = CodexDetailScreen(
+    private fun LiveCollection(owner: LiveCodexFeedOwner, posts: List<Post>, onOpenViewer: () -> Unit = {}) = CodexDetailScreen(
         codexId = FOLLOWED_CODEX_ID, codexName = "Followed", posts = posts, sortMode = CodexSortMode.NEWEST_SAVED,
-        availableSources = emptySet(), onOpenViewer = { _, _, _ -> }, onAddPostsToAnotherCodex = {}, onRemovePosts = {},
+        availableSources = emptySet(), onOpenViewer = { _, _, _ -> onOpenViewer() }, onAddPostsToAnotherCodex = {}, onRemovePosts = {},
         onSavePostToDevice = {}, onBack = {}, customHeader = { _, _ -> Text("Followed") }, liveOwner = owner,
     )
 
     internal class FakeOwner : LiveCodexFeedOwner {
         var refreshes = 0
+        var keptScrolls = 0
         override val state = MutableStateFlow(LiveCodexFeedState())
         override val relatedState = MutableStateFlow<RelatedPostsUiState>(RelatedPostsUiState.Idle)
         override val related = RelatedPostsRouteController(MainScope(), UnsupportedRelatedPostsLoader, { relatedState.value }, { emptyList() },
@@ -134,5 +162,9 @@ class LiveCodexRefreshTest {
         }
         override fun loadMore() = Unit
         override fun retry() = Unit
+        override fun keptScrolled() {
+            keptScrolls++
+            state.value = state.value.copy(kept = CachedFirstPage.SCROLLED)
+        }
     }
 }

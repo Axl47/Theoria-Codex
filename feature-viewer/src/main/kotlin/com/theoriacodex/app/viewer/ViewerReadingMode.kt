@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerPageState
+import com.theoriacodex.app.viewer.state.readThroughIndex
 import com.theoriacodex.domain.model.GalleryReadingMode
 
 internal fun ViewerScreenConfig.readingModeOf(page: ViewerPageState?, series: ViewerSeries?): GalleryReadingMode {
@@ -11,7 +12,7 @@ internal fun ViewerScreenConfig.readingModeOf(page: ViewerPageState?, series: Vi
 }
 
 internal fun ViewerScreenConfig.entryMediaIndex(page: ViewerPageState, series: ViewerSeries?, back: Boolean = false): Int {
-    val finished = series is ViewerSeries.Reading && page.pendingMediaIndex == null && page.selectedMediaIndex > 0 && page.selectedMediaIndex >= page.media.lastIndex
+    val finished = series is ViewerSeries.Reading && page.pendingMediaIndex == null && page.readThroughIndex > 0 && page.readThroughIndex >= page.media.lastIndex
     return if (finished && !back) 0 else page.targetMediaIndex
 }
 

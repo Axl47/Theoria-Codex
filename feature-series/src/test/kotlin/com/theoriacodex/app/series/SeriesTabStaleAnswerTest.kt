@@ -26,7 +26,6 @@ class SeriesTabStaleAnswerTest {
         val viewModel = SeriesTabViewModel(NothingStored, { listOf(source) }) { _, _ -> NOTHING_CHECKED }
         advanceUntilIdle()
         val slowSearch = source.hold("one")
-        val slowDedicated = source.hold("three")
 
         viewModel.search("one")
         advanceUntilIdle()
@@ -35,17 +34,6 @@ class SeriesTabStaleAnswerTest {
         slowSearch.complete(Unit)
         advanceUntilIdle()
         assertEquals(listOf("two"), (viewModel.state.value.search?.single()?.listing as SeriesListing.Loaded).series.map { it.title })
-
-        viewModel.openDedicatedSearch(source.key)
-        viewModel.searchDedicated("three")
-        advanceUntilIdle()
-        viewModel.searchDedicated("four")
-        advanceUntilIdle()
-        slowDedicated.complete(Unit)
-        advanceUntilIdle()
-        val dedicated = viewModel.state.value.dedicated!!
-        assertEquals(BrowseKind.Filtered("four", emptyList(), changed = 0), dedicated.kind)
-        assertEquals(listOf("four"), (dedicated.source.listing as SeriesListing.Loaded).series.map { it.title })
     }
 
     @Test

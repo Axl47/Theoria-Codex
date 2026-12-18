@@ -36,6 +36,19 @@ abstract class LibraryRepositoryContract {
     ): RecentsRepository
 
     @Test
+    fun `liking never renames an existing Likes Codex (ADR 0324)`() = runTest {
+        val repository = createCodexRepository()
+        val transactions = transactionsFor(repository)
+        repository.ensureCodex(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID), "Likes (Me)")
+
+        transactions.toggleLikeAndSyncSystemCodex(DEFAULT_MAIN_PROFILE_ID, ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID),
+            "Likes", repositoryTestPost(id = "liked"), emptyList())
+
+        assertEquals("Likes (Me)", repository.observeCodex(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID)).first()?.name)
+        assertEquals(1, repository.observeCodexItems(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID)).first().size)
+    }
+
+    @Test
     fun `codex membership deduplicates while explicit hydration updates the shared post`() = runTest {
         val repository = createCodexRepository()
         val codex = repository.createCodex("Contract")
@@ -172,7 +185,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         repository.recordWatchedPost(watchedPost, ViewerStreamSource.SEARCH, "search:restore")
         repository.recordWatchedPost(codexPost, ViewerStreamSource.CODEX, "codex:restore")
@@ -217,7 +229,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         repository.recordWatchedPost(post, ViewerStreamSource.SEARCH, "q", RecentPostSection.WATCHED)
         repository.recordWatchedPost(post, ViewerStreamSource.CODEX, "c", RecentPostSection.CODEX)
@@ -640,7 +651,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.TOP,
             dateRange = DateRange.Between(fromEpochMs = 100L, toEpochMs = 200L),
-            minScore = 20,
         )
     }
 }

@@ -388,7 +388,7 @@ class FeedColdStartBenchmarkTest {
             SearchUiState(
                 content = SearchContentUiState(results = posts, hasExecutedSearch = true, canLoadMore = beyondCache && !refreshing),
                 execution = SearchExecutionUiState(request = request),
-                restoration = SearchRestorationUiState.Restored(restoredQuery = true, scrollState = pending, scrollRequestId = 1),
+                restoration = SearchRestorationUiState.Restored(scrollState = pending, scrollRequestId = 1),
             )
         }
         val feed = rememberSearchFeed(state, state.relatedPosts, FeedFabRestoreState(), FeedMarks.NONE, FeedDurations.NONE)

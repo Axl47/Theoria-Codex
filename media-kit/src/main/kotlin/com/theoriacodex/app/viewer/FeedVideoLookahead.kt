@@ -49,6 +49,7 @@ internal class FeedVideoLookahead(
                     return@collectLatest
                 }
                 for (request in requests) {
+                    if (transfers.window.value !== window) return@collectLatest
                     val key = request.transferKey
                     if (key in done || !isHttpVideoLocation(request.location)) continue
                     if (key in warmed && !request.usesSharedCache()) continue

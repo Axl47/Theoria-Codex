@@ -20,9 +20,8 @@ bullet fails. Every live record has the section unless docs/adr/unguarded.txt li
 list that only shrinks: with --base, a name the base's copy does not hold fails (`unguarded_growth`). In reverse, every tagged test in the tracked test files must be listed by the live record
 its tag names, and a name that looks tagged but is not fails. Superseded records are skipped.
 
-No two records share a number, except the pairs in GRANDFATHERED_DUPLICATES that predate this rule
-(`duplicate_number_problems`), and every other Markdown file in docs/adr besides DOCUMENTS must be named as a record,
-since the other checks read only records (`misnamed_problems`).
+No two records share a number (`duplicate_number_problems`), and every other Markdown file in docs/adr besides DOCUMENTS
+must be named as a record, since the other checks read only records (`misnamed_problems`).
 
 With --base, a missing path that git sees as renamed or deleted since that revision gets an indented line naming
 its new path, so the PR that moved the file names the records to update. --base also prints notes that never
@@ -65,20 +64,6 @@ TOKEN = re.compile(r"\w+|\n|[^\w\s]")
 PIN_END = {"{", "=", "(", ")"}
 PROSE = "Left to prose:"
 UNGUARDED = ADR_DIR / "unguarded.txt"
-GRANDFATHERED_DUPLICATES = frozenset({
-    "0217-trail-steps-removed-and-added-by-hand.md",
-    "0217-viewer-auto-advance-dwell.md",
-    "0218-editing-saved-searches.md",
-    "0218-tab-headers-hide-on-scroll.md",
-    "0220-followed-check-failure-list.md",
-    "0220-screens-leave-as-one-opaque-unit.md",
-    "0236-app-entry-never-waits-on-the-updater.md",
-    "0236-spool-lock-scope.md",
-    "0237-release-discovery-is-cached-bounded-and-owned-once.md",
-    "0237-spool-discard.md",
-    "0241-creator-role-is-derived.md",
-    "0241-single-job-slots-record-before-starting.md",
-})
 SIGNATURE_CHANGED = "the signature this record pins has changed: restore it, or edit the record if the decision changed."
 GONE = "mark the record superseded if the code is gone (docs/adr/README.md)"
 
@@ -453,14 +438,14 @@ def misnamed_problems(root: pathlib.Path) -> list[str]:
 
 
 def duplicate_number_problems(every: list[Record]) -> list[str]:
-    """A problem for each number two records share, unless every record holding it is in GRANDFATHERED_DUPLICATES."""
+    """A problem for each number two records share."""
     by_number = collections.defaultdict(list)
     for record in every:
         by_number[record.number].append(record.name)
     return [
         f"{' and '.join(names)} share number {number}: renumber the one this change adds to the highest number plus one (docs/adr/README.md)."
         for number, names in by_number.items()
-        if len(names) > 1 and any(pathlib.PurePath(name).name not in GRANDFATHERED_DUPLICATES for name in names)
+        if len(names) > 1
     ]
 
 

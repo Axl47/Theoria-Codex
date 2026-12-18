@@ -69,6 +69,22 @@ class CreatorAccountViewModelTest {
         assertEquals(listOf(AccountFeed.UPLOADS, AccountFeed.FAVORITES), engine.loadedFeeds)
     }
 
+    @Test
+    fun `a page restored after process death reopens the tab that was selected`() = runTest {
+        val savedState = SavedStateHandle()
+        val before = CreatorProfileViewModel(AccountEngine(), savedState, coroutineScope = this)
+        before.onAction(CreatorAction.OpenCreator(account))
+        before.onAction(CreatorAction.SelectFeed(AccountFeed.FAVORITES))
+        advanceUntilIdle()
+
+        val engine = AccountEngine()
+        val restored = CreatorProfileViewModel(engine, savedState, coroutineScope = this)
+        advanceUntilIdle()
+
+        assertEquals(AccountFeed.FAVORITES, restored.state.value.selectedFeed)
+        assertEquals(listOf(AccountFeed.FAVORITES), engine.loadedFeeds)
+    }
+
 
     @Test
     fun `a creator without feeds loads uploads through the same path and asks for no details`() = runTest {

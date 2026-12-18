@@ -1,11 +1,8 @@
 package com.theoriacodex.domain.orchestration
 
 import com.theoriacodex.domain.adapter.Page
-import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
-import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -19,6 +16,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class SourceAnswerPublicationTest {
     @Test
@@ -40,7 +38,7 @@ class SourceAnswerPublicationTest {
 
     private fun query() = Query(
         mode = QueryMode.Unified, includeTerms = listOf(SearchTerm("landscape")), excludeTerms = emptyList(),
-        sort = SortMode.NEWEST, dateRange = null, minScore = null,
+        sort = SortMode.NEWEST, dateRange = null,
     )
 
     private fun post(source: SourceKey, id: String) = Post(
@@ -49,19 +47,11 @@ class SourceAnswerPublicationTest {
         rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     )
 
-    private fun adapter(source: SourceKey, delayMs: Long, answer: () -> List<Post>) = object : SourceAdapter {
-        override val sourceKey = source
-        override val capabilities = SourceCapabilities(
-            supportsSortNewest = true, supportsSortPopular = true, supportsSortTop = true,
-            supportsSortRandom = true, supportsExcludeTagsServerSide = true,
-            mediaLinksExpire = false, listingOmitsPages = false,
-        )
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> {
+    private fun adapter(source: SourceKey, delayMs: Long, answer: () -> List<Post>) = FakeSourceAdapter(
+        source,
+        onSearch = { _, _ ->
             delay(delayMs)
-            return Page(answer(), null)
-        }
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun resolvePost(id: PostId): Post? = null
-    }
+            Page(answer(), null)
+        },
+    )
 }

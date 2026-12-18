@@ -123,7 +123,7 @@ class CodexMembers(
     }
 
     fun summaries(profileId: String): Flow<Map<String, SmartCodexSummary>> =
-        repository.observeCodices()
+        repository.observeCodices().retryingLibraryRead()
             .map { codices -> SmartScope.of(profileId, codices) }
             .distinctUntilChanged()
             .flatMapLatest { smart -> if (smart.rules.isEmpty()) flowOf(emptyMap()) else evaluate(smart) }
@@ -135,7 +135,7 @@ class CodexMembers(
         var previous: CodexSourceTags? = null
         val needsIndex = smart.rules.values.any { it?.tags?.isNotEmpty() == true }
         return combine(
-            repository.observeLibrary(smart.scope),
+            repository.observeLibrary(smart.scope).retryingLibraryRead(),
             aliases.distinctUntilChanged(),
             combine(pictureTags.library, likeness.revision, ::Pair).throttleLatest(PREDICTIONS_PERIOD),
             likeness.ready,
