@@ -5,6 +5,7 @@ import com.theoriacodex.sources.common.asBooleanOrNull
 import com.theoriacodex.sources.common.asIntOrNull
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.parseJsonOrNull
+import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.gelbooru.looksLikeGelbooruAuthFailure
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.http.header
@@ -14,7 +15,6 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -24,7 +24,7 @@ internal fun SourceHttpResponse.isDanbooruCounts(): Boolean =
 internal fun SourceHttpResponse.isDanbooruAuthRefusal(): Boolean {
     if (statusCode != HTTP_UNAUTHORIZED && statusCode != HTTP_FORBIDDEN) return false
     val envelope = jsonObjectBody() ?: return false
-    return envelope.unquoted("success").asBooleanOrNull() == false && envelope["error"].isJsonValue()
+    return envelope.unquoted("success").asBooleanOrNull() == false && envelope.stringValue("error") != null
 }
 
 internal fun SourceHttpResponse.danbooruTagQueryLimit(): Int? =
@@ -72,8 +72,6 @@ private fun SourceHttpResponse.jsonBody(): JsonElement? = body.takeIf(String::is
 private fun SourceHttpResponse.jsonObjectBody(): JsonObject? = jsonBody() as? JsonObject
 
 private fun JsonObject.unquoted(name: String): JsonPrimitive? = (get(name) as? JsonPrimitive)?.takeUnless { it.isString }
-
-private fun JsonElement?.isJsonValue(): Boolean = this is JsonPrimitive && this !is JsonNull
 
 private fun SourceHttpResponse.looksLikeHtml(): Boolean {
     val start = body.trimStart().take(HTML_SNIFF_CHARS).lowercase()
