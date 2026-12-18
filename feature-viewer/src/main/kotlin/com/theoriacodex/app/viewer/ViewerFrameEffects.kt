@@ -35,6 +35,7 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventHandler
 import androidx.navigationevent.NavigationEventInfo
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.media.rememberMediaNetworkMetered
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerPanel
@@ -362,12 +363,13 @@ private fun ViewerNavigationEffects(
     }
     val windowWidth = LocalWindowInfo.current.containerSize.width
     val episode = uiState.controls.episode
-    LaunchedEffect(posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, episode.streamLabel, episode.episodeStreams) {
+    val metered by rememberMediaNetworkMetered()
+    LaunchedEffect(posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, episode.streamLabel, episode.episodeStreams, metered) {
         val targetKey = swipeLoadTarget?.let { target ->
             pages.getOrNull(target.postIndex)?.media?.getOrNull(target.mediaIndex)?.key
         }
         onAction(
-            viewerPrefetchAction(pages, uiState.currentMedia?.key, targetKey, episode) { page ->
+            viewerPrefetchAction(pages, uiState.currentMedia?.key, targetKey, episode, metered) { page ->
                 windowWidth.takeIf { config.readingModeOf(page, uiState.series) == GalleryReadingMode.VERTICAL }
             },
         )

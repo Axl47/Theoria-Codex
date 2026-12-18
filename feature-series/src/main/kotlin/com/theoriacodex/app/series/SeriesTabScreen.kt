@@ -1,7 +1,5 @@
 package com.theoriacodex.app.series
 
-import com.theoriacodex.app.ui.components.ScrollChromeBox
-import com.theoriacodex.app.ui.components.hidesOnScroll
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableState
@@ -60,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.theoriacodex.app.ui.ReportLaunchContent
 import com.theoriacodex.app.ui.ScrollToTopOnTabReselect
 import com.theoriacodex.app.ui.TabBackHandler
 import com.theoriacodex.app.ui.TopLevelDestination
@@ -67,8 +66,10 @@ import com.theoriacodex.app.ui.components.CollapsingSearchChrome
 import com.theoriacodex.app.ui.components.EmptyState
 import com.theoriacodex.app.ui.components.FilterChoiceChip
 import com.theoriacodex.app.ui.components.LoadingState
+import com.theoriacodex.app.ui.components.ScrollChromeBox
 import com.theoriacodex.app.ui.components.SearchBarMinHeight
 import com.theoriacodex.app.ui.components.SettingsButton
+import com.theoriacodex.app.ui.components.hidesOnScroll
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionAlerts
 import com.theoriacodex.domain.series.Series
@@ -91,8 +92,8 @@ fun SeriesTabScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
     val open: (Series) -> Unit = { viewModel.open(it, onOpenSeries) }
-    var query by rememberSaveable { mutableStateOf(state.searchQuery) }
-    LaunchedEffect(state.searchQuery) { query = state.searchQuery }
+    var query by rememberSaveable { mutableStateOf(content.searchQuery) }
+    LaunchedEffect(content.searchQuery) { query = content.searchQuery }
     val grids = SeriesGrids(rememberLazyGridState(), rememberLazyGridState(), rememberLazyListState())
     val dedicated = state.dedicated
 
@@ -158,7 +159,7 @@ private fun SeriesTabHomeContent(
     var searchBarDismissed by rememberSaveable { mutableStateOf(false) }
     var focusRequest by remember { mutableIntStateOf(0) }
     val search = searchBinding(state, content, query, onQueryChange, viewModel) { searchBarDismissed = false }
-    val scrollable = grids.shown(content.view, state.search != null)
+    val scrollable = grids.shown(content.view, content.search != null)
 
     SeriesScrollChromeEffect(scrollable = scrollable, onScrollStarted = { searchBarDismissed = true })
     TabBackHandler(enabled = search.searching, onBack = search.onClear)
@@ -228,7 +229,7 @@ private fun searchBinding(
     SeriesView.BROWSE -> SearchBinding(
         query = query,
         placeholder = SEARCH_ALL_SOURCES,
-        searching = state.search != null,
+        searching = content.search != null,
         onQueryChange = onQueryChange,
         onSearch = viewModel::search,
         onClear = {
@@ -279,7 +280,7 @@ private fun SeriesTabViewBody(
             failureTools = failureTools,
         )
         search != null -> GlobalSearchBody(
-            sourcesLoaded = state.sources != null,
+            sourcesLoaded = content.sources != null,
             results = search,
             content = content,
             onChooseKind = viewModel::chooseKind,
@@ -290,10 +291,9 @@ private fun SeriesTabViewBody(
             onMore = viewModel::searchMore,
         )
         else -> BrowseBody(
-            state = state,
             content = content,
             grid = grids.browse,
-            supportsLatest = state.sources?.firstOrNull { it.key == content.browse?.key }?.supportsLatest == true,
+            supportsLatest = content.sources?.firstOrNull { it.key == content.browse?.key }?.supportsLatest == true,
             onBrowse = viewModel::browse,
             onChoose = viewModel::choose,
             onFilter = viewModel::openFilters,
@@ -356,6 +356,9 @@ private fun GlobalSearchBody(
 }
 
 @Composable
+internal fun ReportSeriesDrawn(drawn: Boolean = true) = ReportLaunchContent(TopLevelDestination.Series, drawn)
+
+@Composable
 internal fun KindFilter(chosen: SeriesKind?, onChoose: (SeriesKind?) -> Unit, modifier: Modifier = Modifier, spacing: Dp = 8.dp) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(spacing)) {
         FilterChoiceChip("All", selected = chosen == null) { onChoose(null) }
@@ -373,11 +376,18 @@ internal fun LazyGridScope.browseListing(
     when (val listing = browse.listing) {
         SeriesListing.Loading -> fullWidth("browse-loading") { LoadingState() }
         is SeriesListing.Failed -> fullWidth("browse-failed") {
+            ReportSeriesDrawn()
             SourceLoadFailure(listing.message, browse.key, browse.name, onRetry = onRetry)
         }
         is SeriesListing.Loaded -> {
-            if (listing.series.isEmpty()) fullWidth("browse-empty") { EmptyState("No series") }
+            if (listing.series.isEmpty()) {
+                fullWidth("browse-empty") {
+                    ReportSeriesDrawn()
+                    EmptyState("No series")
+                }
+            }
             items(listing.series, key = { it.id.toString() }) { series ->
+                ReportSeriesDrawn()
                 SeriesCard(series, { open(series) }, followed = series.id in followedIds)
             }
             when {
@@ -401,7 +411,12 @@ private fun LazyListScope.searchResults(
     retry: (SourceKey) -> Unit,
     more: (SourceKey) -> Unit,
 ) {
-    if (results.isEmpty()) item(key = "search-no-sources") { EmptyState(noExtensionsOn(content.filter)) }
+    if (results.isEmpty()) {
+        item(key = "search-no-sources") {
+            ReportSeriesDrawn()
+            EmptyState(noExtensionsOn(content.filter))
+        }
+    }
     val languages = results.distinctBy { it.language }.size > 1
     results.forEach { result ->
         val listing = result.listing
@@ -414,6 +429,7 @@ private fun LazyListScope.searchResults(
         }
         item(key = "search-${result.key.id}") {
             Box(Modifier.padding(bottom = 8.dp)) {
+                ReportSeriesDrawn(drawn = listing != SeriesListing.Loading)
                 when (listing) {
                     SeriesListing.Loading -> LoadingState()
                     is SeriesListing.Failed -> SourceLoadFailure(

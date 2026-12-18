@@ -59,10 +59,11 @@ object TheoriaShareLinks {
     private const val SERIES_TYPE = "series"
     private const val REPO_TYPE = "repo"
     private const val SITE_TYPE = "site"
+    private const val ENTRY_KEY = "entry"
     private val DECIMAL = Regex("[0-9]+(\\.[0-9]+)?")
     private val WEB_SCHEMES = setOf("http", "https")
     private val REPO_SCHEMES = setOf("https")
-    private val KNOWN_KEYS = setOf("v", "t", "src", "addr", "title", "entry", "num", "page", "at", "web", "url")
+    private val KNOWN_KEYS = setOf("v", "t", "src", "addr", "title", ENTRY_KEY, "num", "page", "at", "web", "url")
 
     fun encode(link: TheoriaShareLink): String {
         val params = buildList {
@@ -84,7 +85,7 @@ object TheoriaShareLinks {
 
     fun normalizeSeriesForShare(link: TheoriaShareLink.Series): TheoriaShareLink.Series = link.copy(
         title = shareTitle(link.title),
-        entryAddress = link.entryAddress?.takeIf { isBoundedText(it, MAX_ADDRESS_LENGTH) },
+        entryAddress = link.entryAddress?.takeIf(::isEntryAddress),
         webUrl = link.webUrl?.let(::webUrlOrNull),
     )
 
@@ -108,8 +109,8 @@ object TheoriaShareLinks {
         add("addr" to link.address)
         add("title" to link.title)
         link.entryAddress?.let {
-            require(isBoundedText(it, MAX_ADDRESS_LENGTH)) { "Entry address must be non-blank and bounded" }
-            add("entry" to it)
+            require(isEntryAddress(it)) { "Entry address must be non-blank and bounded" }
+            add(ENTRY_KEY to it)
         }
         link.entryNumber?.takeIf { it.isFinite() && it >= 0f }?.let { add("num" to formatNumber(it)) }
         val kind = link.source.seriesKind
@@ -161,15 +162,15 @@ object TheoriaShareLinks {
             val separator = pair.indexOf('=')
             val key = decodePercentEncodedUtf8Strict(if (separator < 0) pair else pair.substring(0, separator))
             if (key !in KNOWN_KEYS) return@forEach
-            val value = decode(if (separator < 0) "" else pair.substring(separator + 1))
+            val value = decode(if (separator < 0) "" else pair.substring(separator + 1), allowLineFeed = key == ENTRY_KEY)
             if (params.put(checkNotNull(key), value) != null) throw InvalidShareLink()
         }
         return params
     }
 
-    private fun decode(value: String): String {
+    private fun decode(value: String, allowLineFeed: Boolean): String {
         val decoded = decodePercentEncodedUtf8Strict(value.replace('+', ' ')) ?: throw InvalidShareLink()
-        if (decoded.any(::isControl)) throw InvalidShareLink()
+        if (decoded.any { isControl(it) && !(allowLineFeed && it == '\n') }) throw InvalidShareLink()
         return decoded
     }
 
@@ -198,7 +199,7 @@ object TheoriaShareLinks {
             source = source,
             address = params["addr"]?.takeIf(::isSeriesAddress) ?: throw InvalidShareLink(),
             title = boundedText(params["title"], MAX_TITLE_LENGTH),
-            entryAddress = params["entry"]?.let { boundedText(it, MAX_ADDRESS_LENGTH) },
+            entryAddress = params[ENTRY_KEY]?.let { it.takeIf(::isEntryAddress) ?: throw InvalidShareLink() },
             entryNumber = params["num"]?.let(::parseNumber),
             page = params["page"]?.takeIf { kind == SeriesKind.MANGA }?.let { boundedWhole(it, 1, MAX_PAGE.toLong()).toInt() },
             positionSeconds = params["at"]?.takeIf { kind == SeriesKind.ANIME }?.let { boundedWhole(it, 0, MAX_POSITION_SECONDS) },
@@ -221,6 +222,8 @@ object TheoriaShareLinks {
         if (value.isEmpty() || value.length > MAX_NUMBER_LENGTH || !value.all { it in '0'..'9' }) throw InvalidShareLink()
         return value.trimStart('0').ifEmpty { "0" }.toLongOrNull()?.takeIf { it in min..max } ?: throw InvalidShareLink()
     }
+
+    private fun isEntryAddress(value: String): Boolean = isBoundedText(value.replace('\n', ' '), MAX_ADDRESS_LENGTH)
 
     private fun isSeriesAddress(value: String): Boolean {
         if (!isBoundedText(value, MAX_ADDRESS_LENGTH)) return false

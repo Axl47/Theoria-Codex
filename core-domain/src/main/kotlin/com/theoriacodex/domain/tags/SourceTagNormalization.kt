@@ -78,11 +78,11 @@ fun normalizeFavoriteTagForStorage(source: SourceKey, tag: String): String {
     }
 }
 
-fun sourceTagKey(source: SourceKey, tag: String): String {
-    return when (source.tagDialect) {
-        TagDialect.UNDERSCORE -> normalizeGelbooruToken(tag)
-        TagDialect.SPACED -> normalizeMatchToken(tag)
-    }
+fun sourceTagKey(source: SourceKey, tag: String): String = dialectTagKey(source.tagDialect, tag)
+
+fun dialectTagKey(dialect: TagDialect, tag: String): String = when (dialect) {
+    TagDialect.UNDERSCORE -> normalizeGelbooruToken(tag)
+    TagDialect.SPACED -> normalizeMatchToken(tag)
 }
 
 fun savedTagKeys(saved: Collection<Pair<SourceKey, String>>): Set<Pair<SourceKey, String>> =

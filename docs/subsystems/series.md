@@ -64,8 +64,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   listed file's package, signer, version and length. Only debug builds also load pushed APK files.
   [0063](../adr/0063-extension-repos-and-install.md) [0189](../adr/0189-extension-host-wiring.md)
 - Extension choices and settings, installed APKs, the image key and the download queue are never backed up or
-  transferred; of these, a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md)
-  [0061](../adr/0061-extension-preferences-storage.md)
+  transferred; of these, a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md) [0061](../adr/0061-extension-preferences-storage.md)
+  A change to them is written even if its page closes first; a failed write changes nothing and says "Change not saved". [0319](../adr/0319-extension-settings-writes.md)
 - Saved reading languages set the defaults of extensions turned on afterwards; ones already on keep theirs, without being loaded. [0310](../adr/0310-saved-reading-languages.md)
 - Nothing loads at startup. A lookup loads only the source's recorded owner; only an unknown source, or one its
   owner no longer offers, loads every extension that is on, an image lookup never does, and the offer changes only
@@ -90,7 +90,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - An extension's error text is never shown, except `UnsupportedEntriesException`, which is written for the user and
   offers no Retry. [0161](../adr/0161-series-page-refresh.md) [0162](../adr/0162-series-source-listing-and-filters.md)
 - `extensionClient` shares the app's connection pool and IPv4/IPv6 handling but keeps Mihon's timeouts, user agent and
-  interceptors, the browser's cookies and its own queue; a challenge a hidden pass cannot clear is never an answer: it
+  interceptors (plus the rate-limit refusal, [0050](../adr/0050-source-host-outages-and-challenges.md)), the browser's cookies and its own queue; a challenge a hidden pass cannot clear is never an answer: it
   is recorded as an outage for the browser check. [0057](../adr/0057-extension-challenge-handling.md)
 
 ### Media
