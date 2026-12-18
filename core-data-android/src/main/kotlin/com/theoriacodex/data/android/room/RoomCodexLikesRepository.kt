@@ -8,7 +8,6 @@ import com.theoriacodex.data.repository.CodexBulkReorderResult
 import com.theoriacodex.data.repository.CodexLikeSyncResult
 import com.theoriacodex.data.repository.ClearedLikesSnapshot
 import com.theoriacodex.data.repository.CodexLikesClearResult
-import com.theoriacodex.data.repository.DeletedCodexSnapshot
 import com.theoriacodex.data.repository.CodexLikesPolicy
 import com.theoriacodex.data.repository.CodexLikesTransactions
 import com.theoriacodex.data.repository.CodexRepository
@@ -178,17 +177,6 @@ class RoomCodexLikesRepository(
         }
     }
 
-    private suspend fun reorderCodex(codexId: String, targetIndex: Int) {
-        database.withTransaction {
-            val current = dao.codices()
-            val sourceIndex = current.indexOfFirst { entity -> entity.codexId == codexId }
-            if (sourceIndex < 0 || current.isEmpty()) return@withTransaction
-            val clampedTarget = targetIndex.coerceIn(0, current.lastIndex)
-            if (sourceIndex == clampedTarget) return@withTransaction
-            writeDisplayOrder(current.toMutableList().apply { add(clampedTarget, removeAt(sourceIndex)) })
-        }
-    }
-
     override suspend fun renameCodex(codexId: String, name: String) {
         database.withTransaction {
             val current = dao.codices()
@@ -221,50 +209,19 @@ class RoomCodexLikesRepository(
         }
     }
 
-    private suspend fun deleteCodex(codexId: String) {
-        database.withTransaction {
-            val removedItems = dao.itemsForCodex(codexId)
-            if (dao.deleteCodex(codexId) > 0) {
-                normalizeCodexOrderInside()
-                sharedPosts.releaseIfOrphaned(removedItems.map { it.source to it.sourcePostId })
-            }
+    override suspend fun deleteCodex(codexId: String): Boolean = database.withTransaction {
+        val removedItems = dao.itemsForCodex(codexId)
+        val deleted = dao.deleteCodex(codexId) > 0
+        if (deleted) {
+            normalizeCodexOrderInside()
+            sharedPosts.releaseIfOrphaned(removedItems.map { it.source to it.sourcePostId })
         }
-    }
-
-    override suspend fun deleteCodexForUndo(codexId: String): DeletedCodexSnapshot? = database.withTransaction {
-        val all = dao.codices()
-        val position = all.indexOfFirst { it.codexId == codexId }
-        if (position < 0) return@withTransaction null
-        val entity = all[position]
-        val rows = dao.itemsForCodex(codexId)
-        val snapshot = DeletedCodexSnapshot(
-            codex = entity.toDomain(dao.automaticTagsForCodex(codexId)),
-            position = position,
-            items = rows.mapNotNull { it.toDomainOrNull() },
-            posts = rows.mapNotNull { row -> storedPost(row.source, row.sourcePostId) },
-        )
-        deleteCodex(codexId)
-        snapshot
+        deleted
     }
 
     override suspend fun deleteCodexIfEmpty(codexId: String): Boolean = database.withTransaction {
         if (ProfileLibraryIds.isSmartCodex(codexId) || dao.codex(codexId) == null || dao.itemsForCodex(codexId).isNotEmpty()) return@withTransaction false
         deleteCodex(codexId)
-        true
-    }
-
-    override suspend fun restoreDeletedCodex(snapshot: DeletedCodexSnapshot) {
-        database.withTransaction {
-            val codex = snapshot.codex
-            writeGuard.requireCodexWritable(codex.codexId)
-            val current = dao.codices()
-            val name = CodexLikesPolicy.resolveUniqueCodexName(codex.name, current.map { it.toDomain() }, excludeCodexId = codex.codexId)
-            if (dao.insertCodex(codex.toEntity(current.size, name)) != -1L) {
-                if (codex.automaticTags.isNotEmpty()) dao.insertAutomaticTags(codex.automaticTags.map { it.toEntity(codex.codexId) })
-                reorderCodex(codex.codexId, snapshot.position)
-            }
-            restoreItems(snapshot.items, snapshot.posts)
-        }
     }
 
     override suspend fun codexItems(codexIds: Set<String>): List<CodexItem> {
