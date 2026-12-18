@@ -21,7 +21,7 @@ class EpisodeHandoffDeviceTest {
     private val main = Handler(Looper.getMainLooper())
 
     @Test
-    fun anEpisodeResumesAtItsOffsetAndRollsOnIntoTheQueuedNextInTheSamePlayer_adr_0228() {
+    fun anEpisodeResumesAtItsOffsetAndRollsOnIntoTheQueuedNextInTheSamePlayerWithoutPausing_adr_0228() {
         StreamFixtureServer(streamFixtureRoutes(instrumentation.context.assets)).use { server ->
             val resumed = onMain { pool.acquire(server.episode(1), loop = false, startMs = 2_500L) }
             awaitOnMain { resumed.player.playbackState == Player.STATE_READY || resumed.player.playerError != null }
@@ -33,19 +33,24 @@ class EpisodeHandoffDeviceTest {
             }
 
             repeat(RUNS) { run ->
-                val cold = boundary(server, token = 10 + run * 4, queued = false)
-                val warm = boundary(server, token = 12 + run * 4, queued = true)
-                Log.i(DEVICE_LOG_TAG, "run=$run cold gap_ms=${cold.gapMs} requests=${cold.requests}; queued gap_ms=${warm.gapMs} requests=${warm.requests}")
+                val cold = boundary(server, token = 10 + run * 6, queued = false)
+                val warm = boundary(server, token = 12 + run * 6, queued = true)
+                val rolled = boundary(server, token = 14 + run * 6, queued = true, rollsOn = true)
+                Log.i(DEVICE_LOG_TAG, "run=$run cold gap_ms=${cold.gapMs} requests=${cold.requests}; queued gap_ms=${warm.gapMs} requests=${warm.requests}; " +
+                    "rolled gap_ms=${rolled.gapMs} requests=${rolled.requests} kept_playing=${rolled.keptPlaying}")
                 assertEquals(0, warm.requests)
                 assertTrue(warm.samePlayer)
                 assertTrue(cold.requests > 0)
+                assertEquals(0, rolled.requests)
+                assertTrue(rolled.samePlayer)
+                assertTrue(rolled.keptPlaying)
             }
         }
     }
 
-    private class Boundary(val gapMs: Long, val requests: Int, val samePlayer: Boolean)
+    private class Boundary(val gapMs: Long, val requests: Int, val samePlayer: Boolean, val keptPlaying: Boolean)
 
-    private fun boundary(server: StreamFixtureServer, token: Int, queued: Boolean): Boundary {
+    private fun boundary(server: StreamFixtureServer, token: Int, queued: Boolean, rollsOn: Boolean = false): Boundary {
         val next = server.episode(token + 1)
         var endedAt = 0L
         var playingAt = 0L
@@ -54,6 +59,7 @@ class EpisodeHandoffDeviceTest {
         val first = onMain { pool.acquire(server.episode(token), loop = false) }
         val firstPlayer = first.player
         var endedAtEvent = 0L
+        var keptPlaying = true
         val started = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying && playingAt == 0L) playingAt = SystemClock.elapsedRealtime()
@@ -67,12 +73,18 @@ class EpisodeHandoffDeviceTest {
             pool.recycle(first)
             handed = pool.acquire(next, loop = false).also { lease ->
                 lease.player.addListener(started)
+                if (lease.player.isPlaying) playingAt = SystemClock.elapsedRealtime()
                 lease.player.play()
             }
         }
         ending = object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (queued && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) handOffAfterEnd()
+                if (!playWhenReady) keptPlaying = false
+                if (queued && !rollsOn && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) handOffAfterEnd()
+            }
+
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                if (rollsOn && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) handOffAfterEnd()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -86,7 +98,7 @@ class EpisodeHandoffDeviceTest {
         }
         onMain {
             firstPlayer.addListener(ending)
-            if (queued) pool.queueNext(first, next)
+            if (queued) pool.queueNext(first, next, rollsOn)
             firstPlayer.play()
         }
         awaitOnMain(timeoutMs = 30_000L) { playingAt != 0L || firstPlayer.playerError != null || handed?.player?.playerError != null }
@@ -95,7 +107,7 @@ class EpisodeHandoffDeviceTest {
         return onMain {
             assertNull(lease.player.playerError)
             lease.player.removeListener(started)
-            Boundary(playingAt - endedAt, server.paths().size - asked, lease.player === firstPlayer).also { pool.recycle(lease) }
+            Boundary(playingAt - endedAt, server.paths().size - asked, lease.player === firstPlayer, keptPlaying).also { pool.recycle(lease) }
         }
     }
 

@@ -465,14 +465,29 @@ private fun ViewerUiState.closingChromePanel(): ViewerUiState =
     if (controls.panel?.inChrome == true) copy(controls = controls.copy(panel = null)) else this
 
 private fun ViewerUiState.completePlayback(action: ViewerAction.PlaybackCompleted, nowMs: Long): ViewerReduction {
-    if (session != action.session || currentMedia?.key != action.key ||
-        currentMedia?.loadGeneration != action.loadGeneration || loopsPlayback || controls.clip != null) return ViewerReduction(this)
+    if (session != action.session || currentMedia?.key != action.key || currentMedia?.loadGeneration != action.loadGeneration) return ViewerReduction(this)
+    if (action.rolledOn) return rollOn()
+    if (loopsPlayback || controls.clip != null) return ViewerReduction(this)
     if (advancing) return ViewerReduction(completeChannelPlayback(action, nowMs))
     if (!controls.playback.playing) return ViewerReduction(this)
     if (controls.playbackMode == ViewerPlaybackMode.NEXT) advanceInQueue()?.let { return it }
     if (action.looped) return ViewerReduction(this)
     return ViewerReduction(copy(controls = controls.copy(playback = controls.playback.copy(playing = false, completed = true))))
 }
+
+private fun ViewerUiState.rollOn(): ViewerReduction {
+    val moved = advanceInQueue() ?: return ViewerReduction(copy(controls = controls.copy(playback = controls.playback.copy(playing = false, completed = true))))
+    val playing = controls.playback.playing
+    return moved.copy(state = moved.state.copy(controls = moved.state.controls.copy(playback = moved.state.controls.playback.copy(playing = playing))))
+}
+
+internal fun ViewerUiState.completionTarget(key: ViewerMediaKey): ViewerMediaKey? {
+    if (currentMedia?.key != key || loopsPlayback || controls.clip != null || advancing || controls.playbackMode != ViewerPlaybackMode.NEXT) return null
+    return advanceInQueue()?.state?.currentMedia?.key
+}
+
+internal fun ViewerUiState.rollsOn(from: ViewerMediaKey, into: ViewerMediaKey): Boolean =
+    controls.episode.audioLabel == null && completionTarget(from) == into
 
 private fun ViewerUiState.moveTo(action: ViewerAction): ViewerReduction = when (action) {
     is ViewerAction.SelectPage -> selectPage(action.pageIndex)

@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import androidx.media3.common.Timeline
@@ -46,7 +47,7 @@ class ViewerEpisodeScreenTest {
         override val videoPlaybackInfrastructure by lazy { VideoPlaybackInfrastructure(this) }
     }
 
-    @Test fun `an episode rolls on into the next in the same player, which buffered it, and each keeps its own progress (ADR 0228)`() {
+    @Test fun `an episode rolls on into the next in the same player, which buffered it, without pausing or seeking, and each keeps its own progress (ADR 0228)`() {
         val episodes = listOf(episode("one", seconds = 2), episode("two", seconds = 3))
         val owner = testViewerOwner()
         val progress = mutableListOf<Pair<String, ViewerPlaybackProgress>>()
@@ -64,6 +65,7 @@ class ViewerEpisodeScreenTest {
         assertEquals(listOf("one.wav", "two.wav"), first.played.distinct())
         assertEquals(2, first.mostItems)
         assertFalse("the next page started the player over instead of taking it on", first.startedOver)
+        assertEquals(emptyList<String>(), first.stops)
         assertSame(first.player, player())
         assertEquals(1, first.player.mediaItemCount)
         assertTrue(first.player.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav"))
@@ -135,6 +137,7 @@ class ViewerEpisodeScreenTest {
         var mostItems = player.mediaItemCount
         val played = mutableListOf<String>()
         var startedOver = false
+        val stops = mutableListOf<String>()
 
         init {
             player.addListener(this)
@@ -151,6 +154,18 @@ class ViewerEpisodeScreenTest {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) played += player.currentMediaItem?.localConfiguration?.uri?.lastPathSegment.orEmpty()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (player.isPlaying) played += mediaItem?.localConfiguration?.uri?.lastPathSegment.orEmpty()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady && played.isNotEmpty()) stops += "paused, reason $reason"
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && played.isNotEmpty()) stops += "seek"
         }
     }
 

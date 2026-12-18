@@ -73,25 +73,24 @@ class ViewerVideoPlayerPool(
         return playerLease
     }
 
-    fun queueNext(lease: VideoPlayerLease, next: VideoPlaybackRequest?) {
+    fun queueNext(lease: VideoPlayerLease, next: VideoPlaybackRequest?, rollsOn: Boolean) {
         checkMainThread()
-        if (slots.isActive(lease.slotLease)) episodes.queue(lease, next)
+        if (slots.isActive(lease.slotLease)) episodes.queue(lease, next, rollsOn)
     }
 
     private fun watchSeparateAudio(lease: VideoPlayerLease, item: MediaItem?) {
         if (item?.localConfiguration?.tag is SeparateAudioLabels) {
-            separateAudio[lease] = FirstSeparateAudio(lease.player).also(lease.player::addListener)
+            separateAudio[lease] = FirstSeparateAudio(lease.player).also { listener ->
+                lease.player.addListener(listener)
+                if (!lease.player.currentTracks.isEmpty) listener.onTracksChanged(lease.player.currentTracks)
+            }
         }
     }
 
     fun recycle(lease: VideoPlayerLease) {
         checkMainThread()
         if (!slots.isActive(lease.slotLease)) return
-        if (episodes.parks(lease)) {
-            lease.player.pause()
-            return
-        }
-        release(lease)
+        if (!episodes.parks(lease)) release(lease)
     }
 
     private fun resetForNextUse(player: ExoPlayer) {

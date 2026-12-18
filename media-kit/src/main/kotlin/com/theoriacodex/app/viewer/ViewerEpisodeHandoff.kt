@@ -8,6 +8,8 @@ import com.theoriacodex.app.diagnostics.MediaStartListener
 
 internal const val VIEWER_EPISODE_HANDOFF_MS = 2_000L
 
+val Player.playsNextEpisode: Boolean get() = currentMediaItemIndex > 0
+
 class ViewerItemEnd : Player.Listener {
     var ended = false
         private set
@@ -29,26 +31,36 @@ internal class ViewerEpisodeHandoff(
     private val queued = HashMap<VideoPlayerLease, Queued>()
     private val parked = HashMap<VideoPlayerLease, Runnable>()
 
-    private class Queued(val request: VideoPlaybackRequest, val end: ViewerItemEnd = ViewerItemEnd())
+    private class Queued(val request: VideoPlaybackRequest) {
+        val end = ViewerItemEnd()
+    }
 
-    fun queue(lease: VideoPlayerLease, next: VideoPlaybackRequest?) {
+    fun queue(lease: VideoPlayerLease, next: VideoPlaybackRequest?, rollsOn: Boolean) {
+        val player = lease.player
+        if (lease in parked || player.playsNextEpisode) return
         val current = queued[lease]
-        if (current?.request == next || lease in parked) return
+        val playsOn = rollsOn && next?.audioTracks.orEmpty().none { it.url.isNotBlank() }
+        if (current != null && current.request == next) {
+            player.pauseAtEndOfMediaItems = !playsOn
+            return
+        }
         current?.let { forget(lease) }
         if (next == null) return
-        val player = lease.player
         val bound = infrastructure.bind(next, transfers = MediaStartListener.of(player)?.queueTransfers(), viewerLease = lease)
         player.addMediaSource(bound.mediaSourceFactory.createMediaSource(bound.mediaItem))
-        player.pauseAtEndOfMediaItems = true
+        player.pauseAtEndOfMediaItems = !playsOn
         queued[lease] = Queued(next).also { player.addListener(it.end) }
     }
 
     fun parks(lease: VideoPlayerLease): Boolean {
         if (lease in parked) return true
-        if (queued[lease]?.end?.ended != true) {
+        val player = lease.player
+        val rolledOn = player.playsNextEpisode
+        if (!rolledOn && queued[lease]?.end?.ended != true) {
             forget(lease)
             return false
         }
+        if (rolledOn) handler.post { if (lease in parked) player.pause() } else player.pause()
         val expiry = Runnable { if (lease in parked) unpark(lease) }
         parked[lease] = expiry
         handler.postDelayed(expiry, VIEWER_EPISODE_HANDOFF_MS)
@@ -63,7 +75,7 @@ internal class ViewerEpisodeHandoff(
         queued.remove(lease)?.let { lease.player.removeListener(it.end) }
         lease.player.apply {
             pauseAtEndOfMediaItems = false
-            seekTo(1, startMs)
+            if (!playsNextEpisode) seekTo(1, startMs)
             removeMediaItem(0)
             setScrubbingModeEnabled(false)
         }

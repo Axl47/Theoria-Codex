@@ -63,7 +63,7 @@ class ViewerEpisodeHandoffTest {
     @Test fun `the next episode buffers behind the current one and plays on in the same player without asking again (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         assertEquals(2, player.mediaItemCount)
         until { "/two.wav" in server.paths() }
         player.play()
@@ -88,7 +88,7 @@ class ViewerEpisodeHandoffTest {
     @Test fun `an ended episode its page pauses again is still handed on, without asking for the next one again (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         until { "/two.wav" in server.paths() }
         player.play()
         until { !player.playWhenReady }
@@ -108,7 +108,7 @@ class ViewerEpisodeHandoffTest {
     @Test fun `a track choice the next episode does not offer leaves it its own tracks, without dropping what it buffered (ADR 0228)`() {
         val lease = pool.acquire(episode("/16khz.wav"), loop = false)
         val player = lease.player
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         until { player.playbackState == Player.STATE_READY && "/two.wav" in server.paths() }
         val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, emptyList())).build()
@@ -130,7 +130,7 @@ class ViewerEpisodeHandoffTest {
     @Test fun `an override for a track group the next episode shares keeps applying to it, without asking for it again (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         until { player.playbackState == Player.STATE_READY && "/two.wav" in server.paths() }
         val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, emptyList())).build()
@@ -153,7 +153,7 @@ class ViewerEpisodeHandoffTest {
         val lease = pool.acquire(dubbed("/one.wav", "/one-ja.wav"), loop = false)
         val player = lease.player
         val next = dubbed("/16khz.wav", "/two-ja.wav")
-        pool.queueNext(lease, next)
+        pool.queueNext(lease, next, rollsOn = false)
         until { player.playbackTracks().audio.any { it.label == "Japanese" && it.selected } && "/two-ja.wav" in server.paths() }
         player.play()
         until { !player.playWhenReady }
@@ -172,7 +172,7 @@ class ViewerEpisodeHandoffTest {
         val second = subtitled("/two.wav")
         val lease = pool.acquire(first, loop = false)
         val player = lease.player
-        pool.queueNext(lease, second)
+        pool.queueNext(lease, second, rollsOn = false)
         until { player.playbackTracks().subtitles.isNotEmpty() && player.playbackState == Player.STATE_READY }
         player.selectSubtitle(player.playbackTracks().subtitles.single().id)
         player.setSubtitleDelay(500L)
@@ -191,10 +191,18 @@ class ViewerEpisodeHandoffTest {
         pool.recycle(next)
     }
 
+    @Test fun `a next episode with separate audio still waits at the end, so it starts on the audio it is given (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        pool.queueNext(lease, dubbed("/16khz.wav", "/two-ja.wav"), rollsOn = true)
+
+        assertTrue(lease.player.pauseAtEndOfMediaItems)
+        pool.recycle(lease)
+    }
+
     @Test fun `an ended episode sought back into is no longer handed on (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         until { "/two.wav" in server.paths() }
         player.play()
         until { !player.playWhenReady }
@@ -209,16 +217,77 @@ class ViewerEpisodeHandoffTest {
         pool.recycle(next)
     }
 
+    @Test fun `an episode the Viewer moves on from plays on into the next without pausing or seeking, and is handed on as it plays (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        val stops = mutableListOf<String>()
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) stops += "pause $reason"
+            }
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) stops += "seek"
+            }
+        })
+        pool.queueNext(lease, two, rollsOn = true)
+        until { "/two.wav" in server.paths() }
+        player.play()
+        until { player.playsNextEpisode }
+        val asked = server.paths()
+
+        pool.recycle(lease)
+        val next = pool.acquire(two, loop = false)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertSame(lease, next)
+        assertTrue(next.player.isPlaying)
+        assertEquals(1, next.player.mediaItemCount)
+        assertFalse(next.player.playsNextEpisode)
+        assertEquals(emptyList<String>(), stops)
+        assertEquals(asked, server.paths())
+        pool.recycle(next)
+    }
+
+    @Test fun `a next episode nobody takes on stops at once and is freed (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        pool.queueNext(lease, two, rollsOn = true)
+        until { "/two.wav" in server.paths() }
+        player.play()
+        until { player.playsNextEpisode }
+
+        pool.recycle(lease)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(player.playWhenReady)
+        val other = pool.acquire(episode("/three.wav"), loop = false)
+
+        assertNotSame(lease, other)
+        pool.recycle(other)
+    }
+
+    @Test fun `once the Viewer would no longer move on, the queued episode waits at the end again (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        pool.queueNext(lease, two, rollsOn = true)
+        assertFalse(player.pauseAtEndOfMediaItems)
+        pool.queueNext(lease, two, rollsOn = false)
+
+        assertTrue(player.pauseAtEndOfMediaItems)
+        assertEquals(2, player.mediaItemCount)
+        pool.recycle(lease)
+    }
+
     @Test fun `a changed or dropped next episode replaces or removes the queued item, and a switch away never hands the player on (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two)
-        pool.queueNext(lease, episode("/three.wav"))
+        pool.queueNext(lease, two, rollsOn = false)
+        pool.queueNext(lease, episode("/three.wav"), rollsOn = false)
         assertEquals(listOf("/one.wav", "/three.wav"), (0 until player.mediaItemCount).map { player.getMediaItemAt(it).localConfiguration?.uri?.path })
-        pool.queueNext(lease, null)
+        pool.queueNext(lease, null, rollsOn = false)
         assertEquals(1, player.mediaItemCount)
 
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         pool.recycle(lease)
         val next = pool.acquire(two, loop = false)
         assertEquals(1, next.player.mediaItemCount)
@@ -232,7 +301,7 @@ class ViewerEpisodeHandoffTest {
     fun `dropping an unmatched parked episode cannot resume a feed behind the Viewer`() {
         video.viewerCovering(true)
         val lease = pool.acquire(one, loop = false)
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         lease.player.play()
         until { !lease.player.playWhenReady }
         pool.recycle(lease)
@@ -253,7 +322,7 @@ class ViewerEpisodeHandoffTest {
 
     @Test fun `a parked player that another video does not claim is freed at once rather than held beside it (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         lease.player.play()
         until { !lease.player.playWhenReady }
         pool.recycle(lease)
@@ -269,7 +338,7 @@ class ViewerEpisodeHandoffTest {
         for (missing in listOf(episode("/missing.wav"), episode("/missing.m3u8").copy(mime = "application/vnd.apple.mpegurl"))) {
             val lease = pool.acquire(one, loop = false)
             val player = lease.player
-            pool.queueNext(lease, missing)
+            pool.queueNext(lease, missing, rollsOn = false)
             val log = mutableListOf<String>()
             player.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) {
