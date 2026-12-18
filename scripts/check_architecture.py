@@ -704,7 +704,7 @@ def robolectric_runtime_matches_its_sdk() -> list[str]:
     ]
 
 
-SUPPRESSION = re.compile(r"\bSuppress\s*\(([^)]*)\)")
+SUPPRESSION = re.compile(r"\bSuppress(?:Warnings)?\s*\(([^)]*)\)")
 DETEKT_CONFIG = "config/detekt/detekt.yml"
 DETEKT_RULE_SWITCHED_OFF = re.compile(r"^  (\w+):[^\n]*\n(?:(?: {4}[^\n]*)?\n)*? {4}active:\s*false\b", re.MULTILINE)
 # Every id shipped code may suppress. Detekt's naming rules are off as a set, which DETEKT_RULE_SWITCHED_OFF cannot
@@ -720,7 +720,6 @@ ALLOWED_SUPPRESSIONS = {
     # Detekt rules.
     "IgnoredReturnValue",
     "ImplicitDefaultLocale",
-    "LargeClass",
     "StoredJsonUsesDurableJsonRule",
     "SuspendFunSwallowedCancellation",
     "SwallowedException",
