@@ -368,7 +368,7 @@ class BenchmarkResultsTest(unittest.TestCase):
         benchmark.validate_contract(contract)
         self.assertEqual(9, len(contract["scenarios"]))
         aged = {metric["name"] for metric in contract["scenarios"]["agedStatisticsViewerSwipes"]["metrics"]}
-        self.assertTrue({"frameDurationCpuMsFixture", "frameOverrunMsFixture", "memoryFixtureRssAnonMaxKb"}.issubset(aged))
+        self.assertTrue({"frameDurationCpuMsFixture", "frameOverrunMsFixture", "memoryFixtureRssAnonMaxKb", "statisticsWriteCount"}.issubset(aged))
         self.assertEqual(10, contract["scenarios"]["coldStartup"]["iterations"])
         required = {metric["name"] for metric in contract["scenarios"]["durationAcquisitionFiveFeedJourney"]["metrics"]}
         self.assertTrue({"fixtureByteRangeCount", "journeyDurationBatchSumMs", "previewPlayerCreateCount", "memoryFixtureRssAnonMaxKb", "frameDurationCpuMsFixture"}.issubset(required))

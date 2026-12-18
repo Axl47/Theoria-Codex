@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.checks.UnitAlert
+import com.theoriacodex.data.storage.SETTINGS_FULL_GOLDEN_RETIRED_KEYS
 import com.theoriacodex.data.storage.CreatorProfileStorageRecord
 import com.theoriacodex.data.storage.assertStoredFormat
 import org.junit.Test
@@ -36,6 +37,7 @@ class DataStoreFormatTest {
             oldSearchBar = true,
             seriesUpdateInterval = "HOURS_6",
             seriesDeleteAfterReading = true,
+            checkUpdatesOnWifiOnly = true,
             codexLibrarySort = "NAME",
             instantSeek = true,
             viewerOrientationLock = "LANDSCAPE",
@@ -58,7 +60,7 @@ class DataStoreFormatTest {
             golden("settings-follow-time.json") to SettingsDataStoreFile(
                 settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", followedAtEpochMs = 11L))),
             ),
-            retiredKeys = setOf("settings.scenarioPreset", "settings.viewerAutoRotateVideos"),
+            retiredKeys = SETTINGS_FULL_GOLDEN_RETIRED_KEYS.mapTo(mutableSetOf()) { "settings.$it" },
         )
     }
 
@@ -95,6 +97,9 @@ class DataStoreFormatTest {
         assertStoredFormat(
             golden("ui-restore-full.json") to full,
             golden("ui-restore-switch-source.json") to UiRestoreDataStoreFile(state = UiRestoreStoreRecord(switchSourceSkipped = listOf("custom_mihon_7"))),
+            golden("ui-restore-left-unfiled.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(leftUnfiled = listOf("system_likes_codex/PIXIV:1")),
+            ),
             golden("ui-restore-stills-only.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(feedFabRestoreStates = mapOf("for-you" to FeedFabRestoreState(stillsOnly = true))),
             ),

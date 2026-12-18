@@ -75,6 +75,7 @@ class RoomCodexLikesRepository(
         } else emptyList()
         rows.forEach { row -> dao.deleteCodexItem(request.targetId, row.source, row.sourcePostId) }
         likes.forEach { like -> dao.deleteLike(request.profileId, like.postId.source.id, like.postId.sourcePostId) }
+        sharedPosts.keepForUndo(rows.map { it.source to it.sourcePostId })
         CodexCleaningSnapshot(request, items, posts, likes)
     }
 
@@ -306,6 +307,12 @@ class RoomCodexLikesRepository(
 
     override fun releaseLibrarySnapshot() = librarySnapshots.releaseIdle()
 
+    override suspend fun releaseOrphanedPosts() {
+        database.withTransaction {
+            sharedPosts.releaseIfOrphaned(dao.unreferencedPosts().map { it.source to it.sourcePostId })
+        }
+    }
+
     override suspend fun hasLibraryData(source: SourceKey): Boolean =
         withContext(Dispatchers.IO) { dao.hasPosts(source.id) }
 
@@ -334,11 +341,8 @@ class RoomCodexLikesRepository(
     override suspend fun removeItems(codexId: String, postIds: Set<PostId>) {
         if (postIds.isEmpty()) return
         database.withTransaction {
-            var removed = false
-            postIds.forEach { postId ->
-                removed = dao.deleteCodexItem(codexId, postId.source.id, postId.sourcePostId) > 0 || removed
-            }
-            if (removed) sharedPosts.releaseIfOrphaned(postIds.map { it.source.id to it.sourcePostId })
+            postIds.forEach { postId -> dao.deleteCodexItem(codexId, postId.source.id, postId.sourcePostId) }
+            sharedPosts.keepForUndo(postIds.map { it.source.id to it.sourcePostId })
         }
     }
 
@@ -487,7 +491,7 @@ class RoomCodexLikesRepository(
                     liked.sourcePostId,
                 )
             }
-            sharedPosts.releaseIfOrphaned(likedBeforeClear.map { it.source to it.sourcePostId })
+            sharedPosts.keepForUndo(likedBeforeClear.map { it.source to it.sourcePostId })
             CodexLikesClearResult(clearedLikes, removedMemberships, undo.takeIf { clearedLikes > 0 })
         }
     }

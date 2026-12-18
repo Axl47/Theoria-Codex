@@ -26,11 +26,13 @@ internal interface CompleteUgoiraFrames : UgoiraFrameSource {
     fun holds(entry: UgoiraZipEntry): Boolean
 }
 
-internal class ZipFileUgoiraFrames(archive: File, private val verify: Boolean) : CompleteUgoiraFrames {
-    private val zip = ZipFile(archive)
+internal class ZipFileUgoiraFrames(private val zip: ZipFile, private val verify: Boolean) : CompleteUgoiraFrames {
+    constructor(archive: File, verify: Boolean) : this(ZipFile(archive), verify)
 
-    override suspend fun frame(spec: UgoiraFrameSpec): ByteArray =
-        readUgoiraFrame(zip, zip.getEntry(spec.fileName) ?: throw IOException("Pixiv ugoira frame is missing"), verify)
+    override suspend fun frame(spec: UgoiraFrameSpec): ByteArray {
+        val context = currentCoroutineContext()
+        return readUgoiraFrame(zip, zip.frameEntry(spec), verify) { context.ensureActive() }
+    }
 
     override fun holds(entry: UgoiraZipEntry): Boolean = zip.getEntry(entry.name)?.let { listed ->
         listed.method == entry.method && listed.crc == entry.crc && listed.compressedSize == entry.compressedSize && listed.size == entry.size
@@ -55,10 +57,10 @@ internal suspend fun decodeUgoiraFrames(
         val bytes = source.frame(spec)
         expandedBytes += bytes.size
         if (expandedBytes > UGOIRA_MAX_TOTAL_EXPANDED_BYTES) throw IOException("Pixiv ugoira archive exceeds expanded-byte limit")
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val bounds = ugoiraFrameBounds(bytes)
         val sampleSize = ugoiraFrameSampleSize(bounds.outWidth, bounds.outHeight, specs.size, sizeBucket)
-        val bitmap = decodeUgoiraFrame(bytes, sampleSize, sizeBucket)
+        val bitmap = decodeUgoiraFrame(bytes, sampleSize, Bitmap.Config.HARDWARE)
+            ?: decodeUgoiraFrame(bytes, sampleSize, Bitmap.Config.ARGB_8888)
             ?: throw IOException("Pixiv ugoira frame could not be decoded")
         decodedBytes += bitmap.allocationByteCount.toLong()
         if (decodedBytes > budget) {
@@ -76,22 +78,38 @@ internal suspend fun decodeUgoiraFrames(
     return UgoiraPlayback(frames.toList(), delays, source.streamed)
 }
 
-private fun decodeUgoiraFrame(bytes: ByteArray, sampleSize: Int, sizeBucket: UgoiraSizeBucket): Bitmap? {
-    fun decode(config: Bitmap.Config) = BitmapFactory.decodeByteArray(
-        bytes, 0, bytes.size,
-        BitmapFactory.Options().apply { inSampleSize = sampleSize; inPreferredConfig = config },
-    )
-    if (sizeBucket == UgoiraSizeBucket.EXPORT) return decode(Bitmap.Config.ARGB_8888)
-    return decode(Bitmap.Config.HARDWARE) ?: decode(Bitmap.Config.ARGB_8888)
+internal fun ugoiraExportFrames(zip: ZipFile, specs: List<UgoiraFrameSpec>): Sequence<UgoiraFrame> = sequence {
+    specs.forEach { spec ->
+        val bytes = readUgoiraFrame(zip, zip.frameEntry(spec), verify = false)
+        val bounds = ugoiraFrameBounds(bytes)
+        checkUgoiraFrameDimensions(bounds.outWidth, bounds.outHeight)
+        val bitmap = decodeUgoiraFrame(bytes, sampleSize = 1, Bitmap.Config.ARGB_8888)
+            ?: throw IOException("Pixiv ugoira frame could not be decoded")
+        yield(UgoiraFrame(bitmap, spec.delayMs))
+        bitmap.recycle()
+    }
 }
 
-internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry, verify: Boolean): ByteArray {
+private fun ZipFile.frameEntry(spec: UgoiraFrameSpec): ZipEntry =
+    getEntry(spec.fileName) ?: throw IOException("Pixiv ugoira frame is missing")
+
+private fun ugoiraFrameBounds(bytes: ByteArray) = BitmapFactory.Options().apply {
+    inJustDecodeBounds = true
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, this)
+}
+
+private fun decodeUgoiraFrame(bytes: ByteArray, sampleSize: Int, config: Bitmap.Config): Bitmap? = BitmapFactory.decodeByteArray(
+    bytes, 0, bytes.size,
+    BitmapFactory.Options().apply { inSampleSize = sampleSize; inPreferredConfig = config },
+)
+
+internal fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry, verify: Boolean, checkActive: () -> Unit = {}): ByteArray {
     val bytes = readingUgoiraZip {
         zip.getInputStream(entry).use { input ->
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(32 * 1024)
             while (true) {
-                currentCoroutineContext().ensureActive()
+                checkActive()
                 val count = input.read(buffer)
                 if (count < 0) break
                 if (output.size().toLong() + count > UGOIRA_MAX_FRAME_EXPANDED_BYTES) {
@@ -109,12 +127,12 @@ internal suspend fun readUgoiraFrame(zip: ZipFile, entry: ZipEntry, verify: Bool
 internal suspend fun sampleUgoiraFrames(archive: File, specs: List<UgoiraFrameSpec>, count: Int, sizePx: Int, verify: Boolean): List<Bitmap> {
     if (specs.isEmpty() || count <= 0) return emptyList()
     val picked = ugoiraSampleIndices(specs, count)
-    return ZipFile(archive).use { zip ->
+    val context = currentCoroutineContext()
+    return openCheckedUgoiraZip(archive, specs).use { zip ->
         val decoded = picked.distinct().associateWith { index ->
             val entry = zip.getEntry(specs[index].fileName) ?: return@associateWith null
-            val bytes = readUgoiraFrame(zip, entry, verify)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val bytes = readUgoiraFrame(zip, entry, verify) { context.ensureActive() }
+            val bounds = ugoiraFrameBounds(bytes)
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= sizePx) sample *= 2
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })

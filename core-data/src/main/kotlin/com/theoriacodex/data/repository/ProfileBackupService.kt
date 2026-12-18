@@ -224,6 +224,8 @@ private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPrefer
     val preferences = if (applyPreferences) imported else this
     return copy(
         oldSearchBar = preferences.oldSearchBar,
+        seriesUpdateInterval = preferences.seriesUpdateInterval,
+        checkUpdatesOnWifiOnly = preferences.checkUpdatesOnWifiOnly,
         codexLibrarySort = preferences.codexLibrarySort,
         runtime = preferences.runtime,
         cache = preferences.cache,

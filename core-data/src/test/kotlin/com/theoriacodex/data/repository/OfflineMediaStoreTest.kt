@@ -275,6 +275,20 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
     }
 
     @Test
+    fun `a manifest left half written by a killed process is removed at the next scan and the copy stays`() = runTest {
+        val directory = tempDir("orphan-manifest")
+        val post = gallery()
+        val saved = OfflineMediaStore(directory).save(post, post.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null }
+        val folder = File(checkNotNull(saved.media.first().localPath)).parentFile.parentFile
+        assertTrue(File(folder, "manifest.json").isFile)
+        val orphan = File(folder, "manifest.pending").apply { writeText("half") }
+
+        assertEquals(saved, OfflineMediaStore(directory).find(post.id))
+
+        assertFalse(orphan.exists())
+    }
+
+    @Test
     fun `clear or owner removal invalidates an already running acquisition (ADR 0022)`() = runTest {
         for (clearAll in listOf(false, true)) {
             val store = OfflineMediaStore(tempDir("clear-$clearAll"))

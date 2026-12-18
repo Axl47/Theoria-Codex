@@ -19,6 +19,7 @@ class QuickSaveViewModel(
     private val codices: CodexRepository,
     private val cacheFullImage: suspend () -> Boolean,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val isBeingDeleted: (String) -> Boolean = { false },
 ) : ViewModel() {
     private val last = MutableStateFlow<QuickSaveRecord?>(null)
     val lastQuickSave: StateFlow<QuickSaveRecord?> = last.asStateFlow()
@@ -28,7 +29,9 @@ class QuickSaveViewModel(
         codexId: String,
         fromForYou: Boolean,
         profileId: String = ProfileLibraryIds.ownerOf(codexId),
-    ): QuickSaveRecord? = save(post, codexId, profileId, fromForYou, newName = null)
+        onSaved: (codexId: String) -> Unit = {},
+    ): QuickSaveRecord? =
+        if (isBeingDeleted(codexId)) null else save(post, codexId, profileId, fromForYou, newName = null, onSaved)
 
     suspend fun saveToNew(
         post: Post,
@@ -36,7 +39,8 @@ class QuickSaveViewModel(
         profileId: String,
         fromForYou: Boolean,
         statisticsProfileId: String = profileId,
-    ): QuickSaveRecord? = save(post, profileScopedCodexId(profileId), statisticsProfileId, fromForYou, newName = name)
+        onSaved: (codexId: String) -> Unit = {},
+    ): QuickSaveRecord? = save(post, profileScopedCodexId(profileId), statisticsProfileId, fromForYou, newName = name, onSaved)
 
     private suspend fun save(
         post: Post,
@@ -44,10 +48,12 @@ class QuickSaveViewModel(
         profileId: String,
         fromForYou: Boolean,
         newName: String?,
+        onSaved: (codexId: String) -> Unit,
     ): QuickSaveRecord? = viewModelScope.async {
         val result = saver.save(codexId, listOf(post), cacheFullImage(), fromForYou, newCollectionName = newName, profileId = profileId)
         if (result !is CodexSaveResult.Success && newName != null) runCatchingPreservingCancellation { codices.deleteCodexIfEmpty(codexId) }
         (result as? CodexSaveResult.Success)?.let { saved ->
+            onSaved(codexId)
             val membership = if (saved.inserted == 1) membershipSavedAt(codexId, post.id) else null
             val name = saver.codexName(codexId) ?: newName ?: "Codex"
             QuickSaveRecord(post, codexId, name, saved.inserted, clock(), membership, createdCodex = newName != null)

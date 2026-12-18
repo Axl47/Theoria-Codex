@@ -2,6 +2,7 @@ package com.theoriacodex.sources.hitomi
 
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.coroutines.SharedFlights
 import com.theoriacodex.sources.common.classifyHttpFailure
 import com.theoriacodex.sources.common.networkFailure
 import com.theoriacodex.sources.http.SourceByteResponse
@@ -14,15 +15,17 @@ internal class HitomiNozomiReader(
     private val httpClient: SourceHttpClient,
     knownSizeCacheMaxBytes: Long,
     membershipCacheMaxBytes: Long,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val knownNozomiSizes = HitomiByteBudgetCache<String, Long>(
         maxBytes = knownSizeCacheMaxBytes,
         weigh = { key, _ -> key.hitomiUtf8ByteWeight() + Long.SIZE_BYTES },
     )
-    private val membershipCache = HitomiByteBudgetCache<String, IntArray>(
+    private val membershipCache = HitomiByteBudgetCache<String, Membership>(
         maxBytes = membershipCacheMaxBytes,
-        weigh = { key, ids -> key.hitomiUtf8ByteWeight() + ids.hitomiByteWeight() },
+        weigh = { key, membership -> key.hitomiUtf8ByteWeight() + membership.ids.hitomiByteWeight() + Long.SIZE_BYTES },
     )
+    private val membershipFlights = SharedFlights<String, IntArray>()
 
     suspend fun knownSizeSnapshot() = knownNozomiSizes.snapshot()
     suspend fun membershipSnapshot() = membershipCache.snapshot()
@@ -121,14 +124,22 @@ internal class HitomiNozomiReader(
         return size
     }
 
-    suspend fun membershipFor(index: CompiledIndex): IntArray {
+    suspend fun membershipFor(index: CompiledIndex, startsSearch: Boolean): IntArray {
         val url = index.url
-        membershipCache.get(url)?.let { return it }
-        val membership = index.inlineIds?.sortedDistinctCopy()
-            ?: readWholeNozomi(url, HitomiNozomi.MAX_GALLERY_IDS, WholeIndex.SECONDARY)
-        membershipCache.put(url, membership)
-        return membership
+        usableMembership(url, startsSearch)?.let { return it }
+        return membershipFlights.share(url) {
+            usableMembership(url, startsSearch) ?: run {
+                val ids = index.inlineIds?.sortedDistinctCopy()
+                    ?: readWholeNozomi(url, HitomiNozomi.MAX_GALLERY_IDS, WholeIndex.SECONDARY)
+                membershipCache.put(url, Membership(ids, nowMillis()))
+                ids
+            }
+        }
     }
+
+    private fun usableMembership(url: String, startsSearch: Boolean): IntArray? = membershipCache.get(url)
+        ?.takeIf { !startsSearch || nowMillis() - it.loadedAtMillis in 0 until MEMBERSHIP_REUSE_MILLIS }
+        ?.ids
 
     private suspend fun readWholeNozomi(url: String, maxIds: Int, index: WholeIndex): IntArray {
         val response = requestNozomi(
@@ -239,6 +250,7 @@ internal class HitomiNozomiReader(
         private const val PRIMARY_SCAN_CHUNK_IDS = 2_048
         private const val MAX_PRIMARY_SCAN_IDS_PER_PAGE = 10_000
         private const val MAX_NOZOMI_RESPONSE_BYTES = 8 * 1024 * 1024
+        private const val MEMBERSHIP_REUSE_MILLIS = 5 * 60 * 1_000L
         private val CONTENT_RANGE_PATTERN = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
         private fun bytesToIdCount(bytes: Long): Long {
             if (bytes < 0L || bytes % Int.SIZE_BYTES != 0L) {
@@ -272,6 +284,8 @@ internal class HitomiNozomiReader(
         }
     }
 }
+
+private class Membership(val ids: IntArray, val loadedAtMillis: Long)
 
 internal data class PrimaryRange(
     val ids: IntArray,

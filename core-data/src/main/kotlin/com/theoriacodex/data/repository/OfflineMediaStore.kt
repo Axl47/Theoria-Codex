@@ -431,7 +431,7 @@ class OfflineMediaStore internal constructor(
     }
 
     private fun replaceManifest(folder: File, text: String) {
-        val temporary = File(folder, "manifest.pending")
+        val temporary = File(folder, PENDING_MANIFEST_NAME)
         try {
             val bytes = text.toByteArray(Charsets.UTF_8)
             if (bytes.size > MAX_MANIFEST_BYTES) throw IOException("Offline gallery metadata is too large")
@@ -453,7 +453,10 @@ class OfflineMediaStore internal constructor(
                 folder.name.startsWith(".pending-") -> folder.deleteRecursively()
                 partials.owns(folder) -> partials.read(folder)?.let { catalog.updatePartial(folder, it) } ?: folder.deleteRecursively()
                 folder.isDirectory && !File(folder, MANIFEST_NAME).exists() -> folder.deleteRecursively()
-                else -> indexFolder(folder, readRecord(folder))
+                else -> {
+                    File(folder, PENDING_MANIFEST_NAME).delete()
+                    indexFolder(folder, readRecord(folder))
+                }
             }
         }
         mutableSnapshot.value = catalog.snapshot()
@@ -497,6 +500,7 @@ class OfflineMediaStore internal constructor(
     private companion object {
         const val MAX_MANIFEST_BYTES = 8L * 1024L * 1024L
         const val MANIFEST_NAME = "manifest.json"
+        const val PENDING_MANIFEST_NAME = "manifest.pending"
         const val MANIFEST_VERSION = 3
         const val MAX_PARTIALS_PER_POST = 3
         val STAGED_COMPANION = Regex("""(\d+)\.part\.(.+)""")

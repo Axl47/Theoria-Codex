@@ -187,6 +187,34 @@ internal class HitomiPaginationSourceAdapterTest : HitomiSourceAdapterTestFixtur
     }
 
     @Test
+    fun `a new search rereads an old filter and the pages of a running one keep it (ADR 0043)`() = runTest {
+        val primaryUrl = HitomiNozomi.urlFor(HitomiNozomiRequest(area = "tag", tag = "primary", language = "all"))
+        val excludedUrl = HitomiNozomi.urlFor(HitomiNozomiRequest(area = "tag", tag = "skip", language = "all"))
+        val http = RoutingHitomiHttpClient().apply {
+            binaryIndexes[primaryUrl] = listOf(4, 3, 2, 1)
+            binaryIndexes[excludedUrl] = listOf(1)
+        }
+        var now = 0L
+        val adapter = adapter(http, pageSize = 2, membershipNowMillis = { now })
+        val query = query(
+            include = listOf(SearchTerm("primary", SearchFacet.TAG, "tag")),
+            exclude = listOf(SearchTerm("skip", SearchFacet.TAG, "tag")),
+        )
+        fun filterReads() = http.binaryRequests.count { it.url == excludedUrl }
+        val first = adapter.search(query, null)
+        http.binaryIndexes[excludedUrl] = listOf(1, 2, 4)
+        now = 60 * 60 * 1_000L
+
+        val second = adapter.search(query, requireNotNull(first.nextPageToken))
+        assertEquals(listOf("2"), second.items.map { it.id.sourcePostId })
+        assertEquals(1, filterReads())
+
+        val again = adapter.search(query, null)
+        assertEquals(listOf("3"), again.items.map { it.id.sourcePostId })
+        assertEquals(2, filterReads())
+    }
+
+    @Test
     fun `different random seeds reuse one raw snapshot for the same provider URL`() = runTest {
         val all = HitomiNozomi.urlFor(HitomiNozomiRequest())
         val http = RoutingHitomiHttpClient().apply {

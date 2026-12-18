@@ -106,7 +106,6 @@ internal class LibraryHolder(
     private val membershipMoved = AtomicBoolean(true)
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var held: HeldLibrary? = null
-    private var answered = 0L
 
     val states: SharedFlow<LibraryState> = syncs()
         .catch { failure -> emit(LibraryState(Long.MAX_VALUE, Result.failure(failure))) }
@@ -118,8 +117,8 @@ internal class LibraryHolder(
     }
 
     fun request(): Long {
-        val ticket = requests.incrementAndGet()
         membershipMoved.set(true)
+        val ticket = requests.incrementAndGet()
         wake.trySend(Unit)
         return ticket
     }
@@ -135,6 +134,7 @@ internal class LibraryHolder(
             }
         }
         wake.trySend(Unit)
+        var answered = 0L
         while (true) {
             wake.receive()
             val ticket = requests.get()
