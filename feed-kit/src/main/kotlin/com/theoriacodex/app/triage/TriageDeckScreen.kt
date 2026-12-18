@@ -54,7 +54,7 @@ fun TriageDeckScreen(
     showTopBar: Boolean = true,
     cardFooter: (@Composable (Post) -> Unit)? = null,
     endContent: (@Composable () -> Unit)? = null,
-    onSettledContent: @Composable () -> Unit = {},
+    settledEffect: @Composable () -> Unit = {},
 ) {
     val state by deck.state.collectAsStateWithLifecycle()
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -62,15 +62,15 @@ fun TriageDeckScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 state.current != null -> {
-                    onSettledContent()
+                    settledEffect()
                     TriageDeckArea(state, deck, query, support, callbacks, cardFooter)
                 }
                 state.finished -> {
-                    onSettledContent()
+                    settledEffect()
                     if (endContent != null) endContent() else TriageEnd(callbacks.onClose)
                 }
                 state.needsRetry -> {
-                    onSettledContent()
+                    settledEffect()
                     TriageRetry(deck::retryPage)
                 }
                 else -> CircularProgressIndicator(Modifier.align(Alignment.Center))

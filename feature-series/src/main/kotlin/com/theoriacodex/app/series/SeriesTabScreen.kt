@@ -429,7 +429,7 @@ private fun LazyListScope.searchResults(
         }
         item(key = "search-${result.key.id}") {
             Box(Modifier.padding(bottom = 8.dp)) {
-                if (listing != SeriesListing.Loading) ReportSeriesDrawn()
+                ReportSeriesDrawn(drawn = listing != SeriesListing.Loading)
                 when (listing) {
                     SeriesListing.Loading -> LoadingState()
                     is SeriesListing.Failed -> SourceLoadFailure(

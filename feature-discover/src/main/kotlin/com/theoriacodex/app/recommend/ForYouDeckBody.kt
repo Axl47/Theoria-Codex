@@ -101,7 +101,7 @@ private fun ForYouDeck(
         showTopBar = false,
         cardFooter = { post -> ForYouCardFooter(owner, level, post, feedShare, lanes, creatorBrowsing) },
         endContent = end,
-        onSettledContent = { ReportForYouDrawn() },
+        settledEffect = { ReportForYouDrawn() },
     )
 }
 
