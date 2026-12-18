@@ -56,7 +56,7 @@ Run `git fetch origin --tags --prune`, then compare the checkout with `origin/ma
 
 Change nothing yet.
 
-1. If `origin/main` already declares a version that has `release-notes/vX.Y.Z.md` but no `vX.Y.Z` tag, an approved release failed and its fix has since landed. Skip drafting and go to step 3 with that version and those notes.
+1. If `origin/main` already declares a version that has `release-notes/vX.Y.Z.md` but no `vX.Y.Z` tag, an approved release failed and its fix has since landed. Skip drafting and go to step 3 with that version, those notes, and the current `origin/main` SHA.
 2. Record the `origin/main` SHA you draft against. The workflow refuses to release if main moves after it.
 3. Find the most recent `vX.Y.Z` tag, read the `[Unreleased]` section of root `CHANGELOG.md`, and review user-visible changes since the tag. Treat pending notes as drafting input, not a substitute for reviewing the changes.
 4. Read relevant feature behavior, not only Conventional Commit subjects. Exclude internal refactors, test-only work, and implementation detail unless users notice its effect.
@@ -65,7 +65,15 @@ Change nothing yet.
 
 ## 3. Start The Workflow
 
-Write the approved notes to a temporary file, then from the checkout:
+Wait for Main on the drafted SHA (all 40 characters) first. The release commit reuses its parent's results and the Release gate looks only once, so starting while Main is still running repeats the check and the emulator tests beside it:
+
+```sh
+gh run list --workflow main.yml --commit <drafted SHA> --json databaseId,status,conclusion
+```
+
+A push from seconds ago may not list a run yet; ask again shortly. While that run is not `completed`, wait for `gh run watch <databaseId>` in a background command. If it failed, read why. A real failure needs a fix through a PR before releasing; after runner trouble, carry on, since Release runs whatever is missing.
+
+Then write the approved notes to a temporary file and, from the checkout:
 
 ```sh
 input=$(jq -nc --arg repo "$(git rev-parse --show-toplevel)" --arg base "<drafted SHA>" \
@@ -90,4 +98,4 @@ No tag exists until Release succeeds, so a failure never uses up the version.
 
 ## Without T3 Workflows
 
-If the workflow can't run, do its steps by hand from a clean checkout of `origin/main`: `python3 scripts/release_gate.py prepare X.Y.Z <notes file>`, `python3 scripts/release_gate.py`, commit the three files as `chore(release): prepare vX.Y.Z`, push to `main`, run `gh workflow run release.yml --ref main -f expected-sha=<that commit>`, watch the run, rerun runner trouble once with `gh run rerun <run-id> --failed`, and check the prerelease as above.
+If the workflow can't run, do its steps by hand from a clean checkout of `origin/main`: `python3 scripts/release_gate.py prepare X.Y.Z <notes file>`, `python3 scripts/release_gate.py`, commit the three files as `chore(release): prepare vX.Y.Z`, wait for Main on the parent as in step 3, push to `main`, run `gh workflow run release.yml --ref main -f expected-sha=<that commit>`, watch the run, rerun runner trouble once with `gh run rerun <run-id> --failed`, and check the prerelease as above.
