@@ -62,7 +62,12 @@ private fun mergeImageRef(existing: ImageRef, incoming: ImageRef): ImageRef = in
     thumbnailUrl = incoming.thumbnailUrl.presentOr(existing.thumbnailUrl),
     isStandIn = incoming.isStandIn ||
         existing.isStandIn && (incoming.url.isNullOrBlank() || incoming.url == existing.url),
+    width = incoming.sizedOr(existing).width,
+    height = incoming.sizedOr(existing).height,
 )
+
+private fun ImageRef.sizedOr(existing: ImageRef): ImageRef =
+    if (width != null && height != null || !(url.isNullOrBlank() || url == existing.url)) this else existing
 
 private fun mergeMedia(existing: List<ImageRef>, incoming: List<ImageRef>): List<ImageRef> {
     if (incoming.isEmpty()) return existing

@@ -93,6 +93,7 @@
 ### Fixed
 
 - Pages in vertical reading no longer jump as the pages above them load, when those pages are already on your phone: downloaded chapters, pages you have read before, and the pages loaded ahead of you.
+- nhentai and Hitomi galleries in vertical reading hold their place from the start, before their pages download.
 - A Pixiv animation paused while Pixiv says "too many requests" now starts by itself once the wait is over, without scrolling away and back.
 - Searches: swiping through a saved search's new posts now also clears the copies of the same picture that the search had folded into each card, so they no longer stay new.
 - Searches: an Animated saved search no longer drops an animated post because a still copy of the same picture was found first and then hidden.
