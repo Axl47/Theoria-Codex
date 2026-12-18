@@ -28,7 +28,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 3. `MediaSpool.open` attaches a lease. The entry's one transfer asks admission for a turn per chunk, writes a part file,
    and publishes the whole file under its final name.
 4. A Viewer GIF page plays from the growing file: `loadStreamedViewerGif` indexes arrived frames and `KotlinGifDecoder`
-   draws them. A file it rejects falls back to the platform Movie decoder, then to Coil.
+   draws them; a saved or `content://` GIF plays the same way as one complete transfer (`loadLocalViewerGif`). A file
+   it rejects falls back to the platform Movie decoder, then to Coil.
 5. A video card or page leases a pooled player; `VideoPlaybackInfrastructure.bind` builds its source over the shared
    video cache (progressive web files only) and `videoHttpClient`, and claims the video for playback.
 6. Ahead of demand, a cold start and each grid fetch the first 1 MiB of the visible cards' videos, the look-ahead fills
@@ -167,6 +168,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   [0230](../adr/0230-animated-media-start-from-disk.md) [0235](../adr/0235-gif-spool-fetcher-and-first-frame.md)
 - A Viewer GIF plays while it downloads, from the streamed player's frame 1; it reports readiness, length and completion
   only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md)
+- A local Viewer GIF plays on the streaming decoder too; Movie plays only a GIF the streaming decoder rejects.
+  [0336](../adr/0336-local-viewer-gifs-stream.md)
 - Ugoira archives hold per-frame and total limits on declared and inflated bytes, publish frames in list order, start
   again on a transfer restart, and pass the central-directory check before playback completes.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0239](../adr/0239-ugoira-streams-from-the-spool.md)
@@ -243,7 +246,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   `PlaybackClaim`, `videoHttpClient`, `AbandoningHttpDataSource`, `VideoHostConnections`, `usesSharedCache`,
   `StreamMediaSourceFactory`, `viewerPlayback`, `feedPreviewPlayback`, `VideoTransfers`, `InFlightVideoHead`,
   `ProgressiveVideoHttp`, `IdleChunkSession`, `requiresLazyMediaResolution`, `VideoConnectionWarmer`,
-  `FeedVideoLookahead`, `loadStreamedViewerGif`, `PixivUgoiraClient`, `withUgoiraAuthRetry`, `copyArchiveForOffline`,
+  `FeedVideoLookahead`, `loadStreamedViewerGif`, `loadLocalViewerGif`, `PixivUgoiraClient`, `withUgoiraAuthRetry`, `copyArchiveForOffline`,
   `checkUgoiraArchiveStructure`, `UgoiraZipIndex`, `viewerPageDecodeBounds`, `encodeUgoiraMp4`, `ViewerRegionImage`, `viewerSharpWindow`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/`: `DiagnosticLogStore`, `DiagnosticReporter`,
   `NetworkUsage`, `MediaStart`, `MediaStartListener`, `MediaTimingLog`, `MediaTimingEvent`, `SniffingDataSource`

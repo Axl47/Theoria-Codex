@@ -95,6 +95,32 @@ class ViewerGifPlayerDeviceTest {
     fun aFinalFrameWithNoGraphicControlBlockIsStillDrawnByTheCompleteFilePlayer_adr_0238() =
         assertPlaysOnceAndRestsOnBlue(listOf(solid(0), solid(1), solid(2, graphicControl = false)))
 
+    @Test
+    fun aSavedLoopingGifPlaysAndLoopsAtThePaceMovieGaveIt_adr_0336() {
+        val bytes = FixtureGif(
+            SIDE, SIDE, listOf(solid(0, delayCentiseconds = 50), solid(1, delayCentiseconds = 0), solid(2, graphicControl = false)),
+            globalPalette = intArrayOf(0x00FF00, 0xFF0000, 0x0000FF),
+        ).encode()
+        file.writeBytes(bytes)
+        val movieLoopMs = checkNotNull(decodeViewerGifMovie(bytes.copyOf())).duration().toLong()
+
+        compose.mainClock.autoAdvance = false
+        play(loop = true)
+        val loopStarts = mutableListOf<Long>()
+        var shown = 0
+        val deadline = SystemClock.uptimeMillis() + WAIT_MS
+        while (loopStarts.size < LOOPS + 1) {
+            assertTrue("the saved GIF stopped looping after ${loopStarts.size} loops", SystemClock.uptimeMillis() < deadline)
+            step()
+            val now = centre()
+            if (now == GREEN && shown != GREEN) loopStarts += compose.mainClock.currentTime
+            shown = now
+        }
+
+        val loops = loopStarts.zipWithNext { first, next -> next - first }
+        loops.forEach { assertEquals("loops took $loops ms, Movie plays one in $movieLoopMs ms", movieLoopMs.toDouble(), it.toDouble(), PACE_TOLERANCE_MS) }
+    }
+
     private fun solid(index: Int, delayCentiseconds: Int = 30, graphicControl: Boolean = true) = FixtureFrame(
         0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE) { index.toByte() },
         delayCentiseconds = delayCentiseconds, graphicControl = graphicControl,
@@ -179,6 +205,9 @@ class ViewerGifPlayerDeviceTest {
 
     private companion object {
         const val TAG = "gif"
+        const val LOOPS = 3
+        const val PACE_TOLERANCE_MS = 50.0
+        const val GREEN = 0xFF00FF00.toInt()
         const val SIDE = 8
         const val TOO_MANY_FRAMES = 50_001
         const val WAIT_MS = 30_000L

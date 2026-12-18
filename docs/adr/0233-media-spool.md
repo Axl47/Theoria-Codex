@@ -58,7 +58,7 @@ A neighbour's prefetch is never wasted when its page becomes current: the page's
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/MediaSpool.kt`: `MediaSpool`, `MediaSpool.open`, `MediaSpool.markCurrent`, `MediaSpool.clear`, `SPOOL_STALL_MS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolEntry.kt`: `SpoolRequest`, `SpoolBudget`, `SpoolLease`, `SpoolLease.role`, `SpoolLease.origin`, `SpoolOrigin`, `SpoolLease.read`, `SpoolLease.awaitComplete`, `SpoolRestartedException`, `SpoolEntry.finish`, `SpoolEntry.ifGranted`, `SpoolEntry.retire`, `SpoolEntry.deleteStaleParts`, `SpoolEntry.openForRead`, `SpoolEntry.updateConnections`, `SpoolEntry.withTurn`, `SpoolFailure`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolTransfer.kt`: `SpoolTransfer`, `rangeAnswer`, `refusal`, `validator`, `headValidator`, `origin`, `acceptsRanges`, `multiplexed`, `PartWriter`, `TurnPacer`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifBytes.kt`: `viewerGifPageRole`, `loadRemoteViewerGifBytes`, `warmRemoteViewerGif`, `MAX_VIEWER_GIF_BYTES`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifBytes.kt`: `viewerGifPageRole`, `warmRemoteViewerGif`, `MAX_VIEWER_GIF_BYTES`
 
 ## Guarded by
 

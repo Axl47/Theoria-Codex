@@ -239,7 +239,7 @@ class ViewerGifStreamPlaybackTest {
                         val count = minOf(length.toLong(), view.contiguousPrefix - position).toInt()
                         if (count <= 0) 0 else corrupt.copyInto(buffer, offset, position.toInt(), position.toInt() + count).let { count }
                     },
-                    awaitFile = { ready.await() },
+                    awaitFile = { ready.await().completeViewerGif() },
                 )
                 val load = async { streamDecoded(stream, MutableStateFlow(true), start, shown::add, display) { bytes -> bytes } }
                 delay(POLL_MS * 4)
@@ -371,7 +371,7 @@ class ViewerGifStreamPlaybackTest {
             val indexed = { shown.lastOrNull()?.timeline?.value?.complete == true }
             val untilIndexed = flow { while (!indexed()) { emit(lease.view); delay(POLL_MS) } }
             val stream = ViewerGifStream(
-                lease.startPath(), { lease.view }, merge(lease.views, untilIndexed), lease::read, lease::awaitComplete, idleTimeoutMs = IDLE_MS,
+                lease.startPath(), { lease.view }, merge(lease.views, untilIndexed), lease::read, { lease.awaitComplete().completeViewerGif() }, idleTimeoutMs = IDLE_MS,
             )
             val load = async { streamDecoded(stream, MutableStateFlow(true), start, shown::add) { it } }
             until(indexed)
