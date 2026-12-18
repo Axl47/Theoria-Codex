@@ -57,7 +57,7 @@ internal class ExtensionCalls(
                 else -> SourceFailureReason.NETWORK
             }
             error.isBrowserCheck() -> SourceFailureReason.BLOCKED
-            error is HostUnavailableException && error.kind == HostOutageKind.RATE_LIMITED -> SourceFailureReason.RATE_LIMITED
+            error.isRateLimited() -> SourceFailureReason.RATE_LIMITED
             error is SocketTimeoutException || error is TimeoutCancellationException ||
                 error is InterruptedIOException && error.message == OKHTTP_CALL_TIMEOUT -> SourceFailureReason.TIMED_OUT
             error is IOException -> SourceFailureReason.NETWORK
@@ -95,10 +95,15 @@ internal suspend fun extensionFailure(error: Throwable): Throwable {
     return error
 }
 
-internal fun List<Throwable>.mostUseful(): Throwable? = firstOrNull { it.isBrowserCheck() } ?: firstOrNull()
+internal fun List<Throwable>.mostUseful(): Throwable? = firstOrNull { it.isBrowserCheck() } ?: firstOrNull { it.isRateLimited() } ?: firstOrNull()
 
-internal fun Throwable.isBrowserCheck(): Boolean =
-    generateSequence(this) { it.cause }.any { it is HostUnavailableException && it.kind == HostOutageKind.CHALLENGE }
+internal fun Throwable.isBrowserCheck(): Boolean = isHostUnavailable(HostOutageKind.CHALLENGE)
+
+private fun Throwable.isRateLimited(): Boolean =
+    (this as? SourceAdapterException)?.reason == SourceFailureReason.RATE_LIMITED || isHostUnavailable(HostOutageKind.RATE_LIMITED)
+
+private fun Throwable.isHostUnavailable(kind: HostOutageKind): Boolean =
+    generateSequence(this) { it.cause }.any { it is HostUnavailableException && it.kind == kind }
 
 internal fun <T> recentlyListed(): MutableMap<String, T> = Collections.synchronizedMap(
     object : LinkedHashMap<String, T>() {
