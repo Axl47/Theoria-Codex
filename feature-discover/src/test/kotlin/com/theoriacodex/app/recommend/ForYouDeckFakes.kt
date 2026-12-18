@@ -69,6 +69,7 @@ internal fun hiding(vararg tags: String): AppSettings = AppSettings().let { sett
 
 internal class FakeForYouEngine(var tags: List<String>, private val pages: Int = 4, private val pageSize: Int = PAGE) : ForYouRouteEngine {
     var sources = listOf(DECK_SOURCE)
+    var trending: List<String> = emptyList()
     val failing = mutableSetOf<String>()
     val failureReasons = mutableMapOf<String, SourceFailureReason>()
     var failLanes = false
@@ -106,11 +107,14 @@ internal class FakeForYouEngine(var tags: List<String>, private val pages: Int =
         planGate?.await()
         check(!failLanes) { "down" }
         val hidden = request.settings.forYouBlacklistByProfile[request.settings.activeProfileId].orEmpty()
+        val shown = { tags: List<String> -> !hidden.hidesSeed(DECK_SOURCE, tags) }
+        val asleep = { tags: List<String> -> tags.matchesDial(DECK_SOURCE, request.snoozed) }
         planned += request
-        val codex = request.codex?.lanes.orEmpty().map { listOf(it.tag) }
-            .filterNot { hidden.hidesSeed(DECK_SOURCE, it) }
+        val codex = request.codex?.lanes.orEmpty().map { listOf(it.tag) }.filter(shown)
             .map { tags -> lane(tags).copy(codexId = request.codex?.codexId, codexName = request.codex?.name) }
-        return codex + tags.map { it.split('+') }.filterNot { hidden.hidesSeed(DECK_SOURCE, it) }.map(::lane)
+        val (dozing, interests) = tags.map { it.split('+') }.filter(shown).partition(asleep)
+        val (dozingTrend, trend) = trending.map(::listOf).filter(shown).partition(asleep)
+        return codex + (interests.ifEmpty { trend } + dozing + dozingTrend.takeIf { interests.isEmpty() }.orEmpty()).map(::lane)
     }
 
     private fun lane(tags: List<String>): ForYouLane {

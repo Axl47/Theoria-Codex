@@ -62,7 +62,7 @@ internal fun ForYouBody(
             ReportForYouDrawn()
             FeedFailureTile(state.failure?.takeIf { level.fork == null } ?: LOAD_FAILED, onRetry = level::retryPage)
         }
-        config.grid -> ForYouGrid(level, feed, config, related, callbacks, onLongPress, end, mixFailed = state.mix == ForYouMixState.Failed)
+        config.grid -> ForYouGrid(level, feed, config, related, callbacks, onLongPress, end, unexplainedFailure = state.failures.isEmpty())
         else -> ForYouDeck(owner, level, feed, state.lanes, config, callbacks, end)
     }
 }
@@ -114,7 +114,7 @@ private fun ForYouGrid(
     callbacks: ForYouDeckCallbacks,
     onLongPress: (Post) -> Unit,
     end: @Composable () -> Unit,
-    mixFailed: Boolean,
+    unexplainedFailure: Boolean,
 ) {
     val retainKey = level.id
     val environment = config.support.environment
@@ -142,7 +142,7 @@ private fun ForYouGrid(
         view.related.projection.entries.isNotEmpty() -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             ReportForYouDrawn()
             ScrollToTopOnTabReselect(TopLevelDestination.ForYou, gridState)
-            if (feed.pageFailed && (level.fork != null || mixFailed)) {
+            if (feed.pageFailed && (level.fork != null || unexplainedFailure)) {
                 Box(Modifier.padding(bottom = 8.dp)) { FeedFailureTile(LOAD_FAILED, onRetry = level::retryPage) }
             }
             FeedContinueLoading(demand)
