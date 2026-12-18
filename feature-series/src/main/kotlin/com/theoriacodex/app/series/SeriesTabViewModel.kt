@@ -364,9 +364,7 @@ class SeriesTabViewModel(
         browseListing.start(browseListing.state.value?.source ?: return, kind)
     }
 
-    fun retryBrowse() {
-        browseListing.state.value?.let { choose(it.kind) }
-    }
+    fun retryBrowse() = browseListing.retry()
 
     fun openDedicatedSearch(key: SourceKey) {
         val source = source(key) ?: return
@@ -420,9 +418,7 @@ class SeriesTabViewModel(
         dedicatedListing.start(dedicatedListing.state.value?.source ?: return, kind)
     }
 
-    fun retryDedicated() {
-        dedicatedListing.state.value?.let { chooseDedicated(it.kind) }
-    }
+    fun retryDedicated() = dedicatedListing.retry()
 
     fun dedicatedMore() = dedicatedListing.more()
 
@@ -496,8 +492,7 @@ class SeriesTabViewModel(
     }
 
     fun retrySearch(key: SourceKey) {
-        val listing = searchListings.value[key] ?: return
-        listing.state.value?.let { listing.start(it.source, it.kind) }
+        searchListings.value[key]?.retry()
     }
 
     fun clearSearch() {

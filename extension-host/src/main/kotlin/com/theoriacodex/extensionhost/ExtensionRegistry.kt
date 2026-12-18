@@ -45,13 +45,15 @@ class ExtensionRegistry(
     private val log: (String) -> Unit = {},
     fatal: (Throwable) -> Unit = ::endTheProcess,
 ) : SeriesExtensions {
-    private class Loaded(val sources: List<HostedSource>, val problem: String? = null)
+    private class Loaded(val sources: List<HostedSource>, val problem: String? = null, val timedOut: Boolean = false)
 
     private val mutex = Mutex()
 
     private val settingsMutex = Mutex()
 
     private val loaded = HashMap<ExtensionPackage, Loaded>()
+
+    private val retried = HashSet<ExtensionPackage>()
 
     @Volatile
     private var active: Map<String, List<HostedSource>> = emptyMap()
@@ -151,7 +153,7 @@ class ExtensionRegistry(
         locked { if (listed) refresh() }
     }
 
-    override suspend fun installed(): List<InstalledExtension> = locked { refresh(all = true) }
+    override suspend fun installed(): List<InstalledExtension> = locked { refresh(all = true, retry = true) }
 
     override suspend fun setOn(id: String, signer: String, on: Boolean): List<InstalledExtension> = locked {
         val onDevice = packages()
@@ -223,7 +225,11 @@ class ExtensionRegistry(
         refresh(all = true)
     }
 
-    private suspend fun refresh(found: List<ExtensionPackage>? = null, all: Boolean = everything): List<InstalledExtension> {
+    private suspend fun refresh(
+        found: List<ExtensionPackage>? = null,
+        all: Boolean = everything,
+        retry: Boolean = false,
+    ): List<InstalledExtension> {
         listed = true
         if (all) everything = true
         val onDevice = found ?: packages()
@@ -249,7 +255,8 @@ class ExtensionRegistry(
                     icon = ApkIcon(extension.packageName, extension.versionCode, extension.apk.path, extension.modified, extension.size),
                 )
                 if (!trusted || extension.unsupported != null) return@map listing
-                val code = loaded[extension] ?: if (all || extension.identity in wanted) {
+                val kept = loaded[extension]?.takeUnless { retry && it.timedOut && retried.add(extension) }
+                val code = kept ?: if (all || extension.identity in wanted) {
                     load(extension).also { loaded[extension] = it }
                 } else {
                     return@map listing
@@ -298,7 +305,7 @@ class ExtensionRegistry(
             log("Loaded ${extension.name} ${extension.versionName}: ${sources.size} sources, signer ${extension.signer}")
             Loaded(sources, NO_SOURCES.takeIf { sources.isEmpty() })
         },
-        onFailure = { error -> Loaded(emptyList(), error.message ?: error.toString()) },
+        onFailure = { error -> Loaded(emptyList(), error.message ?: error.toString(), timedOut = error is TimeoutException) },
     )
 
     private suspend fun settingsOf(source: HostedSource, budget: SettingsBudget): ExtensionSourceSettings? {

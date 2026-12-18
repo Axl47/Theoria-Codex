@@ -33,7 +33,6 @@ import com.theoriacodex.app.codex.usesUsage
 import com.theoriacodex.app.codex.storeOrder
 import com.theoriacodex.app.codex.rememberSortedCodexPosts
 import com.theoriacodex.app.codex.rememberCodexPostUsage
-import com.theoriacodex.app.codex.rememberCodexPostDurations
 import com.theoriacodex.app.media.MediaDurationStates
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -297,7 +296,7 @@ internal fun CodexDetailDestinationStateBoundary(
         return
     }
     if (codexId == com.theoriacodex.app.codex.FOLLOWED_CODEX_ID) {
-        FollowedCodexDestinationStateBoundary(data, sources, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
+        FollowedCodexBoundary(data, sources, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
         return
     }
     val content = rememberCodexContentFlows()
@@ -521,46 +520,4 @@ internal fun AppSettings.activeRecommendationProfile(): RecommendationProfile {
     return recommendationProfiles.firstOrNull { it.profileId == activeProfileId }
         ?: recommendationProfiles.firstOrNull()
         ?: RecommendationProfile(profileId = "profile-main", name = "Main")
-}
-
-@Composable
-private fun FollowedCodexDestinationStateBoundary(
-    data: DataDependencies,
-    sources: SourceDependencies,
-    settings: AppSettings,
-    filters: com.theoriacodex.data.repository.FeedFabRestoreState,
-    sort: CodexSortMode,
-    durationStates: MediaDurationStates,
-    followNewMarks: Boolean,
-    content: @Composable (CodexDetailDestinationState) -> Unit,
-) {
-    val available = sources.availableSources.collectAsStateWithLifecycle().value
-    val owner = androidx.lifecycle.viewmodel.compose.viewModel<com.theoriacodex.app.codex.FollowedCodexViewModel>(
-        viewModelStoreOwner = com.theoriacodex.app.codex.LocalSavedCodexSessionOwner.current
-            ?: checkNotNull(androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current),
-        factory = com.theoriacodex.app.codex.FollowedCodexViewModel.factory(sources.registry, data.cacheRepository, data.fileMirrors),
-    )
-    val selected = remember(settings.followedCreators, filters.followedSources, filters.followedAuthors) {
-        com.theoriacodex.app.codex.selectFollowedCreators(
-            settings.followedCreators, filters.followedSources.toSet(), filters.followedAuthors.toSet(),
-        )
-    }
-    val usage = rememberCodexPostUsage(data.statisticsRepository, settings.activeProfileId, FOLLOWED_CODEX_ID, sort)
-    val feed = owner.state.collectAsStateWithLifecycle().value
-    val reloading = com.theoriacodex.app.codex.rememberNewPostsReload(owner, feed, selected.map { it.marks }, followNewMarks)
-    val durations = rememberCodexPostDurations(feed.posts, sort, durationStates, FOLLOWED_CODEX_ID)
-    androidx.compose.runtime.LaunchedEffect(settings.activeProfileId, selected, available, sort, usage, durations) {
-        if (usage != null) owner.synchronize(selected, available, sort, usage, durations)
-    }
-    val posts = rememberSortedCodexPosts(FOLLOWED_CODEX_ID, feed.posts, sort, usage, durations, settings.activeProfileId).orEmpty()
-    val newPostIds = com.theoriacodex.app.ui.rememberNewPostMarkers(data, FOLLOWED_CODEX_ID, posts, live = followNewMarks) {
-        com.theoriacodex.app.codex.savedNewPosts(settings.followedCreators)[FOLLOWED_CODEX_ID].orEmpty()
-    }
-    content(CodexDetailDestinationState(
-        codex = Codex(com.theoriacodex.app.codex.FOLLOWED_CODEX_ID, "Followed", 0),
-        items = emptyList(), posts = posts, activeProfile = settings.activeRecommendationProfile(),
-        availableSources = available,
-        resolveUnknownAnimatedDurations = settings.contentFilters.resolveUnknownAnimatedDurations,
-        followedOwner = owner, follows = settings.followedCreators, followAliases = settings.creatorAliases, loading = feed.loading || reloading, newPostIds = newPostIds,
-    ))
 }

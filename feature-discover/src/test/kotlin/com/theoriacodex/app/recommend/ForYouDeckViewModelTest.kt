@@ -19,6 +19,7 @@ import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -477,12 +478,59 @@ class ForYouDeckViewModelTest {
         owner.fork(TrailRequest.Tag("sea", DECK_SOURCE, context = null, from = card))
         owner.decide(TriageChoice.Like)
 
-        assertEquals(TrailRequest.Similar(card), trails.asked.last())
         assertEquals(listOf(card.id), actions.liked)
+        assertTrue(trails.asked.none { it is TrailRequest.Similar })
         owner.popTo(0)
+        assertEquals(TrailRequest.Similar(card), trails.asked.last())
         owner.skip(4)
         assertEquals(DeckOrigin.Similar(card.id), owner.originOf(fresh[0].id))
         assertTrue(fresh[0] in owner.posts)
+    }
+
+    @Test fun `likes, undos and focus changes in any order ask for the last three focused likes on return`() {
+        repeat(40) { seed ->
+            val random = Random(seed)
+            val asks = FakeTrails()
+            val owner = ForYouDeckViewModel(
+                FakeForYouEngine(listOf("a", "b", "c"), pages = 40),
+                deckWiring(writeScope, asks, actions, quickSave, InMemoryForYouVerdictRepository(), clock = clock::incrementAndGet),
+            ).also { it.synchronize(deckEnvironment()) }
+            val held = mutableListOf<PostId>()
+            val expected = mutableListOf<PostId>()
+            var focuses = 0
+            repeat(60) { step ->
+                val focused = owner.levels.value.size > 1
+                val deck = owner.top.deck.state.value
+                when (random.nextInt(6)) {
+                    0, 1, 2 -> deck.current?.let {
+                        owner.decide(TriageChoice.Like)
+                        if (!focused) expected += it.id else {
+                            held += it.id
+                            if (held.size > 3) held.removeAt(0)
+                        }
+                    }
+                    3 -> deck.last?.let { last ->
+                        owner.top.deck.undo()
+                        held -= last.post.id
+                    }
+                    4 -> deck.current?.let { from ->
+                        asks.tag = List(30) { testPost(DECK_SOURCE, "t-${focuses}-$it") }
+                        focuses++
+                        owner.fork(TrailRequest.Tag("sea", DECK_SOURCE, context = null, from = from))
+                    }
+                    else -> if (focused) {
+                        val depth = random.nextInt(owner.levels.value.size - 1)
+                        owner.popTo(depth)
+                        if (depth == 0) {
+                            expected += held
+                            held.clear()
+                        }
+                    }
+                }
+                val asked = asks.asked.filterIsInstance<TrailRequest.Similar>().map { it.from.id }
+                assertEquals("seed $seed step $step", expected, asked)
+            }
+        }
     }
 
     @Test fun `a card swiped before its focus opens is left out of it (ADR 0134)`() {

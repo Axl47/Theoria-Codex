@@ -478,7 +478,11 @@ class SeriesTabViewModelTest {
         viewModel.filterFollowing("saga")
         assertEquals(LibraryShow.NOT_STARTED, kept.options.show)
 
+        runCurrent()
+        assertEquals(SeriesKind.ANIME, viewModel.state.value.kind)
+
         viewModel.showAllFollowing()
+        runCurrent()
         val state = viewModel.state.value
         assertEquals(LibraryOptions(LibrarySort.TITLE.choice(), LibraryShow.ALL), kept.options)
         assertEquals(Triple(null, "", LibraryShow.ALL), Triple(state.kind, state.followingQuery, state.library.show))

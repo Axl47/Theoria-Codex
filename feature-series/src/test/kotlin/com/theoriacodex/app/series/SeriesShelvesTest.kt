@@ -31,6 +31,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -94,7 +95,11 @@ class SeriesShelfFilterTest {
         viewModel.chooseShelf(shelves.id("Later"))
         assertEquals(shelves.id("Later"), kept.options.shelf)
 
+        runCurrent()
+        assertEquals(shelves.id("Later"), viewModel.state.value.library.shelf)
+
         viewModel.showAllFollowing()
+        runCurrent()
         assertNull(viewModel.state.value.library.shelf)
         assertNull(kept.options.shelf)
     }

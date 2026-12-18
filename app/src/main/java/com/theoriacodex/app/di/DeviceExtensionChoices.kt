@@ -4,9 +4,8 @@ import android.content.Context
 import com.theoriacodex.domain.series.ExtensionChoiceStore
 import com.theoriacodex.domain.series.ExtensionChoices
 import com.theoriacodex.domain.series.ExtensionRepo
+import com.theoriacodex.extensionhost.replaceDurably
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,9 +34,7 @@ internal class DeviceExtensionChoices(private val file: File) : ExtensionChoiceS
     private fun load(): Record = stored ?: Record()
 
     private suspend fun write(record: Record) = withContext(Dispatchers.IO) {
-        val pending = File(file.path + ".new")
-        pending.writeText(json.encodeToString(Record.serializer(), record))
-        Files.move(pending.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        file.replaceDurably(json.encodeToString(Record.serializer(), record).toByteArray())
         stored = record
     }
 
