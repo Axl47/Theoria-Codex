@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.PostFormat
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.statistics.WrappedFeaturedPost
 import com.theoriacodex.app.ui.components.FeedCardEnvironment
 import com.theoriacodex.app.ui.components.FeedPostCard
@@ -210,7 +211,8 @@ internal fun WrappedMeter(fraction: Float, color: Color) {
 internal fun WrappedStillImage(post: Post, modifier: Modifier = Modifier, shape: Shape = WrappedMediaShape) {
     val context = LocalContext.current
     val model = remember(context, post.id, post.preview) {
-        post.preview.localPath?.let(::File) ?: post.preview.url?.let { url ->
+        val still = post.stillPreview
+        still.localPath?.let(::File) ?: still.url?.let { url ->
             MediaRequestFactory.imageRequest(
                 context, url, post.id.source, crossfade = true, staticAnimatedWebPFrame = true,
                 targetWidthPx = STILL_TARGET_PX, targetHeightPx = STILL_TARGET_PX,

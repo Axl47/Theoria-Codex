@@ -26,6 +26,7 @@ import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.CachePolicy
 import coil.request.SuccessResult
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -97,7 +98,8 @@ private fun accentFromHue(hue: Float): Int {
 }
 
 private suspend fun loadViewerAccent(context: Context, post: Post, cachedOnly: Boolean): Color? {
-    val location = post.preview.localPath ?: post.preview.url ?: return null
+    val still = post.stillPreview
+    val location = still.localPath ?: still.url ?: return null
     val request = buildViewerImageRequest(context, location, post.id.source, staticAnimatedWebPFrame = true)
         .newBuilder().size(ACCENT_SAMPLE_SIZE).allowHardware(false)
         .networkCachePolicy(if (cachedOnly) CachePolicy.DISABLED else CachePolicy.ENABLED).build()

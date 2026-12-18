@@ -32,7 +32,6 @@ import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -114,7 +113,9 @@ class CreatorProfileViewModel(
         addCloseable("related-posts-diagnostics", java.io.Closeable {
             relatedDiagnostics.record("owner cleared", mutableState.value.relatedPosts)
         })
-        restoredCreator()?.let { creator -> onAction(CreatorAction.OpenCreator(creator, selected = restoredFeed())) }
+        restoredCreator()?.let { creator ->
+            onAction(CreatorAction.OpenCreator(creator, members = restoredMembers() ?: listOf(creator), selected = restoredFeed()))
+        }
         ownerScope.launch { reconnections.collect { retryAfterReconnect() } }
     }
 
@@ -173,7 +174,7 @@ class CreatorProfileViewModel(
             relatedPosts.clear("creator refresh, feed or capability changed")
         }
         mutableState.value = transition.state.copy(relatedPosts = mutableState.value.relatedPosts)
-        transition.state.creator?.let(::persistCreator)
+        transition.state.creator?.let { persistCreator(it, transition.state.members) }
         savedStateHandle[KEY_FEED] = transition.state.selectedFeed.name
         transition.effect?.let(::handleEffect)
     }
@@ -253,29 +254,16 @@ class CreatorProfileViewModel(
         (error as? MergedPageFailure)?.failedMembers.orEmpty(),
     )
 
-    private fun persistCreator(creator: CreatorProfile) {
-        savedStateHandle[KEY_SOURCE] = creator.source.id
-        savedStateHandle[KEY_DISPLAY_NAME] = creator.displayName
-        savedStateHandle[KEY_PROFILE_ID] = creator.profileId
-        savedStateHandle[KEY_PROFILE_URL] = creator.profileUrl
-        savedStateHandle[KEY_UPLOADS_QUERY] = creator.uploadsQuery
+    private fun persistCreator(creator: CreatorProfile, members: List<CreatorProfile>) {
+        savedStateHandle[KEY_CREATOR] = ArrayList(encodeCreatorNavigationIdentity(creator))
+        savedStateHandle[KEY_MEMBERS] = ArrayList(encodeCreatorGroupIdentity(members))
     }
 
-    private fun restoredCreator(): CreatorProfile? {
-        val source = savedStateHandle.get<String>(KEY_SOURCE)
-            ?.let { name -> SourceKey.parse(name) }
-            ?: return null
-        val displayName = savedStateHandle.get<String>(KEY_DISPLAY_NAME)
-            ?.takeIf(String::isNotBlank)
-            ?: return null
-        return CreatorProfile(
-            source = source,
-            displayName = displayName,
-            profileId = savedStateHandle[KEY_PROFILE_ID],
-            profileUrl = savedStateHandle[KEY_PROFILE_URL],
-            uploadsQuery = savedStateHandle[KEY_UPLOADS_QUERY],
-        )
-    }
+    private fun restoredCreator(): CreatorProfile? =
+        savedStateHandle.get<List<String>>(KEY_CREATOR)?.let(::decodeCreatorNavigationIdentity)
+
+    private fun restoredMembers(): List<CreatorProfile>? =
+        savedStateHandle.get<List<String>>(KEY_MEMBERS)?.let(::decodeCreatorGroupIdentity)
 
     private fun restoredFeed(): AccountFeed? =
         savedStateHandle.get<String>(KEY_FEED)?.let { name -> AccountFeed.entries.firstOrNull { it.name == name } }
@@ -297,11 +285,8 @@ class CreatorProfileViewModel(
             }
         }
 
-        const val KEY_SOURCE = "creator_source"
-        const val KEY_DISPLAY_NAME = "creator_display_name"
-        const val KEY_PROFILE_ID = "creator_profile_id"
-        const val KEY_PROFILE_URL = "creator_profile_url"
-        const val KEY_UPLOADS_QUERY = "creator_uploads_query"
+        const val KEY_CREATOR = "creator_identity"
+        const val KEY_MEMBERS = "creator_members"
         const val KEY_FEED = "creator_feed"
     }
 }

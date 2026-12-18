@@ -1,8 +1,6 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
-import com.theoriacodex.data.storage.newDataStoreScope
-import com.theoriacodex.data.storage.closeDataStores
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -13,12 +11,16 @@ import com.theoriacodex.domain.model.SourceKey
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -28,6 +30,11 @@ import org.junit.rules.TemporaryFolder
 class StatisticsRepositoriesTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @After
+    fun cancelStores() = storeScope.cancel()
 
     @Test
     fun `in memory repository records each lifetime dimension without cross counting`() = runTest {
@@ -120,8 +127,7 @@ class StatisticsRepositoriesTest {
     @Test
     fun `statistics round trip through typed DataStore and retain source aware tags`() = runTest {
         val directory = tempFolder.newFolder("statistics-round-trip")
-        val firstScope = newDataStoreScope()
-        val first = DataStoreStatisticsRepository(directory, firstScope, clock = CLOCK)
+        val first = DataStoreStatisticsRepository(directory, storeScope, clock = CLOCK)
         first.recordWatchedPost(MAIN, SourceKey.PIXIV, setOf("landscape"), CodexPostOpen("first", "PIXIV:1", "A post", "First"))
         first.recordWatchedPost(MAIN, SourceKey.GELBOORU, setOf("landscape"))
         first.recordSearch(MAIN, setOf(SourceKey.PIXIV), setOf(SearchTerm("animation"), SearchTerm("mika", SearchFacet.ARTIST)))
@@ -132,10 +138,9 @@ class StatisticsRepositoriesTest {
         first.addUsage(MAIN, today(UsageDurationDelta(totalMs = 50L)), CodexUsageTarget("first", "PIXIV:1"))
         first.addUsage(MAIN, today(UsageDurationDelta(totalMs = 80L)), CodexUsageTarget("second", "PIXIV:1"))
         val seen = first.observeAllProfiles().first()
-        firstScope.closeDataStores()
+        first.close()
 
-        val secondScope = newDataStoreScope()
-        val second = DataStoreStatisticsRepository(directory, secondScope, clock = CLOCK)
+        val second = DataStoreStatisticsRepository(directory, storeScope, clock = CLOCK)
         val restored = second.observeLifetime(MAIN).first()
         assertEquals(seen, second.observeAllProfiles().first())
 
@@ -155,14 +160,13 @@ class StatisticsRepositoriesTest {
         assertEquals(12_825L, restored.totalForegroundMs)
         assertEquals(2_345L, restored.codexMs)
         assertTrue(directory.resolve(DATASTORE_STATISTICS_FILE_NAME).isFile)
-        secondScope.closeDataStores()
+        second.close()
     }
 
     @Test
     fun `concurrent statistics mutations serialize without lost counts`() = runTest {
         val directory = tempFolder.newFolder("statistics-concurrency")
-        val scope = newDataStoreScope()
-        val repository = DataStoreStatisticsRepository(directory, scope)
+        val repository = DataStoreStatisticsRepository(directory, storeScope)
 
         coroutineScope {
             (0 until 40).map {
@@ -173,7 +177,7 @@ class StatisticsRepositoriesTest {
         }
 
         assertEquals(40L, repository.observeLifetime(MAIN).first().postUrlCopyCount)
-        scope.closeDataStores()
+        repository.close()
     }
 
     @Test
@@ -198,27 +202,25 @@ class StatisticsRepositoriesTest {
         directory.resolve(DATASTORE_STATISTICS_FILE_NAME).writeText(
             """{"schemaVersion":2,"statistics":{"appOpenCount":4,"history":{"not-a-day":{"appOpenCount":1}}}}"""
         )
-        val scope = newDataStoreScope()
         val recoveries = FileStoreRecoveryRegistry()
-        val repository = DataStoreStatisticsRepository(directory, scope, recoveryRegistry = recoveries)
+        val repository = DataStoreStatisticsRepository(directory, storeScope, recoveryRegistry = recoveries)
         val statistics = repository.observeLifetime(MAIN).first()
 
         assertEquals(0L, statistics.appOpenCount)
         assertRecorded(recoveries, "Statistics", directory.setAsideCopiesOf(DATASTORE_STATISTICS_FILE_NAME).single())
-        scope.closeDataStores()
+        repository.close()
     }
 
     @Test
     fun `a statistics file older than its oldest readable version resets and is kept aside (ADR 0032)`() = runTest {
         val directory = tempFolder.newFolder("statistics-retired-schema")
         directory.resolve(DATASTORE_STATISTICS_FILE_NAME).writeText("""{"schemaVersion":1,"statistics":{"appOpenCount":4}}""")
-        val scope = newDataStoreScope()
         val recoveries = FileStoreRecoveryRegistry()
-        val repository = DataStoreStatisticsRepository(directory, scope, recoveryRegistry = recoveries)
+        val repository = DataStoreStatisticsRepository(directory, storeScope, recoveryRegistry = recoveries)
 
         assertEquals(0L, repository.observeLifetime(MAIN).first().appOpenCount)
         assertRecorded(recoveries, "Statistics", directory.setAsideCopiesOf(DATASTORE_STATISTICS_FILE_NAME).single())
-        scope.closeDataStores()
+        repository.close()
     }
 
     private fun today(delta: UsageDurationDelta) = listOf(DailyUsageDuration(TODAY, delta))

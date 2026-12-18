@@ -49,7 +49,6 @@ class SearchInputSubmissionTest {
             SearchScreen(
                 state = state.value, related = testRelatedShelf(), onAction = { actions += it },
                 resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
-                onRequestSaveToCodex = {},
             )
         } } }
         compose.onNodeWithTag("Search bar").performClick()
@@ -140,7 +139,6 @@ class SearchInputSubmissionTest {
                             }
                         },
                         resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
-                        onRequestSaveToCodex = {},
                     )
                 }
             }

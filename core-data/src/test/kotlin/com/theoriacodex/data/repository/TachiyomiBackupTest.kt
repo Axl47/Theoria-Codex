@@ -209,6 +209,27 @@ class TachiyomiBackupTest {
     }
 
     @Test
+    fun `importing keeps the name of every source the backup names, and a name that cannot be kept stops nothing (ADR 0063)`() = runTest {
+        val bytes = backup {
+            message(1) { long(1, 1); string(2, "/m"); string(3, "M") }
+            message(101) { string(1, "MangaDex"); long(2, 1) }
+            message(501) { long(1, 3); string(2, "/b"); string(3, "B") }
+            message(503) { string(1, "Gogoanime"); long(2, 3) }
+        }
+        var learned = emptyMap<SourceKey, String>()
+        val store = RecordingStore()
+        val directory = temporary.newFolder()
+        val service = ProfileBackupService(InMemorySettingsRepository(), store, InMemorySavedSearchRepository(),
+            FileBackedReadingPositionRepository(directory), directory.resolve("restore.json"),
+            learnSourceNames = { learned = it; throw IOException("Disk full") })
+
+        service.importSeries(bytes)
+
+        assertEquals(mapOf("custom_mihon_1" to "MangaDex", "custom_aniyomi_3" to "Gogoanime"), learned.mapKeys { it.key.id })
+        assertEquals(2, store.merged.single().series.size)
+    }
+
+    @Test
     fun `the preview tells a source no extension offers from an extension, or a language, that is off (ADR 0039)`() = runTest {
         val bytes = backup {
             message(1) { long(1, 1); string(2, "/on"); string(3, "On") }

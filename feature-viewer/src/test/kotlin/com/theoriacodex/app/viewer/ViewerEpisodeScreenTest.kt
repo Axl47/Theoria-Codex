@@ -28,6 +28,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,6 +63,7 @@ class ViewerEpisodeScreenTest {
 
         assertEquals(listOf("one.wav", "two.wav"), first.played.distinct())
         assertEquals(2, first.mostItems)
+        assertFalse("the next page started the player over instead of taking it on", first.startedOver)
         assertSame(first.player, player())
         assertEquals(1, first.player.mediaItemCount)
         assertTrue(first.player.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav"))
@@ -132,6 +134,7 @@ class ViewerEpisodeScreenTest {
     private class PlayerHistory(val player: Player) : Player.Listener {
         var mostItems = player.mediaItemCount
         val played = mutableListOf<String>()
+        var startedOver = false
 
         init {
             player.addListener(this)
@@ -139,6 +142,11 @@ class ViewerEpisodeScreenTest {
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             mostItems = maxOf(mostItems, timeline.windowCount)
+            if (timeline.isEmpty && played.isNotEmpty()) startedOver = true
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_IDLE && played.isNotEmpty()) startedOver = true
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {

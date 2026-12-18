@@ -6,21 +6,18 @@ import com.theoriacodex.data.storage.PostStorageRecord
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class CreatorFollowsRepositoryTest {
     private val creator = CreatorProfile(SourceKey.PIXIV, "Artist", "42", uploadsQuery = "user:42")
@@ -46,7 +43,7 @@ class CreatorFollowsRepositoryTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository()) { 1_000L }
         repository.follow(creator, emptyList())
         val id = repository.observe().first().single().membershipId
-        repository.markShown(creator, listOf("shown"))
+        repository.markShownMembers(listOf(creator), listOf(PostId(creator.source, "shown")))
         val page = listOf(post("new", at = 1_500L), post("shown", at = 1_400L), post("old", at = 500L), post("undated"))
 
         repository.recordChecks(mapOf(id to CheckResult(page, 2_000L)), 2_000L)
@@ -95,7 +92,7 @@ class CreatorFollowsRepositoryTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
         repository.follow(creator, listOf(post("old")))
         val follow = repository.observe().first().single()
-        repository.markShown(creator, listOf("posted after the check"))
+        repository.markShownMembers(listOf(creator), listOf(PostId(creator.source, "posted after the check")))
         repository.recordChecks(mapOf(follow.membershipId to CheckResult(listOf(post("posted after the check"), post("unseen"), post("old")), 42L)), 42L)
         assertEquals(listOf("unseen"), repository.observe().first().single().newPostIds.map { it.sourcePostId })
     }
@@ -132,7 +129,7 @@ class CreatorFollowsRepositoryTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
         repository.follow(creator, listOf(post("old")))
 
-        CreatorChecks(repository, CreatorPages(listOf(post("new"), post("old"))), clock = { 120L }).run(100L, { true }, CheckLanes(perSource = 1))
+        CreatorChecks(repository, FakeRegistry(CreatorPages(listOf(post("new"), post("old")))), clock = { 120L }).run(100L, { true }, CheckLanes(perSource = 1))
 
         val follow = repository.observe().first().single()
         assertEquals(120L, follow.checkedAtEpochMs)
@@ -183,16 +180,9 @@ class CreatorFollowsRepositoryTest {
         assertTrue(DurableJson.decodeFromString<SettingsStoreRecord>("{}").toDomain().followedCreators.isEmpty())
     }
 
-    private class CreatorPages(private val posts: List<Post>) : SourceAdapter, CreatorPostsSourceAdapter, SourceAdapterRegistry {
-        override val sourceKey = SourceKey.PIXIV
-        override val capabilities: SourceCapabilities get() = error("unused")
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> = error("unused")
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = error("unused")
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = error("unused")
-        override suspend fun resolvePost(id: PostId): Post? = error("unused")
+    private class CreatorPages(private val posts: List<Post>) :
+        SourceAdapter by FakeSourceAdapter(SourceKey.PIXIV),
+        CreatorPostsSourceAdapter {
         override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?) = Page(posts, null)
-        override fun availableSources() = setOf(sourceKey)
-        override fun adapterFor(sourceKey: SourceKey) = this
-        override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = error("unused")
     }
 }

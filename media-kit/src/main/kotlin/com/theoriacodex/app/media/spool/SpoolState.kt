@@ -24,12 +24,13 @@ internal data class SpoolPolicy(
     val maxFailures: Int = 3,
     val maxRangeRefusals: Int = 2,
     val backoffMs: Long = 2_000L,
+    val retryBackoffMs: Long = 500L,
     val trickleMs: Long = 120_000L,
     val trickleBytes: Long = 64L * 1024,
     val progressBytes: Long = 16L * 1024,
 ) {
     init {
-        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0 && maxRangeRefusals >= 1 && backoffMs >= 0 && trickleMs > 0 && trickleBytes > 0 && progressBytes > 0)
+        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0 && maxRangeRefusals >= 1 && backoffMs >= 0 && retryBackoffMs >= 0 && trickleMs > 0 && trickleBytes > 0 && progressBytes > 0)
     }
 }
 
@@ -150,11 +151,11 @@ internal data class SpoolState private constructor(
         return if (committed.outcome != null) committed else committed.timed(waitedNs, written = claim.inFlight.size, replayed = 0)
     }
 
-    fun endOfStream(claimId: Long): SpoolState {
+    fun endOfStream(claimId: Long, nowNanos: Long): SpoolState {
         val claim = claim(claimId) ?: return this
         check(claim.reserved == claim.committed && !claim.awaitingHead) { "A stream ends after its head and its last commit" }
         val head = head
-        if (!claim.sequential || head == null || head.length != null) return attemptFailed(claimId, SpoolFailure.Transport(IOException("The media host ended the response early")))
+        if (!claim.sequential || head == null || head.length != null) return attemptFailed(claimId, SpoolFailure.Transport(IOException("The media host ended the response early")), nowNanos)
         if (claim.committed < extent) return restarted()
         return copy(head = head.copy(length = claim.committed), claims = claims - claim).completedIfWhole()
     }
@@ -189,12 +190,16 @@ internal data class SpoolState private constructor(
     fun fail(claimId: Long, cause: SpoolFailure): SpoolState =
         if (claim(claimId) == null) this else end(SpoolOutcome.Failed).copy(failure = cause)
 
-    fun attemptFailed(claimId: Long, cause: SpoolFailure, throttledAt: Long? = null): SpoolState {
+    fun attemptFailed(claimId: Long, cause: SpoolFailure, nowNanos: Long, throttled: Boolean = false): SpoolState {
         val claim = claim(claimId) ?: return this
         val counted = if (claim.written >= policy.progressBytes || sinceFailure >= policy.progressBytes) 0 else failures
         if (counted >= policy.maxFailures) return fail(claimId, cause)
-        return copy(failures = counted + 1, sinceFailure = 0, pausedUntil = throttledAt?.let(::pausedFrom) ?: pausedUntil).release(claimId)
+        val paused = if (throttled) pausedFrom(nowNanos) else retryPause(cause, counted, nowNanos)
+        return copy(failures = counted + 1, sinceFailure = 0, pausedUntil = paused).release(claimId)
     }
+
+    private fun retryPause(cause: SpoolFailure, counted: Int, nowNanos: Long): Long? =
+        if (cause !is SpoolFailure.Transport || counted == 0) pausedUntil else pausedAtLeast(nowNanos, policy.retryBackoffMs shl (counted - 1))
 
     fun lost(cause: SpoolFailure): SpoolState = end(SpoolOutcome.Failed).copy(failure = cause)
 
@@ -233,8 +238,12 @@ internal data class SpoolState private constructor(
         return if (replay) copy(replayedBytes = next) else copy(newBytes = next)
     }
 
-    private fun pausedFrom(nowNanos: Long): Long =
-        pausedUntil?.takeIf { it - nowNanos > 0 } ?: (nowNanos + TimeUnit.MILLISECONDS.toNanos(policy.backoffMs))
+    private fun pausedFrom(nowNanos: Long): Long = pausedAtLeast(nowNanos, policy.backoffMs)
+
+    private fun pausedAtLeast(nowNanos: Long, ms: Long): Long {
+        val until = nowNanos + TimeUnit.MILLISECONDS.toNanos(ms)
+        return pausedUntil?.takeIf { it - until > 0 } ?: until
+    }
 
     private fun completedIfWhole(): SpoolState {
         val length = totalLength
@@ -312,7 +321,7 @@ internal data class SpoolState private constructor(
     companion object {
         private const val MAX_GROWTH_STEPS = 30
 
-        fun start(policy: SpoolPolicy = SpoolPolicy()): SpoolState = SpoolState(
+        fun start(policy: SpoolPolicy = SpoolPolicy(), pausedUntil: Long? = null): SpoolState = SpoolState(
             transferId = 1,
             head = null,
             completed = emptyList(),
@@ -325,6 +334,7 @@ internal data class SpoolState private constructor(
             extent = 0,
             nextClaimId = 1,
             policy = policy,
+            pausedUntil = pausedUntil,
         )
 
         fun complete(length: Long, policy: SpoolPolicy = SpoolPolicy()): SpoolState {

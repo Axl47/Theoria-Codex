@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.codex.retryingLibraryRead
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,10 +27,10 @@ internal class CodexCollectionViewModel(codices: CodexRepository, source: CodexC
     private val thumbnailGeneration = MutableStateFlow(0)
 
     val presentation: StateFlow<CodexCollectionPresentation?> = combine(
-        codices.observeCodices().map { rows -> rows.mapTo(linkedSetOf(), Codex::codexId) }.distinctUntilChanged(),
+        codices.observeCodices().retryingLibraryRead().map { rows -> rows.mapTo(linkedSetOf(), Codex::codexId) }.distinctUntilChanged(),
         thumbnailGeneration,
     ) { ids, _ -> ids }
-        .flatMapLatest(source::observe)
+        .flatMapLatest { ids -> source.observe(ids).retryingLibraryRead() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
 
     fun thumbnailCacheCleared() = thumbnailGeneration.update { it + 1 }

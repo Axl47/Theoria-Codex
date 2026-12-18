@@ -13,15 +13,9 @@ import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
-import com.theoriacodex.stubs.StubAdapterRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +26,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreatorProfileCoordinatorTest {
@@ -193,57 +189,22 @@ class CreatorProfileCoordinatorTest {
 
     private fun engine(registry: SourceAdapterRegistry) = CreatorProfileCoordinator(registry, providerContext = EmptyCoroutineContext)
 
-    private fun singleAdapterRegistry(adapter: SourceAdapter): SourceAdapterRegistry {
-        val stubRegistry = StubAdapterRegistry()
-        return object : SourceAdapterRegistry {
-            override fun availableSources(): Set<SourceKey> = setOf(adapter.sourceKey)
-            override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adapter.takeIf { it.sourceKey == sourceKey }
-            override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = stubRegistry.unifiedOrchestrator()
-        }
-    }
+    private fun singleAdapterRegistry(adapter: SourceAdapter): SourceAdapterRegistry = FakeRegistry(adapter)
 
     private fun mutableRegistry(
         capabilities: MutableStateFlow<Set<SourceKey>>,
         adapter: SourceAdapter,
-    ): SourceAdapterRegistry {
-        val stubRegistry = StubAdapterRegistry()
-        return object : SourceAdapterRegistry {
-            override fun availableSources(): Set<SourceKey> {
-                return setOf(adapter.sourceKey).intersect(capabilities.value)
-            }
-            override fun adapterFor(sourceKey: SourceKey): SourceAdapter? {
-                return adapter.takeIf { sourceKey == adapter.sourceKey && sourceKey in capabilities.value }
-            }
-            override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = stubRegistry.unifiedOrchestrator()
-        }
+    ): SourceAdapterRegistry = object : SourceAdapterRegistry by FakeRegistry(adapter) {
+        override fun availableSources(): Set<SourceKey> = setOf(adapter.sourceKey).intersect(capabilities.value)
+        override fun adapterFor(sourceKey: SourceKey): SourceAdapter? =
+            adapter.takeIf { sourceKey == adapter.sourceKey && sourceKey in capabilities.value }
     }
 
     private fun unsupportedRegistry(): SourceAdapterRegistry {
-        val stubRegistry = StubAdapterRegistry()
-        return object : SourceAdapterRegistry {
-            override fun availableSources(): Set<SourceKey> = setOf(SourceKey.PIXIV)
-            override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = object : SourceAdapter {
-                override val sourceKey: SourceKey = SourceKey.PIXIV
-                override val capabilities: SourceCapabilities = defaultCapabilities()
-                override suspend fun search(query: Query, pageToken: String?): Page<Post> = Page(emptyList(), null)
-                override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-                override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-                override suspend fun resolvePost(id: PostId): Post? = null
-            }
-            override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = stubRegistry.unifiedOrchestrator()
+        val plain = FakeSourceAdapter(SourceKey.PIXIV)
+        return object : SourceAdapterRegistry by FakeRegistry(plain) {
+            override fun adapterFor(sourceKey: SourceKey): SourceAdapter = plain
         }
-    }
-
-    private fun defaultCapabilities(): SourceCapabilities {
-        return SourceCapabilities(
-            supportsSortNewest = true,
-            supportsSortPopular = true,
-            supportsSortTop = true,
-            supportsSortRandom = true,
-            supportsExcludeTagsServerSide = true,
-            mediaLinksExpire = false,
-            listingOmitsPages = false,
-        )
     }
 }
 
@@ -253,26 +214,10 @@ private class FakeCreatorAdapter(
     private val searchStarted: CompletableDeferred<Unit>? = null,
     private val searchRelease: CompletableDeferred<Unit>? = null,
     private val supported: (CreatorProfile) -> Boolean = { true },
-) : SourceAdapter, CreatorPostsSourceAdapter {
+) : SourceAdapter by FakeSourceAdapter(adapterSourceKey), CreatorPostsSourceAdapter {
     val requestedTokens = mutableListOf<String?>()
 
     override fun supportsCreator(creator: CreatorProfile): Boolean = supported(creator)
-
-    override val sourceKey: SourceKey = adapterSourceKey
-    override val capabilities: SourceCapabilities = SourceCapabilities(
-        supportsSortNewest = true,
-        supportsSortPopular = true,
-        supportsSortTop = true,
-        supportsSortRandom = true,
-        supportsExcludeTagsServerSide = true,
-        mediaLinksExpire = false,
-        listingOmitsPages = false,
-    )
-
-    override suspend fun search(query: Query, pageToken: String?): Page<Post> = Page(emptyList(), null)
-    override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-    override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-    override suspend fun resolvePost(id: PostId): Post? = null
 
     override suspend fun searchCreatorPosts(
         creator: CreatorProfile,

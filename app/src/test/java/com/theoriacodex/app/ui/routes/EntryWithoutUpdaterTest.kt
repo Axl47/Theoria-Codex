@@ -3,18 +3,16 @@ package com.theoriacodex.app.ui.routes
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.showJourney
 import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.TheoriaAppContent
@@ -48,8 +46,6 @@ class EntryWithoutUpdaterTest {
     @Test fun `the app opens on its saved tab and takes a link while the update check never answers (ADR 0332)`() {
         val feed = SilentFeed()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val show = mutableStateOf(true)
-        var owners: ViewModelStoreOwner? = null
         var shellOwner: AppShellViewModel? = null
         var linkHandedOff = false
         val graph = runBlocking(Dispatchers.IO) {
@@ -57,19 +53,16 @@ class EntryWithoutUpdaterTest {
                 .also { it.data.uiRestoreRepository.setLastTab(TopLevelDestination.Library.route) }
                 .also { it.awaitReady() }
         }
+        var hideApp = {}
         try {
-            compose.setContent {
-                val owner = LocalViewModelStoreOwner.current
-                SideEffect { owners = owner }
-                if (show.value) {
-                    val appShell = viewModel<AppShellViewModel>()
-                    SideEffect { shellOwner = appShell }
-                    TheoriaAppContent(
-                        graph, viewModel<ViewerSessionRetentionViewModel>(), appShell,
-                        incomingUri = Uri.parse("https://example.test/post/1"),
-                        onIncomingUriConsumed = { linkHandedOff = true },
-                    )
-                }
+            hideApp = compose.showJourney {
+                val appShell = viewModel<AppShellViewModel>()
+                SideEffect { shellOwner = appShell }
+                TheoriaAppContent(
+                    graph, viewModel<ViewerSessionRetentionViewModel>(), appShell,
+                    incomingUri = Uri.parse("https://example.test/post/1"),
+                    onIncomingUriConsumed = { linkHandedOff = true },
+                )
             }
             compose.waitUntilSettled(15_000) {
                 feed.calls.get() > 0 && compose.onAllNodesWithContentDescription("Library").fetchSemanticsNodes().isNotEmpty()
@@ -81,7 +74,7 @@ class EntryWithoutUpdaterTest {
             assertEquals(TopLevelDestination.Library.route, runBlocking { graph.data.uiRestoreRepository.getLastTab() })
             assertFalse("the update check finished", feed.cancelled.get())
         } finally {
-            compose.tearDownJourney(graph, scope) { show.value = false; owners?.viewModelStore?.clear() }
+            compose.tearDownJourney(graph, scope, hideApp)
         }
     }
 

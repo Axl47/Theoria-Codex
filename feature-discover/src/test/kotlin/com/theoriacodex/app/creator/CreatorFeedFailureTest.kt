@@ -37,7 +37,6 @@ class CreatorFeedFailureTest {
                         ),
                         related = testRelatedShelf(),
                         marks = FeedMarks.NONE,
-                        onToggleLike = {},
                         onAction = {},
                         onOpenUrl = {},
                     )
