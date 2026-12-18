@@ -221,7 +221,7 @@ class CreatorProfileViewModel(
             try {
                 val merged = effect.members.size > 1
                 val loaded = if (merged) {
-                    loadMergedCreatorPage(effect.members, effect.pageToken, engine::supports) { member, token ->
+                    loadMergedCreatorPage(effect.members, effect.pageToken, engine::supports, effect.resting) { member, token ->
                         engine.load(member, AccountFeed.UPLOADS, token)
                     }
                 } else MergedCreatorPage(engine.load(effect.creator, effect.feed, effect.pageToken), emptySet())
