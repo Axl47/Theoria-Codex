@@ -305,6 +305,25 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
     }
 
+    @Test fun `a card whose movie box another writer still held is fetched again on the window's next pass (ADR 0263)`() = runTest {
+        val feed = FakeFeed(this)
+        feed.tailHeldElsewhere += "clip_1"
+        feed.grid.adjacent(clips(1, 2))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        feed.finish("clip_1")
+        feed.finish("clip_2")
+        assertEquals(listOf("clip_1", "clip_2"), feed.started)
+
+        feed.tailHeldElsewhere.clear()
+        feed.idle.value = false
+        runCurrent()
+        feed.idle.value = true
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        feed.finish("clip_1")
+
+        assertEquals(listOf("clip_1", "clip_2", "clip_1"), feed.started)
+    }
+
     @Test fun `a next swipe pauses the feed's fetch and the feed waits until it is done (ADR 0263)`() = runTest {
         val admission = MediaAdmission(turns = 2)
         val feed = FakeFeed(this, admission)
@@ -402,6 +421,7 @@ class FeedVideoLookaheadTest {
         val cancelled = mutableListOf<String>()
         val warmed = mutableListOf<String>()
         val refusedWhileIdle = mutableSetOf<String>()
+        val tailHeldElsewhere = mutableSetOf<String>()
         val idle = MutableStateFlow(true)
         val metered = MutableStateFlow(false)
         private val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
@@ -432,7 +452,7 @@ class FeedVideoLookaheadTest {
                     }
                 }
             }
-            ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
+            ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, complete = name !in tailHeldElsewhere)
         }
         val grid = FeedVideoWindow(transfers).apply { show() }
 
