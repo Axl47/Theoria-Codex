@@ -108,6 +108,7 @@ import com.theoriacodex.app.media.LibraryPictureBackfill
 import com.theoriacodex.app.vision.AppPictures
 import com.theoriacodex.app.vision.activeLibraryScope
 import com.theoriacodex.app.vision.appPictures
+import com.theoriacodex.app.vision.tracingLooks
 import com.theoriacodex.app.vision.keepLibraryPicturesScheduled
 import com.theoriacodex.domain.vision.DescriptionSearch
 import com.theoriacodex.domain.vision.PictureLikeness
@@ -635,7 +636,7 @@ internal class DefaultTheoriaAppContainer(
         offlineMedia = offlineMedia,
         postDownloads = appPostDownloads(appContext, File(storageDirectory, "download_jobs.json"), durableStoreScope,
             settingsRepository, sources, sourceReadiness::await),
-        pictureTags = pictures.tagger,
+        pictureTags = pictures.tagger.tracingLooks(),
         pictureLikeness = pictures.likeness,
         descriptionSearch = pictures.descriptionSearch,
     )
