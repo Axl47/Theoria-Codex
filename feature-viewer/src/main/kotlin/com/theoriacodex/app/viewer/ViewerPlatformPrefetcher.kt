@@ -17,6 +17,8 @@ import com.theoriacodex.domain.model.VideoQuality
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,13 +109,17 @@ private suspend fun prefetchViewerFile(
 private suspend fun prefetchViewerGif(
     context: Context, media: ViewerMediaState, location: String, role: StateFlow<AdmissionRole>, hold: suspend () -> Unit,
 ): ViewerPrefetchResult {
-    if (location.startsWith("http", ignoreCase = true)) {
+    if (location.isRemoteGifLocation()) {
         return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, warmRemoteViewerGif(context, media.key.postId.source, location, role, hold))
     }
     if (location.startsWith("content://", ignoreCase = true)) return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
-    val bytes = File(location).takeIf(File::isFile)?.length()?.takeIf { it > 0L }
-        ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
-    return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytesCached = bytes)
+    return localFilePrefetch(location)
+}
+
+private suspend fun localFilePrefetch(location: String): ViewerPrefetchResult = withContext(Dispatchers.IO) {
+    File(location).takeIf(File::isFile)?.length()?.takeIf { it > 0L }
+        ?.let { bytes -> ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytesCached = bytes) }
+        ?: ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
 }
 
 private fun viewerPrefetchImageRequest(
@@ -171,7 +177,5 @@ private suspend fun prefetchViewerVideoMedia(
         context.warmVideoConnection(playback)
         return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
     }
-    val bytes = File(location).takeIf(File::isFile)?.length()?.takeIf { it > 0L }
-        ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
-    return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytesCached = bytes)
+    return localFilePrefetch(location)
 }

@@ -8,9 +8,9 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
-import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.gif.asGifInput
 import com.theoriacodex.app.media.spool.SpoolOutcome

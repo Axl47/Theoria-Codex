@@ -297,7 +297,7 @@ internal suspend fun <T> openViewerGifStream(
     openLocalViewerGif(context, location, block)
 }
 
-private fun String.isRemoteGifLocation(): Boolean =
+fun String.isRemoteGifLocation(): Boolean =
     startsWith("http://", ignoreCase = true) || startsWith("https://", ignoreCase = true)
 
 private const val VIEWER_GIF_STREAM_IDLE_MS = 120_000L
