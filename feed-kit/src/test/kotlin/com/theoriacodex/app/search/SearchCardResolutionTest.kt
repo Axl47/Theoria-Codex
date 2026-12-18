@@ -120,7 +120,28 @@ class SearchCardResolutionTest {
     }
 
     @Test
-    fun `a recovery built from the listing never replaces a detail answer that landed meanwhile`() = runBlocking {
+    fun `a recovery repairs the detail answer, not the listing the card held when its image failed`() = runBlocking {
+        val id = PostId(SourceKey.HITOMI, "p1")
+        val listed = listPost(SourceKey.HITOMI)
+        val working = listed.copy(media = listOf(ImageRef("https://cdn.test/new.mp4", null, "video/mp4")))
+        val resolution = SearchCardResolution(id) {}
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val repaired = mutableListOf<Post>()
+
+        resolution.requestPreview(scope) { working }
+        val recovered = resolution.recover(listed, ImageRef("https://cdn.test/a.jpg", null, "image/jpeg")) { post, _ ->
+            repaired += post
+            post.copy(title = "recovered")
+        }
+
+        assertEquals(listOf(working), repaired)
+        assertEquals(true, recovered)
+        assertEquals(working.copy(title = "recovered"), resolution.resolvedPost)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a recovery still running when the detail answer lands is dropped and reports nothing recovered`() = runBlocking {
         val id = PostId(SourceKey.HITOMI, "p1")
         val listed = listPost(SourceKey.HITOMI)
         val working = listed.copy(media = listOf(ImageRef("https://cdn.test/new.mp4", null, "video/mp4")))
@@ -136,7 +157,7 @@ class SearchCardResolutionTest {
         recovery.complete(listed.copy(title = "recovered"))
 
         assertEquals(working, resolution.resolvedPost)
-        assertEquals(true, handled)
+        assertEquals(false, handled)
         scope.cancel()
     }
 

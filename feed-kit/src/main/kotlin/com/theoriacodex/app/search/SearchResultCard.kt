@@ -277,8 +277,7 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
         pending = true
         scope.launch {
             try {
-                val found = runCatchingPreservingCancellation { resolver(postId) }.getOrNull() ?: return@launch
-                resolvedPost = found
+                resolvedPost = runCatchingPreservingCancellation { resolver(postId) }.getOrNull() ?: return@launch
                 onResolved()
             } finally {
                 pending = false
@@ -295,9 +294,9 @@ internal class SearchCardResolution(private val postId: PostId, private val onRe
         recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
     ): Boolean {
         val shown = resolvedPost
-        val recovered = runCatchingPreservingCancellation { recoverPostMedia?.invoke(current, failedRef) }.getOrNull()
-        if (resolvedPost !== shown) return true
-        if (recovered == null || recovered == current) return false
+        val base = shown ?: current
+        val recovered = runCatchingPreservingCancellation { recoverPostMedia?.invoke(base, failedRef) }.getOrNull()
+        if (resolvedPost !== shown || recovered == null || recovered == base) return false
         resolvedPost = recovered
         return true
     }
