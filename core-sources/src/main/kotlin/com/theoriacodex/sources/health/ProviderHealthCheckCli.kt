@@ -17,7 +17,6 @@ fun main(args: Array<String>) = runBlocking {
     val liveEnabled = System.getProperty("theoria.liveProviders") == "true"
     val strictMode = System.getProperty("theoria.liveSources.strict") == "true"
     val publicSafe = System.getProperty("theoria.providerHealth.publicSafe") == "true"
-    val gson = GsonBuilder().setPrettyPrinting().create()
     val report = if (liveEnabled) {
         liveReport(publicSafe)
     } else {
@@ -29,7 +28,7 @@ fun main(args: Array<String>) = runBlocking {
     }
 
     outputFile.parentFile?.mkdirs()
-    outputFile.writeText(gson.toJson(report))
+    outputFile.writeText(providerHealthReportJson(report))
     if (publicSafe) publicSafeSummaryLines(report).forEach(::println) else printSummary(report, outputFile)
     val requestedSources = parseRequestedSources(System.getProperty("theoria.liveSources.sources"))
     if (liveEnabled && strictMode && shouldFailStrict(report, requestedSources)) {
@@ -78,6 +77,9 @@ private suspend fun liveReport(publicSafe: Boolean): ProviderHealthReport {
         probeResults = probeResults,
     )
 }
+
+internal fun providerHealthReportJson(report: ProviderHealthReport): String =
+    GsonBuilder().setPrettyPrinting().create().toJson(report)
 
 internal fun parseRequestedSources(raw: String?): Set<SourceKey> {
     if (raw.isNullOrBlank()) return emptySet()
