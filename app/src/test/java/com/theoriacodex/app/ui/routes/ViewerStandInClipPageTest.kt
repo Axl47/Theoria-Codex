@@ -3,12 +3,14 @@ package com.theoriacodex.app.ui.routes
 import android.app.Application
 import android.os.Looper
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.media.MediaDurationAcquirer
 import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.viewer.MediaTraceSections
 import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.app.viewer.VideoPlaybackInfrastructure
 import com.theoriacodex.app.viewer.VideoPlaybackInfrastructureOwner
@@ -31,6 +33,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flow
@@ -44,6 +47,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowTrace
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ViewerStandInClipPageTest.PlayerApplication::class)
@@ -73,35 +77,40 @@ class ViewerStandInClipPageTest {
     private val listing = testPost(source, "kvs").copy(full = null, media = listOf(clip))
     private val resolution = CompletableDeferred<Post>()
     private val durations = MediaDurationCoordinator(MediaDurationAcquirer { error("The test post has no duration to acquire") })
+    private val shown = mutableStateOf(true)
 
     @After fun release() {
+        shown.value = false
+        compose.mainClock.advanceTimeByFrame()
         application.finished = true
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31))
         durations.close()
     }
 
     @Test fun `a full video that resolves inside the hold is the only one the page plays (ADR 0229)`() {
         val owner = openListing()
         advance(200)
-        assertEquals(emptyList<String>(), application.opened)
+        assertEquals(0, playersPrepared())
 
         resolution.complete(listing.copy(full = full, media = listOf(full)))
 
-        awaitOpened("/full.mp4")
         advance(1_000)
-        assertEquals(listOf("/full.mp4"), application.opened)
+        assertEquals(1, playersPrepared())
+        awaitOpened("/full.mp4")
         assertEquals(ViewerResolutionStatus.RESOLVED, owner.state.value.currentPage?.resolution?.status)
     }
 
     @Test fun `a full video that resolves after the hold replaces the clip once (ADR 0229)`() {
         openListing()
         advance(600)
+        assertEquals(1, playersPrepared())
         awaitOpened("/preview.mp4")
 
         resolution.complete(listing.copy(full = full, media = listOf(full)))
 
-        awaitOpened("/preview.mp4", "/full.mp4")
         advance(1_000)
-        assertEquals(listOf("/preview.mp4", "/full.mp4"), application.opened)
+        assertEquals(2, playersPrepared())
+        awaitOpened("/preview.mp4", "/full.mp4")
     }
 
     private fun openListing(): ViewerViewModel {
@@ -115,7 +124,7 @@ class ViewerStandInClipPageTest {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             MaterialTheme {
-                ViewerRoute(
+                if (shown.value) ViewerRoute(
                     dependencies = ViewerRouteDependencies(
                         retention, resolver,
                         ViewerMediaPrefetcher { _, _, _, _, _ -> ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED) },
@@ -150,11 +159,10 @@ class ViewerStandInClipPageTest {
         }
     }
 
+    private fun playersPrepared() = ShadowTrace.getPreviousSections().count { it == MediaTraceSections.VIEWER_PREPARE }
+
     private fun awaitOpened(vararg paths: String) {
-        pumpUntil("the player opened ${application.opened}") {
-            compose.mainClock.advanceTimeByFrame()
-            application.opened.size >= paths.size
-        }
+        pumpUntil("the player opened ${application.opened}") { application.opened.size >= paths.size }
         assertEquals(paths.toList(), application.opened)
     }
 
