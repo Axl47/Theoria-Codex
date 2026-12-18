@@ -18,7 +18,7 @@ import com.theoriacodex.sources.common.autocompleteTagCounts
 import com.theoriacodex.sources.common.canonicalPostPage
 import com.theoriacodex.sources.common.getCheckedOrNull
 import com.theoriacodex.sources.common.intValue
-import com.theoriacodex.sources.common.optionalJsonArray
+import com.theoriacodex.sources.common.objects
 import com.theoriacodex.sources.common.parseEpochMs
 import com.theoriacodex.sources.common.parseHtml
 import com.theoriacodex.sources.common.parseJsonObject
@@ -35,7 +35,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
 
 enum class KvsPaging {
@@ -350,7 +349,7 @@ private fun parseTagSuggestionsFromSelect2(
     defaultType: String,
 ): List<TagSuggestion> {
     val root = parseJsonObject(body, "Rule34 video tag lookup")
-    return root.optionalJsonArray("items").orEmpty().filterIsInstance<JsonObject>().mapNotNull { obj ->
+    return root.objects("items").mapNotNull { obj ->
         val text = obj.stringValue("title")?.trim().orEmpty()
         if (text.isBlank()) return@mapNotNull null
         TagSuggestion(
