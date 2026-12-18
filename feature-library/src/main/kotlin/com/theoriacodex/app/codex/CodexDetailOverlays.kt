@@ -22,6 +22,8 @@ internal class CodexDetailOverlays {
     var actionPost by mutableStateOf<Post?>(null)
     var filterSheet by mutableStateOf(false)
     var smartDraft by mutableStateOf<SmartCodexDraft?>(null)
+
+    fun covers(): Boolean = filterSheet || actionPost != null || smartDraft != null
 }
 
 @Composable

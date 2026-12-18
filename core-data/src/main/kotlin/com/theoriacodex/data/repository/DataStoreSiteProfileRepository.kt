@@ -10,6 +10,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 const val SITE_PROFILES_FILE_NAME = "custom_sites_v1.json"
 internal const val SITE_PROFILES_SCHEMA_VERSION = 1
@@ -29,7 +30,7 @@ class DataStoreSiteProfileRepository private constructor(
             logicalStore = "Custom sites",
             schemaVersion = SITE_PROFILES_SCHEMA_VERSION,
             defaultValue = SiteProfileStoreFile(),
-            serializer = SiteProfileStoreFile.serializer(),
+            serializer = serializer<SiteProfileStoreFile>(),
             scope = scope,
             recoveries = recoveryRegistry,
         ),

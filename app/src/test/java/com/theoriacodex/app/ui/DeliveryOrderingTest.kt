@@ -12,6 +12,7 @@ import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.transfer.CodexImportState
 import com.theoriacodex.app.codex.transfer.CodexImportViewModel
 import com.theoriacodex.app.codex.transfer.CodexTransferService
+import com.theoriacodex.app.hasIncomingPayload
 import com.theoriacodex.app.imagelookup.ImageLookupState
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
 import com.theoriacodex.app.imagelookup.IncomingImages
@@ -57,8 +58,9 @@ class DeliveryOrderingTest {
     }
 
     private inner class App {
-        val activity = IncomingDeliveries()
-        val appShell = AppShellViewModel(SavedStateHandle(), scope)
+        val saved = SavedStateHandle()
+        val appShell = AppShellViewModel(saved, scope)
+        val activity = IncomingDeliveries(withdrawAccepted = appShell::withdrawIncomingUri)
         private val repository = InMemoryCodexRepository()
         val imports = CodexImportViewModel(
             CodexTransferService(repository, InMemoryCodexLikesTransactions(codices = repository), InMemoryCacheRepository(), StubAdapterRegistry(), workerDispatcher = Dispatchers.Unconfined),
@@ -89,11 +91,13 @@ class DeliveryOrderingTest {
         }
 
         fun deliver(intent: Intent) {
+            if (intent.hasIncomingPayload()) navigated = null
             activity.receive(intent)
             if (!locked) settle()
         }
 
         fun grab(picture: LookupPicture.Grabbed) {
+            navigated = null
             activity.image(picture)
             if (!locked) settle()
         }
@@ -274,6 +278,54 @@ class DeliveryOrderingTest {
         assertEquals(listOf(Shown.File("content://files/picked.json")), again.modal())
     }
 
+    @Test
+    fun `an image withdraws an accepted link as it arrives, even behind App Lock or while the link is opening (ADR 0246)`() {
+        val picture = Intent(Intent.ACTION_SEND).setType("image/png")
+            .putExtra(Intent.EXTRA_STREAM, "content://com.example.chat/shared/1".toUri())
+        val link = "https://example.test/post/1"
+
+        val locked = App()
+        locked.shell.accept(link, isPixivAuthorizationCallback = false)
+        locked.lock()
+        locked.deliver(Intent(picture))
+        assertEquals(null, AppShellViewModel(locked.saved, scope).state.value.pendingIncomingUri)
+        locked.unlock()
+        assertEquals(null, locked.navigated)
+        assertEquals(listOf(Shown.Image(LookupPicture.Shared("content://com.example.chat/shared/1".toUri()))), locked.modal())
+
+        val raced = App()
+        raced.lock()
+        raced.deliver(Intent(picture))
+        raced.shell.accept(link, isPixivAuthorizationCallback = false)
+        IncomingImages.offered.value?.takeIf(IncomingImages::take)?.let { raced.shell.present(it, raced.lookup) }
+        assertEquals(null, raced.appShell.state.value.pendingIncomingUri)
+
+        listOf<App.() -> Unit>(
+            { deliver(Intent(picture)) },
+            { shell.accept("https://example.test/post/2", isPixivAuthorizationCallback = false) },
+            { shell.openPicked("content://files/picked.json") },
+        ).forEach { newer ->
+            val app = App()
+            app.shell.accept(link, isPixivAuthorizationCallback = false)
+            val pending = checkNotNull(app.appShell.state.value.pendingIncomingUri)
+            val resolved = CompletableDeferred<Unit>()
+            scope.launch {
+                app.shell.openLink(pending, awaitReady = {}) {
+                    resolved.await()
+                    app.navigated = it
+                }
+            }
+            app.newer()
+            resolved.complete(Unit)
+            assertEquals(null, app.navigated)
+        }
+
+        val signingIn = App()
+        signingIn.shell.accept("theoriacodex://pixiv?code=1", isPixivAuthorizationCallback = true)
+        signingIn.deliver(Intent(picture))
+        assertEquals(IncomingUriKind.PIXIV_AUTH_CALLBACK, signingIn.appShell.state.value.pendingIncomingUri?.kind)
+    }
+
     private fun App.assertShows(latest: Shown, trace: String) {
         when (latest) {
             is Shown.Link -> {
@@ -281,7 +333,10 @@ class DeliveryOrderingTest {
                 assertEquals(trace, latest.uri, navigated)
             }
             Shown.Nothing -> assertEquals(trace, emptyList<Shown>(), modal())
-            else -> assertEquals(trace, listOf(latest), modal())
+            else -> {
+                assertEquals(trace, listOf(latest), modal())
+                assertEquals(trace, null, navigated)
+            }
         }
     }
 }

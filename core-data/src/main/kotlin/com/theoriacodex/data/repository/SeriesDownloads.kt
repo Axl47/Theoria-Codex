@@ -47,6 +47,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.serializer
 
 sealed interface ChapterDownload {
     data class Queued(val progress: Float?) : ChapterDownload
@@ -286,7 +287,7 @@ class SeriesDownloads(
     suspend fun delete(id: SeriesId, entries: Set<String>) = withContext(NonCancellable) {
         removals.withLock {
             discard { it.series == id && it.entry in entries }
-            (entries intersect downloaded(id)).forEach { store.removeOwner(seriesOfflineOwner(id), PostId(id.source, it)) }
+            store.removeOwner(seriesOfflineOwner(id), (entries intersect downloaded(id)).mapTo(HashSet()) { PostId(id.source, it) })
         }
     }
 
@@ -545,7 +546,7 @@ class SeriesDownloads(
     companion object {
         const val NEXT_UNREAD_COUNT = 5
         private const val PARALLEL_PAGES = 3
-        private val QUEUE_SERIALIZER = ListSerializer(QueuedChapterRecord.serializer())
+        private val QUEUE_SERIALIZER = ListSerializer(serializer<QueuedChapterRecord>())
         private val PROMISES_SERIALIZER = SetSerializer(String.serializer())
     }
 }

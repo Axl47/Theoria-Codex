@@ -115,6 +115,7 @@ internal fun SearchVideoPreview(
         onPlaybackError = onPlaybackError,
         onDurationKnown = onDurationKnown,
     )
+    StandingFrameRateHold { playerState.isActuallyPlaying && !gate.pacesPlayerStart }
     PreparedSearchVideoPreview(
         state = playerState,
         postId = postId,

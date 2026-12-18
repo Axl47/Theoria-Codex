@@ -1,11 +1,15 @@
 package com.theoriacodex.sources.custom
 
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import com.theoriacodex.sources.http.HttpRequestSpec
 import com.theoriacodex.sources.http.SourceByteResponse
 import java.net.URI
 import java.net.URLDecoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 internal class FixtureSiteTransport(vararg sites: String) {
     private val routes: Map<String, List<Route>> = sites.associate(::loadSite).let { loaded ->
@@ -28,15 +32,15 @@ internal class FixtureSiteTransport(vararg sites: String) {
     }
 
     private fun loadSite(site: String): Pair<String, Pair<String, List<Route>>> {
-        val manifest = JsonParser.parseString(resource("$site/routes.json").decodeToString()).asJsonObject
-        val host = URI(manifest.get("baseUrl").asString).host
-        val routes = manifest.getAsJsonArray("routes").map { element ->
-            val route = element.asJsonObject
+        val manifest = Json.parseToJsonElement(resource("$site/routes.json").decodeToString()).jsonObject
+        val host = URI(manifest.text("baseUrl")).host
+        val routes = manifest.getValue("routes").jsonArray.map { element ->
+            val route = element.jsonObject
             Route(
-                path = route.get("path").asString,
-                query = route.getAsJsonObject("query").entrySet().associate { (key, value) -> key to value.asString },
-                status = route.get("status").asInt,
-                body = resource("$site/${route.get("body").asString}"),
+                path = route.text("path"),
+                query = route.getValue("query").jsonObject.mapValues { (_, value) -> value.jsonPrimitive.content },
+                status = route.getValue("status").jsonPrimitive.int,
+                body = resource("$site/${route.text("body")}"),
                 headers = route.headersOf("contentType" to "Content-Type", "location" to "Location", "www-authenticate" to "WWW-Authenticate"),
             )
         }
@@ -44,7 +48,9 @@ internal class FixtureSiteTransport(vararg sites: String) {
     }
 
     private fun JsonObject.headersOf(vararg names: Pair<String, String>): Map<String, List<String>> =
-        names.mapNotNull { (field, header) -> get(field)?.asString?.let { header to listOf(it) } }.toMap()
+        names.mapNotNull { (field, header) -> get(field)?.jsonPrimitive?.content?.let { header to listOf(it) } }.toMap()
+
+    private fun JsonObject.text(name: String): String = getValue(name).jsonPrimitive.content
 
     private data class Route(
         val path: String,

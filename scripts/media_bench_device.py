@@ -22,7 +22,8 @@ the phone's thermal and network conditions; one results file is written per vari
 the local, gitignored `.docs/exec/media-buffering-metrics.json` as one round entry.
 
 Use --extra mediaBenchLargeClips=true for 90 s feed clips instead of 15 s and
---extra feedEnterDwellMs=2000 to scroll after two seconds even on a prefetch miss.
+--extra feedEnterDwellMs=2000 to scroll after two seconds even on a prefetch miss. feedPrefetchedEnter jumps the
+grid by one row; --extra feedEnterBy=drag moves it by a touch drag instead.
 
 The opt-in feedBitrateSweep watches one and six real cards for 20 seconds per bitrate. Select the shared link
 with --extra bitrateConditions=shared or a 1.25x per-connection cap with --extra bitrateConditions=fit.

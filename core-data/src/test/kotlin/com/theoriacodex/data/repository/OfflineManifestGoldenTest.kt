@@ -21,7 +21,7 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
         val directory = tempDir("manifest-golden-write")
         OfflineMediaStore(directory).save(source, source.media, "codex:b") { _, file -> file.writeText("bytes"); null }
         OfflineMediaStore(directory).retain(source.id, "codex:a")
-        val folder = directory.listFiles().orEmpty().single()
+        val folder = directory.listFiles().orEmpty().single(File::isDirectory)
         val generation = folder.listFiles().orEmpty().single(File::isDirectory)
         val actual = folder.resolve("manifest.json").readText().replace(jsonPath(generation), GENERATION)
         assertEquals(golden(), actual)

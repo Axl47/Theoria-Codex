@@ -4,9 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -16,8 +13,7 @@ import androidx.compose.ui.Modifier
 class AnimatedFrames internal constructor(durationMs: Long) {
     internal val playback = AnimationPlaybackState(durationMs)
 
-    var durationMs by mutableLongStateOf(durationMs)
-        internal set
+    val durationMs: Long get() = playback.durationMs
 
     internal var scrubbing = false
 
@@ -36,10 +32,7 @@ fun rememberAnimatedFrames(
     lengthFinal: Boolean = durationFinal,
 ): AnimatedFrames {
     val frames = remember(*keys) { AnimatedFrames(durationMs) }
-    SideEffect {
-        frames.playback.durationMs = durationMs
-        frames.durationMs = durationMs
-    }
+    SideEffect { frames.playback.durationMs = durationMs }
     LaunchedEffect(frames, lengthFinal) { if (lengthFinal) events.onDurationKnown(durationMs) }
     LaunchedEffect(frames, controls.isActive, durationFinal) { if (durationFinal) events.onReady() }
     AnimatePlayback(
