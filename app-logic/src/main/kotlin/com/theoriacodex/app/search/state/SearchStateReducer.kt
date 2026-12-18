@@ -285,7 +285,7 @@ object SearchStateReducer {
         if (request == null || change.posts.isEmpty()) return SearchReduction(state)
         val published = state.withPublishedResults(
             AppliedSearch(request.query, request.sourceScope, request.executionKey),
-            FileGroups(change.posts, emptyList(), emptyMap()), emptyList(),
+            change.posts.groupedByFile(), emptyList(),
             canLoadMore = false,
             recordForMode = false,
         )

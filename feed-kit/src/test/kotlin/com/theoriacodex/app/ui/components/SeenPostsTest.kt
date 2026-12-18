@@ -61,20 +61,31 @@ class SeenPostsTest {
         compose.runOnIdle { assertEquals(listOf(posts[2].id, posts[2].id), written.toList()) }
     }
 
-    @Test fun `a post marked unread again while scrolled away is written again on return (ADR 0152)`() {
+    @Test fun `a post marked unread again after the visit showed it is written again without scrolling back (ADR 0152)`() {
         var eligible by mutableStateOf(setOf(posts[0].id))
         lateinit var grid: LazyStaggeredGridState
         compose.setContent { grid = Grid(eligible, offset = 0.dp) { written += it } }
         compose.waitForIdle()
 
         compose.runOnIdle { runBlocking { grid.scrollToItem(4) } }
-        compose.runOnIdle { eligible = emptySet() }
+        compose.runOnIdle { eligible = setOf(posts[5].id) }
         compose.waitForIdle()
-        compose.runOnIdle { eligible = setOf(posts[0].id) }
-        compose.waitForIdle()
-        compose.runOnIdle { runBlocking { grid.scrollToItem(0) } }
+        compose.runOnIdle { eligible = setOf(posts[0].id, posts[5].id) }
 
-        compose.runOnIdle { assertEquals(listOf(posts[0].id, posts[0].id), written.toList()) }
+        compose.runOnIdle { assertEquals(listOf(posts[0].id, posts[5].id, posts[0].id), written.toList()) }
+    }
+
+    @Test fun `a card the visit showed before it was new is written once it turns new, wherever the grid is (ADR 0152)`() {
+        var eligible by mutableStateOf(setOf(posts[2].id))
+        lateinit var grid: LazyStaggeredGridState
+        compose.setContent { grid = Grid(eligible) { written += it } }
+        compose.waitForIdle()
+
+        compose.runOnIdle { runBlocking { grid.scrollToItem(4) } }
+        compose.waitForIdle()
+        compose.runOnIdle { eligible = setOf(posts[1].id, posts[2].id) }
+
+        compose.runOnIdle { assertEquals(listOf(posts[2].id, posts[1].id), written.toList()) }
     }
 
     @Test fun `a card taller than the viewport counts once it fills at least half of it (ADR 0152)`() {

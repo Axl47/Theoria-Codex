@@ -26,6 +26,7 @@ fun SeenPostsEffect(
     val targets by rememberUpdatedState(byKey)
     val report by rememberUpdatedState(onSeen)
     LaunchedEffect(grid) {
+        val shown = mutableSetOf<Any>()
         val reported = mutableSetOf<PostId>()
         val pending = mutableSetOf<PostId>()
         suspend fun flush() {
@@ -38,12 +39,15 @@ fun SeenPostsEffect(
         try {
             snapshotFlow {
                 val current = targets
-                if (current.isEmpty() || !tabShown() || hidden()) Triple(false, emptySet<PostId>(), current.keys)
-                else Triple(grid.isScrollInProgress, grid.layoutInfo.mostlyVisibleKeys().mapNotNullTo(mutableSetOf()) { current[it] }, current.keys)
+                if (current.isEmpty() || !tabShown() || hidden()) Triple(false, null, current)
+                else Triple(grid.isScrollInProgress, grid.layoutInfo.mostlyVisibleKeys(), current)
             }
-                .collect { (scrolling, seen, tracking) ->
+                .collect { (scrolling, visible, tracking) ->
                     reported.retainAll { feedPostItemKey(it) in tracking }
-                    pending += seen - reported
+                    if (visible != null) {
+                        shown.addAll(visible)
+                        pending += shown.mapNotNullTo(mutableSetOf()) { tracking[it] } - reported
+                    }
                     if (!scrolling) flush()
                 }
         } finally {

@@ -25,4 +25,14 @@ class SearchEmptyStateMessageTest {
 
         assertEquals(expected, expected.mapValues { (filters, _) -> message(filters) })
     }
+
+    @Test
+    fun `an Animated search whose pages so far held only stills says so, not that nothing was found`() {
+        val animated = SearchVisibilityFilters(animatedOnly = true)
+
+        assertEquals(
+            listOf("No animated media yet. Loading more pages...", "No animated media found for the current results. More pages are available."),
+            listOf(true, false).map { loading -> buildEmptySearchMessage(emptyList(), animated, loadingMore = loading, canLoadMore = true) },
+        )
+    }
 }

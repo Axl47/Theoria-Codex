@@ -482,6 +482,19 @@ class SearchRequestReducerTest {
     }
 
     @Test
+    fun `a cached first page shows one card per file and records its copies (ADR 0248)`() {
+        val request = root(35L, query("cached"), SearchRequestKind.RETRY)
+        val card = post("card").copy(contentHash = FILE)
+        val copy = post("copy").copy(contentHash = FILE)
+
+        val painted = SearchUiState().reduce(SearchStateChange.BeginRequest(request))
+            .reduce(SearchStateChange.ShowCachedFirstPage(35L, listOf(card, copy)))
+
+        assertEquals(listOf(card), painted.content.results)
+        assertEquals(mapOf(card.id to setOf(copy.id)), painted.content.copies)
+    }
+
+    @Test
     fun `paging merges provider statuses by source without losing exhausted providers`() {
         val pixiv = SourceRunStatus(SourceKey.PIXIV, SourceRunState.SUCCESS)
         val exhausted = SourceRunStatus(SourceKey.GELBOORU, SourceRunState.EXCLUDED, errorMessage = "exhausted")

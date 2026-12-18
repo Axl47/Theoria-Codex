@@ -79,8 +79,8 @@ internal class NewPostsSeen(
         return posts.mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf { cards.tracked(it) || it.source in sources } }
     }
 
-    fun withCopies(folded: Map<PostId, Set<PostId>>): NewPostsSeen =
-        if (folded == copies) this else NewPostsSeen(keys, members, suppliers, folded, mark)
+    fun withCopies(record: Map<PostId, Set<PostId>>): NewPostsSeen =
+        if (record == copies) this else NewPostsSeen(keys, members, suppliers, record, mark)
 
     fun forMembers(shown: List<CreatorProfile>, suppliedBy: Map<PostId, Set<String>>? = null): NewPostsSeen {
         val shownKeys = shown.mapTo(mutableSetOf(), CreatorProfile::followKey)
