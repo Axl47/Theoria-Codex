@@ -23,7 +23,7 @@ import com.theoriacodex.domain.query.SearchTermLimit
 
 class TestRegistry(adapters: List<SourceAdapter>) : SourceAdapterRegistry {
     private val bySource = adapters.associateBy(SourceAdapter::sourceKey)
-    private val orchestrator = UnifiedSearchOrchestrator(bySource, providerContext = EmptyCoroutineContext)
+    private val orchestrator = UnifiedSearchOrchestrator(bySource, providerContext = EmptyCoroutineContext, keptByMedia = List<Post>::keptByMedia)
     override fun availableSources(): Set<SourceKey> = bySource.keys
     override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = bySource[sourceKey]
     override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = orchestrator

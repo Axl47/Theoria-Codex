@@ -76,8 +76,8 @@ A Triage deck:
 - A term-capped source gets only the leading terms; a source without server-side grouping gets one request per
   alternative of the smallest "or" group, matched and merged locally.
   [0011](../adr/0011-unified-search-orchestration.md)
-- Out-of-range posts drop before merging, and posts whose details cannot be parsed drop during hydration, so
-  unverified tags never reach local filters. [0011](../adr/0011-unified-search-orchestration.md)
+- Out-of-range posts and an Animated search's stills drop before merging, and posts whose details cannot be parsed
+  drop during hydration, so unverified tags never reach local filters. [0011](../adr/0011-unified-search-orchestration.md)
 - `SearchCoordinator` owns provider access, durable writes and bounded caches, never route jobs, queries, results
   or UI state; overlapping resolves of one post share one request. [0128](../adr/0128-search-service-rules.md)
 

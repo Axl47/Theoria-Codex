@@ -88,7 +88,7 @@
 
 - Searches: swiping through a saved search's new posts now also clears the copies of the same picture that the search had folded into each card, so they no longer stay new.
 - Followed and Searches: when several copies of one picture are new, they show as one new post, counted once, and seeing it, opening it or swiping it clears every copy. A post whose picture you already saw in another copy no longer shows as new.
-- Searches: an Animated saved search no longer drops an animated post because a still copy of the same picture was found first and then hidden.
+- An Animated search, in Search or a saved search, no longer drops an animated post because a still copy of the same picture was found first and then hidden.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
 - A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
 - Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.

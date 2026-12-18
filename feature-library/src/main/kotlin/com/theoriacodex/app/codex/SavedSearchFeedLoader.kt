@@ -6,7 +6,6 @@ import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.SearchExecutionResult
 import com.theoriacodex.app.search.SearchPageResult
 import com.theoriacodex.app.search.SearchSources
-import com.theoriacodex.app.search.keptByMedia
 import com.theoriacodex.app.search.state.SearchSourceScope
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.SavedSearchEntry
@@ -98,7 +97,7 @@ class SavedSearchFeedLoader(
                 is SearchExecutionResult.Success -> part.copy(
                     continuation = result.continuation,
                     started = true, failures = failures(emptyMap(), result.statuses), requestError = null,
-                ).withPosts((result.posts + result.folded).keptByMedia(part.query))
+                ).withPosts(result.posts + result.folded)
                 is SearchExecutionResult.Failure -> part.copy(
                     continuation = result.continuation, started = result.continuation != null,
                     failures = failures(part.failures, result.statuses), requestError = result.message,
@@ -139,7 +138,7 @@ class SavedSearchFeedLoader(
                     )
                 }
                 copy(continuation = next, failures = failures(failures, result.statuses), requestError = null)
-                    .withPosts(posts + folded + (result.posts + result.folded).keptByMedia(query))
+                    .withPosts(posts + folded + result.posts + result.folded)
             }
         }
 

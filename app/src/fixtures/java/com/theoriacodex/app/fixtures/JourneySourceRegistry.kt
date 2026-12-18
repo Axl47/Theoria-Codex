@@ -1,5 +1,6 @@
 package com.theoriacodex.app.fixtures
 
+import com.theoriacodex.app.search.keptByMedia
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.RelatedPostsSourceAdapter
@@ -31,7 +32,8 @@ class JourneySourceRegistry(
     }
     override fun availableSources() = adapters.keys
     override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adapters[sourceKey]
-    override fun unifiedOrchestrator() = UnifiedSearchOrchestrator(adapters, annotateListing = annotateListing)
+    override fun unifiedOrchestrator() =
+        UnifiedSearchOrchestrator(adapters, annotateListing = annotateListing, keptByMedia = List<Post>::keptByMedia)
 
     private inner class FixtureAdapter(override val sourceKey: SourceKey, private val posts: List<Post>) :
         SourceAdapter, CreatorPostsSourceAdapter, RelatedPostsSourceAdapter {

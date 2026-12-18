@@ -8,6 +8,7 @@ import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -494,6 +495,22 @@ class UnifiedSearchOrchestratorTest {
         )
 
         assertEquals(listOf("inRange"), result.items.map { it.id.sourcePostId })
+    }
+
+    @Test
+    fun `an Animated search keeps the animated copy of a file whose still it leaves out (ADR 0011)`() = runTest {
+        val mirrored = "0123456789abcdef0123456789abcdef"
+        val still = post(SourceKey.DANBOORU, "still").copy(contentHash = mirrored)
+        val moving = post(SourceKey.GELBOORU, "moving").copy(contentHash = mirrored, isVideo = true)
+        val orchestrator = testOrchestrator(
+            listOf(still, moving).associate { it.id.source to FakeAdapter(it.id.source, supportedCapabilities(), listOf(it)) },
+            keptByMedia = { posts, query -> if (query.media == MediaFilter.ANIMATED) posts.filter(Post::isVideo) else posts },
+        )
+
+        val result = orchestrator.search(sampleQuery().copy(media = MediaFilter.ANIMATED), setOf(still.id.source, moving.id.source), emptyMap(), emptyMap())
+
+        assertEquals(listOf(moving.id), result.items.map { it.id })
+        assertEquals(emptyList<Post>(), result.folded)
     }
 
     @Test
