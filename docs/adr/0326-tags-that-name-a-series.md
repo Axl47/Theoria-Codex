@@ -1,0 +1,34 @@
+# 0326. A source marks the tags that name a series without changing their type
+
+Status: Accepted
+
+## Context
+
+"Find in Series" appears in a tag's long-press menu only for tags that name a series. Hitomi and nhentai type those tags as `SearchFacet.SERIES`. Danbooru sends its copyright tags as a separate list (`tag_string_copyright`) but they are ordinary tags. Retyping them as `SERIES` would take away what general tags can do: start or join a trail, be saved by long press, teach For You taste, cross sites in unified search, and sit in the info sheet's Tags group. The owner decided (#843) that series and character tags stay ordinary tags and only gain the action.
+
+## Decision
+
+- `PostTaxonomyTerm.namesSeries` marks a tag that names a series. Danbooru, Aibooru and Danbooru-style Custom Sites set it from `tag_string_copyright`; the tag keeps its facet, namespace and value.
+- `toSearchTerm()` drops the flag, so search, trails, taste, keys, grouping and saved tags see the same term as before.
+- `seriesTitleTerms` alone decides which of a post's tags name a series: facet `SERIES` or the flag, never the value `original`, which Danbooru uses for work with no series.
+- A tag chip that offers "Find in Series" opens a menu on long press, so on a chip that could be saved by long press, Save moves into that menu and stays among its accessibility actions.
+- Stored posts write the flag only when it is set, so records without it keep their bytes. Posts saved before this change gain it when the source returns them again, through the usual merge. Backups carry it; Codex share links leave it out.
+- Gelbooru-family sources would need a separate tag request to learn tag types, and Pixiv, Iwara, Paheal and KVS send no work category, so they set no flag. Character tags get no flag, since nothing reads one.
+
+## Consequences
+
+A new source that knows which tags name a series sets `namesSeries` and keeps the tag's own type. A feature that needs to know whether a tag names a series asks `seriesTitleTerms`, not the facet.
+
+## Applies to
+
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`: `PostTaxonomyTerm`
+- `core-sources/src/main/kotlin/com/theoriacodex/sources/danbooru/DanbooruSourceAdapter.kt`: `parsePost`
+- `core-data/src/main/kotlin/com/theoriacodex/data/storage/PostStorageRecords.kt`: `PostTaxonomyTermStorageRecord`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/SeriesTitleSearch.kt`: `seriesTitleTerms`, `seriesTitleActions`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/tags/PostTagActionSection.kt`: `PostTagChip`
+
+## Guarded by
+
+- `core-sources/src/test/kotlin/com/theoriacodex/sources/danbooru/DanbooruSourceAdapterTest.kt`: `copyright tags stay ordinary tags and are marked as naming a series (ADR 0326)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/tags/SeriesTitleSearchTest.kt`: `series facets and flagged tags name a series, the original placeholder never does (ADR 0326)`, `the series flag never reaches search, trails or taste (ADR 0326)`, `long-pressing an ordinary tag that names a series offers Find in Series and keeps Save (ADR 0326)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomPayloadGoldenTest.kt`: `a tag that names a series is stored with its flag, and a plain tag without one (ADR 0034, 0326)`
