@@ -84,16 +84,27 @@
 
 - A series page keeps its scroll position when you go back to it after Android closed the app in the background.
 - Returning to the Series tab, for example through a title search, no longer shows the new search text or listing choice above the previous results for a moment.
+- A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
+- A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
+- Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
+- Pausing or restarting a play-once GIF in that last-resort player no longer counts as finishing it, so the app no longer moves on by itself.
 - Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.
 - With a large Library, the Save button in the Viewer suggests a Codex for the first post you open about twice as fast, once the app has been running for a few seconds.
 - Leaving a large GIF while it is still jumping to another moment no longer makes the next GIF wait for that jump before it appears.
 - Opening a file from another app no longer freezes Theoria Codex while that app is slow to answer.
+- Saved and liked posts whose preview failed to load are tried again for Picture Tags, look-alikes and Search by description a day later, while charging on Wi-Fi, instead of only after the Library next changed.
+- Closing the app just as you save an edited saved search no longer leaves the old search's new-post count on it.
+- Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
+- Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
+- A site that answered "too many requests" is still left alone after Android closes the app in the background, until its wait is over, instead of being asked again as soon as the app reopens.
+- Saving a search that is already saved, from the search bar, now offers its saved name instead of renaming it to its tags.
 - More like this Codex: the first cards now come from the Codex instead of your usual interests.
 - More like this Codex says when For You's sources leave the Codex out, instead of "Not enough tags to match".
 - For You: a lane you set to Show less now has its own mark in Filters, and TalkBack says so, instead of looking like one cooled by skips.
 - Importing a backup from an older Aniyomi now brings its extension repos and names the anime sources you're missing.
 - With App Lock on, sharing a saved clip from its notification now asks for your fingerprint or screen lock first.
+- When you open a post from a search, the Save button in the Viewer suggests a Codex sooner: matching the search against a large Library takes less than half as long.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Videos in feeds go back to the higher quality the next time they start after you return to Wi-Fi, instead of staying on the data-saver version until scrolled away and reloaded.

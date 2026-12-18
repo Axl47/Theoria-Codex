@@ -14,7 +14,7 @@ import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.query.matchesIncludeTermGroups
+import com.theoriacodex.domain.query.IncludeTermMatcher
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import com.theoriacodex.domain.query.CapabilityExclusionReason
@@ -270,9 +270,8 @@ class UnifiedSearchOrchestrator(
                 adapter.search(branchQuery, branchToken)
             }
         }
-        val visibleByBranch = pages.withSearchMetadata(adapter).map { page ->
-            page.items.filter { post -> post.matchesIncludeTermGroups(query) }
-        }
+        val matcher = IncludeTermMatcher(query)
+        val visibleByBranch = pages.withSearchMetadata(adapter).map { page -> page.items.filter(matcher::matches) }
         val merged = mergeBranches(visibleByBranch, query.sort)
         val nextTokens = pages.map(Page<Post>::nextPageToken)
         Page(

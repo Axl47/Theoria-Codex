@@ -5,6 +5,7 @@ import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.UiRestoreRepository
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.data.repository.newPostsCheckDue
+import com.theoriacodex.data.repository.replayKey
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SortMode
@@ -18,32 +19,37 @@ class SavedSearchNewPostsChecker(
     suspend fun checkIfStale(nowEpochMs: Long, due: (SavedSearchEntry) -> Boolean = { true }) {
         val entries = savedSearches()
         val recent = entries.sortedByDescending { it.savedAtEpochMs }.take(MAX_CHECKED_SAVED_SEARCHES)
-        val saved = entries.mapTo(mutableSetOf()) { it.id }
         recent.mapConcurrent(concurrency = 2) { entry ->
-            if (!due(entry) || !claim(entry.id, saved, nowEpochMs)) return@mapConcurrent
+            if (!due(entry) || !claim(entry, nowEpochMs)) return@mapConcurrent
+            val query = entry.search.replayKey()
             val ids = firstPage(entry.newestFirst())?.map { it.id.markKey() }
             val arrivedAt = clock()
             val unchanged = savedSearches().any { it.id == entry.id && it.search == entry.search }
             store.updateSavedSearchNewPosts { state ->
                 when {
-                    state.attempts[entry.id] != nowEpochMs -> state
+                    state.attempts[entry.id] != nowEpochMs || state.queries[entry.id] != query -> state
                     !unchanged -> state.copy(attempts = state.attempts - entry.id)
                     ids == null -> state
                     else -> {
-                        val kept = state.marks.filterKeys { it in saved }
-                        state.copy(marks = kept + (entry.id to (kept[entry.id] ?: NewPostMarks()).checked(ids, arrivedAt) { it.substringBefore(':') }))
+                        val checked = (state.marks[entry.id] ?: NewPostMarks()).checked(ids, arrivedAt) { it.substringBefore(':') }
+                        state.copy(marks = state.marks + (entry.id to checked))
                     }
                 }
             }
         }
     }
 
-    private suspend fun claim(id: String, saved: Set<String>, nowEpochMs: Long): Boolean {
+    private suspend fun claim(entry: SavedSearchEntry, nowEpochMs: Long): Boolean {
+        val query = entry.search.replayKey()
         var claimed = false
         store.updateSavedSearchNewPosts { state ->
-            claimed = newPostsCheckDue(listOf(state.attempts[id]), nowEpochMs)
+            claimed = state.queries[entry.id].let { it == null || it == query } &&
+                newPostsCheckDue(listOf(state.attempts[entry.id]), nowEpochMs)
             if (!claimed) state
-            else state.copy(attempts = state.attempts.filterKeys { it in saved } + (id to nowEpochMs))
+            else state.copy(
+                attempts = state.attempts + (entry.id to nowEpochMs),
+                queries = state.queries + (entry.id to query),
+            )
         }
         return claimed
     }
@@ -59,8 +65,8 @@ suspend fun UiRestoreRepository.markSavedSearchPostsSeen(shown: Set<String>) {
     }
 }
 
-suspend fun UiRestoreRepository.resetSavedSearchNewPosts(id: String) {
-    updateSavedSearchNewPosts { state -> state.copy(attempts = state.attempts - id, marks = state.marks - id) }
+suspend fun UiRestoreRepository.followSavedSearchQueries(entries: List<SavedSearchEntry>) {
+    followSavedSearches(entries.associate { it.id to it.search.replayKey() })
 }
 
 const val MAX_CHECKED_SAVED_SEARCHES = 8

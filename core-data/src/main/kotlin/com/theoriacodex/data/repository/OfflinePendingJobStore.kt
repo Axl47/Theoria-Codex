@@ -9,12 +9,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 class OfflinePendingJobStore(private val file: File, private val store: AtomicJsonFileStore = AtomicJsonFileStore()) {
     suspend fun load(): Map<String, List<PostId>> = withContext(Dispatchers.IO) {
         if (!file.exists()) return@withContext emptyMap()
         require(file.length() <= 8L * 1024 * 1024) { "Offline queue is too large" }
-        val root = DurableJson.decodeFromString(OfflineQueueFile.serializer(), file.readText(Charsets.UTF_8))
+        val root = DurableJson.decodeFromString(serializer<OfflineQueueFile>(), file.readText(Charsets.UTF_8))
         require(root.version == 1)
         require(root.owners.size <= 200 && root.owners.sumOf { it.posts.size } <= 20_000)
         root.owners.associate { row ->
@@ -30,7 +31,7 @@ class OfflinePendingJobStore(private val file: File, private val store: AtomicJs
         val root = OfflineQueueFile(1, requests.map { (owner, posts) ->
             OfflineQueueOwner(owner, posts.distinct().map { id -> OfflineQueuePost(id.source.id, id.sourcePostId) })
         })
-        store.writeIntent(file, root, OfflineQueueFile.serializer(), maxBytes = 8 * 1024 * 1024)
+        store.writeIntent(file, root, serializer<OfflineQueueFile>(), maxBytes = 8 * 1024 * 1024)
     }
 }
 

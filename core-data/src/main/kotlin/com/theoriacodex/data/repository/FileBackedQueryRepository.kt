@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 class FileBackedQueryRepository private constructor(repository: QueryRepository) : QueryRepository by repository {
     constructor(
@@ -36,14 +37,14 @@ private fun fileBackedQueries(
         fileStore.read(
             file = storageFile,
             fallback = QueryStoreFile(),
-            serializer = QueryStoreFile.serializer(),
+            serializer = serializer<QueryStoreFile>(),
             logicalStore = "Saved searches",
             onRecovery = recoveryRegistry::record,
         )
     }
     val cell = FileStateCell(stored.queries.mapValues { (_, record) -> QueryStorageCodec.decode(record) }) { queries ->
         val payload = QueryStoreFile(queries = queries.mapValues { (_, query) -> QueryStorageCodec.encode(query) })
-        fileStore.write(storageFile, payload, QueryStoreFile.serializer())
+        fileStore.write(storageFile, payload, serializer<QueryStoreFile>())
     }
     return CellQueryRepository(cell)
 }

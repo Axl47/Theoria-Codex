@@ -9,13 +9,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.serializer
 
 fun loadSeedTagSuggestions(context: Context): Map<SourceKey, List<TagSuggestion>> =
     runCatching { context.assets.open("tag_store.json").bufferedReader().use { it.readText() } }
         .getOrNull()?.let(::parseSeedTagSuggestions).orEmpty()
 
 fun parseSeedTagSuggestions(body: String): Map<SourceKey, List<TagSuggestion>> {
-    val seed = runCatching { DurableJson.decodeFromString(TagSeedFile.serializer(), body) }.getOrNull() ?: return emptyMap()
+    val seed = runCatching { DurableJson.decodeFromString(serializer<TagSeedFile>(), body) }.getOrNull() ?: return emptyMap()
     return seed.sources.mapNotNull { (sourceName, entries) ->
         val source = SourceKey.parse(sourceName) ?: return@mapNotNull null
         val tags = (entries as? JsonArray).orEmpty().decodeEachOrSkip<TagSeedEntry>().mapNotNull { entry ->

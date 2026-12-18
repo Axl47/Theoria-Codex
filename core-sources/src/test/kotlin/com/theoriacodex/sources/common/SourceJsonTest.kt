@@ -16,7 +16,7 @@ class SourceJsonTest {
 
     @Test
     fun `unquoted keys, comments and apostrophe escapes are malformed (ADR 0054)`() {
-        listOf("""{a:1}""", """{'a':1}""", """/* c */ {}""", """{"a":"it\'s"}""").forEach { body ->
+        listOf("""{a:1}""", """{'a':1}""", """/* c */ {}""", """{"a":"it\'s"}""", "[1,]", """{"a":1,}""").forEach { body ->
             assertNull(body, parseJsonOrNull(body))
         }
     }
