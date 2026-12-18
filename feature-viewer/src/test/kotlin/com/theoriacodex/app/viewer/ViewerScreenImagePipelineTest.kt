@@ -471,16 +471,16 @@ class ViewerScreenImagePipelineTest {
     fun `horizontal swipe advances media pages before moving to next post`() {
         val nextMedia = viewerHorizontalSwipeTarget(
             currentPostIndex = 0,
-            currentMediaIndex = 1,
-            currentMediaCount = 3,
+            currentPage = 1,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 5,
             direction = ViewerHorizontalSwipeDirection.Next,
         )
         val nextPost = viewerHorizontalSwipeTarget(
             currentPostIndex = 0,
-            currentMediaIndex = 2,
-            currentMediaCount = 3,
+            currentPage = 2,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 5,
             direction = ViewerHorizontalSwipeDirection.Next,
@@ -494,16 +494,16 @@ class ViewerScreenImagePipelineTest {
     fun `horizontal swipe moves to previous post first page only from current first media page`() {
         val previousMedia = viewerHorizontalSwipeTarget(
             currentPostIndex = 1,
-            currentMediaIndex = 1,
-            currentMediaCount = 3,
+            currentPage = 1,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 4,
             direction = ViewerHorizontalSwipeDirection.Previous,
         )
         val previousPost = viewerHorizontalSwipeTarget(
             currentPostIndex = 1,
-            currentMediaIndex = 0,
-            currentMediaCount = 3,
+            currentPage = 0,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 4,
             direction = ViewerHorizontalSwipeDirection.Previous,
@@ -517,16 +517,16 @@ class ViewerScreenImagePipelineTest {
     fun `horizontal swipe has no target beyond stream edges`() {
         val beforeFirstPost = viewerHorizontalSwipeTarget(
             currentPostIndex = 0,
-            currentMediaIndex = 0,
-            currentMediaCount = 3,
+            currentPage = 0,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 0,
             direction = ViewerHorizontalSwipeDirection.Previous,
         )
         val afterLastPost = viewerHorizontalSwipeTarget(
             currentPostIndex = 1,
-            currentMediaIndex = 2,
-            currentMediaCount = 3,
+            currentPage = 2,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 0,
             direction = ViewerHorizontalSwipeDirection.Next,

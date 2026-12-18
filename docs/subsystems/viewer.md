@@ -35,6 +35,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
    their prefetch (`ViewerNavigationEffects`).
 6. Dismiss pops without suspending; the media returns to its card while both destinations stay alive, and a Back
    pressed meanwhile is held and replayed once the Viewer is gone.
+7. A settled media pager never selects; swipes commit through `ViewerSwipeController`. A pager page is a unit
+   (`ViewerUnits`), so code that holds a media index converts it.
 
 ## Invariants
 
@@ -236,7 +238,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `ViewerFrame.chromeVisible`, `ViewerControls`, `ViewerNavigationEffects`, `ViewerActivityClock`,
   `viewerKeepsScreenOn`, `viewerRendererEvents`, `ViewerImageRenderer`, `ViewerGifFrameRenderer`,
   `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerChapterCard`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
-  `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`,
+  `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`, `ViewerUnits`,
   `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
   `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,
   `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`, `ViewerChannelEffects`, `ViewerQueue`,
