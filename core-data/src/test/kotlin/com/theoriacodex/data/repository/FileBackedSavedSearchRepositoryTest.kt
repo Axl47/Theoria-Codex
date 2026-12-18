@@ -271,8 +271,10 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
 
     @Test
     fun `the replay key keeps term order and spelling, and reads the same between versions (ADR 0306)`() {
-        val search = RecentSearchEntry(Query(QueryMode.Source(SourceKey.PIXIV), listOf("a", "B"), emptyList(), SortMode.NEWEST, null, null), "h", 1)
-        fun including(vararg tags: String) = search.copy(query = Query(search.query.mode, tags.toList(), emptyList(), SortMode.NEWEST, null, null))
+        fun including(vararg tags: String) = RecentSearchEntry(
+            Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(tags.map { SearchTerm(it) }), "h", 1,
+        )
+        val search = including("a", "B")
 
         assertEquals(KEY_OF_A_AND_B, search.replayKey())
         assertFalse(including("B", "a").replayKey() == search.replayKey())
