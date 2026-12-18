@@ -45,7 +45,7 @@ internal fun UiDevice.completeFiveFeedJourney() {
     clickDescription("Search")
     requireMovingFeedPreviews("Search before creator")
     findObjects(By.res(MEDIA_PATTERN)).first().longClick()
-    clickText("Benchmark creator")
+    clickDescription("Open Benchmark creator's profile")
     exerciseCurrentFeed("Creator Profile")
     pressBack()
     clickDescription("Library")
