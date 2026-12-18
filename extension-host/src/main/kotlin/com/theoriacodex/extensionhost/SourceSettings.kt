@@ -34,15 +34,20 @@ class SourceSettings(private val context: Context, private val hook: SettingsHoo
         val listener = preference.onPreferenceChangeListener
         val accepted = listener?.onPreferenceChange(preference, value) != false
         if (!(if (accepted) editor else store.edit()).commit()) {
-            val now = store.all
-            store.edit().apply { (before.keys + now.keys).filter { before[it] != now[it] }.forEach { restore(it, before[it]) } }.commit()
+            putBack(before)
             if (accepted && shown != null && listener != null) {
-                val failure = runCatching { listener.onPreferenceChange(preference, shown) }.exceptionOrNull()
-                if (failure != null && failure.endsTheProcess()) throw failure
+                runCatching { listener.onPreferenceChange(preference, shown) }.exceptionOrNull()?.takeIf { it.fatalCause() != null }?.let { throw it }
+                putBack(before)
             }
             throw IOException("$key was not saved")
         }
         return accepted
+    }
+
+    private fun putBack(before: Map<String, Any?>) {
+        val now = store.all
+        val moved = (before.keys + now.keys).filter { before[it] != now[it] }
+        if (moved.isNotEmpty()) store.edit().apply { moved.forEach { restore(it, before[it]) } }.commit()
     }
 
     private val ExtensionSetting.shownValue: Any?

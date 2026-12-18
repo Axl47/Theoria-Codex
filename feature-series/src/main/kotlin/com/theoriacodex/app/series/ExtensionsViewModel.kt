@@ -133,8 +133,14 @@ class ExtensionsViewModel(
     fun change(id: String, sourceId: String, setting: ExtensionSetting) {
         save(
             write = { extensions.change(id, sourceId, setting) },
-            failed = { if (mutableState.value.openId == id) showSettings(id) { extensions.settings(id) } },
+            failed = { showSettings(id) { keepingShown(extensions.settings(id)) } },
         ) { settings -> showSettings(id) { settings } }
+    }
+
+    private fun keepingShown(listed: List<ExtensionSourceSettings>): List<ExtensionSourceSettings> {
+        val shown = mutableState.value.settings ?: return listed
+        val fresh = listed.associateBy { it.sourceId }
+        return shown.map { fresh[it.sourceId] ?: it } + listed.filter { new -> shown.none { it.sourceId == new.sourceId } }
     }
 
     fun notSavedShown() = mutableState.update { it.copy(notSaved = false) }
@@ -234,6 +240,7 @@ class ExtensionsViewModel(
     }
 
     private suspend fun showSettings(id: String, read: suspend () -> List<ExtensionSourceSettings>) {
+        if (mutableState.value.openId != id) return
         val settings = read()
         mutableState.update { if (it.openId == id) it.copy(settings = settings) else it }
     }

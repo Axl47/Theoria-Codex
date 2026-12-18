@@ -35,6 +35,8 @@ coroutine or, for a source setting, was discarded while the setting kept its new
 
 ## Consequences
 
+Amends [0280](0280-extension-work-boundary.md): a change no longer shares the listing's time budget.
+
 A write the user asked for can finish after the page is gone, so a slow extension load it waits behind keeps
 running too; a failure that late has no page left to report it, and the series page's sheet, whose view model
 outlives it, says so the next time it opens. A new setting write must go through `save`, or it loses both
@@ -47,7 +49,7 @@ shown value again, so it keeps what it saw until the app restarts.
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionsViewModel.kt`: `save`, `notSaved`, `notSavedShown`
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionsScreen.kt`: `ExtensionAnswers`, `NOT_SAVED`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/SourceSettings.kt`: `SourceSettings.change`
-- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionRegistry.kt`: `change`
+- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionRegistry.kt`: `change`, `listSettings`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionCatalog.kt`: `uninstall`
 
 ## Guarded by

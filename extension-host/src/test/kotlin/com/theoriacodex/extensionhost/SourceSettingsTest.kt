@@ -96,6 +96,7 @@ class SourceSettingsTest {
             assertThrows(IOException::class.java) { settings.change(data.copy(on = true)) }
 
             assertEquals(data, settings.list().single())
+            assertFalse(unwritable.contains("data"))
         }
     }
 

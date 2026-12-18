@@ -286,6 +286,15 @@ class ExtensionsViewModelTest {
 
         assertTrue(viewModel.state.value.notSaved)
         assertEquals(committedLate, viewModel.state.value.settings)
+
+        device.beforeWrite = {
+            device.stored = emptyList()
+            throw IOException("Source settings did not answer in time")
+        }
+        viewModel.change("/a.apk", "7", before)
+        advanceUntilIdle()
+
+        assertEquals(committedLate, viewModel.state.value.settings)
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.theoriacodex.domain.series.ExtensionChoiceStore
 import com.theoriacodex.domain.series.ExtensionChoices
 import com.theoriacodex.domain.series.ExtensionSetting
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,14 +22,14 @@ class ExtensionRegistrySettingsTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val store = context.getSharedPreferences("source_7", Context.MODE_PRIVATE)
     private val screenDelays = ArrayDeque<Long>()
-    private var changeDelay = 0L
+    private var change: () -> Unit = {}
 
     private val source = ConfigurableStub { screen ->
         screenDelays.removeFirstOrNull()?.let(Thread::sleep)
         screen.addPreference(
             SwitchPreferenceCompat(screen.context).apply {
                 key = "data"
-                onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ -> Thread.sleep(changeDelay); true }
+                onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ -> change(); true }
             },
         )
     }
@@ -56,10 +57,15 @@ class ExtensionRegistrySettingsTest {
     @Test
     fun `a source setting change that runs past its time is reported as not saved (ADR 0319)`() {
         runBlocking { registry.installed() }
-        changeDelay = LIMIT_MS + 500
+        val release = CountDownLatch(1)
+        change = { release.await() }
 
-        assertThrows(IOException::class.java) { runBlocking { registry.change("/a.apk", "custom_mihon_7", turnOn) } }
-        assertFalse(store.getBoolean("data", false))
+        try {
+            assertThrows(IOException::class.java) { runBlocking { registry.change("/a.apk", "custom_mihon_7", turnOn) } }
+            assertFalse(store.getBoolean("data", false))
+        } finally {
+            release.countDown()
+        }
     }
 
     @Test
