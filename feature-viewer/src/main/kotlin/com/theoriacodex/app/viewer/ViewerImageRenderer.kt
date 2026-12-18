@@ -46,6 +46,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import kotlin.math.roundToInt
 
 internal class ViewerImageSession {
     val loadedLocations = mutableSetOf<String>()
@@ -54,8 +55,6 @@ internal class ViewerImageSession {
 
     fun isAnimated(kind: ViewerMediaKind, media: ImageRef): Boolean = kind.animated && media !in stills
 }
-
-import kotlin.math.roundToInt
 
 @Composable
 internal fun ViewerImageRenderer(

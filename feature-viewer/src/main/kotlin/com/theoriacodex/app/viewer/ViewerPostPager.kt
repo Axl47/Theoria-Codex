@@ -233,33 +233,27 @@ private fun ViewerPostPage(
         if (mediaPage >= pageState.media.size) return@HorizontalPager ViewerChapterCardPage(
             postPage, mediaPage, frame, controls, dismissDrag, readReturnProgress, levelControls, host.onAction, pageTurn,
         )
-        val media = pageState.media[mediaPage].ref
-        val loadGeneration = pageState.media[mediaPage].loadGeneration
-        val key = ViewerMediaKey(post.id, mediaPage)
+        val shown = pageState.media[mediaPage]
+        val media = shown.ref
         val active = postPage == frame.navigation.currentIndex && unit == units.unitOf(frame.selection.mediaIndex) &&
             !controls.showsChapterCard(frame)
         ViewerMediaPage(
             post = post,
             media = media,
-            spread = units.partnerOf(unit)?.let { partner ->
-                ViewerSpread(
-                    host.rememberSpreadPartner(frame, post, pageState, partner, controls), spreadRatios(pageState, mediaPage, partner),
-                    pageTurn.mode.reversed,
-                )
-            },
+            spread = host.rememberSpread(frame, pageState, units.partnerOf(unit), pageTurn.mode.reversed, controls),
             returnProgress = if (active) readReturnProgress else restingReturnProgress,
             dismissDrag = dismissDrag.takeIf { active },
             mediaIndex = mediaPage,
             controls = viewerRendererControls(
-                frame, key, active, swipe.loadTarget?.let { it.postIndex == postPage && units.unitOf(it.mediaIndex) == unit } == true, loadGeneration,
+                frame, shown.key, active, swipe.loadTarget?.let { it.postIndex == postPage && units.unitOf(it.mediaIndex) == unit } == true, shown.loadGeneration,
                 expectedDurationMs = knownDurationMs?.takeIf { carriesPostDuration(post, media) },
             ),
-            events = host.rememberPageEvents(frame, key, loadGeneration, controls, post, media),
+            events = host.rememberPageEvents(frame, shown.key, shown.loadGeneration, controls, post, media),
             transform = viewerTransform,
             onTransformChanged = { viewerTransform.value = it },
             layout = ViewerMediaLayout(frame.mediaEdgeToEdge, frame.inPictureInPicture, frame.touchExplorationEnabled),
             videoOptions = host.rememberVideoOptions(
-                key, pageState.resolution, frame.uiState.controls.episode, frame.uiState.session, screen, quality, qualityHeight.takeIf { active }, config,
+                shown.key, pageState.resolution, frame.uiState.controls.episode, frame.uiState.session, screen, quality, qualityHeight.takeIf { active }, config,
                 next = frame.nextEpisodeAfter(postPage).takeIf { active },
             ),
             videoPositions = videoPositions,
@@ -278,17 +272,19 @@ private fun ViewerPostPage(
 }
 
 @Composable
-private fun ViewerScreenHost.rememberSpreadPartner(
+private fun ViewerScreenHost.rememberSpread(
     frame: ViewerFrame,
-    post: Post,
     pageState: ViewerPageState,
-    index: Int,
+    partner: Int?,
+    rightToLeft: Boolean,
     controls: ViewerControls,
-): ViewerSpreadPartner {
-    val media = pageState.media[index]
-    val key = ViewerMediaKey(post.id, index)
-    val events = rememberPageEvents(frame, key, media.loadGeneration, controls, post, media.ref)
-    return ViewerSpreadPartner(media.ref, key, events, media.loadGeneration)
+): ViewerSpread? {
+    if (partner == null) return null
+    val media = pageState.media[partner]
+    val key = ViewerMediaKey(pageState.post.id, partner)
+    val events = rememberPageEvents(frame, key, media.loadGeneration, controls, pageState.post, media.ref)
+    val shown = ViewerSpreadPartner(media.ref, key, events, media.loadGeneration)
+    return ViewerSpread(shown, spreadRatios(pageState, partner - 1, partner), rightToLeft)
 }
 
 private fun ViewerScreenConfig.shownPageLayout(postId: PostId, frame: ViewerFrame): PageLayout =
