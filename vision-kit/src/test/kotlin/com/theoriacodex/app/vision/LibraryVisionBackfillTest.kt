@@ -314,6 +314,34 @@ class LibraryVisionBackfillTest {
     }
 
     @Test
+    fun `videos on a host that is holding requests off are not read, keep their attempts and ask for another run (ADR 0094)`() = runBlocking {
+        val library = Library(listOf("held", "limited", "open").map(::post))
+        val heldIds = mutableSetOf("held")
+        val read = mutableListOf<String>()
+        val pictures = Pictures(
+            still = { Pattern.TOP.bitmap() },
+            plays = { true },
+            frames = {
+                read += it.id.sourcePostId
+                if (read == listOf("limited")) PostFrames.Unreachable.also { heldIds += "limited" } else PostFrames.Read(listOf(Pattern.LEFT.bitmap()))
+            },
+        )
+        val tagger = PictureTagger(readyStore(), library, pictures, scope, openModel = { _, _ -> PatternModel(mutableListOf()) })
+        drain(tagger)
+        val backfill = LibraryVisionBackfill(tagger, library, hot = { false }) { it.id.sourcePostId !in heldIds }
+
+        repeat(MAX_FRAME_ATTEMPTS + 1) { assertTrue(backfill.drainFrames()) }
+
+        assertEquals(listOf("limited", "open"), read)
+        assertEquals(VisionFrames.READ, library.vision("open").frames)
+        assertEquals(listOf("held", "limited").map { post(it).id }, library.signaturesAwaitingFrames())
+        heldIds.clear()
+        assertFalse(backfill.drainFrames())
+        assertEquals(listOf("limited", "open", "held", "limited"), read)
+        assertTrue(library.signaturesAwaitingFrames().isEmpty())
+    }
+
+    @Test
     fun `a device running warm stops the frame upgrade and asks for another run (ADR 0094)`() = runBlocking {
         val library = Library(listOf(post("video")))
         var warm = false

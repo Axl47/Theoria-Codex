@@ -7,6 +7,8 @@ import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostUnavailableException
 import kotlinx.coroutines.withTimeoutOrNull
 
 class MediaDurationAcquisitionEngine(
@@ -56,12 +58,14 @@ class MediaDurationAcquisitionEngine(
         var result: MediaDurationState = retryable(MediaDurationFailureReason.RATE_LIMITED)
         repeat(MAX_THROTTLED_ATTEMPTS) {
             pacer.awaitTurn(post.id.source)
-            result = withTimeoutOrNull(operationTimeoutMs) {
+            val attempt = withTimeoutOrNull(operationTimeoutMs) {
                 acquireWithinTimeout(post)
-            } ?: retryable(MediaDurationFailureReason.TIMEOUT)
+            } ?: Attempt(retryable(MediaDurationFailureReason.TIMEOUT))
+            result = attempt.state
             val throttled = result as? MediaDurationState.RetryableFailure
             if (throttled?.reason != MediaDurationFailureReason.RATE_LIMITED) return result
             pacer.onThrottled(post.id.source)
+            if (attempt.held) return result
         }
         return result
     }
@@ -75,7 +79,7 @@ class MediaDurationAcquisitionEngine(
         )
     }
 
-    private suspend fun acquireWithinTimeout(post: Post): MediaDurationState {
+    private suspend fun acquireWithinTimeout(post: Post): Attempt {
         return when (plan(post)) {
             DurationAcquisitionPlan.ProbeAuthoritativeMedia -> probe(post)
             DurationAcquisitionPlan.AskProvider -> acquireFromProvider(post)
@@ -84,41 +88,45 @@ class MediaDurationAcquisitionEngine(
         }
     }
 
-    private suspend fun acquireFromProvider(post: Post): MediaDurationState {
+    private suspend fun acquireFromProvider(post: Post): Attempt {
         traceRecorder.record(DurationTraceEvent.ProviderResolve)
         val result = runCatchingPreservingCancellation { resolveProviderDuration(post) }
             .getOrElse { error ->
-                val throttled = (error as? SourceAdapterException)?.reason == SourceFailureReason.RATE_LIMITED
-                return retryable(
-                    if (throttled) MediaDurationFailureReason.RATE_LIMITED else MediaDurationFailureReason.PROVIDER_FAILURE,
-                )
+                return if ((error as? SourceAdapterException)?.reason == SourceFailureReason.RATE_LIMITED) {
+                    Attempt(retryable(MediaDurationFailureReason.RATE_LIMITED), held = true)
+                } else {
+                    Attempt(retryable(MediaDurationFailureReason.PROVIDER_FAILURE))
+                }
             }
         return when (result) {
-            is DurationMetadataSourceResult.Known -> MediaDurationState.Known(
-                durationMs = result.durationMs,
-                provenance = MediaDurationProvenance.PROVIDER,
+            is DurationMetadataSourceResult.Known -> Attempt(
+                MediaDurationState.Known(durationMs = result.durationMs, provenance = MediaDurationProvenance.PROVIDER),
             )
             is DurationMetadataSourceResult.AuthoritativeMedia -> {
                 val probePost = post.copy(full = result.media, media = listOf(result.media))
                 if (authoritativeDurationProbeRef(probePost) == null) {
-                    MediaDurationState.Unsupported(MediaDurationUnsupportedReason.PROVIDER_UNSUPPORTED)
+                    Attempt(MediaDurationState.Unsupported(MediaDurationUnsupportedReason.PROVIDER_UNSUPPORTED))
                 } else {
                     probe(probePost)
                 }
             }
-            DurationMetadataSourceResult.Unsupported -> MediaDurationState.Unsupported(
-                MediaDurationUnsupportedReason.PROVIDER_UNSUPPORTED,
+            DurationMetadataSourceResult.Unsupported -> Attempt(
+                MediaDurationState.Unsupported(MediaDurationUnsupportedReason.PROVIDER_UNSUPPORTED),
             )
-            DurationMetadataSourceResult.RetryableFailure -> retryable(
-                MediaDurationFailureReason.PROVIDER_FAILURE,
-            )
+            DurationMetadataSourceResult.RetryableFailure -> Attempt(retryable(MediaDurationFailureReason.PROVIDER_FAILURE))
         }
     }
 
-    private suspend fun probe(post: Post): MediaDurationState {
+    private suspend fun probe(post: Post): Attempt {
         traceRecorder.record(DurationTraceEvent.Probe)
-        return runCatchingPreservingCancellation { probeDuration(post) }
-            .getOrElse { retryable(MediaDurationFailureReason.TRANSPORT_FAILURE) }
+        return runCatchingPreservingCancellation { Attempt(probeDuration(post)) }
+            .getOrElse { error ->
+                if (error is HostUnavailableException && error.kind == HostOutageKind.RATE_LIMITED) {
+                    Attempt(retryable(MediaDurationFailureReason.RATE_LIMITED), held = true)
+                } else {
+                    Attempt(retryable(MediaDurationFailureReason.TRANSPORT_FAILURE))
+                }
+            }
     }
 
     private fun retryable(reason: MediaDurationFailureReason): MediaDurationState.RetryableFailure {
@@ -128,6 +136,8 @@ class MediaDurationAcquisitionEngine(
         )
     }
 }
+
+private class Attempt(val state: MediaDurationState, val held: Boolean = false)
 
 internal const val DEFAULT_DURATION_ACQUISITION_TIMEOUT_MS = 12_000L
 private const val MAX_THROTTLED_ATTEMPTS = 3

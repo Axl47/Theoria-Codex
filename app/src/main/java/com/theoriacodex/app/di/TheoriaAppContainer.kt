@@ -24,8 +24,10 @@ import com.theoriacodex.app.media.OfflineMediaAcquisition
 import com.theoriacodex.app.media.OfflineMediaCoordinator
 import com.theoriacodex.app.media.SeriesHttpTransport
 import com.theoriacodex.app.media.PostDownloads
+import com.theoriacodex.app.media.PostMotion
 import com.theoriacodex.app.media.codexOfflineOwner
 import com.theoriacodex.app.media.pictureHashAt
+import com.theoriacodex.app.media.postMotion
 import com.theoriacodex.app.media.postPreviewImageCandidate
 import com.theoriacodex.app.series.ChapterPictures
 import com.theoriacodex.app.codex.LikesCodexSyncService
@@ -385,9 +387,15 @@ internal class DefaultTheoriaAppContainer(
     private val previewReachable: (Post) -> Boolean = { post ->
         postPreviewImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
     }
+    private val motionReachable: (Post) -> Boolean = { post ->
+        when (val motion = postMotion(post)) {
+            is PostMotion.Video -> !hostOutages.isRateLimited(motion.location)
+            else -> previewReachable(post)
+        }
+    }
     override val pictures = appPictures(
         appContext, httpClients.shared, visualSignatures, RoomDescriptionVectorRepository(contentDatabase), LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash),
-        pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable,
+        pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable, motionReachable,
         { activeLibraryScope(settingsRepository, codexRepository) }, durableStoreScope,
     )
     private val codexRepository: CodexRepository = contentRepository
