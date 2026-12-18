@@ -211,7 +211,7 @@ class PixivUgoiraExportTest {
     }
 
     @Test
-    fun `encoding a damaged cached archive does not use up the new download's wait (ADR 0300)`() = runIo {
+    fun `a slow encode of a damaged cached archive does not fail its new download (ADR 0300)`() = runIo {
         val host = ScriptedMediaHost(zip)
         val directory = temp.newFolder()
         var attempts = 0
@@ -263,6 +263,6 @@ class PixivUgoiraExportTest {
         const val SLOW_FRAME_MS = 500L
         const val FRAME_PADDING = 48 * 1024
         const val SLOW_BYTES_PER_SECOND = 160_000L
-        const val SLOW_IDLE_MS = 400L
+        const val SLOW_IDLE_MS = 600L
     }
 }
