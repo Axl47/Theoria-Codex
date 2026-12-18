@@ -30,14 +30,25 @@ class SourceSettings(private val context: Context, private val hook: SettingsHoo
             is ExtensionSetting.MultiChoice -> setting.values.takeIf { preference is MultiSelectListPreference }?.also { editor.putStringSet(key, it) }
         } ?: return false
         val before = store.all.toMap()
-        val accepted = preference.onPreferenceChangeListener?.onPreferenceChange(preference, value) != false
+        val shown = preference.toSetting()?.shownValue
+        val listener = preference.onPreferenceChangeListener
+        val accepted = listener?.onPreferenceChange(preference, value) != false
         if (!(if (accepted) editor else store.edit()).commit()) {
             val now = store.all
             store.edit().apply { (before.keys + now.keys).filter { before[it] != now[it] }.forEach { restore(it, before[it]) } }.commit()
+            if (accepted && shown != null) listener?.let { runCatching { it.onPreferenceChange(preference, shown) }.exceptionOrNull()?.takeIf(Throwable::endsTheProcess)?.let { fatal -> throw fatal } }
             throw IOException("$key was not saved")
         }
         return accepted
     }
+
+    private val ExtensionSetting.shownValue: Any?
+        get() = when (this) {
+            is ExtensionSetting.Toggle -> on
+            is ExtensionSetting.Text -> value
+            is ExtensionSetting.Choice -> value
+            is ExtensionSetting.MultiChoice -> values
+        }
 
     private fun SharedPreferences.Editor.restore(key: String, value: Any?): SharedPreferences.Editor = when (value) {
         null -> remove(key)

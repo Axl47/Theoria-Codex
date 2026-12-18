@@ -100,6 +100,25 @@ class SourceSettingsTest {
     }
 
     @Test
+    fun `a listener that took a change the store could not write is told the shown value again (ADR 0319)`() {
+        val seen = mutableListOf<Any?>()
+        val unwritable = FilePreferences(File(File.createTempFile("not-a-folder", null), "source_7.json"))
+        val settings = SourceSettings(context, SettingsHook({ unwritable }) { screen ->
+            screen.addPreference(
+                SwitchPreferenceCompat(screen.context).apply {
+                    key = "data"
+                    onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, value -> seen += value; true }
+                },
+            )
+        })
+        val data = settings.list().single() as ExtensionSetting.Toggle
+
+        assertThrows(IOException::class.java) { settings.change(data.copy(on = true)) }
+
+        assertEquals(listOf<Any?>(true, false), seen)
+    }
+
+    @Test
     fun `a change listener that returns false keeps the old value`() {
         val seen = mutableListOf<Any?>()
         val settings = settings { screen ->

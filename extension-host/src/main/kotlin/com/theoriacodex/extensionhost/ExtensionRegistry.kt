@@ -203,12 +203,15 @@ class ExtensionRegistry(
 
     override suspend fun change(id: String, sourceId: String, setting: ExtensionSetting): List<ExtensionSourceSettings> {
         val sources = locked { active[id].orEmpty() }
-        return withSettingsBudget { budget ->
-            val source = sources.firstOrNull { it.key.id == sourceId }
-            val hook = source?.settings
-            if (hook != null) budget.run("${source.name} settings") { settings(hook).change(setting) }.onFailure { if (it is IOException) throw it }
-            sources.mapNotNull { settingsOf(it, budget) }
+        val source = sources.firstOrNull { it.key.id == sourceId }
+        val hook = source?.settings
+        if (hook != null) {
+            when (val failure = withSettingsBudget { budget -> budget.run("${source.name} settings") { settings(hook).change(setting) } }.exceptionOrNull()) {
+                is IOException -> throw failure
+                is TimeoutException -> throw IOException("${source.name} settings did not answer in time", failure)
+            }
         }
+        return withSettingsBudget { budget -> sources.mapNotNull { settingsOf(it, budget) } }
     }
 
     private suspend fun <T> locked(block: suspend () -> T): T = withContext(Dispatchers.IO) {
