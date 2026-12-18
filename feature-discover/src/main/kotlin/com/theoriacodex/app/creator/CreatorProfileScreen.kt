@@ -246,13 +246,15 @@ private fun rememberCreatorFeed(
     val animatedOnly = fabRestoreState.animatedOnly
     val hideLiked = fabRestoreState.hideLiked
     val hideSaved = fabRestoreState.hideSaved
+    val hideWatched = fabRestoreState.hideWatched
     val durationMinBucket = fabRestoreState.durationMinBucket
     val durationMaxBucket = fabRestoreState.durationMaxBucket
-    val visibilityFilters = remember(animatedOnly, hideLiked, hideSaved, durationMinBucket, durationMaxBucket) {
+    val visibilityFilters = remember(animatedOnly, hideLiked, hideSaved, hideWatched, durationMinBucket, durationMaxBucket) {
         SearchVisibilityFilters(
             animatedOnly = animatedOnly,
             hideLiked = hideLiked,
             hideSaved = hideSaved,
+            hideWatched = hideWatched,
             animatedDurationRange = AnimatedDurationRange(minBucket = durationMinBucket, maxBucket = durationMaxBucket),
         )
     }
@@ -271,6 +273,7 @@ private fun creatorFilterLabels(fabRestoreState: FeedFabRestoreState, feed: Feed
     animatedDurationRangeLabel(feed.filters.animatedDurationRange).takeIf { feed.durationFilterActive },
     "Hide liked".takeIf { fabRestoreState.hideLiked },
     "Hide saved".takeIf { fabRestoreState.hideSaved },
+    "Hide watched".takeIf { fabRestoreState.hideWatched },
 )
 
 private fun clearCreatorFilters(
@@ -282,6 +285,7 @@ private fun clearCreatorFilters(
             animatedOnly = false,
             hideLiked = false,
             hideSaved = false,
+            hideWatched = false,
             durationMinBucket = AnimatedDurationRange.Full.normalizedMinBucket,
             durationMaxBucket = AnimatedDurationRange.Full.normalizedMaxBucket,
         ),
@@ -584,6 +588,9 @@ private fun CreatorFilterSheet(
             }
             FilterChoiceChip("Hide saved", fabRestoreState.hideSaved) {
                 onFabRestoreStateChange(fabRestoreState.copy(hideSaved = !fabRestoreState.hideSaved))
+            }
+            FilterChoiceChip("Hide watched", fabRestoreState.hideWatched) {
+                onFabRestoreStateChange(fabRestoreState.copy(hideWatched = !fabRestoreState.hideWatched))
             }
         }
         AnimatedDurationRangeControl(

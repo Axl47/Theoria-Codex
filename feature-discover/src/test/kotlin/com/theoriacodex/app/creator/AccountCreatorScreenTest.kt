@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import com.theoriacodex.app.creator.state.CreatorAction
 import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CreatorProfile
@@ -31,16 +32,22 @@ class AccountCreatorScreenTest {
     private val creator = CreatorProfile(SourceKey.GELBOORU, "Account", "42", uploadsQuery = "user:Account")
     private val feeds = listOf(AccountFeed.UPLOADS, AccountFeed.FAVORITES)
 
-    private fun show(state: CreatorUiState, actions: MutableList<CreatorAction> = mutableListOf()) {
+    private fun show(
+        state: CreatorUiState,
+        actions: MutableList<CreatorAction> = mutableListOf(),
+        marks: FeedMarks = FeedMarks.NONE,
+        filters: FeedFabRestoreState = FeedFabRestoreState(),
+    ) {
         compose.setContent {
             MaterialTheme {
                 CreatorProfileScreen(
                     state = state,
                     related = testRelatedShelf(),
-                    marks = FeedMarks.NONE,
+                    marks = marks,
                     onToggleLike = {},
                     onAction = { actions += it },
                     onOpenUrl = {},
+                    fabRestoreState = filters,
                 )
             }
         }
@@ -86,6 +93,14 @@ class AccountCreatorScreenTest {
         compose.onNodeWithText(accountHeaderText(SourceKey.GELBOORU, null).stats).assertIsDisplayed()
         compose.onNodeWithText("Uploads").assertDoesNotExist()
         compose.onNodeWithText("Follow").assertIsDisplayed()
+    }
+
+    @Test
+    fun `Hide watched hides the posts the user has watched`() {
+        val state = accountState(AccountDetails(uploadCount = 1))
+        show(state, marks = FeedMarks(watched = setOf(state.results.single().id)), filters = FeedFabRestoreState(hideWatched = true))
+
+        compose.onNodeWithText("No uploads match the current filters.").assertIsDisplayed()
     }
 
     @Test
