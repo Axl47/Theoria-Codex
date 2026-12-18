@@ -63,7 +63,7 @@ class ExtensionRegistrySettingsTest {
     @Test
     fun `a change that used most of the time still lists the extension's settings afterwards (ADR 0319)`() {
         runBlocking { registry.installed() }
-        screenDelays += listOf(LIMIT_MS * 2 / 3, LIMIT_MS / 2)
+        screenDelays += listOf(LIMIT_MS * 55 / 100, LIMIT_MS * 55 / 100)
 
         val listed = runBlocking { registry.change("/a.apk", "custom_mihon_7", turnOn) }
 

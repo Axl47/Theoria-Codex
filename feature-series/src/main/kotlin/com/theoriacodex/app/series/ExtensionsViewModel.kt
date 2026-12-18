@@ -131,18 +131,22 @@ class ExtensionsViewModel(
     }
 
     fun change(id: String, sourceId: String, setting: ExtensionSetting) {
-        save({ extensions.change(id, sourceId, setting) }) { settings -> showSettings(id) { settings } }
+        save(
+            write = { extensions.change(id, sourceId, setting) },
+            failed = { showSettings(id) { extensions.settings(id) } },
+        ) { settings -> showSettings(id) { settings } }
     }
 
     fun notSavedShown() = mutableState.update { it.copy(notSaved = false) }
 
-    private fun <T> save(write: suspend () -> T, then: suspend (T) -> Unit = {}) {
+    private fun <T> save(write: suspend () -> T, failed: suspend () -> Unit = {}, then: suspend (T) -> Unit = {}) {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val saved = try {
                 withContext(NonCancellable) { write() }
             } catch (failure: IOException) {
                 Diagnostics.report(LOG_AREA, "An extension setting could not be saved", failure)
                 mutableState.update { it.copy(notSaved = true) }
+                failed()
                 return@launch
             }
             then(saved)
