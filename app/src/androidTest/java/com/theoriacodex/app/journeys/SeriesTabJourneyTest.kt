@@ -1,6 +1,8 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -8,7 +10,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.theoriacodex.app.fixtures.series.FixtureSeries
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SeriesTabJourneyTest : SeriesJourneyFixture() {
@@ -50,15 +56,21 @@ class SeriesTabJourneyTest : SeriesJourneyFixture() {
         activate(about)
         val genre = compose.onNode(hasText("Fixture") and hasClickAction())
         waitFor("the expanded section offers the genre") { genre.isDisplayed() }
+        val unscrolled = genre.getBoundsInRoot().top
+        compose.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp(startY = centerY, endY = centerY - height / 8) }
+        val left = genre.getBoundsInRoot().top
+        assertTrue("the page scrolled", left < unscrolled)
         activate(genre)
         waitFor("the genre's results open") {
             compose.onNodeWithTag("Dedicated source header").isDisplayed() && compose.onNodeWithText(FixtureSeries.TITLE).isDisplayed()
         }
 
         pressSystemBack()
-        waitFor("Back returns to the series page as it was left") {
+        waitFor("Back returns to the series page") {
             genre.isDisplayed() && compose.onAllNodesWithTag("Dedicated source header").fetchSemanticsNodes().isEmpty()
         }
+        compose.waitForIdle()
+        assertEquals(left, genre.getBoundsInRoot().top)
     }
 
     private fun awaitOnly(title: String, without: String) {
