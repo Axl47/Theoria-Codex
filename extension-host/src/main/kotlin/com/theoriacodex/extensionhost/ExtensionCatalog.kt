@@ -236,7 +236,12 @@ class ExtensionCatalog(
     private suspend fun get(url: String): ByteArray = fetch(url, MAX_INDEX_BYTES) { readAtMost(it, MAX_INDEX_BYTES) }
 
     private suspend fun download(url: String, file: File) {
-        fetch(url, MAX_APK_BYTES) { input -> file.outputStream().use { output -> copyAtMost(input, output, MAX_APK_BYTES) } }
+        fetch(url, MAX_APK_BYTES) { input ->
+            file.outputStream().use { output ->
+                copyAtMost(input, output, MAX_APK_BYTES)
+                output.fd.sync()
+            }
+        }
     }
 
     private suspend fun <T> fetch(url: String, limit: Long, read: (InputStream) -> T): T = client.newCall(request(url)).awaitSuccess().use { response ->

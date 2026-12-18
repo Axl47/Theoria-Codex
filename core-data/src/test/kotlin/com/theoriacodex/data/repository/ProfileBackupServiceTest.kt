@@ -308,6 +308,8 @@ class ProfileBackupServiceTest {
         val settings = harness.settings.observeSettings().first()
         assertTrue(settings.cache.cacheFullImageOnSave)
         assertTrue(settings.oldSearchBar)
+        assertEquals(SeriesUpdateInterval.HOURS_6, settings.seriesUpdateInterval)
+        assertTrue(settings.checkUpdatesOnWifiOnly)
         assertEquals(CodexLibrarySort.NEWEST, settings.codexLibrarySort)
         assertEquals("profile-main", settings.activeProfileId)
     }
@@ -395,7 +397,7 @@ class ProfileBackupServiceTest {
         assertTrue(runCatching { harness.service.restore(corrupt.toString().toByteArray()) }.isFailure)
         assertFalse(harness.journal.exists())
         assertEquals(0, harness.store.merges)
-        repeat(MAX_SAVED_SEARCHES) { harness.pins.save("Pin $it", search().copy(queryHash = "hash-$it")) }
+        repeat(MAX_SAVED_SEARCHES) { harness.pins.save("Pin $it", search().let { base -> base.copy(query = base.query.withIncludeTermsAsRequired(listOf(SearchTerm("pin-$it")))) }) }
         assertTrue(runCatching { harness.service.restore(codec.encode(backup())) }.isFailure)
         assertFalse(harness.journal.exists())
         assertEquals(0, harness.store.merges)
@@ -654,6 +656,8 @@ internal fun backup(): ProfileBackup {
         listOf(CodexAutomaticTag(SourceKey.PIXIV, "cat"), CodexAutomaticTag(SourceKey.PIXIV, "dog")))
     val settings = AppSettings(
         oldSearchBar = true,
+        seriesUpdateInterval = SeriesUpdateInterval.HOURS_6,
+        checkUpdatesOnWifiOnly = true,
         codexLibrarySort = CodexLibrarySort.NEWEST,
         cache = CacheSettings(cacheFullImageOnSave = true),
         favoriteTagsByProfile = mapOf("profile-main" to listOf(FavoriteTagEntry(SourceKey.PIXIV, "cat"))),

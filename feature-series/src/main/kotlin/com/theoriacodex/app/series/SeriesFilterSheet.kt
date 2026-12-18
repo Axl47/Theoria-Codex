@@ -13,12 +13,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.triStateToggleable
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -43,7 +40,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.components.ExpandedBottomSheet
@@ -71,15 +67,12 @@ internal fun SeriesFilterSheet(
         }
         LazyColumn(Modifier.weight(1f, fill = false).padding(horizontal = 16.dp)) {
             item(key = "text") {
-                OutlinedTextField(
+                SeriesSearchField(
                     value = sheet.text,
                     onValueChange = { text -> onEdit { it.copy(text = text) } },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    placeholder = { Text("Search $sourceName") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                    placeholder = "Search $sourceName",
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    onSearch = onSearch,
                 )
             }
             val draft = sheet.draft

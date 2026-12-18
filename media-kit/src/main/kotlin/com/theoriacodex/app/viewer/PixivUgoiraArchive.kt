@@ -50,9 +50,20 @@ internal fun validateUgoiraArchive(
     }
 }
 
-internal fun checkUgoiraArchiveStructure(archive: File, specs: List<UgoiraFrameSpec>) {
+internal fun checkUgoiraArchiveStructure(archive: File, specs: List<UgoiraFrameSpec>) =
+    openCheckedUgoiraZip(archive, specs).close()
+
+internal fun openCheckedUgoiraZip(archive: File, specs: List<UgoiraFrameSpec>): ZipFile {
     validateArchiveEnvelope(archive, specs)
-    readingUgoiraZip { ZipFile(archive).use { zip -> checkEntries(zip, specs) } }
+    return readingUgoiraZip {
+        val zip = ZipFile(archive)
+        try {
+            zip.also { checkEntries(it, specs) }
+        } catch (error: Throwable) {
+            zip.close()
+            throw error
+        }
+    }
 }
 
 private fun checkEntries(zip: ZipFile, specs: List<UgoiraFrameSpec>): List<ZipEntry> {

@@ -102,7 +102,7 @@ internal class ViewerPrefetchCoordinator(
         media: ViewerMediaState,
     ) {
         val target = request.target
-        if (media.kind != ViewerMediaKind.GIF && prefetchLedger.isDownloaded(target)) {
+        if (media.kind == ViewerMediaKind.IMAGE && prefetchLedger.isDownloaded(target)) {
             workScope.launchSessionJob(lock, prefetchJobs, target, undispatched = true) {
                 awaitFirstMediaShown()
                 runPrefetch(session, request, media, MutableStateFlow(request.role))

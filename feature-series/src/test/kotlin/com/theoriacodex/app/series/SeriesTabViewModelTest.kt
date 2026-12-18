@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import androidx.lifecycle.SavedStateHandle
@@ -429,6 +430,7 @@ class SeriesTabViewModelTest {
         viewModel.filterFollowing("blue")
 
         viewModel.searchAllSources()
+        runCurrent()
         val state = viewModel.state.value
         assertEquals(Triple(SeriesView.BROWSE, "", "blue"), Triple(state.view, state.followingQuery, state.searchQuery))
         assertEquals("Results of both kinds show", null, state.kind)
@@ -476,7 +478,11 @@ class SeriesTabViewModelTest {
         viewModel.filterFollowing("saga")
         assertEquals(LibraryShow.NOT_STARTED, kept.options.show)
 
+        runCurrent()
+        assertEquals(SeriesKind.ANIME, viewModel.state.value.kind)
+
         viewModel.showAllFollowing()
+        runCurrent()
         val state = viewModel.state.value
         assertEquals(LibraryOptions(LibrarySort.TITLE.choice(), LibraryShow.ALL), kept.options)
         assertEquals(Triple(null, "", LibraryShow.ALL), Triple(state.kind, state.followingQuery, state.library.show))
@@ -511,6 +517,7 @@ class SeriesTabViewModelTest {
         assertEquals(listOf("/found", "/found2"), paged.series.map { it.id.address })
 
         viewModel.closeDedicatedSearch()
+        runCurrent()
         assertEquals(null, viewModel.state.value.dedicated)
         assertEquals(2, viewModel.state.value.search?.size)
     }

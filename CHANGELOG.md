@@ -4,6 +4,7 @@
 
 ### Added
 
+- Check on Wi-Fi only, under Check for updates in Settings, holds the background check for series, followed creators and saved searches until you are on an unmetered network.
 - Play next and Add to queue are in the post menu. Open Up next to change the order or remove posts. The Viewer thumbnails follow the queue, including posts from other sources. The queue lasts until the app closes.
 - Play in a Codex's actions, in a For You lane's menu, or when you hold a saved search, plays it hands-free: stills stay for five seconds, GIFs, animated WebP and ugoira loop for at least five seconds, and videos play through, every page of a multi-page post included. Anything that can't play is skipped, and it keeps going in picture-in-picture. Pausing, pressing the picture, swiping or Back stops it.
 - Holding a saved search's chip in Search offers Play too.
@@ -27,7 +28,7 @@
 - Filtering a Codex by tags also matches its posts' on-device Picture Tags, Pixiv's English tag translations and creator names, so sparsely tagged or Japanese-only Pixiv, Iwara and Custom Site posts can be found with English words.
 - Similar in Library: open the saved posts that look most like the one you're viewing, across every source, from the info sheet's More menu or by holding the Similar chip on a Trail.
 - The Similar chip now appears on every source once picture analysis is set up. When a source has no online Similar posts, or they fail to load, take too long or you're offline, it opens your closest saved look-alikes instead. A picture that hasn't been analysed yet may need a connection first.
-- Swipe through a Saved shelf's new posts with the swipe button in its heading, and use Sort unfiled on the Likes page to file liked posts that are in no Codex, with suggested Codices as drop targets. Both reuse Swipe, with Undo.
+- Swipe through a Saved shelf's new posts with the swipe button in its heading, and use Sort unfiled on the Likes page to file liked posts that are in no Codex, with suggested Codices as drop targets. Both reuse Swipe, with Undo. Swiping a like left there leaves it unfiled; it is not offered again until only such likes remain.
 - Library reopens your last section even when there are new posts. History shows up to three galleries, chapters or episodes in progress from the past two weeks. Hide one without losing your place, or tap it to resume.
 - Link a creator's profiles across sources from ⋮ › Linked profiles on a Creator page. A linked creator opens one page with their posts from every profile, follows and unfollows as one, and shows as one entry in Followed with one new-post count. Unlinking separates the profiles again, and links are kept in backups. The Share icon on a Creator page moved into the same ⋮ menu.
 - Download anime episodes from the Series page, the Following tab's hold menu and the download menu (Next 5 unwatched, All unwatched, All), at your Download quality, with the subtitle files the source offers. If one of the source's streams is down, the next one is used. A downloaded episode plays offline, even with its extension disabled, shows in Library › Offline storage as episodes offline, and counts in the storage chart.
@@ -45,7 +46,9 @@
 
 ### Changed
 
+- For You: after liking or saving many cards inside a focus, the Mix adds similar posts for the last three only, once you return to it, instead of for every one.
 - GIFs you scroll back to are loaded again far less often: up to 256 of them, 512 MB in all, stay on the phone, up from 64 and 128 MB.
+- Touching a gallery that will open on a saved video page starts connecting for that page, not only for its first one.
 - Saving a Pixiv animation as a video finishes faster, with the same picture and timing.
 - Hitomi searches that narrow results with several tags or excluded tags load each page faster.
 - Clearing History while a source filter is active now asks for confirmation before clearing all sources.
@@ -75,8 +78,27 @@
 ### Fixed
 
 - A site that answered "too many requests" is still left alone after Android closes the app in the background, until its wait is over, instead of being asked again as soon as the app reopens.
+- More like this Codex: the first cards now come from the Codex instead of your usual interests.
+- More like this Codex says when For You's sources leave the Codex out, instead of "Not enough tags to match".
+- For You: a lane you set to Show less now has its own mark in Filters, and TalkBack says so, instead of looking like one cooled by skips.
+- Importing a backup from an older Aniyomi now brings its extension repos and names the anime sources you're missing.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
+- Videos in feeds go back to the higher quality the next time they start after you return to Wi-Fi, instead of staying on the data-saver version until scrolled away and reloaded.
+- A video card that hits a passing video decoder error now starts playing again instead of staying on its still picture.
+- Posts brought back with Undo keep their picture tags and look-alike matches, instead of being downloaded and analysed again.
+- A Codex, Library search, Followed and Searches no longer flash "0" posts in their header while the length filter catches up with a changed list.
+- Adding a site no longer fails when one of the checks gets an answer too large to read.
+- Custom Sites whose redirects contain spaces or other unencoded characters load instead of failing.
+- Rule34Video posts and posts on similar video sites whose page lists very long titles or tags load instead of failing.
+- A Custom Site whose address contains an underscore can no longer redirect the app, with your API key, to a different site.
+- An extension that took too long to load is tried again when you open Settings › Extensions, instead of staying broken until the app restarts.
+- Shared series links now open for sources that identify series by a number or code.
+- Reading a series, a chapter whose cover fails to load is no longer looked up a second time while its pages are still on the way.
+- Dragging the timeline of a video that can't be previewed, such as a long WebM file without a length, says so at once instead of spinning for six seconds.
+- Seeing a new post in the Followed or Searches grid now clears its New mark in both, instead of leaving it new in the other one.
+- Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
+- A broken animated WebP thumbnail is downloaded again the next time you see it, instead of staying broken until the app’s image cache dropped it.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - New Hitomi searches no longer show newly uploaded galleries that have an excluded tag, or miss new ones with a second tag, after the app has been open for a while.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
@@ -121,6 +143,10 @@
 - A download that keeps failing for at least three days now stops retrying and is reported as failed. Before, it stayed queued forever. One that waits for an extension you turned off stays queued.
 - If the app closes in the middle of switching a series' source, the old source's downloads are now removed at the next start. Before, they stayed and kept taking up storage.
 - Codex covers in the Library appear and update sooner when you have many saved posts.
+- Adding a tag to a trail in landscape shows many suggestions at once instead of only one.
+- A Codex you're deleting no longer shows as "Saved in" on the Viewer's Save button, and can't take a quick save while the delete can still be undone.
+- Save suggestions learn from a save only when it succeeds, including one you leave before it finishes.
+- Save suggestions on a Viewer brought back after Android closed the app are ranked by your search again.
 
 ## [2.3.0] - 2026-12-05
 

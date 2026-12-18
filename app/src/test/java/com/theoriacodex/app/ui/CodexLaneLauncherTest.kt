@@ -26,7 +26,7 @@ class CodexLaneLauncherTest {
     private val launcher = CodexLaneLauncher(
         scope = scope,
         activeProfileId = { profile },
-        enabledSources = { listOf(SourceKey.GELBOORU) },
+        enabledSources = { listOf(SourceKey.GELBOORU, SourceKey.DANBOORU) },
         storedPosts = { codexId ->
             gates[codexId]?.await()
             check(!failStoredRead) { "read failed" }
@@ -37,11 +37,11 @@ class CodexLaneLauncherTest {
         showForYou = { showed++ },
     )
 
-    private fun request(codexId: String, displayed: List<Post>? = null) =
-        CodexLaneRequest("profile", codexId, codexId, displayed, selectedSourceIds = emptySet())
+    private fun request(codexId: String, displayed: List<Post>? = null, selected: Set<String> = emptySet()) =
+        CodexLaneRequest("profile", codexId, codexId, displayed, selectedSourceIds = selected)
 
-    private fun post(id: String, tag: String) = Post(
-        id = PostId(SourceKey.GELBOORU, id), preview = ImageRef(null, null, null), full = null, pageUrl = null, width = null, height = null,
+    private fun post(id: String, tag: String, source: SourceKey = SourceKey.GELBOORU) = Post(
+        id = PostId(source, id), preview = ImageRef(null, null, null), full = null, pageUrl = null, width = null, height = null,
         canonicalTags = listOf(tag), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     )
 
@@ -80,6 +80,20 @@ class CodexLaneLauncherTest {
         scope.runCurrent()
 
         assertEquals(listOf("Not enough tags to match"), toasts)
+        assertEquals(0, showed)
+    }
+
+    @Test
+    fun `a Codex whose sources For You leaves out says so instead of blaming its tags`() {
+        launcher.launch(request("codex", displayed = listOf(post("off", "tag", SourceKey.PIXIV))))
+        scope.runCurrent()
+        launcher.launch(request("codex", displayed = listOf(post("filtered", "tag")), selected = setOf(SourceKey.DANBOORU.id)))
+        scope.runCurrent()
+        launcher.launch(request("codex", displayed = listOf(post("untagged", "", SourceKey.PIXIV))))
+        scope.runCurrent()
+
+        val off = "This Codex's sources are off in For You"
+        assertEquals(listOf(off, off, "Not enough tags to match"), toasts)
         assertEquals(0, showed)
     }
 
