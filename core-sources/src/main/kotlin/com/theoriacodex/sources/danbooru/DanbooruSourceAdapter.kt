@@ -3,8 +3,6 @@ package com.theoriacodex.sources.danbooru
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.adapter.AnimatedSearchTerm
 import com.google.gson.Gson
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.adapter.AccountProfileSourceAdapter
 import com.theoriacodex.domain.adapter.CommentsSourceAdapter
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
@@ -38,7 +36,7 @@ import com.theoriacodex.sources.common.keysFor
 import com.theoriacodex.sources.common.longValue
 import com.theoriacodex.sources.common.mimeFromUrlOrExt
 import com.theoriacodex.sources.common.normalizeBooruTag
-import com.theoriacodex.sources.common.optionalJsonArray
+import com.theoriacodex.sources.common.objects
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.originUrlOrNull
 import com.theoriacodex.sources.common.parseJsonArray
@@ -52,6 +50,8 @@ import com.theoriacodex.sources.credentials.UserApiKey
 import com.theoriacodex.sources.credentials.UserApiKeyCredentialLookup
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.THEORIA_SOURCE_USER_AGENT
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 data class DanbooruSite(
     val source: SourceKey,
@@ -107,7 +107,7 @@ class DanbooruSourceAdapter(
 
     override suspend fun creatorFromLink(linkedId: String): CreatorProfile? = sourceCall {
         val response = request(path = "/tags.json", query = mapOf("limit" to "1", "search[name_matches]" to linkedId))
-        parseJsonArray(response, gson, site.label).firstOrNull()?.takeIf(JsonElement::isJsonObject)?.asJsonObject
+        (parseJsonArray(response, site.label).firstOrNull() as? JsonObject)
             ?.takeIf { it.intValue("category") == ARTIST_TAG_CATEGORY }
             ?.stringValue("name")?.let(::artistProfile)
     }
@@ -150,7 +150,7 @@ class DanbooruSourceAdapter(
             path = "/tags.json",
             query = mapOf("limit" to limit.coerceIn(1, 50).toString(), "search[order]" to "count"),
         )
-        parseJsonArray(response, gson, site.label).mapNotNull { parseTagSuggestion(it, "trending") }
+        parseJsonArray(response, site.label).mapNotNull { parseTagSuggestion(it, "trending") }
     }
 
     override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = sourceCall {
@@ -163,7 +163,7 @@ class DanbooruSourceAdapter(
                 "search[order]" to "count",
             ),
         )
-        parseJsonArray(response, gson, site.label).mapNotNull { parseTagSuggestion(it, "tag") }
+        parseJsonArray(response, site.label).mapNotNull { parseTagSuggestion(it, "tag") }
     }
 
     override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = sourceCall {
@@ -177,14 +177,14 @@ class DanbooruSourceAdapter(
                     "only" to "name,post_count",
                 ),
             )
-            parseJsonArray(response, gson, site.label).mapNotNull { parseTagSuggestion(it, "tag") }
+            parseJsonArray(response, site.label).mapNotNull { parseTagSuggestion(it, "tag") }
         }.mapNotNull { tag -> tag.count?.let { tag.text to it } }.toMap()
     }
 
     override suspend fun resolvePost(id: PostId): Post? = sourceCall {
         if (id.source != sourceKey) return@sourceCall null
-        val record = parseJsonObject(request(path = "/posts/${id.sourcePostId}.json"), gson, site.label)
-        if (record.has("id") && record.stringValue("file_url").isNullOrBlank()) {
+        val record = parseJsonObject(request(path = "/posts/${id.sourcePostId}.json"), site.label)
+        if ("id" in record && record.stringValue("file_url").isNullOrBlank()) {
             throw SourceAdapterException(SourceFailureReason.AUTH_REQUIRED, "${site.label} doesn't show this post to this account")
         }
         parsePost(record)
@@ -208,8 +208,8 @@ class DanbooruSourceAdapter(
                 "only" to DANBOORU_COMMENT_FIELDS,
             ),
         )
-        val records = parseJsonArray(response, gson, site.label)
-        val hasMore = records.size() >= DANBOORU_COMMENTS_PAGE_SIZE
+        val records = parseJsonArray(response, site.label)
+        val hasMore = records.size >= DANBOORU_COMMENTS_PAGE_SIZE
         val comments = records.mapNotNull { parseDanbooruComment(it, sourceKey, site.baseUrl) }
         CommentPage(
             comments = comments,
@@ -229,10 +229,10 @@ class DanbooruSourceAdapter(
                 "tags" to tags,
             ),
         )
-        val rawRecords = parseJsonArray(response, gson, site.label)
-        val records = rawRecords.mapNotNull { element -> element.takeIf(JsonElement::isJsonObject)?.asJsonObject }
+        val rawRecords = parseJsonArray(response, site.label)
+        val records = rawRecords.objects()
         val nextPageToken = when {
-            rawRecords.size() < PAGE_SIZE -> null
+            rawRecords.size < PAGE_SIZE -> null
             idCursor -> records.mapNotNull { it.longValue("id") }.minOrNull()?.let { "b$it" }
             else -> ((pageToken?.toIntOrNull() ?: 1) + 1).toString()
         }
@@ -247,7 +247,7 @@ class DanbooruSourceAdapter(
             query = query + DanbooruSite.authQuery(saved),
             headers = site.headers,
             providerMessage = { body ->
-                runCatching { parseJsonObject(body, gson, site.label) }.getOrNull()
+                runCatching { parseJsonObject(body, site.label) }.getOrNull()
                     ?.stringValue("message")?.trim()?.takeIf(String::isNotBlank)
             },
         )
@@ -285,7 +285,7 @@ class DanbooruSourceAdapter(
     }
 
     private fun parseTagSuggestion(raw: JsonElement, type: String): TagSuggestion? {
-        val obj = raw.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        val obj = raw as? JsonObject ?: return null
         val name = obj.stringValue("name")?.trim().orEmpty()
         if (name.isBlank()) return null
         return TagSuggestion(text = name, type = type, count = obj.intValue("post_count") ?: obj.intValue("count"))
@@ -317,9 +317,8 @@ private fun JsonObject.tagList(name: String): List<String> =
     stringValue(name)?.split(' ')?.filter(String::isNotBlank).orEmpty()
 
 private fun JsonObject.variantUrl(type: String): String? =
-    optionalJsonArray("variants")
-        ?.mapNotNull { it.takeIf(JsonElement::isJsonObject)?.asJsonObject }
-        ?.firstOrNull { it.stringValue("type") == type }
+    objects("variants")
+        .firstOrNull { it.stringValue("type") == type }
         ?.stringValue("url")
 
 private fun String.displayTag(): String = replace('_', ' ')

@@ -125,6 +125,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   players plays, and every lease starts at its requested item. [0119](../adr/0119-video-player-tuning.md)
 - A pooled feed player keeps its decoder across a rebind only on a settled feed, once ready and without an error;
   otherwise the slot stops and clears first. [0264](../adr/0264-feed-players-reuse-warm-decoders-across-rebinds.md)
+- A feed card and the Viewer retry the same decoder errors once; a card only while it plays.
+  [0301](../adr/0301-feed-card-decoder-retry.md)
 - An open Viewer stops every feed preview, so none holds a decoder, a download or a cache range the Viewer needs.
   [0264](../adr/0264-feed-players-reuse-warm-decoders-across-rebinds.md)
 - `viewerPlayback` is the one place the Viewer's player and prefetcher get a stream, so both use the same location,
@@ -172,7 +174,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   the archive's 429 and 5xx. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
 - A cached ugoira archive is discarded only on proof its bytes are bad, offline archives are never touched, and display
   frames decode to hardware bitmaps. [0112](../adr/0112-pixiv-ugoira-playback.md)
-- An MP4 export converts each ugoira frame once and holds it by repeats. [0300](../adr/0300-ugoira-mp4-export.md)
+- Ugoira exports decode and convert one frame at a time and publish only after MP4 finalization. [0300](../adr/0300-ugoira-mp4-export.md)
 - Viewer images decode to hardware bitmaps, and a tall page is bounded by the GPU's largest texture edge and 64 MiB.
   [0120](../adr/0120-viewer-image-decoding.md)
 
@@ -195,9 +197,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - `AppHttpClients`, `VideoPlaybackInfrastructure`, the pools, both spools and `MediaAdmission.shared` belong to the
   application and outlive any screen. The spool's slow work runs in its own scope, and every entry point that takes its
   state lock runs on the IO dispatcher, so the main thread never waits behind a directory listing.
-- Lock order: the spool's state lock, then its admission-transfer map, then admission's own lock. An entry's own lock
-  never nests with the state lock. A lease follows its role on the unconfined dispatcher, so a role change reaches
-  admission inside the batch that made it.
+- Lock order: the spool's state lock, its admission-transfer map, then admission's lock. An entry's own lock never nests
+  with the state lock. A lease follows its role unconfined, so a role change reaches admission inside its own batch.
 - The GIF frame index runs on the IO dispatcher and the decoder only on the Viewer's GIF render thread; the diagnostics
   log writes, reads and clears on one thread.
 - Speculative video transfers run in the infrastructure's scope and end with the demand for them; the newest grid on
@@ -205,10 +206,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 ## Saved data
 
-- Disposable and never backed up: Coil's image cache (512 MB), the shared video cache, the GIF spool (128 MiB, 64
+- Disposable and never backed up: Coil's image cache (512 MB), the shared video cache, the GIF spool (512 MiB, 256
   files, reused for a day) and the ugoira spool (512 MiB, 128 files) with its frame lists. A clear loses only downloads.
-- Spool part files are named by key, entry generation and transfer; a doomed file's modification time is set to 0 so no
-  later run adopts it.
+- Spool part files are named by key, entry generation and transfer; a doomed file is dated 0 so none is adopted later.
 - Offline ugoira copies keep the archive and its timing sidecar together; they are user data no clear touches.
 - Recent hosts sit in preferences, read lazily; the IPv6 judgement and the timing ring stay in memory. The diagnostics
   log and crash files are bounded and redacted, and stored lengths are only a cache.

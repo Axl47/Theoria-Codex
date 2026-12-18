@@ -52,7 +52,6 @@ import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.RelatedShelfBinding
 import com.theoriacodex.app.related.requestOrNull
-import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.tags.LocalPostTagSearchActions
@@ -171,7 +170,7 @@ private fun CodexDetailEntry(
                 restoreRegistry = shell.feedFabRestoreRegistry,
                 header = { SavedBackHeader { shell.navController.popBackStack() } },
                 onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
-                onOpenViewer = { codexId, posts, index -> shell.openCodexViewer(codexId, posts, index, SearchVisibilityFilters()) },
+                onOpenViewer = shell::openCodexViewer,
                 onOpenCodexActions = shell.overlays::openCollectionActions,
                 resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
                 onGoToSearch = { shell.showSearch() },
@@ -238,6 +237,7 @@ private fun CodexDetailContent(
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
+    val newPosts = rememberCollectionNewPostsSeen(shell.data, codexId)
     CodexDetailScreen(
         codexId = codexId,
         codexName = state.codex?.name,
@@ -247,7 +247,8 @@ private fun CodexDetailContent(
             onTopUpOffline = { shell.transfers.offline.makeAvailableOffline(codexId) },
         ),
         customHeader = virtualUi?.header,
-        onNewPostsSeen = newPostsSeenHandler(shell.data, codexId),
+        onNewPostsSeen = newPosts?.onSeen,
+        unreadPostIds = remember(newPosts, state.posts) { newPosts?.among(state.posts).orEmpty() },
         likedPostIds = state.likedPostIds,
         newPostIds = state.newPostIds,
         onToggleLike = liveOwner?.let { owner ->

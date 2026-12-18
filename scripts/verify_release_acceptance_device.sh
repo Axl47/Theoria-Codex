@@ -17,6 +17,12 @@ adb_run() {
   "${ADB:-adb}" -s "$serial" "$@"
 }
 
+# A force-stop's PACKAGE_RESTARTED broadcast cancels the package's jobs and notifications whenever it is delivered,
+# which on a freshly booted emulator can be seconds later, after the next launch has scheduled them.
+wait_for_broadcasts() {
+  adb_run shell am wait-for-broadcast-barrier --flush-broadcast-loopers --flush-application-threads > /dev/null
+}
+
 wait_for_process() {
   local pid=""
   local attempt
@@ -132,6 +138,7 @@ python3 "$script_directory/verify_device_apk.py" "$apk_path"
 
 serial="$(emulator_target)"
 readonly serial
+set_emulator_provider_access "$serial"
 adb_run install -r "$apk_path"
 
 package_dump="$(adb_run shell dumpsys package "$package_name")"
@@ -168,6 +175,7 @@ assert_minified_data_phase read
 
 trap 'finish_checks || true' EXIT
 adb_run shell am force-stop "$package_name"
+wait_for_broadcasts
 adb_run shell pm grant "$package_name" android.permission.POST_NOTIFICATIONS
 run_checks_phase seed
 assert_checks_phase open
