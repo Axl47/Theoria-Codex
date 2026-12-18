@@ -24,7 +24,8 @@ import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.FeatureDependencies
 import com.theoriacodex.app.di.SourceDependencies
 import com.theoriacodex.app.media.MediaDurationStates
-import com.theoriacodex.app.ui.rememberNewPostMarkers
+import com.theoriacodex.app.ui.newCards
+import com.theoriacodex.app.ui.rememberCardMarks
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.FeedFabRestoreState
@@ -142,11 +143,13 @@ private fun LiveCodexBoundary(
     val saved = remember(settings.followedCreators, searches, searchMarks) {
         savedMarks(settings.followedCreators, searches.mapNotNull { searchMarks.marks[it.id] })
     }
-    val newPostIds = rememberNewPostMarkers(data, codex.codexId, posts, feed.copies, live = followNewMarks) { saved }
+    val marks = rememberCardMarks(data, codex.codexId, feed.copies, live = followNewMarks) { saved }
+    val newPostIds = remember(posts, marks) { posts.newCards(marks) }
+    val newCount = remember(posts, marks) { marks.newCount(posts.map { it.id }) }
     content(CodexDetailDestinationState(
         codex = codex, items = emptyList(), posts = posts,
         activeProfile = settings.activeRecommendationProfile(), availableSources = available,
         resolveUnknownAnimatedDurations = settings.contentFilters.resolveUnknownAnimatedDurations,
-        loading = feed.loading || reloading, newPostIds = newPostIds, copies = feed.copies,
+        loading = feed.loading || reloading, newPostIds = newPostIds, newCount = newCount, copies = feed.copies,
     ))
 }

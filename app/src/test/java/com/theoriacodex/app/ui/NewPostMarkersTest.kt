@@ -198,6 +198,30 @@ class NewPostMarkersTest {
         }
     }
 
+    @Test
+    fun `a card the Viewer showed stays seen when a new copy folds into it later (ADR 0019)`() {
+        val data = graph.data
+        val copies = mutableStateOf(emptyMap<PostId, Set<PostId>>())
+        val cards = listOf(posts[0], posts[2])
+        runBlocking {
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf("search" to NewPostMarks(latestPostIds = posts.take(2).map { it.id.markKey() }, checkedAtEpochMs = 1)))
+            }
+        }
+        compose.setContent {
+            val navigation = rememberNavController()
+            if (show.value) NavHost(navigation, startDestination = "collection") {
+                composable("collection") { Collection(data, cards, copies.value) }
+            }
+        }
+        awaitText("new: a")
+        runBlocking { data.markViewedNewPost(posts[0], ViewerSession(posts, launchedFrom(SAVED_SEARCHES_CODEX_ID))) }
+        awaitText("new: none")
+        copies.value = mapOf(posts[0].id to setOf(posts[1].id))
+        compose.waitForIdle()
+        compose.onNodeWithText("new: none").assertExists()
+    }
+
     private suspend fun saveSearch(): String {
         val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
         return graph.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)).id
@@ -209,7 +233,7 @@ class NewPostMarkersTest {
     @Composable
     private fun Collection(data: DataDependencies, cards: List<Post> = posts, copies: Map<PostId, Set<PostId>> = emptyMap()) {
         val news = remember { data.uiRestoreRepository.observeSavedSearchNewPosts() }.collectAsState(null).value ?: return
-        val markers = rememberNewPostMarkers(data, SAVED_SEARCHES_CODEX_ID, cards, copies) {
+        val marks = rememberCardMarks(data, SAVED_SEARCHES_CODEX_ID, copies) {
             SavedMarks(
                 mapOf(SAVED_SEARCHES_CODEX_ID to news.marks.values.flatMapTo(mutableSetOf()) { it.newPostIds }),
                 news.marks.values.flatMapTo(mutableSetOf()) { it.seenPostIds },
@@ -220,7 +244,7 @@ class NewPostMarkersTest {
         val newPosts = requireNotNull(rememberCollectionNewPostsSeen(data, SAVED_SEARCHES_CODEX_ID, copies))
         SeenPostsEffect(grid, remember(newPosts) { newPosts.among(cards) }, newPosts.onSeen)
         Column {
-            Text("new: " + cards.filter { it.id in markers }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
+            Text("new: " + cards.filter { it.id in cards.newCards(marks) }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
             FeedGrid(feed, grid, footerMessage = null, modifier = Modifier.width(400.dp).height(500.dp), shelf = {}) { _, _ ->
                 Box(Modifier.height(400.dp))
             }

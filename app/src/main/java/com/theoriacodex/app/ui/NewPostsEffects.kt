@@ -16,7 +16,7 @@ import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
 import com.theoriacodex.app.codex.SavedMarks
 import com.theoriacodex.app.codex.markSavedSearchPostsSeen
-import com.theoriacodex.app.codex.savedMarks
+import com.theoriacodex.app.codex.savedNewPosts
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.statistics.statisticsCodexId
 import com.theoriacodex.app.viewer.ViewerSession
@@ -126,34 +126,28 @@ internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: Vie
 private class OpenedNewPosts(val marks: SavedMarks) : ViewModel()
 
 @Composable
-internal fun rememberNewPostMarkers(
+internal fun rememberCardMarks(
     data: DataDependencies,
     codexId: String,
-    posts: List<Post>,
     copies: Map<PostId, Set<PostId>>,
     live: Boolean = false,
     marksOnOpen: () -> SavedMarks,
-): Set<PostId> {
+): CardMarks {
     if (live) {
         val current = marksOnOpen()
-        return remember(posts, copies, current) { posts.newCards(CardMarks(copies, current.news[codexId].orEmpty(), current.seen)) }
+        return remember(codexId, copies, current) { CardMarks(copies, current.news[codexId].orEmpty(), current.seen) }
     }
     val opened = viewModel(key = "opened-new-posts:$codexId") { OpenedNewPosts(marksOnOpen()) }.marks
     val viewed = data.viewedNewPosts.collectAsStateWithLifecycle().value[codexId].orEmpty()
-    return remember(posts, copies, opened, viewed) {
-        posts.newCards(CardMarks(copies, opened.news[codexId].orEmpty() - viewed, opened.seen))
-    }
+    return remember(codexId, copies, opened, viewed) { CardMarks(copies, opened.news[codexId].orEmpty(), opened.seen + viewed) }
 }
 
-private fun List<Post>.newCards(marks: CardMarks): Set<PostId> = mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf(marks::isNew) }
+internal fun List<Post>.newCards(marks: CardMarks): Set<PostId> = mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf(marks::isNew) }
 
 internal fun newPostsCollection(context: ViewerLaunchContext?): String? = statisticsCodexId(context)?.takeIf { it in newPostCodexIds }
 
 @Composable
-internal fun rememberSavedNewPosts(data: DataDependencies): Map<String, Set<String>> = rememberSavedMarks(data).news
-
-@Composable
-internal fun rememberSavedMarks(data: DataDependencies): SavedMarks =
+internal fun rememberSavedNewPosts(data: DataDependencies): Map<String, Set<String>> =
     remember(data) {
         combine(
             data.settingsRepository.observeSettings(),
@@ -161,6 +155,6 @@ internal fun rememberSavedMarks(data: DataDependencies): SavedMarks =
             data.uiRestoreRepository.observeSavedSearchNewPosts(),
         ) { settings, searches, news ->
             val saved = searches.mapTo(mutableSetOf()) { it.id }
-            savedMarks(settings.followedCreators, news.marks.filterKeys { it in saved }.values)
+            savedNewPosts(settings.followedCreators, news.marks.filterKeys { it in saved }.values)
         }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(SavedMarks()).value
+    }.collectAsStateWithLifecycle(emptyMap()).value

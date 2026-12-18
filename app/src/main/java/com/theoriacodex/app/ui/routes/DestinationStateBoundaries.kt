@@ -122,6 +122,7 @@ internal data class CodexDetailDestinationState(
     val loading: Boolean = false,
     val likedPostIds: Set<PostId> = emptySet(),
     val newPostIds: Set<PostId> = emptySet(),
+    val newCount: Int = 0,
     val copies: Map<PostId, Set<PostId>> = emptyMap(),
 )
 

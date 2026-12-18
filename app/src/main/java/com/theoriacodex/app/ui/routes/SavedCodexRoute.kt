@@ -52,14 +52,12 @@ import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
 import com.theoriacodex.app.codex.filterCodexCollectionPosts
 import com.theoriacodex.app.codex.newFirst
 import com.theoriacodex.app.ui.components.newPostsLabel
-import com.theoriacodex.app.ui.rememberSavedMarks
+import com.theoriacodex.app.ui.rememberSavedNewPosts
 import com.theoriacodex.app.ui.ReportLaunchContent
 import com.theoriacodex.data.repository.followedUnitCount
 import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.codex.savedCollectionFilters
 import com.theoriacodex.app.codex.savedCodexChildren
-import com.theoriacodex.app.codex.CardMarks
-import com.theoriacodex.app.codex.SavedMarks
 import com.theoriacodex.app.codex.visibility
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.di.DataDependencies
@@ -114,8 +112,7 @@ internal fun SavedCodexRoute(
     val likesId = likesCodexIdForProfile(profileId)
     val likesCount = rememberRetained("likes:$profileId") { data.likesRepository.observeLikedPostIds(profileId) }.value?.size ?: return
     val counts = mapOf(likesId to likesCount, FOLLOWED_CODEX_ID to settings.followedUnitCount(), SAVED_SEARCHES_CODEX_ID to searches.size)
-    val marks = rememberSavedMarks(data)
-    val news = marks.news
+    val news = rememberSavedNewPosts(data)
     val scroll = rememberLazyListState()
     val children = remember(likesId, news) { savedCodexChildren(likesId).newFirst(news) }
     val shelfIds = remember(children) { children.map { ViewerReturnShelfId.Saved(it.codexId) } }
@@ -127,7 +124,7 @@ internal fun SavedCodexRoute(
             SavedShelfColumn(shelfIds, scroll) {
                 children.forEach { child ->
                     item(key = child.codexId) {
-                        SavedCodexShelf(child, counts.getValue(child.codexId), marks, data, sources, features, restoreRegistry, { scroll.isScrollInProgress },
+                        SavedCodexShelf(child, counts.getValue(child.codexId), data, sources, features, restoreRegistry, { scroll.isScrollInProgress },
                             SavedShelfActions({ onOpenCodex(child.codexId) }, { onOpenCodexActions(child.codexId) },
                                 { onMoreLike(child.codexId, child.name, it) }, { posts, position, filters, copies -> onOpenViewer(child.codexId, posts, position, filters, copies) }, resolvePost, onGoToSearch,
                                 { owner -> liveOwners[child.codexId] = owner }))
@@ -168,7 +165,6 @@ private class SavedShelfActions(
 private fun SavedCodexShelf(
     child: Codex,
     count: Int,
-    marks: SavedMarks,
     data: DataDependencies,
     sources: SourceDependencies,
     features: FeatureDependencies,
@@ -182,7 +178,7 @@ private fun SavedCodexShelf(
         factory = MediaDurationRouteViewModel.factory(features.mediaDurationCoordinator, "saved:${child.codexId}"))
     val durationStates by owner.states.collectAsStateWithLifecycle()
     CodexDetailDestinationStateBoundary(child.codexId, sort, data, sources, features, restore, durationStates, followNewMarks = true) { state ->
-        SavedCodexSection(state, child.codexId, child.name, count, marks, restore, sort,
+        SavedCodexSection(state, child.codexId, child.name, count, restore, sort,
             owner, durationStates, sources, parentScrolling, actions)
     }
 }
@@ -193,7 +189,6 @@ private fun SavedCodexSection(
     id: String,
     title: String,
     count: Int,
-    marks: SavedMarks,
     restore: FeedFabRestoreState,
     sort: CodexSortMode,
     owner: MediaDurationRouteViewModel,
@@ -207,11 +202,9 @@ private fun SavedCodexSection(
     val metadata = rememberDurationFilterMetadata(state.posts, durationStates, !filters.animatedDurationRange.isFullRange)
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     val feed = liveOwner?.state?.collectAsStateWithLifecycle()?.value
-    val copies = feed?.copies.orEmpty()
-    val cardMarks = remember(copies, marks, id) { CardMarks(copies, marks.news[id].orEmpty(), marks.seen) }
-    val posts = remember(state.posts, filters, metadata.knownDurationMsByPostId, cardMarks) {
+    val posts = remember(state.posts, filters, metadata.knownDurationMsByPostId, state.newPostIds) {
         filterCodexCollectionPosts(state.posts, filters, metadata.knownDurationMsByPostId)
-            .sortedByDescending { cardMarks.isNew(it.id) }
+            .sortedByDescending { it.id in state.newPostIds }
     }
     SideEffect { owner.onFilterChanged(!filters.animatedDurationRange.isFullRange || sort.usesDuration) }
     val cardWidth = POST_SHELF_CARD_WIDTH
@@ -231,12 +224,11 @@ private fun SavedCodexSection(
     )
     var menuPost by remember { mutableStateOf<Post?>(null) }
     val triage = LocalTriageOpener.current
-    val swipeNew = remember(triage, id, posts, cardMarks) {
-        val unread = posts.filter { cardMarks.isNew(it.id) }
+    val swipeNew = remember(triage, id, posts, state.newPostIds, state.copies) {
+        val unread = posts.filter { it.id in state.newPostIds }
         if (unread.isEmpty()) null
-        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread, copies = copies)) })
+        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread, copies = state.copies)) })
     }
-    val newCount = remember(state.posts, cardMarks) { cardMarks.newCount(state.posts.map { it.id }) }
     val openActions = rememberShelfActionsOpener(liveOwner != null, posts, actions)
     ViewerReturnShelf(ViewerReturnShelfId.Saved(id), postIds, row) {
         PostShelfSection(title, count, posts, state.loading, feed?.shelfFailure(),
@@ -244,13 +236,13 @@ private fun SavedCodexSection(
             icon = savedCodexChildIcon(id),
             countSuffix = savedCodexCountSuffix(id, count),
             onMore = openActions,
-            highlight = newPostsLabel(newCount), onSwipe = swipeNew) {
+            highlight = newPostsLabel(state.newCount), onSwipe = swipeNew) {
             LazyRow(state = row, modifier = Modifier.height(rowHeight), contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(posts, key = { _, post -> "${post.id.source.id}:${post.id.sourcePostId}" }) { index, post ->
                     Box(Modifier.width(cardWidth)) {
                         FeedPostCard(post = post, environment = cards,
-                            onClick = { actions.openViewer(posts, index, filters.visibility(), copies) }, onLongPress = { menuPost = post },
+                            onClick = { actions.openViewer(posts, index, filters.visibility(), state.copies) }, onLongPress = { menuPost = post },
                             showSourceBadge = true, showTitle = false,
                             mediaAspectRatio = POST_SHELF_MEDIA_ASPECT_RATIO)
                     }
