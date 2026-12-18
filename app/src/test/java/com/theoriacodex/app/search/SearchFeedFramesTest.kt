@@ -253,7 +253,7 @@ class SearchFeedFramesTest {
 
     @Test fun `a restore beyond the loaded range asks for a page and lands in the frame the page arrives`() {
         state = searchState(posts.take(8)).copy(
-            restoration = SearchRestorationUiState.Restored(false, SearchScrollState(9, 0), 1L),
+            restoration = SearchRestorationUiState.Restored(SearchScrollState(9, 0), 1L),
         )
         show(withGrid = true)
         assertEquals(listOf(SearchAction.LoadNextPage), actions.toList())
@@ -294,7 +294,7 @@ class SearchFeedFramesTest {
                     rememberSearchScrollAndPaging(state, feed, grid, resolveUnknownAnimatedDurations = true) { action ->
                         actions += action
                         if (action is SearchAction.ScrollRestorationApplied) {
-                            state = state.copy(restoration = SearchRestorationUiState.Restored(false))
+                            state = state.copy(restoration = SearchRestorationUiState.Restored())
                         }
                     }
                 }
@@ -333,7 +333,7 @@ class SearchFeedFramesTest {
 
     private fun searchState(results: List<Post>) = SearchUiState(
         content = SearchContentUiState(results = results, hasExecutedSearch = true, canLoadMore = true),
-        restoration = SearchRestorationUiState.Restored(false),
+        restoration = SearchRestorationUiState.Restored(),
     )
 
     private companion object {

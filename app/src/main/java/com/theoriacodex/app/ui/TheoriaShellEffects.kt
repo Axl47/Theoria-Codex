@@ -42,7 +42,6 @@ import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.settings.SettingsEffect
 import com.theoriacodex.app.ui.components.MutationFeedbackHost
 import com.theoriacodex.app.ui.routes.CollectRouteEffects
-import com.theoriacodex.app.ui.routes.PixivAuthorizationCallbackEffect
 import com.theoriacodex.app.viewer.ViewerHostActivity
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -88,6 +87,8 @@ internal fun ShellStartupEffects(shell: TheoriaShell) {
         appShellOwner.effects.collect { effect ->
             when (effect) {
                 is AppShellEffect.UpdateFailed -> shell.toast(effect.message)
+                is AppShellEffect.SignInFinished ->
+                    shell.owners.settings.onAction(SettingsAction.PixivCallbackCompleted(effect.errorMessage))
             }
         }
     }
@@ -117,7 +118,7 @@ internal fun ShellIncomingUriEffects(
     val appShellOwner = shell.appShellOwner
     LaunchedEffect(incomingUri) {
         val uri = incomingUri ?: return@LaunchedEffect
-        shell.deliveries.accept(uri.toString(), shell.sources.pixivAuthController.isAuthorizationCallback(uri))
+        shell.deliveries.accept(uri.toString())
         onIncomingUriConsumed(uri)
     }
     val unclassified = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.UNCLASSIFIED }
@@ -125,13 +126,15 @@ internal fun ShellIncomingUriEffects(
         val pending = unclassified ?: return@LaunchedEffect
         appShellOwner.classifyIncomingUri(pending) { isCodexImportUri(appContext, pending.value.toUri()) }
     }
-    val pendingPixivCallback = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK }
-    PixivAuthorizationCallbackEffect(
-        pending = pendingPixivCallback,
-        sources = shell.sources,
-        onConsumed = { pending -> appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending)) },
-        onCompleted = { failure -> shell.owners.settings.onAction(SettingsAction.PixivCallbackCompleted(failure)) },
-    )
+    LaunchedEffect(appShellOwner) {
+        val sources = shell.sources
+        appShellOwner.completeSignIns(sources.accounts.recoveryState) { callback ->
+            sources.pixivAuthController.completeSignIn(callback.toUri())
+        }
+    }
+    LaunchedEffect(appShellOwner) {
+        appShellOwner.pendingSignIn.collect { shell.owners.settings.onAction(SettingsAction.PixivSignInPending(it != null)) }
+    }
     val pendingCodexImport = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.CODEX_IMPORT }
     LaunchedEffect(pendingCodexImport) {
         pendingCodexImport?.let(shell.deliveries::openFile)

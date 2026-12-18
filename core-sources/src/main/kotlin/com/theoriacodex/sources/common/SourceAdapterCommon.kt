@@ -1,5 +1,6 @@
 package com.theoriacodex.sources.common
 
+import com.theoriacodex.sources.http.isRateLimitHold
 import com.google.gson.Gson
 import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.sources.http.HostOutageKind
@@ -66,9 +67,9 @@ internal fun sourceNetworkFailure(siteLabel: String, error: IOException): Nothin
     networkFailure("$siteLabel request failed", error)
 
 internal fun networkFailure(message: String, error: IOException): Nothing {
-    val unavailable = error as? HostUnavailableException
+    val unavailable = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HostUnavailableException>().firstOrNull()
     throw SourceAdapterException(
-        reason = if (unavailable?.kind == HostOutageKind.RATE_LIMITED) SourceFailureReason.RATE_LIMITED else SourceFailureReason.NETWORK,
+        reason = if (error.isRateLimitHold) SourceFailureReason.RATE_LIMITED else SourceFailureReason.NETWORK,
         message = unavailable?.message ?: message,
         cause = error,
     )

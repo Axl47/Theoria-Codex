@@ -1,9 +1,11 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import android.graphics.Bitmap
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -14,9 +16,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +28,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -158,6 +163,34 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
+    fun `a saved copy whose frame does not decompress plays from a fresh download and is left as it is (ADR 0239)`() = runIo {
+        val good = frameZip("0001.png", "0002.png", layout = ZipLayout.SIZED_DEFLATED)
+        val broken = good.copyOf().also { it[(firstFrameEnd(good) + 30 + "0002.png".length).toInt()] = 0x07 }
+        val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
+            writeBytes(broken)
+            writeUgoiraFrameMetadata(this, listOf(UgoiraFrameSpec("0001.png", 50), UgoiraFrameSpec("0002.png", 50)))
+        }
+        val host = ScriptedMediaHost(good).apply { holdWholeAfter = 0 }
+        val client = temporaryFolder.fixtureClient(host = host, frames = framesJson("0001.png", "0002.png"), offlineArchiveLookup = { saved })
+
+        val playbacks = mutableListOf<UgoiraPlayback>()
+        val collecting = launch { client.observeLoad("saved", UgoiraSizeBucket.CARD).collect { playbacks += it.getOrThrow() } }
+        awaitUntil { host.heldBodies.get() == 1 && playbacks.isNotEmpty() }
+        val fromCopy = playbacks.last()
+        assertEquals(1, fromCopy.frames.size)
+        host.release()
+        collecting.join()
+
+        val playback = playbacks.last()
+        assertTrue(playback.isComplete)
+        assertEquals(2, playback.frames.size)
+        assertNotSame(fromCopy.frames.first().bitmap, playback.frames.first().bitmap)
+        assertEquals(playback, client.cached("saved", UgoiraSizeBucket.CARD))
+        assertEquals(1, host.wholeRequests)
+        assertEquals(broken.toList(), saved.readBytes().toList())
+    }
+
+    @Test
     fun `a saved offline copy whose stored frame has a flipped byte still samples, as it did before ADR 0239`() = runIo {
         val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
             writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
@@ -220,6 +253,41 @@ class PixivUgoiraArchiveCacheTest {
         assertEquals(saved.readBytes().toList(), copy.readBytes().toList())
         assertNotNull(readUgoiraFrameMetadata(copy))
         assertEquals(0, host.requests.size)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a saved or cached archive the tagger cannot sample is final, and a damaged saved copy samples a fresh download (ADR 0107)`() = runIo {
+        val oversized = buildZip(listOf(ZipPart("0001.png", ByteArrayOutputStream().also { output ->
+            Bitmap.createBitmap(1, 9_000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, output)
+        }.toByteArray())))
+        fun saved(bytes: ByteArray) = File(temporaryFolder.newFolder(), "animation.zip").apply {
+            writeBytes(bytes)
+            writeUgoiraFrameMetadata(this, listOf(UgoiraFrameSpec("0001.png", 50)))
+        }
+        val budget = NetworkBudget(maxBytes = 1L shl 20)
+
+        val savedOversized = saved(oversized)
+        val savedHost = ScriptedMediaHost(frameZip("0001.png"))
+        val savedClient = temporaryFolder.fixtureClient(host = savedHost, offlineArchiveLookup = { savedOversized })
+        assertEquals(FrameSample.Unreadable, savedClient.sampleFrames("saved", count = 1, sizePx = 2, budget))
+        assertEquals(0, savedHost.requests.size)
+
+        val directory = temporaryFolder.newFolder()
+        val cachedHost = ScriptedMediaHost(oversized)
+        val cachedClient = temporaryFolder.fixtureClient(directory, host = cachedHost)
+        assertTrue(cachedClient.warmArchive("cached"))
+        assertEquals(FrameSample.Unreadable, cachedClient.sampleFrames("cached", count = 1, sizePx = 2, budget))
+        assertEquals(1, cachedHost.wholeRequests)
+        assertEquals(1, directory.spoolFiles().size)
+
+        val unreadable = frameZip("0001.png", layout = ZipLayout.SIZED_DEFLATED).also { it[30 + "0001.png".length] = 0x07 }
+        val savedDamaged = saved(unreadable)
+        val damagedHost = ScriptedMediaHost(frameZip("0001.png"))
+        val damagedClient = temporaryFolder.fixtureClient(host = damagedHost, offlineArchiveLookup = { savedDamaged })
+        assertTrue(damagedClient.sampleFrames("damaged", count = 1, sizePx = 2, budget) is FrameSample.Frames)
+        assertEquals(1, damagedHost.wholeRequests)
+        assertEquals(unreadable.toList(), savedDamaged.readBytes().toList())
     }
 
     @Test

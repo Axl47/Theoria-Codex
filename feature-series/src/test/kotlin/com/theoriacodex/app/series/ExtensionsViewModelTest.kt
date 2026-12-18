@@ -417,8 +417,9 @@ internal class FakeSeriesExtensions(var listed: List<InstalledExtension>) : Seri
     }
 
     var off: Map<SourceKey, SourceOff> = emptyMap()
+    var names: Map<SourceKey, String> = emptyMap()
 
-    override suspend fun availability() = SourceAvailability(off = off)
+    override suspend fun availability() = SourceAvailability(off = off, names = names)
 
     var stored = emptyList<ExtensionSourceSettings>()
 

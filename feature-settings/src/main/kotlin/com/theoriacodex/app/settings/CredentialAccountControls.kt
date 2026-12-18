@@ -18,7 +18,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.app.ui.components.SettingsGroup
 
 fun builtInAccountSummary(source: SourceKey, accounts: SettingsAccountUiState): String? = when (source) {
-    SourceKey.PIXIV -> accounts.pixivStatusLabel
+    SourceKey.PIXIV -> accounts.pixivStatusText
     SourceKey.GELBOORU -> accounts.gelbooruStatusLabel
     SourceKey.RULE34XXX -> accounts.rule34XxxStatusLabel
     else -> null
@@ -62,7 +62,7 @@ fun BuiltInAccountControls(source: SourceKey, accounts: SettingsAccountUiState, 
 private fun PixivAccountControls(accounts: SettingsAccountUiState, onAction: (SettingsAction) -> Unit) {
     SettingsGroup("Account") {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(accounts.pixivStatusLabel, style = MaterialTheme.typography.bodySmall)
+            Text(accounts.pixivStatusText, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { onAction(SettingsAction.ConnectPixiv) },

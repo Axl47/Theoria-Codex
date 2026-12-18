@@ -49,20 +49,20 @@ class TagVocabularyTest {
 
     @Test
     fun `quoted names keep their commas and doubled quotes (ADR 0101)`() {
-        assertNotNull(vocabulary().baseRate(lazyTag))
-        assertNotNull(vocabulary().baseRate("hello, world"))
+        assertNotNull(vocabulary().baseRates()[lazyTag])
+        assertNotNull(vocabulary().baseRates()["hello, world"])
     }
 
     @Test
     fun `base rate is the count over the four ratings' counts and excludes the rating tags themselves (ADR 0101)`() {
-        val words = vocabulary()
+        val rates = vocabulary().baseRates()
 
-        assertEquals(0.6, words.baseRate("solo")!!, 1e-9)
-        assertEquals(0.05, words.baseRate(lazyTag)!!, 1e-9)
-        assertEquals(0.1, words.baseRate("hatsune_miku")!!, 1e-9)
-        assertNull(words.baseRate("explicit"))
-        assertNull(words.baseRate("not_a_tag"))
-        assertEquals(setOf("solo", lazyTag, "hello, world", "hatsune_miku"), words.baseRates().keys)
+        assertEquals(0.6, rates.getValue("solo"), 1e-9)
+        assertEquals(0.05, rates.getValue(lazyTag), 1e-9)
+        assertEquals(0.1, rates.getValue("hatsune_miku"), 1e-9)
+        assertNull(rates["explicit"])
+        assertNull(rates["not_a_tag"])
+        assertEquals(setOf("solo", lazyTag, "hello, world", "hatsune_miku"), rates.keys)
     }
 
     @Test
