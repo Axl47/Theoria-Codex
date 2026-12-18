@@ -144,10 +144,14 @@ internal fun extensionAcceptsAddress(address: String, baseUrl: String?): Boolean
             target.host.removePrefix("www.").equals(base.host.removePrefix("www."), ignoreCase = true)
     }
     if (address.startsWith("//") || address.startsWith("@")) return false
-    if (base == null) return true
+    if (base == null || isBareId(address) && base.host.last().isLetter()) return true
     val joined = (baseUrl + address).toHttpUrlOrNull() ?: return false
     return joined.hasNoCredentials() && joined.host.equals(base.host, ignoreCase = true)
 }
+
+private fun isBareId(address: String): Boolean = BARE_ID_CHARS.matches(address) && address.any(Char::isDigit)
+
+private val BARE_ID_CHARS = Regex("[A-Za-z0-9_-]+")
 
 private fun HttpUrl.hasNoCredentials(): Boolean = username.isEmpty() && password.isEmpty()
 

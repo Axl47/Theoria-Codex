@@ -33,6 +33,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.TimeoutException
+import kotlin.random.Random
 
 class ExtensionRegistryTest {
     private var onDevice = listOf(extension("a", signer = "key-1"))
@@ -373,6 +375,83 @@ class ExtensionRegistryTest {
         repeat(3) { assertEquals(1, registry.sources().size) }
 
         assertEquals(1, listings)
+    }
+
+    @Test
+    fun `a load that ran out of time is tried once more when the extensions are listed (ADR 0062)`() = runBlocking {
+        store.choices = ExtensionChoices(trusted = mapOf("a" to "key-1"))
+        var slow = true
+        sourcesOf = { if (slow) throw TimeoutException("Slow") else listOf(StubSource(1, "en")) }
+        assertEquals(emptyList<Any>(), registry.sources())
+        slow = false
+        registry.recheck()
+        assertEquals(1, loads.size)
+
+        assertEquals(listOf<String?>(null), registry.installed().map { it.problem })
+
+        assertEquals(1, registry.sources().size)
+        registry.installed()
+        assertEquals(2, loads.size)
+    }
+
+    @Test
+    fun `however extensions are listed and switched, a timed out load is retried only once (ADR 0062)`() = runBlocking {
+        repeat(200) { seed ->
+            val random = Random(seed)
+            val path = "/$seed.apk"
+            val registry = registry { error("No source here has settings") }
+            onDevice = listOf(extension("a", signer = "key-1", apk = path))
+            store.choices = ExtensionChoices()
+            var slow = true
+            sourcesOf = { if (slow) throw TimeoutException("Slow") else listOf(StubSource(1, "en")) }
+            var on = false
+            var listed = false
+            var cached: Boolean? = null
+            var retried = false
+            var expected = 0
+            fun load() {
+                if (!on || cached != null) return
+                cached = !slow
+                expected++
+            }
+            loads.clear()
+            repeat(12) { step ->
+                when (random.nextInt(6)) {
+                    0 -> slow = !slow
+                    1 -> {
+                        on = true
+                        if (cached == false) cached = null
+                        registry.setOn(path, "key-1", true)
+                        load()
+                        listed = true
+                    }
+                    2 -> {
+                        on = false
+                        registry.setOn(path, "key-1", false)
+                        listed = true
+                    }
+                    3 -> {
+                        registry.recheck()
+                        if (listed) load()
+                    }
+                    4 -> {
+                        registry.sources()
+                        load()
+                        listed = true
+                    }
+                    else -> {
+                        if (cached == false && !retried) {
+                            retried = true
+                            cached = null
+                        }
+                        registry.installed()
+                        load()
+                        listed = true
+                    }
+                }
+                assertEquals("seed $seed step $step", expected, loads.size)
+            }
+        }
     }
 
     @Test
