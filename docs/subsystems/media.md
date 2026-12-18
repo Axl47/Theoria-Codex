@@ -224,7 +224,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 ## Code map
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/network/`: `AppHttpClients`, `warmRecentHosts`, `ConnectionMemory`,
-  `StalledPageRescue`, `recordingRateLimits`, `withoutRateLimitRecording`
+  `StalledPageRescue`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/`: `NetworkMonitor`, `isMediaNetworkMetered`,
   `previewMediaDeliveryPlan`, `mediaDeliveryPlan`, `MediaCacheMaintenance`, `UndecodableImageEviction`,
   `MediaDurationCoordinator`, `FileBackedGifDecoder`, `PreparedGifFiles`, `AnimatedWebPDecoder`
