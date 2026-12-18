@@ -37,7 +37,7 @@ fun interface SourceImages {
     fun fetch(address: String, url: HttpUrl, data: String?, caller: Call): Response
 }
 
-internal fun Call.executeFor(caller: Call): Response {
+internal fun Call.fetchPictureFor(caller: Call): Response {
     caller.onCanceled(::cancel)
     pictureCalls += this
     return try {

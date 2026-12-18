@@ -102,7 +102,7 @@ internal class ScriptedMediaHost(
     val outages = HostOutageTracker()
 
     val client: OkHttpClient = OkHttpClient.Builder()
-        .addInterceptor(RateLimitInterceptor(outages) { false })
+        .addInterceptor(RateLimitInterceptor(outages))
         .addInterceptor { chain -> serve(chain.request(), chain.call(), chain.readTimeoutMillis().toLong()) }
         .build()
 

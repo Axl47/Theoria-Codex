@@ -53,7 +53,7 @@ class AppHttpClients(
                 chain.proceed(if (agent == null) request else request.newBuilder().header("User-Agent", agent).build())
             }
             .addInterceptor(keyRetry)
-            .apply { outages?.let { addNetworkInterceptor(RateLimitInterceptor(it) { false }) } }
+            .apply { outages?.let { addNetworkInterceptor(RateLimitInterceptor(it)) } }
             .addNetworkInterceptor(keyRetry.redirectGuard)
             .build()
     }
@@ -81,7 +81,7 @@ class AppHttpClients(
 
     internal val stalledPageRescue: OkHttpClient by lazy {
         shared.newBuilder().connectionPool(ConnectionPool(1, IDLE_KEEP_ALIVE_MINUTES, TimeUnit.MINUTES))
-            .apply { outages?.let { addNetworkInterceptor(RateLimitInterceptor(it) { false }) } }
+            .apply { outages?.let { addNetworkInterceptor(RateLimitInterceptor(it)) } }
             .countedAs(NetworkUsage.Stack.IMAGE)
             .build()
     }
@@ -100,7 +100,7 @@ class AppHttpClients(
         if (!warmed.compareAndSet(false, true)) return
         val client = shared.newBuilder().followRedirects(false).followSslRedirects(false)
             .callTimeout(WARM_UP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .apply { outages?.let { addNetworkInterceptor(RateLimitInterceptor(it) { false }) } }
+            .apply { outages?.let { addNetworkInterceptor(RateLimitInterceptor(it)) } }
             .build()
         coroutineScope {
             memory.recentHosts().filterNot(sharesBrowserIdentity).filterNot { outages?.isSiteRateLimited("https://$it/") == true }.forEach { host ->

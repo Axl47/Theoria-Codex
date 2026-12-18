@@ -7,8 +7,17 @@ import okhttp3.Response
 
 class RateLimitInterceptor(
     private val outages: HostOutageTracker,
-    private val standsDown: (Call) -> Boolean,
+    private val standsDown: (Call) -> Boolean = { false },
 ) : Interceptor {
+    val beforeConnecting = BeforeConnecting()
+
+    inner class BeforeConnecting : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            if (standsDown(chain.call())) outages.ensureNotRateLimited(chain.request().url.toString())
+            return chain.proceed(chain.request())
+        }
+    }
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val url = request.url.toString()

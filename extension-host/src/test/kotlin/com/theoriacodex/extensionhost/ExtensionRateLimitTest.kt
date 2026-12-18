@@ -10,6 +10,9 @@ import com.theoriacodex.sources.http.HostUnavailableException
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
+import okhttp3.Call
+import okhttp3.Connection
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,12 +41,19 @@ class ExtensionRateLimitTest {
 
     private fun OkHttpClient.get(path: String) = newCall(Request.Builder().url(base + path).build()).execute()
 
-    @Test fun `an extension's first 429 holds the host for its Retry-After and the next request never leaves (ADR 0050)`() {
-        val first = assertFailsWith<HostUnavailableException> { client.get("/later/list").close() }
-        val second = assertFailsWith<HostUnavailableException> { client.get("/other").close() }
+    @Test fun `an extension's first 429 holds the host for its Retry-After and the next request never connects (ADR 0050)`() {
+        val connections = AtomicInteger()
+        val counted = client.newBuilder().eventListener(object : EventListener() {
+            override fun connectionAcquired(call: Call, connection: Connection) {
+                connections.incrementAndGet()
+            }
+        }).build()
+        val first = assertFailsWith<HostUnavailableException> { counted.get("/later/list").close() }
+        val second = assertFailsWith<HostUnavailableException> { counted.get("/other").close() }
 
         assertEquals(listOf(HostOutageKind.RATE_LIMITED, HostOutageKind.RATE_LIMITED), listOf(first.kind, second.kind))
         assertEquals(1, hits.get())
+        assertEquals(1, connections.get())
         assertEquals(HostOutage(HostOutageKind.RATE_LIMITED, 1_000L + 1_800_000L), outages.outages.value["127.0.0.1"])
         now += 1_800_000L
         assertFailsWith<HostUnavailableException> { client.get("/again").close() }
@@ -75,11 +85,19 @@ class ExtensionRateLimitTest {
         assertEquals(1, hits.get())
     }
 
+    @Test fun `an outage other than a rate limit still lets an extension's request out (ADR 0050)`() {
+        outages.record("$base/", HostOutageKind.MAINTENANCE)
+
+        assertFailsWith<HostUnavailableException> { client.get("/list").close() }
+
+        assertEquals(1, hits.get())
+    }
+
     @Test fun `a picture still loads from a held host, and its 429 is recorded, not thrown (ADR 0050)`() {
         outages.recordResponse("$base/api", 429, emptyMap())
         val caller = OkHttpClient().newCall(Request.Builder().url("$base/caller").build())
 
-        val answer = client.newCall(Request.Builder().url("$base/later/page.jpg").build()).executeFor(caller)
+        val answer = client.newCall(Request.Builder().url("$base/later/page.jpg").build()).fetchPictureFor(caller)
 
         assertEquals(429, answer.use { it.code })
         assertEquals(1, hits.get())

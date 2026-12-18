@@ -99,7 +99,8 @@ internal fun List<Throwable>.mostUseful(): Throwable? = firstOrNull { it.isBrows
 
 internal fun Throwable.isBrowserCheck(): Boolean = isHostUnavailable(HostOutageKind.CHALLENGE)
 
-private fun Throwable.isRateLimited(): Boolean = isHostUnavailable(HostOutageKind.RATE_LIMITED)
+private fun Throwable.isRateLimited(): Boolean =
+    (this as? SourceAdapterException)?.reason == SourceFailureReason.RATE_LIMITED || isHostUnavailable(HostOutageKind.RATE_LIMITED)
 
 private fun Throwable.isHostUnavailable(kind: HostOutageKind): Boolean =
     generateSequence(this) { it.cause }.any { it is HostUnavailableException && it.kind == kind }

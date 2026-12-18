@@ -71,6 +71,7 @@ object ExtensionHost {
         outages: HostOutageTracker,
     ): OkHttpClient {
         val shared = base()
+        val rateLimits = RateLimitInterceptor(outages) { !it.fetchesPicture() }
         return shared.newBuilder()
             .apply { interceptors().clear() }
             .dispatcher(Dispatcher())
@@ -80,9 +81,10 @@ object ExtensionHost {
             .callTimeout(CALL_TIMEOUT_MINUTES, TimeUnit.MINUTES)
             .cookieJar(BrowserCookieJar(cookies) { true })
             .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(rateLimits.beforeConnecting)
             .addInterceptor(UserAgentInterceptor { DEFAULT_USER_AGENT })
             .addInterceptor(CloudflareInterceptor(ChallengePass(browsers, outages::holdsOffChallengePass), outages))
-            .addNetworkInterceptor(RateLimitInterceptor(outages) { !it.fetchesPicture() })
+            .addNetworkInterceptor(rateLimits)
             .addNetworkInterceptor { chain ->
                 requestCount.incrementAndGet()
                 chain.proceed(chain.request())
