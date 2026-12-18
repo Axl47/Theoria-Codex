@@ -124,6 +124,9 @@ fun contentHashOrNull(raw: String?): String? =
 val Post.listsStandIn: Boolean
     get() = media.any(ImageRef::isStandIn)
 
+val Post.isGallery: Boolean
+    get() = (mediaCount ?: media.size) > 1 || galleryLengthUnknown
+
 val Post.fileHash: String?
     get() = contentHash ?: fileUrls().firstNotNullOfOrNull(::md5InUrlPath)
 
@@ -177,7 +180,8 @@ private class FileSieve {
 
     fun admit(post: Post): Boolean {
         if (!ids.add(post.id)) return false
-        val owner = post.contentHash?.let(owners::get) ?: post.pictureHash?.let { pictures.matches(it).firstOrNull() }
+        val owner = post.contentHash?.let(owners::get) ?: post.pictureHash?.takeUnless { post.isGallery }
+            ?.let { pictures.matches(it).firstOrNull() }
         if (owner != null) {
             post.contentHash?.let { owners.putIfAbsent(it, owner) }
             folded.getOrPut(owner) { LinkedHashSet() } += post.id

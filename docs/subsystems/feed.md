@@ -55,8 +55,8 @@ A Triage deck:
 
 ### Identity, paging and merging
 
-- A file or picture shows once: posts dedup by ID, then MD5, then a picture hash within 4 bits; a match hides a
-  post, never deletes one. [0006](../adr/0006-post-identity-and-dedup.md)
+- A file or picture shows once: posts dedup by ID, then MD5, then a picture hash within 4 bits, which never folds a
+  gallery; a match hides a post, never deletes one. [0006](../adr/0006-post-identity-and-dedup.md)
 - Merging keeps accepted order: new IDs append, fresher payloads replace in place, and a new ID whose file the feed
   already shows from another site is left out. [0069](../adr/0069-feed-paging.md)
 - A picture hash comes from the card's own still preview within one shared listing wait; a late hash never reaches

@@ -28,6 +28,14 @@ class NewPostMarksTest {
         assertEquals(1, seen.checked(listOf("d", "a"), 30L).newPostCount)
     }
 
+    @Test fun `a translation a fold used to hide counts as new only when newer than the last known post (ADR 0006)`() {
+        val folded = NewPostMarks().checked(listOf("nhentai:2", "nhentai:1"), 10L).seen()
+        val unfolded = folded.checked(listOf("nhentai:4", "nhentai:2", "nhentai:3", "nhentai:1"), 20L)
+        assertEquals(listOf("nhentai:4"), unfolded.newPostIds)
+        assertEquals(folded.seenPostIds, unfolded.seenPostIds)
+        assertEquals(0, unfolded.seen().checked(listOf("nhentai:4", "nhentai:2", "nhentai:3", "nhentai:1"), 30L).newPostCount)
+    }
+
     @Test fun `seen posts still in the latest check stay seen however far back they were seen (ADR 0019)`() {
         val first = (0 until 200).map { "old$it" }
         val reshown = NewPostMarks().checked(first, 10L).seen { it in first.takeLast(50).toSet() }
