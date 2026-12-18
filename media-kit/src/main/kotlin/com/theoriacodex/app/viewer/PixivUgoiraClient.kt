@@ -159,7 +159,7 @@ class PixivUgoiraClient constructor(
     }
 
     private suspend fun downloadedFrames(postId: String, count: Int, sizePx: Int, budget: NetworkBudget): List<Bitmap> {
-        val metadata = fetchMetadataWithRetry(postId, tokenCoordinator.activeTokens())
+        val metadata = metadataStore.cachedMetadata(postId) ?: fetchMetadataWithRetry(postId, tokenCoordinator.activeTokens())
         val temporary = File.createTempFile("ugoira-sample", ".zip")
         try {
             val budgeted = PixivUgoiraTransport(downloadClient.newBuilder().addNetworkInterceptor(budget.interceptor).build(), tokenCoordinator)
@@ -423,7 +423,7 @@ class PixivUgoiraClient constructor(
 
                 failure.cause is InvalidUgoiraArchive -> throw failure
 
-                status != null && refusesMedia(status) -> throw MediaRefused("Pixiv ugoira zip request failed ($status)")
+                status != null && refusesUgoira(status) -> throw MediaRefused("Pixiv ugoira zip request failed ($status)")
 
                 status != null || attempt == UGOIRA_NETWORK_MAX_ATTEMPTS - 1 -> throw failure
 

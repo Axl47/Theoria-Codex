@@ -186,8 +186,10 @@ class PixivUgoiraClientTest {
         val refused = temporaryFolder.fixtureClient(host = ScriptedMediaHost(ByteArray(0)).apply { status = 404 })
         assertEquals(FrameSample.Refused, refused.sampleFrames("gone", count = 6, sizePx = 2, budget))
 
-        val forbidden = temporaryFolder.fixtureClient(host = ScriptedMediaHost(ByteArray(0)).apply { status = 403 })
-        assertEquals(FrameSample.Refused, forbidden.sampleFrames("moved", count = 6, sizePx = 2, budget))
+        val forbidding = ScriptedMediaHost(ByteArray(0)).apply { status = 403 }
+        val forbidden = temporaryFolder.fixtureClient(host = forbidding)
+        assertEquals(FrameSample.Unreachable, forbidden.sampleFrames("blocked", count = 6, sizePx = 2, budget))
+        assertNull(forbidding.requests.single().header("Authorization"))
 
         val signedOut = temporaryFolder.fixtureClient(
             credentials = SavingCredentialsProvider(),

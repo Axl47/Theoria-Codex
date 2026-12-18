@@ -7,14 +7,16 @@ import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.MediaSpool
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolRequest
+import com.theoriacodex.sources.pixiv.PixivAuthApi
+import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -31,6 +33,11 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -559,6 +566,20 @@ class PixivUgoiraSpoolTest {
         assertNull(host.requests.single().header("Authorization"))
         val keyedSince0239 = mapOf("Referer" to "https://www.pixiv.net/", "User-Agent" to "Mozilla/5.0")
         assertEquals(SpoolRequest(FIXTURE_ZIP_URL, keyedSince0239).key, ugoiraArchiveRequest(FIXTURE_ZIP_URL).key)
+    }
+
+    @Test
+    fun `the frame list request still carries the bearer token (ADR 0239)`() = spoolTest {
+        val seen = mutableListOf<Request>()
+        val answering = OkHttpClient.Builder().addInterceptor { chain ->
+            seen += chain.request()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body("{}".toResponseBody()).build()
+        }.build()
+        val coordinator = PixivTokenCoordinator(FixedCredentialsProvider, PixivAuthApi(UnusedHttpClient))
+
+        PixivUgoiraTransport(answering, coordinator).fetchMetadata("1", SECRET_TOKEN)
+
+        assertEquals("Bearer $SECRET_TOKEN", seen.single().header("Authorization"))
     }
 
     @Test

@@ -82,7 +82,7 @@ internal class PixivUgoiraTransport(
                     delay(ugoiraRetryDelayMs(attempt))
                 }
 
-                refusesMedia(status) -> throw MediaRefused("Pixiv ugoira $label request failed ($status)")
+                refusesUgoira(status) -> throw MediaRefused("Pixiv ugoira $label request failed ($status)")
 
                 else -> throw IOException("Pixiv ugoira $label request failed ($status)")
             }
@@ -131,6 +131,8 @@ internal val UGOIRA_ARCHIVE_HEADERS = mapOf(
 )
 
 private fun ugoiraMetadataHeaders(accessToken: String) = UGOIRA_ARCHIVE_HEADERS + ("Authorization" to "Bearer $accessToken")
+
+internal fun refusesUgoira(status: Int): Boolean = status != 401 && status != 403 && refusesMedia(status)
 
 internal fun ugoiraRetryDelayMs(attempt: Int): Long {
     val cappedAttempt = attempt.coerceAtLeast(0).coerceAtMost(6)
