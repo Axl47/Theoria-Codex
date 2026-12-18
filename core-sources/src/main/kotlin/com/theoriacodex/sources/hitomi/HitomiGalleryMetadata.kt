@@ -90,7 +90,7 @@ private fun canonicalHitomiArtistUrl(
 
 private fun String.isSafeHitomiArtistPathFor(artistIdentity: String): Boolean {
     val parsed = runCatching { URI(this) }.getOrNull() ?: return false
-    if (parsed.isAbsolute || parsed.host != null || parsed.rawQuery != null || parsed.rawFragment != null) {
+    if (parsed.isAbsolute || parsed.rawAuthority != null || parsed.rawQuery != null || parsed.rawFragment != null) {
         return false
     }
     val path = parsed.rawPath ?: return false

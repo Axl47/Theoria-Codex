@@ -110,6 +110,7 @@ class SourceLinksRoundTripTest {
             "https://hitomi.la/artist/arisue%20tsukasa-all.html",
             hitomiArtistProfile("arisue tsukasa", "/artist/arisue+tsukasa-all.html")?.profileUrl,
         )
+        assertEquals("https://hitomi.la/artist/najar-all.html", hitomiArtistProfile("najar", "//a+b/artist/najar-all.html")?.profileUrl)
     }
 
     private class LinkedSite(val adapter: SourceAdapter, val links: SourceLinks, val postId: String = "42")
