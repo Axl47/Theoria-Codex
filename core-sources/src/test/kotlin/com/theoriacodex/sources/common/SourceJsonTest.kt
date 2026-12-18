@@ -3,6 +3,7 @@ package com.theoriacodex.sources.common
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SourceJsonTest {
@@ -12,6 +13,13 @@ class SourceJsonTest {
          "decimalText": "1.5", "flag": true, "null": null, "list": ["x"], "object": {"x": 1}}
         """,
     ).jsonObject
+
+    @Test
+    fun `unquoted keys, comments and apostrophe escapes are malformed (ADR 0054)`() {
+        listOf("""{a:1}""", """{'a':1}""", """/* c */ {}""", """{"a":"it\'s"}""").forEach { body ->
+            assertNull(body, parseJsonOrNull(body))
+        }
+    }
 
     @Test
     fun `reads any primitive as its text and nothing else`() {
