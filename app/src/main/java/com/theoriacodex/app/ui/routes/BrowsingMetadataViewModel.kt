@@ -1,26 +1,28 @@
 package com.theoriacodex.app.ui.routes
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.theoriacodex.app.post.FileMirrorIndex
-import com.theoriacodex.data.repository.AppSettings
-import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.GalleryReadingModeRepository
 import com.theoriacodex.data.repository.InMemoryGalleryReadingModeRepository
-import com.theoriacodex.data.repository.LikesRepository
-import com.theoriacodex.data.repository.ProfileLibraryIds
-import com.theoriacodex.data.repository.RecentPostEntry
-import com.theoriacodex.data.repository.RecentPostSection
-import com.theoriacodex.data.repository.RecentsRepository
-import com.theoriacodex.data.repository.SettingsRepository
-import com.theoriacodex.data.repository.mergeRecentActivity
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
+import kotlinx.coroutines.flow.combine
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.theoriacodex.data.repository.AppSettings
+import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.LikesRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.data.repository.RecentsRepository
+import com.theoriacodex.app.post.FileMirrorIndex
+import com.theoriacodex.data.repository.RecentPostEntry
+import com.theoriacodex.data.repository.RecentPostSection
+import com.theoriacodex.data.repository.SettingsRepository
+import com.theoriacodex.data.repository.mergeRecentActivity
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.channelFlow
@@ -34,7 +36,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 internal data class BrowsingMetadata(
     val settings: AppSettings,

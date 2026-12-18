@@ -32,3 +32,4 @@ Parity depends on which shapes are known, so a chapter resumed in the middle can
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `vertical reading offers no page layout (ADR 0328)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `a chapter of one page offers no page layout (ADR 0328)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `portrait keeps a saved spread single and offers no layout (ADR 0328)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `a gallery with no two images side by side offers no page layout (ADR 0328)`

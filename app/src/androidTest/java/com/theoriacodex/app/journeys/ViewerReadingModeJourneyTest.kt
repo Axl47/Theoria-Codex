@@ -82,10 +82,10 @@ class ViewerReadingModeJourneyTest : AppJourneyFixture() {
         showGallery()
         showControlsInLandscape()
         waitFor("the pair is kept after a relaunch") { pairShown() }
-        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
 
     private fun showControlsInLandscape() {
+        waitFor("the Viewer is open") { controlsShown() }
         scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         compose.waitForIdle()
         if (!controlsShown()) tapAt(CENTRE)
