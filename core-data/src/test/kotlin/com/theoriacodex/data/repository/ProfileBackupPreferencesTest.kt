@@ -74,13 +74,13 @@ class ProfileBackupPreferencesTest {
     private fun preferenceValues(settings: AppSettings) = leaves(settings) - notPreferences
 
     private fun leaves(value: Any?, path: String = ""): Map<String, Any?> {
-        if (value == null || value.javaClass.isEnum || value.javaClass.packageName != AppSettings::class.java.packageName) {
+        if (value == null || value is Enum<*> || !value.javaClass.packageName.startsWith("com.theoriacodex")) {
             return mapOf(path to value)
         }
         return value.javaClass.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }.flatMap { field ->
             field.isAccessible = true
             leaves(field.get(value), if (path.isEmpty()) field.name else "$path.${field.name}").entries
-        }.associate { it.toPair() }
+        }.associate { it.toPair() }.ifEmpty { mapOf(path to value) }
     }
 
     private fun <T> SettingChoice<T>.asPreference() = Preference(id) { settings -> write(settings, options.first { it != read(settings) }) }
