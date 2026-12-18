@@ -262,6 +262,22 @@ class SpoolStateTest {
     }
 
     @Test
+    fun `a response that ends short counts as a failed try unless the requests since the last failure brought the progress bound, so a host that drops after a few new bytes every time fails the entry (ADR 0232, 0233, 0321)`() {
+        var state = SpoolState.start(policy).attach()
+        val first = state.claimed(1).also { state = it.first }.second
+        state = state.head(first.id, ranged).written(first, policy.progressBytes.toInt()).endOfStream(first.id)
+        repeat(policy.maxFailures - 1) {
+            val claim = state.claimed(1).also { state = it.first }.second
+            state = state.written(claim, 1).endOfStream(claim.id)
+        }
+        assertNull(state.outcome)
+        val last = state.claimed(1).also { state = it.first }.second
+        state = state.written(last, 1).endOfStream(last.id)
+        assertEquals(SpoolOutcome.Failed, state.outcome)
+        assertTrue(state.failure is SpoolFailure.Transport)
+    }
+
+    @Test
     fun `range refusals count only for a live range claim and reset only on a range's progress, the second refuses ranges for good, and a restart keeps that with nothing claimed (ADR 0226, 0233)`() {
         var state = SpoolState.start(policy).attach()
         val stream = state.claimed(1).also { state = it.first }.second
@@ -424,7 +440,7 @@ class SpoolStateTest {
         const val HTTP_TOO_MANY_REQUESTS = 429
         const val HTTP_UNAVAILABLE = 503
         const val NOW = 1_000_000_000L
-        val policy = SpoolPolicy(maxBytes = 10_000, firstChunk = 100, maxChunk = 400)
+        val policy = SpoolPolicy(maxBytes = 10_000, firstChunk = 100, maxChunk = 400, progressBytes = 100)
         val ranged = SpoolHead(length = 5_000, validator = "\"v1\"", acceptsRanges = true)
         val sequentialOnly = ranged.copy(acceptsRanges = false)
     }
