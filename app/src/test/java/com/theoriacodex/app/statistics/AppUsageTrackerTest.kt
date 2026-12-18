@@ -17,6 +17,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -47,7 +48,7 @@ class AppUsageTrackerTest {
     }
 
     @Test
-    fun `backgrounding while the app open is still being stored counts only the time on screen (ADR 0186)`() = runTest {
+    fun `events count from when they happen, not from when a slow store lets them be handled (ADR 0186)`() = runTest {
         var elapsed = 0L
         val stored = CompletableDeferred<Unit>()
         val memory = InMemoryStatisticsRepository()
@@ -56,18 +57,25 @@ class AppUsageTrackerTest {
                 stored.await()
                 memory.recordAppOpen(profileId)
             }
+            override suspend fun addUsage(profileId: String, dailyUsage: List<DailyUsageDuration>, codexTarget: CodexUsageTarget?) {
+                stored.await()
+                memory.addUsage(profileId, dailyUsage, codexTarget)
+            }
         }
         val tracker = AppUsageTracker(repository, this, { elapsed }, tickIntervalMs = 0L)
         tracker.onForeground()
-        tracker.awaitIdle()
+        runCurrent()
+        elapsed = 50L
+        tracker.onCategoryChanged(StatisticsUsageCategory.BROWSING)
         elapsed = 300L
-
         tracker.onBackground()
-        tracker.awaitIdle()
         elapsed = 1_100L
         stored.complete(Unit)
+        tracker.awaitIdle()
 
-        assertEquals(300L, memory.observeLifetime(MAIN).first().totalForegroundMs)
+        val lifetime = memory.observeLifetime(MAIN).first()
+        assertEquals(300L, lifetime.totalForegroundMs)
+        assertEquals(250L, lifetime.browsingMs)
         tracker.close()
     }
 
