@@ -254,10 +254,11 @@ internal fun SeriesGenreDestination(shell: TheoriaShell, entry: NavBackStackEntr
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
     val state by viewModel.state.collectAsStateWithLifecycle()
     if (state.sourceGone) LeaveWhenOnTop(shell, entry)
+    val onResults = { shell.navController.currentBackStackEntry?.id == entry.id }
     SeriesGenreScreen(
         viewModel,
-        onBack = { shell.navController.popBackStack() },
-        onOpenSeries = { opened -> if (shell.navController.currentBackStackEntry?.id == entry.id) shell.navController.navigate(AppRoute.series(opened)) },
+        onBack = { if (onResults()) shell.navController.popBackStack() },
+        onOpenSeries = { opened -> if (onResults()) shell.navController.navigate(AppRoute.series(opened)) },
         oldSearchBar = settings?.oldSearchBar == true,
     )
 }

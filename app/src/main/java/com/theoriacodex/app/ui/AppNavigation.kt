@@ -236,7 +236,7 @@ internal fun statisticsUsageCategory(
         is ViewerSeries.Watching -> StatisticsUsageCategory.ANIME
         null -> StatisticsUsageCategory.WATCHING
     }
-    AppRoute.CreatorProfile, AppRoute.BranchSearch, AppRoute.SeriesGenre -> StatisticsUsageCategory.BROWSING
+    AppRoute.CreatorProfile, AppRoute.BranchSearch -> StatisticsUsageCategory.BROWSING
     AppRoute.CodexDetail, AppRoute.LibrarySearch -> StatisticsUsageCategory.CODEX
     AppRoute.Home -> when (homeTabRoute) {
         TopLevelDestination.Search.route,

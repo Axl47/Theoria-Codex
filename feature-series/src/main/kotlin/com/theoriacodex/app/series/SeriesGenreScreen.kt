@@ -1,9 +1,11 @@
 package com.theoriacodex.app.series
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.theoriacodex.app.ui.components.LoadingState
 import com.theoriacodex.domain.series.SeriesId
 
 @Composable
@@ -16,7 +18,7 @@ fun SeriesGenreScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val followedIds by viewModel.followedIds.collectAsStateWithLifecycle()
-    val results = state.results ?: return
+    val results = state.results ?: return LoadingState(modifier.fillMaxSize())
     DedicatedSourceSearchView(
         dedicated = results,
         followedIds = followedIds,
