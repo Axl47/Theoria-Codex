@@ -58,7 +58,7 @@ internal fun subtitleStartUs(positionUs: Long, delayUs: Long, playlist: VodPlayl
     val boundaries = playlist.discontinuityStartsUs
     return listOf(shiftedUs - playlist.segmentUs, shiftedUs, positionUs - playlist.segmentUs)
         .map { maxOf(0L, it) }
-        .firstOrNull { startUs -> boundaries.count { it <= startUs } == boundaries.count { it <= positionUs } }
+        .firstOrNull { startUs -> boundaries.count { it <= startUs - playlist.segmentUs } == boundaries.count { it <= positionUs } }
         ?: positionUs
 }
 

@@ -48,11 +48,12 @@ the text renderer reads at most one second ahead of the position it is given.
   delay. Media3 enters ENDED only on a final period, so episodes end and autoplay on time. The other lost case,
   server-side ad insertion transitions, does not apply, since no source uses it.
 - Subtitles inside an HLS stream: a subtitle rendition loads in its own loader within the one HLS period, so in a Viewer
-  player (`InStreamSubtitleDelaySource`) that rendition alone is started one target duration before `playback − delay`,
+  player (`InStreamSubtitleDelaySource`) that rendition alone is started one video-playlist target duration before `playback − delay`,
   the time its renderer reads (`subtitleStartUs`). HLS loads a rendition from the segment holding its start, and a
   segmenter such as ffmpeg's writes each cue only into the segment where it begins, so the extra segment brings back
   a long cue (a sign or a lyric) that began there and is still on screen; Media3's text renderer keeps any loaded cue
-  whose end is after its clock. This applies without a delay too, so a plain seek keeps such a cue. Whenever Media3
+  whose end is after its clock. This applies without a delay too, so a plain seek keeps such a cue, at the cost of
+  at most one extra subtitle segment fetched on every seek or resume with subtitles on. Whenever Media3
   starts or resets the rendition at the playback position (preparing, a
   delay change, a subtitle switch, scrubbing ending, a seek, or HLS restarting every loader of the period), the
   period restarts it: it is turned off with every other track kept, then on again at its own time, since HLS takes one
@@ -60,11 +61,12 @@ the text renderer reads at most one second ahead of the position it is given.
   (`TextStream`) whose source is swapped, so after a seek the swap happens before the player resets its renderers. The
   start never crosses an HLS
   discontinuity: chunks past one take their timestamp offset from the first video chunk of that discontinuity, so a
-  rendition started in an earlier one than the video would wait for an offset that never comes; there it starts at
-  the latest of the shifted time, then one segment before the playback position, then the playback position, that
-  stays within the playback position's discontinuity, so cues that began within the delay before it can be lost. Starting at the boundary instead
-  was rejected: the boundaries come from the video playlist, and a subtitle segment boundary slightly later would
-  land in the earlier discontinuity and wait the same way. Live playlists are not shifted, since their segment times
+  rendition started in an earlier one than the video would wait for an offset that never comes. It starts at the first
+  of one target duration before the shifted time, the shifted time, and one target duration before the playback
+  position whose own point one target duration earlier is still within the playback position's discontinuity, else at
+  the playback position, so cues that began within the delay before it can be lost near a discontinuity. Starting at or just after the
+  boundary was rejected: the boundaries come from the video playlist, and a subtitle segment boundary slightly later
+  would land the start in the earlier discontinuity and wait the same way. Live playlists are not shifted, since their segment times
   move as the window slides.
   Only a text group without a primary group is shifted: HLS marks every track muxed into a variant (captions, in-band
   subtitles) with one, and restarting those would restart the video's loader. Media3 loads whichever loader is
@@ -84,7 +86,7 @@ the text renderer reads at most one second ahead of the position it is given.
 
 Sideloaded files have no gap because the whole file is one sample, and HLS subtitle renditions, streamed or
 downloaded, show every cue at its shifted time after a seek, a delay change or a track switch. A cue that began more than
-one segment before the restart time and is still on screen is missing until the next cue. Where the shifted time
+one video target duration before the restart time and is still on screen can be missing until the next cue. Where the shifted time
 would cross an HLS discontinuity, cues that began within the delay before the playback position can be lost, and
 under a negative delay cues past a discontinuity arrive only once the video has loaded up to it. DASH subtitle adaptation sets are not shifted: no source or fixture supplies one. A looping video with a text track and a positive delay over a second
 pauses on its last frame for about the delay minus a second each loop, because Media3 loops only after every
