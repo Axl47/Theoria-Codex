@@ -158,6 +158,26 @@ class PixivUgoiraArchiveCacheTest {
     }
 
     @Test
+    fun `a saved copy whose frame does not decompress plays from a fresh download and is left as it is (ADR 0239)`() = runIo {
+        val good = frameZip("0001.png", "0002.png", layout = ZipLayout.SIZED_DEFLATED)
+        val broken = good.copyOf().also { it[(firstFrameEnd(good) + 30 + "0002.png".length).toInt()] = 0x07 }
+        val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
+            writeBytes(broken)
+            writeUgoiraFrameMetadata(this, listOf(UgoiraFrameSpec("0001.png", 50), UgoiraFrameSpec("0002.png", 50)))
+        }
+        val host = ScriptedMediaHost(good)
+        val client = temporaryFolder.fixtureClient(host = host, frames = framesJson("0001.png", "0002.png"), offlineArchiveLookup = { saved })
+
+        val playback = client.load("saved", UgoiraSizeBucket.CARD).getOrThrow()
+
+        assertTrue(playback.isComplete)
+        assertEquals(2, playback.frames.size)
+        assertEquals(playback, client.cached("saved", UgoiraSizeBucket.CARD))
+        assertEquals(1, host.wholeRequests)
+        assertEquals(broken.toList(), saved.readBytes().toList())
+    }
+
+    @Test
     fun `a saved offline copy whose stored frame has a flipped byte still samples, as it did before ADR 0239`() = runIo {
         val saved = File(temporaryFolder.newFolder("saved"), "animation.zip").apply {
             writeBytes(frameZip("0001.png", layout = ZipLayout.SIZED_STORED))
