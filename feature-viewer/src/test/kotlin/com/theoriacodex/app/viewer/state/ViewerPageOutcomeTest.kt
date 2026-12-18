@@ -115,6 +115,40 @@ class ViewerPageOutcomeTest {
     }
 
     @Test
+    fun `only the post's own image clears its lookup error, never the preview it fell back to (ADR 0178)`() {
+        val image = post("second", ref("image/jpeg", "second.jpg"))
+        val fallback = ViewerAction.MediaReady(identity, key, 0L, previewFallback = true)
+        val own = ViewerAction.MediaReady(identity, key, 0L)
+
+        for (recoverable in listOf(true, false)) {
+            val failed = opened(image).act(ViewerAction.SelectPage(1)).lookupFailed(recoverable)
+            val onPreview = failed.act(fallback)
+            assertEquals(failed.mediaError, onPreview.mediaError)
+            if (!recoverable) assertEquals(failed.mediaError, onPreview.act(ViewerAction.SelectPage(0)).act(ViewerAction.SelectPage(1)).mediaError)
+            assertNull(onPreview.act(own).mediaError)
+        }
+        val paintedFirst = opened(image).act(ViewerAction.SelectPage(1)).act(fallback).lookupFailed(recoverable = true)
+        assertTrue(paintedFirst.mediaError is ViewerMediaError.Recoverable)
+        val loadFailed = opened(image).act(ViewerAction.SelectPage(1)).failed()
+        assertNull(loadFailed.act(fallback).mediaError)
+    }
+
+    @Test
+    fun `a preview painted after the image itself failed shows the lookup's outcome, not the image's error (ADR 0178)`() {
+        val image = post("second", ref("image/jpeg", "second.jpg"))
+        val fallback = ViewerAction.MediaReady(identity, key, 0L, previewFallback = true)
+        fun reselected(recoverable: Boolean) = opened(image).act(ViewerAction.SelectPage(1)).lookupFailed(recoverable).failed()
+            .act(ViewerAction.SelectPage(0)).act(ViewerAction.SelectPage(1))
+
+        assertEquals(error, reselected(recoverable = false).mediaError)
+        assertEquals(
+            ViewerMediaError.Fatal(mediaKey = key, message = "Post was deleted"),
+            reselected(recoverable = false).act(fallback).mediaError,
+        )
+        assertNull(reselected(recoverable = true).act(fallback).mediaError)
+    }
+
+    @Test
     fun `a lookup that can be retried is not shown as failed on selection (ADR 0178)`() {
         assertNull(opened(post("second")).lookupFailed(recoverable = true).act(ViewerAction.SelectPage(1)).mediaError)
     }

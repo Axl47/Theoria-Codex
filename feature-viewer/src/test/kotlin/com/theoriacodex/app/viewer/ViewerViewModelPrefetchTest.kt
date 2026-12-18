@@ -23,8 +23,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -671,13 +673,13 @@ class ViewerViewModelPrefetchTest {
             if (media.kind != com.theoriacodex.app.viewer.state.ViewerMediaKind.GIF) return@ViewerMediaPrefetcher prefetch(media)
             val transfer = admission.transfer()
             val consumer = transfer.join(role.value)
-            if (!role.value.onScreen) transfer.reserve()
+            val reservation = if (role.value.onScreen) null else transfer.reserve(currentCoroutineContext()[Job])
             coroutineScope {
                 val follow = launch { role.collect { consumer.role = it } }
                 try {
                     yield()
                     if (!role.value.onScreen) hold()
-                    transfer.withTurn { prefetch(media) }
+                    transfer.withTurn(reservation) { prefetch(media) }
                 } finally {
                     follow.cancel()
                     consumer.close()
