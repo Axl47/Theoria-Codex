@@ -7,7 +7,6 @@ import com.theoriacodex.data.repository.DescriptionVectorRepository
 import com.theoriacodex.data.repository.SignaturePage
 import com.theoriacodex.data.repository.VisionCommit
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.LibraryScope
@@ -96,15 +95,13 @@ class LibraryDescriptionSearchTest {
     }
 
     @Test
-    fun `tags that cannot be read fail the search`() = runBlocking<Unit> {
-        val previous = Diagnostics.install { _, _, _ -> }
+    fun `tags that cannot be read fail the search`() = runBlocking {
         val search = LibraryDescriptionSearch(
             store(installed = true), Vectors(emptyList(), undescribed = 0), { error("tags unreadable") }, scope,
             openModel = { _, _ -> Phrases(floatArrayOf(1f)) },
         )
 
         assertEquals(PhraseRank.Failed, search.rank("anything", library))
-        previous?.let(Diagnostics::install)
     }
 
     @Test
