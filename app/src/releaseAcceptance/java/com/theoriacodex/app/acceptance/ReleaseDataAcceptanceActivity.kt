@@ -311,7 +311,6 @@ private val unifiedQuery = Query(
     excludeTerms = listOf(SearchTerm("<c>")),
     sort = SortMode.NEWEST,
     dateRange = null,
-    minScore = null,
 )
 
 private val acceptanceQuery = Query(
@@ -320,7 +319,6 @@ private val acceptanceQuery = Query(
     excludeTerms = listOf(SearchTerm("c")),
     sort = SortMode.NEWEST,
     dateRange = DateRange.Between(1L, 2L),
-    minScore = 3,
 )
 
 private val UPDATE_STATE_KEYS = setOf(
@@ -335,7 +333,7 @@ private val CHANGELOG_KEYS = setOf(
 
 private val QUERY_KEYS = setOf(
     "schemaVersion", "modeType", "modeSource", "includeTags", "excludeTags", "sort", "dateFromEpochMs", "dateToEpochMs",
-    "minScore", "includeTerms", "excludeTerms", "includeTermGroups",
+    "includeTerms", "excludeTerms", "includeTermGroups",
 )
 
 private fun verifyVideoPost(json: String) {

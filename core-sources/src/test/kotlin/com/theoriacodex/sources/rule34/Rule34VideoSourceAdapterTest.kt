@@ -223,7 +223,6 @@ class Rule34VideoSourceAdapterTest {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 

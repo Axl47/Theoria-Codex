@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrailSearchActionsTest {
-    private val danbooru = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("aurora"), emptyList(), SortMode.POPULAR, null, null)
+    private val danbooru = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("aurora"), emptyList(), SortMode.POPULAR, null)
     private val unified = danbooru.copy(mode = QueryMode.Unified)
     private val opened = mutableListOf<RecentSearchEntry>()
     private val toasts = mutableListOf<String>()
@@ -51,7 +51,7 @@ class TrailSearchActionsTest {
         val saved = listOf(SavedSearchEntry("id", "aurora", recorded, 0L))
 
         assertTrue(saved.isTrailSearchSaved(unified))
-        assertFalse(saved.isTrailSearchSaved(Query(QueryMode.Unified, listOf("aurora", "snow"), emptyList(), SortMode.POPULAR, null, null)))
+        assertFalse(saved.isTrailSearchSaved(Query(QueryMode.Unified, listOf("aurora", "snow"), emptyList(), SortMode.POPULAR, null)))
         assertFalse(emptyList<SavedSearchEntry>().isTrailSearchSaved(unified))
     }
 

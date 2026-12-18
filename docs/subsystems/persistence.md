@@ -85,8 +85,8 @@ read back, recovered and carried between installs.
 - Stores serialize storage records (`PostStorageRecord`, `QueryStorageRecord`, `RecentSearchPayloadRecord`), never
   domain models. A missing version means the original shape; an unknown explicit version fails closed, and a newer
   optional field is written only when set. [0038](../adr/0038-stored-record-compatibility.md)
-- Persisted ids and hashes never change form: a source's id, the v3 query hash, and retired fields stored data still
-  carries, such as `Query.minScore`. [0009](../adr/0009-stored-data-compatibility.md)
+- Persisted ids and hashes never change form: a source's id and the v3 query hash, whose slot for the retired score is
+  always written as none. [0009](../adr/0009-stored-data-compatibility.md)
 - Every file, Room payload and export uses `DurableJson` (its record names the exceptions), which accepts only strict
   JSON, and one malformed list entry is dropped (`decodeEachOrSkip`) while its neighbours still load.
   [0033](../adr/0033-durable-json-configuration.md)
@@ -233,7 +233,7 @@ read back, recovered and carried between installs.
   `StatisticsThumbnailStore`, `FileBackedReadingPositionRepository`, `decodeGalleryReadingModes`, `FirstPageStore`,
   `requireSettingsCapacity`, `SourceWeightSettings`, `portablePostSnapshot`, `mergeSparsePost`
 - `core-data/src/testFixtures/kotlin/com/theoriacodex/data/`: `assertStoredFormat`, `LibraryRepositoryContract`
-- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Query.kt`: `Query.minScore`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/query/QueryHash.kt`: `RETIRED_SCORE`
 - `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `awaitDurableStores`,
   `DataDependencies.flushPendingWrites`
 - `app/src/main/java/com/theoriacodex/app/statistics/AppBackgroundObserver.kt`: `AppBackgroundObserver`

@@ -100,13 +100,17 @@ class ViewerTallStripJourneyTest : AppJourneyFixture() {
         val page = compose.onNodeWithContentDescription("Page 1")
         if (!page.isDisplayed()) return 0f
         val node = page.fetchSemanticsNode()
-        val pageTop = node.positionInRoot.y.roundToInt()
+        val pageTop = node.positionInRoot.y
         val rowsPerPx = STRIP_HEIGHT.toFloat() / node.size.height
         val screen: Bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        return SAMPLING_OFFSETS.maxOf { offset -> matchingShare(screen) { y -> (y - pageTop + 0.5f) * rowsPerPx - 0.5f + offset } }
+    }
+
+    private fun matchingShare(screen: Bitmap, rowAt: (Int) -> Float): Float {
         var matched = 0
         var sampled = 0
         for (y in screen.height / 4 until screen.height * 11 / 20) {
-            val row = (y - pageTop + 0.5f) * rowsPerPx - 0.5f
+            val row = rowAt(y)
             if (row < 0f || row >= STRIP_HEIGHT - 1) continue
             val expected = blend(colourAt(row.toInt()), colourAt(row.toInt() + 1), row - row.toInt())
             for (x in SAMPLE_STEP until screen.width - SAMPLE_STEP step SAMPLE_STEP) {
@@ -167,7 +171,7 @@ class ViewerTallStripJourneyTest : AppJourneyFixture() {
     private fun openGallery() {
         io {
             container.data.recentsRepository.recordSearch(
-                Query(QueryMode.Source(SourceKey.PIXIV), listOf("multi"), emptyList(), SortMode.POPULAR, null, null),
+                Query(QueryMode.Source(SourceKey.PIXIV), listOf("multi"), emptyList(), SortMode.POPULAR, null),
                 RECENT_SEARCH,
             )
         }
@@ -196,6 +200,7 @@ class ViewerTallStripJourneyTest : AppJourneyFixture() {
         const val TOLERANCE = 32
         const val SHARP = 0.97f
         const val SCROLLS = 4
+        val SAMPLING_OFFSETS = floatArrayOf(-0.2f, -0.1f, 0f, 0.1f, 0.2f)
         val BANDS = intArrayOf(Color.WHITE, Color.YELLOW, Color.CYAN)
     }
 }

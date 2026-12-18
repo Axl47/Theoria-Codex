@@ -131,7 +131,7 @@ class SavedSearchControlsTest {
     @Test
     fun `a tile with a long query still shows its bookmark`() {
         val long = search(RecentSearchKind.SOURCE).copy(query = Query(QueryMode.Source(SourceKey.PIXIV),
-            List(12) { "very_long_tag_$it" }, emptyList(), SortMode.NEWEST, null, null))
+            List(12) { "very_long_tag_$it" }, emptyList(), SortMode.NEWEST, null))
         val saving = RecentSearchSaving(RecentSearchSaves(emptyList(), null, { _, _ -> }, { _, _ -> }), emptyMap(), null, {}, {})
         compose.setContent { MaterialTheme { RecentSearchTile(long, now = 200, onClick = {}, onLongPress = null, saving = saving) } }
         val bookmark = compose.onNodeWithContentDescription("Save search").fetchSemanticsNode()
@@ -226,7 +226,7 @@ class SavedSearchControlsTest {
             query = Query(
                 mode = if (source) QueryMode.Source(SourceKey.PIXIV) else QueryMode.Unified,
                 includeTags = listOf("night"), excludeTags = listOf("comic"), sort = SortMode.NEWEST,
-                dateRange = null, minScore = null,
+                dateRange = null,
             ),
             queryHash = "query-$kind", searchedAtEpochMs = 100, kind = kind,
             sources = if (source) listOf(SourceKey.PIXIV) else listOf(SourceKey.PIXIV, SourceKey.GELBOORU),

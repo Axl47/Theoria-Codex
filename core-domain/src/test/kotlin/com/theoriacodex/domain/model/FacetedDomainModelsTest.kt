@@ -14,7 +14,6 @@ class FacetedDomainModelsTest {
             excludeTags = listOf("comic"),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
 
         assertEquals(listOf(SearchTerm("landscape")), query.includeTerms)
@@ -35,7 +34,6 @@ class FacetedDomainModelsTest {
             ),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
 
         assertEquals(listOf("najar", "x-ray"), query.includeTags)
@@ -58,7 +56,6 @@ class FacetedDomainModelsTest {
             ),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
 
         val portable = query.portableTermsForUnified()

@@ -7,11 +7,11 @@ import android.net.ConnectivityManager
 import android.net.NetworkInfo
 import android.net.Uri
 import android.os.Bundle
-import com.theoriacodex.app.IncomingDeliveries
 import com.theoriacodex.app.MainActivity
 import com.theoriacodex.app.isStartupFeedHostActivity
 import com.theoriacodex.app.media.APP_LOCK_ENABLED_KEY
 import com.theoriacodex.app.media.appLockPreferences
+import com.theoriacodex.app.quietDeliveries
 import com.theoriacodex.app.search.LAST_ACTIVE_QUERY_KEY
 import com.theoriacodex.app.search.defaultQuery
 import com.theoriacodex.app.search.searchExecutionKey
@@ -304,7 +304,7 @@ class StartupFeedPrefetchTest {
         activity.intent = link
         assertFalse(isStartupFeedHostActivity(activity, null))
         val state = Bundle()
-        IncomingDeliveries {}.apply { receive(link); save(state) }
+        quietDeliveries().apply { receive(link); save(state) }
         activity.intent = Intent()
         assertFalse(isStartupFeedHostActivity(activity, state))
         assertFalse(isStartupFeedHostActivity(activity, Bundle()))

@@ -9,6 +9,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import com.theoriacodex.app.media.APP_LOCK_ENABLED_KEY
 import com.theoriacodex.app.media.appLockEnabled
+import com.theoriacodex.app.media.hidePostDownloadNotices
 import com.theoriacodex.app.media.CLIPS_CHANNEL
 import com.theoriacodex.app.media.appLockPreferences
 import com.theoriacodex.app.series.DOWNLOADS_CHANNEL
@@ -131,6 +132,7 @@ internal class AppLockViewModel @JvmOverloads constructor(
             }
             preferences = loaded
             enabled = stored
+            if (stored) hidePostDownloadNotices(application, io)
         }
     }
 
@@ -139,7 +141,10 @@ internal class AppLockViewModel @JvmOverloads constructor(
         enabled = value
         session.unlock()
         loaded.edit { putBoolean(APP_LOCK_ENABLED_KEY, value) }
-        if (value) hidePrivateNotices(getApplication())
+        if (value) {
+            hidePrivateNotices(getApplication())
+            viewModelScope.launch { hidePostDownloadNotices(getApplication(), io) }
+        }
     }
 }
 

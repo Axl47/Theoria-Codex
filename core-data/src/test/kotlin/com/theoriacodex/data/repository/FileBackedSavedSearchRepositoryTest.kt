@@ -309,7 +309,7 @@ internal fun goldenPins(): List<SavedSearchEntry> {
             SearchTermGroup(listOf(SearchTerm("cat"), SearchTerm(tricky))),
             SearchTermGroup.single(SearchTerm("night", SearchFacet.ARTIST, "artist")),
         ),
-        listOf(SearchTerm("<x>")), SortMode.NEWEST, null, null,
+        listOf(SearchTerm("<x>")), SortMode.NEWEST, null,
     )
     val multi = RecentSearchEntry(query, "multi-hash", 100, RecentSearchKind.MULTI_SEARCH, listOf(SourceKey.GELBOORU, SourceKey.PIXIV))
     val fyp = multi.copy(

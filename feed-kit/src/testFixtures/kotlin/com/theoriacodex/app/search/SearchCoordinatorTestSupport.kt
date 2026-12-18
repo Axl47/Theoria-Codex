@@ -167,7 +167,6 @@ fun query(source: SourceKey, tag: String) = Query(
     excludeTerms = emptyList(),
     sort = SortMode.NEWEST,
     dateRange = null,
-    minScore = null,
 )
 
 fun unifiedQuery(tag: String) = query(SourceKey.PIXIV, tag).copy(mode = QueryMode.Unified)
