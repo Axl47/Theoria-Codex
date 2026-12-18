@@ -21,7 +21,7 @@ internal class ViewerEpisodeHandoff(
         var ended = false
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            ended = !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+            if (playWhenReady) ended = false else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) ended = true
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -61,9 +61,9 @@ internal class ViewerEpisodeHandoff(
         queued.remove(lease)?.let(lease.player::removeListener)
         lease.player.apply {
             pauseAtEndOfMediaItems = false
-            reset(this)
             seekTo(1, startMs)
             removeMediaItem(0)
+            reset(this)
         }
         return lease
     }

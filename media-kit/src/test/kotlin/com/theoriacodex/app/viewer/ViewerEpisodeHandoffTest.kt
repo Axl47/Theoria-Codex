@@ -33,6 +33,7 @@ class ViewerEpisodeHandoffTest {
             "/one.wav" to FixtureRoute.Body(silence()),
             "/two.wav" to FixtureRoute.Body(silence()),
             "/three.wav" to FixtureRoute.Body(silence()),
+            "/wide.wav" to FixtureRoute.Body(silence(sampleRate = 16_000)),
         ),
     )
     private val video = VideoPlaybackInfrastructure(application)
@@ -79,6 +80,48 @@ class ViewerEpisodeHandoffTest {
         assertEquals(asked, server.paths())
         assertTrue(player.trackSelectionParameters.overrides.isEmpty())
         assertNull(player.playerError)
+        pool.recycle(next)
+    }
+
+    @Test fun `an ended episode its page pauses again is still handed on, without asking for the next one again (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        pool.queueNext(lease, two)
+        until { "/two.wav" in server.paths() }
+        player.play()
+        until { !player.playWhenReady }
+        val asked = server.paths()
+
+        player.pause()
+        pool.recycle(lease)
+        val next = pool.acquire(two, loop = false)
+        next.player.play()
+        until { next.player.isPlaying }
+
+        assertSame(lease, next)
+        assertEquals(asked, server.paths())
+        pool.recycle(next)
+    }
+
+    @Test fun `a track choice on the ended episode is undone without dropping the next one it buffered (ADR 0228)`() {
+        val lease = pool.acquire(episode("/wide.wav"), loop = false)
+        val player = lease.player
+        pool.queueNext(lease, two)
+        until { player.playbackState == Player.STATE_READY && "/two.wav" in server.paths() }
+        val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, emptyList())).build()
+        player.play()
+        until { !player.playWhenReady }
+        val asked = server.paths()
+
+        pool.recycle(lease)
+        val next = pool.acquire(two, loop = false)
+        next.player.play()
+        until { next.player.isPlaying }
+
+        assertSame(lease, next)
+        assertTrue(player.trackSelectionParameters.overrides.isEmpty())
+        assertEquals(asked, server.paths())
         pool.recycle(next)
     }
 

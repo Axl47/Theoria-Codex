@@ -28,6 +28,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,10 +60,21 @@ class ViewerEpisodeScreenTest {
 
         compose.waitUntilSettled(10_000) { player()?.isPlaying == true }
         val first = requireNotNull(player())
+        var startedOver = false
+        first.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_IDLE) startedOver = true
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (timeline.isEmpty) startedOver = true
+            }
+        })
         compose.waitUntilSettled(5_000) { first.mediaItemCount == 2 }
         compose.waitUntilSettled(10_000) { owner.state.value.currentPageIndex == 1 && player()?.isPlaying == true }
 
         assertSame(first, player())
+        assertFalse("the next page started the player over instead of taking it on", startedOver)
         assertEquals(1, first.mediaItemCount)
         assertTrue(first.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav"))
         assertTrue(progress.toString(), ("one" to ViewerPlaybackProgress(2_000, 2_000)) in progress)

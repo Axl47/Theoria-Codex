@@ -81,6 +81,7 @@
 
 ### Fixed
 
+- An episode rolls on into the next one it already buffered, instead of loading it again, including when a subtitle delay or an audio or subtitle choice is set.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
 - Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
