@@ -13,9 +13,12 @@ suspend fun SettingsRepository.renameProfileAndLikes(codices: CodexRepository, p
             return@withContext false
         }
         val likesId = ProfileLibraryIds.likes(id)
-        val previous = codices.observeCodex(likesId).first()?.name
-        codices.renameCodex(likesId, ProfileLibraryIds.likesName(trimmed))
+        val previous = codices.observeCodex(likesId).first()?.name?.takeIf { it != ProfileLibraryIds.likesName(trimmed) }
+        if (previous != null) codices.renameCodex(likesId, ProfileLibraryIds.likesName(trimmed))
         val renamed = runCatchingExceptionsPreservingCancellation { renameRecommendationProfile(id, trimmed) }
-        if (renamed.getOrNull() != true && previous != null) codices.renameCodex(likesId, previous)
+        if (renamed.getOrNull() != true && previous != null) {
+            runCatchingExceptionsPreservingCancellation { codices.renameCodex(likesId, previous) }
+                .onFailure { undo -> renamed.exceptionOrNull()?.addSuppressed(undo) ?: throw undo }
+        }
         renamed.getOrThrow()
     }

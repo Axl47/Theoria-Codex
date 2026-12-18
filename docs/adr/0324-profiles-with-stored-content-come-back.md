@@ -25,7 +25,8 @@ activation renames the Likes Codex back and the old name stays in both. Both wri
 write that fails puts the Likes Codex name back. Nothing else overwrites a record: a like only creates a missing
 Likes Codex, and making a default profile under its default name active leaves a Likes Codex that records a name
 as it is, even when this step failed. Making any other profile active, or a default one whose Likes Codex records
-no name ("Likes 2"), still renames its Likes Codex after it.
+no name ("Likes 2"), still renames its Likes Codex after it; that runs when the active profile changes, never
+because a name did, so it cannot race a rename.
 
 ## Consequences
 
@@ -57,11 +58,13 @@ legacy statistics that startup gives to the first profile (`claimOrphanedMainLeg
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/ProfileRenamesTest.kt`: `a rename that stops before settings are written finishes at the next start (ADR 0324)`, `a rename back to the default name that stops halfway keeps the old name (ADR 0324)`, `a settings write that fails puts the Likes Codex name back (ADR 0324)`, `a settings write that changes nothing puts the Likes Codex name back (ADR 0324)`, `leaving the screen mid-rename still writes the settings (ADR 0324)`, `renaming a profile renames its Likes Codex and creates none (ADR 0324)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/LikesCodexSyncServiceTest.kt`: `activating a default profile under its default name keeps the name its Likes Codex records (ADR 0324)`, `activating a renamed profile brings its Likes Codex in line (ADR 0324)`
 - `core-data/src/testFixtures/kotlin/com/theoriacodex/data/repository/LibraryRepositoryContract.kt`: `liking never renames an existing Likes Codex (ADR 0324)`
+- `app/src/test/java/com/theoriacodex/app/ui/routes/ActiveProfileCoordinationEffectTest.kt`: `a profile rename leaves the Likes Codex to the rename itself (ADR 0324)`
 
 ## Applies to
 
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/StrandedProfiles.kt`: `reclaimStrandedProfiles`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileRenames.kt`: `renameProfileAndLikes`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/LikesCodexSyncService.kt`: `ensureProfileCodex`
+- `app/src/main/java/com/theoriacodex/app/ui/routes/DestinationStateBoundaries.kt`: `ActiveProfileCoordinationEffect`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomCodexLikesRepository.kt`: `toggleLikeAndSyncSystemCodex`
 - `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `awaitDurableStores`
