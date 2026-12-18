@@ -81,6 +81,7 @@
 
 ### Fixed
 
+- A series page keeps its scroll position when you go back to it after Android closed the app in the background.
 - Returning to the Series tab, for example through a title search, no longer shows the new search text or listing choice above the previous results for a moment.
 - Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.
