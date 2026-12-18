@@ -80,10 +80,7 @@ class ViewerVideoPlayerPool(
 
     private fun watchSeparateAudio(lease: VideoPlayerLease, item: MediaItem?) {
         if (item?.localConfiguration?.tag is SeparateAudioLabels) {
-            separateAudio[lease] = FirstSeparateAudio(lease.player).also { listener ->
-                lease.player.addListener(listener)
-                if (!lease.player.currentTracks.isEmpty) listener.onTracksChanged(lease.player.currentTracks)
-            }
+            separateAudio[lease] = FirstSeparateAudio(lease.player).also(lease.player::addListener)
         }
     }
 

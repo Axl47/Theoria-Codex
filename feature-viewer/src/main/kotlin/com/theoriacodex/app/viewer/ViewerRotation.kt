@@ -128,7 +128,7 @@ internal fun ReportViewerVideoShape(player: Player?, active: Boolean, key: Viewe
     DisposableEffect(player, active, key, rotation) {
         if (player == null || !active) return@DisposableEffect onDispose {}
         fun report(size: VideoSize) {
-            if (size.width <= 0 || size.height <= 0) return
+            if (size.width <= 0 || size.height <= 0 || player.playsNextEpisode) return
             rotation.measured = MeasuredVideoShape(key, viewerFillOrientation(size.displayWidth, size.height))
         }
         val listener = object : Player.Listener {

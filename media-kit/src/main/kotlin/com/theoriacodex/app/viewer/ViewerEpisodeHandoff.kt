@@ -4,6 +4,7 @@ package com.theoriacodex.app.viewer
 
 import android.os.Handler
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import com.theoriacodex.app.diagnostics.MediaStartListener
 
 internal const val VIEWER_EPISODE_HANDOFF_MS = 2_000L
@@ -37,18 +38,21 @@ internal class ViewerEpisodeHandoff(
 
     fun queue(lease: VideoPlayerLease, next: VideoPlaybackRequest?, rollsOn: Boolean) {
         val player = lease.player
-        if (lease in parked || player.playsNextEpisode) return
+        if (lease in parked) return
+        if (player.playsNextEpisode) {
+            if (next == null) takeBack(lease)
+            return
+        }
         val current = queued[lease]
-        val playsOn = rollsOn && next?.audioTracks.orEmpty().none { it.url.isNotBlank() }
         if (current != null && current.request == next) {
-            player.pauseAtEndOfMediaItems = !playsOn
+            player.pauseAtEndOfMediaItems = !rollsOn
             return
         }
         current?.let { forget(lease) }
         if (next == null) return
         val bound = infrastructure.bind(next, transfers = MediaStartListener.of(player)?.queueTransfers(), viewerLease = lease)
         player.addMediaSource(bound.mediaSourceFactory.createMediaSource(bound.mediaItem))
-        player.pauseAtEndOfMediaItems = !playsOn
+        player.pauseAtEndOfMediaItems = !rollsOn
         queued[lease] = Queued(next).also { player.addListener(it.end) }
     }
 
@@ -80,6 +84,14 @@ internal class ViewerEpisodeHandoff(
             setScrubbingModeEnabled(false)
         }
         return lease
+    }
+
+    private fun takeBack(lease: VideoPlayerLease) {
+        lease.player.apply {
+            pause()
+            seekTo(0, currentTimeline.getWindow(0, Timeline.Window()).durationMs.coerceAtLeast(0L))
+        }
+        forget(lease)
     }
 
     private fun unpark(lease: VideoPlayerLease) {

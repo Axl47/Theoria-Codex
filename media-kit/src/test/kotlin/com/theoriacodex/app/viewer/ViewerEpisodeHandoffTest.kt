@@ -191,11 +191,21 @@ class ViewerEpisodeHandoffTest {
         pool.recycle(next)
     }
 
-    @Test fun `a next episode with separate audio still waits at the end, so it starts on the audio it is given (ADR 0228)`() {
+    @Test fun `a player that rolled on into a next episode the Viewer no longer has goes back to the end of its own (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
-        pool.queueNext(lease, dubbed("/16khz.wav", "/two-ja.wav"), rollsOn = true)
+        val player = lease.player
+        pool.queueNext(lease, two, rollsOn = true)
+        until { "/two.wav" in server.paths() }
+        player.play()
+        until { player.playsNextEpisode }
 
-        assertTrue(lease.player.pauseAtEndOfMediaItems)
+        pool.queueNext(lease, null, rollsOn = false)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, player.mediaItemCount)
+        assertFalse(player.playWhenReady)
+        assertTrue(player.currentMediaItem?.localConfiguration?.uri.toString().endsWith("/one.wav"))
+        assertTrue(player.currentPosition >= player.duration - 50)
         pool.recycle(lease)
     }
 
@@ -241,7 +251,7 @@ class ViewerEpisodeHandoffTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         assertSame(lease, next)
-        assertTrue(next.player.isPlaying)
+        assertTrue(next.player.playWhenReady)
         assertEquals(1, next.player.mediaItemCount)
         assertFalse(next.player.playsNextEpisode)
         assertEquals(emptyList<String>(), stops)

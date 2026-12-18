@@ -312,8 +312,7 @@ private fun ViewerVideoLifecycle(state: ViewerVideoState, controls: ViewerRender
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, state.player, controls.isActive, controls.isPlaying, state.failed) {
-        if (controls.isActive || state.player?.playsNextEpisode != true) state.setPlaying(controls.isActive && controls.isPlaying && !state.failed &&
-            owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        state.setPlaying(controls.isActive && controls.isPlaying && !state.failed && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> state.setPlaying(controls.isActive && controls.isPlaying && !state.failed)

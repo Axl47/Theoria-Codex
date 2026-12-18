@@ -470,7 +470,7 @@ private fun ViewerUiState.completePlayback(action: ViewerAction.PlaybackComplete
     if (loopsPlayback || controls.clip != null) return ViewerReduction(this)
     if (advancing) return ViewerReduction(completeChannelPlayback(action, nowMs))
     if (!controls.playback.playing) return ViewerReduction(this)
-    if (controls.playbackMode == ViewerPlaybackMode.NEXT) advanceInQueue()?.let { return it }
+    completionMove()?.let { return it }
     if (action.looped) return ViewerReduction(this)
     return ViewerReduction(copy(controls = controls.copy(playback = controls.playback.copy(playing = false, completed = true))))
 }
@@ -481,13 +481,10 @@ private fun ViewerUiState.rollOn(): ViewerReduction {
     return moved.copy(state = moved.state.copy(controls = moved.state.controls.copy(playback = moved.state.controls.playback.copy(playing = playing))))
 }
 
-internal fun ViewerUiState.completionTarget(key: ViewerMediaKey): ViewerMediaKey? {
-    if (currentMedia?.key != key || loopsPlayback || controls.clip != null || advancing || controls.playbackMode != ViewerPlaybackMode.NEXT) return null
-    return advanceInQueue()?.state?.currentMedia?.key
-}
+private fun ViewerUiState.completionMove(): ViewerReduction? =
+    if (loopsPlayback || controls.clip != null || advancing || controls.playbackMode != ViewerPlaybackMode.NEXT) null else advanceInQueue()
 
-internal fun ViewerUiState.rollsOn(from: ViewerMediaKey, into: ViewerMediaKey): Boolean =
-    controls.episode.audioLabel == null && completionTarget(from) == into
+internal fun ViewerUiState.completionTarget(): ViewerMediaKey? = completionMove()?.state?.currentMedia?.key
 
 private fun ViewerUiState.moveTo(action: ViewerAction): ViewerReduction = when (action) {
     is ViewerAction.SelectPage -> selectPage(action.pageIndex)

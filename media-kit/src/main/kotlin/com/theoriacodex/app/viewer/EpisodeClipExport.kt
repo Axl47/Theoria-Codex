@@ -58,6 +58,7 @@ import com.google.common.collect.ImmutableList
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.SubtitleTuning
+import com.theoriacodex.domain.model.playable
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.coroutines.resume
@@ -85,7 +86,7 @@ suspend fun exportEpisodeClip(
     val cues = withContext(Dispatchers.IO) {
         tracks.subtitleIndex?.let { index -> runCatchingPreservingCancellation { loadSubtitleCues(infrastructure, stream, index) }.getOrNull() }
     }
-    val playableAudio = stream.audioTracks.filter { it.url.isNotBlank() }
+    val playableAudio = stream.audioTracks.playable()
     val chosenAudio = tracks.audioIndex?.let(playableAudio::getOrNull)
     val separateAudio = when {
         chosenAudio != null -> listOf(chosenAudio)

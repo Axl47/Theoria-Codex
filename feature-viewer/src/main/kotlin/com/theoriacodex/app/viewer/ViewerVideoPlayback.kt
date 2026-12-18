@@ -229,8 +229,6 @@ internal class ViewerStartedPlayback(
     private var settled = resumeMs == 0L
     private var shown = false
     private val itemEnd = ViewerItemEnd()
-    private var rolledOn = false
-    private var rolledDurationMs = C.TIME_UNSET
     var atPosition = false
         private set
 
@@ -268,13 +266,8 @@ internal class ViewerStartedPlayback(
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = itemEnd.onPlayWhenReadyChanged(playWhenReady, reason)
 
-    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) =
         itemEnd.onPositionDiscontinuity(oldPosition, newPosition, reason)
-        if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION || oldPosition.mediaItemIndex == newPosition.mediaItemIndex || rolledOn) return
-        rolledOn = true
-        rolledDurationMs = player.currentTimeline.takeIf { oldPosition.mediaItemIndex < it.windowCount }
-            ?.getWindow(oldPosition.mediaItemIndex, Timeline.Window())?.durationMs ?: C.TIME_UNSET
-    }
 
     private fun arrive() {
         if (atPosition || !settled || !shown) return
@@ -284,16 +277,16 @@ internal class ViewerStartedPlayback(
 
     fun progress(positionMs: Long = player.currentPosition): ViewerPlaybackProgress? {
         if (!atPosition) return null
-        if (!rolledOn) return viewerPlaybackProgress(positionMs, player.duration)
-        return rolledDurationMs.takeIf { it > 0L }?.let { viewerPlaybackProgress(it, it) }
+        if (!player.playsNextEpisode) return viewerPlaybackProgress(positionMs, player.duration)
+        return player.currentTimeline.getWindow(0, Timeline.Window()).durationMs.takeIf { it > 0L }?.let { viewerPlaybackProgress(it, it) }
     }
 
     fun releaseProgress(): ViewerPlaybackProgress? =
-        if (rolledOn) progress() else progress(if (ended) player.duration else player.currentPosition)
+        if (player.playsNextEpisode) progress() else progress(if (ended) player.duration else player.currentPosition)
 
     fun resumeMs(): Long? {
         if (!atPosition) return null
-        return if (rolledOn || ended) 0L else player.currentPosition.coerceAtLeast(0L)
+        return if (player.playsNextEpisode || ended) 0L else player.currentPosition.coerceAtLeast(0L)
     }
 
     private val ended get() = player.playbackState == Player.STATE_ENDED || itemEnd.ended
