@@ -1,5 +1,6 @@
 package com.theoriacodex.extensionhost
 
+import com.theoriacodex.sources.http.isRateLimitHold
 import com.theoriacodex.domain.coroutines.SharedFlights
 import com.theoriacodex.domain.model.SourceKey
 import eu.kanade.tachiyomi.source.model.Page
@@ -93,7 +94,7 @@ internal class MihonImages(
         val response = try {
             call.fetchPictureFor(caller)
         } catch (failure: IOException) {
-            if (!caller.isCanceled()) forget()
+            if (!caller.isCanceled() && !failure.isRateLimitHold) forget()
             throw failure
         }
         if (!response.isSuccessful && response.code != HTTP_TOO_MANY_REQUESTS) forget()

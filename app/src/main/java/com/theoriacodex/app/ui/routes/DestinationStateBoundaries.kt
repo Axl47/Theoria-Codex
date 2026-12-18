@@ -20,7 +20,6 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.LocalCodexSaveRelevanceLoader
 import com.theoriacodex.app.codex.CodexCollectionSource
 import com.theoriacodex.app.codex.CodexActionOptions
@@ -441,16 +440,16 @@ internal fun CredentialRecoveryOverlay(
 
 @Composable
 internal fun PixivAuthorizationCallbackEffect(
-    pending: PendingIncomingUri?,
+    pending: String?,
     sources: SourceDependencies,
-    onConsumed: (PendingIncomingUri) -> Unit,
+    onConsumed: (String) -> Unit,
     onCompleted: (String?) -> Unit,
 ) {
     val recovery = sources.accounts.recoveryState.collectAsStateWithLifecycle()
     LaunchedEffect(recovery.value, pending) {
         val callback = pending ?: return@LaunchedEffect
         if (recovery.value != CredentialStoreRecoveryState.Ready) return@LaunchedEffect
-        val result = sources.pixivAuthController.handleAuthorizationCallback(callback.value.toUri())
+        val result = sources.pixivAuthController.handleAuthorizationCallback(callback.toUri())
         onConsumed(callback)
         onCompleted(
             if (result.isSuccess) null else result.exceptionOrNull()?.message ?: "Unknown error",
