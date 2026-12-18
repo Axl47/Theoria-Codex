@@ -7,7 +7,7 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.theoriacodex.app.testing.testPost
-import com.theoriacodex.app.testing.waitUntilWithoutIdling
+import com.theoriacodex.app.testing.waitUntilSettled
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,7 +26,7 @@ class DurationFilterMetadataCompositionTest {
         var posts by mutableStateOf(listOf(testPost(sourcePostId = "a"), testPost(sourcePostId = "b")), referentialEqualityPolicy())
         var metadata: DurationFilterMetadata? = null
         compose.setContent { metadata = rememberDurationFilterMetadata(posts, MediaDurationStates.EMPTY, active = true) }
-        compose.waitUntilWithoutIdling(5_000) { metadata?.isPrepared == true }
+        compose.waitUntilSettled(5_000) { metadata?.isPrepared == true }
 
         compose.runOnIdle { posts = posts.toList() }
         compose.waitForIdle()
