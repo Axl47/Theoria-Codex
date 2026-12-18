@@ -318,6 +318,31 @@ class VideoTransfersTest {
         assertEquals(1, starts.get())
     }
 
+    @Test fun `the feed window stays off on a metered network through later scrolls and Viewer visits`() = runTest {
+        val metered = MutableStateFlow(true)
+        val transfers = VideoTransfers(backgroundScope, { true }, metered) { ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED) }
+        val grid = FeedVideoWindow(transfers)
+        val next = clip.copy(location = "${server.base}/next.mov")
+        testScheduler.runCurrent()
+        grid.show()
+        grid.visible(listOf(clip))
+        assertFalse(transfers.window.value.enabled)
+        metered.value = false
+        testScheduler.runCurrent()
+        assertTrue(transfers.window.value.enabled)
+        metered.value = true
+        testScheduler.runCurrent()
+        grid.adjacent(listOf(next))
+        grid.visible(listOf(clip, next))
+        transfers.viewer(route = true)
+        transfers.viewer(route = false)
+        assertFalse(transfers.window.value.enabled)
+        assertEquals(listOf(next), transfers.window.value.requests)
+        metered.value = false
+        testScheduler.runCurrent()
+        assertTrue(transfers.window.value.enabled)
+    }
+
     @Test fun `adjacent updates and changes to other cards do not retry a refused visible head`() = runTest {
         var attempts = 0
         val transfers = VideoTransfers(backgroundScope, { true }, emptyFlow()) { work ->
