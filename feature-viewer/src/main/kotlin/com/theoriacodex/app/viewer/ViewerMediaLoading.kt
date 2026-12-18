@@ -59,7 +59,7 @@ internal suspend fun loadFirstGifMovie(
             GIF_LOG_TAG,
             "GIF movie load failed for source=$sourceKey attempt=$attempt " +
                 "candidate=${index + 1}/${locations.size} at ${gifLocationLabel(location)}: " +
-                (failure?.javaClass?.simpleName ?: "both decoders rejected the GIF"),
+                (failure?.javaClass?.simpleName ?: "Movie decoder rejected the GIF"),
             failure,
         )
     }
