@@ -18,6 +18,7 @@ import com.theoriacodex.data.repository.VisualSignatureRepository
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.isGallery
 import com.theoriacodex.domain.vision.PredictedTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -161,6 +162,10 @@ class RoomVisualSignatureRepository(
 
     override suspend fun signature(postId: PostId, modelId: String): StoredSignature? = withContext(Dispatchers.IO) {
         dao.signature(postId.source.id, postId.sourcePostId, modelId)?.let { StoredSignature(it.phash, it.analysed, it.embedding) }
+    }
+
+    override suspend fun isGallery(postId: PostId): Boolean = withContext(Dispatchers.IO) {
+        database.codexLikesDao().post(postId.source.id, postId.sourcePostId)?.let { listOf(it).decoded() }?.firstOrNull()?.isGallery == true
     }
 
     private companion object {

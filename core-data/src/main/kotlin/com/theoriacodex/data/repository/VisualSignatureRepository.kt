@@ -59,6 +59,8 @@ interface LibrarySignatures {
 
     suspend fun signature(postId: PostId, modelId: String): StoredSignature?
 
+    suspend fun isGallery(postId: PostId): Boolean
+
     fun observeLibraryChanges(): Flow<Unit>
 }
 
