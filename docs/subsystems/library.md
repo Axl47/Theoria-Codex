@@ -77,7 +77,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   order always commits. [0145](../adr/0145-codex-library-sorting-and-reorder.md)
 - Collection reads decode covers and payloads once per change, and full tag projections stay off the browsing path. The
   active profile's Smart counts, Library search and Save suggestion share one decoded `LibrarySnapshot`, which rereads
-  only what changed; a failed read is shown as failed and retried. [0142](../adr/0142-codex-collection-source-reads.md)
+  only what changed; the Library and Smart screens say when a read fails and retry it. [0142](../adr/0142-codex-collection-source-reads.md)
   [0296](../adr/0296-the-library-is-one-incremental-snapshot.md)
 
 ### Smart Codices

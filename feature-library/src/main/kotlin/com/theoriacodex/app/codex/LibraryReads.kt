@@ -15,7 +15,7 @@ sealed interface LibraryRead<out T> {
     data object Failed : LibraryRead<Nothing>
 }
 
-const val LIBRARY_READ_FAILED = "Couldn't read your Library. Trying again…"
+internal const val LIBRARY_READ_FAILED = "Couldn't read your Library. Trying again…"
 
 fun <T> Flow<T>.libraryReads(): Flow<LibraryRead<T>> =
     map<T, LibraryRead<T>> { LibraryRead.Ready(it) }.retryingLibraryRead { emit(LibraryRead.Failed) }

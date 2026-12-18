@@ -129,6 +129,7 @@ fun CodexDetailScreen(
     customFiltersActive: Boolean = false,
     emptyMessage: String? = null,
     loading: Boolean = false,
+    readFailed: Boolean = false,
     fabRestoreState: FeedFabRestoreState = FeedFabRestoreState(),
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit = {},
     likedPostIds: Set<PostId> = emptySet(),
@@ -194,9 +195,10 @@ fun CodexDetailScreen(
     ) { padding ->
         CodexDetailBody(
             padding, codexId, codexName, posts, feed, related, viewFilters.isActive || (smart == null && tagFilter.selected.isNotEmpty()), chips, customHeader, customFiltersActive,
-            editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, loading || !tagFilter.ready || feedPosts == null, gridState,
-            pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it }, emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack, onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove },
-            liveOwner, onNewPostsSeen, unreadPostIds,
+            editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, !readFailed && (loading || !tagFilter.ready || feedPosts == null), gridState,
+            pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it },
+            LIBRARY_READ_FAILED.takeIf { readFailed } ?: emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack, onAddPostsToAnotherCodex,
+            onRemovePosts.takeIf { canRemove }, liveOwner, onNewPostsSeen, unreadPostIds, readFailed,
         )
     }
     overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
@@ -298,6 +300,7 @@ private fun CodexDetailBody(
     liveOwner: LiveCodexFeedOwner?,
     onNewPostsSeen: (suspend (Set<PostId>) -> Unit)?,
     unreadPostIds: Set<PostId>,
+    readFailed: Boolean,
 ) {
     val focusManager = LocalFocusManager.current
     Column(
@@ -309,7 +312,7 @@ private fun CodexDetailBody(
             customHeader(feed, gridState)
         } else CodexEditableHeader(
             codexId, codexName, posts, feed.visiblePosts, (filtersActive || customFiltersActive) && !feed.countPending, editSelection, headerActions,
-            onEditSelectionChange, onBack, onAddPostsToAnotherCodex, onRemovePosts,
+            onEditSelectionChange, onBack, onAddPostsToAnotherCodex, onRemovePosts, readFailed,
         )
         val chipsWanted = posts.isNotEmpty() || chips.tagFilter.selected.isNotEmpty() || chips.actionChips.isNotEmpty() || chips.phraseSearch?.applied == true
         if (chipsWanted && !editSelection.active) CodexDetailChipRow(chips)

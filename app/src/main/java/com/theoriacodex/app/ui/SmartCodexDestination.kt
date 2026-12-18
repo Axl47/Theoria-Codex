@@ -9,7 +9,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
-import com.theoriacodex.app.codex.LIBRARY_READ_FAILED
 import com.theoriacodex.app.codex.LibraryRead
 import com.theoriacodex.app.codex.CodexHeaderActions
 import com.theoriacodex.app.codex.CodexSmartMode
@@ -78,8 +77,9 @@ private fun SmartCodexContent(shell: TheoriaShell, entry: NavBackStackEntry, cod
             onOpenActions = { displayed -> shell.overlays.openCodexActions(codexId, displayed) },
             onTopUpOffline = null,
         ),
-        emptyMessage = if (failed) LIBRARY_READ_FAILED else members.message,
-        loading = !failed && (lookup == null || posts == null),
+        emptyMessage = members.message,
+        loading = lookup == null || posts == null,
+        readFailed = failed,
         posts = posts.orEmpty(),
         sortMode = sortMode,
         availableSources = available,
