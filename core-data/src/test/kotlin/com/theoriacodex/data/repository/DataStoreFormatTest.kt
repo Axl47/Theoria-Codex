@@ -94,6 +94,9 @@ class DataStoreFormatTest {
         assertStoredFormat(
             golden("ui-restore-full.json") to full,
             golden("ui-restore-switch-source.json") to UiRestoreDataStoreFile(state = UiRestoreStoreRecord(switchSourceSkipped = listOf("custom_mihon_7"))),
+            golden("ui-restore-left-unfiled.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(leftUnfiled = listOf("system_likes_codex/PIXIV:1")),
+            ),
             golden("ui-restore-stills-only.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(feedFabRestoreStates = mapOf("for-you" to FeedFabRestoreState(stillsOnly = true))),
             ),

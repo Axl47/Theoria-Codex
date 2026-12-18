@@ -111,6 +111,9 @@ class DataStoreRepositoryContractsTest(
         repository.updateSwitchSourceSkipped { setOf(SourceKey.PIXIV, SourceKey.IWARA) }
         repository.updateSwitchSourceSkipped { it - SourceKey.IWARA }
         assertEquals(setOf(SourceKey.PIXIV), repository.observeSwitchSourceSkipped().first())
+        repository.updateLeftUnfiled { it + "a" + "b" }
+        repository.updateLeftUnfiled { it - "a" }
+        assertEquals(setOf("b"), repository.observeLeftUnfiled().first())
     }
 
     private fun createSettingsRepository(): SettingsRepository {

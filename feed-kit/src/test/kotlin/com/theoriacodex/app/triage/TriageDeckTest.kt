@@ -1,5 +1,13 @@
 package com.theoriacodex.app.triage
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.test.runCurrent
+import com.theoriacodex.data.repository.LeftUnfiledStore
+import kotlinx.coroutines.flow.first
+import kotlin.random.Random
+import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
+import com.theoriacodex.app.codex.leftUnfiledKey
 import com.theoriacodex.app.codex.ChosenCodex
 import com.theoriacodex.app.codex.QuickSave
 import com.theoriacodex.app.codex.QuickSaveRecord
@@ -96,6 +104,68 @@ class TriageDeckTest {
         deck.undo()
         assertEquals(listOf(setOf(posts[0].id), setOf(posts[1].id)), marked)
         assertEquals(posts[1].id, deck.state.value.current?.id)
+    }
+
+    @Test fun `left swipes and Undo in any order leave exactly the passed likes unfiled (ADR 0248)`() = runTest {
+        repeat(200) { seed ->
+            val random = Random(seed)
+            val store = InMemoryUiRestoreRepository()
+            val deck = TriageDeck(
+                deckScope, FakeFeed(posts, canLoadMore = false), actions, quickSave, null, false, writeScope,
+                onDecision = leaveSkippedUnfiled(deckScope, Mutex(), "likes", store),
+            )
+            val left = mutableSetOf<String>()
+            var last: Pair<TriageChoice, String>? = null
+            repeat(30) {
+                val post = deck.state.value.current
+                if (post == null || random.nextInt(3) == 0) {
+                    deck.undo()
+                    last?.let { (choice, key) -> if (choice == TriageChoice.Skip) left -= key }
+                    last = null
+                } else {
+                    val choice = if (random.nextBoolean()) TriageChoice.Skip else TriageChoice.Like
+                    deck.decide(choice, post.id)
+                    val key = leftUnfiledKey("likes", post.id)
+                    if (choice == TriageChoice.Skip) left += key
+                    last = choice to key
+                }
+                assertEquals("seed $seed", left, store.observeLeftUnfiled().first())
+            }
+            deck.close()
+        }
+    }
+
+    @Test fun `reopening reads the marks only after the last swipe and Undo have landed (ADR 0248)`() = runTest {
+        val store = InMemoryUiRestoreRepository()
+        val firstWrite = CompletableDeferred<Unit>()
+        var writes = 0
+        val slowStart = object : LeftUnfiledStore by store {
+            override suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>) {
+                if (writes++ == 0) firstWrite.await()
+                store.updateLeftUnfiled(transform)
+            }
+        }
+        val turn = Mutex()
+        val leave = leaveSkippedUnfiled(this, turn, "likes", slowStart)
+        leave(TriageDecisionEvent.Decided(TriageDecision.Skipped(posts[0])))
+        leave(TriageDecisionEvent.Reverted(TriageDecision.Skipped(posts[0])))
+        runCurrent()
+        val reopened = async { leftUnfiledAfterSwipes(turn, slowStart) }
+        runCurrent()
+        assertFalse(reopened.isCompleted)
+        firstWrite.complete(Unit)
+        assertEquals(emptySet<String>(), reopened.await())
+    }
+
+    @Test fun `Undo of a swipe on a like already left unfiled keeps that mark (ADR 0248)`() = runTest {
+        val store = InMemoryUiRestoreRepository()
+        val earlier = leftUnfiledKey("likes", posts[0].id)
+        store.updateLeftUnfiled { it + earlier }
+        val leave = leaveSkippedUnfiled(this, Mutex(), "likes", store)
+        leave(TriageDecisionEvent.Decided(TriageDecision.Skipped(posts[0])))
+        leave(TriageDecisionEvent.Reverted(TriageDecision.Skipped(posts[0])))
+        runCurrent()
+        assertEquals(setOf(earlier), store.observeLeftUnfiled().first())
     }
 
     @Test fun `like moves on, likes the post once and confirms once committed`() = runTest {
