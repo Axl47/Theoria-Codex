@@ -181,6 +181,30 @@ class ForYouLastDeckTest {
         assertEquals(listOf<TrailRequest>(TrailRequest.Similar(liked)), trails.asked)
     }
 
+    @Test fun `likes made while the Mix opens are asked at opening, and a focus's last three when it has returned`() {
+        for (returnsFirst in listOf(false, true)) {
+            trails.asked.clear()
+            lanes.planGate = null
+            leftUndecided()
+            val next = owner()
+            fun like() = next.current.also { next.levels.value.last().deck.decide(TriageChoice.Like, it.id) }
+            val opening = like()
+            trails.tag = List(8) { testPost(DECK_SOURCE, "t-$returnsFirst-$it") }
+            next.fork(TrailRequest.Tag("sea", DECK_SOURCE, context = null, from = next.current))
+            val focused = List(4) { like() }.takeLast(3)
+            fun asked() = trails.asked.filterIsInstance<TrailRequest.Similar>().map { it.from.id }
+
+            if (returnsFirst) next.popTo(0)
+            assertTrue(asked().isEmpty())
+            checkNotNull(lanes.planGate).complete(Unit)
+            if (!returnsFirst) {
+                assertEquals(listOf(opening.id), asked())
+                next.popTo(0)
+            }
+            assertEquals((listOf(opening) + focused).map(Post::id), asked())
+        }
+    }
+
     @Test fun `kept cards still show when lane planning fails before the skips are read`() = runTest {
         val undecided = leftUndecided()
         lanes.planGate = null

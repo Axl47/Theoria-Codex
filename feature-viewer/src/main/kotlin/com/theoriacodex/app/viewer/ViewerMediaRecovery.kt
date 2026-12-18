@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer
 
+import com.theoriacodex.app.viewer.state.hasPendingChapterPages
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -27,7 +28,8 @@ suspend fun ViewerViewModel.recoverMedia(
     fun stillApplies() = session.value?.sessionId == active.sessionId && state.value.pages.any { page ->
         page.post == post || failedMedia.streams.isNotEmpty() && page.post.id == post.id && page.resolution.resolvedAtMs == links
     }
-    if (!stillApplies()) return ViewerMediaRecovery.NOTHING_NEW
+    val pendingChapter = state.value.pages.any { it.post == post && it.hasPendingChapterPages(state.value.series) }
+    if (pendingChapter || !stillApplies()) return ViewerMediaRecovery.NOTHING_NEW
     val recovered = runCatchingExceptionsPreservingCancellation {
         withTimeoutOrNull(viewerResolutionTimeoutMs(state.value.series)) { recover(active, ::stillApplies) }
     }.getOrNull()

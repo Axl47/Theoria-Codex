@@ -88,7 +88,7 @@ class RoomVisualSimilarityStorageTest {
 
         assertEquals(mapOf(id("hashed") to 94L), signatures.observePictureHashes().first())
         assertEquals(setOf(id("waiting"), id("liked")), signatures.libraryPostsWithoutSignature(limit = 10).map(Post::id).toSet())
-        library.removeItems(codex.codexId, setOf(id("hashed")))
+        library.deleteCodexForUndo(codex.codexId)
         assertTrue(signatures.observePictureHashes().first().isEmpty())
     }
 
@@ -273,7 +273,7 @@ class RoomVisualSimilarityStorageTest {
         library.addItems(codex.codexId, listOf(post("gone")))
         signatures.putVision(listOf(vision("gone", "m1", tags = listOf(tag("x", 0.5f)))))
 
-        library.removeItems(codex.codexId, setOf(id("gone")))
+        library.deleteCodexForUndo(codex.codexId)
 
         assertTrue(signatures.predictedTags("m1").isEmpty())
         assertNull(database.openHelper.readableDatabase.query("SELECT 1 FROM post_visual_signatures").use { if (it.moveToFirst()) 1 else null })

@@ -27,6 +27,11 @@ internal class PreviewPresentationTrace {
         closeSlices()
     }
 
+    fun onSurfaceAbandoned() {
+        attachSeen = false
+        if (attachOpen) traceMediaSection(MediaTraceSections.PREVIEW_ABANDONED) { closeAttachSlice() }
+    }
+
     fun end() {
         if (cookie == NO_PRESENTATION) return
         traceMediaSection(MediaTraceSections.PREVIEW_ABANDONED) { closeSlices() }
@@ -34,9 +39,13 @@ internal class PreviewPresentationTrace {
 
     private fun closeSlices() {
         Trace.endAsyncSection(MediaTraceSections.PREVIEW_DEMAND_TO_FIRST_FRAME, cookie)
-        if (attachOpen) Trace.endAsyncSection(MediaTraceSections.PREVIEW_ATTACH_TO_FIRST_FRAME, cookie)
-        attachOpen = false
+        if (attachOpen) closeAttachSlice()
         cookie = NO_PRESENTATION
+    }
+
+    private fun closeAttachSlice() {
+        Trace.endAsyncSection(MediaTraceSections.PREVIEW_ATTACH_TO_FIRST_FRAME, cookie)
+        attachOpen = false
     }
 
     private companion object {

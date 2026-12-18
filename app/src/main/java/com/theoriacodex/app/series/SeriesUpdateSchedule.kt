@@ -27,21 +27,24 @@ internal fun anyExtensionsToRefresh(repos: ExtensionRepos, changed: Flow<*>): Fl
     changed.map { runCatchingPreservingCancellation { repos.tracksUpdates() }.getOrDefault(true) }.distinctUntilChanged()
 
 internal suspend fun keepSeriesUpdatesScheduled(context: Context, anyFollowed: Flow<Boolean>, settings: Flow<AppSettings>) {
-    combine(anyFollowed, settings) { followed, current -> current.seriesUpdateInterval.hours.takeIf { followed } }
+    combine(anyFollowed, settings) { followed, current ->
+        current.seriesUpdateInterval.hours.takeIf { followed } to current.checkUpdatesOnWifiOnly
+    }
         .distinctUntilChanged()
-        .collect { hours -> scheduleSeriesUpdates(context, hours) }
+        .collect { (hours, wifiOnly) -> scheduleSeriesUpdates(context, hours, wifiOnly) }
 }
 
-internal fun scheduleSeriesUpdates(context: Context, intervalHours: Int?) {
+internal fun scheduleSeriesUpdates(context: Context, intervalHours: Int?, wifiOnly: Boolean) {
     val scheduler = context.getSystemService(JobScheduler::class.java)
     if (intervalHours == null) return scheduler.cancel(AppJob.SERIES_UPDATE.id)
     val period = intervalHours.hours.inWholeMilliseconds
+    val network = if (wifiOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY
     val pending = scheduler.getPendingJob(AppJob.SERIES_UPDATE.id)
-    if (pending?.intervalMillis == period && pending.isRequireBatteryNotLow) return
+    if (pending?.intervalMillis == period && pending.isRequireBatteryNotLow && pending.networkType == network) return
     scheduler.schedule(
         AppJob.SERIES_UPDATE.builder(context)
             .setPeriodic(period)
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setRequiredNetworkType(network)
             .setRequiresBatteryNotLow(true)
             .setPersisted(true)
             .build(),
