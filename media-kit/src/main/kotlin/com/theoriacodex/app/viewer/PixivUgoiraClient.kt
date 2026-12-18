@@ -1,7 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import com.theoriacodex.sources.http.HostOutageTracker
-import com.theoriacodex.sources.http.heldHost
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -20,7 +18,9 @@ import com.theoriacodex.domain.coroutines.SharedFlights
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
+import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.SourceHttpClient
+import com.theoriacodex.sources.http.heldHost
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
@@ -219,10 +219,9 @@ class PixivUgoiraClient constructor(
             }
         } finally {
             synchronized(cacheLock) {
-                if (shared.roles.updateAndGet { it - role }.isEmpty()) {
-                    if (loadFlights[key] === shared) loadFlights.remove(key)
-                    shared.deferred.cancel()
-                }
+                val abandoned = shared.roles.updateAndGet { it - role }.isEmpty()
+                if ((abandoned || shared.updates.value?.isFailure == true) && loadFlights[key] === shared) loadFlights.remove(key)
+                if (abandoned) shared.deferred.cancel()
             }
         }
     }

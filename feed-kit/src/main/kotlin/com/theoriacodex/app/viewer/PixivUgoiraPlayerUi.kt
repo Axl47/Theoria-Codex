@@ -29,6 +29,7 @@ import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.search.rememberFeedCardGate
+import com.theoriacodex.sources.http.isRateLimitHold
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.stateIn
@@ -53,7 +54,7 @@ fun PixivUgoiraPlayer(
     DisposableEffect(load) { onDispose { load.start?.finish() } }
     LaunchedEffect(load, shouldLoad) {
         if (shouldLoad && sizeBucket == UgoiraSizeBucket.VIEWER) load.startTiming()
-        load.errorMessage = null
+        load.clearFailure()
         load.show(client.cached(postId, sizeBucket))
         if (load.playback != null || !shouldLoad) return@LaunchedEffect
         if (sizeBucket == UgoiraSizeBucket.CARD) gate.awaitStart()
@@ -61,11 +62,7 @@ fun PixivUgoiraPlayer(
             val role = snapshotFlow { ugoiraRole(sizeBucket, active.value) }.stateIn(this)
             client.observeLoad(postId, sizeBucket, role).collect { result ->
                 result.onSuccess { load.playback = it; load.start?.loaded() }.onFailure { error ->
-                    load.playback = null
-                    val message = error.message ?: "Could not load animation"
-                    load.errorMessage = message
-                    load.start?.finish(MediaFailure.OTHER)
-                    events.onError(message)
+                    load.fail(error, card = sizeBucket == UgoiraSizeBucket.CARD)?.let { events.onError(it) }
                 }
             }
             coroutineContext.cancelChildren()
@@ -73,7 +70,7 @@ fun PixivUgoiraPlayer(
     }
     val playback = load.playback
     if (playback == null) {
-        UgoiraLoadingState(load.errorMessage, modifier, loadingPreview) { ViewerPendingTimeline(controls, events, Modifier) }
+        UgoiraLoadingState(load.errorMessage, load.held, modifier, loadingPreview) { ViewerPendingTimeline(controls, events, Modifier) }
         return
     }
     UgoiraLoadedPlayer(playback, load, controls, events, contentDescription, contentScale, modifier, mediaModifier)
@@ -82,10 +79,24 @@ fun PixivUgoiraPlayer(
 private class UgoiraLoad(initial: UgoiraPlayback?) {
     var playback by mutableStateOf(initial)
     var errorMessage by mutableStateOf<String?>(null)
+    var held by mutableStateOf(false)
     var start by mutableStateOf<MediaStart?>(null)
 
     fun startTiming() {
         if (start == null) start = MediaStart(MediaKind.UGOIRA, MediaSurface.VIEWER).apply { container = MediaContainer.ZIP }
+    }
+
+    fun clearFailure() {
+        errorMessage = null
+        held = false
+    }
+
+    fun fail(error: Throwable, card: Boolean): String? {
+        playback = null
+        if (error.isRateLimitHold) start?.discard() else start?.finish(MediaFailure.OTHER)
+        held = card && error.isRateLimitHold
+        if (held) return null
+        return (error.message ?: "Could not load animation").also { errorMessage = it }
     }
 
     fun show(cached: UgoiraPlayback?) {
@@ -167,21 +178,24 @@ private fun UgoiraPreviewFrame(playback: UgoiraPlayback, frameEndsMs: LongArray,
 @Composable
 private fun UgoiraLoadingState(
     errorMessage: String?,
+    held: Boolean,
     modifier: Modifier,
     loadingPreview: (@Composable () -> Unit)?,
     pendingTimeline: @Composable () -> Unit,
 ) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         loadingPreview?.invoke()
-        if (errorMessage == null) {
-            CircularProgressIndicator()
-            Box(Modifier.align(Alignment.BottomCenter)) { pendingTimeline() }
-        } else {
-            Text(
+        when {
+            errorMessage != null -> Text(
                 text = errorMessage,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onBackground,
             )
+            held -> Unit
+            else -> {
+                CircularProgressIndicator()
+                Box(Modifier.align(Alignment.BottomCenter)) { pendingTimeline() }
+            }
         }
     }
 }

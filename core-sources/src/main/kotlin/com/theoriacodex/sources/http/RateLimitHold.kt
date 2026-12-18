@@ -9,4 +9,4 @@ val Throwable.isRateLimitHold: Boolean
     }
 
 val Throwable.heldHost: String?
-    get() = generateSequence(this) { it.cause }.filterIsInstance<HostUnavailableException>().firstOrNull { it.kind == HostOutageKind.RATE_LIMITED }?.host
+    get() = generateSequence(this) { it.cause }.filterIsInstance<HostUnavailableException>().firstOrNull { it.kind == HostOutageKind.RATE_LIMITED }?.host?.takeIf(String::isNotBlank)
