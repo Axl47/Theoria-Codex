@@ -7,10 +7,9 @@ import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.parseJsonOrNull
 import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.gelbooru.looksLikeGelbooruAuthFailure
-import com.theoriacodex.sources.http.HostOutageKind
-import com.theoriacodex.sources.http.HostUnavailableException
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.http.header
+import com.theoriacodex.sources.http.isRateLimitHold
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -61,12 +60,12 @@ internal fun SourceHttpResponse.unclaimed(): FamilyProbe = when {
     else -> FamilyProbe.NoMatch
 }
 
-internal fun probeFailureOf(error: IOException): ProbeFailure = when (error) {
-    is CustomSiteRedirectException -> error.failure
-    is HostUnavailableException -> if (error.kind == HostOutageKind.RATE_LIMITED) ProbeFailure.RATE_LIMITED else ProbeFailure.HTTP_ERROR
-    is UnknownHostException -> ProbeFailure.DNS
-    is SSLException -> ProbeFailure.TLS
-    is SocketTimeoutException -> ProbeFailure.TIMEOUT
+internal fun probeFailureOf(error: IOException): ProbeFailure = when {
+    error.isRateLimitHold -> ProbeFailure.RATE_LIMITED
+    error is CustomSiteRedirectException -> error.failure
+    error is UnknownHostException -> ProbeFailure.DNS
+    error is SSLException -> ProbeFailure.TLS
+    error is SocketTimeoutException -> ProbeFailure.TIMEOUT
     else -> ProbeFailure.HTTP_ERROR
 }
 

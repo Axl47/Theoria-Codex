@@ -49,6 +49,16 @@ internal class FileBackedCacheRepositoryTest : FileBackedRepositoryTestFixture()
     }
 
     @Test
+    fun `a thumbnail pointer records the still the app names for the post (ADR 0105)`() = runTest {
+        val dir = tempDir("cache-still-")
+        val repository = FileBackedCacheRepository(dir, stillOf = { post -> post.preview.copy(url = "https://example.com/still.webp") })
+
+        repository.cacheThumbnail(samplePost("1", null))
+
+        assertEquals("https://example.com/still.webp", dir.resolve("cache/thumbnails/$PIXIV_1.url").readText())
+    }
+
+    @Test
     fun `legacy URL pointers never count as cached images or bytes`() = runTest {
         val dir = tempDir("cache-pointers-")
         val repository = FileBackedCacheRepository(dir)

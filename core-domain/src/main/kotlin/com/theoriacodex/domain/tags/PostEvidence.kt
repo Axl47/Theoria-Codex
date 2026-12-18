@@ -98,6 +98,12 @@ fun postTagTerms(post: Post): List<SearchTerm> {
     return legacyTags.map { value -> SearchTerm(value = value) }
 }
 
+private const val NO_SERIES_PLACEHOLDER = "original"
+
+fun Post.seriesTitleTerms(): Set<SearchTerm> = taxonomy
+    .filter { term -> (term.facet == SearchFacet.SERIES || term.namesSeries) && !term.value.trim().equals(NO_SERIES_PLACEHOLDER, ignoreCase = true) }
+    .mapNotNullTo(HashSet()) { term -> term.toSearchTerm().normalizedPostTermOrNull() }
+
 fun SearchTerm.normalizedPostTermOrNull(): SearchTerm? {
     val normalizedValue = value.trim().takeIf(String::isNotBlank) ?: return null
     val normalizedNamespace = sourceNamespace?.trim()?.takeIf(String::isNotBlank)

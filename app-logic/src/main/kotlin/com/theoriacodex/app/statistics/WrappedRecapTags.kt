@@ -84,7 +84,7 @@ private fun rankTags(
             compareByDescending<Map.Entry<SourceKey, List<PostTag>>> { it.value.size }.thenBy { it.key.id },
         ).first()
         val lift = bySource.keys.mapNotNull { inputs.lift(it, token) }.maxOrNull() ?: 1.0
-        RankedTag(WrappedTag(dominant.value.map(PostTag::display).mostCommon(), dominant.key, uses.size), uses.size * lift.coerceIn(1.0, MAX_LIFT_WEIGHT), token)
+        RankedTag(WrappedTag(dominant.value.map(PostTag::display).mostCommon(), uses.size), uses.size * lift.coerceIn(1.0, MAX_LIFT_WEIGHT), token)
     }.sortedWith(
         compareByDescending<RankedTag> { it.weight }.thenByDescending { it.tag.postCount }.thenBy { it.token },
     ).map(RankedTag::tag)

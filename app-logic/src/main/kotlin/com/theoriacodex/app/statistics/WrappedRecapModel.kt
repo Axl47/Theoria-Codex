@@ -119,7 +119,7 @@ data class WrappedFeaturedPost(
 
 data class WrappedDayCount(val date: LocalDate, val count: Int)
 
-data class WrappedStreak(val start: LocalDate, val end: LocalDate, val days: Int)
+data class WrappedStreak(val days: Int)
 
 data class WrappedBookends(
     val first: WrappedFeaturedPost,
@@ -151,7 +151,7 @@ data class WrappedRevisitedPost(
     val viewingMs: Long,
 )
 
-data class WrappedTag(val tag: String, val source: SourceKey, val postCount: Int)
+data class WrappedTag(val tag: String, val postCount: Int)
 
 data class WrappedCreator(
     val name: String,
