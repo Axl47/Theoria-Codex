@@ -73,6 +73,7 @@
 
 ### Fixed
 
+- A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
 - Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
 - Pausing or restarting a play-once GIF in that last-resort player no longer counts as finishing it, so the app no longer moves on by itself.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
