@@ -137,39 +137,7 @@ class UndecodableImageEvictionTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `a truncated image the platform decoder refuses leaves the disk cache, so the next load downloads it again (ADR 0108)`() {
-        val context = ApplicationProvider.getApplicationContext<Application>()
-        val cache = DiskCache.Builder().directory(folder.newFolder().toOkioPath()).maxSizeBytes(1_000_000L).build()
-        var body = ByteArray(0)
-        var downloads = 0
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
-            downloads++
-            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                .body(body.toResponseBody()).build()
-        }.build()
-        val loader = ImageLoader.Builder(context)
-            .components {
-                add(FileBackedGifDecoder.Factory())
-                add(ImageDecoderDecoder.Factory())
-            }
-            .diskCache(cache)
-            .memoryCache(null)
-            .respectCacheHeaders(false)
-            .okHttpClient(client)
-            .eventListenerFactory(UndecodableImageEviction.factory(cache))
-            .build()
-
-        val outcomes = truncatedImages().map { (name, bytes) ->
-            body = bytes
-            downloads = 0
-            val url = "https://media.example/$name"
-            val request = ImageRequest.Builder(context).data(url).allowHardware(false).build()
-            val first = onMain { loader.execute(request) }
-            val kept = cache.openSnapshot(url)?.also { it.close() } != null
-            onMain { loader.execute(request) }
-            val failure = (first as? ErrorResult)?.throwable?.javaClass?.simpleName ?: "shown"
-            "$name: $failure, ${if (kept) "kept" else "evicted"}, $downloads download(s)"
-        }
-        loader.shutdown()
+        val outcomes = loadTwice(truncatedImages()) { this }
 
         assertEquals(
             listOf(
@@ -184,6 +152,69 @@ class UndecodableImageEvictionTest {
             ),
             outcomes,
         )
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `an animated WebP its own decoder cannot read leaves the disk cache, and a whole one stays (ADR 0108)`() {
+        val whole = Base64.getDecoder().decode(TWO_FRAME_WEBP)
+        val bodies = listOf("whole" to whole) + listOf(44, 60).map { "cut-at-$it" to whole.copyOf(it) }
+
+        val outcomes = listOf<ImageRequest.Builder.() -> ImageRequest.Builder>(
+            { staticAnimatedWebPFrame(true) },
+            { animatedWebPDecodeMode(AnimatedWebPDecodeMode.CONTROLLABLE) },
+        ).flatMap { mode -> loadTwice(bodies.map { (name, bytes) -> "$name.webp" to bytes }, mode) }
+
+        assertEquals(
+            listOf(
+                "whole.webp: shown, kept, 1 download(s)",
+                "cut-at-44.webp: UndecodableImageException, evicted, 2 download(s)",
+                "cut-at-60.webp: UndecodableImageException, evicted, 2 download(s)",
+                "whole.webp: shown, kept, 1 download(s)",
+                "cut-at-44.webp: UndecodableImageException, evicted, 2 download(s)",
+                "cut-at-60.webp: UndecodableImageException, evicted, 2 download(s)",
+            ),
+            outcomes,
+        )
+    }
+
+    private fun loadTwice(
+        bodies: List<Pair<String, ByteArray>>,
+        configure: ImageRequest.Builder.() -> ImageRequest.Builder,
+    ): List<String> {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val cache = DiskCache.Builder().directory(folder.newFolder().toOkioPath()).maxSizeBytes(1_000_000L).build()
+        var body = ByteArray(0)
+        var downloads = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            downloads++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build()
+        val loader = ImageLoader.Builder(context)
+            .components {
+                add(AnimatedWebPDecoder.Factory())
+                add(FileBackedGifDecoder.Factory())
+                add(ImageDecoderDecoder.Factory())
+            }
+            .diskCache(cache)
+            .memoryCache(null)
+            .respectCacheHeaders(false)
+            .okHttpClient(client)
+            .eventListenerFactory(UndecodableImageEviction.factory(cache))
+            .build()
+        return bodies.map { (name, bytes) ->
+            body = bytes
+            downloads = 0
+            val url = "https://media.example/$name"
+            val request = ImageRequest.Builder(context).data(url).allowHardware(false).configure().build()
+            val first = onMain { loader.execute(request) }
+            val kept = cache.openSnapshot(url)?.also { it.close() } != null
+            onMain { loader.execute(request) }
+            val failure = (first as? ErrorResult)?.throwable?.javaClass?.simpleName ?: "shown"
+            cache.remove(url)
+            "$name: $failure, ${if (kept) "kept" else "evicted"}, $downloads download(s)"
+        }.also { loader.shutdown() }
     }
 
     private fun truncatedImages(): List<Pair<String, ByteArray>> {
@@ -235,6 +266,8 @@ class UndecodableImageEvictionTest {
     private fun request(url: String) = ImageRequest.Builder(ApplicationProvider.getApplicationContext()).data(url).build()
 }
 
+private const val TWO_FRAME_WEBP =
+    "UklGRoQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAD/////AABBTk1GKAAAAAAAAAAAAAEAAAEAAHgAAAJWUDhMDwAAAC8BQAAABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAEAAAEAAHgAAABWUDhMDwAAAC8BQAAABxDR//4HIqL/AQA="
 private const val LOAD_TIMEOUT_NS = 20_000_000_000L
 
 internal fun decodeFailure(error: Int): Throwable =

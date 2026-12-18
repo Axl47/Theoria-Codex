@@ -97,6 +97,7 @@
 - Dragging the timeline of a video that can't be previewed, such as a long WebM file without a length, says so at once instead of spinning for six seconds.
 - Seeing a new post in the Followed or Searches grid now clears its New mark in both, instead of leaving it new in the other one.
 - Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
+- A broken animated WebP thumbnail is downloaded again the next time you see it, instead of staying broken until the app’s image cache dropped it.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - New Hitomi searches no longer show newly uploaded galleries that have an excluded tag, or miss new ones with a second tag, after the app has been open for a while.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
