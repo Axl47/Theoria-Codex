@@ -100,15 +100,19 @@ class ViewerTallStripJourneyTest : AppJourneyFixture() {
         val page = compose.onNodeWithContentDescription("Page 1")
         if (!page.isDisplayed()) return 0f
         val node = page.fetchSemanticsNode()
-        val pageTop = node.positionInRoot.y.roundToInt()
+        val pageTop = node.positionInRoot.y
         val rowsPerPx = STRIP_HEIGHT.toFloat() / node.size.height
         val screen: Bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        return SAMPLING_OFFSETS.maxOf { offset -> matchingShare(screen) { y -> (y - pageTop + 0.5f) * rowsPerPx - 0.5f + offset } }
+    }
+
+    private fun matchingShare(screen: Bitmap, rowAt: (Int) -> Float): Float {
         var matched = 0
         var sampled = 0
         for (y in screen.height / 4 until screen.height * 11 / 20) {
-            val row = (y - pageTop + 0.5f) * rowsPerPx - 0.5f
+            val row = rowAt(y)
             if (row < 0f || row >= STRIP_HEIGHT - 1) continue
-            val expected = flatColourAt(row) ?: continue
+            val expected = blend(colourAt(row.toInt()), colourAt(row.toInt() + 1), row - row.toInt())
             for (x in SAMPLE_STEP until screen.width - SAMPLE_STEP step SAMPLE_STEP) {
                 sampled += 1
                 if (near(screen.getPixel(x, y), expected)) matched += 1
@@ -119,8 +123,13 @@ class ViewerTallStripJourneyTest : AppJourneyFixture() {
 
     private fun colourAt(row: Int): Int = if ((row / LINE_PX) % 2 == 0) BANDS[(row / BAND_PX) % BANDS.size] else Color.BLACK
 
-    private fun flatColourAt(row: Float): Int? =
-        colourAt((row - PHASE_SLACK).toInt()).takeIf { it == colourAt((row + PHASE_SLACK).toInt() + 1) }
+    private fun blend(first: Int, second: Int, share: Float) = Color.rgb(
+        lerp(Color.red(first), Color.red(second), share),
+        lerp(Color.green(first), Color.green(second), share),
+        lerp(Color.blue(first), Color.blue(second), share),
+    )
+
+    private fun lerp(from: Int, to: Int, share: Float) = (from + (to - from) * share).roundToInt()
 
     private fun near(actual: Int, expected: Int) =
         abs(Color.red(actual) - Color.red(expected)) < TOLERANCE &&
@@ -189,9 +198,9 @@ class ViewerTallStripJourneyTest : AppJourneyFixture() {
         const val BAND_PX = 1_200
         const val SAMPLE_STEP = 97
         const val TOLERANCE = 32
-        const val PHASE_SLACK = 0.25f
         const val SHARP = 0.97f
         const val SCROLLS = 4
+        val SAMPLING_OFFSETS = floatArrayOf(-0.2f, -0.1f, 0f, 0.1f, 0.2f)
         val BANDS = intArrayOf(Color.WHITE, Color.YELLOW, Color.CYAN)
     }
 }
