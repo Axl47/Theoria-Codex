@@ -158,6 +158,7 @@ private suspend fun runTransfer(
             rejected.set(true)
             display.rejected(gif.source)
             show(null)
+            gif.release()
         }
     } catch (failure: IOException) {
         if (stream.transferId != transferId) null else {

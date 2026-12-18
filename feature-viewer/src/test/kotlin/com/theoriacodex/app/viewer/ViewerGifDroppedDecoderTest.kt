@@ -19,6 +19,7 @@ import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.domain.model.SourceKey
 import java.net.InetSocketAddress
+import java.lang.ref.WeakReference
 import java.net.URI
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -115,16 +116,17 @@ class ViewerGifDroppedDecoderTest {
     }
 
     @Test
-    fun `a player rejected before its first frame is unreachable once that download completes (ADR 0238)`() {
+    fun `a player rejected before its first frame frees its decoder at once and is unreachable once that download completes (ADR 0238)`() {
         downloads += damagedGif(frame = 0)
         holdRenderThread()
         open()
         awaitFirstPlayer(drawsFrame = false)
+        val decoder = decoderOfFirstPlayer()
 
         renderGate.countDown()
         awaitRejection()
         assertFalse("a frame was drawn", centre() in FRAME_COLOURS)
-        assertHeldWhileDownloading()
+        assertDecoderFreedWhileDownloading(decoder)
         assertEquals(emptyList<String>(), loadEndings(attempt = 1))
         finish.countDown()
         awaitFirstLoadEnding("Movie decoder rejected the GIF")
@@ -134,16 +136,17 @@ class ViewerGifDroppedDecoderTest {
     }
 
     @Test
-    fun `a player rejected after it showed frames is unreachable once its page is left (ADR 0238)`() {
+    fun `a player rejected after it showed frames frees its decoder at once and is unreachable once its page is left (ADR 0238)`() {
         downloads += damagedGif(frame = 1)
         playing = false
         open()
         awaitFirstPlayer()
         assertEquals(RED, centre())
+        val decoder = decoderOfFirstPlayer()
 
         playing = true
         awaitRejection()
-        assertHeldWhileDownloading()
+        assertDecoderFreedWhileDownloading(decoder)
         mounted = false
 
         assertDroppedAndUnreachable()
@@ -271,12 +274,19 @@ class ViewerGifDroppedDecoderTest {
         players.pageLoad() == ViewerGifLoad.Loading
     }
 
-    private fun assertHeldWhileDownloading() {
-        repeat(SETTLE_STEPS) {
-            step()
+    private fun decoderOfFirstPlayer(): WeakReference<Any> {
+        val raster = checkNotNull(rasterOf(checkNotNull(players.first())))
+        return WeakReference(checkNotNull(raster.javaClass.getDeclaredField("decoder").apply { isAccessible = true }.get(raster)))
+    }
+
+    private fun rasterOf(player: StreamedViewerGif): Any? =
+        StreamedViewerGif::class.java.getDeclaredField("raster").apply { isAccessible = true }.get(player)
+
+    private fun assertDecoderFreedWhileDownloading(decoder: WeakReference<Any>) {
+        stepUntil("the rejected decoder is still reachable while its download is open") {
             System.gc()
+            decoder.get() == null
         }
-        assertNotNull("the waiting load holds a rejected player", players.first())
         assertTrue(0 in serving)
     }
 

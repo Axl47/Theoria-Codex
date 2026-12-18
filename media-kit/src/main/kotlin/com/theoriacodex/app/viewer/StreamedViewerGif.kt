@@ -8,6 +8,7 @@ import com.theoriacodex.app.media.gif.GifInput
 import com.theoriacodex.app.media.gif.GifLimits
 import com.theoriacodex.app.media.gif.GifStep
 import com.theoriacodex.app.media.gif.GifTimeline
+import com.theoriacodex.app.media.gif.StreamingGifDecoder
 import com.theoriacodex.app.media.gif.streamingGifDecoder
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolRestartedException
@@ -51,13 +52,17 @@ class StreamedViewerGif internal constructor(
         readSpool(view, position, buffer, offset, length)
     }
     internal val transferId: Long get() = source.transferId
-    private val index = GifFrameIndex(input, limits)
-    private val decoder = streamingGifDecoder(input, limits)
+
+    private class Raster(val index: GifFrameIndex, val decoder: StreamingGifDecoder) {
+        var pixels = IntArray(0)
+        var shown = NONE
+    }
+
+    @Volatile
+    private var raster: Raster? = Raster(GifFrameIndex(input, limits), streamingGifDecoder(input, limits))
     private val rate = TransferRate(clock)
     private val published = MutableStateFlow<ViewerGifTimeline?>(null)
     private val failed = MutableStateFlow<Exception?>(null)
-    private var pixels = IntArray(0)
-    private var shown = NONE
 
     val timeline: StateFlow<ViewerGifTimeline?> = published
 
@@ -74,7 +79,12 @@ class StreamedViewerGif internal constructor(
 
     internal val failure: StateFlow<Exception?> = failed
 
+    internal fun release() {
+        raster = null
+    }
+
     internal fun offer(view: SpoolView, current: Boolean) {
+        val index = raster?.index ?: return
         if (view.transferId != transferId) return
         if (view.outcome == SpoolOutcome.Complete) fileComplete = true
         rate.observe(view.contiguousPrefix)
@@ -112,11 +122,13 @@ class StreamedViewerGif internal constructor(
     internal fun decodeFrame(requested: Int): IntArray? = decode(requested)
 
     private fun decode(frame: Int): IntArray? {
-        if (frame == shown) return pixels
+        val held = raster ?: return null
+        if (frame == held.shown) return held.pixels
         if (failed.value != null) return null
         val view = currentView()
         if (view.transferId != transferId) return null
         return try {
+            val decoder = held.decoder
             decoder.seek(frame)
             while (true) {
                 val step = decoder.advance(view.contiguousPrefix, view.outcome == SpoolOutcome.Complete)
@@ -124,10 +136,10 @@ class StreamedViewerGif internal constructor(
                 if (step.index == frame) break
             }
             val size = decoder.width * decoder.height
-            if (pixels.size != size) pixels = IntArray(size)
-            decoder.copyPixels(pixels)
-            shown = frame
-            pixels
+            if (held.pixels.size != size) held.pixels = IntArray(size)
+            decoder.copyPixels(held.pixels)
+            held.shown = frame
+            held.pixels
         } catch (failure: GifDecodeException) {
             failed.value = failure
             null
