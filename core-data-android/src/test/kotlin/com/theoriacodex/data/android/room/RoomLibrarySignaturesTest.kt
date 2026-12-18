@@ -110,7 +110,7 @@ class RoomLibrarySignaturesTest {
         assertNull(signatures.signature(id("missing"), "m2"))
     }
 
-    @Test fun `a saved post is a gallery by its stored page count or unknown length, and an unknown post is not (ADR 0006, 0245)`() = runTest {
+    @Test fun `a saved post is a gallery by its stored page count or unknown length, and an unknown post is not (ADR 0245)`() = runTest {
         library.ensureCodex("mine", "Mine")
         library.addItems("mine", listOf(post("gallery").copy(mediaCount = 24), post("listed").copy(galleryLengthUnknown = true), post("single")))
 

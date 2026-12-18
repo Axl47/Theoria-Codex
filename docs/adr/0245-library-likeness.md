@@ -67,9 +67,9 @@ A Library scan reads every saved signature, so cost grows with the Library. The 
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `pages continue after the last row, past a row of an unknown source, and together list every row once (ADR 0245)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `Codex rows come once per membership with the Codex they belong to (ADR 0245)`
 - `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `a stored signature says whether the current model already looked at the post (ADR 0245)`
-- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `a saved post is a gallery by its stored page count or unknown length, and an unknown post is not (ADR 0006, 0245)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `translations of one gallery that share a cover are never offered as copies of each other or of a cover repost (ADR 0006, 0245)`
-- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `similar shows each translation of a gallery on its own, and a gallery seed hides none of them (ADR 0006, 0245)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLibrarySignaturesTest.kt`: `a saved post is a gallery by its stored page count or unknown length, and an unknown post is not (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `translations of one gallery that share a cover are never offered as copies of each other or of a cover repost (ADR 0245)`
+- `vision-kit/src/test/kotlin/com/theoriacodex/app/vision/LibraryLikenessTest.kt`: `similar shows each translation of a gallery on its own, and a gallery seed hides none of them (ADR 0245)`
 - `app/src/test/java/com/theoriacodex/app/vision/ActiveLibraryScopeTest.kt`: `the Library is the active profile's own Codices and likes, never another profile's or a virtual Codex (ADR 0245)`
 - `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `Similar falls back to the Library when online Similar fails, finds nothing or is too slow, and then reports the Library's answer (ADR 0245)`
 - `app/src/test/java/com/theoriacodex/app/ui/trails/LibrarySimilarTrailTest.kt`: `without online Similar the Library opens directly, and without a ready model Similar stays online only (ADR 0245)`

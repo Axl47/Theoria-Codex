@@ -207,7 +207,8 @@ class LibraryLikeness(
                 if (other.postId == postId) continue
                 val distance = pictureDistance(hash, other.hash)
                 if (distance <= SAME_PICTURE_MAX_DISTANCE) {
-                    if (isPictureCopy(other, galleries)) return true
+                    if (galleries.has(postId)) return false
+                    if (!galleries.has(other.postId)) return true
                     continue
                 }
                 if (own != null && distance <= NEAR_COPY_MAX_DISTANCE && other.vector != null) close += distance to other

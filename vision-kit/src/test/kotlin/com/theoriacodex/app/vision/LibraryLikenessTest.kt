@@ -184,7 +184,7 @@ class LibraryLikenessTest {
             }
         }
 
-    @Test fun `translations of one gallery that share a cover are never offered as copies of each other or of a cover repost (ADR 0006, 0245)`() =
+    @Test fun `translations of one gallery that share a cover are never offered as copies of each other or of a cover repost (ADR 0245)`() =
         runTest {
             val cover = hash("97b750923ceb3ffd")
             signatures.codex("target", "english", cover, vector(1f, 0f))
@@ -199,7 +199,7 @@ class LibraryLikenessTest {
             assertEquals(emptySet<PostId>(), engine().copyCandidates(MAIN, "target", setOf("other")).getValue("other"))
         }
 
-    @Test fun `similar shows each translation of a gallery on its own, and a gallery seed hides none of them (ADR 0006, 0245)`() =
+    @Test fun `similar shows each translation of a gallery on its own, and a gallery seed hides none of them (ADR 0245)`() =
         runTest {
             signatures.stored[id("english")] = StoredSignature(hash = 0L, analysed = true, embedding = vector(1f, 0f, 0f))
             signatures.library("chinese", 1L, vector(0.99f, 0.01f, 0f))
