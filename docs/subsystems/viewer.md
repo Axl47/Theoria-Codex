@@ -125,7 +125,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0167](../adr/0167-viewer-episode-playback.md) [0228](../adr/0228-episode-fast-start.md)
 - Scrub previews come from a paused video-only player, only for single-file progressive streams.
   [0176](../adr/0176-viewer-scrub-preview-player.md)
-- Every Viewer GIF renders on one shared thread into two alternating bitmaps; the shown one is never written.
+- Each decoded GIF draws on its own serial lane into two alternating bitmaps; the shown one is never written.
   [0169](../adr/0169-viewer-gif-frame-rendering.md)
 - Only `viewerKeepsScreenOn` keeps the screen on, from whether a player actually plays, never the reducer's intent.
   [0211](../adr/0211-viewer-owns-keep-screen-on.md)
@@ -194,7 +194,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - Route effects run in the route's composition scope; work a dismissal need not wait for runs in the shell's scope.
 - A fork runs in its level's scope (`ViewerTrailForks`), through hidden chrome or a closed sheet, until the level
   closes or the user pages away.
-- GIF frames render on one shared thread; scrub previews are driven from the main thread.
+- GIF frames render on a lane per decoded GIF; scrub previews are driven from the main thread.
 - `ViewerVideoPositionStore` sits in the ViewModel store, so a level covered by a fork resumes its videos.
 - `ViewerQueue` lives in the app container for the app run; `ViewerSessionLevels` lives as long as the process.
 - `ViewerCoveredLifecycle` caps a covered level at created; a destroyed host always wins.

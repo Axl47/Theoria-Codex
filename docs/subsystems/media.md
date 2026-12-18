@@ -199,7 +199,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   state lock runs on the IO dispatcher, so the main thread never waits behind a directory listing.
 - Lock order: the spool's state lock, its admission-transfer map, then admission's lock. An entry's own lock never nests
   with the state lock. A lease follows its role unconfined, so a role change reaches admission inside its own batch.
-- The GIF frame index runs on the IO dispatcher and the decoder only on the Viewer's GIF render thread; the diagnostics
+- The GIF frame index runs on the IO dispatcher and each GIF's decoder only on that GIF's own lane; the diagnostics
   log writes, reads and clears on one thread.
 - Speculative video transfers run in the infrastructure's scope and end with the demand for them; the newest grid on
   screen decides what they fetch. `ViewerLoadControl` state lives on its player's playback thread.
