@@ -111,7 +111,6 @@ class SearchScopedInputPolicyTest {
             excludeTerms = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         return SearchUiState(
             query = SearchQueryUiState(

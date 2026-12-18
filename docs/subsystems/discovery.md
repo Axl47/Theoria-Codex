@@ -116,8 +116,8 @@ compare and describe saved pictures.
 - A creator's role is derived from stored fields, never stored. [0241](../adr/0241-creator-role-is-derived.md)
 - Linked creators are a local alias list that only `normalizeCreatorAliases` repairs; linking or unlinking never
   adds, removes or changes a follow. [0251](../adr/0251-linked-creators-are-local-aliases.md)
-- A group counts as followed only when every member is, and one Undo restores a group's unfollow whole.
-  [0251](../adr/0251-linked-creators-are-local-aliases.md)
+- A group counts as followed only when every member is, one Undo restores its unfollow whole, and its page lists
+  every member's posts newest first. [0251](../adr/0251-linked-creators-are-local-aliases.md) [0327](../adr/0327-linked-creator-feed-in-date-order.md)
 - New posts are marked against a seen snapshot taken as the page opens; opening or refreshing records nothing, and
   the page never waits on account details. [0132](../adr/0132-creator-page-seen-marks-and-account-header.md)
 - Follow records the uploads list whichever feed is selected, under the key it always had (`creatorQueryHash`).

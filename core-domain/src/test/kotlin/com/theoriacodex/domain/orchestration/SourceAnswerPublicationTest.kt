@@ -40,7 +40,7 @@ class SourceAnswerPublicationTest {
 
     private fun query() = Query(
         mode = QueryMode.Unified, includeTerms = listOf(SearchTerm("landscape")), excludeTerms = emptyList(),
-        sort = SortMode.NEWEST, dateRange = null, minScore = null,
+        sort = SortMode.NEWEST, dateRange = null,
     )
 
     private fun post(source: SourceKey, id: String) = Post(

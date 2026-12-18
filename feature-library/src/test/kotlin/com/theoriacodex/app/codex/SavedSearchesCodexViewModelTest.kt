@@ -438,5 +438,5 @@ class SavedSearchesCodexViewModelTest {
     private fun entry(id: String, tag: String) = SavedSearchEntry(id, id,
         RecentSearchEntry(query(tag), id, 1), 1)
     private fun query(tag: String, mode: QueryMode = QueryMode.Source(SourceKey.PIXIV)) =
-        Query(mode, listOf(tag), emptyList(), SortMode.NEWEST, null, null)
+        Query(mode, listOf(tag), emptyList(), SortMode.NEWEST, null)
 }

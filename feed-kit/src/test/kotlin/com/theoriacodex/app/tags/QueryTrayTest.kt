@@ -24,7 +24,7 @@ class QueryTrayTest {
 
     @Test fun `in landscape the tray starts folded to its terms beside Search, and unfolds to edit groups`() {
         var searched = false
-        val query = Query(QueryMode.Unified, listOf(SearchTermGroup(listOf(SearchTerm("rain"), SearchTerm("neon")))), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Unified, listOf(SearchTermGroup(listOf(SearchTerm("rain"), SearchTerm("neon")))), emptyList(), SortMode.NEWEST, null)
         compose.setContent {
             MaterialTheme {
                 QueryTray("Your search", "Tap a tag to start a search.", query, targetGroup = null, onTargetGroup = {}, onSearch = { searched = true })
