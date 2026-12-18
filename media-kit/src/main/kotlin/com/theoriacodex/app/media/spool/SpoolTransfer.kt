@@ -119,7 +119,7 @@ internal class SpoolTransfer(
     }
 
     private suspend fun sequential(claim: SpoolClaim) = coroutineScope {
-        val turns = TurnPacer(entry, this)
+        val turns = TurnPacer(entry, reservation, this)
         try {
             turns.acquire()
             if (mayStart(claim)) stream(claim, turns)
@@ -147,7 +147,7 @@ internal class SpoolTransfer(
         }
     }
 
-    private suspend fun range(claim: SpoolClaim, head: SpoolHead) = entry.withTurn {
+    private suspend fun range(claim: SpoolClaim, head: SpoolHead) = entry.withTurn(reservation) {
         if (!mayStart(claim)) return@withTurn
         val validator = checkNotNull(head.validator)
         val end = checkNotNull(claim.end)
@@ -283,12 +283,12 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
     }
 }
 
-private class TurnPacer(entry: SpoolEntry, scope: CoroutineScope) {
+private class TurnPacer(entry: SpoolEntry, reservation: AdmissionReservation?, scope: CoroutineScope) {
     private val granted = Channel<Unit>()
     private val finished = Channel<Unit>(capacity = 1)
     private val holder = scope.launch {
         while (true) {
-            entry.withTurn {
+            entry.withTurn(reservation) {
                 granted.send(Unit)
                 finished.receive()
             }

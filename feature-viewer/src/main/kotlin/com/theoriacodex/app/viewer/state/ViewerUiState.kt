@@ -27,6 +27,7 @@ data class ViewerMediaState(
     val displayLocation: String?,
     val loadGeneration: Long = 0L,
     val ready: Boolean = false,
+    val showsPreviewFallback: Boolean = false,
     val durationMs: Long? = null,
     val decodedStill: Boolean = false,
     val failure: ViewerMediaError? = null,
@@ -34,6 +35,7 @@ data class ViewerMediaState(
     init {
         require(loadGeneration >= 0L) { "Viewer media load generation must not be negative" }
         require(failure == null || !ready) { "Viewer media that failed must not be ready" }
+        require(ready || !showsPreviewFallback) { "Viewer media that shows its preview fallback must be ready" }
     }
 }
 

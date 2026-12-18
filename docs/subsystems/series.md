@@ -31,8 +31,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 1. A repo is added with the signing key its index names. Installing from it verifies the APK, moves it into the
    private folder and turns the extension on (`ExtensionCatalog.installFrom`).
 2. The first lookup of a source loads only the extension recorded as offering it (`ExtensionChoices.owners`) from a
-   verified read-only copy (`ExtensionLoader`), and `ExtensionRegistry` publishes one complete offer. A package
-   change (`watchPackages`) lists the device again, and a changed offer reloads the Series tab and Extensions page.
+   verified read-only copy (`ExtensionLoader`), and `ExtensionRegistry` publishes one complete offer. A change to an
+   extension's package (`watchPackages`) relists the device; a changed offer reloads the Series tab and Extensions page.
 3. The Series tab and page call sources through `ExtensionCalls.calling`; a refresh stores the entries it lists
    (`storeEntries`). Covers and pages are tagged addresses the app's media client answers through the source.
    A genre on the series page, or a source in the tab's search, opens that source's results above it.
@@ -225,7 +225,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   `extension-host/src/main/kotlin/uy/kohesive/injekt/`: `HttpSource`, `AnimeHttpSource`, `CloudflareInterceptor`,
   `sourceId`, `Preference`, `Injekt`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/`: `ExtensionChoices.owners`, `ExtensionRepos`,
-  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`
+  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`, `missingChapters`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/links/`: `TheoriaShareLinks`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `SeriesRepository`, `checkFollowed`, `checkVerdict`,
   `checkWait`, `SeriesCheckFacts`, `chapterArrivals`, `carryProgress`, `readingChapters`, `SeriesShelfRepository`,

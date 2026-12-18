@@ -89,7 +89,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                         excludeTerms = emptyList(),
                         sort = SortMode.NEWEST,
                         dateRange = null,
-                        minScore = null,
                     ),
                 ),
             )
@@ -391,7 +390,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                         excludeTerms = emptyList(),
                         sort = SortMode.NEWEST,
                         dateRange = null,
-                        minScore = null,
                     ),
                 ),
             )
@@ -426,7 +424,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                         excludeTerms = emptyList(),
                         sort = SortMode.NEWEST,
                         dateRange = null,
-                        minScore = null,
                     ),
                     sourceScope = scope,
                 )

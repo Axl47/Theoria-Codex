@@ -396,6 +396,7 @@ private fun ViewerBottomStack(
                         mirrored = mirrored,
                         onPageSelected = { controls.jumpToMedia(selection.post.id, it) },
                         onInteractionActiveChanged = { controls.onTimelineInteractionChanged(it) },
+                        pageHidden = controls.showsChapterCard(frame),
                     )
                 }
             }
