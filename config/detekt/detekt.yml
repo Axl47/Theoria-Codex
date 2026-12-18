@@ -116,5 +116,9 @@ theoria:
   OnDeviceImageImportRule:
     active: true
     includes: ['**/app/src/main/java/com/theoriacodex/app/imagelookup/**']
+  WindowClipboardImportRule:
+    active: true
+    includes: ['**/src/main/**']
+    excludes: ['**/ui-kit/src/main/kotlin/com/theoriacodex/app/ui/components/Windows.kt']
   ResolvedForDetektRule:
     active: true

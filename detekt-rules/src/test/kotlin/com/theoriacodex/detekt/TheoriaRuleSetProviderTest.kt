@@ -20,6 +20,7 @@ class TheoriaRuleSetProviderTest {
                 OffMainNoteRule::class,
                 PlatformFreeImportRule::class,
                 OnDeviceImageImportRule::class,
+                WindowClipboardImportRule::class,
                 ResolvedForDetektRule::class,
             ).associateWith { 1 },
             rules.groupingBy { it::class }.eachCount(),

@@ -177,28 +177,33 @@ fun downloadRequestMarker(marker: String): String = "theoria-download:$marker"
 
 suspend fun hidePostDownloadNotices(context: Context, io: CoroutineContext = Dispatchers.IO) {
     withContext(io) {
-        val rewritten = runCatchingPreservingCancellation { downloadsAskingForACompletionNotice(context.contentResolver) }
+        val ids = runCatchingPreservingCancellation { downloadsAskingForACompletionNotice(context.contentResolver) }
             .onFailure(::reportUnhidden)
             .getOrDefault(emptyList())
-            .count { rewritePostDownloadNotice(context, it) }
-        if (rewritten > 0) redrawDownloadNotices(context)
+        hideNotices(context, ids)
     }
 }
 
-internal fun hidePostDownloadNotice(context: Context, downloadId: Long) {
-    if (rewritePostDownloadNotice(context, downloadId)) redrawDownloadNotices(context)
+internal fun hidePostDownloadNotice(context: Context, downloadId: Long) = hideNotices(context, listOf(downloadId))
+
+private fun hideNotices(context: Context, downloadIds: List<Long>) {
+    val retitled = downloadIds.filter { rewriteDownload(context, it, genericTitle()) }
+    if (retitled.isEmpty()) return
+    redrawDownloadNotices(context)
+    if (retitled.count { rewriteDownload(context, it, progressOnly()) } > 0) redrawDownloadNotices(context)
 }
 
-private fun rewritePostDownloadNotice(context: Context, downloadId: Long): Boolean {
-    val hidden = ContentValues().apply {
-        put(VISIBILITY, DownloadManager.Request.VISIBILITY_VISIBLE)
-        put("title", PRIVATE_DOWNLOAD_TITLE)
-        put("description", DOWNLOAD_DESCRIPTION)
-    }
-    return runCatching { context.contentResolver.update(ContentUris.withAppendedId(OWN_DOWNLOADS, downloadId), hidden, null, null) > 0 }
+private fun genericTitle() = ContentValues().apply {
+    put("title", PRIVATE_DOWNLOAD_TITLE)
+    put("description", DOWNLOAD_DESCRIPTION)
+}
+
+private fun progressOnly() = ContentValues().apply { put(VISIBILITY, DownloadManager.Request.VISIBILITY_VISIBLE) }
+
+private fun rewriteDownload(context: Context, downloadId: Long, values: ContentValues): Boolean =
+    runCatching { context.contentResolver.update(ContentUris.withAppendedId(OWN_DOWNLOADS, downloadId), values, null, null) > 0 }
         .onFailure(::reportUnhidden)
         .getOrDefault(false)
-}
 
 private fun redrawDownloadNotices(context: Context) {
     runCatching { context.contentResolver.delete(ContentUris.withAppendedId(OWN_DOWNLOADS, NO_SUCH_DOWNLOAD), null, null) }

@@ -2,6 +2,7 @@ package com.theoriacodex.app.media
 
 import android.app.DownloadManager
 import android.app.Instrumentation
+import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
@@ -11,13 +12,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PostDownloadNoticeDeviceTest {
     @Test
-    fun hidingNoticesTakesAFinishedDownloadsNoticeOffTheShade_adr_0187() {
+    fun hidingNoticesTakesAFinishedDownloadsNameOffTheShade_adr_0187() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         check(context.packageName == "com.theoriacodex.debug")
@@ -39,7 +41,8 @@ class PostDownloadNoticeDeviceTest {
             SystemClock.sleep(2_000L)
             check(title in instrumentation.notices()) { "The completion notice went away by itself" }
             runBlocking { hidePostDownloadNotices(context) }
-            instrumentation.awaitNotices("the completion notice to go") { title !in it }
+            assertEquals(DownloadManager.Request.VISIBILITY_VISIBLE, context.downloadVisibility(requireNotNull(id)))
+            instrumentation.awaitNotices("the file name to leave the shade") { title !in it }
         } finally {
             id?.let { manager.remove(it) }
             file.delete()
@@ -59,6 +62,12 @@ class PostDownloadNoticeDeviceTest {
         }
         error("Download $id did not finish")
     }
+
+    private fun Context.downloadVisibility(id: Long): Int =
+        requireNotNull(contentResolver.query(Uri.parse("content://downloads/my_downloads/$id"), arrayOf("visibility"), null, null, null)).use { row ->
+            check(row.moveToFirst())
+            row.getInt(0)
+        }
 
     private fun Instrumentation.awaitNotices(what: String, done: (String) -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + 20_000L

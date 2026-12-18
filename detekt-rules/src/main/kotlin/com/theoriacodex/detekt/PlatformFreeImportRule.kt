@@ -33,3 +33,10 @@ class OnDeviceImageImportRule(config: Config) : ForbiddenImportRule(
     listOf("okhttp3", "java.net", "javax.net", "android.net.http", "io.ktor", "retrofit2", "coil", "com.theoriacodex.app.network", "com.theoriacodex.app.di", "com.theoriacodex.sources"),
     "code that holds a shared picture",
 )
+
+class WindowClipboardImportRule(config: Config) : ForbiddenImportRule(
+    config,
+    "Dialogs and bottom sheets open through ui-kit's windows, which pass App Lock's clipboard into the new window.",
+    listOf("androidx.compose.ui.window.Dialog", "androidx.compose.material3.AlertDialog", "androidx.compose.material3.BasicAlertDialog", "androidx.compose.material3.ModalBottomSheet"),
+    "screens; use TheoriaDialog, TheoriaAlertDialog or TheoriaBottomSheet",
+)

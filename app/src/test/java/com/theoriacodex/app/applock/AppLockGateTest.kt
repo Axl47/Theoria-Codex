@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.AndroidClipboard
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
@@ -22,6 +23,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.testing.SteppedDispatcher
+import com.theoriacodex.app.ui.components.ExpandedBottomSheet
+import com.theoriacodex.app.ui.components.NameEntryDialog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -79,14 +82,23 @@ class AppLockGateTest {
         assertEquals(true, next.enabled)
     }
 
-    @Test fun `text copied from a text field is marked sensitive while the lock is on, through a clipboard Compose can unwrap (ADR 0187)`() {
+    @Test fun `text copied from a text field is marked sensitive while the lock is on, through a clipboard Compose can unwrap (ADR 0187)`() =
+        copiesFollowTheLock { BasicTextField(rememberTextFieldState(PROTECTED)) }
+
+    @Test fun `text copied in a dialog is marked sensitive while the lock is on (ADR 0187)`() =
+        copiesFollowTheLock { NameEntryDialog("Name", PROTECTED, onDismiss = {}, onSave = {}) }
+
+    @Test fun `text copied in a bottom sheet is marked sensitive while the lock is on (ADR 0187)`() =
+        copiesFollowTheLock { ExpandedBottomSheet(onDismiss = {}) { BasicTextField(rememberTextFieldState(PROTECTED)) } }
+
+    private fun copiesFollowTheLock(host: @Composable () -> Unit) {
         app.getSharedPreferences("app_lock", Context.MODE_PRIVATE).edit(commit = true) { putBoolean("enabled", false) }
         val lock = AppLockViewModel(app, io)
         var provided: Clipboard? = null
         compose.setContent {
             AppLockGate(lock) {
                 provided = LocalClipboard.current
-                BasicTextField(rememberTextFieldState(PROTECTED))
+                host()
             }
         }
         io.drain()
