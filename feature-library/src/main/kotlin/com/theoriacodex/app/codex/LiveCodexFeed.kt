@@ -208,24 +208,27 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
         job = scope.launch {
             try {
                 ids.mapConcurrent(concurrency = 2) { id -> fetchBranch(id, retry, admitted, progressive = initial) }
-                if (generation == admitted) settleKept()
-                if (initial && generation == admitted) {
-                    publish(loading = true)
-                    cacheFirstPost(admitted, root = true)
-                }
-                if (reloading && generation == admitted) finishReload(admitted, ids)
-                if (!initial && !reloading && generation == admitted) {
-                    publish(loading = true)
-                    cacheFirstPost(admitted, root = false)
-                }
+                if (generation == admitted) settle(admitted, ids, initial, reloading)
             } finally {
-                if (generation == admitted) {
-                    if (reloading) keptBranches = null
-                    publish(loading = false)
-                    if (!awaitingFresh && (initial || reloading || retry)) rememberPage()
-                }
+                if (generation == admitted) end(reloading, firstPage = initial || reloading || retry)
             }
         }
+    }
+
+    private suspend fun settle(admitted: Long, ids: List<String>, initial: Boolean, reloading: Boolean) {
+        settleKept()
+        if (reloading) {
+            finishReload(admitted, ids)
+        } else {
+            publish(loading = true)
+            cacheFirstPost(admitted, root = initial)
+        }
+    }
+
+    private fun end(reloading: Boolean, firstPage: Boolean) {
+        if (reloading) keptBranches = null
+        publish(loading = false)
+        if (firstPage && !awaitingFresh) rememberPage()
     }
 
     private suspend fun fetchBranch(id: String, retry: Boolean, admitted: Long, progressive: Boolean) {
