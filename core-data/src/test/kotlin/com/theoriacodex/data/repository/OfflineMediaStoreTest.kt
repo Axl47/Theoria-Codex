@@ -115,7 +115,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         }
 
         val beforePromotion = operations.beforeManifest()
-        assertEquals(setOf("sync 0.part", "sync 1.part", "sync 0.part.json", "sync 1.part.json"), beforePromotion.dropLast(1).toSet())
+        assertEquals(listOf("sync 0.part", "sync 0.part.json", "sync 1.part", "sync 1.part.json"), beforePromotion.dropLast(1).sorted())
         assertEquals("sync folder .pending", beforePromotion.last())
     }
 

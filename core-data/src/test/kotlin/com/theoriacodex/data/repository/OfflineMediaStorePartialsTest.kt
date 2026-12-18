@@ -213,7 +213,7 @@ internal class OfflineMediaStorePartialsTest : FileBackedRepositoryTestFixture()
         OfflineMediaStore(directory, StandardTestDispatcher(testScheduler), OfflineManifest.serializer(), operations)
             .save(post, post.media, OWNER, partial = partial()) { ref, file -> file.writeText("second run"); ref.mime }
 
-        assertEquals(listOf("sync 2.part", "sync folder .partial"), operations.beforeManifest().filter { it.startsWith("sync") })
+        assertEquals(listOf("sync 2.part", "sync folder .partial"), operations.beforeManifest())
     }
 
     private fun TestScope.open(directory: File) = OfflineMediaStore(directory, StandardTestDispatcher(testScheduler))

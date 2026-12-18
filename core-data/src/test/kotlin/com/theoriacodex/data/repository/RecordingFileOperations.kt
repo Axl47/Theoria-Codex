@@ -23,5 +23,9 @@ internal class RecordingFileOperations : AtomicFileOperations by DefaultAtomicFi
         events += "write ${file.name}"
     }
 
-    fun beforeManifest(): List<String> = events.takeWhile { it != "write manifest.pending" }
+    fun beforeManifest(): List<String> {
+        val manifest = events.indexOf("write manifest.pending")
+        check(manifest >= 0) { "No manifest was written: $events" }
+        return events.subList(0, manifest).toList()
+    }
 }
