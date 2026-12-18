@@ -3,6 +3,7 @@ package com.theoriacodex.app.series
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
@@ -139,7 +140,8 @@ class ExtensionsViewModel(
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val saved = try {
                 withContext(NonCancellable) { write() }
-            } catch (_: IOException) {
+            } catch (failure: IOException) {
+                Diagnostics.report(LOG_AREA, "An extension setting could not be saved", failure)
                 mutableState.update { it.copy(notSaved = true) }
                 return@launch
             }
@@ -181,8 +183,7 @@ class ExtensionsViewModel(
     }
 
     fun uninstall(extension: InstalledExtension) {
-        open(null)
-        save({ repos.uninstall(extension.id) })
+        save({ repos.uninstall(extension.id) }) { if (mutableState.value.openId == extension.id) open(null) }
     }
 
     private suspend fun installOne(extension: RepoExtension) {
@@ -235,3 +236,4 @@ class ExtensionsViewModel(
 }
 
 private const val LINKED_REPO_HANDLED = "linkedRepoHandled"
+private const val LOG_AREA = "extensions"
