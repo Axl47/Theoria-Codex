@@ -83,7 +83,6 @@ class PixivTagsAdapterTest {
                 excludeTags = listOf("nsfw_(content)"),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = null,
         )
@@ -162,7 +161,6 @@ class PixivTagsAdapterTest {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 }

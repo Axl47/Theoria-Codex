@@ -74,7 +74,7 @@ class TagForkChipTest {
 
     @Test
     fun `a forking chip for a tag the level searches shows as required, and the others as not in search`() {
-        val level = Query(QueryMode.Unified, listOf("cat"), listOf("dog"), SortMode.NEWEST, null, null)
+        val level = Query(QueryMode.Unified, listOf("cat"), listOf("dog"), SortMode.NEWEST, null)
         compose.setContent {
             MaterialTheme {
                 PostTagActionSection(

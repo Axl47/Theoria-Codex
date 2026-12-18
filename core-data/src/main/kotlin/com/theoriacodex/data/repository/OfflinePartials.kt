@@ -8,8 +8,6 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
-import java.nio.channels.FileChannel
-import java.nio.file.StandardOpenOption.WRITE
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
@@ -68,8 +66,6 @@ internal class OfflinePartials(private val directory: File, private val fileOper
         }
         return finished
     }
-
-    fun sync(file: File) = FileChannel.open(file.toPath(), WRITE).use { it.force(true) }
 
     fun keepOnly(folder: File, names: Set<String>) = folder.listFiles().orEmpty().filter { it.name !in names }.forEach(File::delete)
 

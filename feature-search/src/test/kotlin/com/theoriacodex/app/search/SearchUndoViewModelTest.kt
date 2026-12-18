@@ -58,7 +58,7 @@ internal class SearchUndoViewModelTest : SearchViewModelTestFixture() {
         val scope = SearchSourceScope.fromSources(listOf(SourceKey.PIXIV, SourceKey.AIBOORU))
         val query = Query(
             mode = QueryMode.Unified, includeTerms = listOf(SearchTerm("landscape"), SearchTerm("portrait")),
-            excludeTerms = listOf(SearchTerm("rain")), sort = SortMode.POPULAR, dateRange = null, minScore = null,
+            excludeTerms = listOf(SearchTerm("rain")), sort = SortMode.POPULAR, dateRange = null,
             includeTermGroups = listOf(SearchTermGroup(listOf(SearchTerm("landscape"), SearchTerm("portrait")))),
         )
         owner.onAction(SearchAction.ApplyHistoricalQuery(query, scope))

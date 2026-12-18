@@ -46,7 +46,7 @@ class ViewerTrailTagActionsTest {
     private val removed = mutableListOf<Int>()
     private val saves = mutableListOf<String>()
     private val forks = ViewerTrailForks()
-    private val levelQuery = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("aurora", "landscape"), emptyList(), SortMode.NEWEST, null, null)
+    private val levelQuery = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("aurora", "landscape"), emptyList(), SortMode.NEWEST, null)
     private val shown = post("p", SourceKey.DANBOORU).copy(canonicalTags = listOf("mountain"))
     private val crumbs = listOf(
         ViewerCrumb("landscape"),

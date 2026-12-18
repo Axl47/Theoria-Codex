@@ -509,10 +509,16 @@ class UpdateOwnershipTest {
             ReleaseFeedResponse.Releases(listOf(release), etag = null)
         }
         val linked = visit()
-        linked.onAction(AppShellAction.AcceptIncomingUri("https://example.test/post", false))
+        linked.onAction(AppShellAction.AcceptIncomingUri("https://example.test/post"))
+        val handle = SavedStateHandle()
+        val signingIn = visit(handle)
+        signingIn.onAction(AppShellAction.AcceptSignInCallback("theoriacodex://pixiv-auth/callback?code=1"))
+        val restoredSigningIn = visit(SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) }))
         answer.complete(Unit)
         runCurrent()
         assertNull(linked.state.value.updateSheet)
+        assertNull(signingIn.state.value.updateSheet)
+        assertNull(restoredSigningIn.state.value.updateSheet)
 
         val prompted = visit()
         assertEquals(prompt(UpdateSheetPrimary.Download), prompted.content)

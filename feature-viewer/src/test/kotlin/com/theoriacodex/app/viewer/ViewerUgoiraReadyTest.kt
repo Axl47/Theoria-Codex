@@ -63,7 +63,7 @@ class ViewerUgoiraReadyTest {
         val media = ImageRef(url = null, localPath = null, mime = PIXIV_UGOIRA_MIME)
         val post = testPost(sourcePostId = "77").copy(full = media, media = listOf(media))
         val events = ViewerRendererEvents(
-            onPlaybackCompleted = {}, onError = {}, onReady = onReady, onDurationKnown = {},
+            onPlaybackCompleted = {}, onError = {}, onReady = onReady, onPreviewFallbackReady = {}, onDurationKnown = {},
             onTogglePlayback = {}, onRestartPlayback = {}, onPlaybackIntentChanged = {}, onTimelineInteractionActiveChanged = {},
         )
         val client = client()

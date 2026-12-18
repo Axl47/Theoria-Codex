@@ -324,7 +324,6 @@ private fun recentQuery(tag: String) = Query(
     excludeTerms = emptyList(),
     sort = SortMode.NEWEST,
     dateRange = null,
-    minScore = null,
 )
 
 private fun recentPost(id: String) = Post(

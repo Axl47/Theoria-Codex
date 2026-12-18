@@ -81,13 +81,13 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 ### Incoming deliveries
 
-- One pending link survives recreation and process death in `IncomingUriWorkflow`'s saved state, and the payload
+- One pending link, and a sign-in callback beside it, survive recreation and process death in saved state; the payload
   leaves the intent so it is never delivered twice. [0194](../adr/0194-shell-activity-owned-state.md)
 - A delivery is recorded at once, in arrival order; what a content-address one is gets looked up off the main thread and
   only fills in the pending value it was asked for.
   [0243](../adr/0243-custom-site-links-carry-only-an-address-and-codex-imports-confirm.md)
-- The latest delivery wins across links, Codex files and pictures, nothing is queued, and a picture withdraws the
-  shell's pending link or file as it arrives. [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
+- The latest delivery wins across links, Codex files and pictures, nothing is queued, and each withdraws the
+  shell's pending link or file as it arrives; a Pixiv sign-in is not one. [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
 - A shared or grabbed picture never reaches saved state or the network: it is read from a content address or its
   own bytes and hashed by the Library's own still decode. [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
 
@@ -142,8 +142,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Every handoff validates the exact file again and stores the changelog and pending target before the installer
   launches. A launched file is kept while the process lives; all other cleanup derives from the target
   (`UpdateTargetOwner.tidy`). [0204](../adr/0204-update-feed-and-download-rules.md)
-- The updater shows one dialog at a time, and a visit that arrived through a link or notification never gets
-  the automatic prompt. [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
+- The updater shows one dialog at a time, and a visit that arrived through a link, shared picture or notification
+  never gets the automatic prompt. [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
 
 ### App lock
 
@@ -154,7 +154,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - The lock choice lives outside the settings store, so a backup restore never switches it, and while it is on,
   notifications name no post, series, chapter or episode. [0187](../adr/0187-app-lock.md)
 - A notification that hands content to another app, such as sharing a saved clip, asks for the device owner first
-  while the lock is on; the system's download notice cannot ask, so a download started then shows only its progress notice. [0187](../adr/0187-app-lock.md)
+  while the lock is on. The system's download notice cannot ask, so downloads, old ones too, show only progress; copies stay out of previews. [0187](../adr/0187-app-lock.md)
 
 ### Tests, benchmarks and docs
 
@@ -191,7 +191,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 ## Saved data
 
 - The last home tab, through `HomeTabStore` (stored by [persistence.md](persistence.md)'s restore repository).
-- Saved instance state: compact route inputs (`AppRouteSavedStateKeys`), the pending incoming link and the
+- Saved instance state: compact route inputs (`AppRouteSavedStateKeys`), the pending link, sign-in callback and
   installed version a visit already checked (`KEY_CHECKED_VERSION`); never pictures, posts or players.
 - The updater's state file (`UpdateStateStore`): the cached release list and ETag, check deadlines, the pending
   target, post-install notes and Skip or Remind later; one APK file per release and staging files per job.
@@ -203,9 +203,9 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Home tab gestures, bar sizing and the Codex open transition: [0190](../adr/0190-home-pager-and-tab-navigation.md)
 - Library sections, shell overlays, usage categories and links opened in the browser:
   [0195](../adr/0195-shell-overlays-and-library-surfaces.md)
-- Settings navigation, the Series and Check for updates rows, and post tag chips:
-  [0212](../adr/0212-settings-and-tag-term-behaviour.md) [0193](../adr/0193-settings-and-search-entry-points.md)
-- The Extensions row under Sources and its alerts: [0221](../adr/0221-series-settings-entry.md)
+- Settings navigation, the Series, Extensions and Check for updates rows and their alerts, and post tag chips:
+  [0212](../adr/0212-settings-and-tag-term-behaviour.md) [0193](../adr/0193-settings-and-search-entry-points.md) [0221](../adr/0221-series-settings-entry.md)
+- Imports kept out of app-logic, core-domain and core-data: [0340](../adr/0340-platform-free-modules.md)
 - Compose test fixtures that step background work: [0099](../adr/0099-ui-test-fixtures.md)
 
 ## Code map

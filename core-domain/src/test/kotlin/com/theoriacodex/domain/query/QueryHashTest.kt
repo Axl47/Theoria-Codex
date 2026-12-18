@@ -17,7 +17,7 @@ import org.junit.Test
 class QueryHashTest {
     @Test
     fun `picked dates hash as their epochs, as stored hashes hold them, and a preset as its days`() {
-        val query = Query(QueryMode.Unified, listOf("cat"), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Unified, listOf("cat"), emptyList(), SortMode.NEWEST, null)
 
         assertEquals("v3|unified|group[include:TAG:null:3:cat]|NEWEST|100:-|none",
             QueryHash.from(query.copy(dateRange = DateRange.Between(100L, null))))
@@ -36,7 +36,6 @@ class QueryHashTest {
             excludeTerms = listOf(SearchTerm("lowres"), SearchTerm("comic")),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         val second = Query(
             mode = QueryMode.Unified,
@@ -44,7 +43,6 @@ class QueryHashTest {
             excludeTerms = first.excludeTerms.reversed(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
 
         assertEquals(QueryHash.from(first), QueryHash.from(second))
@@ -58,7 +56,6 @@ class QueryHashTest {
             excludeTerms = listOf(SearchTerm("comic")),
             sort = SortMode.TOP,
             dateRange = null,
-            minScore = null,
         )
         val stored = "v3|source:DANBOORU|group[include:TAG:null:9:landscape];exclude:TAG:null:5:comic|TOP|none|none"
 
@@ -67,19 +64,20 @@ class QueryHashTest {
     }
 
     @Test
-    fun `a stored query with a retired minimum score keeps its hash (ADR 0009)`() {
-        fun legacy(score: Int) = QueryHash.from(Query(
-            mode = QueryMode.Source(SourceKey.DANBOORU),
-            includeTerms = listOf(SearchTerm("landscape")),
-            excludeTerms = emptyList(),
-            sort = SortMode.NEWEST,
-            dateRange = null,
-            minScore = score,
-        ))
+    fun `a stored hash keeps its retired score slot as none (ADR 0009)`() {
+        val unified = Query(QueryMode.Unified, emptyList<String>(), emptyList(), SortMode.POPULAR, null)
+        val source = Query(
+            mode = QueryMode.Source(SourceKey.NHENTAI),
+            includeTerms = listOf(SearchTerm("najar", SearchFacet.ARTIST, sourceNamespace = "artist")),
+            excludeTerms = listOf(SearchTerm("lowres")),
+            sort = SortMode.RANDOM,
+            dateRange = DateRange.Between(100L, 200L),
+        )
 
+        assertEquals("v3|unified||POPULAR|none|none", QueryHash.from(unified))
         assertEquals(
-            listOf(5, 0, -3).map { "v3|source:DANBOORU|group[include:TAG:null:9:landscape]|NEWEST|none|$it" },
-            listOf(legacy(5), legacy(0), legacy(-3)),
+            "v3|source:NHENTAI|group[include:ARTIST:value:6:artist:5:najar];exclude:TAG:null:6:lowres|RANDOM|100:200|none",
+            QueryHash.from(source),
         )
     }
 
@@ -91,7 +89,6 @@ class QueryHashTest {
             excludeTerms = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         val artist = base.withIncludeTermsAsRequired(listOf(SearchTerm("najar", SearchFacet.ARTIST, sourceNamespace = "artist")))
         val namespacedTag = base.withIncludeTermsAsRequired(listOf(SearchTerm("najar", SearchFacet.TAG, sourceNamespace = "female")))
@@ -114,7 +111,6 @@ class QueryHashTest {
             excludeTerms = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
             includeTermGroups = listOf(SearchTermGroup(listOf(a, b)), SearchTermGroup.single(c)),
         )
         val reordered = grouped.withIncludeTermGroups(
@@ -136,7 +132,6 @@ class QueryHashTest {
             excludeTerms = emptyList(),
             sort = SortMode.TOP,
             dateRange = null,
-            minScore = null,
         )
         val second = first.withIncludeTermsAsRequired(listOf(
                 SearchTerm("the idolmaster", SearchFacet.SERIES, sourceNamespace = "parody"),

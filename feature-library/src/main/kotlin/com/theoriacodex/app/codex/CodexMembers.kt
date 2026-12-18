@@ -135,7 +135,7 @@ class CodexMembers(
         var previous: CodexSourceTags? = null
         val needsIndex = smart.rules.values.any { it?.tags?.isNotEmpty() == true }
         return combine(
-            repository.observeLibrary(smart.scope),
+            repository.observeLibrary(smart.scope).retryingLibraryRead(),
             aliases.distinctUntilChanged(),
             combine(pictureTags.library, likeness.revision, ::Pair).throttleLatest(PREDICTIONS_PERIOD),
             likeness.ready,
