@@ -90,7 +90,7 @@ class MediaStart(
         debug?.let { this.debug = it }
         if (this.path == MediaStartPath.QUEUED) return
         atMs?.let { demandedAt = minOf(it, demandedAt) }
-        resolvedAtMs?.let { resolvedAt = it }
+        resolvedAtMs?.takeIf { it <= (firstFrameAt ?: it) }?.let { resolvedAt = it }
         path?.let { this.path = it }
     }
 

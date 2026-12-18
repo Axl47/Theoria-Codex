@@ -60,15 +60,39 @@ internal class FeedVideoActivation(private val clock: () -> Long = SystemClock::
     val presentation = PreviewPresentationTrace()
     var activatedAtMs: Long? = null
         private set
+    var resolvedAtMs: Long? = null
+        private set
+    private var frameShown = false
 
     fun begin() {
-        if (activatedAtMs != null) return
+        if (activatedAtMs != null || frameShown) return
         activatedAtMs = clock()
         presentation.begin()
     }
 
+    fun lookupFinished() {
+        if (activatedAtMs != null) resolvedAtMs = clock()
+    }
+
+    fun firstFrameShown() {
+        frameShown = true
+        presentation.onFirstFrame()
+    }
+
+    fun restartIfShown() {
+        if (!frameShown) return
+        end()
+        begin()
+    }
+
+    fun stopWaiting() {
+        if (!frameShown) end()
+    }
+
     fun end() {
         activatedAtMs = null
+        resolvedAtMs = null
+        frameShown = false
         presentation.end()
     }
 }

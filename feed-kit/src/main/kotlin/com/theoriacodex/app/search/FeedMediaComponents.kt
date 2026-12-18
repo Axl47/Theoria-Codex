@@ -47,7 +47,6 @@ import com.theoriacodex.app.viewer.MediaTraceSections
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.app.viewer.VideoPlayerLease
 import com.theoriacodex.app.viewer.FeedPreviewPlayerPool
-import com.theoriacodex.app.viewer.PreviewPresentationTrace
 import com.theoriacodex.app.viewer.createTexturePlayerView
 import com.theoriacodex.app.viewer.feedPreviewPlayback
 import com.theoriacodex.app.viewer.playbackDiagnosticsSemantics
@@ -85,8 +84,7 @@ internal fun SearchVideoPreview(
         return
     }
 
-    val activation = remember(playback, sourceKey, cardActivation) { cardActivation ?: FeedVideoActivation() }
-    DisposableEffect(activation) { onDispose { activation.end() } }
+    val activation = cardActivation ?: remember(playback, sourceKey) { FeedVideoActivation() }
     val gate = rememberFeedCardGate()
     val leaseHandle = remember(playback, sourceKey) { FeedVideoLeaseHandle() }
     val leaseWanted = rememberFeedVideoLeaseWanted(
@@ -156,6 +154,7 @@ private fun rememberFeedVideoLeaseWanted(
                 activation.end()
                 return@LaunchedEffect
             }
+            activation.stopWaiting()
             delay(FEED_PLAYER_RELEASE_GRACE_MS)
             handle.shouldLease = false
             return@LaunchedEffect
@@ -200,7 +199,7 @@ private fun rememberFeedPreviewPlayerState(
     onDurationKnown: (Long) -> Unit,
 ): FeedPreviewPlayerState {
     val context = LocalContext.current
-    val state = remember(mediaKey, playback, sourceKey) { FeedPreviewPlayerState(activation.presentation) }
+    val state = remember(mediaKey, playback, sourceKey) { FeedPreviewPlayerState(activation) }
     val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
     val latestOnDurationKnown by rememberUpdatedState(onDurationKnown)
     val latestIsActive by rememberUpdatedState(isActive)
@@ -221,7 +220,7 @@ private fun rememberFeedPreviewPlayerState(
         }
         val player = lease.player
         player.noteMediaSource(sourceKey.id)
-        player.noteMediaDemand(demandedAtMs = activation.activatedAtMs)
+        player.noteMediaDemand(demandedAtMs = activation.activatedAtMs, resolvedAtMs = activation.resolvedAtMs)
         val handoff = infrastructure.feedPositionHandoff.bind(mediaKey) { positionMs ->
             traceMediaSection(MediaTraceSections.PREVIEW_HANDOFF_SEEK) { player.seekTo(positionMs) }
         }
@@ -238,7 +237,7 @@ private fun rememberFeedPreviewPlayerState(
         onDispose {
             autoplayProbe?.leased = false
             leaseHandle.shouldLease = false
-            activation.end()
+            if (state.didNotifyError) activation.presentation.onSurfaceAbandoned() else activation.end()
             handoff.close()
             recycleFeedPreviewPlayer(state, lease, listener, pool)
         }
@@ -311,7 +310,7 @@ private fun feedPreviewPlayerListener(
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_EVENT) {
                 if (state.hasRenderedFirstFrame) return
                 firstFrameTraceGate.recordOnce(MediaTraceSections.PREVIEW_FIRST_FRAME)
-                state.presentation.onFirstFrame()
+                state.activation.firstFrameShown()
                 state.hasRenderedFirstFrame = true
             }
         }
@@ -441,7 +440,7 @@ private fun PreparedSearchVideoPreview(
     }
 }
 
-private class FeedPreviewPlayerState(val presentation: PreviewPresentationTrace) {
+private class FeedPreviewPlayerState(val activation: FeedVideoActivation) {
     var lease: VideoPlayerLease? = null
     var player by mutableStateOf<ExoPlayer?>(null)
     var playerView: PlayerView? = null
@@ -465,7 +464,7 @@ private class FeedPreviewPlayerState(val presentation: PreviewPresentationTrace)
         if (playerView.player === player) return
         val section = if (player == null) MediaTraceSections.PREVIEW_SURFACE_DETACH else MediaTraceSections.PREVIEW_SURFACE_ATTACH
         traceMediaSection(section) { playerView.player = player }
-        if (player != null) presentation.onSurfaceAttached()
+        if (player != null) activation.presentation.onSurfaceAttached()
     }
 }
 

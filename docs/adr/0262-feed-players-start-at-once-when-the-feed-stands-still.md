@@ -51,8 +51,11 @@ timing record started when the pool gave the player its media.
   card becomes active (`FeedVideoActivation`), so `firstFrame=` in Diagnostics is what the user waited, including
   any activation or settling wait and, for a post whose video comes from its details, the detail lookup. A card
   that leaves before leasing ends its slice abandoned and writes no record. A player reused warm from the pool,
-  resumed after the Viewer, or prepared again after a stop still starts its record when it gets its media, and
-  a video refreshed after a playback error starts a new one (issues #891, #892).
+  resumed after the Viewer, or prepared again after a stop still starts its record when it gets its media
+  (issue #892). A card whose preview fails before its first frame keeps
+  its activation while the details are looked up again, so the refreshed video's record starts at the first demand
+  and `resolveMs` runs up to the lookup's answer; after a shown frame the wait starts over at the failure. The attach slice ends with the surface that failed. A card
+  that stops playing before its first frame drops the wait, and a lookup that yields no video ends it.
 
 ## Consequences
 
@@ -103,6 +106,7 @@ shows many more video cards at once would need the pacing back for standing star
 
 ## Guarded by
 
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/search/SearchCardResolutionTest.kt`: `a video refreshed after a playback error is timed from the card's first demand (ADR 0262)`, `a card that left view during the refresh times the refreshed video from its return (ADR 0262)`, `only a card that showed a frame restarts its wait, and it opens no wait while showing (ADR 0262)`, `a failed surface takes its attach slice with it and the replacement opens its own (ADR 0262)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedCardActivationTest.kt`: `every card of a standing feed leases its player at once (ADR 0262)`, `cards that pass through a fling never lease a player (ADR 0262)`, `a card waiting out a fling starts as soon as the fling ends (ADR 0262)`, `a card outside any tracked scroll container keeps the activation delay (ADR 0262)`, `a card in a still list waits while the pager around it moves (ADR 0262)`, `cards wait for a returning Viewer to land and keep the players they hold (ADR 0262)`, `a Viewer that starts returning while a card waits holds the start until it lands (ADR 0262)`, `the gap between a drag and its fling does not start waiting cards (ADR 0262)`, `a card that becomes active between a drag and its fling waits (ADR 0262)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/FeedPreviewPrepareTest.kt`: `a standing feed prepares every lease at once while a moving one paces them (ADR 0262)`
 - Left to prose: that every scroll container holding cards provides motion is a review rule; a container cannot be detected from the card.
