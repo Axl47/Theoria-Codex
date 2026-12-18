@@ -15,8 +15,9 @@ newest first within the source's term limit through the shared single-source sea
 all is read in full first, through the shared post resolutions. The post's named creators, file and image-text tags,
 the `original` series placeholder and predictions the tagger finds on most pictures are left out.
 
-Counts come from the post itself, from the source's tag-count lookup for general tags, and from its typed lookup for
-character, series and namespaced tags, so typed counts never enter the plain tag store. Tags on at least 10 posts come
+Counts come from the post itself, from the source's tag-count lookup for general tags, and, on a source with typed
+search, from its typed lookup for character, series and namespaced tags, so typed counts never enter the plain tag
+store; elsewhere a character is counted as the plain tag it is there. Tags on at least 10 posts come
 first, rarest first; then tags on 2 to 9 posts, largest first; then uncounted tags, the post's own before predictions,
 then those the tagger finds on fewer pictures, characters before general tags before series. A short result widens to
 each of the two tags alone, and a failed search only fails Similar when every search failed. The tagger looks at a post
@@ -56,6 +57,7 @@ opens a related shelf on these sources too.
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a failed pair search still widens to each tag (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a source without a count lookup ranks by how rarely the tagger sees each tag (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `typed tags are counted by their own lookup, never the plain tag store (ADR 0344)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a character on a source without typed search is counted as a plain tag (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a tagless post whose read fails reports the failure (ADR 0344)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModelTest.kt`: `a short Similar list is topped up from the creator (ADR 0344)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModelTest.kt`: `the creator top-up skips a copy of the Similar card (ADR 0344)`

@@ -3,6 +3,7 @@ package com.theoriacodex.app.related
 import com.theoriacodex.app.search.SearchTermCountCoordinator
 import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.source.PostResolutionFlights
+import com.theoriacodex.domain.adapter.FacetedSearchSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
@@ -83,7 +84,8 @@ internal class RareTagSearch(
             .map { it.term(post.id.source) }
             .telling(post)
         val ownKeys = own.mapTo(HashSet()) { it.key() }
-        val terms = (own + borrowed).distinctBy { normalizeMatchToken(it.value) }
+        val ownValues = own.mapTo(HashSet()) { normalizeMatchToken(it.value) }
+        val terms = (own + borrowed.filter { normalizeMatchToken(it.value) !in ownValues }).distinctBy { it.key() }
         if (terms.isEmpty()) read?.exceptionOrNull()?.let { throw it }
         if (terms.size <= 1) return terms
         val counts = counts(adapter, post, terms)
@@ -104,7 +106,7 @@ internal class RareTagSearch(
     private suspend fun counts(adapter: SourceAdapter, post: Post, terms: List<SearchTerm>): Map<TermKey, Int> {
         val known = post.taxonomy.mapNotNull { term -> term.count?.let { term.toSearchTerm().key() to it } }.toMap()
         val unknown = terms.filter { it.key() !in known }
-        val (general, typed) = unknown.partition(SearchTerm::isGeneralTag)
+        val (general, typed) = unknown.partition { it.isGeneralTag || adapter !is FacetedSearchSourceAdapter }
         val generalCounts = if (general.isEmpty() || adapter !is TagCountLookupSourceAdapter) emptyMap() else {
             tagCounts?.fetch(post.id.source, general.map(SearchTerm::value)).orEmpty()
         }

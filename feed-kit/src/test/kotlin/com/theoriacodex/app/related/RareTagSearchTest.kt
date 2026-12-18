@@ -4,6 +4,9 @@ import com.theoriacodex.app.search.RecordingTagStore
 import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.search.TestRegistry
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.domain.adapter.FacetedSearchScope
+import com.theoriacodex.domain.adapter.FacetedSearchSourceAdapter
+import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceCapabilities
@@ -153,20 +156,37 @@ class RareTagSearchTest {
 
     @Test
     fun `typed tags are counted by their own lookup, never the plain tag store (ADR 0344)`() = runTest {
-        val adapter = SearchingAdapter(mapOf("witch_hat" to 300, "bow" to 900)) { (1..6).map { post("r$it") } }
-        val typed = post("typed").copy(
-            taxonomy = listOf(
-                PostTaxonomyTerm("hakurei_reimu", SearchFacet.CHARACTER),
-                PostTaxonomyTerm("witch_hat"),
-                PostTaxonomyTerm("bow"),
-            ),
-        )
+        val searching = SearchingAdapter(mapOf("witch_hat" to 300, "bow" to 900), sourceKey = SourceKey.HITOMI) { (1..6).map { post("r$it") } }
+        val faceted = object : SourceAdapter by searching, TagCountLookupSourceAdapter by searching, FacetedSearchSourceAdapter {
+            override val supportedSearchScopes = setOf(FacetedSearchScope(SearchFacet.CHARACTER))
+            override suspend fun autocompleteFaceted(prefix: String, scope: FacetedSearchScope, limit: Int) =
+                listOf(FacetedTagSuggestion("hakurei_reimu", SearchFacet.CHARACTER, count = 40))
+        }
+        val registry = TestRegistry(listOf(faceted))
+        val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore(), { _, tag -> tag }))
 
-        loader(adapter).load(typed)
+        loader.load(typed(SourceKey.HITOMI))
 
-        assertEquals(listOf("witch_hat", "bow"), adapter.counted.distinct())
-        assertEquals(listOf(listOf("witch_hat", "bow")), adapter.searches)
+        assertEquals(listOf("witch_hat", "bow"), searching.counted.distinct())
+        assertEquals(listOf(listOf("hakurei_reimu", "witch_hat")), searching.searches)
     }
+
+    @Test
+    fun `a character on a source without typed search is counted as a plain tag (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(mapOf("hakurei_reimu" to 40, "witch_hat" to 300, "bow" to 900)) { (1..6).map { post("r$it") } }
+
+        loader(adapter).load(typed(SourceKey.DANBOORU))
+
+        assertEquals(listOf(listOf("hakurei_reimu", "witch_hat")), adapter.searches)
+    }
+
+    private fun typed(source: SourceKey) = post("typed", source = source).copy(
+        taxonomy = listOf(
+            PostTaxonomyTerm("hakurei_reimu", SearchFacet.CHARACTER),
+            PostTaxonomyTerm("witch_hat"),
+            PostTaxonomyTerm("bow"),
+        ),
+    )
 
     @Test
     fun `a tagless post whose read fails reports the failure (ADR 0344)`() {
