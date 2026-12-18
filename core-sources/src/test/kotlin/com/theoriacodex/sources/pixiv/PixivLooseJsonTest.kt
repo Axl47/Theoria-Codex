@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.pixiv
 
-import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -10,6 +9,7 @@ import com.theoriacodex.sources.testing.FakeCredentialsProvider
 import com.theoriacodex.sources.testing.FakeHttpClient
 import com.theoriacodex.sources.testing.ScriptedHttpClient
 import com.theoriacodex.sources.testing.commentTestPost
+import com.theoriacodex.sources.testing.sourceFailureReason
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -107,13 +107,7 @@ class PixivLooseJsonTest {
         )
 
         listOf("", "null", "[]", "Unauthorized", "<html><body>no</body></html>").forEach { body ->
-            val reason = try {
-                adapterReturning(body).autocompleteTags("a", 10)
-                null
-            } catch (failure: SourceAdapterException) {
-                failure.reason
-            }
-            assertEquals(body, SourceFailureReason.PARSE, reason)
+            assertEquals(body, SourceFailureReason.PARSE, sourceFailureReason { adapterReturning(body).autocompleteTags("a", 10) })
         }
     }
 }

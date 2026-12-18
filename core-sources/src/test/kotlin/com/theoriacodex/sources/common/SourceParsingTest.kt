@@ -1,5 +1,6 @@
 package com.theoriacodex.sources.common
 
+import com.google.gson.Gson
 import com.theoriacodex.domain.diagnostics.OffMainChecker
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import org.junit.Assert.assertEquals
@@ -12,6 +13,7 @@ class SourceParsingTest {
         val labels = mutableListOf<String>()
         val previous = OffMainWork.install(OffMainChecker { label -> labels += label })
         try {
+            parseJsonObject("{}", Gson(), "test")
             parseJsonArray("[]", "test")
             parseJsonObject("{}", "test")
             parseJsonElement("1", "test")
@@ -22,7 +24,7 @@ class SourceParsingTest {
             OffMainWork.install(previous)
         }
 
-        assertEquals(List(6) { OffMainWork.SOURCE_PARSE }, labels)
+        assertEquals(List(7) { OffMainWork.SOURCE_PARSE }, labels)
     }
 
     @Test

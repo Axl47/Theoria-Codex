@@ -1,12 +1,12 @@
 package com.theoriacodex.sources.gelbooru
 
-import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.CommentHint
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
+import com.theoriacodex.sources.testing.sourceFailureReason
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -64,12 +64,7 @@ class GelbooruLooseJsonTest {
             assertNull(body, resolve(body))
         }
         listOf("\"refused\"", "7", "true", "Unauthorized", "<html><body>no</body></html>", "[").forEach { body ->
-            val reason = try {
-                resolve(body)
-                null
-            } catch (failure: SourceAdapterException) {
-                failure.reason
-            }
+            val reason = sourceFailureReason { resolve(body) }
             assertEquals(body, SourceFailureReason.PARSE, reason)
         }
     }

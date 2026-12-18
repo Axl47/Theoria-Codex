@@ -31,4 +31,13 @@ class SourceJsonTest {
                 .map { key -> record[key].asIntOrNull() },
         )
     }
+
+    @Test
+    fun `a whole number past the Long range reads as nothing instead of rounding into it`() {
+        assertEquals(
+            listOf(Long.MIN_VALUE, null, null),
+            listOf("-9223372036854775808", "-9223372036854775809", "9223372036854775808")
+                .map { text -> Json.parseToJsonElement(text).asLongOrNull() },
+        )
+    }
 }

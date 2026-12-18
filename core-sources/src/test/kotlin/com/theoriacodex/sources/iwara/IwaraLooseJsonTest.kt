@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.iwara
 
-import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -10,6 +9,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
 import com.theoriacodex.sources.testing.ScriptedHttpClient
+import com.theoriacodex.sources.testing.sourceFailureReason
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -72,13 +72,7 @@ class IwaraLooseJsonTest {
         assertEquals(listOf("a1" to null, "a2" to "3"), adapter.autocompleteTags("a", 10).map { it.text to it.type })
 
         listOf("", "null", "[]", "Unauthorized", "<html><body>no</body></html>").forEach { body ->
-            val reason = try {
-                adapterReturning(body).autocompleteTags("a", 10)
-                null
-            } catch (failure: SourceAdapterException) {
-                failure.reason
-            }
-            assertEquals(body, SourceFailureReason.PARSE, reason)
+            assertEquals(body, SourceFailureReason.PARSE, sourceFailureReason { adapterReturning(body).autocompleteTags("a", 10) })
         }
     }
 

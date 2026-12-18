@@ -3,7 +3,6 @@ package com.theoriacodex.sources.iwara
 import com.google.gson.JsonObject
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.CreatorProfile
-import com.theoriacodex.sources.common.intValue
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.parseOffsetDateTimeMs
 import com.theoriacodex.sources.common.stringValue

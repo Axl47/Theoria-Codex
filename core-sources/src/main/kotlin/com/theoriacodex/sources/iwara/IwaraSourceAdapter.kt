@@ -28,6 +28,7 @@ import com.theoriacodex.sources.common.objects
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.parseJsonElement
 import com.theoriacodex.sources.common.parseJsonObject
+import com.theoriacodex.sources.common.parseJsonOrNull
 import com.theoriacodex.sources.common.parseOffsetDateTimeMs
 import com.theoriacodex.sources.common.requestWithChallengeFallback
 import com.theoriacodex.sources.common.requireSuccess
@@ -40,7 +41,6 @@ import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.http.buildUrl
 import com.theoriacodex.sources.media.inferMimeFromUrl
 import java.net.URI
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
@@ -275,7 +275,7 @@ class IwaraSourceAdapter(
         }
         candidate.indices
             .filter { candidate[it] == '{' || candidate[it] == '[' }
-            .firstNotNullOfOrNull { start -> candidate.substring(start).trim().takeIf { runCatching { Json.parseToJsonElement(it) }.isSuccess } }
+            .firstNotNullOfOrNull { start -> candidate.substring(start).trim().takeIf { parseJsonOrNull(it) != null } }
             ?.let { return it }
         throw SourceAdapterException(
             reason = SourceFailureReason.PARSE,
