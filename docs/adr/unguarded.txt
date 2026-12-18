@@ -53,7 +53,6 @@
 0179-viewer-swipe-and-vertical-gallery.md
 0184-developer-copy-pipeline.md
 0185-device-and-live-test-rules.md
-0186-app-container-startup-and-wiring.md
 0187-app-lock.md
 0188-custom-source-runtime.md
 0190-home-pager-and-tab-navigation.md

@@ -8,7 +8,8 @@ The app container builds the stores, source registry and download queues, and re
 
 ## Decision
 
-- `awaitDurableStores` completes typed-store migration before any route can observe default placeholder state. Every DataStore is awaited there: one that cannot open throws, which shows the startup failure screen, while collectors started during construction wait instead of crashing. Retry calls it again on the same container.
+- `awaitDurableStores` completes typed-store migration before any route can observe default placeholder state. Every DataStore but usage statistics is awaited there: one that cannot open throws, which shows the startup failure screen, while collectors started during construction wait instead of crashing. Retry calls it again on the same container.
+- Usage statistics open behind startup (`openStatisticsBehindStartup`), and so does the move of orphaned "main" statistics to a profile. Their file is the largest store and took about 1.1 s to load on the phone, and the first screen needs nothing from it: a Library sorted by usage shows its own loading state until the counts arrive. A statistics file that cannot open (written by a newer build, or an I/O error) therefore no longer reaches the startup screen. The app starts, a diagnostic is recorded, usage writes are dropped, and a screen that reads statistics fails there. A corrupt file is still set aside and replaced.
 - Within it: `siteProfiles.awaitReady()` and the cookie bridge's site hosts and built-in agents are set before the app is ready, because a request racing an empty host list would be challenged and trip a 10-minute outage (`HostOutageTracker.DEFAULT_OUTAGE_MS`). The init block keeps the bridge's allowed hosts equal to the saved sites; `awaitDurableStores` seeds them first. The old `browser_verified_sites` preferences are deleted since allowed hosts now come from the saved sites.
 - The offline catalog scan (`offlineStore.load()`) is independent of the profile stores, but its snapshot must be warm before jobs resume. `offlineMedia.recoverPendingJobs()` registers the saved offline queue before any screen can add to it; its jobs wait on `sourceReadiness`. `sourceReadiness.open()` is called once, at the end of the store awaits.
 - `SourceReadiness.open()` loads account availability, so sources that need a saved key, such as Rule34.xxx, are in the registry. A failed read still opens; the Settings account refresh the shell dispatches after entry reads the same key and publishes availability again. The stored home tab is read here too (`HomeTabStore.restore`), so the shell's first frame shows it ([0236](0236-app-entry-never-waits-on-the-updater.md)). `await()` also waits until custom sites are built into adapters (`CustomSourceRuntime.awaitFirstBuild`).
@@ -21,7 +22,11 @@ The app container builds the stores, source registry and download queues, and re
 
 ## Consequences
 
-Anything that touches a source or the cookie bridge during startup has to come after the step that readies it. A new store must be awaited in `awaitDurableStores` or its failure will not reach the startup screen. Moving the offline or download queues into Android backup would let a restore bring back queues for files that are not there.
+Anything that touches a source or the cookie bridge during startup has to come after the step that readies it. A new store must be awaited in `awaitDurableStores` or its failure will not reach the startup screen; leave one out only when the first screen needs nothing from it. Moving the offline or download queues into Android backup would let a restore bring back queues for files that are not there.
+
+## Guarded by
+
+- `app/src/test/java/com/theoriacodex/app/di/StartupStoreGateTest.kt`: `the app is ready while the usage statistics are still loading (ADR 0186)`
 
 ## Applies to
 

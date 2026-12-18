@@ -678,14 +678,13 @@ internal class DefaultTheoriaAppContainer(
         cookieBridge.updateSiteHosts(siteHosts(siteProfiles.observeProfiles().first()))
         cookieBridge.updateBuiltInAgents(builtInAgents.read())
         val settingsReady = async { settingsRepository.awaitReady() }
-        val statisticsReady = async { statisticsStore.awaitReady() }
+        openStatisticsBehindStartup()
         val uiRestoreReady = async { uiRestoreRepository.awaitReady() }
         val contentReady = async { openProfileLibrary(contentDatabase) }
         val imageKeyReady = async { extensionHost?.warmImageKey() }
         val accountsReady = async { runCatchingPreservingCancellation { refreshAccountAvailability() } }
         scheduleStartupFeedPrefetch(settingsReady, uiRestoreReady, imageKeyReady, accountsReady)
         settingsReady.await()
-        statisticsReady.await()
         activeProfileUsage = activeProfileUsage
             ?: appUsageTracker.followActiveProfile(settingsRepository.observeSettings().map { it.activeProfileId }, durableStoreScope)
         uiRestoreReady.await()
@@ -695,7 +694,7 @@ internal class DefaultTheoriaAppContainer(
         data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
-        claimOrphanedMainStatistics()
+        claimOrphanedMainStatisticsBehindStartup()
         offlineMedia.recoverPendingJobs()
         sourceReadiness.open()
         if (series != null) {
@@ -713,6 +712,20 @@ internal class DefaultTheoriaAppContainer(
         durableStoreScope.launch {
             runCatchingPreservingCancellation { pictures.tags.writeThrough() }
                 .onFailure { Diagnostics.report("vision", "This session's picture tags could not be stored", it) }
+        }
+    }
+
+    private fun openStatisticsBehindStartup() {
+        durableStoreScope.launch {
+            runCatchingPreservingCancellation { statisticsStore.awaitReady() }
+                .onFailure { Diagnostics.report("statistics", "Usage statistics could not be opened", it) }
+        }
+    }
+
+    private fun claimOrphanedMainStatisticsBehindStartup() {
+        durableStoreScope.launch {
+            runCatchingPreservingCancellation { claimOrphanedMainStatistics() }
+                .onFailure { Diagnostics.report("statistics", "Old usage statistics could not be moved to a profile", it) }
         }
     }
 
