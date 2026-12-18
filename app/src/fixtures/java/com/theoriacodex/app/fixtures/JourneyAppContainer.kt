@@ -239,9 +239,11 @@ class JourneyAppContainer(
             features.mediaDurationCoordinator.close()
             tags.close()
             ownerJob.cancelAndJoin()
-            settings.close()
-            restore.close()
-            statistics.close()
+            try {
+                settings.close()
+            } finally {
+                try { restore.close() } finally { statistics.close() }
+            }
         } finally {
             database.close()
         }

@@ -10,6 +10,7 @@ import com.theoriacodex.data.repository.BackupLibrary
 import com.theoriacodex.data.repository.DATASTORE_SETTINGS_FILE_NAME
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.data.storage.DATASTORE_CLOSE_TIMEOUT
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -74,7 +75,7 @@ class StrandedProfileStartupTest {
                     .single { it.codexId == ProfileLibraryIds.codex("second", "a") }.name)
                 container.workflows.profileBackup.export(includeRecents = true)
             } finally {
-                container.applicationScope.coroutineContext.job.cancelAndJoin()
+                withTimeout(DATASTORE_CLOSE_TIMEOUT) { container.applicationScope.coroutineContext.job.cancelAndJoin() }
             }
         }
 }

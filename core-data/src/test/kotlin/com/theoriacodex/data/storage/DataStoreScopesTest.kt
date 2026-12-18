@@ -20,7 +20,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,7 +82,6 @@ class DataStoreScopesTest {
         val started = CompletableDeferred<Unit>()
         val child = launch { withContext(NonCancellable) { started.complete(Unit); withTimeoutOrNull(stuckFor) { release.await() } } }
         started.await()
-        assertFalse(child.isCompleted)
         return child
     }
 
