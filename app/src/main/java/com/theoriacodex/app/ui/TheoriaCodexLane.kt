@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.codex.CODEX_READ_FAILED
 import com.theoriacodex.app.codex.CodexMembers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -36,9 +37,10 @@ internal class CodexLaneLauncher(
 
     fun launch(request: CodexLaneRequest) = job.launchReplacing {
         var excluded = false
+        val posts = request.displayed ?: runCatchingPreservingCancellation { storedPosts(request.codexId) }
+            .getOrElse { return@launchReplacing toast(CODEX_READ_FAILED) }
         val seed = runCatchingPreservingCancellation {
             val enabled = enabledSources()
-            val posts = request.displayed ?: storedPosts(request.codexId)
             fun seed(sources: Collection<SourceKey>, selected: Set<SourceKey>) =
                 codexLaneSeed(request.profileId, request.codexId, request.name, posts, sources, selected)
             seed(enabled, enabled.filterTo(mutableSetOf()) { it.id in request.selectedSourceIds })

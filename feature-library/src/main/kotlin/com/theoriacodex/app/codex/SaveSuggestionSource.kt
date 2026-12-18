@@ -15,7 +15,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -73,7 +72,7 @@ class SaveSuggestionSource(
         if (profileCodices.isEmpty()) return flowOf(SuggestionLibrary(profileId, emptyList(), LibrarySnapshot.Empty, emptyMap()))
         val ids = profileCodices.mapTo(linkedSetOf(), Codex::codexId)
         val saved = codices.observeLibrarySnapshot(ProfileLibraryIds.libraryScope(profileId, ids)).retryingLibraryRead { emit(LibrarySnapshot.Empty) }
-        val covers = collection.observe(ids).map { it.coverCandidates }.catch { emit(emptyMap()) }
+        val covers = collection.observe(ids).map { it.coverCandidates }.retryingLibraryRead { emit(emptyMap()) }
         return combine(saved, covers) { snapshot, coverCandidates ->
             SuggestionLibrary(profileId, profileCodices, snapshot, coverCandidates)
         }
