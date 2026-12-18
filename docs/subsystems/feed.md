@@ -74,8 +74,7 @@ A Triage deck:
   cards on screen never move. [0011](../adr/0011-unified-search-orchestration.md)
 - A term-capped source gets only the leading terms; a source without server-side grouping gets one request per
   alternative of the smallest "or" group, matched and merged locally. [0011](../adr/0011-unified-search-orchestration.md)
-- Similar on a source without related posts searches the post's two rarest telling tags through the same search.
-  [0344](../adr/0344-similar-searches-rare-tags.md)
+- Similar without related posts searches a post's two rarest telling tags. [0344](../adr/0344-similar-searches-rare-tags.md)
 - Out-of-range posts drop before merging, and posts whose details cannot be parsed drop during hydration, so
   unverified tags never reach local filters. [0011](../adr/0011-unified-search-orchestration.md)
 - `SearchCoordinator` owns provider access, durable writes and bounded caches, never route jobs, queries, results or
