@@ -15,18 +15,19 @@ import org.robolectric.annotation.Implements
 
 internal class ObservedGifPlayers {
     private val seen = CopyOnWriteArrayList<WeakReference<StreamedViewerGif>>()
-    var pageSlot = WeakReference<State<*>>(null)
-        private set
+    private var pageSlot = WeakReference<State<*>>(null)
     private val observer = Snapshot.registerApplyObserver { changed, _ ->
         changed.forEach { state ->
             val slot = state as? State<*> ?: return@forEach
-            val player = slot.value as? StreamedViewerGif ?: return@forEach
+            val player = (slot.value as? ViewerGifLoad.Streaming)?.gif ?: return@forEach
             pageSlot = WeakReference(slot)
             if (seen.none { it.get() === player }) seen += WeakReference(player)
         }
     }
 
     val size get() = seen.size
+
+    fun pageLoad(): ViewerGifLoad = checkNotNull(pageSlot.get()) { "the page state is gone" }.value as ViewerGifLoad
 
     fun first(): StreamedViewerGif? = seen.first().get()
 

@@ -268,7 +268,7 @@ class ViewerGifDroppedDecoderTest {
     }
 
     private fun awaitRejection() = stepUntil("the page never dropped the player") {
-        checkNotNull(players.pageSlot.get()) { "the page state is gone" }.value == null
+        players.pageLoad() == ViewerGifLoad.Loading
     }
 
     private fun assertHeldWhileDownloading() {
@@ -288,7 +288,7 @@ class ViewerGifDroppedDecoderTest {
     private fun assertFirstPlayerStillShown() {
         repeat(SETTLE_STEPS) { step() }
         val player = checkNotNull(players.first()) { "the resumed download's player is gone" }
-        assertSame("the resumed download must belong to the player on screen", player, players.pageSlot.get()?.value)
+        assertSame("the resumed download must belong to the player on screen", player, (players.pageLoad() as? ViewerGifLoad.Streaming)?.gif)
     }
 
     private fun loadEndings(attempt: Int) = ShadowLog.getLogs().map { it.msg }
