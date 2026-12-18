@@ -115,7 +115,6 @@ fun CreatorProfileScreen(
     pixivUgoiraClient: PixivUgoiraClient? = null,
     durations: FeedDurations = FeedDurations.NONE,
     resolvePostById: (suspend (PostId) -> Post?)? = null,
-    onToggleLike: (Post) -> Unit,
     onAction: (CreatorAction) -> Unit,
     related: RelatedShelfBinding,
     onOpenUrl: (String) -> Unit,
@@ -140,7 +139,7 @@ fun CreatorProfileScreen(
     }
     CreatorSeenPosts(state, gridState, newPostIds, onNewPostsSeen) { showFilterSheet || showLinked }
     val cards = rememberFeedCardEnvironment(
-        pixivUgoiraClient, marks.liked, feed.durations.knownDurationMsByPostId, durations, onToggleLike, resolvePostById,
+        pixivUgoiraClient, feed.durations.knownDurationMsByPostId, durations, resolvePostById,
     )
     val filterScroll = rememberFeedScrollSignal()
     val clearFilters: () -> () -> Unit = { clearCreatorFilters(fabRestoreState, onFabRestoreStateChange) }
@@ -172,7 +171,7 @@ fun CreatorProfileScreen(
     }
     selectedActionPost?.let { post ->
         FeedPostActionSheet(
-            post, { selectedActionPost = null }, onToggleLike = onToggleLike, onShowRelated = { related.controller.show(post) },
+            post, { selectedActionPost = null }, onShowRelated = { related.controller.show(post) },
             shownCreators = state.members.ifEmpty { listOf(creator) },
         )
     }
@@ -480,7 +479,7 @@ private fun CreatorFeedBody(
     onAction: (CreatorAction) -> Unit,
     onLongPress: (Post) -> Unit,
 ) {
-    val loading = state.isRefreshing && feed.visiblePosts.isEmpty()
+    val loading = state.isRefreshing && feed.visiblePosts.isEmpty() || state.results.isEmpty() && state.heldPosts.isNotEmpty()
     val tile: (@Composable () -> Unit)? = when {
         loading -> { { FeedLoadingState() } }
 

@@ -185,7 +185,7 @@ class WrappedRecapProjectionTest {
         assertEquals(listOf(1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0), rhythm.monthlySaves)
         assertEquals(Month.MARCH, rhythm.busiestMonth)
         assertEquals(WrappedDayCount(LocalDate.of(YEAR, 3, 3), 2), rhythm.busiestDay)
-        assertEquals(WrappedStreak(LocalDate.of(YEAR, 11, 2), LocalDate.of(YEAR, 11, 4), 3), rhythm.longestStreak)
+        assertEquals(WrappedStreak(3), rhythm.longestStreak)
         assertTrue(rhythm.streakFromPartialDailyHistory)
     }
 

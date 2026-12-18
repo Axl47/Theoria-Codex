@@ -14,7 +14,7 @@ Sources differ in what they can answer: some have an MD5 search term, some expos
 - `FileHashLookupSourceAdapter` is implemented only by families with an `md5:` search (Danbooru and Gelbooru families, custom sites included).
 - `CommentsSourceAdapter.nativeCommentAnchor` returns the site's own comment fragment so shared links also jump in a browser; null falls back to Theoria's fragment.
 - `MediaRecoverySourceAdapter` receives the original post and the failed media reference, so provider URL rules stay in the source.
-- `fetchTagCountsIncrementally` publishes completed batches before returning so callers keep them if later work times out; `onCounts` may run on any thread but never concurrently with itself.
+- `fetchTagCountsIncrementally`, and `TypedTagCountLookupSourceAdapter.fetchTagCountsWithKinds`, publish completed batches before returning so callers keep them if later work times out; `onCounts` may run on any thread but never concurrently with itself.
 - `SourceCapabilities.requiresExactTags`: the provider matches only tags spelled as it lists them, so Search adds a typed tag only after autocomplete or history confirms it, and Unified looks up the provider's spelling first.
 - `SourceCapabilities.animatedTerm`: the term is added as one more required tag; `overLimit` replaces it when the term limit is full and costs no term (Danbooru's `filetype:`). The phone-side animated filter runs either way.
 

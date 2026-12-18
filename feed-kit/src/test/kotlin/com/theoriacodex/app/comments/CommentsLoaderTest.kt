@@ -2,19 +2,12 @@ package com.theoriacodex.app.comments
 
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.adapter.CommentsSourceAdapter
-import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.CommentHint
 import com.theoriacodex.domain.model.CommentPage
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostComment
-import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineName
@@ -29,6 +22,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.coroutines.CoroutineContext
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class CommentsLoaderTest {
     private val post = testPost(sourcePostId = "1")
@@ -155,15 +150,8 @@ class CommentsLoaderTest {
 private class FakeCommentsAdapter(
     private val gate: CompletableDeferred<Unit>? = null,
     private val onReturn: () -> Unit = {},
-) : SourceAdapter, CommentsSourceAdapter {
-    override val sourceKey = SourceKey.PIXIV
+) : SourceAdapter by FakeSourceAdapter(SourceKey.PIXIV), CommentsSourceAdapter {
     override fun nativeCommentAnchor(commentId: String) = "c$commentId"
-    override val capabilities = SourceCapabilities(
-        supportsSortNewest = true, supportsSortPopular = false, supportsSortTop = false, supportsSortRandom = false,
-        supportsExcludeTagsServerSide = false,
-        mediaLinksExpire = false,
-        listingOmitsPages = false,
-    )
     val requests = mutableListOf<String>()
     var failNext = false
 
@@ -177,17 +165,6 @@ private class FakeCommentsAdapter(
         }
         return CommentPage(listOf(PostComment("c${requests.size}", "a", null, "b", null)), total = null, nextPageToken = null)
     }
-
-    override suspend fun search(query: Query, pageToken: String?): Page<Post> = Page(emptyList(), null)
-    override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-    override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-    override suspend fun resolvePost(id: PostId): Post? = null
-}
-
-private class FakeRegistry(private val adapter: SourceAdapter) : SourceAdapterRegistry {
-    override fun availableSources(): Set<SourceKey> = setOf(adapter.sourceKey)
-    override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adapter.takeIf { it.sourceKey == sourceKey }
-    override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = UnifiedSearchOrchestrator(mapOf(adapter.sourceKey to adapter))
 }
 
 private class HoldingDispatcher(private val delegate: CoroutineDispatcher) : CoroutineDispatcher() {

@@ -19,7 +19,7 @@ class ProviderShapedSourceTest {
         val posts = providerShapedPosts(SourceKey.DANBOORU, 100, media)
         val source = ProviderShapedSource(posts, JourneyNoNetworkHttpClient)
         val adapter = source.adapter(SourceKey.DANBOORU)
-        val query = Query(QueryMode.Source(SourceKey.DANBOORU), emptyList<String>(), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Source(SourceKey.DANBOORU), emptyList<String>(), emptyList(), SortMode.NEWEST, null)
 
         val pages = mutableListOf<Page<Post>>(adapter.search(query, null))
         while (pages.size < 3) pages += adapter.search(query, pages.last().nextPageToken)

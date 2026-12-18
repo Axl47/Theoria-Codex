@@ -46,7 +46,7 @@ class ViewerTrailTagActionsTest {
     private val removed = mutableListOf<Int>()
     private val saves = mutableListOf<String>()
     private val forks = ViewerTrailForks()
-    private val levelQuery = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("aurora", "landscape"), emptyList(), SortMode.NEWEST, null, null)
+    private val levelQuery = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("aurora", "landscape"), emptyList(), SortMode.NEWEST, null)
     private val shown = post("p", SourceKey.DANBOORU).copy(canonicalTags = listOf("mountain"))
     private val crumbs = listOf(
         ViewerCrumb("landscape"),
@@ -100,7 +100,7 @@ class ViewerTrailTagActionsTest {
     }
 
     @Test
-    fun `holding a step opens its menu without going back to it, and Remove removes that step (ADR 0217)`() {
+    fun `holding a step opens its menu without going back to it, and Remove removes that step (ADR 0329)`() {
         showRow()
         openTrail()
         compose.onNodeWithTag("viewer-trail-crumb-1").performTouchInput { longClick() }
@@ -130,7 +130,7 @@ class ViewerTrailTagActionsTest {
     }
 
     @Test
-    fun `a tag picked from the add sheet opens as the next step of this level (ADR 0217)`() {
+    fun `a tag picked from the add sheet opens as the next step of this level (ADR 0329)`() {
         showRow()
         compose.onNodeWithContentDescription("Add tag").performClick()
         compose.onNodeWithTag("trail-tag-field").performTextInput("star")
@@ -142,7 +142,7 @@ class ViewerTrailTagActionsTest {
     }
 
     @Test
-    fun `the trail sheet and a step menu each keep the chrome from hiding while open (ADR 0217)`() {
+    fun `the trail sheet and a step menu each keep the chrome from hiding while open (ADR 0329)`() {
         showRow()
         openTrail()
         compose.onNodeWithTag("viewer-trail-crumb-1").performTouchInput { longClick() }
@@ -159,7 +159,7 @@ class ViewerTrailTagActionsTest {
 
     @Test
     @Config(qualifiers = "w800dp-h360dp-land")
-    fun `a short window wraps the suggestions as chips side by side (ADR 0217)`() {
+    fun `a short window wraps the suggestions as chips side by side (ADR 0329)`() {
         typeInAddSheet()
         val first = compose.onNodeWithTag("trail-tag-suggestion-stary_sky").getUnclippedBoundsInRoot()
         val second = compose.onNodeWithTag("trail-tag-suggestion-stanebula").getUnclippedBoundsInRoot()
@@ -170,7 +170,7 @@ class ViewerTrailTagActionsTest {
 
     @Test
     @Config(qualifiers = "w411dp-h891dp")
-    fun `a tall window lists the suggestions one under another (ADR 0217)`() {
+    fun `a tall window lists the suggestions one under another (ADR 0329)`() {
         typeInAddSheet()
         val first = compose.onNodeWithTag("trail-tag-suggestion-stary_sky").getUnclippedBoundsInRoot()
         val second = compose.onNodeWithTag("trail-tag-suggestion-stanebula").getUnclippedBoundsInRoot()

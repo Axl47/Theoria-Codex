@@ -9,7 +9,9 @@ internal fun ViewerUiState.reduceMediaFailed(action: ViewerAction.MediaFailed): 
         val media = pages.firstOrNull { page -> page.post.id == key?.postId }?.media?.firstOrNull { it.key == key }
         val named = media != null || selected
         if (!named || (action.loadGeneration != null && action.loadGeneration != media?.loadGeneration)) return@ifCurrentSession this
-        val kept = if (media == null) this else withMedia(media.key, media.loadGeneration) { it.copy(ready = false, showsPreviewFallback = false, failure = action.error) }
+        val kept = if (media == null) this else withMedia(media.key, media.loadGeneration) {
+            it.copy(ready = false, showsPreviewFallback = false, failure = action.error, everFailed = true)
+        }
         if (selected) kept.stoppedBy(action.error) else kept
     }
 

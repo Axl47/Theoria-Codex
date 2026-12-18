@@ -4,7 +4,6 @@ import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
-import com.theoriacodex.domain.model.RetiredQueryField
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
@@ -33,8 +32,6 @@ data class QueryStorageRecord(
     val dateFromEpochMs: Long? = null,
     @SerialName("dateToEpochMs")
     val dateToEpochMs: Long? = null,
-    @SerialName("minScore")
-    val minScore: Int? = null,
     @SerialName("includeTerms")
     val includeTerms: List<SearchTermStorageRecord?>? = null,
     @SerialName("excludeTerms")
@@ -58,7 +55,6 @@ data class SearchTermStorageRecord(
 )
 
 object QueryStorageCodec {
-    @OptIn(RetiredQueryField::class)
     fun encode(query: Query): QueryStorageRecord {
         val mode = query.mode
         return QueryStorageRecord(
@@ -71,7 +67,6 @@ object QueryStorageCodec {
             dateFromEpochMs = (query.dateRange as? DateRange.Between)?.fromEpochMs,
             dateToEpochMs = (query.dateRange as? DateRange.Between)?.toEpochMs,
             dateLastDays = (query.dateRange as? DateRange.LastDays)?.days,
-            minScore = query.minScore,
             includeTerms = query.includeTerms.map(::encodeTerm),
             excludeTerms = query.excludeTerms.map(::encodeTerm),
             includeTermGroups = query.effectiveIncludeTermGroups.map { group ->
@@ -115,7 +110,6 @@ object QueryStorageCodec {
                 record.dateFromEpochMs == null && record.dateToEpochMs == null -> null
                 else -> DateRange.Between(record.dateFromEpochMs, record.dateToEpochMs)
             },
-            minScore = record.minScore,
             media = MediaFilter.entries.firstOrNull { it.name == record.media } ?: MediaFilter.ANY,
         )
     }

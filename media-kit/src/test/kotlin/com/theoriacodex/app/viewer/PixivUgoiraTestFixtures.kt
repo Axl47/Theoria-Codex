@@ -7,6 +7,7 @@ import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.PixivCredentialSession
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
+import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
@@ -46,7 +47,9 @@ internal fun TemporaryFolder.fixtureClient(
     decodedCacheMaxBytes: Long = UGOIRA_DECODED_CACHE_MAX_BYTES,
     metadataFetcher: (String, String) -> TextResponse = { _, _ -> fixtureMetadata(frames) },
     metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
+    idleTimeoutMs: Long = UGOIRA_IDLE_TIMEOUT_MS,
     trickleMs: Long = 120_000L,
+    outages: HostOutageTracker? = null,
 ) = PixivUgoiraClient(
     credentialsProvider = credentials,
     httpClient = httpClient,
@@ -61,7 +64,9 @@ internal fun TemporaryFolder.fixtureClient(
     archiveCacheMaxFiles = archiveCacheMaxFiles,
     decodedCacheMaxBytes = decodedCacheMaxBytes,
     metadataCache = metadataCache,
+    idleTimeoutMs = idleTimeoutMs,
     trickleMs = trickleMs,
+    outages = outages,
 )
 
 internal fun fixtureMetadata(frames: String, zipUrl: String = FIXTURE_ZIP_URL) = TextResponse(

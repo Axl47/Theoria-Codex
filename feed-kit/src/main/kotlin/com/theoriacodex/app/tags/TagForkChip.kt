@@ -44,8 +44,9 @@ internal fun TagForkChip(
 
 @Composable
 fun TagActionMenu(expanded: Boolean, actions: List<TagChipAction>, modifier: Modifier = Modifier, onDismiss: () -> Unit) {
+    val shown = remember(expanded) { actions }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, modifier = modifier) {
-        actions.forEach { action ->
+        shown.forEach { action ->
             DropdownMenuItem(
                 text = { Text(action.label) },
                 onClick = {

@@ -1,6 +1,5 @@
 package com.theoriacodex.app.search
 
-import kotlin.coroutines.EmptyCoroutineContext
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -22,8 +21,6 @@ import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.ImageRef
@@ -32,7 +29,6 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -61,6 +57,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
+import com.theoriacodex.domain.testing.FakeSourceAdapter
+import com.theoriacodex.domain.testing.FakeRegistry
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class SearchViewModelTestFixture {
@@ -85,7 +83,7 @@ internal abstract class SearchViewModelTestFixture {
         reconnections: kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow(),
     ): SearchViewModel {
         val coordinator = testSearchCoordinator(
-            ViewModelSearchRegistry(adapter, *additionalAdapters.toTypedArray()),
+            FakeRegistry(listOf(adapter) + additionalAdapters),
             queryRepository = queryRepository,
             settingsRepository = InMemorySettingsRepository(),
             uiRestoreRepository = uiRestoreRepository,
@@ -203,51 +201,35 @@ class SearchMainDispatcherRule(
     }
 }
 
-internal class ViewModelSearchRegistry(
-    adapter: SourceAdapter,
-    vararg additionalAdapters: SourceAdapter,
-) : SourceAdapterRegistry {
-    private val adapters = listOf(adapter) + additionalAdapters
-    private val orchestrator = UnifiedSearchOrchestrator(
-        adapters.associateBy(SourceAdapter::sourceKey), providerContext = EmptyCoroutineContext,
-    )
-
-    override fun availableSources(): Set<SourceKey> = adapters.mapTo(mutableSetOf(), SourceAdapter::sourceKey)
-
-    override fun adapterFor(sourceKey: SourceKey): SourceAdapter? {
-        return adapters.firstOrNull { adapter -> adapter.sourceKey == sourceKey }
-    }
-
-    override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = orchestrator
-}
-
 internal class ViewModelSearchAdapter(
-    override val sourceKey: SourceKey = SourceKey.PIXIV,
-) : SourceAdapter {
-    override val capabilities = SourceCapabilities(
-        supportsSortNewest = true,
-        supportsSortPopular = true,
-        supportsSortTop = true,
-        supportsSortRandom = true,
-        supportsExcludeTagsServerSide = true,
-        mediaLinksExpire = false,
-        listingOmitsPages = false,
-    )
-
+    sourceKey: SourceKey = SourceKey.PIXIV,
+) : FakeSourceAdapter(sourceKey) {
     val slowSearchStarted = CompletableDeferred<Unit>()
     val releaseSlowSearch = CompletableDeferred<Unit>()
     val oldAutocompleteStarted = CompletableDeferred<Unit>()
     val releaseOldAutocomplete = CompletableDeferred<Unit>()
     val slowPageStarted = CompletableDeferred<Unit>()
     val releaseSlowPage = CompletableDeferred<Unit>()
-    var searchCount: Int = 0
+    val searchCount: Int get() = searches.size
     var resultFactory: ((String) -> List<Post>)? = null
     val failingTags = mutableSetOf<String>()
     val searchedTags = mutableListOf<String>()
 
-    override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-        searchCount += 1
-        val tag = query.includeTags.firstOrNull().orEmpty()
+    init {
+        onSearch = { query, pageToken -> search(query.includeTags.firstOrNull().orEmpty(), pageToken) }
+        onAutocomplete = { prefix, _ ->
+            if (prefix == "old") {
+                oldAutocompleteStarted.complete(Unit)
+                withContext(NonCancellable) { releaseOldAutocomplete.await() }
+                listOf(TagSuggestion("old-suggestion", "tag", null))
+            } else {
+                listOf(TagSuggestion("$prefix-suggestion", "tag", null))
+            }
+        }
+        onResolve = { id -> post(id.sourcePostId).takeIf { id.source == sourceKey && sourceKey == SourceKey.NHENTAI } }
+    }
+
+    private suspend fun search(tag: String, pageToken: String?): Page<Post> {
         searchedTags += tag
         if (tag in failingTags) throw IllegalStateException("$tag unavailable")
         if (tag == "slow") {
@@ -269,22 +251,7 @@ internal class ViewModelSearchAdapter(
         )
     }
 
-    override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-
-    override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> {
-        if (prefix == "old") {
-            oldAutocompleteStarted.complete(Unit)
-            withContext(NonCancellable) { releaseOldAutocomplete.await() }
-            return listOf(TagSuggestion("old-suggestion", "tag", null))
-        }
-        return listOf(TagSuggestion("$prefix-suggestion", "tag", null))
-    }
-
-    override suspend fun resolvePost(id: PostId): Post? {
-        return post(id.sourcePostId).takeIf { id.source == sourceKey && sourceKey == SourceKey.NHENTAI }
-    }
-
-    protected fun post(id: String): Post {
+    private fun post(id: String): Post {
         return Post(
             id = PostId(sourceKey, id),
             preview = ImageRef(

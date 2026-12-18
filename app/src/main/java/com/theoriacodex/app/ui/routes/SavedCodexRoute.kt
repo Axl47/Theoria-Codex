@@ -46,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.LiveCodexFeedOwner
 import com.theoriacodex.app.codex.LiveCodexFeedState
+import com.theoriacodex.app.codex.KeepScrolledKeptPage
 import com.theoriacodex.app.codex.LiveCodexRefreshBox
 import com.theoriacodex.app.codex.ShowNewestAfterRefresh
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
@@ -67,7 +68,6 @@ import com.theoriacodex.app.codex.usesDuration
 import com.theoriacodex.app.media.MediaDurationStates
 import com.theoriacodex.app.media.MediaDurationRouteViewModel
 import com.theoriacodex.app.ui.components.FeedPostActionSheet
-import com.theoriacodex.app.ui.components.LocalPostMenuActions
 import com.theoriacodex.app.ui.components.FeedPostCard
 import com.theoriacodex.app.ui.components.feedDurations
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
@@ -207,20 +207,19 @@ private fun SavedCodexSection(
             .sortedByDescending { it.id in state.newPostIds }
     }
     SideEffect { owner.onFilterChanged(!filters.animatedDurationRange.isFullRange || sort.usesDuration) }
-    val cardWidth = POST_SHELF_CARD_WIDTH
-    val rowHeight = cardWidth / POST_SHELF_MEDIA_ASPECT_RATIO
     val row = rememberLazyListState()
     DurationRouteEnvironmentEffect({ parentScrolling() || row.isScrollInProgress }, owner::onEnvironmentChanged)
     LaunchedEffect(liveOwner) { liveOwner?.let(actions.registerLive) }
-    if (liveOwner != null) ShowNewestAfterRefresh(liveOwner) { row.scrollToItem(0) }
+    if (liveOwner != null) {
+        ShowNewestAfterRefresh(liveOwner) { row.scrollToItem(0) }
+        KeepScrolledKeptPage(liveOwner) { row.firstVisibleItemIndex > 0 || row.firstVisibleItemScrollOffset > 0 || row.isScrollInProgress }
+    }
     ReportLaunchContent(TopLevelDestination.Library, drawn = posts.isNotEmpty() ||
         if (liveOwner == null) !state.loading else feed?.errors?.isNotEmpty() == true)
     val postIds = remember(posts) { posts.map { it.id } }
     val durations = remember(owner, durationStates) { owner.feedDurations(durationStates, state.resolveUnknownAnimatedDurations) }
     val cards = rememberFeedCardEnvironment(
-        sources.pixivUgoiraClient, state.likedPostIds, emptyMap(), durations,
-        LocalPostMenuActions.current.toggleLike.takeIf { liveOwner != null }, actions.resolvePost,
-        newPostIds = state.newPostIds,
+        sources.pixivUgoiraClient, emptyMap(), durations, actions.resolvePost, newPostIds = state.newPostIds, showCardLike = liveOwner != null,
     )
     var menuPost by remember { mutableStateOf<Post?>(null) }
     val triage = LocalTriageOpener.current
@@ -237,12 +236,13 @@ private fun SavedCodexSection(
             countSuffix = savedCodexCountSuffix(id, count),
             onMore = openActions,
             highlight = newPostsLabel(state.newCardCount), onSwipe = swipeNew) {
-            LazyRow(state = row, modifier = Modifier.height(rowHeight), contentPadding = PaddingValues(horizontal = 16.dp),
+            LazyRow(state = row, modifier = Modifier.height(POST_SHELF_CARD_WIDTH / POST_SHELF_MEDIA_ASPECT_RATIO), contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(posts, key = { _, post -> "${post.id.source.id}:${post.id.sourcePostId}" }) { index, post ->
-                    Box(Modifier.width(cardWidth)) {
+                    Box(Modifier.width(POST_SHELF_CARD_WIDTH)) {
                         FeedPostCard(post = post, environment = cards,
-                            onClick = { actions.openViewer(posts, index, filters.visibility(), state.copies) }, onLongPress = { menuPost = post },
+                            onClick = { liveOwner?.keptScrolled(); actions.openViewer(posts, index, filters.visibility(), state.copies) },
+                            onLongPress = { menuPost = post },
                             showSourceBadge = true, showTitle = false,
                             mediaAspectRatio = POST_SHELF_MEDIA_ASPECT_RATIO)
                     }

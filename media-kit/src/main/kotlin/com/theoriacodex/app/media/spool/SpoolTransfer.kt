@@ -112,7 +112,7 @@ internal class SpoolTransfer(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: IOException) {
-            entry.update { it.attemptFailed(claim.id, SpoolFailure.of(failure)) }
+            entry.update { it.attemptFailed(claim.id, SpoolFailure.of(failure), System.nanoTime()) }
         } finally {
             entry.update { it.release(claim.id) }
         }
@@ -131,8 +131,7 @@ internal class SpoolTransfer(
     private suspend fun stream(claim: SpoolClaim, turns: TurnPacer) {
         client.withResponse(request().build()) { response ->
             response.refusal()?.let { refusal ->
-                val throttledAt = System.nanoTime().takeIf { refusal == RangeAnswer.Throttled }
-                entry.update { it.attemptFailed(claim.id, SpoolFailure.Http(response.code), throttledAt) }
+                entry.update { it.attemptFailed(claim.id, SpoolFailure.Http(response.code), System.nanoTime(), refusal == RangeAnswer.Throttled) }
                 return@withResponse
             }
             val length = try {
@@ -199,7 +198,7 @@ internal class SpoolTransfer(
             if (givenUp(claim, waitedNs)) return
             if (!wrote) throw IOException("The media host ended the response without a byte the file lacked")
         }
-        advance { it.endOfStream(claim.id) }
+        advance { it.endOfStream(claim.id, System.nanoTime()) }
     }
 
     private fun givenUp(claim: SpoolClaim, waitedNs: Long, replayed: Int = 0): Boolean =
@@ -214,7 +213,7 @@ internal class SpoolTransfer(
 
     private fun endsTransfer(claim: SpoolClaim): Boolean {
         val state = entry.state.value
-        val ended = state.endOfStream(claim.id)
+        val ended = state.endOfStream(claim.id, System.nanoTime())
         return ended.outcome != null || ended.transferId != state.transferId
     }
 

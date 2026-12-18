@@ -9,6 +9,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import androidx.core.net.toUri
 import java.io.File
 import java.io.FileOutputStream
+import com.theoriacodex.app.viewer.AnimationDownloadTimedOut
 import com.theoriacodex.app.viewer.EpisodeClipException
 import com.theoriacodex.app.viewer.EpisodeClipRange
 import com.theoriacodex.app.viewer.label
@@ -99,17 +100,14 @@ internal class AndroidPostDownloadBackend(
         request.clip?.let { clip -> return prepareClip(request, clip) }
         if (request.restored && AnimationExportDestination(context).findCompleted(request.marker) != null) return PreparedPostDownload.Saved
         val settings = readSettings()
-        val post = if (request.restored || request.selectedMedia == null && requiresLazyMediaResolution(request.post, mediaLookup())) {
+        val post = if (request.repicksPage || request.selectedMedia == null && requiresLazyMediaResolution(request.post, mediaLookup())) {
             resolvePost(request.post) ?: throw DownloadPreparationException("The provider could not load this post's media.")
         } else request.post
         if (isPixivUgoiraPost(post)) {
             if (request.untrackedPreparation) throw DownloadPreparationException(
                 "An older animation save was interrupted. Check saved videos before starting a new download.")
             context.animationExportNetworkBlock(settings)?.let { throw DownloadPreparationException(it) }
-            exportAnimation(post, request.marker).getOrElse {
-                if (it is CancellationException) throw it
-                throw DownloadPreparationException("Could not export this animation. Try again.")
-            }
+            exportAnimation(post, request.marker).getOrElse { throw animationExportFailure(it) }
             return PreparedPostDownload.Saved
         }
         if (request.selectedMedia == null) {
@@ -117,6 +115,12 @@ internal class AndroidPostDownloadBackend(
             if (pages.isNotEmpty()) return PreparedPostDownload.Gallery(pages)
         }
         return PreparedPostDownload.Transfer { enqueueResolved(request, post, settings) }
+    }
+
+    private fun animationExportFailure(error: Throwable): Throwable = when (error) {
+        is CancellationException -> error
+        is AnimationDownloadTimedOut -> DownloadPreparationException("The animation stopped downloading.")
+        else -> DownloadPreparationException("Could not export this animation. Try again.")
     }
 
     private suspend fun prepareClip(request: PostDownloadRequest, clip: EpisodeClipRequest): PreparedPostDownload {
@@ -153,12 +157,15 @@ internal class AndroidPostDownloadBackend(
 
     private fun enqueueResolved(request: PostDownloadRequest, post: Post, settings: CacheSettings): Long? {
         val selected = request.selectedMedia?.let { page ->
-            if (!request.restored) return@let page
+            if (!request.repicksPage) return@let page
             page.copy(media = post.downloadablePages.getOrNull(page.pageIndex)
                 ?: throw DownloadPreparationException("This gallery page is no longer available."))
         }
         return PostDownloadService.enqueuePostDownloadId(context, post, selected, settings, request.marker)
     }
+
+    private val PostDownloadRequest.repicksPage: Boolean
+        get() = restored || selectedMedia?.media?.isStandIn == true
 
     override suspend fun findTransfer(marker: String): Long? = withContext(Dispatchers.IO) {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return@withContext null

@@ -1,5 +1,11 @@
 package com.theoriacodex.app.sourceauth
 
+import android.net.Uri
+
+fun isPixivAuthorizationCallback(uri: Uri): Boolean = uri.callbackKind() != null
+
+internal fun Uri.callbackKind(): PixivCallbackKind? = pixivCallbackKind(scheme, host, path)
+
 internal enum class PixivCallbackKind { APP, PROVIDER_NATIVE }
 
 internal fun pixivCallbackKind(scheme: String?, host: String?, path: String?): PixivCallbackKind? = when {

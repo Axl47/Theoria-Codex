@@ -54,7 +54,7 @@ class TagForkChipTest {
     }
 
     @Test
-    fun `holding a forking chip offers its trail moves (ADR 0217)`() {
+    fun `holding a forking chip offers its trail moves (ADR 0329)`() {
         val moved = mutableListOf<String>()
         val extras = PostTagSheetExtras(
             tagsInitiallyCollapsed = false,
@@ -74,7 +74,7 @@ class TagForkChipTest {
 
     @Test
     fun `a forking chip for a tag the level searches shows as required, and the others as not in search`() {
-        val level = Query(QueryMode.Unified, listOf("cat"), listOf("dog"), SortMode.NEWEST, null, null)
+        val level = Query(QueryMode.Unified, listOf("cat"), listOf("dog"), SortMode.NEWEST, null)
         compose.setContent {
             MaterialTheme {
                 PostTagActionSection(

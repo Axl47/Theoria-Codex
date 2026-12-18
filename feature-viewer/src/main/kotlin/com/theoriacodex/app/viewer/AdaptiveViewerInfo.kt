@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.theoriacodex.app.ui.components.TheoriaDialog
 import androidx.compose.ui.window.DialogProperties
 import com.theoriacodex.app.ui.useViewerInfoSidePanel
 
@@ -27,7 +27,7 @@ import com.theoriacodex.app.ui.useViewerInfoSidePanel
 internal fun AdaptiveViewerInfo(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val widthDp = LocalWindowInfo.current.containerSize.width / LocalDensity.current.density
     if (useViewerInfoSidePanel(widthDp)) {
-        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        TheoriaDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Row(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable(onClick = onDismiss))
                 Surface(modifier = Modifier.feedsViewerActivity().width(400.dp).fillMaxHeight()) {

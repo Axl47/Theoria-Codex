@@ -14,7 +14,7 @@ import org.junit.Test
 
 class GitHubReleaseFeedClientTest {
     @Test
-    fun `releases are read from the API origin the build names (ADR 0237)`() = runTest {
+    fun `releases are read from the API origin the build names (ADR 0333)`() = runTest {
         val url = "http://127.0.0.1:8765/repos/owner/repo/releases?per_page=50&page=1"
         val http = PagedHttp(mapOf(url to { page(200, "[]") }))
 
@@ -140,14 +140,14 @@ class GitHubReleaseFeedClientTest {
     }
 
     @Test
-    fun `a malformed list envelope fails while an empty list is a valid answer (ADR 0237)`() {
+    fun `a malformed list envelope fails while an empty list is a valid answer (ADR 0333)`() {
         assertThrows(IOException::class.java) { GitHubReleaseFeedClient.parseMainPrereleaseHistory("{}", "app.apk") }
         assertThrows(SerializationException::class.java) { GitHubReleaseFeedClient.parseMainPrereleaseHistory("[", "app.apk") }
         assertEquals(emptyList<RemoteUpdate>(), GitHubReleaseFeedClient.parseMainPrereleaseHistory("[]", "app.apk"))
     }
 
     @Test
-    fun `the first page is asked for with the cached ETag and answers 304 or a fresh list with its ETag (ADR 0237)`() = runTest {
+    fun `the first page is asked for with the cached ETag and answers 304 or a fresh list with its ETag (ADR 0333)`() = runTest {
         val notModified = PagedHttp(mapOf(FIRST_PAGE to { page(304) }))
         assertEquals(ReleaseFeedResponse.NotModified, client(notModified).fetchReleases("\"v1\""))
         assertEquals("\"v1\"", notModified.headers.single()["If-None-Match"])
@@ -160,7 +160,7 @@ class GitHubReleaseFeedClientTest {
     }
 
     @Test
-    fun `403 and 429 report the server's retry hints and count the reset only once the quota is spent (ADR 0237)`() = runTest {
+    fun `403 and 429 report the server's retry hints and count the reset only once the quota is spent (ADR 0333)`() = runTest {
         val spent = PagedHttp(
             mapOf(FIRST_PAGE to { page(403, "", "Retry-After" to "120", "X-RateLimit-Remaining" to "0", "X-RateLimit-Reset" to "1800000000") }),
         )
@@ -171,7 +171,7 @@ class GitHubReleaseFeedClientTest {
     }
 
     @Test
-    fun `a crowded first page is followed to the first page with an app release and drops the page-one ETag (ADR 0237)`() = runTest {
+    fun `a crowded first page is followed to the first page with an app release and drops the page-one ETag (ADR 0333)`() = runTest {
         val second = "https://api.github.com/repositories/1/releases?per_page=50&page=2"
         val third = "https://api.github.com/repositories/1/releases?per_page=50&page=3"
         val http = PagedHttp(
@@ -189,7 +189,7 @@ class GitHubReleaseFeedClientTest {
     }
 
     @Test
-    fun `a crowded search that reaches the end of the list is a complete empty answer (ADR 0237)`() = runTest {
+    fun `a crowded search that reaches the end of the list is a complete empty answer (ADR 0333)`() = runTest {
         val second = "https://api.github.com/repositories/1/releases?per_page=50&page=2"
         val http = PagedHttp(
             mapOf(
@@ -202,7 +202,7 @@ class GitHubReleaseFeedClientTest {
     }
 
     @Test
-    fun `a next page on another origin fails instead of caching an empty answer (ADR 0237)`() = runTest {
+    fun `a next page on another origin fails instead of caching an empty answer (ADR 0333)`() = runTest {
         val http = PagedHttp(
             mapOf(FIRST_PAGE to { page(200, "[${releaseJson(1L, "models-vision-1")}]", "Link" to "<https://evil.test/releases?page=2>; rel=\"next\"") }),
         )

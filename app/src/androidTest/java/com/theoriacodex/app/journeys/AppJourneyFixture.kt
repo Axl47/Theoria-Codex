@@ -71,10 +71,10 @@ internal const val CHANNEL_CLOCK_STEP_MS = 250L
 private const val IME_WINDOW_VISIBLE = 0x2
 
 abstract class AppJourneyFixture {
-    @get:Rule(order = 0) val teardown = object : ExternalResource() {
+    @get:Rule(order = 0) val compose = createEmptyComposeRule()
+    @get:Rule(order = 1) val teardown = object : ExternalResource() {
         override fun after() = closeFixture()
     }
-    @get:Rule(order = 1) val compose = createEmptyComposeRule()
     @get:Rule(order = 2) val playbackErrors = PlaybackErrorRecorder()
     @get:Rule(order = 3) val failureEvidence = JourneyFailureEvidence(compose).apply {
         evidence("requests") { container.registry.requests.joinToString("\n") }
@@ -165,11 +165,12 @@ abstract class AppJourneyFixture {
         }
     }
 
-    protected fun coldGraphRelaunch() {
+    protected fun coldGraphRelaunch(beforeLaunch: () -> Unit = {}) {
         scenario.close()
         JourneyTestActivity.fixtureContainer = null
         io { container.shutdown() }
         openGraph()
+        beforeLaunch()
         launch()
     }
 
@@ -231,7 +232,7 @@ abstract class AppJourneyFixture {
     protected fun openRecentSearch(recentSearch: String, source: SourceKey = SourceKey.PIXIV, tags: List<String> = listOf("multi")) {
         io {
             container.data.recentsRepository.recordSearch(
-                Query(QueryMode.Source(source), tags, emptyList(), SortMode.POPULAR, null, null),
+                Query(QueryMode.Source(source), tags, emptyList(), SortMode.POPULAR, null),
                 recentSearch,
             )
         }

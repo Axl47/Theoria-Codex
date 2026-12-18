@@ -67,6 +67,9 @@ class SavedSearchFeedLoader(
 
     private fun sourcesFor(scope: SearchSourceScope) = SearchSources.of(runtime, scope, availableSources)
 
+    fun sourcesOf(entries: List<SavedSearchEntry>): Set<SourceKey> =
+        entries.flatMapTo(HashSet()) { entry -> sourcesFor(plan(entry).scope).enabled }
+
     suspend fun load(branch: SavedSearchBranch, retry: Boolean): SavedSearchBranch = withContext(dispatcher) {
         runCatchingExceptionsPreservingCancellation {
             withTimeoutOrNull(15_000L) {

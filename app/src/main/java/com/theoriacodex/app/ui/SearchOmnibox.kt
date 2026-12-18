@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.codex.retryingLibraryRead
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.theoriacodex.app.codex.CodexCoverCandidate
@@ -35,7 +36,7 @@ private const val RECENT_CREATOR_LIMIT = 20
 @Composable
 internal fun rememberSearchOmniboxEntries(shell: TheoriaShell, state: BrowsingDestinationState, search: SearchScope): List<OmniboxEntry> {
     val profileId = state.activeProfile.profileId
-    val allCodices = rememberRetained("omnibox-codices") { shell.data.codexRepository.observeCodices() }.value.orEmpty()
+    val allCodices = rememberRetained("omnibox-codices") { shell.data.codexRepository.observeCodices().retryingLibraryRead() }.value.orEmpty()
     val codices = remember(allCodices, profileId) { allCodices.filter { codexBelongsToProfile(it.codexId, profileId) } }
     val collection = rememberCodexCollection(shell.data)
     val recents = rememberRetained("omnibox-recent-searches") { shell.data.recentsRepository.observeSearches() }.value.orEmpty()
