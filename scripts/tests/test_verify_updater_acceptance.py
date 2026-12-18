@@ -47,6 +47,8 @@ class UpdaterAcceptancePreflightTest(unittest.TestCase):
                     sys.exit(42)
                 if command.endswith("ro.kernel.qemu"):
                     print("1")
+                if command.endswith("getprop debug.theoria.providers"):
+                    print("blocked")
                 if " am instrument " in command:
                     print("OK (4 tests)")
                 sys.exit(0)
