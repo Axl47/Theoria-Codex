@@ -14,8 +14,6 @@ import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.data.repository.StatisticsThumbnailStore
 import com.theoriacodex.data.repository.promotedStatisticsPostKeys
 import com.theoriacodex.data.repository.statisticsPostPromotions
-import com.theoriacodex.data.storage.AsynchronousStore
-import com.theoriacodex.data.storage.whenOpened
 import com.theoriacodex.data.repository.StatisticsPostPromotion
 import com.theoriacodex.domain.model.Post
 import java.io.File
@@ -32,14 +30,14 @@ class ThumbnailStatisticsRepository(
     private val delegate: StatisticsRepository,
     scope: CoroutineScope,
     private val store: StatisticsThumbnailStore,
-    private val opening: AsynchronousStore? = null,
+    snapshots: Flow<Map<String, ProfileStatisticsSnapshot>> = delegate.observeAllProfiles(),
     private val fetch: suspend (Post, File) -> Boolean,
 ) : StatisticsRepository by delegate {
     private val events = Channel<ThumbnailEvent>(Channel.UNLIMITED)
     private val thumbnails = MutableStateFlow<Map<String, String>>(emptyMap())
 
     init {
-        scope.launch { readable(delegate.observeAllProfiles()).collect { events.send(ThumbnailEvent.Snapshot(it)) } }
+        scope.launch { snapshots.collect { events.send(ThumbnailEvent.Snapshot(it)) } }
         scope.launch {
             var codexStatistics: Map<String, List<Map<String, CodexStatistics>>>? = null
             var promotions = emptySet<StatisticsPostPromotion>()
@@ -89,20 +87,17 @@ class ThumbnailStatisticsRepository(
         }
     }
 
-    override fun observeLifetime(profileId: String) = combine(readable(delegate.observeLifetime(profileId)), thumbnails) { stats, paths ->
+    override fun observeLifetime(profileId: String) = combine(delegate.observeLifetime(profileId), thumbnails) { stats, paths ->
         stats.withRelevantThumbnails(paths)
     }
 
-    override fun observeYear(profileId: String, year: Int) =
-        combine(readable(delegate.observeYear(profileId, year)), thumbnails) { yearly, paths ->
+    override fun observeYear(profileId: String, year: Int) = combine(delegate.observeYear(profileId, year), thumbnails) { yearly, paths ->
         yearly?.copy(statistics = yearly.statistics.withRelevantThumbnails(paths))
     }
 
-    override fun observeAvailableYears(profileId: String) = readable(delegate.observeAvailableYears(profileId))
+    override fun observeAvailableYears(profileId: String) = delegate.observeAvailableYears(profileId)
 
-    private fun <T> readable(values: Flow<T>): Flow<T> = opening?.whenOpened(values) ?: values
-
-    override fun observeAllProfiles() = combine(readable(delegate.observeAllProfiles()), thumbnails) { profiles, paths ->
+    override fun observeAllProfiles() = combine(delegate.observeAllProfiles(), thumbnails) { profiles, paths ->
         profiles.mapValues { (_, profile) ->
             profile.copy(
                 lifetime = profile.lifetime.withRelevantThumbnails(paths),

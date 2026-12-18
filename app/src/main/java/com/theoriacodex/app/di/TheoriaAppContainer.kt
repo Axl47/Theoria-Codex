@@ -90,6 +90,7 @@ import com.theoriacodex.data.repository.ProfileDeletionService
 import com.theoriacodex.data.repository.ProfileLibraryWriteGuard
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
+import com.theoriacodex.data.repository.refuseNewerStatisticsFile
 import com.theoriacodex.data.repository.UiRestoreRepository
 import com.theoriacodex.data.storage.WriteBehind
 import com.theoriacodex.data.storage.CorruptionRecovery
@@ -429,7 +430,7 @@ internal class DefaultTheoriaAppContainer(
         delegate = statisticsStore,
         scope = durableStoreScope,
         store = com.theoriacodex.data.repository.StatisticsThumbnailStore(File(appContext.filesDir, "statistics_thumbnails")),
-        opening = statisticsStore,
+        snapshots = statisticsStore.whenOpened(statisticsStore.observeAllProfiles()),
         fetch = { post, destination ->
             com.theoriacodex.app.statistics.fetchStatisticsThumbnail(appContext, post, destination)
         },
@@ -678,7 +679,8 @@ internal class DefaultTheoriaAppContainer(
         cookieBridge.updateSiteHosts(siteHosts(siteProfiles.observeProfiles().first()))
         cookieBridge.updateBuiltInAgents(builtInAgents.read())
         val settingsReady = async { settingsRepository.awaitReady() }
-        openStatisticsBehindStartup()
+        refuseNewerStatisticsFile(storageDirectory)
+        launchStatisticsWork("Usage statistics could not be opened") { statisticsStore.awaitReady() }
         val uiRestoreReady = async { uiRestoreRepository.awaitReady() }
         val contentReady = async { openProfileLibrary(contentDatabase) }
         val imageKeyReady = async { extensionHost?.warmImageKey() }
@@ -694,7 +696,7 @@ internal class DefaultTheoriaAppContainer(
         data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
-        claimOrphanedMainStatisticsBehindStartup()
+        launchStatisticsWork("Old usage statistics could not be moved to a profile") { claimOrphanedMainStatistics() }
         offlineMedia.recoverPendingJobs()
         sourceReadiness.open()
         if (series != null) {
@@ -715,17 +717,9 @@ internal class DefaultTheoriaAppContainer(
         }
     }
 
-    private fun openStatisticsBehindStartup() {
+    private fun launchStatisticsWork(message: String, work: suspend () -> Unit) {
         durableStoreScope.launch {
-            runCatchingPreservingCancellation { statisticsStore.awaitReady() }
-                .onFailure { Diagnostics.report("statistics", "Usage statistics could not be opened", it) }
-        }
-    }
-
-    private fun claimOrphanedMainStatisticsBehindStartup() {
-        durableStoreScope.launch {
-            runCatchingPreservingCancellation { claimOrphanedMainStatistics() }
-                .onFailure { Diagnostics.report("statistics", "Old usage statistics could not be moved to a profile", it) }
+            runCatchingPreservingCancellation { work() }.onFailure { Diagnostics.report("statistics", message, it) }
         }
     }
 

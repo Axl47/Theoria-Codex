@@ -15,6 +15,7 @@ import com.theoriacodex.data.repository.StatisticsRepository
 import java.time.Clock
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -46,24 +47,27 @@ class AppUsageTrackerTest {
     }
 
     @Test
-    fun `time on screen counts from the foreground, not from when the app open was stored (ADR 0186)`() = runTest {
+    fun `backgrounding while the app open is still being stored counts only the time on screen (ADR 0186)`() = runTest {
         var elapsed = 0L
+        val stored = CompletableDeferred<Unit>()
         val memory = InMemoryStatisticsRepository()
         val repository = object : StatisticsRepository by memory {
             override suspend fun recordAppOpen(profileId: String) {
-                elapsed = 1_100L
+                stored.await()
                 memory.recordAppOpen(profileId)
             }
         }
         val tracker = AppUsageTracker(repository, this, { elapsed }, tickIntervalMs = 0L)
         tracker.onForeground()
         tracker.awaitIdle()
-        elapsed = 3_000L
+        elapsed = 300L
 
         tracker.onBackground()
         tracker.awaitIdle()
+        elapsed = 1_100L
+        stored.complete(Unit)
 
-        assertEquals(3_000L, memory.observeLifetime(MAIN).first().totalForegroundMs)
+        assertEquals(300L, memory.observeLifetime(MAIN).first().totalForegroundMs)
         tracker.close()
     }
 

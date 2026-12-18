@@ -30,6 +30,18 @@ class StatisticsRepositoriesTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun `the startup version check reads what this build writes (ADR 0186)`() = runTest {
+        val directory = tempFolder.newFolder()
+        val scope = newDataStoreScope()
+        DataStoreStatisticsRepository(directory, scope).recordAppOpen("main")
+        scope.closeDataStores()
+
+        val written = statisticsVersionAtHead(directory.resolve(DATASTORE_STATISTICS_FILE_NAME))
+
+        assertEquals(STATISTICS_DATASTORE_SCHEMA_VERSION, written)
+    }
+
+    @Test
     fun `in memory repository records each lifetime dimension without cross counting`() = runTest {
         val repository = InMemoryStatisticsRepository(clock = CLOCK)
 

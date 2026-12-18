@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.data.storage.UnsupportedStoreSchemaException
 import com.theoriacodex.data.storage.AsynchronousStore
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.JsonDataStore
@@ -428,6 +429,23 @@ class DataStoreStatisticsRepository private constructor(
         writeGuard: ProfileLibraryWriteGuard? = null,
     ) : this(openStatisticsDataStore(baseDirectory, scope, recoveryRegistry), clock, writeBehind, writeGuard)
 }
+
+fun refuseNewerStatisticsFile(baseDirectory: File) {
+    val stored = statisticsVersionAtHead(baseDirectory.resolve(DATASTORE_STATISTICS_FILE_NAME)) ?: return
+    if (stored > STATISTICS_DATASTORE_SCHEMA_VERSION) {
+        throw UnsupportedStoreSchemaException(DATASTORE_STATISTICS_FILE_NAME, stored, STATISTICS_DATASTORE_SCHEMA_VERSION)
+    }
+}
+
+internal fun statisticsVersionAtHead(file: File): Int? {
+    if (!file.isFile) return null
+    val head = ByteArray(STATISTICS_HEAD_BYTES)
+    val read = file.inputStream().use { it.read(head) }
+    return STATISTICS_HEAD_VERSION.find(head.decodeToString(0, read.coerceAtLeast(0)))?.groupValues?.get(1)?.toIntOrNull()
+}
+
+private const val STATISTICS_HEAD_BYTES = 64
+private val STATISTICS_HEAD_VERSION = Regex("^\\{\\s*\"schemaVersion\"\\s*:\\s*(\\d+)")
 
 internal fun openStatisticsDataStore(
     baseDirectory: File,
