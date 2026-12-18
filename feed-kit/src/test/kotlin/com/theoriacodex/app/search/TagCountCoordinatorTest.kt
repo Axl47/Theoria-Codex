@@ -1,7 +1,10 @@
 package com.theoriacodex.app.search
 
 import com.theoriacodex.domain.adapter.SourceAdapter
+import com.theoriacodex.domain.adapter.TagCount
 import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
+import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.adapter.TypedTagCountLookupSourceAdapter
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -11,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TagCountCoordinatorTest {
@@ -28,7 +32,7 @@ class TagCountCoordinatorTest {
             }
         }
         val store = RecordingTagStore()
-        val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), store, { _, tag -> tag },
+        val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), store, { _, tag -> tag },
             dispatcher = StandardTestDispatcher(testScheduler))
         val result = owner.fetch(SourceKey.NHENTAI, listOf("known", "slow"))
 
@@ -39,10 +43,48 @@ class TagCountCoordinatorTest {
         assertEquals(1, lookups)
     }
 
+    @Test fun `the tag sheet asks once more for a cached count whose type is unknown, and the answer's type is kept (ADR 0326)`() = runTest {
+        val asked = mutableListOf<List<String>>()
+        val delegate = TestAdapter(SourceKey.GELBOORU)
+        val adapter = object : SourceAdapter by delegate, TypedTagCountLookupSourceAdapter {
+            override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = error("Use the typed lookup")
+            override suspend fun fetchTagCountsWithKinds(tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit) {
+                asked += tags
+                onCounts(mapOf("touhou" to TagCount(822584, namesSeries = true), "sky" to TagCount(40)).filterKeys { it in tags })
+            }
+        }
+        val store = RecordingTagStore().apply {
+            put(SourceKey.GELBOORU, listOf(TagSuggestion("touhou", "tag_count_lookup", 800000), TagSuggestion("sky", "tag_count_lookup", 39)))
+        }
+        val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), store, { _, tag -> tag }, dispatcher = StandardTestDispatcher(testScheduler))
+        val tags = listOf("touhou", "sky")
+
+        assertEquals(mapOf("touhou" to 800000, "sky" to 39), owner.fetch(SourceKey.GELBOORU, tags))
+        assertEquals(mapOf("touhou" to 822584, "sky" to 40), owner.fetch(SourceKey.GELBOORU, tags, withSeriesTypes = true))
+        owner.fetch(SourceKey.GELBOORU, tags, withSeriesTypes = true)
+
+        assertEquals(listOf(tags), asked)
+        assertEquals(true, store.namesSeries(SourceKey.GELBOORU, "touhou"))
+        assertEquals(false, store.namesSeries(SourceKey.GELBOORU, "sky"))
+    }
+
+    @Test fun `a source whose counts carry no type is not asked again for a count it has cached (ADR 0326)`() = runTest {
+        var calls = 0
+        val delegate = TestAdapter(SourceKey.NHENTAI)
+        val adapter = object : SourceAdapter by delegate, TagCountLookupSourceAdapter {
+            override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = mapOf("sky" to ++calls)
+        }
+        val store = RecordingTagStore().apply { put(SourceKey.NHENTAI, listOf(TagSuggestion("sky", "tag_count_lookup", 39))) }
+        val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), store, { _, tag -> tag }, dispatcher = StandardTestDispatcher(testScheduler))
+
+        assertEquals(mapOf("sky" to 39), owner.fetch(SourceKey.NHENTAI, listOf("sky"), withSeriesTypes = true))
+        assertEquals(0, calls)
+    }
+
     @Test fun `unsupported count providers issue no autocomplete requests`() = runTest {
         for (source in listOf(SourceKey.PIXIV, SourceKey.IWARA)) {
             val adapter = TestAdapter(source)
-            val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
+            val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
                 dispatcher = StandardTestDispatcher(testScheduler))
             assertEquals(mapOf("unknown" to null), owner.fetch(source, listOf("unknown")))
             assertTrue(adapter.autocompletePrefixes.isEmpty())
@@ -60,7 +102,7 @@ class TagCountCoordinatorTest {
                 return mapOf("known" to 7).filterKeys { it in tags }
             }
         }
-        val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
+        val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
             clock = { now }, dispatcher = StandardTestDispatcher(testScheduler))
         val tags = listOf("known", "missing")
         assertEquals(mapOf("known" to 7, "missing" to null), owner.fetch(SourceKey.GELBOORU, tags))
@@ -83,7 +125,7 @@ class TagCountCoordinatorTest {
                 return emptyMap()
             }
         }
-        val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
+        val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
             dispatcher = StandardTestDispatcher(testScheduler))
         val start = testScheduler.currentTime
         owner.fetch(SourceKey.GELBOORU, listOf("slow"))

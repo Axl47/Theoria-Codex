@@ -5,7 +5,7 @@ import com.theoriacodex.app.ui.LocalNetworkOnline
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -56,7 +56,7 @@ fun StatusRow(
     val selectedStatus = statuses.firstOrNull { it.source == selected }
     selectedStatus?.let { status ->
         val recovery = status.recovery(health, "Retry this source", onRetrySource, onOpenAccounts)
-        AlertDialog(
+        TheoriaAlertDialog(
             onDismissRequest = { selected = null },
             title = { Text(status.source.displayName()) },
             text = {

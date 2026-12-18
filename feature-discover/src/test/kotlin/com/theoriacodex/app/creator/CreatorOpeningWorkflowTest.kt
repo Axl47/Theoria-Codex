@@ -5,7 +5,6 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -19,6 +18,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 class CreatorOpeningWorkflowTest {
     @Test fun `authoritative creator order opens without resolving the post`() = runTest {
@@ -82,11 +82,7 @@ class CreatorOpeningWorkflowTest {
             override suspend fun creatorFromLink(linkedId: String) = fromLink(linkedId)
             override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?) = Page<Post>(emptyList(), null)
         }
-        val registry = object : SourceAdapterRegistry {
-            override fun availableSources() = setOf(source)
-            override fun adapterFor(sourceKey: SourceKey) = adapter.takeIf { sourceKey == source }
-            override fun unifiedOrchestrator() = stubs.unifiedOrchestrator()
-        }
+        val registry = FakeRegistry(listOf(adapter), orchestrator = { stubs.unifiedOrchestrator() })
         return CreatorOpeningWorkflow(registry)
     }
 }

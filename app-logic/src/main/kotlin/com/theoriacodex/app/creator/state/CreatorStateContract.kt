@@ -5,6 +5,7 @@ import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.related.requestOrNull
 import com.theoriacodex.app.creator.mergeGroupPosts
 import com.theoriacodex.app.creator.DatedRelease
+import com.theoriacodex.app.creator.membersBelowFloor
 import com.theoriacodex.app.creator.releaseByDate
 import com.theoriacodex.app.creator.withSuppliers
 import com.theoriacodex.app.feed.mergeFeedPosts
@@ -94,6 +95,7 @@ sealed interface CreatorAction {
         val creator: CreatorProfile,
         val feeds: List<AccountFeed> = emptyList(),
         val members: List<CreatorProfile> = listOf(creator),
+        val selected: AccountFeed? = null,
     ) : CreatorAction
     data class SelectFeed(val feed: AccountFeed) : CreatorAction
     data class DetailsLoaded(val creator: CreatorProfile, val details: AccountDetails) : CreatorAction
@@ -132,6 +134,7 @@ sealed interface CreatorEffect {
         val pageToken: String?,
         val feed: AccountFeed = AccountFeed.UPLOADS,
         val members: List<CreatorProfile> = listOf(creator),
+        val resting: Set<String> = emptySet(),
     ) : CreatorEffect
     data class OpenViewer(
         val posts: List<Post>,
@@ -254,12 +257,13 @@ private fun CreatorUiState.beginRequest(kind: CreatorRequestKind): CreatorTransi
             nextRequestGeneration = request.generation + 1L,
             activeRequest = request,
         ),
-        CreatorEffect.LoadPage(request, selected, token, selectedFeed, members.ifEmpty { listOf(selected) }),
+        CreatorEffect.LoadPage(request, selected, token, selectedFeed, members.ifEmpty { listOf(selected) },
+            if (token == null) emptySet() else membersBelowFloor(results + heldPosts, suppliers, pagedMembers())),
     )
 }
 
 private fun CreatorUiState.openCreator(action: CreatorAction.OpenCreator): CreatorTransition {
-    val first = action.feeds.firstOrNull() ?: AccountFeed.UPLOADS
+    val first = action.selected?.takeIf { it in action.feeds } ?: action.feeds.firstOrNull() ?: AccountFeed.UPLOADS
     return copy(
         creator = action.creator,
         members = action.members.ifEmpty { listOf(action.creator) },

@@ -34,13 +34,13 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.theoriacodex.app.ui.components.TheoriaBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
@@ -225,7 +225,7 @@ private fun SaveToCodexSheetLayout(
     list: @Composable (Modifier) -> Unit,
     actions: @Composable () -> Unit,
 ) {
-    ModalBottomSheet(
+    TheoriaBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag(SAVE_TO_CODEX_SHEET_TAG),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -468,7 +468,7 @@ fun CreateCodexDialog(
         onCreate(trimmed)
     }
 
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Create Codex") },
         text = {

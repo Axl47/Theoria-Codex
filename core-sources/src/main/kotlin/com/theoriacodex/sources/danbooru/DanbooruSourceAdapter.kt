@@ -21,6 +21,7 @@ import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostComment
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
@@ -265,6 +266,7 @@ class DanbooruSourceAdapter(
         val previewUrl = httpsMediaUrl(mediaAsset?.variantUrl(CARD_PREVIEW_VARIANT) ?: raw.stringValue("preview_file_url"))
         val tags = raw.tagList("tag_string")
         val artistTag = raw.tagList("tag_string_artist").firstOrNull()
+        val series = raw.tagList("tag_string_copyright").toSet()
         return Post(
             id = PostId(sourceKey, id),
             preview = booruPreview(previewUrl, fullMime),
@@ -274,6 +276,7 @@ class DanbooruSourceAdapter(
             height = raw.intValue("image_height"),
             canonicalTags = tags,
             rawTags = tags,
+            taxonomy = tags.map { tag -> PostTaxonomyTerm(tag, namesSeries = tag in series) },
             authorName = artistTag?.displayTag(),
             createdAtEpochMs = parseOffsetDateTimeMs(raw.stringValue("created_at")),
             durationMs = mediaAsset?.durationFieldMs("duration", multiplier = 1_000L),

@@ -6,11 +6,8 @@ import com.theoriacodex.app.recommend.FOR_YOU_FILTERS_TAG
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.ui.components.codexFeedFabContext
 import com.theoriacodex.data.repository.FeedFabRestoreState
-import kotlinx.coroutines.cancel
 import com.theoriacodex.app.library.librarySectionTag
 import com.theoriacodex.app.library.LibrarySection
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -36,13 +33,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.swipeDown
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.showJourney
 import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.testing.testPost
@@ -76,8 +72,6 @@ class SavedSearchesCodexJourneyTest {
         val source = SourceKey.PIXIV
         val posts = savedSearchPosts(source)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val show = mutableStateOf(true)
-        var owners: ViewModelStoreOwner? = null
         val graph = runBlocking(Dispatchers.IO) {
             JourneyAppContainer(ApplicationProvider.getApplicationContext(), temporary.newFolder(), mapOf(source to posts), scope).also {
                 it.awaitReady()
@@ -88,12 +82,9 @@ class SavedSearchesCodexJourneyTest {
                 }
             }
         }
+        var hideApp = {}
         try {
-            compose.setContent {
-                val owner = LocalViewModelStoreOwner.current
-                SideEffect { owners = owner }
-                if (show.value) TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>())
-            }
+            hideApp = compose.showJourney { TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>()) }
             openMergedSearches()
             val first = searchCardTestTag(posts[0].id)
             val second = searchCardTestTag(posts[1].id)
@@ -127,7 +118,7 @@ class SavedSearchesCodexJourneyTest {
             println(compose.onRoot().printToString())
             throw failure
         } finally {
-            compose.tearDownJourney(graph, scope) { show.value = false; owners?.viewModelStore?.clear() }
+            compose.tearDownJourney(graph, scope, hideApp)
         }
     }
     @Test fun `a post opened from a Saved shelf keeps that Codex's Animated only`() {
@@ -149,8 +140,9 @@ class SavedSearchesCodexJourneyTest {
                 )
             }
         }
+        var hideApp = {}
         try {
-            compose.setContent { TheoriaAppContent(graph, retention, viewModel<AppShellViewModel>()) }
+            hideApp = compose.showJourney { TheoriaAppContent(graph, retention, viewModel<AppShellViewModel>()) }
             openSavedShelves()
             val animated = searchCardTestTag(posts[0].id)
             compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(animated).fetchSemanticsNodes().isNotEmpty() }
@@ -161,8 +153,7 @@ class SavedSearchesCodexJourneyTest {
             assertEquals(SearchVisibilityFilters(animatedOnly = true), retention.session.value?.searchVisibilityFilters)
             compose.mainClock.autoAdvance = true
         } finally {
-            graph.close()
-            scope.cancel()
+            compose.tearDownJourney(graph, scope, hideApp)
         }
     }
 
@@ -178,8 +169,9 @@ class SavedSearchesCodexJourneyTest {
                 ))
             }
         }
+        var hideApp = {}
         try {
-            compose.setContent { TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>()) }
+            hideApp = compose.showJourney { TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>()) }
             openSavedShelves()
             compose.waitUntilSettled(10_000) {
                 compose.onAllNodesWithTag(searchCardTestTag(posts[0].id)).fetchSemanticsNodes().isNotEmpty()
@@ -194,8 +186,7 @@ class SavedSearchesCodexJourneyTest {
             compose.onNodeWithText("More like this").performClick()
             compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(FOR_YOU_FILTERS_TAG).fetchSemanticsNodes().isNotEmpty() }
         } finally {
-            graph.close()
-            scope.cancel()
+            compose.tearDownJourney(graph, scope, hideApp)
         }
     }
 
