@@ -102,6 +102,7 @@
 - Saved GIFs, and GIFs that could not be streamed, no longer skip a frame that has no display time, such as the last one.
 - Sharing an episode of an anime split into seasons now opens that episode at the shared time, instead of only the series page.
 - Leaving a GIF or video before it finished downloading no longer sometimes evicts another cached file, which then had to be downloaded again.
+- A GIF or video reopened right after leaving it keeps its place in the download queue instead of waiting behind other preloads.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
 - Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
