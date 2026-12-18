@@ -100,6 +100,21 @@ class ExtensionCatalogTest {
     private fun extension(name: String, signer: String, version: Long, apk: File = File("/data/app/$name/base.apk"), origin: ExtensionOrigin = ExtensionOrigin.PACKAGE) =
         ExtensionPackage(name, name, "16.$version", version, signer, apk, origin, AniyomiKind, listOf(".Source"), size = 1, modified = 1)
 
+    private fun droppingDownloads() = catalog(
+        OkHttpClient.Builder().addInterceptor { chain ->
+            val url = chain.request().url
+            var sent = false
+            val body = object : ForwardingSource(Buffer().write(site.getValue(url.toString()))) {
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    if (sent && url.encodedPath.endsWith(".apk")) throw IOException("Connection reset")
+                    return super.read(sink, byteCount).also { sent = true }
+                }
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("")
+                .body(body.buffer().asResponseBody("application/octet-stream".toMediaType(), -1)).build()
+        }.build(),
+    )
+
     private fun serve(vararg entries: Triple<String, Long, String>) {
         site["$repoUrl/repo.json"] = """{"meta":{"name":"Anime","website":"w","signingKeyFingerprint":"$key"}}""".encodeToByteArray()
         site["$repoUrl/index.min.json"] = entries.joinToString(",", "[", "]") { (name, version, lib) ->
@@ -460,6 +475,10 @@ class ExtensionCatalogTest {
         assertEquals(emptyMap<String, String>(), store.choices.trusted)
 
         store.full = false
+        assertEquals("Couldn't reach it", droppingDownloads().install(repoUrl, "new"))
+        assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
+        assertEquals(emptyMap<String, String>(), store.choices.trusted)
+
         folder.deleteRecursively()
         folder.writeText("")
 

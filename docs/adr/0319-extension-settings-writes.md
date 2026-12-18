@@ -31,7 +31,8 @@ coroutine or, for a source setting, was discarded while the setting kept its new
   installed and off, and says so. Adding a repo or installing an extension reports a choice or file it could not
   write, the downloaded file included, as "Not saved. Try again." on its dialog or row, not as a network problem. A
   new install writes its trust before it moves the file in place, so a failed write leaves at most a trust with no
-  file, which the next try writes again unchanged.
+  file, which the next try writes again unchanged; a copy later installed with that key starts on. A failed read
+  of the download still says "Couldn't reach it".
 
 ## Consequences
 
