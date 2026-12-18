@@ -45,7 +45,7 @@ class EntryWithoutUpdaterTest {
     @get:Rule val compose = createComposeRule()
     @get:Rule val temporary = TemporaryFolder()
 
-    @Test fun `the app opens on its saved tab and takes a link while the update check never answers (ADR 0236)`() {
+    @Test fun `the app opens on its saved tab and takes a link while the update check never answers (ADR 0332)`() {
         val feed = SilentFeed()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val show = mutableStateOf(true)

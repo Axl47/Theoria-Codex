@@ -28,7 +28,7 @@ class ViewerTrailTest {
     private fun tag(value: String) = ViewerCrumb(value, "tag:DANBOORU:$value", crumbTag(value))
 
     @Test
-    fun `a tag's trail moves are Start without a trail, then Add or Remove with Start a new trail (ADR 0217)`() {
+    fun `a tag's trail moves are Start without a trail, then Add or Remove with Start a new trail (ADR 0329)`() {
         val forked = mutableListOf<String>()
         val removed = mutableListOf<Int>()
         val restarted = mutableListOf<CrumbTag>()
@@ -53,7 +53,7 @@ class ViewerTrailTest {
     }
 
     @Test
-    fun `a step matches its tag as the source spells it, past a first crumb with the same tag (ADR 0217)`() {
+    fun `a step matches its tag as the source spells it, past a first crumb with the same tag (ADR 0329)`() {
         val hitomi = { value: String -> CrumbTag(value, SourceKey.HITOMI) }
         val path = ViewerTrail(
             listOf(ViewerCrumb("Full Color", tag = hitomi("Full Color")), ViewerCrumb("Full Color", tag = hitomi("Full Color"))), null, {},
@@ -63,7 +63,7 @@ class ViewerTrailTest {
     }
 
     @Test
-    fun `removing a middle step goes back before it and re-runs the later steps in order (ADR 0217)`() {
+    fun `removing a middle step goes back before it and re-runs the later steps in order (ADR 0329)`() {
         val path = listOf(ViewerCrumb("landscape"), tag("night_sky"), tag("aurora"), tag("snow"))
 
         assertEquals(TrailRemoval(backTo = 0, replay = listOf(crumbTag("aurora"), crumbTag("snow"))), path.removal(1))
@@ -77,7 +77,7 @@ class ViewerTrailTest {
     }
 
     @Test
-    fun `the re-run ends before a creator or Similar step (ADR 0217)`() {
+    fun `the re-run ends before a creator or Similar step (ADR 0329)`() {
         val path = listOf(ViewerCrumb("landscape"), tag("night_sky"), tag("aurora"), ViewerCrumb("Mika", "creator:PIXIV:Mika"), tag("snow"))
 
         assertEquals(TrailRemoval(backTo = 0, replay = listOf(crumbTag("aurora"))), path.removal(1))

@@ -46,11 +46,11 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 - Entry waits only for the container and the unlock. Nothing in the shell keys on update or setup state, and
   effects that navigate wait for the graph (`TheoriaShell.awaitNavGraph`), never a readiness flag.
-  [0236](../adr/0236-app-entry-never-waits-on-the-updater.md)
+  [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
 - Readiness never includes the offline catalog scan; every catalog reader handles the unscanned state.
   [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 - The first frame shows the saved tab, and saved instance state still wins on recreation.
-  [0236](../adr/0236-app-entry-never-waits-on-the-updater.md)
+  [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
 - Full display is reported once, from `HomePager`, when the restored tab renders what it really shows; every home tab
   calls `ReportLaunchContent` from the branch that draws its content, never from a loader. [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 - The first Activity of a process may fetch the start of the restored Search cards' videos (`StartupFeedPrefetch`).
@@ -70,7 +70,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   that claimed it (`ViewerSessionRetentionViewModel.handoffTo`). [0194](../adr/0194-shell-activity-owned-state.md)
 - The shell reaches navigation-owned ViewModels through a `RouteOwnerSlot`, which empties itself when its owner is
   cleared. `RouteOwners` is the Activity's, and gives each pushed search its own `SearchScope`.
-  [0201](../adr/0201-retained-destination-state.md) [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
+  [0201](../adr/0201-retained-destination-state.md) [0329](../adr/0329-trail-steps-removed-and-added-by-hand.md)
 - Shared read models (`BrowsingMetadataViewModel`, `CodexCollectionViewModel`) belong to the Activity, and a
   retained flow's key names everything it depends on, so a returning screen draws from memory without a new
   query. [0201](../adr/0201-retained-destination-state.md)
@@ -107,7 +107,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
 - A tab header, or the Creator page's bar, hides by shifting its content inside `ScrollChromeBox`, so each list's viewport always equals what
   is visible. It stays shown while its tab is not shown, its screen is stopped, touch exploration is on or a
-  header control holds focus. [0218](../adr/0218-tab-headers-hide-on-scroll.md)
+  header control holds focus. [0330](../adr/0330-tab-headers-hide-on-scroll.md)
 
 ### Settings
 
@@ -132,10 +132,10 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 ### Updater
 
 - One `AppUpdater` per process owns discovery: requests are coalesced, cached with their ETag, bounded by one
-  budget, and held after a 403 or 429. [0237](../adr/0237-release-discovery-is-cached-bounded-and-owned-once.md)
+  budget, and held after a 403 or 429. [0333](../adr/0333-release-discovery-is-cached-bounded-and-owned-once.md)
 - The highest version code wins, and Skip or Remind later never fall back to an older release; a response that is
   not a JSON array is an error, never an empty list.
-  [0237](../adr/0237-release-discovery-is-cached-bounded-and-owned-once.md)
+  [0333](../adr/0333-release-discovery-is-cached-bounded-and-owned-once.md)
 - `UpdateTargetOwner` holds the only claim: download, cancel and install take effect in one compare-and-set before
   they return, and every store write goes through `UpdateTargetOwner.commit`.
   [0204](../adr/0204-update-feed-and-download-rules.md)
@@ -143,7 +143,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   launches. A launched file is kept while the process lives; all other cleanup derives from the target
   (`UpdateTargetOwner.tidy`). [0204](../adr/0204-update-feed-and-download-rules.md)
 - The updater shows one dialog at a time, and a visit that arrived through a link or notification never gets
-  the automatic prompt. [0236](../adr/0236-app-entry-never-waits-on-the-updater.md)
+  the automatic prompt. [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
 
 ### App lock
 

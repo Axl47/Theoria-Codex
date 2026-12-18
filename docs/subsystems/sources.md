@@ -91,7 +91,7 @@ Adding a custom site:
 - `Diagnostics.report` never throws or names browsing content, and `DiagnosticRedaction` strips identifying text
   before anything is stored or shared. [0002](../adr/0002-coroutine-and-diagnostics-rules.md)
 - A single-job slot (`SoleJob`) records its job before starting it, whether it skips or replaces.
-  [0241](../adr/0241-single-job-slots-record-before-starting.md)
+  [0334](../adr/0334-single-job-slots-record-before-starting.md)
 
 ### Requests
 

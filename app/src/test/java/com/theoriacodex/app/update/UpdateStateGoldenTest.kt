@@ -81,7 +81,7 @@ class UpdateStateGoldenTest {
     }
 
     @Test
-    fun `a cached release keeps one copy of its notes and derives the sections on read (ADR 0237)`() {
+    fun `a cached release keeps one copy of its notes and derives the sections on read (ADR 0333)`() {
         val stored = DurableJson.encodeToString(RemoteUpdate.serializer(), RemoteUpdate(changelogMarkdown = "## Fixed\n- one"))
 
         assertFalse("changelogSections" in stored)
