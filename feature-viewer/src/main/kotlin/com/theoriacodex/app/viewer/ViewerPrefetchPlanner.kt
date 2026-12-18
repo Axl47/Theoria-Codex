@@ -63,7 +63,7 @@ fun viewerPrefetchAction(
                 decode = media?.kind == ViewerMediaKind.IMAGE && distance <= VIEWER_MEMORY_PREFETCH_DISTANCE,
                 pageWidthPx = pageWidthPx(key),
                 streamLabel = media?.let { episode.streamFor(key, it.ref)?.label },
-                metered = metered,
+                metered = metered && (media?.kind == ViewerMediaKind.VIDEO || media?.kind == ViewerMediaKind.UGOIRA),
             )
         },
     )

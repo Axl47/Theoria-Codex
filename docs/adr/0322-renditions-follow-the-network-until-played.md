@@ -15,7 +15,7 @@ visible prefetch asked for the head of the larger rendition, which that card doe
 A Viewer page reads the published metered state (`rememberMediaNetworkMetered`, shared with feed cards) and picks
 its rendition from it whenever the page is not the current one. The current page keeps the rendition it had when it
 became current, so a network change never restarts the video being watched; a quality change picks again from the
-network of that moment. The Viewer prefetch planner puts the same state in each `ViewerPrefetchRequest`, the
+network of that moment. The Viewer prefetch planner puts the same state in each video and Ugoira `ViewerPrefetchRequest`, the
 prefetcher chooses its rendition from it instead of asking the network again, and the prefetch ledger counts a
 target as done per metered state, so a network change warms the rendition the page will now play.
 
@@ -27,8 +27,7 @@ only the renditions a post's media offers, so every source with more than one re
 
 An adjacent page composed on a metered network switches to the larger rendition when Wi-Fi returns, dropping any
 Data saver bytes its preloading player had buffered, and the prefetcher warms that larger rendition. A page swiped
-away after a network change picks again for the new network. Each network change also re-runs image prefetches,
-which find their files already cached. Visible prefetch fetches nothing for a card until it lets go
+away after a network change picks again for the new network. Visible prefetch fetches nothing for a card until it lets go
 of its Data saver player.
 
 ## Applies to

@@ -6,6 +6,7 @@ import androidx.media3.common.Player
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import coil.imageLoader
+import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
@@ -357,7 +358,7 @@ class MediaBufferingBenchmarkTest {
         val swipeStarted = SystemClock.elapsedRealtime()
         val target = onMain {
             viewer.onAction(viewerPrefetchAction(viewer.state.value.pages, viewer.state.value.currentMedia?.key,
-                viewer.state.value.pages.first().media[2].key))
+                viewer.state.value.pages.first().media[2].key, metered = context.isMediaNetworkMetered()))
             viewerProbe(requireNotNull(videos[2].url), surfaces[1], play = false, swipeHeaders)
         }
         delay(SWIPE_SETTLE_MS)
