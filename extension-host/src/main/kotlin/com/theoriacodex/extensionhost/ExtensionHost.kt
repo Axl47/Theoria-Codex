@@ -15,6 +15,7 @@ import com.theoriacodex.sources.http.ChallengeBrowsers
 import com.theoriacodex.sources.http.ChallengePass
 import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.HostUnavailableException
+import com.theoriacodex.sources.http.RateLimitInterceptor
 import com.theoriacodex.sources.http.isCloudflareChallenge
 import java.io.File
 import java.net.URLEncoder
@@ -81,6 +82,7 @@ object ExtensionHost {
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor { DEFAULT_USER_AGENT })
             .addInterceptor(CloudflareInterceptor(ChallengePass(browsers, outages::holdsOffChallengePass), outages))
+            .addNetworkInterceptor(RateLimitInterceptor(outages) { !it.fetchesPicture() })
             .addNetworkInterceptor { chain ->
                 requestCount.incrementAndGet()
                 chain.proceed(chain.request())

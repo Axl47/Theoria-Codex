@@ -1,0 +1,32 @@
+package com.theoriacodex.sources.http
+
+import okhttp3.Call
+import okhttp3.Interceptor
+import okhttp3.Request
+import okhttp3.Response
+
+class RateLimitInterceptor(
+    private val outages: HostOutageTracker,
+    private val standsDown: (Call) -> Boolean,
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val url = request.url.toString()
+        val standing = standsDown(chain.call())
+        if (standing) outages.ensureNotRateLimited(url)
+        val response = chain.proceed(request)
+        if (response.code != HTTP_TOO_MANY_REQUESTS || request.tag(NotRecorded::class.java) != null) return response
+        outages.recordResponse(url, response.code, response.headers.toMultimap())
+        if (!standing) return response
+        response.close()
+        throw HostUnavailableException(HostOutageTracker.hostKey(url).orEmpty(), HostOutageKind.RATE_LIMITED)
+    }
+
+    private object NotRecorded
+
+    companion object {
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+
+        fun Request.Builder.withoutRateLimitRecording(): Request.Builder = tag(NotRecorded::class.java, NotRecorded)
+    }
+}

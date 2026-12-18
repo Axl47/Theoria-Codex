@@ -39,8 +39,17 @@ fun interface SourceImages {
 
 internal fun Call.executeFor(caller: Call): Response {
     caller.onCanceled(::cancel)
-    return execute()
+    pictureCalls += this
+    return try {
+        execute()
+    } finally {
+        pictureCalls -= this
+    }
 }
+
+private val pictureCalls = ConcurrentHashMap.newKeySet<Call>()
+
+internal fun Call.fetchesPicture(): Boolean = this in pictureCalls
 
 internal fun <T> blockingFor(caller: Call, block: suspend () -> T): T = runBlocking {
     caller.onCanceled(coroutineContext.job::cancel)
