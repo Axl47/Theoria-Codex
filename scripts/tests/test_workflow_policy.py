@@ -10,6 +10,7 @@ USES = re.compile(
 PINNED = r"^[^@\s]+@[0-9a-f]{40}$"
 VERSION_COMMENT = r"\s# v\d+(\.\d+)*"
 MAIN_PUSH_ONLY = "cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}"
+ONE_MAIN_PUSH_JOB = MAIN_PUSH_ONLY.replace(" }}", " || strategy.job-index != 0 }}")
 
 
 def workflows() -> list[tuple[str, str]]:
@@ -65,7 +66,7 @@ class WorkflowPolicyTest(unittest.TestCase):
             for step in gradle_steps(text):
                 with self.subTest(workflow=name):
                     self.assertTrue(
-                        any(rule in step for rule in ("cache-read-only: true", "cache-disabled: true", MAIN_PUSH_ONLY))
+                        any(rule in step for rule in ("cache-read-only: true", "cache-disabled: true", MAIN_PUSH_ONLY, ONE_MAIN_PUSH_JOB))
                     )
 
     def test_production_signed_builds_use_no_shared_gradle_cache(self) -> None:
