@@ -344,4 +344,4 @@ internal const val SEARCH_POST_COUNT = 24
 private const val VIEWER_POST_COUNT = 6
 private const val CHROME_GALLERY_PAGES = 5
 private val CHROME_COLORS = intArrayOf(0xFF2E7D32.toInt(), 0xFF1565C0.toInt(), 0xFFC62828.toInt(), 0xFFF9A825.toInt())
-private const val BENCHMARK_MEDIA_DURATION_MS = 2_000L
+internal const val BENCHMARK_MEDIA_DURATION_MS = 2_000L
