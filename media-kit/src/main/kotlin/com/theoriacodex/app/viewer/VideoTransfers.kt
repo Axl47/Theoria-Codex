@@ -21,7 +21,7 @@ internal val VideoPlaybackRequest.transferKey get() = videoCacheKey(location, he
 
 private fun VideoPlaybackRequest.frozen() = copy(headers = headers.toMap())
 
-internal enum class VideoDemand { VISIBLE, LOOKAHEAD, PRESS, VIEWER, VIEWER_WARM }
+internal enum class VideoDemand { VISIBLE, LOOKAHEAD, NEXT_ROW_WARM, PRESS, VIEWER, VIEWER_WARM }
 
 class FeedVideoWindow internal constructor(private val transfers: VideoTransfers) {
     internal var visible: List<VideoPlaybackRequest>? = null
@@ -156,7 +156,7 @@ internal class VideoTransfers(
             if (blocked || !eligible(work.reason) ||
                 work.reason == VideoDemand.VISIBLE && targets.none { it.first == key } ||
                 work.reason == VideoDemand.LOOKAHEAD && work.request !in window.value.requests ||
-                work.reason == VideoDemand.PRESS && work.token !== generation
+                (work.reason == VideoDemand.PRESS || work.reason == VideoDemand.NEXT_ROW_WARM) && work.token !== generation
             ) retire(key, entry)
         }
     }
@@ -165,6 +165,10 @@ internal class VideoTransfers(
         if (!feedOpen) return null
         val token = generation
         return { request -> synchronized(this) { if (generation === token) reserve(request.frozen(), VideoDemand.PRESS, 1L) } }
+    }
+
+    @Synchronized fun warmNextRow(request: VideoPlaybackRequest) {
+        if (request in window.value.requests) reserve(request, VideoDemand.NEXT_ROW_WARM, 1L)
     }
 
     suspend fun lookAhead(request: VideoPlaybackRequest): Boolean {
@@ -220,7 +224,7 @@ internal class VideoTransfers(
         val entry = entries.getOrPut(key, ::Entry)
         if (entry.readers > 0 || entry.idle != null) return null
         val existing = entry.work
-        if (existing != null) {
+        if (existing != null && (existing.reason != VideoDemand.NEXT_ROW_WARM || reason == VideoDemand.NEXT_ROW_WARM)) {
             if (reason != VideoDemand.VISIBLE) return null
             if (existing.reason == VideoDemand.LOOKAHEAD) existing.reason = VideoDemand.VISIBLE
             if (existing.reason != VideoDemand.PRESS || !request.usesSharedCache()) return null

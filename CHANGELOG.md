@@ -45,6 +45,7 @@
 
 ### Changed
 
+- On a slower connection, feed videos that scroll into view start a little sooner while the ones already on screen are still loading.
 - Saving a Pixiv animation as a video finishes faster, with the same picture and timing.
 - Hitomi searches that narrow results with several tags or excluded tags load each page faster.
 - Clearing History while a source filter is active now asks for confirmation before clearing all sources.

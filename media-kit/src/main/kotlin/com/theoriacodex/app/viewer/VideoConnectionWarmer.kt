@@ -22,18 +22,25 @@ internal class VideoConnectionWarmer(
     private val inFlight = Semaphore(MAX_WARM_UPS_IN_FLIGHT)
     private val warmedAt = ConcurrentHashMap<String, Long>()
 
-    suspend fun warm(location: String, headers: Map<String, String>, transfer: VideoTransfers.Transfer? = null): Boolean {
+    suspend fun warm(
+        location: String,
+        headers: Map<String, String>,
+        transfer: VideoTransfers.Transfer? = null,
+        oncePerOrigin: Boolean = true,
+    ): Boolean {
         val url = location.toHttpUrlOrNull() ?: return false
         val origin = url.origin()
         val at = now()
         if (warmedAt.size > WARMED_ORIGINS_KEPT) warmedAt.values.removeIf { last -> at - last >= WARM_UP_REPEAT_MS }
-        var reserved = false
-        warmedAt.compute(origin) { _, last ->
-            if (last != null && at - last < WARM_UP_REPEAT_MS) last else at.also { reserved = true }
+        if (oncePerOrigin) {
+            var reserved = false
+            warmedAt.compute(origin) { _, last ->
+                if (last != null && at - last < WARM_UP_REPEAT_MS) last else at.also { reserved = true }
+            }
+            if (!reserved) return false
         }
-        if (!reserved) return false
         if (!inFlight.tryAcquire()) {
-            warmedAt.remove(origin, at)
+            if (oncePerOrigin) warmedAt.remove(origin, at)
             return false
         }
         var finished = false
@@ -42,7 +49,7 @@ internal class VideoConnectionWarmer(
             finished = result.exceptionOrNull() !is RevokedVideoTransfer
             result.isSuccess
         } finally {
-            if (!finished) warmedAt.remove(origin, at)
+            if (!finished && oncePerOrigin) warmedAt.remove(origin, at)
             inFlight.release()
         }
     }

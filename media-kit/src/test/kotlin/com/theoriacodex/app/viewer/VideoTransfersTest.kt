@@ -425,6 +425,15 @@ class VideoTransfersTest {
         assertEquals(listOf("/redirect.mov", "/clip.mov"), server.paths())
     }
 
+    @Test fun `a next-row warm-up repeats for a host that any other warm-up leaves alone (ADR 0302)`() = runBlocking {
+        hold = 0
+        val warmer = VideoConnectionWarmer(OkHttpClient())
+        assertTrue(warmer.warm(clip.location, clip.headers))
+        assertFalse(warmer.warm(clip.location, clip.headers))
+        assertTrue(warmer.warm(clip.location, clip.headers, oncePerOrigin = false))
+        assertEquals(listOf("bytes=0-0", "bytes=0-0"), server.ranges.toList())
+    }
+
     private fun awaitCall() = assertTrue(started.await(3, TimeUnit.SECONDS))
 
     private fun spec(request: VideoPlaybackRequest, offset: Int, length: Long) = DataSpec.Builder()

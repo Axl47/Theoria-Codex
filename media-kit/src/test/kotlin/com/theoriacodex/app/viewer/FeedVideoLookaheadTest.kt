@@ -6,6 +6,7 @@ import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -81,6 +82,74 @@ class FeedVideoLookaheadTest {
         feed.idle.value = true
         advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
         assertEquals(listOf("clip_1", "clip_1"), feed.started)
+    }
+
+    @Test fun `while players are busy each card of the next row is warmed once and nothing is downloaded (ADR 0302)`() = runTest {
+        val feed = FakeFeed(this)
+        feed.idle.value = false
+        feed.grid.adjacent(clips(1, 2, 3, 4))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS - 1)
+        assertTrue(feed.warmed.isEmpty())
+        advanceTimeBy(2)
+        assertEquals(listOf("clip_1", "clip_2"), feed.warmed)
+
+        feed.idle.value = true
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        feed.idle.value = false
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        assertEquals(listOf("clip_1", "clip_2"), feed.warmed)
+
+        feed.grid.adjacent(clips(3, 4, 5, 6))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        assertEquals(listOf("clip_1", "clip_2", "clip_3", "clip_4"), feed.warmed)
+    }
+
+    @Test fun `no next-row warm-up starts on a metered network or for a feed that is gone (ADR 0302)`() = runTest {
+        val feed = FakeFeed(this)
+        feed.idle.value = false
+        feed.metered.value = true
+        feed.grid.adjacent(clips(1, 2))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS * 2)
+        feed.metered.value = false
+        feed.grid.hide()
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS * 2)
+
+        assertTrue(feed.warmed.isEmpty())
+        assertTrue(feed.started.isEmpty())
+    }
+
+    @Test fun `random window, player, network and Viewer changes never leave a transfer running where none may (ADR 0302)`() = runTest {
+        repeat(RANDOM_RUNS) { seed ->
+            val random = Random(seed)
+            val feed = FakeFeed(this, holdWarmUps = true)
+            val open = mutableSetOf<String>()
+            var covered = false
+            var shown = true
+            repeat(RANDOM_STEPS) { step ->
+                when (random.nextInt(8)) {
+                    0 -> random.nextInt(1, 5).let { first -> feed.grid.adjacent(clips(*IntArray(random.nextInt(5)) { first + it })) }
+                    1 -> feed.idle.value = !feed.idle.value
+                    2 -> feed.metered.value = !feed.metered.value
+                    3 -> { covered = !covered; feed.transfers.viewer(route = covered) }
+                    4 -> clips(random.nextInt(1, 9)).single().let { clip ->
+                        if (open.add(clip.name)) feed.transfers.open(clip.transferKey, atStart = true)
+                        else { open.remove(clip.name); feed.transfers.close(clip.transferKey) }
+                    }
+                    5 -> { shown = !shown; if (shown) feed.grid.show() else feed.grid.hide() }
+                    6 -> feed.running.randomOrNull(random)?.let(feed::release)
+                    else -> advanceTimeBy(random.nextLong(FEED_VIDEO_LOOKAHEAD_SETTLE_MS * 2))
+                }
+                runCurrent()
+                val context = "seed $seed step $step: ${feed.running}"
+                if (feed.metered.value || covered || !shown) assertEquals(context, emptyList<String>(), feed.running)
+                assertEquals(context, emptyList<String>(), feed.running.filter { it in open })
+                assertEquals(context, feed.running.distinct(), feed.running)
+            }
+            feed.grid.hide()
+            runCurrent()
+            assertEquals("seed $seed", emptyList<String>(), feed.running)
+            assertEquals("seed $seed", 0, feed.transfers.activeSpeculativeCount())
+        }
     }
 
     @Test fun `a running fetch promoted to visible survives losing its adjacent window`() = runTest {
@@ -232,7 +301,12 @@ class FeedVideoLookaheadTest {
         }
     }
 
-    private class FakeFeed(private val test: TestScope, admission: MediaAdmission = MediaAdmission()) {
+    private class FakeFeed(
+        private val test: TestScope,
+        admission: MediaAdmission = MediaAdmission(),
+        holdWarmUps: Boolean = false,
+    ) {
+        val running = mutableListOf<String>()
         val started = mutableListOf<String>()
         val cancelled = mutableListOf<String>()
         val warmed = mutableListOf<String>()
@@ -241,16 +315,28 @@ class FeedVideoLookaheadTest {
         private val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
         val transfers = VideoTransfers(test.backgroundScope, { !metered.value }, metered) { work ->
             val name = work.request.name
-            if (work.request.usesSharedCache()) {
+            if (metered.value) return@VideoTransfers ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
+            if (work.request.usesSharedCache() && work.reason != VideoDemand.NEXT_ROW_WARM) {
                 started += name
+                running += name
                 try {
                     gates.getOrPut(name) { CompletableDeferred() }.await()
                 } catch (error: CancellationException) {
                     cancelled += name
                     throw error
+                } finally {
+                    running -= name
                 }
             } else {
                 warmed += name
+                if (holdWarmUps) {
+                    running += name
+                    try {
+                        gates.getOrPut(name) { CompletableDeferred() }.await()
+                    } finally {
+                        running -= name
+                    }
+                }
             }
             ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
         }
@@ -260,6 +346,10 @@ class FeedVideoLookaheadTest {
             FeedVideoLookahead(transfers, admission, idle)
         }
 
+        fun release(name: String) {
+            gates.remove(name)?.complete(Unit)
+        }
+
         fun finish(name: String) {
             gates.getValue(name).complete(Unit)
             test.runCurrent()
@@ -267,6 +357,8 @@ class FeedVideoLookaheadTest {
     }
 }
 
+private const val RANDOM_RUNS = 150
+private const val RANDOM_STEPS = 60
 private val HEADERS = mapOf("Referer" to "https://example.test/")
 
 private fun clips(vararg numbers: Int) = numbers.map { VideoPlaybackRequest("https://cdn.example/clip_$it.mp4", HEADERS) }
