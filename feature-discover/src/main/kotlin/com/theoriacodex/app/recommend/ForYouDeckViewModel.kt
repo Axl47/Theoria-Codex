@@ -41,6 +41,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -285,6 +286,10 @@ class ForYouDeckViewModel(
         openingAsks.values.forEach { post -> askForMore(built, post) }
         openingAsks.clear()
         vetting.vet(built)
+        if (lanes.any { it.codexId != null }) workScope.launch {
+            delay(CODEX_HOLD_MS)
+            if (mix === built && built.stopHolding()) makeUp(built)
+        }
     }
 
     private suspend fun settledPlan(skips: Deferred<Unit>, painted: Deferred<List<Post>>?): Pair<ForYouFeedRequest, List<ForYouLane>>? {
@@ -690,3 +695,4 @@ class ForYouDeckViewModel(
 }
 
 internal const val LEVEL_ID_PREFIX = "for_you:"
+internal const val CODEX_HOLD_MS = 4_000L

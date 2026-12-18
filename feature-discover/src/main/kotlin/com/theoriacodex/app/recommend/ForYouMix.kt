@@ -117,13 +117,13 @@ internal class ForYouMix(
 
     fun freshFirst(): List<Post> = released.drop(leadCount) + released.take(leadCount)
 
-    private var blind = false
+    private var holds = true
 
-    private val holding: Boolean get() = released.isEmpty() && !blind && lanes.any { it.lane.codexId != null && !it.settled }
+    private val holding: Boolean get() = holds && released.isEmpty() && lanes.any(::holdsBack)
 
-    fun cannotLook() {
-        blind = true
-    }
+    private fun holdsBack(lane: MixLane) = lane.lane.codexId != null && !lane.settled
+
+    fun stopHolding(): Boolean = holding.also { holds = false }
 
     val ready: Boolean get() = lanes.any { it.opened } && !holding
 
@@ -178,7 +178,7 @@ internal class ForYouMix(
 
     fun nextToVet(lookAhead: Int): Pair<MixLane, Post>? =
         lanes.filter { it.unvetted.isNotEmpty() && (wanted || it.buffer.size < lookAhead) }
-            .minWithOrNull(compareBy({ it.buffer.size }, { it.vets }))?.let { it to it.unvetted.first() }
+            .minWithOrNull(compareBy({ !(holding && holdsBack(it)) }, { it.buffer.size }, { it.vets }))?.let { it to it.unvetted.first() }
 
     fun revet(needLook: (Post) -> Boolean) = all.forEach { it.revet(needLook) }
 
