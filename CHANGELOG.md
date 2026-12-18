@@ -81,6 +81,7 @@
 
 ### Fixed
 
+- A Pixiv animation edited on Pixiv while the app is open now plays, exports and saves offline instead of failing until the app restarts.
 - Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.
 - With a large Library, the Save button in the Viewer suggests a Codex for the first post you open about twice as fast, once the app has been running for a few seconds.
