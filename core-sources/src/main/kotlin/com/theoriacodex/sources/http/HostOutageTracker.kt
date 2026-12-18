@@ -34,6 +34,7 @@ class HostOutageTracker(
     private val clock: () -> Long = System::currentTimeMillis,
     private val isOnline: () -> Boolean = { true },
     private val outageMs: Long = DEFAULT_OUTAGE_MS,
+    private val ownsSite: (host: String) -> Boolean = { true },
 ) {
     private val state = MutableStateFlow<Map<String, HostOutage>>(emptyMap())
 
@@ -73,7 +74,7 @@ class HostOutageTracker(
         val site = hostKey(url) ?: return false
         val now = clock()
         return state.value.any { (host, outage) ->
-            outage.isActiveRateLimit(now) && (hostBelongsToSite(host, site) || hostBelongsToSite(site, host))
+            outage.isActiveRateLimit(now) && (hostBelongsToSite(host, site) || holdCovers(host, site))
         }
     }
 
@@ -91,15 +92,21 @@ class HostOutageTracker(
         val now = clock()
         var until: Long? = null
         for ((site, outage) in state.value) {
-            if (outage.isActiveRateLimit(now) && hostBelongsToSite(host, site)) until = maxOf(until ?: 0L, outage.untilEpochMs)
+            if (outage.isActiveRateLimit(now) && holdCovers(site, host)) until = maxOf(until ?: 0L, outage.untilEpochMs)
         }
         return until
     }
 
+    private fun holdCovers(held: String, host: String): Boolean =
+        hostBelongsToSite(host, held) && (host == held || ownsSite(held))
+
     fun recordResponse(url: String, statusCode: Int, headers: Map<String, List<String>>): HostOutageKind? =
         outageKindOf(statusCode, headers)?.also { kind ->
-            val holdMs = if (kind != HostOutageKind.RATE_LIMITED) outageMs else {
-                maxOf(outageMs, headers.retryAfterMs(clock())?.coerceAtMost(longestRateLimitMs) ?: 0L)
+            val retryAfterMs = headers.retryAfterMs(clock())?.coerceIn(0L, longestRateLimitMs)
+            val holdMs = when {
+                kind != HostOutageKind.RATE_LIMITED || retryAfterMs == null || retryAfterMs == 0L -> outageMs
+                hostKey(url)?.let(ownsSite) == true -> retryAfterMs
+                else -> maxOf(outageMs, retryAfterMs)
             }
             record(url, kind, holdMs = holdMs)
         }

@@ -106,7 +106,7 @@ Adding a custom site:
 - Source requests lift OkHttp's per-host limit so a burst to one host is not serialized, only GETs are retried, ranged
   requests ask for identity encoding, cancellation disconnects off the caller's thread, and stray runtime exceptions
   become IO failures. [0051](../adr/0051-source-http-transport.md)
-- A 429 is never retried: it becomes a rate limit on the host and its subdomains, lifted only by time, during which
+- A 429 is never retried: it becomes a rate limit on the host, and on its subdomains when a source owns it, lifted only by time, during which
   every source call to it fails at once, extensions' included, and no check or hidden browser runs; pictures the user
   opens whose address is known still load. Source clients record a 429 as they settle it, and one met past a redirect
   under the host that answered; media, warm-up, extension and Custom Site probe clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)

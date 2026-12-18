@@ -19,6 +19,7 @@ import com.theoriacodex.app.di.persistRateLimits
 import com.theoriacodex.app.di.StartupFeedPrefetch
 import com.theoriacodex.app.extensions.ExtensionSourceHost
 import com.theoriacodex.app.series.addExtensionIcons
+import com.theoriacodex.app.source.sourcesOwning
 import com.theoriacodex.app.di.TheoriaAppContainer
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import com.theoriacodex.app.diagnostics.DiagnosticLogStore
@@ -82,7 +83,12 @@ class TheoriaApplication :
     override val mediaNetworkMeteredChanges: Flow<Boolean>
         get() = networkMonitor.value.meteredChanges
 
-    private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }) }
+    private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }, ownsSite = ::isSourceSite) }
+
+    private fun isSourceSite(host: String): Boolean {
+        val container = (readiness.state.value as? ApplicationDataState.Ready)?.value ?: return true
+        return sourcesOwning(host, container.sources.availableSources.value, extensionHost.sites().mapValues { it.value.hosts }).isNotEmpty()
+    }
 
     private val savedRateLimits by lazy { persistRateLimits(File(noBackupFilesDir, "rate_limit_holds.json"), hostOutages, applicationScope) }
 
