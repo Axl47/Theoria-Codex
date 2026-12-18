@@ -18,6 +18,7 @@ Upgrades are safe but each schema change costs a migration and test. Migrations 
 
 ## Applies to
 
+- `core-data-android/src/main/java/com/theoriacodex/data/android/room/TheoriaRoomDatabase.java`: `TheoriaRoomDatabase`, `MIGRATIONS`, `create`
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/ProfileLibraryReadiness.kt`: `openProfileLibrary`
 - `core-data-android/src/sharedTest/kotlin/com/theoriacodex/data/android/room/RoomUpgradeScenario.kt`: `RoomUpgradeScenario`
 

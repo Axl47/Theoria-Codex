@@ -102,7 +102,7 @@ object RoomMigrationScenarios {
     private fun series(address: String, followed: Int, mode: String?, opened: String?, download: Int, share: Int, followedAt: Long?, memo: String?): Row = mapOf(
         "source" to SITE, "address" to address, "title" to address.drop(1), "cover_url" to "$address.jpg".takeIf { followed == 1 },
         "author" to "Author", "genres" to """["x"]""", "language" to "en", "followed" to followed, "reading_mode" to mode,
-        "last_opened_entry" to opened, "description" to "About", "status" to "ONGOING",
+        "last_opened_entry" to opened, "checked_at_epoch_ms" to followedAt, "description" to "About", "status" to "ONGOING",
         "download_new" to download, "chapters_share_first_page" to share, "followed_at_epoch_ms" to followedAt, "memo" to memo,
     )
 
@@ -110,7 +110,7 @@ object RoomMigrationScenarios {
         "source" to SITE, "series_address" to series, "address" to address, "name" to address.substringAfterLast('/'),
         "number" to order + 0.5, "translator_group" to "group".takeIf { read == 1 }, "uploaded_at_epoch_ms" to firstSeen * 2,
         "source_order" to order, "first_seen_at_epoch_ms" to firstSeen, "read" to read, "last_page" to page, "page_count" to pages,
-        "last_read_at_epoch_ms" to readAt, "memo" to memo,
+        "last_read_at_epoch_ms" to readAt, "memo" to memo, "page_offset" to page.takeIf { it > 0 }?.times(100),
     )
 
     private fun SupportSQLiteDatabase.insert(table: String, row: Row) {

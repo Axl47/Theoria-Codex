@@ -19,7 +19,7 @@ class RoomUpgradeJourneyTest {
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), TheoriaRoomDatabase::class.java)
 
     @Test fun `oldest saved library survives the entire registered upgrade and two reopens (ADR 0012)`() = runTest {
-        RoomUpgradeScenario.verify(ApplicationProvider.getApplicationContext<Context>(), helper, 25)
+        RoomUpgradeScenario.verify(ApplicationProvider.getApplicationContext<Context>(), helper)
     }
 
     @Test fun `a library older than schema 25 is refused and left intact (ADR 0012)`() = runTest {

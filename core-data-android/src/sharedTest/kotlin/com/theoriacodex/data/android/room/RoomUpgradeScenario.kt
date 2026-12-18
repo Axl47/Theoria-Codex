@@ -34,12 +34,12 @@ object RoomUpgradeScenario {
     private const val PICTURE_HASH = 0x5E5E_0000_FFFFL
     private const val SITE = "custom_mihon_example_org"
     private val seriesId = SeriesId(SourceKey.parseOrThrow(SITE), "/title/1")
-    private val sitePost = PostId(SourceKey.parseOrThrow(SITE), "1")
-    suspend fun verify(context: Context, helper: MigrationTestHelper, startingVersion: Int) = withContext<Unit>(Dispatchers.IO) {
-        val name = "upgrade-journey-v$startingVersion.db"
+    private val sitePost = PostId(SourceKey.parseOrThrow(SITE), "site")
+    suspend fun verify(context: Context, helper: MigrationTestHelper) = withContext<Unit>(Dispatchers.IO) {
+        val name = "upgrade-journey.db"
         context.deleteDatabase(name)
         try {
-            helper.createDatabase(name, startingVersion).use(::seed)
+            helper.createDatabase(name, 25).use(::seed)
             val shared = post("shared")
             val durationKey = StoredMediaDurationKey(shared.id, "full-media-v1")
             val duration = StoredMediaDurationState.Known(12_000L, "PROVIDER")
@@ -57,6 +57,7 @@ object RoomUpgradeScenario {
                 }
                 assertLegacyRecents(recents)
                 assertSiteRowsKept(database)
+                assertSeriesKept(database)
                 assertEquals(
                     listOf(CodexAutomaticTag(SourceKey.PIXIV, "cloud"), CodexAutomaticTag(SourceKey.PIXIV, "sky")),
                     collections.observeCodex("saved").first()?.automaticTags,
@@ -152,6 +153,13 @@ object RoomUpgradeScenario {
         assertTrue(RoomRecentsRepository(database).observeSearches().first().any { it.queryHash == "site-search" })
     }
 
+    private suspend fun assertSeriesKept(database: TheoriaRoomDatabase) {
+        val series = RoomSeriesRepository(database)
+        assertEquals("/c/2" to true, series.series(seriesId)?.let { it.lastOpenedEntry to it.followed })
+        assertEquals(null to null, series.series(seriesId)?.let { it.preferredGroup to it.attemptedAtEpochMs })
+        assertEquals(2L to 9L, series.entries(seriesId).single { it.entry.address == "/c/1" }.let { it.position to it.length })
+    }
+
     private suspend fun assertLegacyRecents(recents: RoomRecentsRepository) {
         val watched = recents.observeWatchedPosts().first()
         assertEquals(listOf("other", "shared"), watched.map { it.post.id.sourcePostId })
@@ -185,16 +193,28 @@ object RoomUpgradeScenario {
                 "VALUES('PIXIV',?,${30 + index},${index + 1},?,'search:sky',?,2)", arrayOf(id, origin, section))
         }
         database.execSQL("INSERT INTO recent_searches VALUES('old-search',?,32,1)", arrayOf(LEGACY_QUERY))
-        database.execSQL("INSERT INTO posts(source,source_post_id,payload_json) VALUES(?,'1',?)", arrayOf(SITE, payload("site").replace("PIXIV", SITE).replace("\"sourcePostId\":\"site\"", "\"sourcePostId\":\"1\"")))
+        database.execSQL("INSERT INTO posts(source,source_post_id,payload_json) VALUES(?,'site',?)", arrayOf(SITE, payload("site", SITE)))
         database.execSQL("INSERT INTO recent_searches VALUES('site-search',?,33,4)", arrayOf(LEGACY_QUERY.replace("PIXIV", SITE)))
-        database.execSQL("INSERT INTO post_visual_signatures(source,source_post_id,phash,indexed_at_epoch_ms) VALUES(?,'1',$PICTURE_HASH,1)", arrayOf(SITE))
+        database.execSQL("INSERT INTO post_visual_signatures(source,source_post_id,phash,indexed_at_epoch_ms) VALUES(?,'site',$PICTURE_HASH,1)", arrayOf(SITE))
+        database.execSQL(
+            "INSERT INTO series(source,address,title,genres,language,followed,last_opened_entry,download_new,chapters_share_first_page," +
+                "followed_at_epoch_ms,checked_at_epoch_ms,memo) VALUES(?,'/title/1','Title','[]','en',1,'/c/2',0,0,5,50,'{}')",
+            arrayOf(SITE),
+        )
+        for ((order, address) in listOf("/c/2", "/c/1").withIndex()) {
+            database.execSQL(
+                "INSERT INTO series_entries(source,series_address,address,name,source_order,first_seen_at_epoch_ms,read,last_page,page_count," +
+                    "page_offset,memo) VALUES(?,'/title/1',?,?,$order,10,0,2,9,100,'{}')",
+                arrayOf(SITE, address, address),
+            )
+        }
         for (tag in listOf("sky", "cloud")) {
             database.execSQL("INSERT INTO codex_automatic_tags(codex_id,source,tag_key,tag_display,group_index) VALUES('saved','PIXIV',?,?,0)", arrayOf(tag, tag))
         }
     }
 
-    private fun payload(id: String) = """
-        {"schemaVersion":1,"source":"PIXIV","sourcePostId":"$id","previewUrl":"https://example.com/$id.jpg",
+    private fun payload(id: String, source: String = "PIXIV") = """
+        {"schemaVersion":1,"source":"$source","sourcePostId":"$id","previewUrl":"https://example.com/$id.jpg",
         "previewMime":"image/jpeg","previewProgressiveUrls":[],"previewIsAnimated":false,
         "fullUrl":"https://example.com/$id.png","fullMime":"image/png","fullProgressiveUrls":[],"fullIsAnimated":false,
         "width":800,"height":1200,"canonicalTags":["sky"],"rawTags":["sky"],"createdAtEpochMs":100,
