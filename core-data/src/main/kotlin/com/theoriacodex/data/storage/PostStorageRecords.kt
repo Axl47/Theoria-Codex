@@ -35,6 +35,8 @@ data class PostStorageRecord(
     val previewFallbackUrls: List<String>? = null,
     @SerialName("previewIsAnimated")
     val previewIsAnimated: Boolean? = null,
+    @SerialName("previewThumbnailUrl")
+    val previewThumbnailUrl: String? = null,
     @SerialName("fullUrl")
     val fullUrl: String? = null,
     @SerialName("fullLocalPath")
@@ -165,6 +167,7 @@ object PostStorageCodec {
             previewProgressiveUrls = post.preview.progressiveUrls,
             previewFallbackUrls = post.preview.fallbackUrls,
             previewIsAnimated = post.preview.isAnimated,
+            previewThumbnailUrl = post.preview.thumbnailUrl,
             fullUrl = post.full?.url,
             fullLocalPath = post.full?.localPath,
             fullMime = post.full?.mime,
@@ -209,6 +212,7 @@ object PostStorageCodec {
                 progressiveUrls = record.previewProgressiveUrls.orEmpty(),
                 isAnimated = record.previewIsAnimated ?: false,
                 fallbackUrls = record.previewFallbackUrls.orEmpty(),
+                thumbnailUrl = record.previewThumbnailUrl,
             ).legacyCopiesIf(record.previewFallbackUrls == null, source),
             full = if (
                 record.fullUrl == null &&

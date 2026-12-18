@@ -149,11 +149,11 @@ fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     val chosen = if (hasLocalAnimation) animatedFull else postPreviewImageCandidate(post)?.ref
     val stillPoster = chosen?.stillPosterOrNull()
     val preferred = stillPoster ?: chosen
-    val primaryAlreadyAnimated = preferred != null && isAnimatedImageMediaRef(preferred)
+    val showsAnimation = chosen != null && isAnimatedImageMediaRef(chosen)
     val animationUpgrade = if (stillPoster != null) {
         chosen
     } else {
-        animatedFull?.takeUnless { hasLocalAnimation || primaryAlreadyAnimated || it.url.isNullOrBlank() }
+        animatedFull?.takeUnless { hasLocalAnimation || showsAnimation || it.url.isNullOrBlank() }
     }
     val refs = buildList {
         preferred?.let(::add)
@@ -165,7 +165,7 @@ fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     return mediaDeliveryPlan(
         post = post,
         refs = refs,
-        qualityUpgradeRefs = if (post.id.source.presentation().cardsStayOnPreview || primaryAlreadyAnimated) {
+        qualityUpgradeRefs = if (post.id.source.presentation().cardsStayOnPreview || showsAnimation) {
             emptySet()
         } else {
             refs.filterTo(linkedSetOf()) { ref -> ref != post.preview || ref == preferred }
@@ -181,7 +181,7 @@ internal const val FEED_SMALL_ORIGINAL_MAX_EDGE_PX = 1_280
 
 private fun ImageRef.stillPosterOrNull(): ImageRef? {
     if (!isAnimatedImageMediaRef(this) || !localPath.isNullOrBlank() || url.isNullOrBlank()) return null
-    val poster = thumbnailUrl?.takeIf(String::isNotBlank) ?: return null
+    val poster = thumbnailUrl?.takeIf { it.isNotBlank() && it != url } ?: return null
     return ImageRef(url = poster, localPath = null, mime = null)
 }
 

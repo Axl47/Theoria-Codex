@@ -232,7 +232,7 @@ internal class HitomiFacetHydrationSourceAdapterTest : HitomiSourceAdapterTestFi
     }
 
     @Test
-    fun `an animated cover's thumbnail survives media recovery (ADR 0105)`() = runTest {
+    fun `an animated cover's thumbnail moves with its animation when recovery changes servers (ADR 0105)`() = runTest {
         val config = fixture("gg-shape.js")
         val http = RoutingHitomiHttpClient().apply {
             textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = config
@@ -240,14 +240,19 @@ internal class HitomiFacetHydrationSourceAdapterTest : HitomiSourceAdapterTestFi
         }
         val adapter = HitomiSourceAdapter(httpClient = http, mediaUrlResolver = HitomiMediaUrlResolver(http))
         val post = requireNotNull(adapter.resolvePost(PostId(SourceKey.HITOMI, "4042375")))
+        val thumbnail = requireNotNull(post.preview.thumbnailUrl)
 
-        http.textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = config.replace("1783681201/", "1783689999/")
+        http.textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = config
+            .replace("var o = 0;", "var o = 1;")
+            .replace("o = 1; break;", "o = 0; break;")
         val recovered = requireNotNull(adapter.recoverPostMedia(post, post.preview))
 
         assertTrue(recovered.preview.isAnimated)
-        assertTrue(recovered.preview.fallbackUrls.any { it.contains("/1783689999/") })
-        assertTrue(recovered.preview.thumbnailUrl.orEmpty().contains("tn.gold-usergeneratedcontent.net/webpbigtn/"))
-        assertEquals(post.preview.thumbnailUrl, recovered.preview.thumbnailUrl)
+        val server = Regex("""^https://([ab])tn\.""")
+        val before = requireNotNull(server.find(thumbnail)).groupValues[1]
+        val after = requireNotNull(server.find(recovered.preview.thumbnailUrl.orEmpty())).groupValues[1]
+        assertTrue(before != after)
+        assertEquals(thumbnail.substringAfter("/webpbigtn/"), recovered.preview.thumbnailUrl.orEmpty().substringAfter("/webpbigtn/"))
     }
 
     @Test

@@ -299,6 +299,8 @@ class PostMediaTest {
             plan.candidates.map { it.location to it.activation },
         )
         assertEquals(listOf(1, 2, 3), plan.upgradeIndicesAfter(0))
+        val withStillFull = sparseCard.copy(full = ref("full.jpg", "image/jpeg"))
+        assertTrue(previewMediaDeliveryPlan(withStillFull).candidates.none { it.activation == MediaDeliveryActivation.QUALITY_UPGRADE })
         val saved = sparseCard.copy(preview = animated.copy(localPath = "/saved/a.webp"))
         assertEquals(MediaDeliveryActivation.PRIMARY, previewMediaDeliveryPlan(saved).primary?.activation)
         assertEquals("/saved/a.webp", previewMediaDeliveryPlan(saved).primary?.location)
