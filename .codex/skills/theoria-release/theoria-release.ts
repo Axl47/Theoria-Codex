@@ -69,9 +69,18 @@ const worktreeFor = (runId: string) => join(tmpdir(), `theoria-release-${runId}`
 const remoteMain = async (repo: string) => (await must(repo, "git", "ls-remote", "origin", "refs/heads/main")).split("\t")[0];
 const moved = (main: string) => `main moved to ${main.slice(0, 9)} after the notes were drafted. Draft again.`;
 
+// Why `commit` is not this release with the approved notes, or null when it is. Asked of any release
+// commit this run finds on main instead of writing.
+async function unapproved(repo: string, commit: string, version: string, notes: string, runId: string) {
+  const notesFile = `${worktreeFor(runId)}.md`;
+  writeFileSync(notesFile, notes);
+  const gate = await exec(repo, "python3", "scripts/release_gate.py", "approved", version, notesFile, commit);
+  return gate.ok ? null : gate.out;
+}
+
 // Fetches main and decides whether the release commit still has to be made. It is already on main
 // when a release that failed in CI is dispatched again after its fix.
-async function check(repo: string, base: string, version: string) {
+async function check(repo: string, base: string, version: string, notes: string, runId: string) {
   const blocked = (problem: string) => ({ problem, base, prepared: false });
   await must(repo, "git", "fetch", "--quiet", "--prune", "--tags", "origin");
   const resolved = await exec(repo, "git", "rev-parse", "--verify", `${base}^{commit}`);
@@ -84,9 +93,8 @@ async function check(repo: string, base: string, version: string) {
   const build = await must(repo, "git", "show", `${main}:app/build.gradle.kts`);
   const declared = /^\s*versionName\s*=\s*"([^"]+)"/m.exec(build)?.[1];
   if (declared !== version) return { problem: null, base: main, prepared: false };
-  const notes = await exec(repo, "git", "cat-file", "-e", `${main}:release-notes/v${version}.md`);
-  if (!notes.ok) return blocked(`main declares ${version} but has no release-notes/v${version}.md.`);
-  return { problem: null, base: main, prepared: true };
+  const problem = await unapproved(repo, main, version, notes, runId);
+  return { problem, base: main, prepared: !problem };
 }
 
 // Makes the release commit on `base` in a worktree of its own with `release_gate.py prepare`, passes
@@ -101,7 +109,10 @@ async function prepare(repo: string, base: string, version: string, notes: strin
   if (main !== base) {
     const parent = await exec(repo, "git", "rev-parse", `${main}^`);
     const landed = await must(repo, "git", "log", "-1", "--format=%s", main);
-    if (parent.out === base && landed === subject) return { problem: null, commit: main, diff: "", pushedAs: "" };
+    if (parent.out === base && landed === subject) {
+      const problem = await unapproved(repo, main, version, notes, runId);
+      return { problem, commit: main, diff: "", pushedAs: "" };
+    }
     return blocked(moved(main));
   }
 
@@ -195,7 +206,7 @@ async function verify(repo: string, version: string, commit: string) {
 workflow(
   "theoria-release",
   {
-    version: 2,
+    version: 3,
     payload: Payload,
     onEnd: ({ repo }, end) =>
       task(async () => {
@@ -207,7 +218,7 @@ workflow(
   Effect.fn(function* ({ repo, base, version, notes, dryRun = false }, run) {
     yield* title(`Theoria v${version}${dryRun ? " (dry run)" : ""}`);
 
-    const checked = yield* step("check", { returns: Checked }, task(() => check(repo, base, version)));
+    const checked = yield* step("check", { returns: Checked }, task(() => check(repo, base, version, notes, run.id)));
     if (checked.problem) return yield* stop(checked.problem);
 
     let commit = checked.base;
