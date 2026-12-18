@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
+import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
@@ -73,6 +74,35 @@ class ReadOnlyProfileBackupFilesTest {
         val pending = File(directory, "pending_profile_deletion.json").apply { writeText("pending") }
         assertTrue(runCatching { ReadOnlyProfileBackupFiles.capture(directory) }.isFailure)
         assertEquals("pending", pending.readText())
+    }
+
+    @Test fun `custom sites and statistics are watched for changes and never repaired (ADR 0025)`() = runTest {
+        listOf(SITE_PROFILES_FILE_NAME, DATASTORE_STATISTICS_FILE_NAME).forEach { name ->
+            listOf("{broken", "{\"schemaVersion\":99}").forEach { document ->
+                val directory = temporary.newFolder()
+                File(directory, name).writeText(document)
+                assertTrue(runCatching { ReadOnlyProfileBackupFiles.capture(directory) }.isFailure)
+                assertEquals(listOf(name), directory.listFiles()!!.map { it.name })
+            }
+            val directory = temporary.newFolder()
+            val snapshot = ReadOnlyProfileBackupFiles.capture(directory)
+            File(directory, name).writeText("{}")
+            assertTrue(runCatching { snapshot.requireUnchanged() }.isFailure)
+        }
+    }
+
+    @Test fun `statistics of a profile the settings do not hold are left out (ADR 0025)`() = runTest {
+        val directory = temporary.newFolder()
+        withDataStoreScope { scope ->
+            val store = DataStoreStatisticsRepository(directory, scope)
+            store.recordAppOpen(DEFAULT_MAIN_PROFILE_ID)
+            store.recordAppOpen("profile-gone")
+        }
+        val empty = BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList())
+
+        val copied = ProfileBackupCodec().decode(ReadOnlyProfileBackupFiles.capture(directory).backup(empty, emptyList()))
+
+        assertEquals(setOf(DEFAULT_MAIN_PROFILE_ID), copied.profileStatistics?.keys)
     }
 
     private fun settingsFile(settings: AppSettings) =

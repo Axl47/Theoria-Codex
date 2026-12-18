@@ -253,6 +253,7 @@ private fun CodexDetailContent(
         ),
         customHeader = virtualUi?.header,
         onNewPostsSeen = newPosts?.onSeen,
+        covered = shell::coversCollection,
         unreadPostIds = remember(newPosts, state.posts) { newPosts?.among(state.posts).orEmpty() },
         likedPostIds = state.likedPostIds,
         newPostIds = state.newPostIds,
