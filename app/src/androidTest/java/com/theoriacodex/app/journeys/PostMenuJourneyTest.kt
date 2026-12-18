@@ -3,6 +3,7 @@ package com.theoriacodex.app.journeys
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDisplayed
@@ -102,7 +103,7 @@ class PostMenuJourneyTest : AppJourneyFixture() {
     }
 
     private fun viewerHeart(label: String) =
-        compose.onNode(hasContentDescription(label) and hasAnyAncestor(hasTestTag("viewer-dock")), useUnmergedTree = true)
+        compose.onNode(hasContentDescription(label) and hasClickAction() and hasAnyAncestor(hasTestTag("viewer-dock")))
 
     private fun hasCreatorLink() = compose.onAllNodesWithContentDescription(CREATOR_LINK).fetchSemanticsNodes().isNotEmpty()
 
