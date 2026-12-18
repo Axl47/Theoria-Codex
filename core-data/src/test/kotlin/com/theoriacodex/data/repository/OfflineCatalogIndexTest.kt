@@ -43,6 +43,8 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
             "missing" to { it.delete() },
             "unreadable" to { it.writeText("{not json") },
             "unknown version" to { it.writeText(it.readText().replace("\"version\":1", "\"version\":99")) },
+            "older manifest rules" to { it.writeText(it.readText().replace("\"manifestVersion\":3", "\"manifestVersion\":2")) },
+            "another folder" to { it.writeText(it.readText().replaceFirst("\"folder\":\"", "\"folder\":\"/moved")) },
             "half written" to { it.writeText(it.readText().take(it.length().toInt() / 2)) },
         )
         for ((name, damage) in damages) {
@@ -176,12 +178,20 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
                 val before = store.snapshot.value
                 val writes = disk.indexWrites
                 val outcome = runCatching {
-                    when (random.nextInt(7)) {
+                    when (random.nextInt(9)) {
                         0, 1 -> store.save(post, post.media, owner) { ref, file -> disk.step(); file.writeText("${ref.url} $step"); null }
                         2 -> store.retain(post.id, owner)
                         3 -> store.removeOwner(owner, post.id)
                         4 -> store.removeOwner(owner)
                         5 -> store.find(post.id)
+                        6 -> runCatching {
+                            store.save(post, post.media, owner, partial = PartialSave("run-${random.nextInt(2)}", keep = { it is IOException })) { _, file ->
+                                disk.step()
+                                file.writeText("partial $step")
+                                throw IOException("The connection dropped")
+                            }
+                        }.exceptionOrNull()?.let { if (it !is IOException) throw it }
+                        7 -> if (random.nextBoolean()) store.discardPartials(post.id) else store.refresh()
                         else -> if (random.nextInt(4) == 0) store.clear() else Unit
                     }
                 }
@@ -201,7 +211,7 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
                     assertEquals(trace, scan(directory), store.snapshot.value)
                     val written = disk.indexWrites - writes
                     assertTrue(trace, written <= 1)
-                    if (store.snapshot.value != before && !indexFailed) assertEquals(trace, 1, written)
+                    if (store.snapshot.value?.copies() != before?.copies() && !indexFailed) assertEquals(trace, 1, written)
                 }
             }
         }
@@ -214,6 +224,8 @@ internal class OfflineCatalogIndexTest : FileBackedRepositoryTestFixture() {
         if (kept != null) index.writeBytes(kept) else index.delete()
         return scanned
     }
+
+    private fun OfflineMediaSnapshot.copies() = copy(partials = emptyMap(), bytes = bytes - partials.values.sumOf { it.values.sum() })
 
     private fun counting(reads: AtomicInteger) = object : KSerializer<OfflineManifest> by OfflineManifest.serializer() {
         override fun deserialize(decoder: Decoder): OfflineManifest {

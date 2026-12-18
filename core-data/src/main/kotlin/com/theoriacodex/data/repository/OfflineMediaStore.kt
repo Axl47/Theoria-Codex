@@ -64,7 +64,7 @@ class OfflineMediaStore internal constructor(
     private val activeStaging = java.util.concurrent.ConcurrentHashMap.newKeySet<File>()
     private val catalog = OfflineMediaCatalog()
     private val partials = OfflinePartials(directory, fileOperations)
-    private val index = OfflineCatalogIndex(directory, fileOperations)
+    private val index = OfflineCatalogIndex(directory, fileOperations, MANIFEST_VERSION)
     private val mutableSnapshot = MutableStateFlow<OfflineMediaSnapshot?>(null)
 
     val snapshot: StateFlow<OfflineMediaSnapshot?> = mutableSnapshot
@@ -128,7 +128,7 @@ class OfflineMediaStore internal constructor(
             ensureCatalogLoaded()
             val folder = postDirectory(id)
             val record = readRecord(folder)?.takeIf { it.post.id == id }
-            if (record == null) updateCatalog(folder, null)
+            updateCatalog(folder, record)
             record?.also(::rememberSourceMedia)?.post
         }
     }
@@ -151,6 +151,8 @@ class OfflineMediaStore internal constructor(
                 val retained = record.copy(owners = record.owners + owner)
                 writeManifest(folder, retained.post, retained.sourcePost, retained.owners)
                 updateCatalog(folder, retained)
+            } else {
+                updateCatalog(folder, record)
             }
             rememberSourceMedia(record)
             record.post
@@ -295,7 +297,7 @@ class OfflineMediaStore internal constructor(
         val priorOwners = if (old == null) salvageOwners(folder) else emptySet()
         if (old != null) {
             val retained = old.copy(owners = old.owners + owner)
-            writeManifest(folder, retained.post, retained.sourcePost, retained.owners)
+            if (owner !in old.owners) writeManifest(folder, retained.post, retained.sourcePost, retained.owners)
             updateCatalog(folder, retained)
             rememberSourceMedia(old)
             return old.post

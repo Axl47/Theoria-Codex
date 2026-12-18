@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.AtomicFileOperations
+import com.theoriacodex.data.storage.CURRENT_POST_STORAGE_SCHEMA_VERSION
 import com.theoriacodex.data.storage.DurableJson
 import java.io.File
 import java.nio.file.Files
@@ -8,7 +9,11 @@ import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-internal class OfflineCatalogIndex(private val directory: File, private val fileOperations: AtomicFileOperations) {
+internal class OfflineCatalogIndex(
+    private val directory: File,
+    private val fileOperations: AtomicFileOperations,
+    private val manifestVersion: Int,
+) {
     private val file = File(directory, OFFLINE_CATALOG_INDEX)
     private val pending = File(directory, PENDING_NAME)
     private var written: List<IndexedCopy>? = null
@@ -19,7 +24,7 @@ internal class OfflineCatalogIndex(private val directory: File, private val file
         pending.delete()
         if (!file.isFile) return null
         val index = DurableJson.decodeFromString(IndexRecord.serializer(), file.readText())
-        if (index.version != VERSION) return null
+        if (index.version != VERSION || index.rules != rules()) return null
         written = index.copies
         index.copies.associateBy(IndexedCopy::folder).takeIf { it.size == index.copies.size }
     }.getOrNull()
@@ -27,7 +32,7 @@ internal class OfflineCatalogIndex(private val directory: File, private val file
     fun write(copies: List<IndexedCopy>) {
         if (copies == written) return
         runCatching {
-            pending.writeBytes(DurableJson.encodeToString(IndexRecord.serializer(), IndexRecord(VERSION, copies)).toByteArray())
+            pending.writeBytes(DurableJson.encodeToString(IndexRecord.serializer(), IndexRecord(VERSION, rules(), copies)).toByteArray())
             fileOperations.moveAtomically(pending, file)
             written = copies
         }.onFailure {
@@ -37,9 +42,19 @@ internal class OfflineCatalogIndex(private val directory: File, private val file
         }
     }
 
+    private fun rules() = IndexRules(manifestVersion, CURRENT_POST_STORAGE_SCHEMA_VERSION, directory.absolutePath)
+
+    @Serializable
+    private data class IndexRules(
+        @SerialName("manifestVersion") val manifestVersion: Int,
+        @SerialName("postSchema") val postSchema: Int,
+        @SerialName("folder") val folder: String,
+    )
+
     @Serializable
     private class IndexRecord(
         @SerialName("version") val version: Int,
+        @SerialName("rules") val rules: IndexRules,
         @SerialName("copies") val copies: List<IndexedCopy>,
     )
 

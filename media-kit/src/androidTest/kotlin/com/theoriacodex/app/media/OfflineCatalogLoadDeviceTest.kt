@@ -20,7 +20,7 @@ class OfflineCatalogLoadDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun aFreshStoreLoadsAFewHundredChaptersAndMatchesAFullScan_adr_0314() = runBlocking<Unit> {
+    fun aFreshStoreLoadsAFewHundredChaptersAndMatchesAFullScan() = runBlocking<Unit> {
         assumeTrue(
             "Pass -e $OPT_IN true to run the offline catalog bench",
             InstrumentationRegistry.getArguments().getString(OPT_IN) == "true",
@@ -37,9 +37,16 @@ class OfflineCatalogLoadDeviceTest {
             assertEquals(loaded, scanned)
             assertEquals(CHAPTERS, loaded.postCount)
         }
+        val changes = ArrayList<Long>()
+        val store = OfflineMediaStore(directory)
+        val chapter = PostId(SourceKey.PIXIV, "chapter-0")
+        repeat(RUNS) {
+            timed(changes) { store.retain(chapter, EXTRA_OWNER) }
+            timed(changes) { store.removeOwner(EXTRA_OWNER, chapter) }
+        }
         val report = "chapters=$CHAPTERS pages=${CHAPTERS * PAGES} load_ms=${loads.map(::millis)} " +
             "load_median_ms=${millis(loads.sorted()[RUNS / 2])} scan_ms=${scans.map(::millis)} " +
-            "scan_median_ms=${millis(scans.sorted()[RUNS / 2])}"
+            "scan_median_ms=${millis(scans.sorted()[RUNS / 2])} change_median_ms=${millis(changes.sorted()[RUNS])}"
         Log.i(TAG, report)
         instrumentation.sendStatus(0, android.os.Bundle().apply { putString("stream", "$TAG $report\n") })
     }
@@ -70,6 +77,7 @@ class OfflineCatalogLoadDeviceTest {
         const val TAG = "OfflineCatalogBench"
         const val OPT_IN = "offlineCatalogBench"
         const val OWNER = "series:fixture"
+        const val EXTRA_OWNER = "codex:bench"
         const val CHAPTERS = 300
         const val PAGES = 20
         const val PAGE_BYTES = 4_096
