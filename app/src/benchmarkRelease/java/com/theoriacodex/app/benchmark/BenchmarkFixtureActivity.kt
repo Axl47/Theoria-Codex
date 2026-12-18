@@ -68,7 +68,8 @@ class BenchmarkFixtureActivity : ComponentActivity() {
             BenchmarkDurationStartSignal.reset()
             lifecycleScope.launch {
                 val session = BenchmarkAppJourney.create(this@BenchmarkFixtureActivity, lifecycleScope,
-                    agedStatistics = scenario == SCENARIO_JOURNEY_AGED_STATISTICS)
+                    agedStatistics = scenario == SCENARIO_JOURNEY_AGED_STATISTICS,
+                    withSeries = scenario == SCENARIO_JOURNEY_SERIES)
                 journey = session
                 val viewer = ViewModelProvider(this@BenchmarkFixtureActivity)[ViewerSessionRetentionViewModel::class.java]
                 val shell = ViewModelProvider(this@BenchmarkFixtureActivity)[AppShellViewModel::class.java]
@@ -126,7 +127,8 @@ class BenchmarkFixtureActivity : ComponentActivity() {
         const val SCENARIO_VIEWER = "viewer"
         const val SCENARIO_VIEWER_CHROME = "viewer_chrome"
         const val SCENARIO_JOURNEY_AGED_STATISTICS = "journey_aged_statistics"
-        val JOURNEY_SCENARIOS = setOf("journey_mixed", "journey_duration", SCENARIO_JOURNEY_AGED_STATISTICS)
+        const val SCENARIO_JOURNEY_SERIES = "journey_series"
+        val JOURNEY_SCENARIOS = setOf("journey_mixed", "journey_duration", SCENARIO_JOURNEY_AGED_STATISTICS, SCENARIO_JOURNEY_SERIES)
     }
 
     private fun chromePosts(mediaUri: String): List<Post> {

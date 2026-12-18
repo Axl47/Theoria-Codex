@@ -87,6 +87,12 @@ through eight posts and back with the same pixel check on each page, then return
 fails unless statistics recorded those eight posts as watched. Changing the
 generator changes the workload hash, so runs on different aged data never compare.
 
+`seriesReaderAndDeck` covers the screens the five-feed journeys never reach. The fixture follows one manga
+whose pages are solid-colour images and opens it in the vertical reader. Each iteration starts a fresh process,
+opens the Series tab, the series page and a chapter, drags the reader until a later page shows, returns to the Series
+tab, opens For You and swipes four cards off the deck, checking that each one leaves. The baseline profile generator runs the
+same steps from `benchmark-journeys/`, so the profile and this measurement cannot drift apart.
+
 The full app fixture uses `app/src/fixtures` with a fresh activity-owned storage directory inside
 its isolated app sandbox. Providers, media and credentials are controlled local fixtures; there
 are no live provider calls or downloads. The target manifest removes Internet,
