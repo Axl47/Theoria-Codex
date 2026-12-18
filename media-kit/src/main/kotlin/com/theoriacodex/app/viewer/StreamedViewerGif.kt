@@ -101,7 +101,7 @@ class StreamedViewerGif internal constructor(
             return
         }
         if (frames.frameCount == 0) return
-        val progress = GifMotionProgress(frames.durationMs, frames.frameCount, frames.indexedBytes, view.totalLength, rate.bytesPerSecond, frames.complete)
+        val progress = GifMotionProgress(frames.durationMs, frames.frameCount, frames.indexedBytes, view.totalLength, rate.bytesPerSecond, frames.complete, rate.stepBytes)
         if (motionOpening == null) {
             motionOpening = gifMotionRule(motionStart, progress)?.let { rule -> GifMotionOpening(rule, progress.arrivedBytes, progress.arrivedPlayMs, progress.bytesPerSecond) }
             if (motionOpening != null && motionStart != MediaMotionStart.INSTANT) releasedUntilMs = progress.arrivedPlayMs

@@ -98,6 +98,30 @@ class ViewerGifMotionTest {
         assertEquals(4_000_000.0, checkNotNull(rate.bytesPerSecond), 0.001)
     }
 
+    @Test
+    fun `the transfer rate keeps the largest jump of the contiguous prefix, when a parallel range joins it (ADR 0238)`() {
+        val rate = TransferRate { 0L }
+        listOf(100_000L, 150_000L, 900_000L, 950_000L, 400_000L, 500_000L).forEach(rate::observe)
+        assertEquals(750_000L, rate.stepBytes)
+    }
+
+    @Test
+    fun `the pace gate opens only once the arrived play outlasts the prefix's largest step and the download stays on pace with that step still to come (ADR 0238)`() {
+        listOf(ADAPTIVE_GATE, PACE_ONLY).forEach { policy ->
+            val early = progress(frames = GIF_MOTION_PACE_MIN_FRAMES, playMs = 147, bytes = 200_000, total = 4_900_000, rate = 2_000_000.0)
+            assertEquals(GifMotionRule.PACE, gifMotionRule(policy, early))
+            assertNull(gifMotionRule(policy, early.withStep(400_000)))
+            val later = progress(frames = 8, playMs = 735, bytes = 1_000_000, total = 4_900_000, rate = 1_200_000.0)
+            assertEquals(GifMotionRule.PACE, gifMotionRule(policy, later.withStep(300_000)))
+            assertNull(gifMotionRule(policy, later.withStep(500_000)))
+            val last = progress(frames = 35, playMs = 3_527, bytes = 4_800_000, total = 4_900_000, rate = 1_200_000.0)
+            assertEquals(GifMotionRule.PACE, gifMotionRule(policy, last.withStep(2_000_000)))
+        }
+    }
+
+    private fun GifMotionProgress.withStep(bytes: Long) =
+        GifMotionProgress(arrivedPlayMs, arrivedFrames, arrivedBytes, totalBytes, bytesPerSecond, complete, stepBytes = bytes)
+
 
     private fun progress(frames: Int, playMs: Long, bytes: Long = 1, total: Long? = 100, rate: Double? = null, complete: Boolean = false) =
         GifMotionProgress(playMs, frames, bytes, total, rate, complete)

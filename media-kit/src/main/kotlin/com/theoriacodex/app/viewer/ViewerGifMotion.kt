@@ -20,6 +20,7 @@ internal class GifMotionProgress(
     val totalBytes: Long?,
     val bytesPerSecond: Double?,
     val complete: Boolean,
+    val stepBytes: Long = 0L,
 )
 
 enum class GifMotionRule { COMPLETE, INSTANT, PACE, LEAD }
@@ -44,19 +45,26 @@ private fun GifMotionProgress.onPaceFrom(positionMs: Long): Boolean {
     val total = totalBytes ?: return false
     val rate = bytesPerSecond?.takeIf { it > 0.0 } ?: return false
     if (arrivedFrames < GIF_MOTION_PACE_MIN_FRAMES || arrivedBytes <= 0L) return false
-    val remainingDownloadMs = (total - arrivedBytes).coerceAtLeast(0L) / rate * MS_PER_SECOND
+    val remaining = (total - arrivedBytes).coerceAtLeast(0L)
+    val lagMs = minOf(stepBytes, remaining) / rate * MS_PER_SECOND
+    val remainingDownloadMs = remaining / rate * MS_PER_SECOND + lagMs
     val playUntilEndMs = arrivedPlayMs.toDouble() * total / arrivedBytes - positionMs
-    return remainingDownloadMs <= playUntilEndMs
+    return remainingDownloadMs <= playUntilEndMs && lagMs <= arrivedPlayMs - positionMs
 }
 
 internal class TransferRate(private val clock: () -> Long) {
     private var startedAt = -1L
     private var startBytes = 0L
+    private var lastBytes = -1L
     var bytesPerSecond: Double? = null
+        private set
+    var stepBytes = 0L
         private set
 
     fun observe(bytes: Long) {
         if (bytes <= 0L) return
+        if (lastBytes >= 0L) stepBytes = maxOf(stepBytes, bytes - lastBytes)
+        lastBytes = bytes
         val now = clock()
         if (startedAt < 0L) {
             startedAt = now
