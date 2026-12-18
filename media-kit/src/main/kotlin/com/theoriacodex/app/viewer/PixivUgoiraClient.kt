@@ -437,13 +437,10 @@ class PixivUgoiraClient constructor(
         block: suspend (SpoolLease, List<UgoiraFrameSpec>) -> T,
     ): T = try {
         spool.open(ugoiraArchiveRequest(metadata.zipUrl), role, hold = hold) { lease -> block(lease, metadata.frames) }
-    } catch (failure: SpoolFailure) {
-        val status = (failure as? SpoolFailure.Http)?.code
-        throw when {
-            failure is SpoolFailure.TooLarge -> UgoiraArchiveTooLarge()
-            status != null && refusesUgoira(status) -> MediaRefused("Pixiv ugoira zip request failed ($status)")
-            else -> failure
-        }
+    } catch (failure: SpoolFailure.TooLarge) {
+        throw UgoiraArchiveTooLarge()
+    } catch (failure: SpoolFailure.Http) {
+        throw if (refusesUgoira(failure.code)) MediaRefused("Pixiv ugoira zip request failed (${failure.code})") else failure
     }
 
     private suspend fun archiveMetadata(postId: String, role: StateFlow<AdmissionRole>): ParsedMetadata {
