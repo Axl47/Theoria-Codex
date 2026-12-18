@@ -42,7 +42,7 @@ class ForYouStillsTest {
     private val trails = FakeTrails()
     private val related = object : RelatedPostsLoading {
         override fun supports(source: SourceKey) = true
-        override suspend fun load(seed: PostId): List<Post> = List(6) { alternating(testPost(DECK_SOURCE, "r-$it")) }
+        override suspend fun load(seed: Post): List<Post> = List(6) { alternating(testPost(DECK_SOURCE, "r-$it")) }
     }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
