@@ -110,7 +110,7 @@ class ViewerGifHandOverTest {
 
     @Test
     @Config(application = Application::class, shadows = [SolidRedMovie::class])
-    fun `a local GIF the streaming decoder rejects shows the loading preview and spinner until the complete-file decoder paints its first frame, then removes both (ADR 0238, ADR 0336)`() {
+    fun `a local GIF the streaming decoder rejects shows the loading preview and spinner until the complete-file decoder paints its first frame, then removes both (ADR 0238, 0336)`() {
         SolidRedMovie.decoded = 0
         SolidRedMovie.drawing = movieRenderStarted
         SolidRedMovie.gate = movieGate

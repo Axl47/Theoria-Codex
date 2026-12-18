@@ -106,15 +106,9 @@ internal fun readViewerGifWithinLimits(input: InputStream, size: Long?, limits: 
     return bytes
 }
 
-internal fun readViewerGifWithinLimits(file: File): ByteArray {
-    val size = file.length()
-    if (size > MAX_VIEWER_GIF_BYTES) throw gifTooLarge(size)
-    return file.inputStream().use { readViewerGifWithinLimits(it, size) }
-}
-
-internal fun readViewerGifWithinLimitsOrNull(file: File): ByteArray? =
+internal fun readViewerGifWithinLimitsOrNull(input: InputStream, size: Long): ByteArray? =
     try {
-        readViewerGifWithinLimits(file)
+        readViewerGifWithinLimits(input, size)
     } catch (_: GifDecodeException) {
         null
     }

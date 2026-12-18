@@ -38,7 +38,7 @@ class ViewerLocalGifLimitsTest {
     fun releaseMovie() = RefusingMovie.reset()
 
     @Test
-    fun `local GIFs past the size or canvas ceiling are rejected before Movie sees them, and a valid one plays on the streaming decoder (ADR 0231, ADR 0336)`() {
+    fun `local GIFs past the size or canvas ceiling are rejected before Movie sees them, and a valid one plays on the streaming decoder (ADR 0231, 0336)`() {
         val valid = FixtureGif(4, 2, listOf(FixtureFrame(0, 0, 4, 2, ByteArray(8))), globalPalette = intArrayOf(0xFF0000, 0x0000FF)).encode()
         val oversized = temporary.newFile("oversized.gif").also { file -> RandomAccessFile(file, "rw").use { it.setLength(MAX_VIEWER_GIF_BYTES + 1) } }
         val hugeCanvas = temporary.newFile("canvas.gif").apply { writeBytes(valid.copyOf().also { bytes -> (6..9).forEach { bytes[it] = 0xFF.toByte() } }) }

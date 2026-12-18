@@ -75,6 +75,7 @@ internal suspend fun <T : Any> loadStreamedGif(
     var decoded: ViewerGifDecoded<T>? = null
     try {
         decoded = streamViewerGif(context, location, source, current, start, show, display, decode)
+    } catch (_: GifDecodeException) {
     } finally {
         if (decoded == null && currentCoroutineContext().isActive) start?.attemptFailed()
     }
@@ -227,7 +228,7 @@ internal fun interface CompleteViewerGif {
     fun readWithinLimits(): ByteArray?
 }
 
-internal fun File.completeViewerGif() = CompleteViewerGif { readViewerGifWithinLimitsOrNull(this) }
+internal fun File.completeViewerGif() = CompleteViewerGif { inputStream().use { readViewerGifWithinLimitsOrNull(it, length()) } }
 
 private suspend fun followCurrentPage(stream: ViewerGifStream, current: Flow<Boolean>, start: MediaStart?) {
     var wasCurrent: Boolean? = null

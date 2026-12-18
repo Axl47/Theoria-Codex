@@ -35,6 +35,7 @@ while it plays.
 
 ## Guarded by
 
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLocalGifLimitsTest.kt`: `local GIFs past the size or canvas ceiling are rejected before Movie sees them, and a valid one plays on the streaming decoder (ADR 0231, ADR 0336)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifHandOverTest.kt`: `a local GIF the streaming decoder rejects shows the loading preview and spinner until the complete-file decoder paints its first frame, then removes both (ADR 0238, ADR 0336)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLocalGifLimitsTest.kt`: `local GIFs past the size or canvas ceiling are rejected before Movie sees them, and a valid one plays on the streaming decoder (ADR 0231, 0336)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifHandOverTest.kt`: `a local GIF the streaming decoder rejects shows the loading preview and spinner until the complete-file decoder paints its first frame, then removes both (ADR 0238, 0336)`
 - `feature-viewer/src/androidTest/kotlin/com/theoriacodex/app/viewer/ViewerGifPlayerDeviceTest.kt`: `aSavedLoopingGifPlaysAndLoopsAtThePaceMovieGaveIt_adr_0336`, `aSavedPlayOnceGifFinishesOnceAndOnItsLastFrame_adr_0336`, `aSavedGifsFinalFrameWithAZeroDelayIsStillDrawn_adr_0336`, `aSavedGifsFinalFrameWithNoGraphicControlBlockIsStillDrawn_adr_0336`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLocalGifTest.kt`: `a content GIF plays on the streaming decoder and never reaches the fallback (ADR 0336)`, `a content GIF past the limits and a missing file are refused before any decoder opens them (ADR 0336)`, `a saved GIF the streaming decoder rejects reaches the fallback with its whole file (ADR 0336)`

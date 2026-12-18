@@ -6,7 +6,6 @@ import android.util.Log
 import androidx.core.net.toUri
 import com.theoriacodex.app.media.spool.isTrickledDownload
 import com.theoriacodex.app.diagnostics.MediaStart
-import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
@@ -51,36 +50,20 @@ internal suspend fun loadFirstGifMovie(
     locations.forEachIndexed { index, location ->
         if (location in spent) return@forEachIndexed
         val result = runCatchingPreservingCancellation {
-            loadGifMovie(context, location, sourceKey, current, start, display, show)
+            withContext(Dispatchers.IO) { loadStreamedViewerGif(context, location, sourceKey, current, start, display, show) }
         }
-        val outcome = result.getOrNull()
-        if (outcome is GifCandidate.Decoded) return outcome.movie
-        val missed = outcome as? GifCandidate.Missed
+        result.getOrNull()?.let { return it }
         val failure = result.exceptionOrNull()
-        if (missed?.rejected == true || failure is GifDecodeException || failure?.isTrickledDownload() == true) spent += location
-        val reason = missed?.reason ?: failure?.javaClass?.simpleName ?: "unknown"
+        if (failure == null || failure.isTrickledDownload()) spent += location
         Log.w(
             GIF_LOG_TAG,
             "GIF movie load failed for source=$sourceKey attempt=$attempt " +
-                "candidate=${index + 1}/${locations.size} at ${gifLocationLabel(location)}: $reason",
+                "candidate=${index + 1}/${locations.size} at ${gifLocationLabel(location)}: " +
+                (failure?.javaClass?.simpleName ?: "both decoders rejected the GIF"),
             failure,
         )
     }
     return null
-}
-
-@Suppress("DEPRECATION")
-private suspend fun loadGifMovie(
-    context: Context,
-    location: String,
-    sourceKey: SourceKey,
-    current: Flow<Boolean>,
-    start: MediaStart?,
-    display: ViewerGifRecord,
-    show: (StreamedViewerGif?) -> Unit,
-): GifCandidate = withContext(Dispatchers.IO) {
-    loadStreamedViewerGif(context, location, sourceKey, current, start, display, show)
-        ?.let { GifCandidate.Decoded(it) } ?: GifCandidate.Missed("Movie decoder rejected the GIF", rejected = true)
 }
 
 internal fun gifLocationLabel(location: String): String {
@@ -98,12 +81,6 @@ internal sealed interface ViewerGifLoad {
     class Streaming(val gif: StreamedViewerGif) : ViewerGifLoad
     class Decoded(val movie: ViewerGifDecoded<Movie>) : ViewerGifLoad
     data object Undecoded : ViewerGifLoad
-}
-
-@Suppress("DEPRECATION")
-private sealed interface GifCandidate {
-    class Decoded(val movie: ViewerGifDecoded<Movie>) : GifCandidate
-    class Missed(val reason: String, val rejected: Boolean) : GifCandidate
 }
 
 internal const val GIF_FALLBACK_DURATION_MS = 1000L

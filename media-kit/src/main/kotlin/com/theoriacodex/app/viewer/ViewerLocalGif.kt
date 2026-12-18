@@ -3,7 +3,6 @@ package com.theoriacodex.app.viewer
 import android.content.Context
 import android.net.Uri
 import com.theoriacodex.app.diagnostics.MediaStartPath
-import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.gif.asGifInput
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolView
@@ -32,13 +31,7 @@ private suspend fun <T> playFile(file: RandomAccessFile, block: suspend (ViewerG
     val channel = file.channel
     val length = channel.size()
     if (length > MAX_VIEWER_GIF_BYTES) throw gifTooLarge(length)
-    val complete = CompleteViewerGif {
-        try {
-            readViewerGifWithinLimits(Channels.newInputStream(channel.position(0L)), length)
-        } catch (_: GifDecodeException) {
-            null
-        }
-    }
+    val complete = CompleteViewerGif { readViewerGifWithinLimitsOrNull(Channels.newInputStream(channel.position(0L)), length) }
     return block(
         completeGifStream(length, complete) { position, buffer, offset, count ->
             channel.read(ByteBuffer.wrap(buffer, offset, count), position)
