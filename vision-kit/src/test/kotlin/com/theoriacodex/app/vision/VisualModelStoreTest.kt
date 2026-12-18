@@ -144,10 +144,9 @@ class VisualModelStoreTest {
 
     @Test
     fun `a store removes the folders of other models and keeps its own files (ADR 0101)`() = runBlocking {
-        val first = storeOver(serving())
-        first.modelFile.parentFile!!.mkdirs()
-        first.modelFile.writeBytes(modelBytes)
-        first.vocabularyFile.writeBytes(vocabularyBytes)
+        val own = File(folder.root, spec.id).apply { mkdirs() }
+        File(own, spec.files[0].name).writeBytes(modelBytes)
+        File(own, spec.files[1].name).writeBytes(vocabularyBytes)
         val previous = File(folder.root, "test-model-0").apply { mkdirs() }
         File(previous, "model.tflite").writeBytes(modelBytes)
         val stray = File(folder.root, "notes.txt").apply { writeText("kept") }
