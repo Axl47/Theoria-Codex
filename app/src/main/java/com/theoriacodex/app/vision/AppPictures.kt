@@ -54,6 +54,7 @@ class AppPictures(
     val descriptions: DescriptionIndex,
     val descriptionProgress: Flow<DescriptionProgress>,
     val descriptionSearch: LibraryDescriptionSearch,
+    val previewRetryWait: suspend () -> Long?,
 ) {
     suspend fun indexLibrary(): Boolean {
         val held = hashes.drain()
@@ -122,6 +123,7 @@ fun <S> appPictures(
     return AppPictures(
         model, tagger, hashes, StillDrain(hot, reachable), tags, likeness, signatures.observeVisionProgress(model.id), signatures.observeLibraryChanges(),
         descriptionModel, descriptions, vectors.observeDescriptionProgress(descriptionModel.id), descriptionSearch,
+        signatures::previewRetryWait,
     )
 }
 

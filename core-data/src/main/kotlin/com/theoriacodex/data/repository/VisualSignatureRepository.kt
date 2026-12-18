@@ -58,6 +58,8 @@ interface LibrarySignatures {
     suspend fun signature(postId: PostId, modelId: String): StoredSignature?
 
     fun observeLibraryChanges(): Flow<Unit>
+
+    suspend fun previewRetryWait(): Long?
 }
 
 class SignaturePage<T>(val rows: List<T>, val next: Long?)

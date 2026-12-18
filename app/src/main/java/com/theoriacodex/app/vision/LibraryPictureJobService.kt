@@ -26,17 +26,26 @@ internal enum class LibraryJob(private val job: AppJob) {
         if (running.get()) return
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (scheduler.getPendingJob(job.id) != null) return
-        scheduler.schedule(
-            job.builder(context)
-                .setRequiresCharging(true)
-                .setRequiresBatteryNotLow(true)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
-                .setRequiresDeviceIdle(this == FRAMES)
-                .setPersisted(true)
-                .build(),
-        )
+        scheduler.schedule(waiting(job, context).setRequiresDeviceIdle(this == FRAMES).build())
+    }
+
+    companion object {
+        fun retryPictures(context: Context, wait: Long?) {
+            val scheduler = context.getSystemService(JobScheduler::class.java)
+            val retry = AppJob.LIBRARY_PICTURE_RETRY
+            if (wait == null) return scheduler.cancel(retry.id)
+            scheduler.schedule(waiting(retry, context).setMinimumLatency(wait.coerceAtLeast(MIN_RETRY_WAIT_MS)).build())
+        }
+
+        private fun waiting(job: AppJob, context: Context) = job.builder(context)
+            .setRequiresCharging(true)
+            .setRequiresBatteryNotLow(true)
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+            .setPersisted(true)
     }
 }
+
+private const val MIN_RETRY_WAIT_MS = 15 * 60 * 1000L
 
 internal class LibraryJobPolicy(private val job: LibraryJob, private val failure: String) : AppJobPolicy<Boolean> {
     override val area = "similarity"
@@ -81,8 +90,17 @@ abstract class LibraryJobService internal constructor(private val job: LibraryJo
 }
 
 class LibraryPictureJobService : LibraryJobService(LibraryJob.PICTURES, "The Library's pictures could not be indexed") {
+    override fun onStartJob(params: JobParameters): Boolean {
+        if (params.jobId != AppJob.LIBRARY_PICTURE_RETRY.id) return super.onStartJob(params)
+        LibraryJob.PICTURES.schedule(this)
+        return false
+    }
+
     override suspend fun work(pictures: AppPictures): Boolean =
-        pictures.indexLibrary().also { LibraryJob.FRAMES.schedule(this) }
+        pictures.indexLibrary().also {
+            LibraryJob.FRAMES.schedule(this)
+            LibraryJob.retryPictures(this, pictures.previewRetryWait())
+        }
 }
 
 class LibraryFrameJobService : LibraryJobService(LibraryJob.FRAMES, "The Library's video frames could not be read") {

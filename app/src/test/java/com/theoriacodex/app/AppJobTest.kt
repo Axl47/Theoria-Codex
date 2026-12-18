@@ -9,6 +9,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.vision.LibraryJob
 import com.theoriacodex.data.repository.CacheSettings
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,6 +57,24 @@ class AppJobTest {
             assertEquals(listOf(true, true, JobInfo.NETWORK_TYPE_UNMETERED), listOf(job.isRequireCharging, job.isRequireBatteryNotLow, job.networkType))
         }
         assertEquals(false to true, pictures.isRequireDeviceIdle to frames.isRequireDeviceIdle)
+    }
+
+    @Test
+    fun `a failed Library preview wakes the picture pass when it may be tried again, under the same conditions, without delaying a Library change (ADR 0094)`() {
+        LibraryJob.retryPictures(context, 6.hours.inWholeMilliseconds)
+        val retry = scheduler.getPendingJob(AppJob.LIBRARY_PICTURE_RETRY.id)!!
+        assertEquals(6.hours.inWholeMilliseconds, retry.minLatencyMillis)
+        assertEquals(listOf(true, true, JobInfo.NETWORK_TYPE_UNMETERED, true),
+            listOf(retry.isRequireCharging, retry.isRequireBatteryNotLow, retry.networkType, retry.isPersisted))
+
+        LibraryJob.PICTURES.schedule(context)
+        assertEquals(0L, scheduler.getPendingJob(AppJob.LIBRARY_PICTURES.id)!!.minLatencyMillis)
+
+        LibraryJob.retryPictures(context, 1L)
+        assertEquals(15.minutes.inWholeMilliseconds, scheduler.getPendingJob(AppJob.LIBRARY_PICTURE_RETRY.id)!!.minLatencyMillis)
+
+        LibraryJob.retryPictures(context, null)
+        assertEquals(null, scheduler.getPendingJob(AppJob.LIBRARY_PICTURE_RETRY.id))
     }
 
     @Test
