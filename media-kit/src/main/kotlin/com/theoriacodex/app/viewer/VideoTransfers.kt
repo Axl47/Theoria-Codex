@@ -160,7 +160,8 @@ internal class VideoTransfers(
     private fun Transfer.superseded() = when (reason) {
         VideoDemand.VISIBLE -> targets.none { it.first == key }
         VideoDemand.LOOKAHEAD -> request !in window.value.requests
-        VideoDemand.PRESS, VideoDemand.NEXT_ROW_WARM -> token !== generation
+        VideoDemand.NEXT_ROW_WARM -> request !in window.value.requests || token !== generation
+        VideoDemand.PRESS -> token !== generation
         VideoDemand.VIEWER, VideoDemand.VIEWER_WARM -> false
     }
 
@@ -170,8 +171,12 @@ internal class VideoTransfers(
         return { request -> synchronized(this) { if (generation === token) reserve(request.frozen(), VideoDemand.PRESS, 1L) } }
     }
 
-    @Synchronized fun warmNextRow(request: VideoPlaybackRequest) {
-        if (request in window.value.requests) reserve(request, VideoDemand.NEXT_ROW_WARM, 1L)
+    suspend fun warmNextRow(request: VideoPlaybackRequest): Boolean {
+        val work = synchronized(this) {
+            if (request !in window.value.requests) return false
+            reserve(request, VideoDemand.NEXT_ROW_WARM, 1L) ?: return false
+        }
+        return work.awaitResult(VideoDemand.NEXT_ROW_WARM).outcome == ViewerPrefetchOutcome.WARMED
     }
 
     suspend fun lookAhead(request: VideoPlaybackRequest): Boolean {

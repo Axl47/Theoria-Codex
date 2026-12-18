@@ -4,6 +4,7 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.search.FEED_PLAYER_ACTIVATION_DELAY_MS
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +30,7 @@ internal class FeedVideoLookahead(
         }
         transfers.scope.launch {
             val done = mutableSetOf<String>()
-            val warmed = mutableSetOf<String>()
+            val warmed: MutableSet<String> = ConcurrentHashMap.newKeySet()
             combine(transfers.window, open, ::Pair).distinctUntilChanged().collectLatest { (window, allowed) ->
                 val requests = window.requests
                 val keys = requests.map { it.transferKey }.toSet()
@@ -39,13 +40,18 @@ internal class FeedVideoLookahead(
                 delay(FEED_VIDEO_LOOKAHEAD_SETTLE_MS)
                 if (!allowed) {
                     requests.asSequence().filter { isHttpVideoLocation(it.location) }.take(FEED_VIDEO_WARM_CARDS)
-                        .filter { it.transferKey !in done && warmed.add(it.transferKey) }
-                        .forEach(transfers::warmNextRow)
+                        .filter { (!it.usesSharedCache() || it.transferKey !in done) && warmed.add(it.transferKey) }
+                        .forEach { request ->
+                            transfers.scope.launch {
+                                if (!transfers.warmNextRow(request)) warmed.remove(request.transferKey)
+                            }
+                        }
                     return@collectLatest
                 }
                 for (request in requests) {
                     val key = request.transferKey
                     if (key in done || !isHttpVideoLocation(request.location)) continue
+                    if (key in warmed && !request.usesSharedCache()) continue
                     val result = runCatchingPreservingCancellation {
                         admission.admitted(role) { transfers.lookAhead(request) }
                     }

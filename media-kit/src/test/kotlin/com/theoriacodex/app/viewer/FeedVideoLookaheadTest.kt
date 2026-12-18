@@ -104,6 +104,28 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1", "clip_2", "clip_3", "clip_4"), feed.warmed)
     }
 
+    @Test fun `a warm-up that did not go out is tried again, and a fling cancels the ones in flight (ADR 0302)`() = runTest {
+        val feed = FakeFeed(this, holdWarmUps = true)
+        feed.idle.value = false
+        feed.metered.value = true
+        runCurrent()
+        feed.grid.adjacent(clips(1, 2))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        assertTrue(feed.warmed.isEmpty())
+
+        feed.metered.value = false
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        assertEquals(listOf("clip_1", "clip_2"), feed.running)
+
+        feed.grid.adjacent(emptyList())
+        runCurrent()
+        assertTrue(feed.running.isEmpty())
+
+        feed.grid.adjacent(clips(1, 2))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        assertEquals(listOf("clip_1", "clip_2"), feed.running)
+    }
+
     @Test fun `no next-row warm-up starts on a metered network or for a feed that is gone (ADR 0302)`() = runTest {
         val feed = FakeFeed(this)
         feed.idle.value = false
@@ -125,9 +147,14 @@ class FeedVideoLookaheadTest {
             val open = mutableSetOf<String>()
             var covered = false
             var shown = true
+            var window = emptyList<String>()
             repeat(RANDOM_STEPS) { step ->
                 when (random.nextInt(8)) {
-                    0 -> random.nextInt(1, 5).let { first -> feed.grid.adjacent(clips(*IntArray(random.nextInt(5)) { first + it })) }
+                    0 -> random.nextInt(1, 5).let { first ->
+                        val next = clips(*IntArray(random.nextInt(5)) { first + it })
+                        window = next.map { it.name }
+                        feed.grid.adjacent(next)
+                    }
                     1 -> feed.idle.value = !feed.idle.value
                     2 -> feed.metered.value = !feed.metered.value
                     3 -> { covered = !covered; feed.transfers.viewer(route = covered) }
@@ -144,6 +171,7 @@ class FeedVideoLookaheadTest {
                 if (feed.metered.value || covered || !shown) assertEquals(context, emptyList<String>(), feed.running)
                 assertEquals(context, emptyList<String>(), feed.running.filter { it in open })
                 assertEquals(context, feed.running.distinct(), feed.running)
+                assertEquals(context, emptyList<String>(), feed.running.filterNot { it in window })
             }
             feed.grid.hide()
             runCurrent()
