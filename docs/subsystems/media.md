@@ -204,6 +204,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   log writes, reads and clears on one thread.
 - Speculative video transfers run in the infrastructure's scope and end with the demand for them; the newest grid on
   screen decides what they fetch. `ViewerLoadControl` state lives on its player's playback thread.
+- A network read that blocks a thread under a coroutine cancels its OkHttp call when cancelled. [0346](../adr/0346-blocking-reads-cancel-their-calls.md)
 
 ## Saved data
 
@@ -219,13 +220,12 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Also decided in records linked above: IPv6 memory and stalled-page rescue [0102](../adr/0102-app-http-clients.md);
   start buffer, scrubbing and separate audio [0119](../adr/0119-video-player-tuning.md); stream types and subtitle
   sniffing [0116](../adr/0116-stream-playback-requests.md)
-- Tests: the loopback stream fixture and playback errors in journeys
-  [0109](../adr/0109-media-kit-device-and-fixture-tests.md)
+- Tests: the loopback stream fixture and playback errors in journeys [0109](../adr/0109-media-kit-device-and-fixture-tests.md)
 
 ## Code map
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/network/`: `AppHttpClients`, `warmRecentHosts`, `ConnectionMemory`,
-  `StalledPageRescue`
+  `StalledPageRescue`, `withCancellableCalls`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/`: `NetworkMonitor`, `isMediaNetworkMetered`,
   `previewMediaDeliveryPlan`, `mediaDeliveryPlan`, `MediaCacheMaintenance`, `UndecodableImageEviction`,
   `MediaDurationCoordinator`, `FileBackedGifDecoder`, `PreparedGifFiles`, `AnimatedWebPDecoder`
