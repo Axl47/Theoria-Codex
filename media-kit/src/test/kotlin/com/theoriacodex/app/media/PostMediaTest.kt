@@ -280,7 +280,9 @@ class PostMediaTest {
     fun `an animated preview that names a thumbnail paints the thumbnail first, then upgrades to the animation (ADR 0105)`() {
         val animated = ref("a.webp", "image/webp").copy(
             isAnimated = true,
-            fallbackUrls = listOf("https://example.test/a.webp", "https://mirror.test/a.webp", "https://example.test/a.avif"),
+            fallbackUrls = listOf(
+                "https://example.test/a.webp", "https://mirror.test/a.webp", "https://example.test/a.gif", "https://example.test/a.avif",
+            ),
             thumbnailUrl = "https://tn.test/webpbigtn/a.webp",
         )
         val sparseCard = post(SourceKey.HITOMI, animated).copy(preview = animated, full = null, media = emptyList())
@@ -292,10 +294,11 @@ class PostMediaTest {
                 "https://tn.test/webpbigtn/a.webp" to MediaDeliveryActivation.PRIMARY,
                 "https://example.test/a.webp" to MediaDeliveryActivation.ANIMATION_UPGRADE,
                 "https://mirror.test/a.webp" to MediaDeliveryActivation.ANIMATION_UPGRADE,
+                "https://example.test/a.gif" to MediaDeliveryActivation.ANIMATION_UPGRADE,
             ),
             plan.candidates.map { it.location to it.activation },
         )
-        assertEquals(listOf(1, 2), plan.upgradeIndicesAfter(0))
+        assertEquals(listOf(1, 2, 3), plan.upgradeIndicesAfter(0))
         val saved = sparseCard.copy(preview = animated.copy(localPath = "/saved/a.webp"))
         assertEquals(MediaDeliveryActivation.PRIMARY, previewMediaDeliveryPlan(saved).primary?.activation)
         assertEquals("/saved/a.webp", previewMediaDeliveryPlan(saved).primary?.location)

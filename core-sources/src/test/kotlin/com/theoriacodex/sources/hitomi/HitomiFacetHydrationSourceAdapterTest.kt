@@ -232,6 +232,25 @@ internal class HitomiFacetHydrationSourceAdapterTest : HitomiSourceAdapterTestFi
     }
 
     @Test
+    fun `an animated cover's thumbnail survives media recovery (ADR 0105)`() = runTest {
+        val config = fixture("gg-shape.js")
+        val http = RoutingHitomiHttpClient().apply {
+            textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = config
+            galleryBodies[4_042_375] = fixture("gallery-4042375.js").replace("\"name\":\"01.webp\"", "\"name\":\"01.GIF\"")
+        }
+        val adapter = HitomiSourceAdapter(httpClient = http, mediaUrlResolver = HitomiMediaUrlResolver(http))
+        val post = requireNotNull(adapter.resolvePost(PostId(SourceKey.HITOMI, "4042375")))
+
+        http.textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = config.replace("1783681201/", "1783689999/")
+        val recovered = requireNotNull(adapter.recoverPostMedia(post, post.preview))
+
+        assertTrue(recovered.preview.isAnimated)
+        assertTrue(recovered.preview.fallbackUrls.any { it.contains("/1783689999/") })
+        assertTrue(recovered.preview.thumbnailUrl.orEmpty().contains("tn.gold-usergeneratedcontent.net/webpbigtn/"))
+        assertEquals(post.preview.thumbnailUrl, recovered.preview.thumbnailUrl)
+    }
+
+    @Test
     fun `smallest typed include drives popular range intersection and exclusions`() = runTest {
         val artistAutocomplete = HitomiProtocol.autocompleteUrl("artist", "najar")
         val typeAutocomplete = HitomiProtocol.autocompleteUrl("type", "artistcg")

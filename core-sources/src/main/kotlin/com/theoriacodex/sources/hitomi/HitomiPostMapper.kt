@@ -93,6 +93,12 @@ internal class HitomiPostMapper(
         return hitomiThumbnailUrls(file.hash, primaryShard, rendition)
     }
 
+    private fun refreshedThumbnail(old: String, hash: String, candidates: List<HitomiMediaCandidate>): String {
+        val rendition = HitomiThumbnail.entries.firstOrNull { "/${it.directory}/" in old } ?: return old
+        val primaryShard = candidates.firstOrNull { !it.isAlternateShard }?.shard ?: return old
+        return hitomiThumbnailUrls(hash, primaryShard, rendition).firstOrNull() ?: old
+    }
+
     private fun ImageRef.thumbnailFirst(thumbnails: List<String>): ImageRef {
         val thumbnail = thumbnails.firstOrNull() ?: return this
         return copy(
@@ -209,6 +215,7 @@ internal class HitomiPostMapper(
                 url = refCandidates.first().url,
                 mime = refCandidates.first().mime,
                 fallbackUrls = refCandidates.map(HitomiMediaCandidate::url).distinct(),
+                thumbnailUrl = ref.thumbnailUrl?.let { old -> refreshedThumbnail(old, identity.hash, refreshedCandidates) },
             ).thumbnailFirst(thumbnails)
         }
 

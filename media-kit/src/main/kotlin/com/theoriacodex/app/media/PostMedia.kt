@@ -157,6 +157,7 @@ fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     }
     val refs = buildList {
         preferred?.let(::add)
+        if (stillPoster != null) chosen?.let(::add)
         add(post.preview)
         post.full?.let(::add)
         post.media.firstOrNull()?.let(::add)
