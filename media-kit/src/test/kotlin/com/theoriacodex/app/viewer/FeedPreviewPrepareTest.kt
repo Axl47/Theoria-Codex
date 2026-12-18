@@ -5,6 +5,7 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlaybackException
@@ -28,6 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -55,6 +57,55 @@ class FeedPreviewPrepareTest {
         assertEquals(1, moving.preparedCount())
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FEED_PREVIEW_PREPARE_SPACING_MS))
         assertEquals(2, moving.preparedCount())
+    }
+
+    @Test
+    fun `a stopped player prepared later times its start from the demand noted at its lease (ADR 0262)`() {
+        val path = fixtureFile("stopped_paced.mov")
+        val first = feed.acquire(path, emptyMap(), paced = false)
+        awaitReady(first.player)
+        feed.stopForViewer()
+        feed.recycle(first, retainBinding = true)
+        shadowOf(Looper.getMainLooper()).idle()
+        val seen = MediaTimings.log.snapshot().toSet()
+
+        val second = feed.acquire(path, emptyMap(), paced = true)
+        assertSame(first.player, second.player)
+        second.player.noteMediaDemand(demandedAtMs = SystemClock.elapsedRealtime())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(PREPARE_WAIT_MS))
+        shadowOf(Looper.getMainLooper()).idle()
+        awaitReady(second.player)
+        feed.stopForViewer()
+
+        val event = MediaTimings.log.snapshot().single { it !in seen }.event
+        assertTrue("$event", checkNotNull(event.loadedMs) >= PREPARE_WAIT_MS)
+    }
+
+    @Test
+    fun `a demand dropped by a pause does not count against the start after it (ADR 0262)`() {
+        val path = fixtureFile("stopped_interrupted.mov")
+        val first = feed.acquire(path, emptyMap(), paced = false)
+        awaitReady(first.player)
+        feed.stopForViewer()
+        feed.recycle(first, retainBinding = true)
+        shadowOf(Looper.getMainLooper()).idle()
+        val seen = MediaTimings.log.snapshot().toSet()
+
+        val second = feed.acquire(path, emptyMap(), paced = true)
+        second.player.noteMediaDemand(demandedAtMs = SystemClock.elapsedRealtime())
+        second.player.play()
+        feed.stopForViewer()
+        second.player.pause()
+        ShadowSystemClock.advanceBy(Duration.ofMillis(PREPARE_WAIT_MS))
+        second.player.noteMediaDemand(demandedAtMs = SystemClock.elapsedRealtime())
+        second.player.play()
+        feed.resume(second)
+        shadowOf(Looper.getMainLooper()).idle()
+        awaitReady(second.player)
+        feed.stopForViewer()
+
+        val event = MediaTimings.log.snapshot().single { it !in seen }.event
+        assertTrue("$event", checkNotNull(event.loadedMs) < PREPARE_WAIT_MS)
     }
 
     @Test
@@ -294,4 +345,8 @@ class FeedPreviewPrepareTest {
     }
 
     private fun List<VideoPlayerLease>.preparedCount() = count { it.player.playbackState != Player.STATE_IDLE || it.player.playerError != null }
+
+    private companion object {
+        const val PREPARE_WAIT_MS = 4_000L
+    }
 }

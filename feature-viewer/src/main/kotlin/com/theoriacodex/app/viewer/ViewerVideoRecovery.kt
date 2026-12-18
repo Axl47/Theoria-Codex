@@ -118,7 +118,7 @@ internal class ViewerVideoRecovery(
     private fun playerError(error: ViewerRecoveryEvent.PlayerError): ViewerRecoveryDecision {
         val attempts = attempts
         return when {
-            error.errorCode in DECODER_ERRORS && !retriedDecoder -> ViewerRecoveryDecision.RetryInPlace.also { retriedDecoder = true }
+            isRetryableDecoderError(error.errorCode) && !retriedDecoder -> ViewerRecoveryDecision.RetryInPlace.also { retriedDecoder = true }
             attempts == null -> ViewerRecoveryDecision.Fail
             error.errorCode.renewable() && (attempts.played || linksOld) && attempts.askSpentAtMs == null ->
                 ViewerRecoveryDecision.AskForFreshLinks.also { attempts.askSpentAtMs = error.positionMs }
@@ -138,15 +138,6 @@ internal class ViewerVideoRecovery(
     }
 
     private companion object {
-        val DECODER_ERRORS = setOf(
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
-            PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED,
-            PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED,
-        )
-
         fun Int.renewable() = this in 2_000..3_999 && this != PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED
     }
 }

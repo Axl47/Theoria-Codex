@@ -154,10 +154,7 @@ class PixivUgoiraClient constructor(
     private suspend fun sampledSpoolArchive(postId: String, count: Int, sizePx: Int): List<Bitmap>? {
         val metadata = metadataStore.storedMetadata(postId) ?: return null
         return spool.openIfComplete(ugoiraArchiveRequest(metadata.zipUrl, accessToken = "")) { lease ->
-            lease.discardingDamage { file ->
-                checkStructure(file, metadata.frames)
-                sampleUgoiraFrames(file, metadata.frames, count, sizePx, verify = true)
-            }
+            lease.discardingDamage { file -> sampleUgoiraFrames(file, metadata.frames, count, sizePx, verify = true) }
         }
     }
 
@@ -169,7 +166,6 @@ class PixivUgoiraClient constructor(
             withTimeoutOrNull(operationTimeoutMs) { budgeted.downloadZipWithRetry(metadata.zipUrl, tokens, temporary) }
                 ?: throw IOException("Pixiv animation download timed out")
             if (temporary.length() > budget.maxBytes) throw UgoiraArchiveTooLarge()
-            if (!isStructurallyValidArchive(temporary, metadata.frames)) throw InvalidUgoiraArchive()
             return try {
                 sampleUgoiraFrames(temporary, metadata.frames, count, sizePx, verify = true)
             } catch (_: IOException) {
@@ -375,10 +371,8 @@ class PixivUgoiraClient constructor(
         throw if (origin == SpoolOrigin.COMPLETE) CachedArchiveInvalid(damaged) else damaged
     }
 
-    private suspend fun openCompleteArchive(file: File, frames: List<UgoiraFrameSpec>): CompleteUgoiraFrames {
-        checkStructure(file, frames)
-        return ZipFileUgoiraFrames(file, verify = true)
-    }
+    private fun openCompleteArchive(file: File, frames: List<UgoiraFrameSpec>): CompleteUgoiraFrames =
+        ZipFileUgoiraFrames(openCheckedUgoiraZip(file, frames), verify = true)
 
     private suspend fun <T> SpoolLease.discardingDamage(block: suspend (File) -> T): T {
         val file = awaitComplete()
@@ -399,9 +393,11 @@ class PixivUgoiraClient constructor(
     ): T {
         val (metadata, initialTokens) = archiveMetadata(postId, role)
         val key = archiveKey(metadata.zipUrl)
-        synchronized(metadataLock) { openArchives.merge(key, 1, Int::plus) }
         try {
-            synchronized(metadataLock) { metadataStore.persistMetadata(postId, metadata) }
+            synchronized(metadataLock) {
+                openArchives.merge(key, 1, Int::plus)
+                metadataStore.persistMetadata(postId, metadata)
+            }
             return openArchive(metadata, initialTokens, role, hold, block)
         } finally {
             synchronized(metadataLock) { openArchives.computeIfPresent(key) { _, count -> (count - 1).takeIf { it > 0 } } }

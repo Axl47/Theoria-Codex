@@ -249,6 +249,7 @@ class TheoriaMacrobenchmark {
                 fixtureMemoryUsageMetric(),
                 countMetric(TRACE_VIEWER_PREPARE, "viewerPrepare"),
                 countMetric(TRACE_MEDIA_LOAD, "mediaLoad"),
+                countMetric("TheoriaStatisticsWrite", "statisticsWrite"),
             ),
             compilationMode = COMPILATION_MODE,
             startupMode = null,
@@ -260,6 +261,7 @@ class TheoriaMacrobenchmark {
             },
         ) {
             device.completeViewerSwipes(AGED_VIEWER_PAGE_COUNT)
+            device.requireWatchedPosts(AGED_VIEWER_PAGE_COUNT)
         }
     }
 

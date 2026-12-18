@@ -5,18 +5,8 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.viewer.state.ViewerPageState
-import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
+import com.theoriacodex.app.viewer.state.hasPendingGalleryMedia
 import kotlin.math.abs
-
-internal fun ViewerPageState.hasPendingGalleryMedia(): Boolean {
-    if (resolution.status == ViewerResolutionStatus.RESOLVED ||
-        resolution.status == ViewerResolutionStatus.NOT_REQUIRED
-    ) return false
-    return (post.galleryLengthUnknown && post.media.isEmpty() && post.full == null) || (post.mediaCount ?: 0) > media.size
-}
-
-internal fun ViewerPageState.loadingGalleryMedia(): Boolean =
-    resolution.status != ViewerResolutionStatus.FAILED && hasPendingGalleryMedia()
 
 internal fun ViewerPageState.swipeMediaCount(): Int {
     return if (hasPendingGalleryMedia()) maxOf(media.size, post.mediaCount ?: 2) else media.size

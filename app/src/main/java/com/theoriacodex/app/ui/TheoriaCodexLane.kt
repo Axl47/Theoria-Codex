@@ -35,16 +35,20 @@ internal class CodexLaneLauncher(
     private val job = SoleJob(scope)
 
     fun launch(request: CodexLaneRequest) = job.launchReplacing {
+        var excluded = false
         val seed = runCatchingPreservingCancellation {
             val enabled = enabledSources()
-            codexLaneSeed(
-                request.profileId, request.codexId, request.name, request.displayed ?: storedPosts(request.codexId),
-                enabled, enabled.filterTo(mutableSetOf()) { it.id in request.selectedSourceIds },
-            )
+            val posts = request.displayed ?: storedPosts(request.codexId)
+            fun seed(sources: Collection<SourceKey>, selected: Set<SourceKey>) =
+                codexLaneSeed(request.profileId, request.codexId, request.name, posts, sources, selected)
+            seed(enabled, enabled.filterTo(mutableSetOf()) { it.id in request.selectedSourceIds })
+                .also { excluded = it == null && seed(posts.map { post -> post.id.source }.distinct(), emptySet()) != null }
         }.getOrNull()
         ensureActive()
         if (activeProfileId() != request.profileId) return@launchReplacing
-        if (seed == null) return@launchReplacing toast("Not enough tags to match")
+        if (seed == null) {
+            return@launchReplacing toast(if (excluded) "This Codex's sources are off in For You" else "Not enough tags to match")
+        }
         publish(seed)
         showForYou()
     }

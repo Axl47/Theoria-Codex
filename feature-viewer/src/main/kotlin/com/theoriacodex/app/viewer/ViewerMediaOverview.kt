@@ -53,6 +53,7 @@ import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.mediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerPageState
+import com.theoriacodex.app.viewer.state.hasPendingGalleryMedia
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId

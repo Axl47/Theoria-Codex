@@ -329,6 +329,17 @@ class ForYouDeckScreenTest {
         assertEquals(1, counter.count(FEED_POST_CARD))
     }
 
+    @Test fun `a lane set to Show less says so on its Filters chip, apart from a cooled one`() {
+        val owner = render()
+        repeat(6) { decide(if (it % 2 == 1) "Skip" else "Like") }
+        compose.runOnIdle { owner.showLess(laneId("fog")) }
+        compose.onNodeWithTag(FOR_YOU_FILTERS_TAG).performClick()
+
+        fun chip(label: String) = compose.onNodeWithTag("$FOR_YOU_MIX_LANE_TAG_PREFIX${laneId(label)}")
+        chip("fog").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Showing less"))
+        chip("sea").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Cooled"))
+    }
+
     @Test fun `Filters lists the Mix's lanes, dims one cooled by skips until Reset, and a tap focuses it in place (ADR 0134)`() {
         trails.tag = listOf(testPost(DECK_SOURCE, "t-1"))
         val owner = render()
