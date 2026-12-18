@@ -45,7 +45,7 @@ One failing host cannot stall other features, and one hidden browser serves all 
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/custom/CustomSiteHttpClient.kt`: `sendTracked`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/custom/SiteProber.kt`: `probe`, `unclaimedResult`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/custom/Families.kt`: `verifyWithAdapter`, `MoebooruSignature`
-- `core-sources/src/main/kotlin/com/theoriacodex/sources/custom/ProbeEvidence.kt`: `unclaimed`, `probeFailureOf`
+- `core-sources/src/main/kotlin/com/theoriacodex/sources/custom/ProbeEvidence.kt`: `probeFailureOf`
 - `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `customSites`
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `hostOutages`, `challengeBrowsers`, `httpClients`, `siteCookieBridge`
 
