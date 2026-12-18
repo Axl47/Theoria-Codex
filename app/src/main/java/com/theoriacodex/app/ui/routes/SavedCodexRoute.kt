@@ -212,8 +212,6 @@ private fun SavedCodexSection(
             .sortedByDescending { it.standsForUnread(news, represents) }
     }
     SideEffect { owner.onFilterChanged(!filters.animatedDurationRange.isFullRange || sort.usesDuration) }
-    val cardWidth = POST_SHELF_CARD_WIDTH
-    val rowHeight = cardWidth / POST_SHELF_MEDIA_ASPECT_RATIO
     val row = rememberLazyListState()
     DurationRouteEnvironmentEffect({ parentScrolling() || row.isScrollInProgress }, owner::onEnvironmentChanged)
     LaunchedEffect(liveOwner) { liveOwner?.let(actions.registerLive) }
@@ -245,15 +243,13 @@ private fun SavedCodexSection(
             countSuffix = savedCodexCountSuffix(id, count),
             onMore = openActions,
             highlight = newPostsLabel(news.size), onSwipe = swipeNew) {
-            LazyRow(state = row, modifier = Modifier.height(rowHeight), contentPadding = PaddingValues(horizontal = 16.dp),
+            LazyRow(state = row, modifier = Modifier.height(POST_SHELF_CARD_WIDTH / POST_SHELF_MEDIA_ASPECT_RATIO), contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(posts, key = { _, post -> "${post.id.source.id}:${post.id.sourcePostId}" }) { index, post ->
-                    Box(Modifier.width(cardWidth)) {
+                    Box(Modifier.width(POST_SHELF_CARD_WIDTH)) {
                         FeedPostCard(post = post, environment = cards,
-                            onClick = {
-                                liveOwner?.keptScrolled()
-                                actions.openViewer(posts, index, filters.visibility())
-                            }, onLongPress = { menuPost = post },
+                            onClick = { liveOwner?.keptScrolled(); actions.openViewer(posts, index, filters.visibility()) },
+                            onLongPress = { menuPost = post },
                             showSourceBadge = true, showTitle = false,
                             mediaAspectRatio = POST_SHELF_MEDIA_ASPECT_RATIO)
                     }
