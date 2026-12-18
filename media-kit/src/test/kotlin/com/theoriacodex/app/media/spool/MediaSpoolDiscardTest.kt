@@ -114,6 +114,40 @@ class MediaSpoolDiscardTest {
     }
 
     @Test
+    fun `a download that fails after the last byte of its GIF stays readable for its open reader while the next open replaces it (ADR 0237)`() = spoolTest {
+        val trailed = gif(SMALL, seed = 1).also { it[it.lastIndex] = GIF_TRAILER }
+        val host = ScriptedMediaHost(trailed + ByteArray(SMALL), acceptsRanges = false).apply { truncateAt = SMALL }
+        val directory = temporary.newFolder()
+        val spool = spool(host, directory)
+        val leased = CompletableDeferred<SpoolLease>()
+        val release = CompletableDeferred<Unit>()
+        val reader = scope.async {
+            spool.open(request, AdmissionRole.ACTIVE) { lease ->
+                assertTrue(runCatching { lease.awaitComplete() }.exceptionOrNull() is SpoolFailure)
+                leased.complete(lease)
+                release.await()
+            }
+        }
+        val lease = leased.await()
+        assertEquals(SMALL.toLong(), lease.view.contiguousPrefix)
+        host.bytes = repaired
+        host.truncateAt = null
+
+        val replacement = spool.open(request, AdmissionRole.ACTIVE) { next ->
+            assertEquals(SpoolOrigin.STARTED, next.origin)
+            next.awaitComplete()
+        }
+
+        assertArrayEquals(repaired, replacement.readBytes())
+        assertArrayEquals(trailed, ByteArray(SMALL).also { lease.read(lease.view, 0, it) })
+        val part = lease.entry.part(lease.view.transferId)
+        release.complete(Unit)
+        reader.await()
+        until { !part.exists() }
+        assertEquals(listOf(replacement.name), directory.list().orEmpty().toList())
+    }
+
+    @Test
     fun `discarding a running download ends it for its readers, restarts from byte 0 beside the doomed part, never resumes that part and deletes it at the last close (ADR 0237)`() =
         spoolTest {
             val host = ScriptedMediaHost(gif(MIB), bytesPerSecond = PACED_BYTES_PER_S)
@@ -585,6 +619,7 @@ class MediaSpoolDiscardTest {
 
     private companion object {
         const val SMALL = 4_000
+        const val GIF_TRAILER = ';'.code.toByte()
         const val MIB = 1024 * 1024
         const val PACED_BYTES_PER_S = 1_000_000L
         const val STALL_MS = 10_000L
