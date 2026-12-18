@@ -20,7 +20,7 @@ import org.junit.Test
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class SavedSearchEditViewModelTest : SearchViewModelTestFixture() {
     private fun query(tag: String, source: SourceKey = SourceKey.PIXIV) =
-        Query(QueryMode.Source(source), listOf(tag), emptyList(), SortMode.NEWEST, null, null)
+        Query(QueryMode.Source(source), listOf(tag), emptyList(), SortMode.NEWEST, null)
 
     @Test fun `editing a saved search loads it as the draft, so the search on screen is pending until it runs (ADR 0218)`() =
         runTest(mainDispatcherRule.dispatcher) {
@@ -59,7 +59,7 @@ internal class SavedSearchEditViewModelTest : SearchViewModelTestFixture() {
         runTest(mainDispatcherRule.dispatcher) {
             val owner = viewModel(ViewModelSearchAdapter(), additionalAdapters = listOf(ViewModelSearchAdapter(SourceKey.AIBOORU)))
             restore(owner)
-            val query = Query(QueryMode.Unified, listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+            val query = Query(QueryMode.Unified, listOf("landscape"), emptyList(), SortMode.NEWEST, null)
             val scope = SearchSourceScope.fromSources(listOf(SourceKey.PIXIV, SourceKey.AIBOORU, SourceKey.GELBOORU))
             owner.onAction(SearchAction.EditSavedSearch("evening", query, scope))
             advanceUntilIdle()

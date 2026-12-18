@@ -25,6 +25,7 @@ internal fun viewerRendererEvents(
         onAction(ViewerAction.MediaFailed(it, ViewerMediaError.Recoverable(key, message), generation))
     } },
     onReady = { session?.let { onAction(ViewerAction.MediaReady(it, key, generation)) } },
+    onPreviewFallbackReady = { session?.let { onAction(ViewerAction.MediaReady(it, key, generation, previewFallback = true)) } },
     onLoading = { session?.let { onAction(ViewerAction.MediaReady(it, key, generation, ready = false)) } },
     onDurationKnown = { durationMs ->
         session?.let { onAction(ViewerAction.DurationKnown(it, key, generation, durationMs)) }

@@ -32,7 +32,7 @@ class UgoiraMp4ExportTest {
         val playback = UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50), UgoiraFrame(bitmap, 50)))
         var checks = 0
         val result = FileOutputStream(temp.newFile("cancelled.mp4")).use { stream ->
-            runCatching { encodeUgoiraMp4(playback.frames.asSequence(), stream.fd) { checks++; throw CancellationException("cancelled") } }
+            runCatching { encodeUgoiraMp4({ borrow -> playback.frames.forEach(borrow) }, stream.fd) { checks++; throw CancellationException("cancelled") } }
         }
         assertTrue(result.exceptionOrNull() is CancellationException)
         assertEquals(1, checks)

@@ -247,7 +247,7 @@ class DanbooruSourceAdapterTest {
     fun `guests keep two terms, a ranked sort spends one, and animated falls back to the free filetype term (ADR 0041)`() {
         val capabilities = danbooru(FakeHttpClient()).capabilities
         fun animated(vararg tags: String, sort: SortMode = SortMode.NEWEST) =
-            Query(QueryMode.Source(SourceKey.DANBOORU), tags.toList(), emptyList(), sort, null, null)
+            Query(QueryMode.Source(SourceKey.DANBOORU), tags.toList(), emptyList(), sort, null)
                 .copy(media = MediaFilter.ANIMATED).withMediaTerms(capabilities).includeTags
 
         assertEquals(listOf("cat", "animated"), animated("cat"))
@@ -284,7 +284,6 @@ class DanbooruSourceAdapterTest {
         excludeTags = listOf("comic"),
         sort = sort,
         dateRange = null,
-        minScore = null,
     )
 
     private companion object {

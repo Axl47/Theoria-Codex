@@ -161,7 +161,6 @@ class NhentaiSourceAdapter(
                 excludeTerms = emptyList(),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = pageToken,
         )

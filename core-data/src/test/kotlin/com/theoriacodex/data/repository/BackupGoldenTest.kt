@@ -173,7 +173,7 @@ internal fun goldenBackup(): ProfileBackup {
     val codex = Codex("legacy-codex", "Cats & Dogs <fav> = 'best'", 2L, listOf(CodexAutomaticTag(SourceKey.PIXIV, tricky)))
     val terms = listOf(SearchTerm("cat"), SearchTerm(tricky))
     val search = RecentSearchEntry(
-        Query(QueryMode.Source(SourceKey.PIXIV), terms, emptyList(), SortMode.NEWEST, null, null, listOf(SearchTermGroup(terms))),
+        Query(QueryMode.Source(SourceKey.PIXIV), terms, emptyList(), SortMode.NEWEST, null, listOf(SearchTermGroup(terms))),
         "search-hash", 5L,
     )
     val address = (SiteAddress.parse("safebooru.org") as SiteAddressParse.Valid).address
