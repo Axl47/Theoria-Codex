@@ -27,7 +27,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 interface CodexRepository {
-    suspend fun releaseOrphanedPosts() = Unit
     fun observeCodices(): Flow<List<Codex>>
     fun observeCodex(codexId: String): Flow<Codex?>
     suspend fun ensureCodex(codexId: String, name: String): Codex
@@ -57,6 +56,7 @@ interface CodexRepository {
         }
     fun observeLibrary(scope: LibraryScope): Flow<List<LibraryPost>> = observeLibrarySnapshot(scope).map { it.posts }.distinctUntilChanged()
     fun releaseLibrarySnapshot() = Unit
+    suspend fun releaseOrphanedPosts() = Unit
     suspend fun getPost(postId: com.theoriacodex.domain.model.PostId): Post?
     suspend fun addItems(codexId: String, posts: List<Post>): Int
     suspend fun addItem(codexId: String, post: Post) {

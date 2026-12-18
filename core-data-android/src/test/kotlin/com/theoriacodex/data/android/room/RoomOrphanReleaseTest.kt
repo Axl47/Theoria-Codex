@@ -88,6 +88,20 @@ class RoomOrphanReleaseTest {
                 recents.removeWatchedPost(post("p").id, entry.section)
                 suspend { recents.restoreEntries(watchedPosts = listOf(entry)) }
             },
+            {
+                record(post("p"))
+                sign(post("p"))
+                val entries = recents.observeWatchedPosts().first()
+                recents.clearWatchedPosts(entries.single().section)
+                suspend { recents.restoreEntries(watchedPosts = entries) }
+            },
+            {
+                record(post("p"))
+                sign(post("p"))
+                val entries = recents.observeWatchedPosts().first()
+                recents.clearAll()
+                suspend { recents.restoreEntries(watchedPosts = entries) }
+            },
         )
         removals.forEachIndexed { index, remove ->
             listOf(true, false).forEach { undone ->
@@ -138,9 +152,12 @@ class RoomOrphanReleaseTest {
         assertFalse(repository.hasLibraryData(SourceKey.PIXIV))
     }
 
-    @Test fun `a sweep running beside saves never drops a saved post (ADR 0016)`() = runTest {
+    @Test fun `a sweep running beside saves of removed posts never drops one (ADR 0016)`() = runTest {
         repository.ensureCodex("kept", "Kept")
         val saved = List(60) { post("saved-$it") }
+        repository.addItems("kept", saved)
+        repository.removeItems("kept", saved.map { it.id }.toSet())
+        relaunchApp()
         coroutineScope {
             saved.forEach { post ->
                 launch(Dispatchers.IO) { repository.addItems("kept", listOf(post)) }

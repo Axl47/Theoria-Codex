@@ -355,7 +355,7 @@ class RoomCodexLikesRepositoryTest {
     }
 
     @Test
-    fun `undoing Likes clear fills a payload recreated sparsely after the clear`() = runTest {
+    fun `undoing Likes clear keeps the full payload across a sparse save`() = runTest {
         val repository = repository()
         val liked = post("liked")
         val other = repository.createCodex("Other")

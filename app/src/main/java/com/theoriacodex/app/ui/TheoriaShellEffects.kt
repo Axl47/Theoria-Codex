@@ -80,7 +80,7 @@ internal fun ShellStartupEffects(shell: TheoriaShell) {
     LaunchedEffect(shell.owners.settings) { shell.owners.settings.onAction(SettingsAction.RefreshAccounts) }
     AfterFirstFrame(shell.container) {
         shell.container.applicationScope.launch {
-            runCatchingPreservingCancellation { shell.data.releaseOrphanedPostsOnce() }
+            runCatchingPreservingCancellation { shell.data.codexRepository.releaseOrphanedPosts() }
                 .onFailure { Diagnostics.report("library", "Removed posts could not be released", it) }
         }
     }
