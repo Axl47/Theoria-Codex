@@ -86,6 +86,7 @@
 
 ### Fixed
 
+- Play and More like this on a Codex that can't be read now say so, instead of doing nothing or saying it lacks tags.
 - When your Library can't be read, the Library and Smart Codices say so instead of looking empty, and show your posts again as soon as a retry reads them, without restarting the app.
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
 - Video lengths and Library picture tagging stop asking a site that answered "too many requests" until its wait is over; tagging picks those videos up afterwards without counting them as failed.
