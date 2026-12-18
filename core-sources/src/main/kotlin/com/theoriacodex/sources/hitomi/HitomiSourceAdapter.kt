@@ -44,6 +44,7 @@ class HitomiSourceAdapter(
     private val hydrationConcurrency: Int = DEFAULT_HYDRATION_CONCURRENCY,
     globalIndexCacheMaxBytes: Long = HitomiGlobalIndexCache.DEFAULT_MAX_BYTES,
     membershipCacheMaxBytes: Long = DEFAULT_MEMBERSHIP_CACHE_BYTES,
+    membershipNowMillis: () -> Long = System::currentTimeMillis,
     randomSnapshotCacheMaxBytes: Long = HitomiRandomSnapshotCache.DEFAULT_MAX_BYTES,
     randomSnapshotReuseTtlMillis: Long = HitomiRandomSnapshotCache.DEFAULT_INITIAL_REUSE_TTL_MILLIS,
     randomSnapshotNowMillis: () -> Long = System::currentTimeMillis,
@@ -84,7 +85,7 @@ class HitomiSourceAdapter(
     )
     private val globalIndexCache = HitomiGlobalIndexCache(globalIndexCacheMaxBytes)
     private val queryCompiler = HitomiQueryCompiler(httpClient, globalIndexCache)
-    private val nozomiReader = HitomiNozomiReader(httpClient, knownSizeCacheMaxBytes, membershipCacheMaxBytes)
+    private val nozomiReader = HitomiNozomiReader(httpClient, knownSizeCacheMaxBytes, membershipCacheMaxBytes, membershipNowMillis)
     private val randomSnapshotCache = HitomiRandomSnapshotCache(
         maxBytes = randomSnapshotCacheMaxBytes,
         initialReuseTtlMillis = randomSnapshotReuseTtlMillis,

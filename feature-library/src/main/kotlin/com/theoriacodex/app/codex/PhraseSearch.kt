@@ -50,8 +50,8 @@ class PhraseSearch(
 private class RankedFor(val result: PhraseRank.Ranked?, val revision: Int, val posts: List<Post>) {
     fun keepingOnly(current: List<Post>): RankedFor {
         if (result == null) return this
-        val ids = current.mapTo(HashSet()) { it.id }
-        return RankedFor(result, revision, posts.filter { it.id in ids })
+        val byId = current.associateBy { it.id }
+        return RankedFor(result, revision, posts.mapNotNull { byId[it.id] })
     }
 }
 
