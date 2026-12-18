@@ -35,6 +35,8 @@ internal class GifBlockWalker(private val input: GifInput) {
         private set
     var delayPosition = 0L
         private set
+    var imagePosition = 0L
+        private set
     private var graphicControlLength = 0
     private val terminator = ByteArray(1)
     var transparentIndex = NO_TRANSPARENCY
@@ -144,7 +146,10 @@ internal class GifBlockWalker(private val input: GifInput) {
                 state = State.EXTENSION
                 null
             }
-            IMAGE_SEPARATOR -> readImageDescriptor()
+            IMAGE_SEPARATOR -> {
+                imagePosition = position
+                readImageDescriptor()
+            }
             TRAILER -> {
                 skip(1)
                 state = State.DONE

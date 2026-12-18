@@ -162,8 +162,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 - The streaming GIF decoder never reads past the committed byte count and allocates only within `GifLimits`; Movie only
   gets a file already walked under those limits. [0231](../adr/0231-streaming-gif-decoder.md)
-- The spool's finished file is a GIF's only stored copy. Delays are patched in place only in a finished file, before a
-  platform decoder reads it, and feed cards decode that file with the platform decoder so every card still autoplays.
+- The spool's finished file is a GIF's only stored copy, patched in place only when finished, before the platform
+  image decoder reads it (the Viewer's fallback re-times its bytes in memory), and feed cards decode it there so every card still autoplays.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0235](../adr/0235-gif-spool-fetcher-and-first-frame.md)
 - A Viewer GIF plays while it downloads, from the streamed player's frame 1; it reports readiness, length and completion
   only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md)
@@ -232,7 +232,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - `app-logic/src/main/kotlin/com/theoriacodex/app/media/`: `mediaKind`, `withVideoQuality`, `feedPreviewLocation`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/`: `MediaSpool.open`, `MediaSpool.clear`,
   `MediaSpool.discard`, `SpoolLease`, `SpoolState`, `SpoolView`, `SpoolTransfer`, `SpoolEntry.finish`, `spoolEvictions`,
-  `SpoolGifFetcher`, `awaitPreparedGif`, `prepareGif`, `SPOOL_STALL_MS`
+  `SpoolGifFetcher`, `awaitPreparedGif`, `SPOOL_STALL_MS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/admission/`: `MediaAdmission`, `MediaAdmission.shared`,
   `MediaAdmission.demand`, `AdmissionTransfer`, `AdmissionRole`, `MEDIA_ADMISSION_TURNS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/`: `StreamingGifDecoder`, `KotlinGifDecoder`,
