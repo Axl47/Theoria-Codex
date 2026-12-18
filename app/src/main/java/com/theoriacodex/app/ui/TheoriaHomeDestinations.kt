@@ -1,6 +1,7 @@
 package com.theoriacodex.app.ui
 
 import com.theoriacodex.app.ui.components.ProvideFeedMotion
+import com.theoriacodex.app.ui.components.ProvidePostActions
 import androidx.compose.runtime.CompositionLocalProvider
 import com.theoriacodex.app.series.SeriesTabDestination
 import android.widget.Toast
@@ -79,39 +80,40 @@ internal fun SearchDestination(shell: TheoriaShell, search: SearchScope = shell.
     val routes = shell.routes
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
         val fabRestoreState = shell.feedFabRestoreRegistry.state(SEARCH_FEED_FAB_CONTEXT) ?: return@BrowsingDestinationStateBoundary
-        SearchRoute(
-            initial = initial,
-            coordinator = shell.features.search,
-            relatedPostsLoader = shell.features.relatedPosts,
-            mediaDurationCoordinator = shell.features.mediaDurationCoordinator,
-            pixivUgoiraClient = shell.sources.pixivUgoiraClient,
-            config = searchRouteConfig(shell, state).copy(
-                omnibox = { rememberSearchOmniboxEntries(shell, state, search) },
-                newPosts = rememberNewPostsSeen(shell.data),
-            ),
-            fabRestoreState = fabRestoreState,
-            onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(SEARCH_FEED_FAB_CONTEXT, updated) },
-            callbacks = SearchRouteCallbacks(
-                onBack = if (initial != null) ({ shell.navController.popBackStack() }) else null,
-                onOpenSavedSearch = { shell.openSearch(it.search, scope = search) },
-                onPlaySavedSearch = { shell.playSavedSearch(it, search) },
-                onSaveSearch = shell.owners.savedSearches::save,
-                onUpdateSavedSearch = { saved, search -> shell.owners.savedSearches.update(saved.id, search) },
-                onManageSavedSearches = { shell.overlays.showSavedSearchManagement = true },
-                onOpenSourceAccounts = { shell.owners.settings.onAction(SettingsAction.OpenCustomSites) },
-                onSetSourceWeights = { sources, weights -> shell.owners.settings.onAction(SettingsAction.SetSourceWeights(sources, weights)) },
-                onOpenViewer = { effect -> shell.openSearchViewer(effect, search) },
-                onShowMessage = { message -> Toast.makeText(shell.appContext, message, Toast.LENGTH_SHORT).show() },
-                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.SEARCH, search)(post) },
-                onRequestSaveToCodex = { post ->
-                    shell.requestSaveToCodex(post, searchQuery = search.current?.state?.value?.query?.applied)
-                },
-                onAddFavoriteTag = shell.addFavoriteTags,
-                onRemoveFavoriteTag = shell.removeFavoriteTags,
-                onRenameFavoriteTag = shell.renameFavoriteTags,
-            ),
-            onOwnerAvailable = { owner -> routes.publishSearch(search, owner) },
-        )
+        ProvidePostActions(
+            toggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.SEARCH, search)(post) },
+            saveToCodex = { post -> shell.requestSaveToCodex(post, searchQuery = search.current?.state?.value?.query?.applied) },
+        ) {
+            SearchRoute(
+                initial = initial,
+                coordinator = shell.features.search,
+                relatedPostsLoader = shell.features.relatedPosts,
+                mediaDurationCoordinator = shell.features.mediaDurationCoordinator,
+                pixivUgoiraClient = shell.sources.pixivUgoiraClient,
+                config = searchRouteConfig(shell, state).copy(
+                    omnibox = { rememberSearchOmniboxEntries(shell, state, search) },
+                    newPosts = rememberNewPostsSeen(shell.data),
+                ),
+                fabRestoreState = fabRestoreState,
+                onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(SEARCH_FEED_FAB_CONTEXT, updated) },
+                callbacks = SearchRouteCallbacks(
+                    onBack = if (initial != null) ({ shell.navController.popBackStack() }) else null,
+                    onOpenSavedSearch = { shell.openSearch(it.search, scope = search) },
+                    onPlaySavedSearch = { shell.playSavedSearch(it, search) },
+                    onSaveSearch = shell.owners.savedSearches::save,
+                    onUpdateSavedSearch = { saved, search -> shell.owners.savedSearches.update(saved.id, search) },
+                    onManageSavedSearches = { shell.overlays.showSavedSearchManagement = true },
+                    onOpenSourceAccounts = { shell.owners.settings.onAction(SettingsAction.OpenCustomSites) },
+                    onSetSourceWeights = { sources, weights -> shell.owners.settings.onAction(SettingsAction.SetSourceWeights(sources, weights)) },
+                    onOpenViewer = { effect -> shell.openSearchViewer(effect, search) },
+                    onShowMessage = { message -> Toast.makeText(shell.appContext, message, Toast.LENGTH_SHORT).show() },
+                    onAddFavoriteTag = shell.addFavoriteTags,
+                    onRemoveFavoriteTag = shell.removeFavoriteTags,
+                    onRenameFavoriteTag = shell.renameFavoriteTags,
+                ),
+                onOwnerAvailable = { owner -> routes.publishSearch(search, owner) },
+            )
+        }
     }
 }
 
@@ -149,40 +151,43 @@ private fun ForYouDestination(shell: TheoriaShell) {
     val shown by rememberTabShown()
     BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
         val fabRestoreState = shell.feedFabRestoreRegistry.state(FOR_YOU_FEED_FAB_CONTEXT) ?: return@BrowsingDestinationStateBoundary
-        ForYouRoute(
-            services = ForYouRouteServices(
-                coordinator = shell.features.forYou,
-                wiring = { shell.forYouWiring(quickSave, writes.viewModelScope) },
-                mediaDurationCoordinator = shell.features.mediaDurationCoordinator,
-                pixivUgoiraClient = shell.sources.pixivUgoiraClient,
-                recoverPostMedia = shell.features.search::recoverPostMedia,
-            ),
-            config = ForYouRouteConfig(
-                settings = state.settings,
-                availableSources = state.availableSources,
-                creatorBrowsing = state.creatorBrowsing,
-                marks = state.feedMarks(shell.pendingLikePostIds[state.activeProfile.profileId].orEmpty()),
-                resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
-                isSearchSaved = { query -> shell.savedSearches.isTrailSearchSaved(query) },
-                shown = shown,
-            ),
-            fabRestoreState = fabRestoreState,
-            onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(FOR_YOU_FEED_FAB_CONTEXT, updated) },
-            callbacks = ForYouRouteCallbacks(
-                onOpenPost = shell::openForYouPost,
-                onPlayPost = shell::playForYouPost,
-                onOpenRelated = shell::openForYouRelated,
-                onPickCodex = { post, onPick -> shell.pendingSave.request(listOf(post), fromForYou = true, onPick = onPick) },
-                onSaveSearch = shell::saveTrailSearch,
-                onOpenSourceAccounts = { shell.owners.settings.onAction(SettingsAction.OpenCustomSites) },
-                onShowMessage = { message -> Toast.makeText(shell.appContext, message, Toast.LENGTH_SHORT).show() },
-                onSelectProfile = { id -> shell.owners.settings.onAction(SettingsAction.SetActiveProfile(id)) },
-                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.FOR_YOU)(post) },
-                onRequestSaveToCodex = { post -> shell.requestSaveToCodex(post, fromForYou = true) },
-                onGoToSearch = { shell.navigation.showTab(TopLevelDestination.Search) },
-            ),
-            onOwnerAvailable = shell.routes::publishForYou,
-        )
+        ProvidePostActions(
+            toggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.FOR_YOU)(post) },
+            saveToCodex = { post -> shell.requestSaveToCodex(post, fromForYou = true) },
+        ) {
+            ForYouRoute(
+                services = ForYouRouteServices(
+                    coordinator = shell.features.forYou,
+                    wiring = { shell.forYouWiring(quickSave, writes.viewModelScope) },
+                    mediaDurationCoordinator = shell.features.mediaDurationCoordinator,
+                    pixivUgoiraClient = shell.sources.pixivUgoiraClient,
+                    recoverPostMedia = shell.features.search::recoverPostMedia,
+                ),
+                config = ForYouRouteConfig(
+                    settings = state.settings,
+                    availableSources = state.availableSources,
+                    creatorBrowsing = state.creatorBrowsing,
+                    marks = state.feedMarks(shell.pendingLikePostIds[state.activeProfile.profileId].orEmpty()),
+                    resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
+                    isSearchSaved = { query -> shell.savedSearches.isTrailSearchSaved(query) },
+                    shown = shown,
+                ),
+                fabRestoreState = fabRestoreState,
+                onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(FOR_YOU_FEED_FAB_CONTEXT, updated) },
+                callbacks = ForYouRouteCallbacks(
+                    onOpenPost = shell::openForYouPost,
+                    onPlayPost = shell::playForYouPost,
+                    onOpenRelated = shell::openForYouRelated,
+                    onPickCodex = { post, onPick -> shell.pendingSave.request(listOf(post), fromForYou = true, onPick = onPick) },
+                    onSaveSearch = shell::saveTrailSearch,
+                    onOpenSourceAccounts = { shell.owners.settings.onAction(SettingsAction.OpenCustomSites) },
+                    onShowMessage = { message -> Toast.makeText(shell.appContext, message, Toast.LENGTH_SHORT).show() },
+                    onSelectProfile = { id -> shell.owners.settings.onAction(SettingsAction.SetActiveProfile(id)) },
+                    onGoToSearch = { shell.navigation.showTab(TopLevelDestination.Search) },
+                ),
+                onOwnerAvailable = shell.routes::publishForYou,
+            )
+        }
     }
 }
 

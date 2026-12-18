@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import coil.compose.AsyncImage
 import com.theoriacodex.app.media.isAnimatedPost
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.search.postMediaCount
 import com.theoriacodex.app.ui.theme.TextOverMediaShadow
 import com.theoriacodex.domain.model.ImageRef
@@ -154,7 +155,7 @@ internal fun ViewerPostStrip(
                         val mark = stripMarks[post.id]
                         val label = (mark?.label ?: post.title?.takeIf { chapters })?.let { "Open $it" } ?: viewerPostLabel(post)
                         val page = post.media.takeIf { chapters }?.let { it.getOrNull(mark?.page ?: 0) ?: it.firstOrNull() }?.takeIf { (it.localPath ?: it.url) != null }
-                        ViewerPostThumbnail(post, index == selectedIndex, Modifier.size(cell), postMediaCount(post), label, mark?.badge, mark?.image ?: page ?: post.preview) { onSelect(index) }
+                        ViewerPostThumbnail(post, index == selectedIndex, Modifier.size(cell), postMediaCount(post), label, mark?.badge, mark?.image ?: page ?: post.stillPreview) { onSelect(index) }
                     }
                 }
             }
@@ -317,14 +318,14 @@ internal fun ViewerPostThumbnail(
     pageCount: Int = 1,
     label: String = viewerPostLabel(post),
     badge: String? = null,
-    image: ImageRef = post.preview,
+    image: ImageRef = post.stillPreview,
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
     var failed by remember(image) { mutableStateOf(false) }
     val shown = if (failed) post.preview else image
     val location = shown.localPath ?: shown.url
-    val page = shown != post.preview
+    val page = shown != post.preview && shown != post.stillPreview
     val request = remember(context, location, post.id.source, page) {
         location?.let { buildViewerImageRequest(context, it, post.id.source, staticAnimatedWebPFrame = true) }
             ?.let { if (page) it.newBuilder().transformations(PageTopCrop).build() else it }

@@ -35,7 +35,7 @@ class WhatsNewOwnershipTest {
     private val installer get() = harness.installer
 
     @Test
-    fun `What's New opens before the feed answers and takes the answer when it comes (ADR 0237)`() = runTest {
+    fun `What's New opens before the feed answers and takes the answer when it comes (ADR 0333)`() = runTest {
         harness.store.snapshot = harness.store.snapshot.copy(releaseFeedCache = null)
         val answer = CompletableDeferred<Unit>()
         harness.feed.answer = {
@@ -69,7 +69,7 @@ class WhatsNewOwnershipTest {
     }
 
     @Test
-    fun `opening What's New closes the prompt without a decision (ADR 0236)`() = runTest {
+    fun `opening What's New closes the prompt without a decision (ADR 0332)`() = runTest {
         val handle = SavedStateHandle()
         val updater = harness.updater(backgroundScope)
         val owner = visit(updater, handle)
@@ -85,7 +85,7 @@ class WhatsNewOwnershipTest {
     }
 
     @Test
-    fun `a prompt that arrives while What's New is open is dropped (ADR 0236)`() = runTest {
+    fun `a prompt that arrives while What's New is open is dropped (ADR 0332)`() = runTest {
         val answer = CompletableDeferred<Unit>()
         harness.feed.answer = {
             answer.await()
@@ -104,7 +104,7 @@ class WhatsNewOwnershipTest {
     }
 
     @Test
-    fun `a saved update sheet does not return over What's New (ADR 0236)`() = runTest {
+    fun `a saved update sheet does not return over What's New (ADR 0332)`() = runTest {
         val handle = SavedStateHandle()
         val first = visit(harness.updater(backgroundScope), handle)
         first.downloadUpdate()
@@ -120,7 +120,7 @@ class WhatsNewOwnershipTest {
     }
 
     @Test
-    fun `installed notes come before What's New, which comes before the sheet (ADR 0236)`() = runTest {
+    fun `installed notes come before What's New, which comes before the sheet (ADR 0332)`() = runTest {
         val notes = release.installationNotes(fromVersionCode = 10)
         harness.installed = release.versionCode
         harness.publish(newer, release)
@@ -139,7 +139,7 @@ class WhatsNewOwnershipTest {
     }
 
     @Test
-    fun `a manual check reports up to date, a failure or the wait GitHub asked for (ADR 0237)`() = runTest {
+    fun `a manual check reports up to date, a failure or the wait GitHub asked for (ADR 0333)`() = runTest {
         harness.installed = release.versionCode
         val updater = harness.updater(backgroundScope)
         val owner = open(updater)
@@ -188,7 +188,7 @@ class WhatsNewOwnershipTest {
     }
 
     @Test
-    fun `a skipped release can be downloaded and installed from What's New (ADR 0236)`() = runTest {
+    fun `a skipped release can be downloaded and installed from What's New (ADR 0332)`() = runTest {
         val updater = harness.updater(backgroundScope)
         updater.skip(release)
         val owner = open(updater)
@@ -251,7 +251,7 @@ class WhatsNewOwnershipTest {
     }
 
     @Test
-    fun `a denied install permission stays beside Install without a message elsewhere (ADR 0236)`() = runTest {
+    fun `a denied install permission stays beside Install without a message elsewhere (ADR 0332)`() = runTest {
         installer.permitted = false
         val updater = harness.updater(backgroundScope)
         val owner = open(updater)
@@ -269,7 +269,7 @@ class WhatsNewOwnershipTest {
     }
 
     @Test
-    fun `a decision being stored takes no download from What's New (ADR 0236)`() = runTest {
+    fun `a decision being stored takes no download from What's New (ADR 0332)`() = runTest {
         val updater = harness.updater(backgroundScope)
         val owner = visit(updater)
         val written = CompletableDeferred<Unit>()
@@ -291,7 +291,7 @@ class WhatsNewOwnershipTest {
     }
 
     @Test
-    fun `a failure is announced only once What's New no longer shows it (ADR 0236)`() = runTest {
+    fun `a failure is announced only once What's New no longer shows it (ADR 0332)`() = runTest {
         val transfer = CompletableDeferred<Unit>()
         harness.transport = ApkTransport { _, _, _ ->
             transfer.await()
@@ -314,7 +314,7 @@ class WhatsNewOwnershipTest {
     }
 
     @Test
-    fun `a build without the updater loads history and takes no update command (ADR 0236)`() = runTest {
+    fun `a build without the updater loads history and takes no update command (ADR 0332)`() = runTest {
         harness.store.snapshot = harness.store.snapshot.copy(releaseFeedCache = null)
         val updater = harness.updater(backgroundScope)
         val owner = AppShellViewModel(SavedStateHandle(), backgroundScope)

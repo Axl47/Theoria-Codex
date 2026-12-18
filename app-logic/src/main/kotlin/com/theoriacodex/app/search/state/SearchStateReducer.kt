@@ -56,7 +56,6 @@ sealed interface SearchStateChange {
     data object BeginRestoration : SearchStateChange
 
     data class RestorationCompleted(
-        val restoredQuery: Boolean,
         val scrollState: SearchScrollState? = null,
     ) : SearchStateChange
 
@@ -71,9 +70,7 @@ sealed interface SearchStateChange {
         val requestId: Long,
     ) : SearchStateChange
 
-    data class RestorationFailed(
-        val message: String,
-    ) : SearchStateChange
+    data object RestorationFailed : SearchStateChange
 }
 
 object SearchStateReducer {
@@ -124,7 +121,6 @@ object SearchStateReducer {
             is SearchStateChange.RestorationCompleted -> SearchReduction(
                 state = state.copy(
                     restoration = SearchRestorationUiState.Restored(
-                        restoredQuery = change.restoredQuery,
                         scrollState = change.scrollState,
                         scrollRequestId = if (change.scrollState == null) 0L else 1L,
                     ),
@@ -140,10 +136,8 @@ object SearchStateReducer {
             is SearchStateChange.ScrollRestorationApplied ->
                 applyScrollRestoration(state, change)
 
-            is SearchStateChange.RestorationFailed -> SearchReduction(
-                state = state.copy(
-                    restoration = SearchRestorationUiState.Failed(change.message),
-                ),
+            SearchStateChange.RestorationFailed -> SearchReduction(
+                state = state.copy(restoration = SearchRestorationUiState.Failed),
             )
         }
     }
@@ -303,11 +297,6 @@ object SearchStateReducer {
         return shown.map { post -> freshById[post.id]?.withPictureHashOf(post) ?: post }.plusDistinctFiles(fresh)
     }
 
-    private fun Post.withPictureHashOf(cached: Post): Post =
-        if (pictureHash == null && preview == cached.preview && cached.pictureHash != null) {
-            copy(pictureHash = cached.pictureHash)
-        } else this
-
     private fun SearchUiState.withPublishedResults(
         applied: AppliedSearch,
         results: List<Post>,
@@ -398,7 +387,7 @@ object SearchStateReducer {
                 },
                 hasExecutedSearch = content.hasExecutedSearch || applied != null,
                 canLoadMore = if (applied != null) false else content.canLoadMore,
-                error = SearchErrorUiState(message = message, requestKind = request.kind, retryable = true),
+                error = SearchErrorUiState(message = message, requestKind = request.kind),
             ),
             execution = execution.copy(request = null, continuation = continuation),
         )
@@ -426,3 +415,8 @@ private fun SearchUiState.withRequest(request: SearchRequest): SearchUiState =
 
 private fun SearchExecutionUiState.completed(requestId: Long): SearchExecutionUiState =
     copy(request = null, lastCompletedRequestId = requestId)
+
+fun Post.withPictureHashOf(cached: Post): Post =
+    if (pictureHash == null && preview == cached.preview && cached.pictureHash != null) {
+        copy(pictureHash = cached.pictureHash)
+    } else this

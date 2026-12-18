@@ -23,7 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.theoriacodex.app.ui.components.TheoriaDialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -152,7 +152,7 @@ class SiteChecks(
 @Composable
 fun SiteCheckOverlay(checks: SiteChecks) {
     val check = checks.opened ?: return
-    Dialog(onDismissRequest = checks::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    TheoriaDialog(onDismissRequest = checks::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             key(check) {
                 val target = check.target

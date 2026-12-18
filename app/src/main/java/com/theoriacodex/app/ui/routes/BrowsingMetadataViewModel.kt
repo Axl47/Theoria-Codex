@@ -106,14 +106,12 @@ internal class BrowsingMetadataViewModel(
     val recents = combine(
         recentsRepository.observeWatchedPosts(),
         recentsRepository.observeSearches(),
-        state.filterNotNull().map { it.likedPostIds }.distinctUntilChanged(),
-    ) { watched, searches, likedIds ->
+    ) { watched, searches ->
         RecentsDestinationState(
             watchedPosts = watched.filter { it.section == RecentPostSection.WATCHED },
             codexPosts = watched.filter { it.section == RecentPostSection.CODEX },
             searches = searches,
             activity = mergeRecentActivity(watched, searches),
-            likedPostIds = likedIds,
         )
     }.flowOn(dispatcher).stateIn(scope, started, null)
 

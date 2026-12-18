@@ -191,8 +191,6 @@ object SourcePresentationCatalog {
 
     fun orderedPresentations(): List<SourcePresentation> = entries + custom.ordered
 
-    fun orderedSources(): List<SourceKey> = orderedPresentations().map(SourcePresentation::source)
-
     fun customSources(): List<SourceKey> = custom.ordered.map(SourcePresentation::source)
 
     fun installCustom(presentations: List<SourcePresentation>) {

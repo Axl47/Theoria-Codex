@@ -43,6 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import com.theoriacodex.domain.testing.FakeRegistry
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchCoordinatorTest {
@@ -201,7 +202,7 @@ class SearchCoordinatorTest {
         val disabled = cachedPost(SourceKey.GELBOORU)
         store.save("key", listOf(disabled, enabled))
         val coordinator = testSearchCoordinator(
-            registry = TestRegistry(listOf(TestAdapter(SourceKey.PIXIV), TestAdapter(SourceKey.GELBOORU))),
+            registry = FakeRegistry(listOf(TestAdapter(SourceKey.PIXIV), TestAdapter(SourceKey.GELBOORU))),
             firstPageStore = store,
         )
 
@@ -250,7 +251,7 @@ class SearchCoordinatorTest {
         val recents = InMemoryRecentsRepository()
         val statistics = InMemoryStatisticsRepository()
         val coordinator = SearchCoordinator(
-            registry = TestRegistry(listOf(pixiv, gelbooru, hitomi)),
+            registry = FakeRegistry(listOf(pixiv, gelbooru, hitomi)),
             queryRepository = queryRepository,
             settingsRepository = InMemorySettingsRepository(),
             uiRestoreRepository = InMemoryUiRestoreRepository(),
@@ -375,7 +376,7 @@ class SearchCoordinatorTest {
         val gelbooru = TestAdapter(SourceKey.GELBOORU).apply {
             autocompleteByPrefix["cat"] = listOf(TagSuggestion("cat_(animal)", "tag", 1))
         }
-        val coordinator = testSearchCoordinator(TestRegistry(listOf(translating, gelbooru)))
+        val coordinator = testSearchCoordinator(FakeRegistry(listOf(translating, gelbooru)))
         coordinator.initializeRoute()
         val query = unifiedQuery("cat").withIncludeTermsAsRequired(listOf(SearchTerm("cat"), SearchTerm("najar", com.theoriacodex.domain.model.SearchFacet.ARTIST, "artist"))).copy(excludeTerms = listOf(SearchTerm("nsfw_(content)")))
 
@@ -394,7 +395,7 @@ class SearchCoordinatorTest {
             full = ImageRef("https://example.test/resolved.mp4", null, "video/mp4"),
         )
         val adapter = TestAdapter(SourceKey.IWARA).apply { resolvedPost = resolved }
-        val coordinator = testSearchCoordinator(TestRegistry(listOf(adapter)), clock = { now })
+        val coordinator = testSearchCoordinator(FakeRegistry(listOf(adapter)), clock = { now })
         val key = "query-a"
 
         assertEquals(resolved, coordinator.resolvePostForSearch(resolved.id, key))
@@ -447,7 +448,7 @@ class SearchCoordinatorTest {
             autocomplete = listOf(suggestion),
             featured = listOf(suggestion),
         )
-        val coordinator = testSearchCoordinator(TestRegistry(listOf(adapter)))
+        val coordinator = testSearchCoordinator(FakeRegistry(listOf(adapter)))
         coordinator.initializeRoute()
         val query = query(SourceKey.HITOMI, "")
 
@@ -493,7 +494,7 @@ class SearchCoordinatorTest {
         val countDelegate = TestAdapter(SourceKey.GELBOORU)
         val countAdapter = CountAdapter(countDelegate, mapOf("blue_hair" to 321))
         val countStore = RecordingTagStore()
-        val counts = testSearchCoordinator(TestRegistry(listOf(countAdapter)), tagSuggestionStore = countStore)
+        val counts = testSearchCoordinator(FakeRegistry(listOf(countAdapter)), tagSuggestionStore = countStore)
         counts.initializeRoute()
 
         assertEquals(321, counts.fetchTagVideoCounts(SourceKey.GELBOORU, listOf("blue hair"))["blue hair"])
@@ -508,7 +509,7 @@ class SearchCoordinatorTest {
         val hitomi = TestAdapter(SourceKey.HITOMI).apply { autocomplete = listOf(TagSuggestion("hitomi", "tag", 1)) }
         val store = RecordingTagStore()
         val coordinator = testSearchCoordinator(
-            TestRegistry(listOf(hitomi, gelbooru, pixiv)),
+            FakeRegistry(listOf(hitomi, gelbooru, pixiv)),
             tagSuggestionStore = store,
         )
         coordinator.initializeRoute()
@@ -530,7 +531,7 @@ class SearchCoordinatorTest {
         val pixiv = TestAdapter(SourceKey.PIXIV)
         val store = RecordingTagStore()
         var now = 0L
-        suspend fun launch() = testSearchCoordinator(TestRegistry(listOf(nhentai, pixiv)), tagSuggestionStore = store, clock = { now })
+        suspend fun launch() = testSearchCoordinator(FakeRegistry(listOf(nhentai, pixiv)), tagSuggestionStore = store, clock = { now })
             .apply { initializeRoute() }
             .fetchTrending(query(SourceKey.NHENTAI, ""), SearchSourceScope.Temporary(listOf(SourceKey.NHENTAI, SourceKey.PIXIV)))
 
@@ -576,7 +577,7 @@ class SearchCoordinatorTest {
         vararg adapters: TestAdapter,
     ): SearchCoordinator {
         return testSearchCoordinator(
-            registry = TestRegistry(adapters.toList()),
+            registry = FakeRegistry(adapters.toList()),
             queryRepository = queryRepository,
             settingsRepository = settingsRepository,
             uiRestoreRepository = uiRestoreRepository,

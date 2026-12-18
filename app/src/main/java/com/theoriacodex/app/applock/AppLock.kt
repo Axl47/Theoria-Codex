@@ -3,12 +3,15 @@ package com.theoriacodex.app.applock
 import android.app.Activity
 import android.app.KeyguardManager
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.app.Notification
 import android.app.NotificationManager
 import com.theoriacodex.app.media.APP_LOCK_ENABLED_KEY
 import com.theoriacodex.app.media.appLockEnabled
+import com.theoriacodex.app.media.hidePostDownloadNotices
+import com.theoriacodex.app.media.markSensitive
 import com.theoriacodex.app.media.CLIPS_CHANNEL
 import com.theoriacodex.app.media.appLockPreferences
 import com.theoriacodex.app.series.DOWNLOADS_CHANNEL
@@ -32,15 +35,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.AndroidClipboard
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
@@ -131,6 +139,7 @@ internal class AppLockViewModel @JvmOverloads constructor(
             }
             preferences = loaded
             enabled = stored
+            if (stored) hidePostDownloadNotices(application, io)
         }
     }
 
@@ -139,7 +148,10 @@ internal class AppLockViewModel @JvmOverloads constructor(
         enabled = value
         session.unlock()
         loaded.edit { putBoolean(APP_LOCK_ENABLED_KEY, value) }
-        if (value) hidePrivateNotices(getApplication())
+        if (value) {
+            hidePrivateNotices(getApplication())
+            viewModelScope.launch { hidePostDownloadNotices(getApplication(), io) }
+        }
     }
 }
 
@@ -167,7 +179,23 @@ internal fun AppLockGate(lock: AppLockViewModel = appLockViewModel(), content: @
     when {
         lock.enabled == null -> Unit
         lock.locked -> AppLockScreen(onUnlocked = lock.session::unlock)
-        else -> savedState.SaveableStateProvider("content", content)
+        else -> {
+            val context = LocalContext.current
+            val clipboard = remember(context, lock) {
+                AppLockClipboard(context.getSystemService(ClipboardManager::class.java)) { lock.enabled != false }
+            }
+            CompositionLocalProvider(LocalClipboard provides clipboard) { savedState.SaveableStateProvider("content", content) }
+        }
+    }
+}
+
+private class AppLockClipboard(override val clipboardManager: ClipboardManager, private val sensitive: () -> Boolean) : AndroidClipboard {
+    override suspend fun getClipEntry(): ClipEntry? = clipboardManager.primaryClip?.let(::ClipEntry)
+
+    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+        val clip = clipEntry?.clipData ?: return clipboardManager.clearPrimaryClip()
+        if (sensitive()) clip.markSensitive()
+        clipboardManager.setPrimaryClip(clip)
     }
 }
 

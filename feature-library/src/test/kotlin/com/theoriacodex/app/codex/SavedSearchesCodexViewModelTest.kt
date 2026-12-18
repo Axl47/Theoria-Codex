@@ -15,10 +15,12 @@ import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.SavedSearchEntry
+import com.theoriacodex.data.repository.replayKey
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
@@ -295,6 +297,52 @@ class SavedSearchesCodexViewModelTest {
         }
     }
 
+    @Test fun `every copy of one file stays recorded under the card that shows it, from any source, page or search (ADR 0248)`() = runTest {
+        val file = { source: SourceKey, id: String -> testPost(source, id).copy(contentHash = "0123456789abcdef0123456789abcdef") }
+        val sources = listOf(SourceKey.PIXIV, SourceKey.AIBOORU).map { source -> adapter(source) { query, token ->
+            when {
+                query.includeTags.single() == "other" -> Page(listOf(file(source, "other")), null)
+                token == null -> Page(listOf(file(source, "first")), "2")
+                else -> Page(listOf(file(source, "later")), null)
+            }
+        } }
+        val multi = entry("multi", "tag").let { it.copy(search = it.search.copy(
+            query = query("tag", QueryMode.Unified), kind = RecentSearchKind.MULTI_SEARCH,
+            sources = listOf(SourceKey.AIBOORU, SourceKey.PIXIV),
+        )) }
+        withOwner(sources) { owner ->
+            owner.synchronize(listOf(multi, entry("other", "other")), AppSettings(), sources.map { it.sourceKey }.toSet())
+            advanceUntilIdle()
+            owner.loadMore()
+            advanceUntilIdle()
+
+            val state = owner.state.value
+            val card = state.posts.single().id
+            val loaded = listOf("first", "later").flatMap { id -> sources.map { PostId(it.sourceKey, id) } } + PostId(SourceKey.PIXIV, "other")
+            assertEquals(loaded.toSet() - card, state.copies[card])
+        }
+    }
+
+    @Test fun `an Animated Multi-Search keeps the animated copy of a file whose still copy it hides (ADR 0248)`() = runTest {
+        val file = "0123456789abcdef0123456789abcdef"
+        val sources = listOf(SourceKey.PIXIV, SourceKey.AIBOORU).map { source -> adapter(source) { _, _ ->
+            if (source == SourceKey.AIBOORU) Page(emptyList(), null) else Page(listOf(
+                testPost(source, "still").copy(contentHash = file),
+                testPost(source, "moving").copy(contentHash = file, canonicalTags = listOf("animated")),
+            ), null)
+        } }
+        val multi = entry("multi", "tag").let { it.copy(search = it.search.copy(
+            query = query("tag", QueryMode.Unified).copy(media = MediaFilter.ANIMATED), kind = RecentSearchKind.MULTI_SEARCH,
+            sources = listOf(SourceKey.AIBOORU, SourceKey.PIXIV),
+        )) }
+        withOwner(sources) { owner ->
+            owner.synchronize(listOf(multi), AppSettings(), sources.map { it.sourceKey }.toSet())
+            advanceUntilIdle()
+
+            assertEquals(listOf("moving"), owner.state.value.posts.map { it.id.sourcePostId })
+        }
+    }
+
     @Test fun `a later page repeating a post another search already showed leaves the shown order alone (ADR 0152)`() = runTest {
         val source = adapter(SourceKey.PIXIV) { query, token ->
             when (query.includeTags.single()) {
@@ -364,11 +412,27 @@ class SavedSearchesCodexViewModelTest {
         }
     }
 
+    @Test fun `a saved search on one source paints its kept posts while that source is off in Unified Search (ADR 0337)`() = runTest {
+        val pixiv = entry("pixiv", "native a")
+        val keptPost = testPost(SourceKey.PIXIV, "kept")
+        val kept = FakeKeptPage(KeptShelfKey.of("p", listOf("pixiv\t${pixiv.search.replayKey()}")) to listOf(keptPost))
+        val adapters = listOf(adapter(SourceKey.PIXIV) { _, _ -> delay(1_000); Page(listOf(testPost(SourceKey.PIXIV, "fresh")), null) })
+        withOwner(adapters, keptPage = kept) { owner ->
+            val settings = AppSettings().let { it.copy(runtime = it.runtime.copy(enabledSources = setOf(SourceKey.AIBOORU))) }
+            owner.synchronize(listOf(pixiv), settings, setOf(SourceKey.PIXIV, SourceKey.AIBOORU), profileId = "p")
+            runCurrent()
+            assertEquals(listOf(keptPost.id), owner.state.value.posts.map { it.id })
+            advanceUntilIdle()
+            assertEquals(listOf("fresh"), owner.state.value.posts.map { it.id.sourcePostId })
+        }
+    }
+
     private suspend fun TestScope.withOwner(
         adapters: List<SourceAdapter>,
         queries: InMemoryQueryRepository = InMemoryQueryRepository(),
         recents: InMemoryRecentsRepository = InMemoryRecentsRepository(),
         statistics: InMemoryStatisticsRepository = InMemoryStatisticsRepository(),
+        keptPage: KeptShelfPage = KeptShelfPage.None,
         body: suspend TestScope.(SavedSearchesCodexViewModel) -> Unit,
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -377,7 +441,7 @@ class SavedSearchesCodexViewModelTest {
         try {
             val coordinator = testSearchCoordinator(TestRegistry(adapters), queryRepository = queries,
                 recentsRepository = recents, statisticsRepository = statistics, computationDispatcher = dispatcher)
-            val owner = SavedSearchesCodexViewModel(SavedSearchFeedLoader(coordinator, dispatcher), InMemoryCacheRepository())
+            val owner = SavedSearchesCodexViewModel(SavedSearchFeedLoader(coordinator, dispatcher), InMemoryCacheRepository(), keptPage = keptPage)
             store.put("owner", owner)
             body(owner)
         } finally { store.clear(); Dispatchers.resetMain() }

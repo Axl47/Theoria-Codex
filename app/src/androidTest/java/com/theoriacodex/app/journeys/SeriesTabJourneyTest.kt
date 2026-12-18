@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -36,7 +37,11 @@ class SeriesTabJourneyTest : SeriesJourneyFixture() {
         }
 
         val asked = FixtureSeries.searches.get()
-        activate(compose.onNode(hasText("Fixture Manga") and hasClickAction()))
+        compose.onNode(hasText("Fixture Manga") and hasClickAction()).performTouchInput {
+            click()
+            advanceEventTime(DOUBLE_TAP_GAP_MS)
+            click()
+        }
         awaitOnly(FixtureSeries.TITLE, without = FixtureSeries.ANIME_TITLE)
         waitFor("the manga source opens on its own") { compose.onNodeWithTag("Dedicated source header").isDisplayed() }
         assertEquals("the source's results were handed over, not asked for again", asked, FixtureSeries.searches.get())
@@ -74,6 +79,10 @@ class SeriesTabJourneyTest : SeriesJourneyFixture() {
         }
         compose.waitForIdle()
         assertEquals(left, genre.getBoundsInRoot().top)
+    }
+
+    private companion object {
+        const val DOUBLE_TAP_GAP_MS = 80L
     }
 
     private fun awaitOnly(title: String, without: String) {

@@ -1,7 +1,6 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.data.storage.newDataStoreScope
-import com.theoriacodex.data.storage.closeDataStores
+import com.theoriacodex.data.storage.withDataStoreScope
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -67,8 +66,7 @@ class DailyStatisticsTest {
     @Test fun `history is bounded by calendar age and count without changing lifetime totals (ADR 0030)`() = runTest {
         val directory = temporary.newFolder()
         val today = LocalDate.of(2026, 11, 2)
-        val scope = newDataStoreScope()
-        try {
+        withDataStoreScope { scope ->
             val repository = DataStoreStatisticsRepository(directory, scope,
                 clock = Clock.fixed(today.atStartOfDay(ZoneId.of("UTC")).toInstant(), ZoneId.of("UTC")))
             val slices = (0L..450L).map { DailyUsageDuration(today.minusDays(it), UsageDurationDelta(totalMs = 10L)) }
@@ -86,8 +84,6 @@ class DailyStatisticsTest {
                 .getValue("profiles").jsonObject.getValue(DEFAULT_MAIN_PROFILE_ID).jsonObject
             assertTrue("lifetime" !in stored)
             assertEquals(451, stored.getValue("years").jsonObject.values.sumOf { it.jsonObject.getValue("history").jsonObject.size })
-        } finally {
-            scope.closeDataStores()
         }
     }
 
