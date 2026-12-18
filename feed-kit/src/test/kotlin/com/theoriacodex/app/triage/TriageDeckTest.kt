@@ -135,7 +135,7 @@ class TriageDeckTest {
         }
     }
 
-    @Test fun `reopening reads the marks only after the last swipe and Undo have landed`() = runTest {
+    @Test fun `reopening reads the marks only after the last swipe and Undo have landed (ADR 0248)`() = runTest {
         val store = InMemoryUiRestoreRepository()
         val firstWrite = CompletableDeferred<Unit>()
         var writes = 0
@@ -157,7 +157,7 @@ class TriageDeckTest {
         assertEquals(emptySet<String>(), reopened.await())
     }
 
-    @Test fun `Undo of a swipe on a like already left unfiled keeps that mark`() = runTest {
+    @Test fun `Undo of a swipe on a like already left unfiled keeps that mark (ADR 0248)`() = runTest {
         val store = InMemoryUiRestoreRepository()
         val earlier = leftUnfiledKey("likes", posts[0].id)
         store.updateLeftUnfiled { it + earlier }
