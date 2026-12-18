@@ -251,11 +251,13 @@ class PixivUgoiraArchiveCacheTest {
         assertEquals(1, cachedHost.wholeRequests)
         assertEquals(1, directory.spoolFiles().size)
 
-        val savedDamaged = saved("not a zip".toByteArray())
+        val unreadable = frameZip("0001.png", layout = ZipLayout.SIZED_DEFLATED).also { it[30 + "0001.png".length] = 0x07 }
+        val savedDamaged = saved(unreadable)
         val damagedHost = ScriptedMediaHost(frameZip("0001.png"))
         val damagedClient = temporaryFolder.fixtureClient(host = damagedHost, offlineArchiveLookup = { savedDamaged })
         assertTrue(damagedClient.sampleFrames("damaged", count = 1, sizePx = 2, budget) is FrameSample.Frames)
-        assertEquals("not a zip", savedDamaged.readText())
+        assertEquals(1, damagedHost.wholeRequests)
+        assertEquals(unreadable.toList(), savedDamaged.readBytes().toList())
     }
 
     @Test
