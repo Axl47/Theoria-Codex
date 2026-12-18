@@ -129,7 +129,7 @@ class RoomRecentsRepositoryTest {
 
         recents.clearWatchedPosts(RecentPostSection.CODEX)
         assertEquals(shared, codex.getPost(shared.id))
-        codex.deleteCodexForUndo(codexId)
+        codex.deleteCodex(codexId)
         assertEquals(shared, codex.getPost(shared.id))
     }
 

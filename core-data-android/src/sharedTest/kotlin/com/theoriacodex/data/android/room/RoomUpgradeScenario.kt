@@ -115,7 +115,7 @@ object RoomUpgradeScenario {
                 assertEquals(listOf("Weekly"), RoomSeriesShelves(database).run { observeMembers().first().getValue(seriesId).map { id -> observeShelves().first().single { it.id == id }.name } })
 
                 assertFalse(collections.toggleLikeAndSyncSystemCodex("a", "likes-a", "Likes A", shared, emptyList()).nowLiked)
-                collections.deleteCodexForUndo("saved")
+                collections.deleteCodex("saved")
             }
 
             withDatabase(context, name) { database ->

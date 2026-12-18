@@ -57,6 +57,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.serializer
 
 class ReleaseDataAcceptanceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,7 +89,7 @@ private suspend fun verifyData(directory: File, phase: String) {
         FileBackedQueryRepository(directory).upsertAppliedQuery(QUERY_MODE, acceptanceQuery)
         shareFile.writeText(encodeCodexShareFile("Acceptance & <collection>", listOf(videoPostFixture())))
         statsFile.writeText(encodeStatsShare(statsShare))
-        postFile.writeText(DurableJson.encodeToString(PostStorageRecord.serializer(), PostStorageCodec.encode(videoPostFixture())))
+        postFile.writeText(DurableJson.encodeToString(serializer<PostStorageRecord>(), PostStorageCodec.encode(videoPostFixture())))
         legacyPostFile.writeText(LEGACY_VIDEO_POST)
         saveOfflineCopy(File(directory, "offline"))
         writeDataStores(dataStores, shippedDataStores)
@@ -110,7 +111,7 @@ private suspend fun verifyData(directory: File, phase: String) {
         verifyCodexShare(shareFile.readText())
         verifyStatsShare(statsFile.readText())
         verifyVideoPost(postFile.readText())
-        val legacyPost = requireNotNull(PostStorageCodec.decode(DurableJson.decodeFromString(PostStorageRecord.serializer(), legacyPostFile.readText()))) { "legacy post file decoded to null" }
+        val legacyPost = requireNotNull(PostStorageCodec.decode(DurableJson.decodeFromString(serializer<PostStorageRecord>(), legacyPostFile.readText()))) { "legacy post file decoded to null" }
         check(legacyPost.id == PostId(SourceKey.IWARA, "legacy-video")) { "legacy post id was ${legacyPost.id}" }
         check(legacyPost.preview.url == "https://example.test/preview.mp4" && legacyPost.preview.videoVariants.isEmpty()) { "legacy preview was ${legacyPost.preview}" }
         check(legacyPost.full?.url == "https://example.test/full.mp4" && legacyPost.full?.videoVariants == emptyList<VideoVariant>()) { "legacy full was ${legacyPost.full}" }
@@ -342,7 +343,7 @@ private fun verifyVideoPost(json: String) {
     val galleryMedia = wire.getValue("media").jsonArray.single().jsonObject
     check(galleryMedia.keys == setOf("url", "mime", "progressiveUrls", "fallbackUrls", "videoVariants", "isAnimated")) { "gallery media keys were ${galleryMedia.keys}" }
     check(galleryMedia.getValue("videoVariants").jsonArray.single().jsonObject.keys == setOf("url", "height", "original", "mime")) { "gallery variant keys were ${galleryMedia.getValue("videoVariants").jsonArray.single().jsonObject.keys}" }
-    val restored = requireNotNull(PostStorageCodec.decode(DurableJson.decodeFromString(PostStorageRecord.serializer(), json))) { "post storage record decoded to null" }
+    val restored = requireNotNull(PostStorageCodec.decode(DurableJson.decodeFromString(serializer<PostStorageRecord>(), json))) { "post storage record decoded to null" }
     check(restored == videoPostFixture()) { "restored post was $restored" }
     check(restored.preview.videoVariants.isEmpty()) { "restored preview variants were ${restored.preview.videoVariants}" }
 }

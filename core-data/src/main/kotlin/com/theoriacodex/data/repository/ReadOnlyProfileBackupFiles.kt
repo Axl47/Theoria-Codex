@@ -3,6 +3,7 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.SavedSearchSnapshotSerializer
 import java.io.File
+import kotlinx.serialization.serializer
 
 class ReadOnlyProfileBackupFiles private constructor(
     private val directory: File,
@@ -11,7 +12,7 @@ class ReadOnlyProfileBackupFiles private constructor(
 
     val settings: AppSettings = (
         documents[DATASTORE_SETTINGS_FILE_NAME]?.let { bytes ->
-            DurableJson.decodeFromString(SettingsDataStoreFile.serializer(), decodeDocumentUtf8(bytes)).also { record ->
+            DurableJson.decodeFromString(serializer<SettingsDataStoreFile>(), decodeDocumentUtf8(bytes)).also { record ->
                 require(record.schemaVersion == SETTINGS_DATASTORE_SCHEMA_VERSION)
                 record.validate()
             }
@@ -21,7 +22,7 @@ class ReadOnlyProfileBackupFiles private constructor(
         DurableJson.decodeFromString(SavedSearchSnapshotSerializer, decodeDocumentUtf8(bytes)).entries
     }.orEmpty()
     val readingPositions: List<ReadingPosition> = documents[READING_POSITIONS_FILE_NAME]?.let { bytes ->
-        decodeReadingPositions(DurableJson.decodeFromString(ReadingPositionsFile.serializer(), decodeDocumentUtf8(bytes)))
+        decodeReadingPositions(DurableJson.decodeFromString(serializer<ReadingPositionsFile>(), decodeDocumentUtf8(bytes)))
     }.orEmpty()
 
     init {

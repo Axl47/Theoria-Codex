@@ -269,6 +269,18 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
         assertFalse(execution().replaysAs(unified))
     }
 
+    @Test
+    fun `the replay key keeps term order and spelling, and reads the same between versions (ADR 0306)`() {
+        fun including(vararg tags: String) = RecentSearchEntry(
+            Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(tags.map { SearchTerm(it) }), "h", 1,
+        )
+        val search = including("a", "B")
+
+        assertEquals(KEY_OF_A_AND_B, search.replayKey())
+        assertFalse(including("B", "a").replayKey() == search.replayKey())
+        assertFalse(including("a", "b").replayKey() == search.replayKey())
+    }
+
     private fun distinctSearch(index: Int) = execution().copy(
         query = execution().query.withIncludeTermsAsRequired(listOf(SearchTerm("term-$index"))),
         queryHash = "query-$index",
@@ -282,6 +294,8 @@ internal class FileBackedSavedSearchRepositoryTest : FileBackedRepositoryTestFix
         sources = listOf(SourceKey.GELBOORU, SourceKey.PIXIV),
     )
 }
+
+private const val KEY_OF_A_AND_B = "aed3838712fa1183695fa610ae4a143bbebd9280c058013cbc54955fdb5d321a"
 
 internal fun goldenPinnedSearchesFile(): String = checkNotNull(
     FileBackedSavedSearchRepositoryTest::class.java.classLoader.getResource("golden/pinned-searches/gson-written.json"),

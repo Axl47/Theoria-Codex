@@ -48,6 +48,8 @@ class HostOutageTracker(
 
     private val firstDnsMiss = ConcurrentHashMap<String, Long>()
 
+    private val longestRateLimitMs = maxOf(outageMs, MAX_RATE_LIMIT_MS)
+
     fun ensureAvailable(url: String) {
         val host = hostKey(url) ?: return
         rateLimitingSite(host)?.let { throw HostUnavailableException(it, HostOutageKind.RATE_LIMITED) }
@@ -77,11 +79,32 @@ class HostOutageTracker(
 
     fun recordResponse(url: String, statusCode: Int, headers: Map<String, List<String>>): HostOutageKind? =
         outageKindOf(statusCode, headers)?.also { kind ->
-            val longestMs = maxOf(outageMs, MAX_RATE_LIMIT_MS)
-            val retryAfterMs = headers.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(0L, longestMs / 1_000L)?.times(1_000L)
-            val holdMs = if (kind == HostOutageKind.RATE_LIMITED) maxOf(outageMs, retryAfterMs ?: 0L) else outageMs
+            val holdMs = if (kind != HostOutageKind.RATE_LIMITED) outageMs else {
+                maxOf(outageMs, headers.retryAfterMs(clock())?.coerceAtMost(longestRateLimitMs) ?: 0L)
+            }
             record(url, kind, holdMs = holdMs)
         }
+
+    fun rateLimits(): Map<String, Long> {
+        val now = clock()
+        return state.value.filterValues { it.isActiveRateLimit(now) }.mapValues { it.value.untilEpochMs }
+    }
+
+    fun restoreRateLimits(stored: Map<String, Long>) {
+        val now = clock()
+        val latest = now + longestRateLimitMs
+        val holds = stored.mapNotNull { (host, until) ->
+            hostKey("https://$host/")?.takeIf { it == host && until > now }?.let { it to minOf(until, latest) }
+        }
+        if (holds.isEmpty()) return
+        workingHosts.update { working -> working - holds.mapTo(HashSet()) { it.first } }
+        state.update { recorded ->
+            holds.fold(recorded) { merged, (host, until) ->
+                val limit = merged[host]?.takeIf { it.isActiveRateLimit(now) }
+                merged + (host to HostOutage(HostOutageKind.RATE_LIMITED, maxOf(until, limit?.untilEpochMs ?: until)))
+            }
+        }
+    }
 
     fun recordFailure(url: String, error: IOException) {
         if (error !is UnknownHostException || !isOnline()) return
