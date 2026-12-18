@@ -35,4 +35,4 @@ Anything new that must survive process death goes through the saved-state handle
 ## Guarded by
 
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesTabListingOwnershipTest.kt`: `answersArrivingInAnyOrderOnlyEverShowUnderTheQueryThatAskedForThem_adr_0164`
-- `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesTabViewModelTest.kt`: `aSourceOpenedFromGlobalSearchShowsTheResultsAlreadyLoadedWithoutAskingAgain`, `aSourceScreenWithNothingHandedOverAsksTheSourceItself`
+- `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesTabViewModelTest.kt`: `aSourceOpenedFromGlobalSearchShowsTheResultsAlreadyLoadedWithoutAskingAgain_adr_0164`, `aSourceScreenWithNothingHandedOverAsksTheSourceItself_adr_0164`

@@ -490,7 +490,7 @@ class SeriesTabViewModelTest {
     }
 
     @Test
-    fun aSourceOpenedFromGlobalSearchShowsTheResultsAlreadyLoadedWithoutAskingAgain() = runTest {
+    fun aSourceOpenedFromGlobalSearchShowsTheResultsAlreadyLoadedWithoutAskingAgain_adr_0164() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val first = Answering("custom_mihon_7", pages = 2, language = "en")
         val second = Answering("custom_mihon_8", pages = 1, language = "es-419")
@@ -519,7 +519,7 @@ class SeriesTabViewModelTest {
     }
 
     @Test
-    fun aSourceScreenWithNothingHandedOverAsksTheSourceItself() = runTest {
+    fun aSourceScreenWithNothingHandedOverAsksTheSourceItself_adr_0164() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val source = Answering()
         val handover = SourceResultsHandover()
