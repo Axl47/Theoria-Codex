@@ -9,6 +9,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.vision.LibraryJob
 import com.theoriacodex.app.vision.LibraryPictureJobService
+import com.theoriacodex.app.vision.pictureRetryWait
+import com.theoriacodex.data.repository.PREVIEW_RETRY_MS
 import com.theoriacodex.data.repository.CacheSettings
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -78,6 +80,16 @@ class AppJobTest {
 
         LibraryJob.retryPictures(context, null)
         assertEquals(null, scheduler.getPendingJob(AppJob.LIBRARY_PICTURE_RETRY.id))
+    }
+
+    @Test
+    fun `a picture run that failed, or could not read its resting previews, is woken again within a day (ADR 0094)`() {
+        val day = PREVIEW_RETRY_MS
+        assertEquals(null, pictureRetryWait(indexed = true, Result.success(null)))
+        assertEquals(5.hours.inWholeMilliseconds, pictureRetryWait(indexed = true, Result.success(5.hours.inWholeMilliseconds)))
+        assertEquals(day, pictureRetryWait(indexed = false, Result.success(null)))
+        assertEquals(5.hours.inWholeMilliseconds, pictureRetryWait(indexed = false, Result.success(5.hours.inWholeMilliseconds)))
+        assertEquals(day, pictureRetryWait(indexed = true, Result.failure(IllegalStateException())))
     }
 
     @Test

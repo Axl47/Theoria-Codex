@@ -9,7 +9,9 @@ import com.theoriacodex.app.AppJob
 import com.theoriacodex.app.AppJobPolicy
 import com.theoriacodex.app.AppJobRunner
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
+import com.theoriacodex.data.repository.PREVIEW_RETRY_MS
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.combine
 
@@ -44,6 +46,11 @@ internal enum class LibraryJob(private val job: AppJob) {
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
             .setPersisted(true)
     }
+}
+
+internal fun pictureRetryWait(indexed: Boolean, resting: Result<Long?>): Long? {
+    val fallback = PREVIEW_RETRY_MS.takeUnless { indexed && resting.isSuccess }
+    return listOfNotNull(resting.getOrNull(), fallback).minOrNull()
 }
 
 private const val MIN_RETRY_WAIT_MS = 15 * 60 * 1000L
@@ -100,7 +107,9 @@ class LibraryPictureJobService : LibraryJobService(LibraryJob.PICTURES, "The Lib
     override suspend fun work(pictures: AppPictures): Boolean {
         val started = System.currentTimeMillis()
         val indexed = runCatchingPreservingCancellation { pictures.indexLibrary() }
-        LibraryJob.retryPictures(this, pictures.previewRetryWait(started))
+        val resting = runCatchingPreservingCancellation { pictures.previewRetryWait(started) }
+            .onFailure { Diagnostics.report("similarity", "Failed Library previews could not be checked", it) }
+        LibraryJob.retryPictures(this, pictureRetryWait(indexed.isSuccess, resting))
         LibraryJob.FRAMES.schedule(this)
         return indexed.getOrThrow()
     }

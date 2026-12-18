@@ -157,6 +157,7 @@ class RoomVisualSimilarityStorageTest {
 
         signatures.failPreviews(listOf(id("removed")))
         library.removeItems(codex.codexId, setOf(id("removed")))
+        assertEquals(null, signatures.previewRetryWait(now))
         signatures.failPreviews(listOf(id("offline")))
         now += 60_000L
         signatures.failPreviews(listOf(id("flaky")))
