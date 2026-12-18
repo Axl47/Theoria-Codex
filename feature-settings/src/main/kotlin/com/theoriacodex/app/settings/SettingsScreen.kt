@@ -1,6 +1,5 @@
 package com.theoriacodex.app.settings
 
-import com.theoriacodex.domain.series.ExtensionAlerts
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,26 +67,14 @@ fun SettingsScreen(
     state: SettingsUiState,
     onAction: (SettingsAction) -> Unit,
     statistics: StatisticsSummary = StatisticsSummary(),
-    storageSummary: String? = null,
-    sites: SettingsSitesEntry? = null,
-    backup: SettingsBackupEntry? = null,
-    pictures: SettingsPicturesEntry? = null,
-    statsActions: StatsActions = StatsActions(),
     wrapped: StatsWrappedEntry = StatsWrappedEntry(),
-    diagnostics: SettingsDiagnosticsEntry? = null,
-    storageTools: (@Composable () -> Unit)? = null,
-    showSeries: Boolean = false,
-    appLock: (@Composable () -> Unit)? = null,
-    onClose: () -> Unit = {},
-    closesFrom: SettingsPage = SettingsPage.HOME,
-    onOpenExtensions: (() -> Unit)? = null,
-    extensionAlerts: ExtensionAlerts = ExtensionAlerts(),
+    host: SettingsHost = SettingsHost(),
 ) {
-    val openHome = { if (state.page == closesFrom) onClose() else onAction(SettingsAction.OpenPage(SettingsPage.HOME)) }
+    val openHome = { if (state.page == host.closesFrom) host.onClose() else onAction(SettingsAction.OpenPage(SettingsPage.HOME)) }
     var query by rememberSaveable { mutableStateOf(state.initialSearch) }
-    val openPost = rememberPostOpener(statsActions.openPost)
+    val openPost = rememberPostOpener(host.statsActions.openPost)
     val choosingStatsFile = state.page == SettingsPage.STATS_COMPARE && state.statsComparison == null
-    StatsFilePicker(choosingStatsFile, statsActions, onAction, openHome)
+    StatsFilePicker(choosingStatsFile, host.statsActions, onAction, openHome)
     BackHandler(enabled = state.page != SettingsPage.HOME, onBack = openHome)
     AnimatedContent(
         targetState = when {
@@ -101,31 +88,28 @@ fun SettingsScreen(
         val activeStatistics = statistics.takeIf { it.profileId == state.activeProfile.profileId }
             ?: StatisticsSummary(profileId = state.activeProfile.profileId)
         when (page) {
-            SettingsPage.HOME -> SettingsHome(
-                state, activeStatistics, onAction, onClose, query, { query = it },
-                SettingsFeatures(storageSummary, sites, backup, pictures, diagnostics != null, showSeries, appLock, onOpenExtensions, extensionAlerts),
-            )
+            SettingsPage.HOME -> SettingsHome(state, activeStatistics, onAction, query, { query = it }, host)
             SettingsPage.CONTROLS -> ControlsPage(state, onAction, openHome)
             SettingsPage.DOWNLOADS -> DownloadsPage(state, onAction, openHome)
-            SettingsPage.SITES -> sites?.page?.invoke(
+            SettingsPage.SITES -> host.sites?.page?.invoke(
                 openHome,
                 BuiltInAccounts(
                     summary = { builtInAccountSummary(it, state.accounts) },
                     controls = { BuiltInAccountControls(it, state.accounts, onAction) },
                 ),
             )
-            SettingsPage.STORAGE -> StoragePage(state, onAction, storageTools, openHome)
-            SettingsPage.BACKUP -> backup?.let { BackupPage(it, openHome) }
-            SettingsPage.STATS -> StatsScreen(activeStatistics, openPost, openHome, wrapped, statsActions, state.openWrapped, onAction)
-            SettingsPage.STATS_SHARE -> StatsSharePage(state, statistics.profiles, wrapped, statsActions, openPost, openHome)
+            SettingsPage.STORAGE -> StoragePage(state, onAction, host.storageTools, openHome)
+            SettingsPage.BACKUP -> host.backup?.let { BackupPage(it, openHome) }
+            SettingsPage.STATS -> StatsScreen(activeStatistics, openPost, openHome, wrapped, host.statsActions, state.openWrapped, onAction)
+            SettingsPage.STATS_SHARE -> StatsSharePage(state, statistics.profiles, wrapped, host.statsActions, openPost, openHome)
             SettingsPage.STATS_COMPARE -> state.statsComparison?.let { theirs ->
-                StatsComparePage(theirs, state, activeStatistics, wrapped, statsActions, openPost) {
+                StatsComparePage(theirs, state, activeStatistics, wrapped, host.statsActions, openPost) {
                     onAction(SettingsAction.SetStatsComparison(null))
-                    if (closesFrom == SettingsPage.STATS_COMPARE) onClose()
+                    if (host.closesFrom == SettingsPage.STATS_COMPARE) host.onClose()
                 }
             }
-            SettingsPage.DIAGNOSTICS -> diagnostics?.let { DiagnosticsPage(it, openHome) }
-            SettingsPage.PICTURE_TAGS -> pictures?.page?.invoke(openHome)
+            SettingsPage.DIAGNOSTICS -> host.diagnostics?.let { DiagnosticsPage(it, openHome) }
+            SettingsPage.PICTURE_TAGS -> host.pictures?.page?.invoke(openHome)
         }
     }
     SettingsChoiceSheet(state, onAction)
@@ -137,21 +121,20 @@ private fun SettingsHome(
     state: SettingsUiState,
     statistics: StatisticsSummary,
     onAction: (SettingsAction) -> Unit,
-    onClose: () -> Unit,
     query: String?,
     onQuery: (String?) -> Unit,
-    features: SettingsFeatures,
+    host: SettingsHost,
 ) {
     var profileMenu by rememberSaveable { mutableStateOf(false) }
     var showAddProfile by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<RecommendationProfile?>(null) }
-    val closeSearch = if (state.initialSearch == null) ({ onQuery(null) }) else onClose
+    val closeSearch = if (state.initialSearch == null) ({ onQuery(null) }) else host.onClose
     BackHandler(enabled = query != null, onBack = closeSearch)
     SettingsPageColumn {
         if (query != null) {
             SettingsSearchField(query, onQuery, closeSearch)
         } else {
-            SettingsHeader(SettingDestinations.Home.title, onBack = onClose) {
+            SettingsHeader(SettingDestinations.Home.title, onBack = host.onClose) {
                 IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Search, "Search settings") }
             }
         }
@@ -165,9 +148,9 @@ private fun SettingsHome(
                     onClick = { onAction(SettingsAction.OpenPage(SettingsPage.STATS)) },
                 )
             }
-            features.SettingsHomeGroups(state, onAction)
+            host.SettingsHomeGroups(state, onAction)
         } else {
-            features.SettingsSearchResults(query, state, onAction) { profileMenu = true }
+            host.SettingsSearchResults(query, state, onAction) { profileMenu = true }
         }
     }
     if (showAddProfile) {
@@ -205,20 +188,8 @@ internal fun ProfileRow(state: SettingsUiState, onOpen: () -> Unit) {
     )
 }
 
-internal class SettingsFeatures(
-    val storageSummary: String?,
-    val sites: SettingsSitesEntry?,
-    val backup: SettingsBackupEntry?,
-    val pictures: SettingsPicturesEntry?,
-    val showDiagnostics: Boolean,
-    val showSeries: Boolean,
-    val appLock: (@Composable () -> Unit)?,
-    val onOpenExtensions: (() -> Unit)?,
-    val extensionAlerts: ExtensionAlerts,
-)
-
 @Composable
-private fun SettingsFeatures.SettingsHomeGroups(state: SettingsUiState, onAction: (SettingsAction) -> Unit) {
+private fun SettingsHost.SettingsHomeGroups(state: SettingsUiState, onAction: (SettingsAction) -> Unit) {
     val open = { page: SettingsPage -> onAction(SettingsAction.OpenPage(page)) }
     SettingsGroup("Sources") {
         if (sites != null) {
@@ -228,8 +199,8 @@ private fun SettingsFeatures.SettingsHomeGroups(state: SettingsUiState, onAction
             )
             SettingsRowDivider()
         }
-        onOpenExtensions?.let {
-            ExtensionsRow(extensionAlerts, it)
+        series?.let {
+            ExtensionsRow(it.extensionAlerts, it.onOpenExtensions)
             SettingsRowDivider()
         }
         OpenLinksRow()
@@ -243,7 +214,7 @@ private fun SettingsFeatures.SettingsHomeGroups(state: SettingsUiState, onAction
             })
         }
     }
-    SeriesSettingsGroup(state, showSeries, onAction)
+    SeriesSettingsGroup(state, series != null, onAction)
     StorageSettingsGroup(state, open)
     SettingsGroup("App") {
         appLock?.let {
@@ -254,7 +225,7 @@ private fun SettingsFeatures.SettingsHomeGroups(state: SettingsUiState, onAction
             SettingDestinations.WhatsNew.title, icon = Icons.Default.NewReleases,
             onClick = { onAction(SettingsAction.OpenChangelog) },
         )
-        if (showDiagnostics) {
+        if (diagnostics != null) {
             SettingsRowDivider()
             SettingsRow(SettingDestinations.Diagnostics.title, icon = Icons.Default.BugReport, onClick = { open(SettingsPage.DIAGNOSTICS) })
         }
@@ -262,7 +233,7 @@ private fun SettingsFeatures.SettingsHomeGroups(state: SettingsUiState, onAction
 }
 
 @Composable
-private fun SettingsFeatures.StorageSettingsGroup(state: SettingsUiState, open: (SettingsPage) -> Unit) {
+private fun SettingsHost.StorageSettingsGroup(state: SettingsUiState, open: (SettingsPage) -> Unit) {
     SettingsGroup("Storage") {
         SettingsRow(
             SettingDestinations.Downloads.title, icon = Icons.Default.Download, value = videoQualityLabel(state.settings.cache.downloadQuality),
