@@ -63,6 +63,16 @@ class NewPostMarksTest {
         assertEquals(setOf("s", "c", "a"), shown.userSeenPostIds.toSet())
     }
 
+    @Test fun `a follow's loaded posts are its baseline until its page shows them (ADR 0019)`() = runTest {
+        val repository = CreatorFollowsRepository(InMemorySettingsRepository())
+        val creator = CreatorProfile(SourceKey.PIXIV, "Artist", "1", uploadsQuery = "user:1")
+        repository.follow(creator, listOf(post("a"), post("b")))
+        val follow = repository.observe().first().single()
+        assertEquals(listOf("a", "b"), follow.baselinePostIds)
+        assertEquals(emptyList<String>(), follow.userSeenMarkKeys)
+        assertEquals(listOf("b"), follow.marks.including(listOf("a")).baselinePostIds)
+    }
+
     @Test fun `baseline posts evicted from the seen list leave the baseline too (ADR 0019)`() {
         val first = (0 until 200).map { "old$it" }
         val marks = NewPostMarks().checked(first, 10L).checked((0 until 200).map { "new$it" }, 20L).seen()

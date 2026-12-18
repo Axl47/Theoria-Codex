@@ -57,7 +57,7 @@ internal fun AppSettings.withFollow(creator: CreatorProfile, visiblePosts: List<
     if (followedCreators.any { it.creator.followKey() == creator.followKey() }) return this
     require(followedCreators.size < MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
     val ids = visiblePosts.filter { it.id.source == creator.source }.map { it.id.sourcePostId }.distinct().take(MAX_FOLLOW_POST_IDS)
-    val follow = FollowedCreator(creator, UUID.randomUUID().toString(), ids, ids, followedAtEpochMs = at)
+    val follow = FollowedCreator(creator, UUID.randomUUID().toString(), ids, ids, followedAtEpochMs = at, baselinePostIds = ids)
     return copy(followedCreators = followedCreators + follow)
 }
 
