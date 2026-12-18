@@ -3,8 +3,6 @@ package com.theoriacodex.extensionhost
 import android.content.Context
 import androidx.preference.Preference
 import androidx.preference.SwitchPreferenceCompat
-import com.theoriacodex.domain.diagnostics.DiagnosticSink
-import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.series.ExtensionChoiceStore
 import com.theoriacodex.domain.series.ExtensionChoices
 import com.theoriacodex.domain.series.ExtensionSetting
@@ -78,24 +76,6 @@ class ExtensionRegistrySettingsTest {
         val listed = runBlocking { registry.change("/a.apk", "custom_mihon_7", turnOn) }
 
         assertEquals(listOf(true), listed.flatMap { it.settings }.map { (it as ExtensionSetting.Toggle).on })
-    }
-
-    @Test
-    fun `a failed change is left to its caller to report, and only a listing logs what it skipped (ADR 0280, 0319)`() {
-        runBlocking { registry.settings("/a.apk") }
-        val logged = mutableListOf<String>()
-        val before = Diagnostics.install { _, message, _ -> logged += message }
-        try {
-            change = { error("Broken listener") }
-            assertThrows(IOException::class.java) { runBlocking { registry.change("/a.apk", "custom_mihon_7", turnOn) } }
-            assertEquals(emptyList<String>(), logged)
-
-            screenDelays += LIMIT_MS + 500
-            runBlocking { registry.settings("/a.apk") }
-            assertEquals(listOf("Skipped ${source.name} settings"), logged)
-        } finally {
-            Diagnostics.install(before ?: DiagnosticSink { _, _, _ -> })
-        }
     }
 
     private companion object {

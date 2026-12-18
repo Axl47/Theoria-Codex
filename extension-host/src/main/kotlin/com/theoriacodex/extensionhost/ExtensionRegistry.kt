@@ -303,7 +303,7 @@ class ExtensionRegistry(
         }
     }
 
-    private suspend fun load(extension: ExtensionPackage): Loaded = limited(limitMs, ends = { false }) { load.invoke(extension, services) }.loggedAsSkipped(extension.name).fold(
+    private suspend fun load(extension: ExtensionPackage): Loaded = limited(limitMs, ends = { false }) { load.invoke(extension, services) }.onFailure { logSkipped(extension.name, it) }.fold(
         onSuccess = { sources ->
             log("Loaded ${extension.name} ${extension.versionName}: ${sources.size} sources, signer ${extension.signer}")
             Loaded(sources, NO_SOURCES.takeIf { sources.isEmpty() })
@@ -337,7 +337,7 @@ class ExtensionRegistry(
                 skipped += what
                 return Result.failure(TimeoutException(tookLongerThan(limitMs)))
             }
-            return limited(leftMs, block = block).loggedAsSkipped(what)
+            return limited(leftMs, block = block).onFailure { logSkipped(what, it) }
         }
 
         fun reportSkipped() {
@@ -359,7 +359,7 @@ class ExtensionRegistry(
         }
     }
 
-    private fun <T> Result<T>.loggedAsSkipped(what: String) = onFailure { Diagnostics.report(LOG_AREA, "Skipped $what", it) }
+    private fun logSkipped(what: String, error: Throwable) = Diagnostics.report(LOG_AREA, "Skipped $what", error)
 
     private val ExtensionPackage.label: String get() = if (origin == ExtensionOrigin.FILE) "$name (file)" else name
 
