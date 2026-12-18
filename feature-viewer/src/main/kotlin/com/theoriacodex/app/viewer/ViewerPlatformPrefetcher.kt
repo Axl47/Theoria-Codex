@@ -83,10 +83,7 @@ private suspend fun prefetchViewerFile(
         return prefetchViewerVideoMedia(context, playback, maxBytes = VIEWER_VIDEO_PREFETCH_BYTES)
     }
 
-    val location = media.displayLocation
-        ?: media.ref.localPath
-        ?: media.ref.url
-        ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
+    val location = media.displayLocation ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
     if (media.kind == ViewerMediaKind.GIF) return prefetchViewerGif(context, media, location, role, hold)
     if (media.kind == ViewerMediaKind.IMAGE) {
         viewerPrefetchThumbnailLocation(media.ref, location)?.let { thumbnail ->

@@ -12,6 +12,7 @@ Prefetch must produce the cache entry the page will actually read, without evict
 - Order and reach (`planAdjacentViewerPrefetch`): nearest right neighbours first, then left. Images use the full window; videos and ugoira beyond `VIEWER_VIDEO_PREFETCH_DISTANCE` (1) are left to load when shown. Vertical reading looks further ahead (`VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT` = 6) because it moves forward through a column showing several pages.
 - Images within `VIEWER_MEMORY_PREFETCH_DISTANCE` (1) are decoded into Coil's memory cache; a page first downloaded while far away is decoded once it becomes a neighbour. Farther images warm the disk cache only, so a full window cannot evict feed grid thumbnails: a far neighbour may reuse an existing memory entry but never adds one (`diskWarmOnly`, `READ_ONLY` memory policy), and a static image decodes subsampled (about `DISK_WARM_DECODE_PX`) since only the download matters.
 - A video neighbour is warmed with the request its player starts with, because no height is chosen for it yet; only a web stream that playback reads through the shared cache is warmed there. A Pixiv ugoira warms its archive only off a metered network, otherwise only its still.
+- Prefetch warms the location the page reads first (`viewerPageLocation`): the first GIF candidate for a GIF and the delivery plan's primary for any other image, both normalised as the page normalises them, so a warm-up never lands on a different spool or cache key than the page opens (#1311).
 - A gallery page's small thumbnail is fetched before its original so the page shows something while it loads (`viewerPrefetchThumbnailLocation`: null when none, not remote, or the page's own image).
 - `WarmViewerPageThumbnails` warms all page thumbnails of a multi-page post into disk cache, nearest pages first, so the grid, strip, seek preview and loading pages paint from disk. Leaving the post cancels the warm; turning pages within it does not restart it. Pages whose thumbnail is just their poster are skipped (posters can be heavy) and failed loads are ignored.
 - Overview tiles show the thumbnail at once, then the original over it once the tile has stayed on screen for `VIEWER_SHARP_SETTLE_MS` (250 ms), so a fast scroll starts no heavy downloads; the thumbnail is soft at that tile size. A locally saved page keeps using its local file, and a remote AVIF gives way to an equivalent WebP copy when the page lists one, because WebP decodes faster and the overview decodes many tiles together.
@@ -33,7 +34,7 @@ Changing the page's request builder changes what prefetch warms. Raising the mem
 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`: `planAdjacentViewerPrefetch`, `viewerPrefetchAction`, `VIEWER_VIDEO_PREFETCH_DISTANCE`, `VIEWER_MEMORY_PREFETCH_DISTANCE`, `VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPlatformPrefetcher.kt`: `prefetchViewerMedia`, `viewerPrefetchImageRequest`, `diskWarmOnly`, `warmViewerPageThumbnails`, `prefetchViewerVideoMedia`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaLocations.kt`: `viewerPrefetchThumbnailLocation`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaLocations.kt`: `viewerPrefetchThumbnailLocation`, `viewerPageLocation`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaOverview.kt`: `WarmViewerPageThumbnails`, `ViewerOverviewOriginal`, `overviewStillImageLocation`, `VIEWER_SHARP_SETTLE_MS`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerImageRenderer.kt`: `ViewerImageRenderer`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerFrameEffects.kt`: `ViewerNavigationEffects`
@@ -44,6 +45,7 @@ Changing the page's request builder changes what prefetch warms. Raising the mem
 
 ## Guarded by
 
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/state/ViewerStateBoundaryTest.kt`: `prefetch warms the location the page reads first, normalised as the GIF player and the image renderer read it (ADR 0170)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerViewModelTest.kt`: `a series chapter's neighbours wait for its own pages, not its cover (ADR 0170)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerViewModelTest.kt`: `a series chapter whose first page never shows frees its neighbours after the chapter wait (ADR 0170)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerViewModelTest.kt`: `only a chapter's pages take a fresh load generation over its cover (ADR 0170)`

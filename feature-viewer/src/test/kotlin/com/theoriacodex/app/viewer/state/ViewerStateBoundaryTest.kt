@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer.state
 
+import com.theoriacodex.app.viewer.viewerGifLocations
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.Post
@@ -54,6 +55,17 @@ class ViewerStateBoundaryTest {
         assertEquals("u.jpg", location(full.copy(localPath = null, progressiveUrls = listOf(" "))))
         assertEquals("m.jpg", location(full.copy(localPath = null, progressiveUrls = emptyList(), url = " ")))
         assertNull(location(full.copy(localPath = null, progressiveUrls = emptyList(), url = null, fallbackUrls = listOf(" "))))
+    }
+
+    @Test
+    fun `prefetch warms the location the page reads first, normalised as the GIF player and the image renderer read it (ADR 0170)`() {
+        fun gelbooru(ref: ImageRef) = post("g", listOf(ref)).copy(id = PostId(SourceKey.GELBOORU, "g"))
+        val gif = ImageRef(url = "http://img3.gelbooru.com/images/a.gif", localPath = null, mime = "image/gif", isAnimated = true)
+        val still = gif.copy(url = "http://img3.gelbooru.com/images/a.jpg", mime = "image/jpeg", isAnimated = false)
+        assertEquals("https://img3.gelbooru.com/images/a.gif", gif.toViewerMediaState(gelbooru(gif), 0).displayLocation)
+        assertEquals(viewerGifLocations(gelbooru(gif), gif).first(), gif.toViewerMediaState(gelbooru(gif), 0).displayLocation)
+        assertEquals("https://img3.gelbooru.com/images/a.jpg", still.toViewerMediaState(gelbooru(still), 0).displayLocation)
+        assertNull(ref("video/mp4", "v.mp4").let { it.toViewerMediaState(post("v", listOf(it)), 0).displayLocation })
     }
 
     @Test
