@@ -138,7 +138,7 @@ private suspend fun streamTransfers(
     start: MediaStart?,
     display: ViewerGifRecord,
     show: (StreamedViewerGif?) -> Unit,
-): StreamedViewerGif {
+): GifRejection {
     val policy = ViewerGifMotionStart.policy
     start?.motionStart = policy
     start?.decoder = MediaDecoder.STREAMING
@@ -150,7 +150,7 @@ private suspend fun streamTransfers(
 private suspend fun runTransfer(
     stream: ViewerGifStream, transferId: Long, policy: MediaMotionStart, pages: StateFlow<Boolean>,
     complete: Deferred<Result<ReadyGif>>, start: MediaStart?, display: ViewerGifRecord, show: (StreamedViewerGif?) -> Unit,
-): StreamedViewerGif? {
+): GifRejection? {
     display.streaming()
     val gif = stream.streamed(transferId, policy)
     val rejected = AtomicBoolean(false)
@@ -177,7 +177,7 @@ private suspend fun runTransferScope(
     gif: StreamedViewerGif, stream: ViewerGifStream, pages: StateFlow<Boolean>,
     complete: Deferred<Result<ReadyGif>>, start: MediaStart?, show: (StreamedViewerGif?) -> Unit,
     isRejected: () -> Boolean, onRejected: () -> Unit,
-): StreamedViewerGif? = coroutineScope {
+): GifRejection? = coroutineScope {
     val idle = launch {
         failWhenIdle(stream.views.takeWhile { it.transferId == gif.transferId }, stream.idleTimeoutMs) {
             gif.timeline.value?.complete == true && !isRejected()
@@ -190,7 +190,7 @@ private suspend fun runTransferScope(
         if (stream.transferId != gif.transferId) null else {
             onRejected()
             complete.join()
-            gif.takeIf { stream.transferId == gif.transferId }
+            GifRejection(gif.source, gif.indexRefused).takeIf { stream.transferId == gif.transferId }
         }
     } finally {
         idle.cancel()
@@ -221,6 +221,8 @@ private fun settleComplete(gif: StreamedViewerGif, file: Result<ReadyGif>, lates
     }
     file.getOrNull()?.atMs?.let { start?.loaded(it) }
 }
+
+private class GifRejection(val source: ViewerGifSource, val indexRefused: Boolean)
 
 internal class ReadyGif(val gif: CompleteViewerGif, val atMs: Long?)
 
