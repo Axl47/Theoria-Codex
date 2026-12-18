@@ -366,7 +366,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `metadata requests retry an I-O failure, 429 and 5xx with growing waits, archive requests leave 429 and 5xx to the spool, and both stop (ADR 0112)`() = runIo {
+    fun `metadata requests retry an I-O failure and 5xx with growing waits but stop at a 429, archive requests leave 429 and 5xx to the spool, and both stop (ADR 0112)`() = runIo {
         val metadataAt = mutableListOf<Long>()
         val zipAt = mutableListOf<Long>()
         val metadataAnswers = ArrayDeque(listOf<() -> TextResponse>({ throw IOException("reset") }, { TextResponse(503, "") }))
@@ -388,6 +388,11 @@ class PixivUgoiraClientTest {
         assertEquals(3, zipAt.size)
         val zipWaits = zipAt.zipWithNext { earlier, later -> (later - earlier) / 1_000_000 }
         assertTrue("The spool waits out a 429 before its next try: $zipWaits", zipWaits[0] >= 50)
+
+        var limitedAsks = 0
+        val limited = temporaryFolder.fixtureClient(host = ScriptedMediaHost(frameZip("0001.png")), metadataFetcher = { _, _ -> limitedAsks += 1; TextResponse(429, "") })
+        assertTrue(limited.load("limited", UgoiraSizeBucket.CARD).isFailure)
+        assertEquals(1, limitedAsks)
 
         val failing = ScriptedMediaHost(ByteArray(0)).apply { status = 500 }
         assertTrue(temporaryFolder.fixtureClient(host = failing).load("down", UgoiraSizeBucket.CARD).isFailure)
