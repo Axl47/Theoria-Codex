@@ -36,13 +36,12 @@ class SearchSeenPostsTest {
                     state = SearchUiState(
                         query = SearchQueryUiState(appliedQueryHash = "query"),
                         content = SearchContentUiState(results = posts, hasExecutedSearch = true),
-                        restoration = SearchRestorationUiState.Restored(false),
+                        restoration = SearchRestorationUiState.Restored(),
                     ),
                     related = testRelatedShelf(),
                     onAction = {},
                     resolvePostById = { null },
                     recoverPostMedia = { _, _ -> null },
-                    onRequestSaveToCodex = {},
                     newPostIds = setOf(first, last),
                     onNewPostsSeen = { seen += it },
                 )

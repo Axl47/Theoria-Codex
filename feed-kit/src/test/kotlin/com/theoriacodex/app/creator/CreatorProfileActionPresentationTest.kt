@@ -62,45 +62,6 @@ class CreatorProfileActionPresentationTest {
 
         assertEquals(listOf("darkmaya"), actions.map { it.label })
         assertEquals(profile, actions.single().profile)
-        assertFalse(actions.single().requiresLegacyResolution)
-    }
-
-    @Test
-    fun `creatorButtonLabel uses browseable creator profile name when present`() {
-        val post = samplePost(
-            source = SourceKey.PIXIV,
-            authorName = "fallback_author",
-            creatorProfile = CreatorProfile(
-                source = SourceKey.PIXIV,
-                displayName = "profile_name",
-                profileId = "201823",
-                uploadsQuery = "201823",
-            ),
-        )
-
-        assertEquals("profile_name", creatorButtonLabel(post, creatorBrowsing))
-    }
-
-    @Test
-    fun `creatorButtonLabel falls back to author name for supported sources`() {
-        val post = samplePost(
-            source = SourceKey.IWARA,
-            authorName = "saved_author",
-            creatorProfile = null,
-        )
-
-        assertEquals("saved_author", creatorButtonLabel(post, creatorBrowsing))
-    }
-
-    @Test
-    fun `creatorButtonLabel hides unsupported sources`() {
-        val post = samplePost(
-            source = SourceKey.NHENTAI,
-            authorName = "someone",
-            creatorProfile = null,
-        )
-
-        assertNull(creatorButtonLabel(post, creatorBrowsing))
     }
 
     @Test
@@ -119,7 +80,10 @@ class CreatorProfileActionPresentationTest {
 
         assertNull(browseableCreatorProfile(profile, CreatorBrowsing.Empty))
         assertTrue(creatorProfileActions(post, CreatorBrowsing.Empty).isEmpty())
-        assertEquals("Creator", creatorButtonLabel(post, CreatorBrowsing(adapters.filterKeys { it == SourceKey.PIXIV })))
+        assertEquals(
+            listOf("Creator"),
+            creatorProfileActions(post, CreatorBrowsing(adapters.filterKeys { it == SourceKey.PIXIV })).map { it.label },
+        )
     }
 
     @Test
@@ -147,7 +111,6 @@ class CreatorProfileActionPresentationTest {
 
         assertEquals(listOf(first, second), actions.map(CreatorProfileAction::profile))
         assertEquals(listOf("Artist One", "Artist Two"), actions.map(CreatorProfileAction::label))
-        assertTrue(actions.none(CreatorProfileAction::requiresLegacyResolution))
     }
 
     @Test
@@ -196,7 +159,7 @@ class CreatorProfileActionPresentationTest {
         )
 
         assertEquals("Legacy Artist", creatorProfileActions(legacy, creatorBrowsing).single().label)
-        assertTrue(creatorProfileActions(legacy, creatorBrowsing).single().requiresLegacyResolution)
+        assertNull(creatorProfileActions(legacy, creatorBrowsing).single().profile)
         assertTrue(creatorProfileActions(empty, creatorBrowsing).isEmpty())
     }
 

@@ -170,6 +170,7 @@ class SettingsViewModel(
     private var likesJob: Job? = null
     private var observedLikesProfileId: String? = null
     private val accountRefreshGeneration = AtomicLong()
+    private var pixivSignInFailure: String? = null
     private val profileMutationMutex = Mutex()
 
     val statistics: StateFlow<StatisticsSummary> = SettingsStatisticsSource(
@@ -221,12 +222,6 @@ class SettingsViewModel(
                         settings = settings,
                         activeProfile = activeProfile,
                         openWrapped = openWrapped?.takeIf { it.recap.profileId == activeProfile.profileId },
-                        activeProfileBlacklist = settings.forYouBlacklistByProfile[activeProfile.profileId]
-                            .orEmpty()
-                            .sortedWith(
-                                compareBy<com.theoriacodex.data.repository.ForYouBlacklistEntry> { it.source.id }
-                                    .thenBy { it.tags.joinToString("+") },
-                            ),
                     )
                 }
                 observeLikes(activeProfile.profileId)
@@ -283,12 +278,6 @@ class SettingsViewModel(
             is SettingsAction.RequestRemoveProfile -> updateState { copy(profileDeleteTargetId = action.profileId) }
             SettingsAction.DismissRemoveProfile -> updateState { copy(profileDeleteTargetId = null) }
             SettingsAction.ConfirmRemoveProfile -> removeRequestedProfile()
-            is SettingsAction.RemoveBlacklistEntry -> {
-                val profileId = state.value.activeProfile.profileId
-                launchMutation {
-                    dependencies.settingsRepository.removeForYouBlacklistEntry(profileId, action.source, action.tags)
-                }
-            }
             else -> return false
         }
         return true
@@ -296,11 +285,6 @@ class SettingsViewModel(
 
     private fun handlePreferenceAction(action: SettingsAction): Boolean {
         when (action) {
-            is SettingsAction.SetEnabledSources -> launchMutation {
-                dependencies.settingsRepository.setEnabledSources(
-                    action.sources.intersect(dependencies.availableSources.value),
-                )
-            }
             is SettingsAction.SetSourceWeights -> launchMutation {
                 dependencies.settingsRepository.updateSettings { current ->
                     current.copy(runtime = com.theoriacodex.data.repository.SourceWeightSettings.updateWeights(
@@ -351,7 +335,10 @@ class SettingsViewModel(
     private fun handleAccountAction(action: SettingsAction) {
         when (action) {
             SettingsAction.ConnectPixiv -> connectPixiv()
-            SettingsAction.DisconnectPixiv -> runCredentialMutation(dependencies.accounts::disconnectPixiv)
+            SettingsAction.DisconnectPixiv -> {
+                pixivSignInFailure = null
+                runCredentialMutation(dependencies.accounts::disconnectPixiv)
+            }
             is SettingsAction.SetGelbooruUserId -> updateAccounts {
                 copy(gelbooruUserIdInput = action.value.trim())
             }
@@ -370,6 +357,7 @@ class SettingsViewModel(
             }
             SettingsAction.RefreshAccounts -> refreshAccounts()
             is SettingsAction.PixivCallbackCompleted -> handlePixivCallback(action.errorMessage)
+            is SettingsAction.PixivSignInPending -> updateAccounts { copy(pixivSignInPending = action.pending) }
             SettingsAction.DismissCredentialRecovery -> updateAccounts { copy(showRecoveryDialog = false) }
             SettingsAction.ResetCredentialStore -> resetCredentialStore()
             SettingsAction.OpenCustomSites -> {
@@ -433,13 +421,14 @@ class SettingsViewModel(
 
     private fun connectPixiv() {
         if (blockCredentialMutationIfNeeded()) return
+        pixivSignInFailure = null
         ownerScope.launch {
             val authorization = runCatchingPreservingCancellation {
                 dependencies.accounts.startPixivAuthorization()
             }
             authorization.onSuccess { uri ->
                 updateAccounts {
-                    copy(pixivStatusLabel = "Awaiting authorization callback...", pixivConnected = false)
+                    copy(pixivStatusLabel = PIXIV_AWAITING_SIGN_IN, pixivConnected = false)
                 }
                 effectChannel.send(SettingsEffect.OpenExternalUri(uri))
             }.onFailure {
@@ -551,9 +540,10 @@ class SettingsViewModel(
             applyRecoveryState(loadedRecovery)
             return
         }
+        if (snapshot.pixivConnected) pixivSignInFailure = null
         updateAccounts {
             copy(
-                pixivStatusLabel = snapshot.pixivStatusLabel,
+                pixivStatusLabel = pixivSignInFailure ?: snapshot.pixivStatusLabel,
                 pixivConnected = snapshot.pixivConnected,
                 gelbooruUserIdInput = snapshot.gelbooruUserId,
                 gelbooruApiKeyInput = "",
@@ -613,13 +603,17 @@ class SettingsViewModel(
     }
 
     private fun handlePixivCallback(errorMessage: String?) {
+        pixivSignInFailure = null
         if (errorMessage == null) {
             updateAccounts { copy(pixivStatusLabel = "Connected") }
             refreshAccounts()
         } else {
             val recovery = dependencies.accounts.recoveryState.value
             if (recovery == CredentialStoreRecoveryState.Ready) {
-                updateAccounts { copy(pixivStatusLabel = "Connection failed: $errorMessage") }
+                val failure = "Connection failed: $errorMessage"
+                pixivSignInFailure = failure
+                updateAccounts { copy(pixivStatusLabel = failure) }
+                refreshAccounts()
             } else {
                 applyRecoveryState(recovery)
             }
@@ -627,6 +621,7 @@ class SettingsViewModel(
     }
 
     private fun resetCredentialStore() {
+        pixivSignInFailure = null
         updateAccounts { copy(showRecoveryDialog = false) }
         ownerScope.launch {
             val reset = dependencies.accounts.resetAfterReconnectRequired()

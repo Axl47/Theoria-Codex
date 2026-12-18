@@ -53,9 +53,9 @@ class CodexCollectionSource(
         val memberships = combine(codexIds.sorted().map { id ->
             repository.observeSavedPostIds(setOf(id))
                 .map { saved -> id to saved }
-                .catch { emit(id to emptySet()) }
+                .retryingLibraryRead { emit(id to emptySet()) }
         }) { pairs -> pairs.toMap() }
-        val posts = repository.observeLibraryPosts(codexIds).catch { emit(emptyList()) }
+        val posts = repository.observeLibraryPosts(codexIds).retryingLibraryRead { emit(emptyList()) }
         return combine(posts, memberships) { saved, members ->
             val byId = saved.associateBy(Post::id)
             members.mapValues { (_, ids) -> ids.mapNotNull(byId::get) }

@@ -71,8 +71,6 @@ fun SearchScreen(
     marks: FeedMarks = FeedMarks.NONE,
     favoriteTags: List<FavoriteTagEntry> = emptyList(),
     durations: FeedDurations = FeedDurations.NONE,
-    onToggleLike: ((Post) -> Unit)? = null,
-    onRequestSaveToCodex: (Post) -> Unit,
     onOpenSourceAccounts: () -> Unit = {},
     onAddFavoriteTag: (SourceKey, List<String>, String?) -> Unit = { _, _, _ -> },
     onRemoveFavoriteTag: (SourceKey, List<String>) -> Unit = { _, _ -> },
@@ -126,14 +124,14 @@ fun SearchScreen(
     ) { padding ->
         SearchChromeLayout(
             padding, state, related, feed, fabRestoreState, chrome, oldSearchBar, sourcePicker, gridState, pageDemand, inputFocus,
-            pixivUgoiraClient, marks.liked, durations, onToggleLike, resolvePostById, recoverPostMedia, onAction, onNavigateBack,
+            pixivUgoiraClient, durations, resolvePostById, recoverPostMedia, onAction, onNavigateBack,
         ) { post ->
             inputFocus.clear()
             actionPost.open(post, results, scope, resolvePostById)
         }
     }
     actionPost.post?.let { post ->
-        SearchPostSheet(post, actionPost, state, related, onAction, onRequestSaveToCodex, onAddFavoriteTag, onToggleLike)
+        SearchPostSheet(post, actionPost, state, related, onAction, onAddFavoriteTag)
     }
     if (chrome.composerOpen) {
         val saved = composerSavedSearches(state, savedSearches, onSaveSearch, onUpdateSavedSearch, onManageSavedSearches, onOpenSavedSearch, onPlaySavedSearch) { chrome.closeComposer(onAction) }
@@ -211,9 +209,7 @@ private fun SearchChromeLayout(
     pageDemand: FeedPageDemandControl,
     inputFocus: SearchInputFocus,
     pixivUgoiraClient: PixivUgoiraClient?,
-    likedPostIds: Set<PostId>,
     durations: FeedDurations,
-    onToggleLike: ((Post) -> Unit)?,
     resolvePostById: suspend (PostId) -> Post?,
     recoverPostMedia: suspend (Post, ImageRef) -> Post?,
     onAction: (SearchAction) -> Unit,
@@ -231,7 +227,7 @@ private fun SearchChromeLayout(
         inputField = { SearchChromeInput(state, feed, fabRestoreState, chrome, oldSearchBar, sourcePicker, onAction, onNavigateBack) },
     ) {
         val cards = rememberFeedCardEnvironment(
-            pixivUgoiraClient, likedPostIds, feed.durationMetadata.knownDurationMsByPostId, durations, onToggleLike,
+            pixivUgoiraClient, feed.durationMetadata.knownDurationMsByPostId, durations,
         )
         SearchResultsBody(
             state, related, feed, cards, gridState, pageDemand, inputFocus, resolvePostById, recoverPostMedia, onAction,
@@ -384,15 +380,11 @@ private fun SearchPostSheet(
     state: SearchUiState,
     related: RelatedShelfBinding,
     onAction: (SearchAction) -> Unit,
-    onRequestSaveToCodex: (Post) -> Unit,
     onAddFavoriteTag: (SourceKey, List<String>, String?) -> Unit,
-    onToggleLike: ((Post) -> Unit)?,
 ) {
     PostActionSheet(
         post = post,
         onDismiss = actionPost::dismiss,
-        onToggleLike = onToggleLike,
-        onSaveToCodex = onRequestSaveToCodex,
         saveToCodexQuery = state.query.applied,
         onShowRelated = { related.controller.show(post) },
         tagContent = {

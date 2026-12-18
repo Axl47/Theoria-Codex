@@ -15,7 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -97,7 +97,7 @@ internal fun SwitchSourceSheet(
         }
     }
     sheet.confirming?.let { match ->
-        AlertDialog(
+        TheoriaAlertDialog(
             onDismissRequest = { viewModel.confirm(null) },
             title = { Text("Switch to ${sheet.sourceName(match.series.id.source)}?") },
             text = { Text(SWITCH_CONSEQUENCE) },

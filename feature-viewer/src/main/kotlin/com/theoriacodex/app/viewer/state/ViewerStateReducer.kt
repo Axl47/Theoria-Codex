@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer.state
 
+import com.theoriacodex.app.media.postMediaIsPreviewStandIn
 import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.newViewerPosts
@@ -178,6 +179,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
 
 private fun ViewerUiState.reduceChannelAction(action: ViewerAction.ChannelAction, nowMs: Long): ViewerReduction = when (action) {
     is ViewerAction.DurationKnown -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(durationMs = action.durationMs) } }
+    is ViewerAction.DecodedShape -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(shape = action.shape) } }
     is ViewerAction.DecodedStill -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(decodedStill = true) } }
     is ViewerAction.AdvanceDue -> ViewerReduction(advanceDue(action, nowMs))
     is ViewerAction.SetBlocker -> ViewerReduction(copy(blockers = if (action.active) blockers + action.blocker else blockers - action.blocker))
@@ -577,7 +579,7 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
     val pageIndex = pages.indexOfFirst { page -> page.post.id == post.id }
     if (pageIndex < 0) return this
     val previous = pages[pageIndex]
-    val resolved = post.toViewerPageState(
+    val fresh = post.toViewerPageState(
         selectedMediaIndex = previous.targetMediaIndex,
         resolution = previous.resolution.copy(
             status = ViewerResolutionStatus.RESOLVED,
@@ -586,6 +588,8 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
             resolvedAtMs = resolvedAtMs,
         ),
     )
+    val standIn = previous.hasPendingGalleryMedia() || postMediaIsPreviewStandIn(previous.post)
+    val resolved = if (standIn) fresh else fresh.withPageFacts(previous)
     if (previous.receivesLateStreams(resolved, recovered)) return withLateStreams(pageIndex, previous, resolved)
     val replacement = when {
         recovered -> resolved.withLoadGenerationsAfter(previous, step = 0L)
@@ -605,6 +609,12 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
         channel = channel.copy(readyAtMs = null),
     )
 }
+
+private fun ViewerPageState.withPageFacts(previous: ViewerPageState): ViewerPageState = copy(
+    media = media.map { media ->
+        previous.media.firstOrNull { it.key == media.key }?.let { media.copy(shape = it.shape, everFailed = it.everFailed) } ?: media
+    },
+)
 
 private fun ViewerPageState.withLoadGenerationsAfter(previous: ViewerPageState, step: Long): ViewerPageState = copy(
     media = media.map { media ->

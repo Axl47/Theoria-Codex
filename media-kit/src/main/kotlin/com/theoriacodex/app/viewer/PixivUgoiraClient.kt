@@ -143,7 +143,9 @@ class PixivUgoiraClient constructor(
     suspend fun sampleFrames(postId: String, count: Int, sizePx: Int, budget: NetworkBudget): FrameSample =
         withContext(Dispatchers.IO) {
             try {
-                val frames = offlineArchive(postId)?.let { (file, specs) -> sampleUgoiraFrames(file, specs, count, sizePx, verify = false) }
+                val frames = offlineArchive(postId)?.let { (file, specs) ->
+                    unlessDamaged { finalUnlessDamaged { sampleUgoiraFrames(file, specs, count, sizePx, verify = false) } }
+                }
                     ?: sampledSpoolArchive(postId, count, sizePx)
                     ?: downloadedFrames(postId, count, sizePx, budget)
                 frameSample(frames, failure = null)
@@ -155,7 +157,7 @@ class PixivUgoiraClient constructor(
     private suspend fun sampledSpoolArchive(postId: String, count: Int, sizePx: Int): List<Bitmap>? {
         val metadata = metadataStore.storedMetadata(postId) ?: return null
         return spool.openIfComplete(ugoiraArchiveRequest(metadata.zipUrl)) { lease ->
-            lease.discardingDamage { file -> sampleUgoiraFrames(file, metadata.frames, count, sizePx, verify = true) }
+            lease.discardingDamage { file -> finalUnlessDamaged { sampleUgoiraFrames(file, metadata.frames, count, sizePx, verify = true) } }
         }
     }
 
@@ -304,8 +306,11 @@ class PixivUgoiraClient constructor(
     suspend fun clearDisposableCache(): Boolean = withContext(Dispatchers.IO) {
         releaseMemoryCaches()
         spool.clear()
-        val released = synchronized(metadataLock) { metadataStore.pruneMetadata(metadataDirectory.listFiles().orEmpty()) }
-        released && spool.byteCount() == 0L
+        val pruned = synchronized(metadataLock) {
+            metadataStore.pruneMetadata(metadataDirectory.listFiles().orEmpty())
+            metadataDirectory.listFiles().orEmpty().none(File::isFile)
+        }
+        pruned && spool.byteCount() == 0L
     }
 
     fun releaseMemoryCaches() = synchronized(cacheLock) {
@@ -324,11 +329,20 @@ class PixivUgoiraClient constructor(
         publish: suspend (UgoiraPlayback) -> Unit,
     ): UgoiraPlayback = withContext(Dispatchers.IO) {
         offlineArchive(postId)?.let { (file, frames) ->
-            return@withContext ZipFileUgoiraFrames(file, verify = false).use { source -> decode(source, frames, sizeBucket, publish) }
+            unlessDamaged { ZipFileUgoiraFrames(file, verify = false).use { source -> decode(source, frames, sizeBucket, publish) } }
+                ?.let { return@withContext it }
         }
         retryingDamagedCache {
             withArchive(postId, role) { lease, frames -> decodeArchive(lease, frames, sizeBucket, publish) }
         }
+    }
+
+    private inline fun <T> finalUnlessDamaged(block: () -> T): T = try {
+        block()
+    } catch (damaged: UgoiraArchiveDamaged) {
+        throw damaged
+    } catch (_: IOException) {
+        throw InvalidUgoiraArchive()
     }
 
     private suspend fun <T> unlessDamaged(block: suspend () -> T): T? = try {

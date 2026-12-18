@@ -469,8 +469,11 @@ class SearchCoordinator(
     fun tagVideoCount(source: SourceKey, tag: String): Int? =
         tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.getCount(source, it) }
 
+    fun tagNamesSeries(source: SourceKey, tag: String): Boolean? =
+        tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.namesSeries(source, it) }
+
     suspend fun fetchTagVideoCounts(source: SourceKey, tags: List<String>): Map<String, Int?> =
-        tagCounts.fetch(source, tags)
+        tagCounts.fetch(source, tags, withSeriesTypes = true)
 
     suspend fun fetchSearchTermCounts(source: SourceKey, terms: List<SearchTerm>): Map<SearchTerm, Int?> =
         searchTermCounts.fetch(source, terms)

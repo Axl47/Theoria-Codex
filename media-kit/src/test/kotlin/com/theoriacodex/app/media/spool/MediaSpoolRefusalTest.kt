@@ -1,7 +1,10 @@
 package com.theoriacodex.app.media.spool
 
+import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.util.Collections
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -16,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -200,6 +204,29 @@ class MediaSpoolRefusalTest {
             assertEquals("$code", code, (failure as SpoolFailure.Http).code)
             assertEquals("$code", requests, host.requests.size)
             assertEquals("$code", code == HTTP_TOO_MANY_REQUESTS, host.outages.isSiteRateLimited(URL))
+        }
+    }
+
+    @Test
+    fun `a 503 that says retry at once is seen by the spool every time, so a host that keeps answering it costs only the four tries the bound allows (ADR 0233)`() = spoolTest {
+        val requests = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+            createContext("/") { exchange ->
+                requests.incrementAndGet()
+                exchange.responseHeaders.add("Retry-After", "0")
+                exchange.sendResponseHeaders(HTTP_UNAVAILABLE, -1)
+                exchange.close()
+            }
+            start()
+        }
+        try {
+            val spool = MediaSpool(temporary.newFolder(), OkHttpClient(), scope = scope, stallMs = STALL_MS)
+            val address = "http://127.0.0.1:${server.address.port}/unavailable.gif"
+            val failure = spool.open(SpoolRequest(address, emptyMap()), AdmissionRole.ACTIVE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+            assertEquals(HTTP_UNAVAILABLE, (failure as SpoolFailure.Http).code)
+            assertEquals(SpoolPolicy().maxFailures + 1, requests.get())
+        } finally {
+            server.stop(0)
         }
     }
 

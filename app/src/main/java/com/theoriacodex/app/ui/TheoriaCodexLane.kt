@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.codex.CODEX_READ_FAILED
 import com.theoriacodex.app.codex.CodexMembers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -36,16 +37,19 @@ internal class CodexLaneLauncher(
 
     fun launch(request: CodexLaneRequest) = job.launchReplacing {
         var excluded = false
-        val seed = runCatchingPreservingCancellation {
-            val enabled = enabledSources()
-            val posts = request.displayed ?: storedPosts(request.codexId)
-            fun seed(sources: Collection<SourceKey>, selected: Set<SourceKey>) =
-                codexLaneSeed(request.profileId, request.codexId, request.name, posts, sources, selected)
-            seed(enabled, enabled.filterTo(mutableSetOf()) { it.id in request.selectedSourceIds })
-                .also { excluded = it == null && seed(posts.map { post -> post.id.source }.distinct(), emptySet()) != null }
-        }.getOrNull()
+        val posts = request.displayed ?: runCatchingPreservingCancellation { storedPosts(request.codexId) }.getOrNull()
+        val seed = posts?.let {
+            runCatchingPreservingCancellation {
+                val enabled = enabledSources()
+                fun seed(sources: Collection<SourceKey>, selected: Set<SourceKey>) =
+                    codexLaneSeed(request.profileId, request.codexId, request.name, posts, sources, selected)
+                seed(enabled, enabled.filterTo(mutableSetOf()) { it.id in request.selectedSourceIds })
+                    .also { excluded = it == null && seed(posts.map { post -> post.id.source }.distinct(), emptySet()) != null }
+            }.getOrNull()
+        }
         ensureActive()
         if (activeProfileId() != request.profileId) return@launchReplacing
+        if (posts == null) return@launchReplacing toast(CODEX_READ_FAILED)
         if (seed == null) {
             return@launchReplacing toast(if (excluded) "This Codex's sources are off in For You" else "Not enough tags to match")
         }

@@ -30,14 +30,6 @@ class PictureHashIndex<K> {
         return found
     }
 
-    fun addUnlessMatched(key: K, hash: Long): Boolean {
-        val matched = BANDS.withIndex().any { (band, range) ->
-            byBand[band][range.of(hash)]?.any { (_, stored) -> isSamePicture(hash, stored) } == true
-        }
-        if (!matched) add(key, hash)
-        return !matched
-    }
-
     private class Band(val shift: Int, bits: Int) {
         private val mask = (1L shl bits) - 1
         fun of(hash: Long): Long = (hash ushr shift) and mask

@@ -20,7 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.theoriacodex.app.ui.components.TheoriaBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,7 +60,7 @@ fun LibraryTransfersSheet(
     onDismiss: () -> Unit,
     onLeave: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    TheoriaBottomSheet(onDismissRequest = onDismiss) {
         SurfaceLeaveEffect(onLeave = onLeave)
         val content = TransfersSheetContent(offline, batches, downloadRemovals.pending)
         val marked = markedCodexId?.let(::codexOfflineOwner)

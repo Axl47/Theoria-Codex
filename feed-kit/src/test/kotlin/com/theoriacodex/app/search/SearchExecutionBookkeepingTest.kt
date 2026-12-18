@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 class SearchExecutionBookkeepingTest {
     @Test fun `history retains failed attempts but statistics count partial and successful empty executions only`() = runTest {
@@ -26,7 +27,7 @@ class SearchExecutionBookkeepingTest {
             override suspend fun search(query: Query, pageToken: String?): Page<Post> =
                 pixiv.search(query, pageToken).copy(items = emptyList())
         }
-        val owner = testSearchCoordinator(TestRegistry(listOf(empty, gelbooru)),
+        val owner = testSearchCoordinator(FakeRegistry(listOf(empty, gelbooru)),
             recentsRepository = recents, statisticsRepository = statistics)
         owner.initializeRoute()
         pixiv.failure = IllegalStateException("offline")

@@ -25,7 +25,7 @@ import org.junit.Test
 class MediaAdmissionTest {
     @Test
     fun `waiting steps go by role, first come first served within a role, and on-screen steps never wait (ADR 0234)`() = runTest {
-        val steps = Steps(this, MediaAdmission(turns = 1))
+        val steps = Steps(this, MediaAdmission(leases = backgroundScope, turns = 1))
         steps.start("held", NEXT_SWIPE)
         steps.start("distant-1", DISTANT_PREFETCH)
         steps.start("next-1", NEXT_SWIPE)
@@ -42,7 +42,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `a role change while waiting re-orders the queue in place, and a waiter promoted on screen starts at once (ADR 0234)`() = runTest {
-        val steps = Steps(this, MediaAdmission(turns = 1))
+        val steps = Steps(this, MediaAdmission(leases = backgroundScope, turns = 1))
         steps.start("held", NEXT_SWIPE)
         val demoted = steps.start("demoted", NEXT_SWIPE)
         val promoted = steps.start("promoted", DISTANT_PREFETCH)
@@ -64,7 +64,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `a shared transfer waits at its highest open consumer's role (ADR 0234)`() = runTest {
-        val admission = MediaAdmission(turns = 1)
+        val admission = MediaAdmission(leases = backgroundScope, turns = 1)
         val steps = Steps(this, admission)
         steps.start("held", NEXT_SWIPE)
         steps.start("other", NEXT_SWIPE)
@@ -93,7 +93,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `a waiter is overtaken by at most three later steps, and later low-priority steps never pass a waiting higher one (ADR 0234)`() = runTest {
-        val steps = Steps(this, MediaAdmission(turns = 1))
+        val steps = Steps(this, MediaAdmission(leases = backgroundScope, turns = 1))
         steps.start("held", NEXT_SWIPE)
         steps.start("distant-1", DISTANT_PREFETCH)
         (1..4).forEach { index -> steps.start("next-$index", NEXT_SWIPE) }
@@ -106,7 +106,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `under a steady stream of higher-priority steps a waiter behind two others starts within three leases (ADR 0234)`() = runTest {
-        val admission = MediaAdmission(turns = 2, maxBypasses = 3, stepLeaseMs = LEASE_MS)
+        val admission = MediaAdmission(leases = backgroundScope, turns = 2, maxBypasses = 3, stepLeaseMs = LEASE_MS)
         nextSwipeStream(admission)
         nextSwipeStream(admission)
         runCurrent()
@@ -116,7 +116,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `with three slow steps past their lease one turn turns over, and a waiter behind one other starts within five leases (ADR 0234)`() = runTest {
-        val admission = MediaAdmission(stepLeaseMs = LEASE_MS)
+        val admission = MediaAdmission(leases = backgroundScope, stepLeaseMs = LEASE_MS)
         val steps = Steps(this, admission)
         (1..3).forEach { index -> steps.start("slow-$index", DISTANT_PREFETCH) }
         advanceTimeBy(2 * LEASE_MS)
@@ -131,7 +131,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `changes inside a batch all apply before the next grant (ADR 0234)`() = runTest {
-        val admission = MediaAdmission(turns = 1)
+        val admission = MediaAdmission(leases = backgroundScope, turns = 1)
         val steps = Steps(this, admission)
         val opened = steps.start("opened", NEXT_SWIPE)
         steps.start("older", DISTANT_PREFETCH)
@@ -148,7 +148,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `a transfer whose consumers have all left gets no turn (ADR 0234)`() = runTest {
-        val steps = Steps(this, MediaAdmission(turns = 1))
+        val steps = Steps(this, MediaAdmission(leases = backgroundScope, turns = 1))
         steps.start("held", NEXT_SWIPE)
         val orphan = steps.start("orphan", NEXT_SWIPE)
         steps.start("wanted", DISTANT_PREFETCH)
@@ -161,7 +161,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `a transfer's one reserved place is ranked from the moment it is reserved, its next step takes it, and its last consumer leaving gives it up (ADR 0234)`() = runTest {
-        val admission = MediaAdmission(turns = 1)
+        val admission = MediaAdmission(leases = backgroundScope, turns = 1)
         val steps = Steps(this, admission)
         steps.start("held", NEXT_SWIPE)
         runCurrent()
@@ -189,7 +189,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `a reservation can be cancelled only through the token that made it, never once its step took it and the transfer reserved again (ADR 0234)`() = runTest {
-        val admission = MediaAdmission(turns = 1)
+        val admission = MediaAdmission(leases = backgroundScope, turns = 1)
         val steps = Steps(this, admission)
         val transfer = admission.transfer().apply { join(NEXT_SWIPE) }
         val first = checkNotNull(transfer.reserve())
@@ -209,7 +209,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `a cancelled caller never runs its step, even when granted at once or promoted on screen before it resumes (ADR 0234)`() = runTest {
-        val admission = MediaAdmission(turns = 1)
+        val admission = MediaAdmission(leases = backgroundScope, turns = 1)
         val steps = Steps(this, admission)
         var ran = false
         backgroundScope.launch {
@@ -234,7 +234,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `a step that moves off screen keeps running over the in-flight cap and new speculative steps wait for room (ADR 0234)`() = runTest {
-        val steps = Steps(this, MediaAdmission(stepLeaseMs = LEASE_MS))
+        val steps = Steps(this, MediaAdmission(leases = backgroundScope, stepLeaseMs = LEASE_MS))
         val page = steps.start("page", ACTIVE)
         (1..4).forEach { index -> steps.start("slow-$index", DISTANT_PREFETCH) }
         advanceTimeBy(2 * LEASE_MS)
@@ -267,7 +267,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `a slow step stops holding its turn after one lease, up to four speculative steps in flight (ADR 0234)`() = runTest {
-        val steps = Steps(this, MediaAdmission(stepLeaseMs = LEASE_MS))
+        val steps = Steps(this, MediaAdmission(leases = backgroundScope, stepLeaseMs = LEASE_MS))
         steps.start("slow-gif-1", NEXT_SWIPE)
         steps.start("slow-gif-2", DISTANT_PREFETCH)
         steps.start("video", NEXT_SWIPE)
@@ -289,8 +289,26 @@ class MediaAdmissionTest {
     }
 
     @Test
+    fun `a reservation granted before its step comes holds its turn for one lease from the grant, then a waiting step starts (ADR 0234, 0339)`() = runTest {
+        val admission = MediaAdmission(leases = backgroundScope, turns = 1, stepLeaseMs = LEASE_MS)
+        val reserved = admission.transfer().also { it.join(DISTANT_PREFETCH) }
+        val reservation = checkNotNull(reserved.reserve())
+        val steps = Steps(this, admission)
+        steps.start("waiting", DISTANT_PREFETCH)
+        advanceTimeBy(LEASE_MS - 1)
+        assertEquals(emptyList<String>(), steps.started)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf("waiting"), steps.started)
+
+        steps.start("reserved", reserved, reservation)
+        runCurrent()
+        assertEquals(listOf("waiting", "reserved"), steps.started)
+    }
+
+    @Test
     fun `cancelling a step while it waits, while it holds a turn, or as its turn is granted releases the turn (ADR 0234)`() = runTest {
-        val steps = Steps(this, MediaAdmission(turns = 1))
+        val steps = Steps(this, MediaAdmission(leases = backgroundScope, turns = 1))
         steps.start("held", NEXT_SWIPE)
         steps.start("waiting", NEXT_SWIPE)
         steps.start("after", DISTANT_PREFETCH)
@@ -312,7 +330,7 @@ class MediaAdmissionTest {
 
     @Test
     fun `an abandoned transfer gives back the turns its cancelled steps still hold, harmlessly when asked twice, and never a live step's turn (ADR 0234, 0236)`() = runTest {
-        val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1)
+        val admission = MediaAdmission(leases = backgroundScope, turns = 1, maxSpeculativeInFlight = 1)
         val steps = Steps(this, admission)
         val abandoned = admission.transfer().apply { join(NEXT_SWIPE) }
         val unblock = CompletableDeferred<Unit>()
