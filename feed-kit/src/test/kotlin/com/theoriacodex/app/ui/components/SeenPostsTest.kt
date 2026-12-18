@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
@@ -108,7 +109,7 @@ class SeenPostsTest {
         compose.setContent {
             grid = rememberLazyStaggeredGridState(initialFirstVisibleItemScrollOffset = with(LocalDensity.current) { 70.dp.roundToPx() })
             if (visiting) {
-                SeenPostsEffect(grid, eligible, { written += it })
+                SeenPostsEffect(grid, eligible, { written += it }, visit = null)
                 LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.height(260.dp), state = grid) {
                     items(posts, key = { feedPostItemKey(it.id) }) { Box(Modifier.height(100.dp)) }
                 }
@@ -125,6 +126,38 @@ class SeenPostsTest {
         }
 
         compose.runOnIdle { assertEquals(listOf(posts[2].id, posts[1].id), written.toList()) }
+    }
+
+    @Test fun `a visit remembers its cards even when the visit before it showed none (ADR 0152)`() {
+        var eligible by mutableStateOf(emptySet<PostId>())
+        var visiting by mutableStateOf(true)
+        var visit by mutableStateOf("first")
+        var listed by mutableStateOf(emptyList<Post>())
+        lateinit var grid: LazyStaggeredGridState
+        compose.setContent {
+            grid = rememberLazyStaggeredGridState()
+            if (visiting) {
+                SeenPostsEffect(grid, eligible, { written += it }, visit = visit)
+                LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.height(260.dp), state = grid) {
+                    items(listed, key = { feedPostItemKey(it.id) }) { Box(Modifier.height(100.dp)) }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.runOnIdle { visit = "second" }
+        compose.waitForIdle()
+        compose.runOnIdle { listed = posts }
+        compose.waitForIdle()
+        compose.runOnIdle { runBlocking { grid.scrollToItem(4) } }
+        compose.runOnIdle { visiting = false }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            eligible = setOf(posts[1].id)
+            visiting = true
+        }
+
+        compose.runOnIdle { assertEquals(listOf(posts[1].id), written.toList()) }
     }
 
     @Test fun `a card taller than the viewport counts once it fills at least half of it (ADR 0152)`() {
@@ -152,7 +185,7 @@ class SeenPostsTest {
         val grid = rememberLazyStaggeredGridState(
             initialFirstVisibleItemScrollOffset = with(LocalDensity.current) { offset.roundToPx() },
         )
-        SeenPostsEffect(grid, eligible, onSeen)
+        SeenPostsEffect(grid, eligible, onSeen, visit = null)
         LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.height(260.dp), state = grid) {
             items(posts, key = { feedPostItemKey(it.id) }) { Box(Modifier.height(cardHeight)) }
         }

@@ -319,7 +319,7 @@ object SearchStateReducer {
         recordForMode: Boolean = true,
     ): SearchUiState = copy(
         query = query.withApplied(applied, execution.submittedQuery, recordForMode),
-        content = content.showing(files).copy(
+        content = content.withFiles(files).copy(
             statuses = statuses.toList(),
             canLoadMore = canLoadMore,
             hasExecutedSearch = true,
@@ -353,7 +353,7 @@ object SearchStateReducer {
         return when (result) {
             is SearchPageResult.Success -> SearchReduction(
                 state.copy(
-                    content = state.content.showing(
+                    content = state.content.withFiles(
                         state.content.results.plusFiles(state.content.folded, result.posts + result.folded),
                     ).copy(
                         statuses = mergeFeedStatuses(state.content.statuses, result.statuses),
@@ -392,7 +392,7 @@ object SearchStateReducer {
         val queryState = if (applied == null) query else query.withApplied(applied, execution.submittedQuery)
         return copy(
             query = queryState,
-            content = (if (queryState.appliedQueryHash != query.appliedQueryHash) content.cleared() else content).copy(
+            content = (if (queryState.appliedQueryHash != query.appliedQueryHash) content.withoutFiles() else content).copy(
                 statuses = if (request.isPage && statuses.isNotEmpty()) {
                     mergeFeedStatuses(content.statuses, statuses)
                 } else {

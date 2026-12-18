@@ -20,16 +20,17 @@ fun SeenPostsEffect(
     grid: LazyStaggeredGridState,
     tracked: Set<PostId>,
     onSeen: suspend (Set<PostId>) -> Unit,
+    visit: Any?,
     covered: () -> Boolean = { false },
-    visit: Any? = null,
 ) {
     val tabShown = LocalTabShown.current
     val hidden by rememberUpdatedState(covered)
     val byKey = remember(tracked) { tracked.associateBy(::feedPostItemKey) }
     val targets by rememberUpdatedState(byKey)
     val report by rememberUpdatedState(onSeen)
-    val shown = viewModel(key = "seen-posts:$visit") { ShownPosts() }.keys
-    LaunchedEffect(grid, shown) {
+    val memory = viewModel(key = "seen-posts") { SeenPostsMemory() }
+    LaunchedEffect(grid, memory, visit) {
+        val shown = memory.of(visit)
         val reported = mutableSetOf<PostId>()
         val pending = mutableSetOf<PostId>()
         suspend fun flush() {
@@ -59,8 +60,19 @@ fun SeenPostsEffect(
     }
 }
 
-private class ShownPosts : ViewModel() {
-    val keys = mutableSetOf<Any>()
+private class SeenPostsMemory : ViewModel() {
+    private var visit: Any? = Unvisited
+    private val shown = mutableSetOf<Any>()
+
+    fun of(next: Any?): MutableSet<Any> {
+        if (next != visit) {
+            visit = next
+            shown.clear()
+        }
+        return shown
+    }
+
+    private object Unvisited
 }
 
 internal fun LazyStaggeredGridLayoutInfo.mostlyVisibleKeys(): Set<Any> = visibleItemsInfo.filter { item ->

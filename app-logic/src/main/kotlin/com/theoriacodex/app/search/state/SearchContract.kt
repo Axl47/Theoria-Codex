@@ -179,9 +179,9 @@ data class SearchContentUiState(
     val folded: List<Post> = emptyList(),
     val copies: Map<PostId, Set<PostId>> = emptyMap(),
 ) {
-    fun showing(files: FileGroups): SearchContentUiState = copy(results = files.kept, folded = files.folded, copies = files.copies)
+    fun withFiles(files: FileGroups): SearchContentUiState = copy(results = files.kept, folded = files.folded, copies = files.copies)
 
-    fun cleared(): SearchContentUiState = copy(results = emptyList(), folded = emptyList(), copies = emptyMap())
+    fun withoutFiles(): SearchContentUiState = copy(results = emptyList(), folded = emptyList(), copies = emptyMap())
 
     val holdsPages: Boolean get() = results.isNotEmpty() || canLoadMore
 }

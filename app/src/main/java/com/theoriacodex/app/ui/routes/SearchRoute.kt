@@ -211,7 +211,7 @@ private fun SearchRouteContent(
     val related = rememberFeedRelatedShelf(state.relatedPosts, owner.related) { posts, index ->
         owner.onAction(SearchAction.OpenRelatedResult(index, posts))
     }
-    val newPosts = remember(config.newPosts, state.content.copies) { config.newPosts?.withCopies(state.content.copies) }
+    val newPosts = remember(config.newPosts, state.content.copies) { config.newPosts?.forCopies(state.content.copies) }
     SearchScreen(
         onNavigateBack = callbacks.onBack,
         state = state,

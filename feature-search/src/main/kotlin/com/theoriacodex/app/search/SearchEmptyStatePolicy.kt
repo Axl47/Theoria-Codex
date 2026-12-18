@@ -19,16 +19,16 @@ internal fun buildEmptySearchMessage(
         return "No animated media found in the selected duration range."
     }
     if (visibilityFilters.animatedOnly && loadingMore) {
-        return "No animated media yet. Loading more pages..."
+        return NO_ANIMATED_MEDIA_YET
     }
     val message = visibilityFilterMessage(visibilityFilters)
-    return if (canLoadMore && message != null) "$message More pages are available." else message
+    return if (canLoadMore && message != null) "$message $MORE_PAGES" else message
 }
 
 private fun nothingShownMessage(animatedOnly: Boolean, loadingMore: Boolean, canLoadMore: Boolean): String? = when {
     !animatedOnly -> if (loadingMore) "Loading more pages..." else null
-    loadingMore -> "No animated media yet. Loading more pages..."
-    canLoadMore -> "$NO_ANIMATED_MEDIA More pages are available."
+    loadingMore -> NO_ANIMATED_MEDIA_YET
+    canLoadMore -> "$NO_ANIMATED_MEDIA $MORE_PAGES"
     else -> NO_ANIMATED_MEDIA
 }
 
@@ -58,3 +58,5 @@ private fun visibilityFilterMessage(filters: SearchVisibilityFilters): String? {
 }
 
 private const val NO_ANIMATED_MEDIA = "No animated media found for the current results."
+private const val NO_ANIMATED_MEDIA_YET = "No animated media yet. Loading more pages..."
+private const val MORE_PAGES = "More pages are available."

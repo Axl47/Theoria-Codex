@@ -247,7 +247,7 @@ class NewPostMarkersTest {
         compose.setContent {
             if (show.value) {
                 val seen = rememberNewPostsSeen(data)
-                val newPosts = remember(seen) { seen.withCopies(state.content.copies) }
+                val newPosts = remember(seen) { seen.forCopies(state.content.copies) }
                 SearchScreen(
                     state = state, related = testRelatedShelf(), onAction = {}, resolvePostById = { null },
                     recoverPostMedia = { _, _ -> null }, onRequestSaveToCodex = {},
@@ -279,7 +279,7 @@ class NewPostMarkersTest {
         val feed = rememberFeedView("new-post-markers", cards, SearchVisibilityFilters(), FeedDurations.NONE, RelatedPostsUiState.Idle)
         val grid = rememberLazyStaggeredGridState()
         val newPosts = requireNotNull(rememberCollectionNewPostsSeen(data, SAVED_SEARCHES_CODEX_ID, copies))
-        SeenPostsEffect(grid, remember(newPosts) { newPosts.among(cards) }, newPosts.onSeen)
+        SeenPostsEffect(grid, remember(newPosts) { newPosts.among(cards) }, newPosts.onSeen, SAVED_SEARCHES_CODEX_ID)
         Column {
             Text("new: " + cards.filter { it.id in marks.newCards(cards.map(Post::id)) }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
             FeedGrid(feed, grid, footerMessage = null, modifier = Modifier.width(400.dp).height(500.dp), shelf = {}) { _, _ ->
