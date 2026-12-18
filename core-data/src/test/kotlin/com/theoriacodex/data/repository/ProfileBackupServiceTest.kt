@@ -680,7 +680,7 @@ internal fun backup(): ProfileBackup {
 private fun forYouPin(id: String, tags: Map<SourceKey, List<String>>) = SavedSearchEntry(
     id, id,
     RecentSearchEntry(
-        Query(QueryMode.Unified, tags.values.flatten().filter(String::isNotBlank), emptyList(), SortMode.TOP, null, null),
+        Query(QueryMode.Unified, tags.values.flatten().filter(String::isNotBlank), emptyList(), SortMode.TOP, null),
         "for_you:$id", 5L, kind = RecentSearchKind.UNIFIED, sources = tags.keys.toList(), sourceTags = tags,
     ),
     5L,
@@ -688,7 +688,7 @@ private fun forYouPin(id: String, tags: Map<SourceKey, List<String>>) = SavedSea
 
 private fun search(): RecentSearchEntry {
     val terms = listOf(SearchTerm("cat"), SearchTerm("dog"))
-    val query = Query(QueryMode.Source(SourceKey.PIXIV), terms, emptyList(), SortMode.NEWEST, null, null,
+    val query = Query(QueryMode.Source(SourceKey.PIXIV), terms, emptyList(), SortMode.NEWEST, null,
         listOf(SearchTermGroup(terms)))
     return RecentSearchEntry(query, "search", 5L)
 }
