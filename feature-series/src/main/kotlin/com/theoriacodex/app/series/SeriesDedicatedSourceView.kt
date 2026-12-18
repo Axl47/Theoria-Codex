@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.ScrollToTopOnTabReselect
-import com.theoriacodex.app.ui.TabBackHandler
 import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.components.CollapsingSearchChrome
 import com.theoriacodex.app.ui.components.SecondaryScreenAppBar
@@ -54,7 +53,6 @@ internal fun DedicatedSourceSearchView(
         grid.animateScrollToItem(0)
         searchBarDismissed = false
     }
-    TabBackHandler(onBack = onBack)
 
     Column(modifier.fillMaxSize()) {
         DedicatedSourceHeader(dedicated.source, onBack = onBack)

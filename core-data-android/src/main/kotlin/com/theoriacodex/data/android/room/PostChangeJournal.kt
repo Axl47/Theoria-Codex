@@ -28,7 +28,7 @@ internal class PostChangeJournal(private val capacity: Int = JOURNAL_KEYS) {
     class Entries(val position: Long, val keys: Set<Pair<String, String>>?)
 
     companion object {
-        private const val JOURNAL_KEYS = 4_096
+        internal const val JOURNAL_KEYS = 4_096
         private val journals = WeakHashMap<TheoriaRoomDatabase, PostChangeJournal>()
 
         fun of(database: TheoriaRoomDatabase): PostChangeJournal =

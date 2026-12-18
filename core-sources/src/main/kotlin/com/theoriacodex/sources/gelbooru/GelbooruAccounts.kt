@@ -1,5 +1,6 @@
 package com.theoriacodex.sources.gelbooru
 
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.sources.common.htmlFragmentToText
@@ -31,7 +32,7 @@ internal fun parseGelbooruAccountProfile(html: String, siteUrl: String): Account
 }
 
 internal fun parseGelbooruProfileOwner(html: String): String? {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return PROFILE_OWNER.find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
 }
 
