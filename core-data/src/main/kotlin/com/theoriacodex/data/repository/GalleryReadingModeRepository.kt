@@ -55,34 +55,34 @@ private fun fileBackedGalleryReadingModes(file: File, store: AtomicJsonFileStore
     return CellGalleryReadingModeRepository(cell, entryLimit)
 }
 
-internal data class GalleryReadingModeChoice(val postId: PostId, val mode: GalleryReadingMode)
-
-internal data class GalleryPageLayoutChoice(val postId: PostId, val layout: PageLayout)
+internal data class GalleryChoice<T>(val postId: PostId, val value: T)
 
 internal data class GalleryReadingChoices(
-    val modes: List<GalleryReadingModeChoice> = emptyList(),
-    val layouts: List<GalleryPageLayoutChoice> = emptyList(),
+    val modes: List<GalleryChoice<GalleryReadingMode>> = emptyList(),
+    val layouts: List<GalleryChoice<PageLayout>> = emptyList(),
 )
+
+private fun <T> List<GalleryChoice<T>>.newestPerPost(limit: Int) = distinctBy { it.postId }.take(limit)
 
 internal class CellGalleryReadingModeRepository(
     private val cell: StateCell<GalleryReadingChoices>,
     private val entryLimit: Int = MAX_GALLERY_READING_MODES,
 ) : GalleryReadingModeRepository {
     override fun observe(): Flow<Map<PostId, GalleryReadingMode>> =
-        cell.data.map { choices -> choices.modes.associate { it.postId to it.mode } }.distinctUntilChanged()
+        cell.data.map { choices -> choices.modes.associate { it.postId to it.value } }.distinctUntilChanged()
 
     override fun observeLayouts(): Flow<Map<PostId, PageLayout>> =
-        cell.data.map { choices -> choices.layouts.associate { it.postId to it.layout } }.distinctUntilChanged()
+        cell.data.map { choices -> choices.layouts.associate { it.postId to it.value } }.distinctUntilChanged()
 
     override suspend fun set(postId: PostId, mode: GalleryReadingMode) = withContext(Dispatchers.Default) {
         cell.update { current ->
-            current.copy(modes = (listOf(GalleryReadingModeChoice(postId, mode)) + current.modes).distinctBy { it.postId }.take(entryLimit))
+            current.copy(modes = (listOf(GalleryChoice(postId, mode)) + current.modes).newestPerPost(entryLimit))
         }
     }
 
     override suspend fun setLayout(postId: PostId, layout: PageLayout) = withContext(Dispatchers.Default) {
         cell.update { current ->
-            current.copy(layouts = (listOf(GalleryPageLayoutChoice(postId, layout)) + current.layouts).distinctBy { it.postId }.take(entryLimit))
+            current.copy(layouts = (listOf(GalleryChoice(postId, layout)) + current.layouts).newestPerPost(entryLimit))
         }
     }
 }
@@ -125,33 +125,29 @@ internal fun decodeGalleryReadingModes(
     val modes = requireNotNull(document.choices as? JsonArray) { "Gallery reading modes are not a list" }
     val layouts = requireNotNull(document.layouts as? JsonArray) { "Gallery page layouts are not a list" }
     return GalleryReadingChoices(
-        modes = modes.decodeEachOrSkip<GalleryReadingModeRecord>().mapNotNull { record ->
-            galleryId(record.source, record.postId)?.let { id ->
-                runCatching { GalleryReadingModeChoice(id, GalleryReadingMode.valueOf(record.mode)) }.getOrNull()
-            }
-        }.distinctBy { it.postId }.take(entryLimit),
-        layouts = layouts.decodeEachOrSkip<GalleryPageLayoutRecord>().mapNotNull { record ->
-            galleryId(record.source, record.postId)?.let { id ->
-                runCatching { GalleryPageLayoutChoice(id, PageLayout.valueOf(record.layout)) }.getOrNull()
-            }
-        }.distinctBy { it.postId }.take(entryLimit),
+        modes = modes.decodeEachOrSkip<GalleryReadingModeRecord>()
+            .mapNotNull { galleryChoice(it.source, it.postId) { GalleryReadingMode.valueOf(it.mode) } }.newestPerPost(entryLimit),
+        layouts = layouts.decodeEachOrSkip<GalleryPageLayoutRecord>()
+            .mapNotNull { galleryChoice(it.source, it.postId) { PageLayout.valueOf(it.layout) } }.newestPerPost(entryLimit),
     )
 }
 
-private fun galleryId(source: String, postId: String): PostId? =
-    runCatching { SourceKey.parseOrThrow(source) }.getOrNull()?.takeUnless { it.isExtensionSource() }?.let { PostId(it, postId) }
+private fun <T> galleryChoice(source: String, postId: String, value: () -> T): GalleryChoice<T>? = runCatching {
+    val key = SourceKey.parseOrThrow(source)
+    if (key.isExtensionSource()) null else GalleryChoice(PostId(key, postId), value())
+}.getOrNull()
 
 private fun encodeGalleryReadingModes(choices: GalleryReadingChoices) = GalleryReadingModesFile(
     choices = JsonArray(choices.modes.map { choice ->
         DurableJson.encodeToJsonElement(
             serializer<GalleryReadingModeRecord>(),
-            GalleryReadingModeRecord(choice.postId.source.id, choice.postId.sourcePostId, choice.mode.name),
+            GalleryReadingModeRecord(choice.postId.source.id, choice.postId.sourcePostId, choice.value.name),
         )
     }),
     layouts = JsonArray(choices.layouts.map { choice ->
         DurableJson.encodeToJsonElement(
             serializer<GalleryPageLayoutRecord>(),
-            GalleryPageLayoutRecord(choice.postId.source.id, choice.postId.sourcePostId, choice.layout.name),
+            GalleryPageLayoutRecord(choice.postId.source.id, choice.postId.sourcePostId, choice.value.name),
         )
     }),
 )

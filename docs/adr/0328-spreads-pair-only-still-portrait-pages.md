@@ -8,7 +8,7 @@ In landscape a portrait page leaves wide bars, and double-page art is split over
 
 ## Decision
 
-A media pager page is a unit of one media index or two. Two neighbouring images pair when neither is known to be wide or animated; a page not yet decoded counts as portrait and still. A page that has failed to load stays single for as long as the Viewer is open, so a retry cannot flip the layout. Its shape and that it failed are facts on `ViewerMediaState`, keyed by post and index, so a refreshed address keeps them. A cover or preview standing in for pages not yet resolved passes nothing on. The pairing in use when a swipe starts is kept until it settles. The reducer still selects a media index: a turn forward selects the unit's first page and a turn back its last, so a pair that splits after the turn keeps the page next to where the reader came from. Spreads apply in landscape, horizontal reading only, and the page overview offers the layout there, saved on the series, or for any other gallery beside its reading mode without choosing one.
+A media pager page is a unit of one media index or two. Two neighbouring images pair when neither is known to be wide or animated; a page not yet decoded counts as portrait and still. A page that has failed to load stays single for as long as the Viewer is open, so a retry cannot flip the layout. Its shape and that it failed are facts on `ViewerMediaState`, keyed by post and index, so a refreshed address keeps them. A cover or preview standing in for pages not yet resolved passes nothing on. The pairing in use when a swipe starts is kept until it settles. The reducer still selects a media index: a turn forward selects the unit's first page and a turn back its last, so a pair that splits after the turn keeps the page next to where the reader came from. Spreads apply in landscape, horizontal reading only, and the page overview offers the layout there where two images sit side by side, saved on the series, or for any other gallery beside its reading mode without choosing one.
 
 ## Consequences
 
@@ -16,7 +16,9 @@ Parity depends on which shapes are known, so a chapter resumed in the middle can
 
 ## Applies to
 
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerUnits.kt`: `ViewerUnits`, `viewerUnits`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerUnits.kt`: `ViewerUnits`, `viewerUnits`, `spreadsApply`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreen.kt`: `pageLayoutChoice`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/GalleryReadingModeRepository.kt`: `decodeGalleryReadingModes`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSpreadPage.kt`: `ViewerPageImages`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerStateReducer.kt`: `withPageFacts`
 

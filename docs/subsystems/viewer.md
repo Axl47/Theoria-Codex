@@ -73,7 +73,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A paged chapter ends on one transition page the selection never enters; it records and prefetches nothing.
   [0312](../adr/0312-a-transition-page-ends-each-chapter.md)
 - Reading mode is the gallery's, else the global one; one page reads left to right except a series' one-page
-  chapter; Vertical needs still pages (`readingModeOf`). Page layout is the series', else the gallery's. [0173](../adr/0173-viewer-reading-modes-and-navigation.md)
+  chapter; Vertical needs still pages (`readingModeOf`). Page layout is the series', else the gallery's. [0173](../adr/0173-viewer-reading-modes-and-navigation.md), [0328](../adr/0328-spreads-pair-only-still-portrait-pages.md)
 - One predicate decides whether a post has an overview (`viewerOverviewAvailable`), for dock and reducer alike.
   [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
 - A change of post eases the strip's slot widths and centering together; the page scrubber turns the page once,
