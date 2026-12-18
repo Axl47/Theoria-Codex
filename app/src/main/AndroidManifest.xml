@@ -157,7 +157,7 @@
         <activity android:name=".series.SeriesNotificationActivity"
             android:exported="false" android:theme="@android:style/Theme.NoDisplay"
             android:taskAffinity="" android:excludeFromRecents="true" />
-        <!-- Its own empty task, so the app never shows behind the App Lock prompt a clip's share asks for. -->
+        <!-- Its own empty task, so tapping a clip's notice never brings the app forward. -->
         <activity android:name=".media.ClipShareActivity"
             android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|uiMode"

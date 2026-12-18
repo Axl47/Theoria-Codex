@@ -2,6 +2,7 @@ package com.theoriacodex.app.media
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
@@ -18,6 +19,7 @@ class ClipShareActivity : ComponentActivity() {
             val locked = appLockEnabled(this@ClipShareActivity)
             lifecycle.withResumed {
                 if (!locked) return@withResumed share(file)
+                window.decorView.setBackgroundColor(Color.BLACK)
                 confirmDeviceOwner { check ->
                     if (check == DeviceOwnerCheck.CANCELLED) finish() else share(file)
                 }
@@ -25,7 +27,13 @@ class ClipShareActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) finish()
+    }
+
     private fun share(file: DownloadedPostFile) {
+        if (isFinishing) return
         startActivity(shareDownloadedPostFileIntent(file))
         finish()
     }
