@@ -308,7 +308,6 @@ class ProviderProbeRunner(
                 excludeTerms = emptyList(),
                 sort = probeCase.sort,
                 dateRange = null,
-                minScore = null,
             )
             val page = adapter.search(query, pageToken = null)
             seededSample = page.items.firstOrNull()

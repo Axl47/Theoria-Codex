@@ -19,7 +19,6 @@ internal fun forYouSourceQuery(
     excludeTags = emptyList(),
     sort = sortMode,
     dateRange = null,
-    minScore = null,
 )
 
 internal suspend fun crossSourceTraining(likes: List<LikedTagDocument>, store: TagSuggestionStore): CrossSourceTraining {
