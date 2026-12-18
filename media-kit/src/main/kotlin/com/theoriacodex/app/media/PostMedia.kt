@@ -117,7 +117,7 @@ fun postMotion(post: Post): PostMotion? {
 }
 
 val Post.fileComesFromDetails: Boolean
-    get() = full == null && (isVideo || (durationMs ?: 0L) > 0L)
+    get() = full?.hasAnyLocation() != true && (isVideo || (durationMs ?: 0L) > 0L)
 
 val Post.awaitsVideoStream: Boolean
     get() = media.isEmpty() && fileComesFromDetails

@@ -33,6 +33,9 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -73,6 +76,43 @@ class SearchCardResolutionTest {
         compose.runOnIdle { runBlocking { scroll.scrollTo(scroll.maxValue) } }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(1, resolveCalls.size) }
+    }
+
+    @Test
+    fun `an on-screen card asks for its details once its post turns out to be a video`() {
+        val post = mutableStateOf(listPost(SourceKey.GELBOORU))
+        showCard(post)
+        compose.runOnIdle { assertEquals(emptyList<PostId>(), resolveCalls) }
+
+        post.value = post.value.copy(isVideo = true)
+
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(listOf(PostId(SourceKey.GELBOORU, "p1")), resolveCalls) }
+    }
+
+    @Test
+    fun `a saved video that names its type but no address asks for its details, as the Viewer does`() {
+        showCard(mutableStateOf(listPost(SourceKey.RULE34VIDEO).copy(full = ImageRef(null, null, "video/mp4"), isVideo = true)))
+
+        compose.runOnIdle { assertEquals(listOf(PostId(SourceKey.RULE34VIDEO, "p1")), resolveCalls) }
+    }
+
+    @Test
+    fun `a late detail answer never replaces media the card recovered meanwhile`() = runBlocking {
+        val id = PostId(SourceKey.RULE34VIDEO, "p1")
+        val listed = listPost(SourceKey.RULE34VIDEO)
+        val recovered = listed.copy(title = "recovered")
+        val answer = CompletableDeferred<Post?>()
+        val resolution = SearchCardResolution(id) {}
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+
+        resolution.requestPreview(scope) { answer.await() }
+        resolution.recover(listed, ImageRef("https://cdn.test/a.jpg", null, "image/jpeg")) { _, _ -> recovered }
+        answer.complete(listed.copy(title = "late"))
+
+        assertEquals(recovered, resolution.resolvedPost)
+        assertEquals(false, resolution.pending)
+        scope.cancel()
     }
 
     @Test
@@ -294,6 +334,23 @@ class SearchCardResolutionTest {
         media = emptyList(),
         isVideo = source == SourceKey.IWARA,
     )
+
+    private fun showCard(post: androidx.compose.runtime.State<Post>) {
+        compose.setContent {
+            MaterialTheme {
+                ProvideFeedViewport {
+                    Box(Modifier.size(width = 200.dp, height = 400.dp).clipToBounds()) {
+                        SearchResultCard(
+                            post = post.value,
+                            pixivUgoiraClient = null,
+                            resolvePostById = { id -> resolveCalls += id; null },
+                            onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     private fun showCards(
         posts: List<Post>,
