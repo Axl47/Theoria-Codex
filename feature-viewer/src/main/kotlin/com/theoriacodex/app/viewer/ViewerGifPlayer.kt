@@ -241,9 +241,9 @@ private fun ViewerGifMovie(
     val movie = decoded.value
     val duration = remember(movie) { movie.duration().takeIf { it > 0 }?.toLong() ?: GIF_FALLBACK_DURATION_MS }
     ViewerGifCompletePlayer(
-        remember(movie, display) { ViewerGifFrameRenderer.of(movie, display?.movieWriter(decoded.source)) },
+        remember(decoded, display) { ViewerGifFrameRenderer.of(decoded, display?.movieWriter(decoded.source)) },
         duration, viewerAspectRatio(movie.width(), movie.height()), modifier, mediaModifier, controls, events,
-        preview = { target -> ViewerGifMoviePreview(movie, target.coerceAtMost(duration - 1L)) },
+        preview = { target -> ViewerGifMoviePreview(decoded, target.coerceAtMost(duration - 1L)) },
         onPainted = onPainted,
     )
 }
@@ -317,8 +317,8 @@ private fun viewerGifEndHeldUntilMs(playableUntilMs: Long, durationMs: Long, wra
 private fun viewerGifRestMs(durationMs: Long): Long = durationMs - 2
 
 @Composable
-private fun ViewerGifMoviePreview(movie: Movie, positionMs: Long) =
-    ViewerGifCanvas(remember(movie) { ViewerGifFrameRenderer.of(movie) }, { positionMs }, Modifier.fillMaxSize())
+private fun ViewerGifMoviePreview(decoded: ViewerGifDecoded<Movie>, positionMs: Long) =
+    ViewerGifCanvas(remember(decoded) { ViewerGifFrameRenderer.of(decoded) }, { positionMs }, Modifier.fillMaxSize())
 
 @Composable
 private fun ViewerGifStreamedPreview(gif: StreamedViewerGif, timeline: ViewerGifTimeline, positionMs: Long) =

@@ -66,6 +66,8 @@ class StreamedViewerGif internal constructor(
 
     val timeline: StateFlow<ViewerGifTimeline?> = published
 
+    val lane = ViewerGifLane()
+
     @Volatile
     var motionOpening: GifMotionOpening? = null
         private set
