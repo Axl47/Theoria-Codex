@@ -18,8 +18,9 @@ class LibraryVisionBackfill(
         val tried = HashSet<PostId>()
         val run = FrameRun()
         while (tagger.ready.value) {
-            val awaiting = signatures.libraryPostsAwaitingFrames(tagger.modelId, tried.size + StillDrain.BATCH).filterNot { it.id in tried }
-            if (awaiting.isEmpty()) return run.held
+            val listed = tried.size - run.held + StillDrain.BATCH
+            val awaiting = signatures.libraryPostsAwaitingFrames(tagger.modelId, listed, skip = run.held).filterNot { it.id in tried }
+            if (awaiting.isEmpty()) return run.held > 0
             awaiting.mapTo(tried) { it.id }
             for (post in tagger.playing(awaiting)) run.upgrade(post)?.let { return it }
         }
@@ -28,20 +29,20 @@ class LibraryVisionBackfill(
 
     private inner class FrameRun {
         private var unreachable = 0
-        var held = false
+        var held = 0
             private set
 
         suspend fun upgrade(post: Post): Boolean? {
             if (hot()) return true
             if (!reachable(post)) {
-                held = true
+                held++
                 return null
             }
             val started = TimeSource.Monotonic.markNow()
             val result = tagger.analyzeFrames(post)
             if (result == PictureResult.Unavailable) return tagger.ready.value
             if (result == PictureResult.Unreachable && !reachable(post)) {
-                held = true
+                held++
                 return null
             }
             unreachable = if (result == PictureResult.Unreachable) unreachable + 1 else 0
