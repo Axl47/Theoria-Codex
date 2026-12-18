@@ -19,11 +19,19 @@ data class NewPostMarks(
     val newPostCount: Int get() = newPostIds.size
     val unannounced: Boolean get() = unannouncedPostIds.any { it in newPostIds }
 
-    fun checked(ids: List<String>, atEpochMs: Long, sourceOf: (String) -> String = { "" }): NewPostMarks {
+    fun checked(
+        ids: List<String>,
+        atEpochMs: Long,
+        arrivedIds: Set<String> = emptySet(),
+        sourceOf: (String) -> String = { "" },
+    ): NewPostMarks {
         val page = ids.distinct().take(MAX_NEW_POST_MARK_IDS)
         val baseline = baselineAtEpochMs ?: checkedAtEpochMs ?: atEpochMs
         if (checkedAtEpochMs == null && latestPostIds.isEmpty()) {
-            return copy(latestPostIds = page, checkedAtEpochMs = atEpochMs, baselineAtEpochMs = baseline).including(page)
+            val arrived = page.filter { it in arrivedIds && it !in seenPostIds }
+            val first = copy(latestPostIds = page, checkedAtEpochMs = atEpochMs, baselineAtEpochMs = baseline)
+                .including(page - arrived.toSet())
+            return if (arrived.isEmpty()) first else first.copy(addedAtEpochMs = atEpochMs, unannouncedPostIds = arrived)
         }
         val previous = latestPostIds.toHashSet()
         val seen = seenPostIds.toHashSet()

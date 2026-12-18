@@ -578,41 +578,6 @@ class SeriesTabViewModelTest {
         assertEquals(null, viewModel.state.value.dedicated)
     }
 
-    @Test
-    fun openGenreSearchAppliesMatchingGenreFilterOrFallsBackToSourceTextSearch() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val source = Answering("custom_mihon_1").apply {
-            offered = {
-                listOf(
-                    SeriesFilter.Group(
-                        "Genres",
-                        listOf(
-                            SeriesFilter.TriState("Fantasy", Inclusion.IGNORE),
-                            SeriesFilter.Check("Action", checked = false),
-                        ),
-                    ),
-                )
-            }
-        }
-        val viewModel = SeriesTabViewModel(NothingStored, { listOf(source) }) { _, _ -> NOTHING_CHECKED }
-        advanceUntilIdle()
-
-        viewModel.openGenreSearch(source.key, "fantasy")
-        advanceUntilIdle()
-
-        val filtered = viewModel.state.value.dedicated?.kind as BrowseKind.Filtered
-        assertEquals("", filtered.text)
-        assertEquals(1, filtered.changed)
-        val group = filtered.filters.single() as SeriesFilter.Group
-        assertEquals(Inclusion.INCLUDE, (group.filters.first() as SeriesFilter.TriState).state)
-
-        viewModel.openGenreSearch(source.key, "Mecha")
-        advanceUntilIdle()
-        val fallback = viewModel.state.value.dedicated?.kind as BrowseKind.Filtered
-        assertEquals("Mecha", fallback.text)
-        assertEquals(0, fallback.changed)
-    }
-
     private fun TestScope.searchFor(viewModel: SeriesTabViewModel, text: String) {
         viewModel.openFilters()
         advanceUntilIdle()

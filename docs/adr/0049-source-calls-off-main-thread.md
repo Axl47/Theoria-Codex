@@ -10,7 +10,7 @@ Source adapters are called from UI-facing code, including the main thread. Parsi
 
 - Every function on the source boundary is written as `= sourceCall { ... }`, which switches to `Dispatchers.Default`. `SourceEntryPointCompletenessTest` enforces this form.
 - A few adapters (Hitomi, nhentai) accept a `callContext` so tests can pass `EmptyCoroutineContext` and keep virtual time. Production never sets it.
-- Provider response parsing goes through `parseJsonArray` / `parseHtmlFragment` style helpers that call `OffMainWork.note(OffMainWork.SOURCE_PARSE)`, so main-thread parsing is detected.
+- Provider response parsing goes through `parseJsonArray` / `parseHtmlFragment` style helpers that call `OffMainWork.note(OffMainLabel.SOURCE_PARSE)`, so main-thread parsing is detected.
 - Every source boundary function is written as `= sourceCall {` or `= sourceCall(callContext) {` and ends where that block ends. The boundary is every override of a suspending function in `SourceAdapter.kt` and every public suspending member of the boundary classes (`PixivAuthApi`, `PixivTokenCoordinator`, `SiteProber`, `SiteHealthCheck`).
 - Adapters take a constructor parameter `callContext: CoroutineContext = Dispatchers.Default`. Production never sets it; only tests pass `EmptyCoroutineContext`.
 - `callContext` may appear only in its declaration, in the `sourceCall` wrapper, and in a subclass handing its own parameter to its base class. A positional argument would choose the dispatcher without naming `callContext`, so the completeness scan rejects it.

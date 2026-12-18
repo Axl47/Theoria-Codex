@@ -752,7 +752,7 @@ internal fun rememberTheoriaShell(
     val transfers = rememberLibraryTransferTools(container) { snackbarHostState.showSnackbar(it) }
     val owners = rememberShellOwners(container, appContext)
     val codexImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) owners.codexImports.start(uri.toString())
+        if (uri != null) ShellDeliveries(appShellOwner, owners.codexImports).openPicked(uri.toString())
     }
     val savedSearches = owners.savedSearches.savedSearches.collectAsStateWithLifecycle()
     val pendingLikePostIds = owners.postMutations.pendingLikePostIds.collectAsStateWithLifecycle()

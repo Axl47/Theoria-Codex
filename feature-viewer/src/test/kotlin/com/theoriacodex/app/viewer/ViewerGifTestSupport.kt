@@ -7,7 +7,6 @@ import com.sun.net.httpserver.HttpServer
 import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 import org.robolectric.annotation.Implementation
@@ -22,9 +21,21 @@ internal class ObservedGifPlayers {
             val slot = state as? State<*> ?: return@forEach
             val player = slot.value as? StreamedViewerGif ?: return@forEach
             pageSlot = WeakReference(slot)
-            if (seen.none { it.get() === player }) seen += WeakReference(player)
+            if (seen.none { it.get() === player }) {
+                seen += WeakReference(player)
+                held?.let { player.hold(it) }
+            }
         }
     }
+
+    @Volatile private var held: CountDownLatch? = null
+
+    fun holdDraws(until: CountDownLatch) {
+        held = until
+        alive().forEach { it.hold(until) }
+    }
+
+    private fun StreamedViewerGif.hold(until: CountDownLatch) = lane.execute { until.await() }
 
     val size get() = seen.size
 
@@ -34,9 +45,6 @@ internal class ObservedGifPlayers {
 
     fun dispose() = observer.dispose()
 }
-
-internal fun viewerGifRenderThread(): Executor =
-    ViewerGifFrameRenderer::class.java.getDeclaredField("gifRenderThread").apply { isAccessible = true }.get(null) as Executor
 
 internal fun HttpServer.stopAndAwaitHandlers() {
     stop(0)
