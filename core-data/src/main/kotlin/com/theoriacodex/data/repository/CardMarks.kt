@@ -1,6 +1,5 @@
-package com.theoriacodex.app.codex
+package com.theoriacodex.data.repository
 
-import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.PostId
 
 class CardMarks(
@@ -13,8 +12,6 @@ class CardMarks(
     fun tracked(card: PostId): Boolean = group(card).any { it in news }
 
     fun isNew(card: PostId): Boolean = tracked(card) && group(card).none { it in seen }
-
-    fun widen(ids: Set<PostId>): Set<PostId> = ids + ids.flatMap { copies[it].orEmpty() }
 
     fun newCount(cards: Iterable<PostId>): Int {
         val loaded = cards.flatMapTo(HashSet()) { group(it).asIterable() }

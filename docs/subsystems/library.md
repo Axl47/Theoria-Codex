@@ -224,7 +224,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   `smartCodexMembers`, `CodexDetailScreen`, `CodexTagIndex`, `CodexSearchChip`, `rememberLibraryPosts`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/`: `CodexSaver`, `CodexSaveViewModel`,
   `QuickSaveViewModel`, `SaveSuggestionSource`, `LiveCodexFeedController`, `SavedCodexSession`,
-  `SavedSearchFeedLoader`, `SavedSearchNewPostsChecker`, `LiveCodexRefreshBox`, `CardMarks`
+  `SavedSearchFeedLoader`, `SavedSearchNewPostsChecker`, `LiveCodexRefreshBox`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/transfer/`: `CodexTransferService`, `CodexImportViewModel`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/library/`: `LibrarySection`, `LibrarySectionStore`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/recents/`: `RecentsEntryRemoval`, `SwipeToRemove`,
@@ -239,7 +239,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - `app-logic/src/main/kotlin/com/theoriacodex/app/resume/`: `inProgressItems`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `CodexLikesTransactions`, `resolveCompleteCodexOrder`,
   `LibrarySnapshot`, `ProfileLibraryIds.libraryScope`, `ProfileLibraryIds.holdsItems`, `CreatorFollowsRepository`,
-  `followKey`, `claimCheck`, `NewPostMarks`, `SavedSearchRepository`, `replaysAs`, `OfflineMediaStore`
+  `followKey`, `claimCheck`, `NewPostMarks`, `CardMarks`, `SavedSearchRepository`, `replaysAs`, `OfflineMediaStore`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/SmartCodexRule.kt`: `SmartRule`, `SmartRuleEdit`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/OfflineMediaCoordinator.kt`, `OfflineMediaAcquisition.kt`:
   `OfflineMediaCoordinator.enqueueOffline`, `OfflineMediaCoordinator.keepOffline`, `OfflineMediaAcquisition`

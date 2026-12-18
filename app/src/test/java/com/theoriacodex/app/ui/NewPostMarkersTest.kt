@@ -233,12 +233,13 @@ class NewPostMarkersTest {
     @Composable
     private fun Collection(data: DataDependencies, cards: List<Post> = posts, copies: Map<PostId, Set<PostId>> = emptyMap()) {
         val news = remember { data.uiRestoreRepository.observeSavedSearchNewPosts() }.collectAsState(null).value ?: return
-        val marks = rememberCardMarks(data, SAVED_SEARCHES_CODEX_ID, copies) {
+        val marks = rememberCardMarks(
+            data, SAVED_SEARCHES_CODEX_ID, copies,
             SavedMarks(
                 mapOf(SAVED_SEARCHES_CODEX_ID to news.marks.values.flatMapTo(mutableSetOf()) { it.newPostIds }),
                 news.marks.values.flatMapTo(mutableSetOf()) { it.seenPostIds },
-            )
-        }
+            ),
+        )
         val feed = rememberFeedView("new-post-markers", cards, SearchVisibilityFilters(), FeedDurations.NONE, RelatedPostsUiState.Idle)
         val grid = rememberLazyStaggeredGridState()
         val newPosts = requireNotNull(rememberCollectionNewPostsSeen(data, SAVED_SEARCHES_CODEX_ID, copies))

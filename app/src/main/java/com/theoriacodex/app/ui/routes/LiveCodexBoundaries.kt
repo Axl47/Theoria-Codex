@@ -143,9 +143,9 @@ private fun LiveCodexBoundary(
     val saved = remember(settings.followedCreators, searches, searchMarks) {
         savedMarks(settings.followedCreators, searches.mapNotNull { searchMarks.marks[it.id] })
     }
-    val marks = rememberCardMarks(data, codex.codexId, feed.copies, live = followNewMarks) { saved }
+    val marks = rememberCardMarks(data, codex.codexId, feed.copies, saved, live = followNewMarks)
     val newPostIds = remember(posts, marks) { posts.newCards(marks) }
-    val newCount = remember(posts, marks) { marks.newCount(posts.map { it.id }) }
+    val newCount = remember(posts, marks, feed.loading) { if (posts.isEmpty() && feed.loading) 0 else marks.newCount(posts.map { it.id }) }
     content(CodexDetailDestinationState(
         codex = codex, items = emptyList(), posts = posts,
         activeProfile = settings.activeRecommendationProfile(), availableSources = available,

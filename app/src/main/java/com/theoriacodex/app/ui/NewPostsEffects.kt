@@ -11,7 +11,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.checks.savedSearchChecker
-import com.theoriacodex.app.codex.CardMarks
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
 import com.theoriacodex.app.codex.SavedMarks
@@ -20,6 +19,7 @@ import com.theoriacodex.app.codex.savedNewPosts
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.statistics.statisticsCodexId
 import com.theoriacodex.app.viewer.ViewerSession
+import com.theoriacodex.data.repository.CardMarks
 import com.theoriacodex.data.repository.CreatorFollowsRepository
 import com.theoriacodex.data.repository.markShownMembers
 import com.theoriacodex.data.repository.ViewerLaunchContext
@@ -28,6 +28,7 @@ import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.withCopies
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -56,7 +57,7 @@ internal fun NewPostsCheckEffect(shell: TheoriaShell) {
 }
 
 internal fun newPostsDecisionHandler(data: DataDependencies, codexId: String, copies: Map<PostId, Set<PostId>>): (suspend (Set<PostId>) -> Unit)? =
-    if (codexId !in newPostCodexIds) null else { decided -> data.markPostsSeen(CardMarks(copies).widen(decided)) }
+    if (codexId !in newPostCodexIds) null else { decided -> data.markPostsSeen(decided.withCopies(copies)) }
 
 private val newPostCodexIds = setOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID)
 
@@ -71,7 +72,7 @@ internal class NewPostsSeen(
 
     val following: Boolean get() = members.isNotEmpty()
 
-    val onSeen: suspend (Set<PostId>) -> Unit = { seen -> mark(cards.widen(seen), members, suppliers) }
+    val onSeen: suspend (Set<PostId>) -> Unit = { seen -> mark(seen.withCopies(copies), members, suppliers) }
 
     fun among(posts: List<Post>, withFollowed: Boolean = true): Set<PostId> {
         val sources = members.mapTo(mutableSetOf(), CreatorProfile::source).takeIf { withFollowed }.orEmpty()
@@ -116,7 +117,7 @@ private suspend fun DataDependencies.markKeysSeen(keys: Set<String>) {
 }
 
 internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: ViewerSession?) {
-    val keys = CardMarks(session?.foldedCopies.orEmpty()).widen(setOf(post.id)).mapTo(mutableSetOf(), PostId::markKey)
+    val keys = setOf(post.id).withCopies(session?.foldedCopies.orEmpty()).mapTo(mutableSetOf(), PostId::markKey)
     newPostsCollection(session?.context)?.let { collection ->
         viewedNewPosts.update { viewed -> viewed + (collection to viewed[collection].orEmpty() + keys) }
     }
@@ -130,14 +131,11 @@ internal fun rememberCardMarks(
     data: DataDependencies,
     codexId: String,
     copies: Map<PostId, Set<PostId>>,
+    marks: SavedMarks,
     live: Boolean = false,
-    marksOnOpen: () -> SavedMarks,
 ): CardMarks {
-    if (live) {
-        val current = marksOnOpen()
-        return remember(codexId, copies, current) { CardMarks(copies, current.news[codexId].orEmpty(), current.seen) }
-    }
-    val opened = viewModel(key = "opened-new-posts:$codexId") { OpenedNewPosts(marksOnOpen()) }.marks
+    if (live) return remember(codexId, copies, marks) { CardMarks(copies, marks.news[codexId].orEmpty(), marks.seen) }
+    val opened = viewModel(key = "opened-new-posts:$codexId") { OpenedNewPosts(marks) }.marks
     val viewed = data.viewedNewPosts.collectAsStateWithLifecycle().value[codexId].orEmpty()
     return remember(codexId, copies, opened, viewed) { CardMarks(copies, opened.news[codexId].orEmpty(), opened.seen + viewed) }
 }

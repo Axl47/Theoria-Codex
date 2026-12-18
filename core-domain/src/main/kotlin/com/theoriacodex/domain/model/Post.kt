@@ -152,6 +152,8 @@ fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
 
 class FileGroups(val kept: List<Post>, val folded: List<Post>, val copies: Map<PostId, Set<PostId>>)
 
+fun Set<PostId>.withCopies(copies: Map<PostId, Set<PostId>>): Set<PostId> = this + flatMap { copies[it].orEmpty() }
+
 fun Iterable<Post>.groupedByFile(): FileGroups {
     val sieve = FileSieve()
     val kept = filter(sieve::admit)

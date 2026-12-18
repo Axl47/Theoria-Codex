@@ -1,11 +1,10 @@
-package com.theoriacodex.app.codex
+package com.theoriacodex.data.repository
 
-import com.theoriacodex.app.testing.testPost
-import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.FileGroups
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.groupedByFile
+import com.theoriacodex.domain.model.withCopies
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,9 +34,9 @@ class CardMarksInvariantTest {
             val random = Random(seed)
             val files = List(random.nextInt(1, 5)) { "%032x".format(random.nextLong()) }
             val loaded = (0 until random.nextInt(1, 16)).map { index ->
-                testPost(sources[random.nextInt(sources.size)], "p$index").copy(contentHash = files.getOrNull(random.nextInt(files.size + 1)))
+                repositoryTestPost("p$index", source = sources[random.nextInt(sources.size)]).copy(contentHash = files.getOrNull(random.nextInt(files.size + 1)))
             }
-            val unloaded = (0 until random.nextInt(0, 3)).map { testPost(SourceKey.PIXIV, "gone$it") }
+            val unloaded = (0 until random.nextInt(0, 3)).map { repositoryTestPost("gone$it") }
             val marks = (loaded + unloaded).associate { it.id.markKey() to Mark.entries[random.nextInt(Mark.entries.size)] }
             val news = marks.filterValues { it == Mark.NEW }.keys
             val seen = marks.filterValues { it == Mark.SEEN }.keys
@@ -58,7 +57,7 @@ class CardMarksInvariantTest {
             assertEquals("seed $seed: a folded file counts once", newFiles.size + orphans, cards.newCount(groups.kept.map { it.id }))
 
             groups.kept.filter { cards.tracked(it.id) }.forEach { card ->
-                val cleared = cards.widen(setOf(card.id)).mapTo(HashSet()) { it.markKey() }
+                val cleared = setOf(card.id).withCopies(groups.copies).mapTo(HashSet()) { it.markKey() }
                 val after = CardMarks(groups.copies, news - cleared, seen + cleared)
                 val group = (groups.copies[card.id].orEmpty() + card.id).map { it.markKey() }
                 assertTrue("seed $seed: no copy of ${card.id} stays new", group.none { it in news - cleared })

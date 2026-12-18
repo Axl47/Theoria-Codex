@@ -37,7 +37,7 @@ The Library header stays the same size when progress changes. Unfollowed series 
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/Repositories.kt`: `LeftUnfiledStore`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexDetailChips.kt`: `rememberSortUnfiledAction`
 - `app/src/main/java/com/theoriacodex/app/ui/NewPostsEffects.kt`: `newPostsDecisionHandler`
-- `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CardMarks.kt`: `CardMarks`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/CardMarks.kt`: `CardMarks`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SavedCodex.kt`: `savedMarks`
 - `app/src/main/java/com/theoriacodex/app/ui/NewPostsEffects.kt`: `rememberCardMarks`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Post.kt`: `groupedByFile`
@@ -56,7 +56,7 @@ The Library header stays the same size when progress changes. Unfollowed series 
 - `core-domain/src/test/kotlin/com/theoriacodex/domain/model/FoldRecordInvariantTest.kt`: `whatever pages and branches a load arrives in, every copy stays recorded under the card that shows its file (ADR 0248)`, `copies matched by picture alone stay recorded under some shown card through every fold (ADR 0248)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SavedSearchesCodexViewModelTest.kt`: `every copy of one file stays recorded under the card that shows it, from any source, page or search (ADR 0248)`, `an Animated Multi-Search keeps the animated copy of a file whose still copy it hides (ADR 0248)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SavedNewPostsTest.kt`: `a card stands for the mirror of its file that is still unread, whichever copy the shelf kept (ADR 0248)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CardMarksInvariantTest.kt`: `one new card per file with a new copy and none seen, and clearing a card clears every copy (ADR 0248)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CardMarksInvariantTest.kt`: `one new card per file with a new copy and none seen, and clearing a card clears every copy (ADR 0248)`
 - `app/src/test/java/com/theoriacodex/app/ui/NewPostMarkersTest.kt`: `a folded file is one card, new only while no copy was seen, and scrolling past it clears every copy (ADR 0019, 0248)`
 - `app/src/test/java/com/theoriacodex/app/ui/InProgressViewModelTest.kt`: `hide survives a restart until new progress, and Undo restores without touching progress (ADR 0248)`, `markers are dropped once their item no longer qualifies (ADR 0248)`, `a refresh moves the series cutoff forward (ADR 0248)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/codex/UnfiledLikesTest.kt`: `likes left unfiled are not offered again until only those are left, per profile (ADR 0248)`
