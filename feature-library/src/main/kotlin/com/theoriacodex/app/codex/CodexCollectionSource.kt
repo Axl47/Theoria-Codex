@@ -67,7 +67,7 @@ class CodexCollectionSource(
         activeProfileId.flatMapLatest { profileId ->
             val scope = ProfileLibraryIds.libraryScope(profileId, codexIds)
             val elsewhere = codexIds.filterTo(linkedSetOf()) { ProfileLibraryIds.holdsItems(it) && it !in scope.codexIds }
-            val active = repository.observeLibrarySnapshot(scope).catch { emit(LibrarySnapshot.Empty) }
+            val active = repository.observeLibrarySnapshot(scope).retryingLibraryRead { emit(LibrarySnapshot.Empty) }
             combine(active, observeSavedLibrary(elsewhere)) { snapshot, others ->
                 codexIds.associateWith { id -> snapshot.postsByCodex[id] ?: others[id].orEmpty() }
             }

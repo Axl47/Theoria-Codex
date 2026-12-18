@@ -52,7 +52,7 @@ class CollapsedSearchContextTest {
 
     @Test
     fun `filter count includes query and route local filters`() {
-        val query = emptySearchQuery().copy(sort = SortMode.POPULAR, minScore = 10)
+        val query = emptySearchQuery().copy(sort = SortMode.POPULAR)
 
         assertEquals(
             5,

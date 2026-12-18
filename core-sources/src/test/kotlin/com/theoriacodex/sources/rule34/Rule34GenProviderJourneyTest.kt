@@ -33,7 +33,7 @@ class Rule34GenProviderJourneyTest {
         }
         val adapter = KvsVideoSourceAdapter(KvsVideoSite.RULE34GEN, http)
         val query = Query(QueryMode.Source(SourceKey.RULE34GEN), includeTags = listOf("landscape"),
-            excludeTags = emptyList(), sort = SortMode.NEWEST, dateRange = null, minScore = null)
+            excludeTags = emptyList(), sort = SortMode.NEWEST, dateRange = null)
         val first = adapter.search(query, null)
         assertEquals(listOf("42", "43"), first.items.map { it.id.sourcePostId })
         assertEquals("$BASE/search/landscape/2/", first.nextPageToken)
