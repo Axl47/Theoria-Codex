@@ -199,6 +199,21 @@ class MediaSpoolOwnershipTest {
     }
 
     @Test
+    fun `a 429 on the first answer keeps its pause after the last reader leaves and the entry is dropped, so a reopen sends nothing until it ends (ADR 0226, 0233)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL)).apply { status = HTTP_TOO_MANY_REQUESTS }
+        val spool = spool(host)
+        spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.entry.state.first { it.pausedUntil != null } }
+        val sent = host.requests.size
+        host.status = null
+        spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            assertEquals("the reopen is a new entry", SpoolOrigin.STARTED, lease.origin)
+            delay(QUIET_MS)
+            assertEquals("the reopen sent a request during the pause", sent, host.requests.size)
+            assertArrayEquals(host.bytes, lease.awaitComplete().readBytes())
+        }
+    }
+
+    @Test
     fun `a new version's claim issued before the driver sees the restart keeps its request, so the restart costs one whole request (ADR 0233)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB)).apply { holdWholeAfter = HELD.toLong() }
         spool(host).open(request, AdmissionRole.NEXT_SWIPE) { lease ->
@@ -283,6 +298,7 @@ class MediaSpoolOwnershipTest {
         const val HELD = 100_000
         const val SECOND_CLAIM = 2L
         const val HTTP_NOT_FOUND = 404
+        const val HTTP_TOO_MANY_REQUESTS = 429
         const val STALL_MS = 200L
         const val SETTLE_MS = 600L
         const val TIMEOUT_MS = 20_000L
