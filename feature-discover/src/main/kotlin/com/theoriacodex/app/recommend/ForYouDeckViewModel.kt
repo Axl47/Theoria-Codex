@@ -105,6 +105,7 @@ class ForYouDeckViewModel(
     private val workScope = CoroutineScope(viewModelScope.coroutineContext + work)
 
     private val seen = mutableSetOf<PostId>()
+    private var seenSession = 0
 
     private val verdictLog = ForYouVerdictLog(wiring.verdicts, wiring.writeScope, workScope, wiring.clock)
 
@@ -210,7 +211,7 @@ class ForYouDeckViewModel(
                 val sameProfile = previous?.profileId == next.profileId
                 if (!sameProfile) {
                     controls.watch(next.profileId)
-                    seen.clear()
+                    forgetSeen()
                     verdictLog.reset(readFor = null)
                 }
                 rebuild(keepSeed = sameProfile || launched != null)
@@ -228,8 +229,13 @@ class ForYouDeckViewModel(
         rebuild(keepSeed = true)
     }
 
-    fun startOver() {
+    private fun forgetSeen() {
+        seenSession++
         seen.clear()
+    }
+
+    fun startOver() {
+        forgetSeen()
         verdictLog.reset(readFor = inputs?.profileId)
         rebuild()
     }
@@ -550,9 +556,10 @@ class ForYouDeckViewModel(
                 if (ui.value.mix == ForYouMixState.Failed) rebuild(keepSeed = true) else retrySource()
             }
         }
+        val profile = inputs?.profileId
+        val opened = seenSession
         return levelFactory.level("$LEVEL_ID_PREFIX$session:mix:$level", "Mix", fork = null, query = null, source, DECK_PAGE_AHEAD) { event ->
-            record(event)
-            if (level == sequence) steer(event)
+            decide(profile, opened, event, steers = level == sequence)
         }
     }
 
@@ -565,9 +572,10 @@ class ForYouDeckViewModel(
         top.leftWith = seen.toSet()
         relatedPosts.clear("level opened")
         val id = "$LEVEL_ID_PREFIX$session:trail:${++trailCount}"
+        val profile = inputs?.profileId
+        val opened = seenSession
         val level = levelFactory.level(id, label, request, spec.query, source, scope = scope, lead = carried) { event ->
-            record(event)
-            steer(event)
+            decide(profile, opened, event, steers = true)
             if (event is TriageDecisionEvent.Reverted && stack.value.none { it.id == id }) {
                 noticeLabel(TriageNotice(event.decision, failed = true))?.let(messageChannel::trySend)
             }
@@ -576,20 +584,23 @@ class ForYouDeckViewModel(
         return level
     }
 
+    private fun decide(profile: String?, opened: Int, event: TriageDecisionEvent, steers: Boolean) {
+        val current = opened == seenSession
+        if (current) record(event)
+        when (event) {
+            is TriageDecisionEvent.Decided -> profile?.let { verdictLog.record(event.decision, it) }
+            is TriageDecisionEvent.Reverted -> verdictLog.revert(event.decision)
+        }
+        if (current && steers) steer(event)
+    }
+
     private fun record(event: TriageDecisionEvent) {
         val post = event.decision.post
         when (event) {
-            is TriageDecisionEvent.Decided -> {
-                seen += post.id
-                keepUpcoming()
-                verdictLog.record(event.decision, inputs?.profileId ?: return)
-            }
-            is TriageDecisionEvent.Reverted -> {
-                seen -= post.id
-                keepUpcoming()
-                verdictLog.revert(event.decision)
-            }
+            is TriageDecisionEvent.Decided -> seen += post.id
+            is TriageDecisionEvent.Reverted -> seen -= post.id
         }
+        keepUpcoming()
     }
 
     private fun Post.copyOfAny(ids: (PostId) -> Boolean): Boolean = ids(id) || wiring.copiesOf(this).any(ids)
