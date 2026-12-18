@@ -87,6 +87,7 @@
 ### Fixed
 
 - Adding a repo or installing an extension when the phone cannot save it now says "Not saved. Try again." instead of "Couldn't reach it", and a failed install no longer leaves the extension installed but off.
+- An extension setting that takes too long to change now says "Change not saved", and its settings no longer disappear from its page after a slow change.
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
 - Video lengths and Library picture tagging stop asking a site that answered "too many requests" until its wait is over; tagging picks those videos up afterwards without counting them as failed.
 - With App Lock on, a download you start no longer leaves an Android notification that opens the file without unlocking.
