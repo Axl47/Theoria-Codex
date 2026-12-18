@@ -168,6 +168,7 @@ import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.series.followDownloadsWaiting
 import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.data.repository.reclaimStrandedProfiles
 
 data class DataDependencies(
     val storageDirectory: File,
@@ -699,6 +700,7 @@ internal class DefaultTheoriaAppContainer(
         data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
+        reclaimStrandedProfiles()
         keepSavedSearchMarksCurrent()
         claimOrphanedMainStatistics()
         offlineMedia.recoverPendingJobs()
@@ -713,6 +715,14 @@ internal class DefaultTheoriaAppContainer(
             runCatchingPreservingCancellation { pictures.tags.writeThrough() }
                 .onFailure { Diagnostics.report("vision", "This session's picture tags could not be stored", it) }
         }
+    }
+
+    private suspend fun reclaimStrandedProfiles() {
+        runCatchingPreservingCancellation {
+            settingsRepository.reclaimStrandedProfiles(
+                contentRepository.observeCodices().first(), contentRepository.likedProfileIds(),
+            )
+        }.onFailure { Diagnostics.report("library", "Profiles missing from settings could not be brought back", it) }
     }
 
     private suspend fun keepSavedSearchMarksCurrent() {
