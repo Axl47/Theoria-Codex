@@ -38,6 +38,9 @@ extensions.configure<LibraryExtension> {
 dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(testFixtures(project(":media-kit")))
     implementation(project(":app-logic"))
     implementation(project(":core-domain"))
     implementation(project(":core-data"))

@@ -4,6 +4,7 @@ package com.theoriacodex.app.viewer
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import android.content.Context
 import android.graphics.Movie
 import android.util.Log
 import androidx.compose.foundation.Canvas
@@ -39,6 +40,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import coil.request.onAnimationEnd
 import coil.request.repeatCount
 import com.theoriacodex.app.diagnostics.MediaContainer
@@ -173,17 +175,18 @@ private fun ViewerGifFallbackImage(
     state: ViewerGifState, source: SourceKey, location: String, modifier: Modifier,
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
-    val context = LocalContext.current
     val owner = ViewerGifOwner.Fallback(location, controls.restartRequest)
     var drawable by remember(location, controls.restartRequest) { mutableStateOf<android.graphics.drawable.Animatable?>(null) }
     var settled by remember(location, controls.restartRequest) { mutableStateOf(false) }
     val shown = drawable
-    ViewerPlayWhileStarted(shown, controls.isActive && controls.isPlaying, { shown?.start() }, { shown?.stop() })
+    val fallback = rememberViewerGifFallbackRequest(source, location, controls, events)
+    ViewerPlayWhileStarted(
+        shown, controls.isActive && controls.isPlaying,
+        play = { fallback.endsByItself = true; shown?.start() },
+        pause = { fallback.endsByItself = false; shown?.stop() },
+    )
     AsyncImage(
-        model = MediaRequestFactory.imageRequest(context, location, source, crossfade = false, progressiveGif = ProgressiveGif.VIEWER_FALLBACK).newBuilder(context)
-            .repeatCount(if (controls.loopPlayback) -1 else 0)
-            .onAnimationEnd { if (!controls.loopPlayback) events.onPlaybackCompleted() }
-            .setParameter("viewerRestart", controls.restartRequest).build(),
+        model = fallback.request,
         contentDescription = null,
         modifier = Modifier.fillMaxSize().then(modifier), contentScale = ContentScale.Fit,
         onSuccess = {
@@ -204,6 +207,29 @@ private fun ViewerGifFallbackImage(
         },
     )
     if (!settled) CircularProgressIndicator()
+}
+
+private class ViewerGifFallbackRequest(source: SourceKey, location: String, context: Context, loop: Boolean, restartRequest: Long, completed: () -> Unit) {
+    var endsByItself = true
+    val request: ImageRequest = MediaRequestFactory.imageRequest(context, location, source, crossfade = false, progressiveGif = ProgressiveGif.VIEWER_FALLBACK)
+        .newBuilder(context)
+        .repeatCount(if (loop) -1 else 0)
+        .onAnimationEnd { if (!loop && endsByItself) completed() }
+        .setParameter("viewerRestart", restartRequest).build()
+}
+
+@Composable
+private fun rememberViewerGifFallbackRequest(
+    source: SourceKey, location: String, controls: ViewerRendererControls, events: ViewerRendererEvents,
+): ViewerGifFallbackRequest {
+    val context = LocalContext.current
+    val completed by rememberUpdatedState(events.onPlaybackCompleted)
+    val loop = controls.loopPlayback
+    val fallback = remember(context, source, location, loop, controls.restartRequest) {
+        ViewerGifFallbackRequest(source, location, context, loop, controls.restartRequest) { completed() }
+    }
+    DisposableEffect(fallback) { onDispose { fallback.endsByItself = false } }
+    return fallback
 }
 
 @Composable
