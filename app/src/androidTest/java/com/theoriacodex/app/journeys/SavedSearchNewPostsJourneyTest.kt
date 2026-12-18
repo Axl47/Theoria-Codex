@@ -171,6 +171,22 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
     }
 
     @Test
+    fun aCardWhoseFileWasSeenOnAnotherSiteIsNotNewAndScrollingPastItClearsItsMark() {
+        val fresh = uploads.last().copy(id = PostId(SourceKey.PIXIV, "mirror-new"), createdAtEpochMs = 10_000L, contentHash = "f".repeat(32))
+        val elsewhere = fresh.copy(id = PostId(SourceKey.DANBOORU, "mirror-seen"))
+        uploads.add(0, fresh)
+        container.data.fileMirrors.learn(listOf(elsewhere), stored = true)
+        val saved = savedWithMarks { shown ->
+            val seen = shown + elsewhere.id.markKey()
+            NewPostMarks(seen, listOf(fresh.id.markKey()) + seen, System.currentTimeMillis())
+        }
+        activate(compose.onNodeWithText("Searches"))
+        waitFor("Searches shows the file's card") { inCollection() && shows(fresh.id) }
+        check(newCards() == 0) { "a card whose file was seen on another site is marked new" }
+        waitFor("scrolling past the card clears its own mark") { io { newPosts().marks.getValue(saved).newPostIds.isEmpty() } }
+    }
+
+    @Test
     fun theSearchAnInboxRowOpensShowsOneCardForTwoNewCopiesAndSeeingItClearsTheRow() {
         val (fresh, copy) = foldedPair()
         val query = Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(listOf(SearchTerm("landscape")))
