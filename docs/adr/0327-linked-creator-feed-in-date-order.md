@@ -13,12 +13,14 @@ member's oldest post in the batch.
 ## Decision
 
 `releaseByDate` merges a loaded batch with the posts held back from earlier batches and shows only the posts at or
-after the floor, newest first. The floor is the newest of the oldest dated posts that each member still paging
-supplied in this batch (`MergedCreatorPage.suppliers`), so no post any member has yet to send can belong above a
-shown one. Older posts wait in `CreatorUiState.heldPosts` for the next batch; the last batch, or one where no
-member still pages, shows everything left. Undated posts are shown at once, after the dated ones of their batch.
-A refresh, opening the page and a failure that clears the results drop the held posts. Equal dates keep the
-order the members' pages arrived in.
+after the floor, newest first. Each member's reach is the oldest dated post it has supplied since the last refresh
+(`MergedCreatorPage.suppliers`, kept in `CreatorUiState.suppliers`), and the floor is the newest reach among the
+members that still have pages; a member that still pages but has sent nothing yet holds back every dated post. A
+member that sends an empty page keeps its earlier reach, so a source that lists a creator's uploads newest first
+can never send a post above one already shown. While posts are held the page is not empty. Older posts wait in
+`CreatorUiState.heldPosts`; when no member that still pages has a dated reach, everything held is shown. Undated
+posts are shown at once, after the dated ones of their batch. A refresh, opening the page and a failure that
+clears the results drop the held posts. Equal dates keep the order the members' pages arrived in.
 
 ## Consequences
 

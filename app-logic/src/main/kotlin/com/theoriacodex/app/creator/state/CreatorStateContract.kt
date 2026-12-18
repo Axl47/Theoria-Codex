@@ -201,27 +201,28 @@ private fun CreatorUiState.pageLoaded(action: CreatorAction.PageLoaded): Creator
     if (activeRequest != action.request) return unchanged()
     val refresh = action.request.kind == CreatorRequestKind.REFRESH
     val base = if (refresh) emptyList() else results
-    val release = if (merged) datedRelease(action, refresh) else null
+    val known = if (refresh) action.suppliers else suppliers.withSuppliers(action.suppliers)
+    val release = if (merged) datedRelease(action.page, base, if (refresh) emptyList() else heldPosts, known) else null
     val posts = if (release != null) mergeGroupPosts(base, release.shown) else mergeFeedPosts(base, action.page.items)
     return CreatorTransition(copy(
         results = posts,
         heldPosts = release?.held.orEmpty(),
-        suppliers = if (refresh) action.suppliers else suppliers.withSuppliers(action.suppliers),
+        suppliers = known,
         failedMembers = if (refresh) action.failedMembers else (failedMembers - pagedMembers()) + action.failedMembers,
         nextPageToken = action.page.nextPageToken?.takeIf(String::isNotBlank),
         isRefreshing = false,
         isPaging = false,
         errorMessage = null,
         failureReason = null,
-        emptyReason = if (posts.isEmpty()) CreatorEmptyReason.NO_RESULTS else null,
+        emptyReason = if (posts.isEmpty() && release?.held.isNullOrEmpty()) CreatorEmptyReason.NO_RESULTS else null,
         activeRequest = null,
     ))
 }
 
-private fun CreatorUiState.datedRelease(action: CreatorAction.PageLoaded, refresh: Boolean): DatedRelease {
-    val paging = action.page.nextPageToken?.takeIf(String::isNotBlank)?.let(::decodeMemberCursors).orEmpty()
+private fun datedRelease(page: Page<Post>, shown: List<Post>, held: List<Post>, known: Map<PostId, Set<String>>): DatedRelease {
+    val paging = page.nextPageToken?.takeIf(String::isNotBlank)?.let(::decodeMemberCursors).orEmpty()
         .mapTo(mutableSetOf(), MemberCursor::key)
-    return releaseByDate(if (refresh) emptyList() else heldPosts, action.page.items, action.suppliers, paging)
+    return releaseByDate(shown, held, page.items, known, paging)
 }
 
 private fun CreatorUiState.pagedMembers(): Set<String> =
@@ -233,7 +234,7 @@ private fun CreatorUiState.cancelled(action: CreatorAction.RequestCancelled): Cr
         isRefreshing = false,
         isPaging = false,
         activeRequest = null,
-        emptyReason = if (results.isEmpty()) CreatorEmptyReason.NO_RESULTS else null,
+        emptyReason = if (results.isEmpty() && heldPosts.isEmpty()) CreatorEmptyReason.NO_RESULTS else null,
     ))
 }
 

@@ -1,5 +1,8 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -25,8 +28,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CreatorLinkJourneyTest : AppJourneyFixture() {
-    override fun customizePost(index: Int, post: Post): Post =
-        if (post.id.source == SourceKey.PIXIV && index % 2 == 1) post.copy(creatorProfile = PARTNER) else post
+    override fun customizePost(index: Int, post: Post): Post = when {
+        post.id.source != SourceKey.PIXIV -> post
+        index % 2 == 1 -> post.copy(creatorProfile = PARTNER, createdAtEpochMs = PARTNER_NEWEST - index)
+        else -> post.copy(createdAtEpochMs = ARTIST_NEWEST - index)
+    }
 
     @Test
     fun aLinkedGroupOpensOnItsNewestPostWhicheverProfilePostedIt() {
@@ -34,11 +40,12 @@ class CreatorLinkJourneyTest : AppJourneyFixture() {
         io { container.data.settingsRepository.updateSettings { it.copy(creatorAliases = listOf(listOf(pixiv, PARTNER))) } }
         openCreatorPage()
         waitFor("one page shows both profiles") { compose.onNodeWithContentDescription("Pixiv, Pixiv").isDisplayed() }
-        val newest = posts.getValue(SourceKey.PIXIV).take(MEMBER_PAGE * 2).maxBy { it.createdAtEpochMs ?: 0L }.id
-        waitFor("the newest post of either profile leads the page") {
-            compose.onAllNodesWithTag(searchCardTestTag(newest)).fetchSemanticsNodes().isNotEmpty()
+        waitFor("the partner's newest post is on the page") {
+            compose.onAllNodesWithTag(searchCardTestTag(PARTNER_POST)).fetchSemanticsNodes().isNotEmpty()
         }
-        assertTrue(compose.onAllNodesWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV).first().id)).fetchSemanticsNodes().isEmpty())
+        val cards = compose.onAllNodes(hasTestTagPrefix(SEARCH_CARD_PREFIX)).fetchSemanticsNodes()
+        val first = cards.minWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+        assertEquals(searchCardTestTag(PARTNER_POST), first.config[SemanticsProperties.TestTag])
     }
 
     @Test
@@ -101,6 +108,9 @@ class CreatorLinkJourneyTest : AppJourneyFixture() {
         assertTrue(settings().followedCreators.size == 2)
     }
 
+    private fun hasTestTagPrefix(prefix: String) =
+        SemanticsMatcher("TestTag starts with $prefix") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true }
+
     private fun settings(): AppSettings = io { container.data.settingsRepository.observeSettings().first() }
 
     private fun openCreatorPage() {
@@ -123,7 +133,9 @@ class CreatorLinkJourneyTest : AppJourneyFixture() {
     private companion object {
         const val RECENT_SEARCH = "journey:creator-link"
         const val SETTLE_MS = 3_000L
-        const val MEMBER_PAGE = 20
+        const val ARTIST_NEWEST = 1_000L
+        const val PARTNER_NEWEST = 3_000L
+        const val SEARCH_CARD_PREFIX = "search_card_"
         val PARTNER_POST = PostId(SourceKey.PIXIV, "journey-1")
         val PARTNER = CreatorProfile(SourceKey.PIXIV, "Journey partner", "journey-partner", uploadsQuery = "journey-partner")
     }

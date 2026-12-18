@@ -48,7 +48,7 @@
 
 ### Changed
 
-- Linked creators: their shared page now lists every profile's posts newest first, instead of alternating one page from each profile.
+- Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
 - Tapping a genre on a series page opens the results on top of it, so Back returns to the page where you left it.
 - On a slower connection, feed videos that scroll into view start a little sooner while the ones already on screen are still loading.
 - For You: after liking or saving many cards inside a focus, the Mix adds similar posts for the last three only, once you return to it, instead of for every one.

@@ -202,9 +202,11 @@ class MergedCreatorPagingTest {
                 val result = runCatching {
                     load(group, effect.pageToken) { member, token ->
                         if (random.nextInt(12) == 0) error("down")
-                        val start = token?.toInt() ?: 0
+                        val start = token?.substringBefore('#')?.toInt() ?: 0
+                        val all = uploads.getValue(member)
+                        if (start < all.size && random.nextInt(6) == 0) return@load Page(emptyList(), "$start#${random.nextInt()}")
                         val end = start + sizes.getValue(member)
-                        Page(uploads.getValue(member).drop(start).take(sizes.getValue(member)), end.takeIf { it < uploads.getValue(member).size }?.toString())
+                        Page(all.drop(start).take(sizes.getValue(member)), end.takeIf { it < all.size }?.toString())
                     }
                 }
                 val state = when {
