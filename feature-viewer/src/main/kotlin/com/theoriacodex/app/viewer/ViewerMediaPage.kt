@@ -85,6 +85,14 @@ internal class ViewerEpisodeOptions(
     val next: ViewerNextEpisode? = null,
 )
 
+private fun viewerContentTransform(transform: State<ViewerTransformState>) = Modifier.graphicsLayer {
+    val current = transform.value
+    scaleX = current.zoom
+    scaleY = current.zoom
+    translationX = current.panX
+    translationY = current.panY
+}
+
 @Composable
 internal fun ViewerMediaPage(
     post: Post,
@@ -113,19 +121,12 @@ internal fun ViewerMediaPage(
     val key = ViewerMediaKey(post.id, mediaIndex)
     val kind = remember(post, media, pixivUgoiraClient != null) { viewerRendererMediaKind(post, media, pixivUgoiraClient != null) }
     val animated = imageSession.isAnimated(kind, media)
-    val playsMotion = viewerPlaysMotion(post, mediaIndex, kind, media, imageSession)
+    var decodedMotion by remember { mutableStateOf<Boolean?>(null) }
+    val playsMotion = viewerPlaysMotion(post, mediaIndex, kind, decodedMotion)
     val interactions = remember(key) { ViewerMediaInteractions() }
     val holdScrub = LocalViewerHoldScrub.current?.takeIf { controls.isActive }
     DisposableEffect(holdScrub) { onDispose { holdScrub?.abandon() } }
-    val transformModifier = remember(transform) {
-        Modifier.graphicsLayer {
-            val current = transform.value
-            scaleX = current.zoom
-            scaleY = current.zoom
-            translationX = current.panX
-            translationY = current.panY
-        }
-    }
+    val transformModifier = remember(transform) { viewerContentTransform(transform) }
     var pageSize by remember { mutableStateOf(IntSize.Zero) }
     val transformAspectRatio = if (controls.fillScreen) null else viewerMediaAspectRatio(post, media)
     val overlayAspectRatio = if (controls.fillScreen) null else viewerAspectRatio(post)
@@ -152,6 +153,7 @@ internal fun ViewerMediaPage(
                         playbackRate = if (interactions.holdingSpeed) VIEWER_HOLD_PLAYBACK_RATE else controls.playbackRate,
                     ),
                     events, videoOptions, videoPositions, imageSession, pixivUgoiraClient, transformModifier, onRequestMediaRecovery,
+                    onDecodedMotion = { decodedMotion = it },
                 )
             }
             FittedSeekJumpFeedbackOverlay(interactions.feedback, overlayAspectRatio, interactions::clearFeedback, Modifier.matchParentSize())
