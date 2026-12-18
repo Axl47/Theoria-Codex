@@ -38,7 +38,7 @@ Rejected: an input `Surface`. It removes the conversion but needs an EGL context
 ## Guarded by
 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/AnimationExportDestinationTest.kt`: `failed MP4 finalization discards both the pending row and the private fallback (ADR 0300)`, `cancellation survives failed MP4 finalization and deletes the pending row (ADR 0300)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/PixivUgoiraExportTest.kt`: `an export cancelled, failed or cleared at any frame publishes all of it or nothing and keeps a good archive (ADR 0300)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/PixivUgoiraExportTest.kt`: `an export cancelled, failed or cleared at any frame publishes all of it or nothing and keeps a good archive (ADR 0300)`, `a damaged saved copy fails its export without a request and is left as it is (ADR 0300)`
 - `media-kit/src/androidTest/kotlin/com/theoriacodex/app/viewer/UgoiraLongExportDeviceTest.kt`: `anAnimationTooLargeToHoldDecodedIsSavedWithEveryFrame_adr_0300`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/UgoiraMp4ExportTest.kt`: `planar and interleaved encoder layouts get limited range BT 601 and keep their padding (ADR 0300)`
 - `media-kit/src/androidTest/kotlin/com/theoriacodex/app/viewer/UgoiraMp4ExportDeviceTest.kt`: `anExportHoldsEachFrameForItsDelayInItsOwnColours_adr_0300`, `anExportCancelledWhileEncodingStops_adr_0300`
