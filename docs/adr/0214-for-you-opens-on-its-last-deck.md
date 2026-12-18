@@ -25,6 +25,7 @@ A relaunch opens on the cards that were next, from the disk image and video cach
 
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `rebuild`, `paintLastDeck`, `keepUpcoming`, `rememberResolvedPost`, `openingAsks`, `settle`, `KEPT_DECK_SIZE`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/ForYouRoute.kt`: the card support's `recoverPostMedia`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckBody.kt`: `ForYouGrid`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouMix.kt`: `ForYouMix` (`leading`), `freshFirst`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouCoordinator.kt`: `lastDeck`, `rememberDeck`, `deckWritable`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouExecution.kt`: `deckKey`

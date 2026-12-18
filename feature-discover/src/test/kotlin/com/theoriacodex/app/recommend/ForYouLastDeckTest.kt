@@ -9,8 +9,8 @@ import com.theoriacodex.data.repository.ForYouVerdictKind
 import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
 import com.theoriacodex.data.repository.RecommendationProfile
-import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
