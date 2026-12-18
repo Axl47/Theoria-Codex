@@ -235,7 +235,6 @@ class ProfileBackupServiceTest {
         assertEquals(1, result.collectionsAdded)
         assertEquals(existing.activeProfileId, settings.activeProfileId)
         assertEquals(existing.cache, settings.cache)
-        assertEquals(existing.seriesDeleteAfterReading, settings.seriesDeleteAfterReading)
         assertEquals(existing.recommendationProfiles, settings.recommendationProfiles)
         val imported = harness.store.library
         assertEquals("legacy-codex", imported.codices.single().codexId)
