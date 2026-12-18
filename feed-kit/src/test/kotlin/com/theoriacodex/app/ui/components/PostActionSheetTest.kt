@@ -154,14 +154,15 @@ class PostActionSheetTest {
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalCodexPostIds provides mutableStateOf(setOf(post.id))) {
-                    PostActionSheet(
-                        post = post,
-                        onDismiss = {},
-                        onSaveToCodex = { saves++ },
-                        saveToCodexLabel = "Add to another Codex",
-                        onRemoveFromCodex = { removals++ },
-                        tagContent = {},
-                    )
+                    ProvidePostActions(saveToCodex = { saves++ }) {
+                        PostActionSheet(
+                            post = post,
+                            onDismiss = {},
+                            saveToCodexLabel = "Add to another Codex",
+                            onRemoveFromCodex = { removals++ },
+                            tagContent = {},
+                        )
+                    }
                 }
             }
         }

@@ -23,7 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
@@ -128,7 +128,7 @@ fun StatsScreen(
     when {
         open != null -> {
             val environment = rememberFeedCardEnvironment(
-                actions.pixivUgoiraClient, emptySet(), emptyMap(), FeedDurations.NONE, null, resolvePostById = actions.resolveLivePost,
+                actions.pixivUgoiraClient, emptyMap(), FeedDurations.NONE, resolvePostById = actions.resolveLivePost, showCardLike = false,
             )
             val openPosts = rememberPostsOpener(actions.openPosts)
             WrappedRecapScreen(
@@ -179,7 +179,7 @@ private fun StatsFileActions(onAction: (SettingsAction) -> Unit) {
 
 @Composable
 private fun CompareYearDialog(year: Int, onShare: () -> Unit, onCompare: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Compare $year") },
         text = {

@@ -44,9 +44,7 @@ import com.theoriacodex.domain.model.Query
 fun PostActionSheet(
     post: Post,
     onDismiss: () -> Unit,
-    onToggleLike: ((Post) -> Unit)? = null,
     onSaveToDevice: ((Post) -> Unit)? = null,
-    onSaveToCodex: ((Post) -> Unit)? = null,
     saveToCodexQuery: Query? = null,
     saveToCodexLabel: String = SAVE_TO_CODEX_LABEL,
     onRemoveFromCodex: (() -> Unit)? = null,
@@ -93,13 +91,7 @@ fun PostActionSheet(
             },
             trailing = { PostOverflowButton(overflow, ::dismissThen, removeLabel, onRemoveFromCodex) },
         )
-        PostSheetShortcuts(
-            post, actions, saveToCodexLabel,
-            toggleLike = onToggleLike ?: actions.toggleLike,
-            saveToCodex = onSaveToCodex ?: actions.saveToCodex,
-            saveToDevice = onSaveToDevice ?: actions.saveToDevice,
-            dismissThen = ::dismissThen,
-        )
+        PostSheetShortcuts(post, actions, saveToCodexLabel, onSaveToDevice ?: actions.saveToDevice, ::dismissThen)
         PostQueueRows(post, actions, onShowUpNext = { showingUpNext = true }, ::dismissThen)
         if (actions.queue != null) ActionMenuDivider()
         ActionMenuRow(
@@ -120,8 +112,6 @@ private fun PostSheetShortcuts(
     post: Post,
     actions: PostMenuActions,
     saveLabel: String,
-    toggleLike: (Post) -> Unit,
-    saveToCodex: (Post) -> Unit,
     saveToDevice: (Post) -> Unit,
     dismissThen: (() -> Unit) -> Unit,
 ) {
@@ -129,8 +119,8 @@ private fun PostSheetShortcuts(
     PostShortcutBar(
         post,
         liked = post.id in actions.likedPostIds.value,
-        onToggleLike = { dismissThen { toggleLike(post) } },
-        onSaveToCodex = { dismissThen { saveToCodex(post) } },
+        onToggleLike = { dismissThen { actions.toggleLike(post) } },
+        onSaveToCodex = { dismissThen { actions.saveToCodex(post) } },
         onDownload = { dismissThen { saveToDevice(post) } },
         onShare = share?.let { { dismissThen(it) } },
         saveLabel = saveLabel,

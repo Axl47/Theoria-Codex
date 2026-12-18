@@ -24,6 +24,7 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +43,52 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FollowedCodexViewModelTest {
+    @Test fun `a relaunch paints the page kept for its profile and follows, never another profile's or one from before an unfollow (ADR 0337)`() =
+        runTest {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val store = ViewModelStore()
+            try {
+                val kept = FakeKeptPage()
+                val follows = listOf(follow("1"), follow("2"))
+                val first = owner(keptPage = kept) { creator, _ -> Page(listOf(testPost(SourceKey.PIXIV, "p-${creator.profileId}")), null) }
+                store.put("first", first)
+                first.synchronize(follows, setOf(SourceKey.PIXIV), profileId = "main")
+                advanceUntilIdle()
+                fun relaunch(selected: List<FollowedCreator>, profile: String): Set<String> {
+                    val owner = owner(keptPage = kept) { _, _ -> awaitCancellation() }
+                    store.put("relaunch-$profile-${selected.size}", owner)
+                    owner.synchronize(selected, setOf(SourceKey.PIXIV), profileId = profile)
+                    runCurrent()
+                    return owner.state.value.posts.mapTo(mutableSetOf()) { it.id.sourcePostId }
+                }
+                assertEquals(setOf("p-1", "p-2"), relaunch(follows, "main"))
+                assertEquals(emptySet<String>(), relaunch(follows, "second"))
+                assertEquals(emptySet<String>(), relaunch(follows.take(1), "main"))
+            } finally { store.clear(); Dispatchers.resetMain() }
+        }
+
+    @Test fun `switching profile while the kept page shows drops it (ADR 0337)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val follows = listOf(follow("1"))
+            val kept = FakeKeptPage()
+            val first = owner(keptPage = kept) { _, _ -> Page(listOf(testPost(SourceKey.PIXIV, "kept")), null) }
+            store.put("first", first)
+            first.synchronize(follows, setOf(SourceKey.PIXIV), profileId = "main")
+            advanceUntilIdle()
+            val owner = owner(keptPage = kept) { _, _ -> awaitCancellation() }
+            store.put("owner", owner)
+            owner.synchronize(follows, setOf(SourceKey.PIXIV), profileId = "main")
+            runCurrent()
+            assertEquals(listOf("kept"), owner.state.value.posts.map { it.id.sourcePostId })
+            owner.synchronize(follows, setOf(SourceKey.PIXIV), profileId = "second")
+            runCurrent()
+            assertEquals(emptyList<Post>(), owner.state.value.posts)
+            assertTrue(owner.state.value.loading)
+        } finally { store.clear(); Dispatchers.resetMain() }
+    }
+
     @Test fun `cover follows the first sorted feed post without refetching on a sort change`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
@@ -355,13 +402,14 @@ class FollowedCodexViewModelTest {
     private fun owner(
         cache: CacheRepository = TrackingCacheRepository(),
         relatedLoader: RelatedPostsLoading = UnsupportedRelatedPostsLoader,
+        keptPage: KeptShelfPage = KeptShelfPage.None,
         fetch: suspend (CreatorProfile, String?) -> Page<Post>,
     ): FollowedCodexViewModel {
         val adapter = object : SourceAdapter by TestAdapter(SourceKey.PIXIV), CreatorPostsSourceAdapter {
             override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?) = fetch(creator, pageToken)
         }
         return FollowedCodexViewModel(
-            FakeRegistry(listOf(adapter)), cache, relatedLoader, providerContext = EmptyCoroutineContext,
+            FakeRegistry(listOf(adapter)), cache, relatedLoader, providerContext = EmptyCoroutineContext, keptPage = keptPage,
         )
     }
 

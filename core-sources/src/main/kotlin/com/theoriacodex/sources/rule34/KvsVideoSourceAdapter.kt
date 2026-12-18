@@ -299,7 +299,7 @@ class KvsVideoSourceAdapter(
             preview = ImageRef(url = previewUrl, localPath = null, mime = "image/jpeg"),
             full = null,
             media = previewVideoUrl?.let { url ->
-                listOf(ImageRef(url = url, localPath = null, mime = inferMimeFromUrl(url) ?: "video/mp4"))
+                listOf(ImageRef(url = url, localPath = null, mime = inferMimeFromUrl(url) ?: "video/mp4", isStandIn = true))
             }.orEmpty(),
             pageUrl = pageUrl,
             width = previewSize?.first,

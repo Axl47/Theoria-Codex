@@ -53,11 +53,11 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Every client, the extension host's included, derives from `AppHttpClients`, sharing one pool and address lookup; only
   a fixed list of files, which only shrinks, may build an OkHttp client of its own.
   [0102](../adr/0102-app-http-clients.md) [0057](../adr/0057-extension-challenge-handling.md)
-- A post's media is looked up again when it names no address, or when its adapter says remote video links expire or
-  listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
+- A post's media is looked up again when it names no address or lists a marked stand-in clip, or when its adapter says
+  remote video links expire or listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
   background work without holding back pictures the user opens; downloads stand down, and spool range requests never mark it.
-  [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md)
+  The player retries a 429 once, then the Viewer tries another stream. [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
 - Video HTTP is HTTP/1.1 only and cancels a half-read response instead of draining it, except that a feed card idle for
   40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
   [0118](../adr/0118-video-http-transport.md)
@@ -155,8 +155,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A feed card buffers until it can play, even past its 1 MiB target; once ready, a paused card stops loading.
   [0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md)
   [0272](../adr/0272-feed-video-refill-and-range-growth.md)
-- A stand-in clip waits up to 400 ms for the full video before binding, and only while the page's resolution is
-  pending. [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md)
+- A clip its listing marks as a stand-in ([0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)) waits up to
+  400 ms for the full video while its page resolves; readers decide from the mark alone. [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md)
 
 ### Decoding
 

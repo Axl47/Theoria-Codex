@@ -7,7 +7,7 @@ import com.theoriacodex.sources.common.sourceRequest
 import com.theoriacodex.sources.http.RequestPacer
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
-import com.theoriacodex.domain.encoding.percentEncode
+import com.theoriacodex.domain.encoding.toQueryString
 
 internal class NhentaiMirror(
     private val httpClient: SourceHttpClient,
@@ -27,9 +27,7 @@ internal class NhentaiMirror(
                 "page" to pageIndex.toString(),
             )
             mapMirrorSortParam(sort)?.let { params["sort"] = it }
-            "/search/?" + params.entries.joinToString("&") { (key, value) ->
-                "${key.percentEncode()}=${value.percentEncode()}"
-            }
+            "/search/?" + params.toQueryString()
         }
         return NhentaiMirrorParser.parseSearchPage(requestText(pathAndQuery))
     }
