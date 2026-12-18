@@ -55,6 +55,7 @@ internal fun rememberFeedVisibleVideoRequests(
     val active by rememberUpdatedState(shown)
     val currentMotion by rememberUpdatedState(LocalFeedMotion.current)
     val currentTransition by rememberUpdatedState(LocalViewerReturnTransition.current)
+    val dataSaverHolds = LocalFeedViewport.current?.dataSaverHolds
     val controller = remember(gridState) { VisibleVideoPrefetchController { requests -> publish(requests) } }
     val captureView: () -> FeedVisibleVideoView = {
         val eligible = active &&
@@ -66,6 +67,7 @@ internal fun rememberFeedVisibleVideoRequests(
             indices = visible.map { it.index },
             entries = currentEntries,
             watch = watch.value,
+            skipped = dataSaverHolds?.toList().orEmpty(),
         )
     }
     val currentCapture by rememberUpdatedState(captureView)
@@ -82,6 +84,7 @@ fun feedVisibleVideoRequests(
     entries: List<Post?>,
     watch: PostWatchPresentation,
     limit: Int = FIRST_SCREEN_PREFETCH_CARDS,
+    skipped: List<VideoPlaybackRequest> = emptyList(),
 ): List<VideoPlaybackRequest> {
     val seen = HashSet<Pair<String, Map<String, String>>>()
     val result = ArrayList<VideoPlaybackRequest>(minOf(limit, visibleIndices.size))
@@ -89,6 +92,7 @@ fun feedVisibleVideoRequests(
         if (result.size >= limit) break
         val post = entries.getOrNull(index) ?: continue
         val request = feedCardVideoRequest(post, watch, metered = false) ?: continue
+        if (request in skipped) continue
         if (seen.add(request.location to request.headers)) result += request
     }
     return result
@@ -118,17 +122,18 @@ private data class FeedVisibleVideoView(
     val indices: List<Int>,
     val entries: List<Post?>,
     val watch: PostWatchPresentation,
+    val skipped: List<VideoPlaybackRequest>,
 ) {
     fun sameView(other: FeedVisibleVideoView): Boolean = if (!eligible || !other.eligible) {
         eligible == other.eligible
     } else {
-        indices == other.indices && entries === other.entries && watch === other.watch
+        indices == other.indices && entries === other.entries && watch === other.watch && skipped == other.skipped
     }
 
     fun emission(): VisibleVideoEmission? {
         if (!eligible || entries.isEmpty()) return VisibleVideoEmission(null)
         if (indices.isEmpty()) return null
         if (indices.none { entries.getOrNull(it) != null }) return VisibleVideoEmission(null)
-        return VisibleVideoEmission(feedVisibleVideoRequests(indices, entries, watch))
+        return VisibleVideoEmission(feedVisibleVideoRequests(indices, entries, watch, skipped = skipped))
     }
 }

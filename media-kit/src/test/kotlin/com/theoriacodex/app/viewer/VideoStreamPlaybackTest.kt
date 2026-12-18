@@ -266,6 +266,23 @@ class VideoStreamPlaybackTest {
         pool.recycle(lease)
     }
 
+    @Test fun `a post prefetched only in part plays its cached start and asks the server only for the rest (ADR 0170)`() {
+        val post = VideoPlaybackRequest("${server.base}/main.wav", STREAM_FIXTURE_HEADERS)
+        val prefetched = runBlocking { infrastructure.prefetch(post, maxBytes = PARTIAL_PREFETCH_BYTES) }
+        assertEquals(ViewerPrefetchOutcome.WARMED, prefetched.outcome)
+        assertTrue(prefetched.bytesCached in 1L..PARTIAL_PREFETCH_BYTES)
+        val prefetchRequests = server.ranges.size
+
+        val lease = pool.acquire(post)
+        until { lease.player.playbackState == Player.STATE_READY && lease.player.totalBufferedDuration >= lease.player.duration }
+        val starts = server.ranges.drop(prefetchRequests).map { range ->
+            checkNotNull(range?.let { Regex("bytes=(\\d+)-").find(it) }) { "Playback asked for $range" }.groupValues[1].toLong()
+        }
+
+        assertEquals(prefetched.bytesCached, starts.minOrNull())
+        pool.recycle(lease)
+    }
+
     @Test fun `a repeating post starts over on its own, without buffering or asking the server again (ADR 0281)`() {
         val lease = pool.acquire(VideoPlaybackRequest("${server.base}/main.wav", STREAM_FIXTURE_HEADERS), loop = true)
         val player = lease.player
@@ -304,6 +321,8 @@ class VideoStreamPlaybackTest {
         }
     }
 }
+
+private const val PARTIAL_PREFETCH_BYTES = 8_192L
 
 private fun wav(channels: Int, sampleRate: Int = 8_000): ByteArray {
     val dataBytes = 2 * sampleRate * channels * 2
