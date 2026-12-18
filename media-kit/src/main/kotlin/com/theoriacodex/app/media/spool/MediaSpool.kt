@@ -314,7 +314,7 @@ internal class MediaSpool(
             starts -> SpoolOrigin.STARTED
             else -> SpoolOrigin.JOINED
         }
-        val lease = SpoolLease(entry, waiter.consumer, waiter.hold, origin, waiter.look, ::discard)
+        val lease = SpoolLease(entry, waiter.consumer, waiter.hold, origin, ::discard)
         entry.update(SpoolState::attach)
         entry.leases.update { it + lease }
         waiter.attached.set(lease)
