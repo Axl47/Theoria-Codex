@@ -440,8 +440,8 @@ private fun rememberSeriesViewerConfig(shell: TheoriaShell, owner: ViewerViewMod
         owner.getCloseable<SeriesViewerChoices>(SERIES_READER_KEY)
             ?: SeriesViewerChoices(reader, owner.session, owner.viewModelScope).also { owner.addCloseable(SERIES_READER_KEY, it) }
     }
-    choices.latest.collectAsStateWithLifecycle()
-    val shown = choices.shownFor(session)
+    val live by choices.latest.collectAsStateWithLifecycle()
+    val shown = choices.shownFor(session, live)
     val marks by remember(session.sessionId) { reader.stripMarks(session) }
         .collectAsStateWithLifecycle(initialValue = session.stripMarks)
     return config.copy(

@@ -31,8 +31,8 @@ internal class SeriesViewerChoices(
         reader.opened()
     }
 
-    fun shownFor(session: ViewerSession): SeriesChoices? =
-        latest.value?.takeIf { it.queryHash == session.context.queryHash } ?: session.seriesChoices()
+    fun shownFor(session: ViewerSession, live: SeriesChoices? = latest.value): SeriesChoices? =
+        live?.takeIf { it.queryHash == session.context.queryHash } ?: session.seriesChoices()
 
     override fun close() = reader.closed()
 }
