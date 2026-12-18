@@ -7,7 +7,6 @@ import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.FileGroups
 import com.theoriacodex.domain.model.groupedByFile
 import com.theoriacodex.domain.model.normalizedForMode
@@ -56,7 +55,7 @@ data class UnifiedSearchResult(
     val nextPageTokens: Map<SourceKey, String?>,
     val statuses: List<SourceRunStatus>,
     val queriesBySource: Map<SourceKey, Query> = emptyMap(),
-    val copies: Map<PostId, Set<PostId>> = emptyMap(),
+    val folded: List<Post> = emptyList(),
 )
 
 class UnifiedSearchOrchestrator(
@@ -140,7 +139,7 @@ class UnifiedSearchOrchestrator(
             if (combined.statuses.any { it.state == SourceRunState.SUCCESS }) onPartial(combined)
             val latest = answered.first { answers -> answers.size > included.size }
             val lateItems = latest.drop(included.size).flatMap { (_, result) -> result.getOrNull()?.items.orEmpty() }
-            val files = (combined.items + lateItems).groupedByFile(combined.copies)
+            val files = (combined.items + combined.folded + lateItems).groupedByFile()
             combined = combineResults(latest, hardExcluded, weights, preparedQueries, files)
             included = latest
         }
@@ -188,7 +187,7 @@ class UnifiedSearchOrchestrator(
             nextPageTokens = succeededPages.mapValues { it.value.nextPageToken },
             statuses = statuses.sortedBy { it.source.id },
             queriesBySource = preparedQueries.toMap(),
-            copies = grouped.copies,
+            folded = grouped.folded,
         )
     }
 
@@ -291,7 +290,7 @@ class UnifiedSearchOrchestrator(
     ): FileGroups {
         val queues = pagesBySource.mapValues { (_, page) -> ArrayDeque(page.items) }.toMutableMap()
         val sources = queues.keys.toList().sortedBy { it.id }
-        if (sources.isEmpty()) return FileGroups(emptyList(), emptyMap())
+        if (sources.isEmpty()) return FileGroups(emptyList(), emptyList(), emptyMap())
 
         val normalizedWeights = SourceWeightNormalization.normalize(sources, weightsBySource)
         val accumulators = sources.associateWith { 0.0 }.toMutableMap()

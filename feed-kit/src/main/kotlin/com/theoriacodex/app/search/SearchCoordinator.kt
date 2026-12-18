@@ -267,7 +267,7 @@ class SearchCoordinator(
             onPartial = onPartial?.let { publish ->
                 { partial ->
                     fileMirrors.learn(partial.items)
-                    publish(base.found(partial.items, mergeFeedStatuses(excluded, partial.statuses), copies = partial.copies))
+                    publish(base.found(partial.items, mergeFeedStatuses(excluded, partial.statuses), folded = partial.folded))
                 }
             },
         )
@@ -279,7 +279,7 @@ class SearchCoordinator(
                 unifiedFailureMessage(statuses), next)
         }
         if (!listing) listed(result.items)
-        return base.found(result.items, statuses, next, result.copies)
+        return base.found(result.items, statuses, next, result.folded)
     }
 
     private suspend fun executeSourceInitial(base: SearchContinuation, mode: QueryMode.Source, listing: Boolean): SearchExecutionResult {
@@ -332,12 +332,12 @@ class SearchCoordinator(
             )
         }
         listed(result.items)
-        return SearchPageResult.Success(base.executionKey, result.items, result.statuses, base.accept(result, setOf(source)), result.copies)
+        return SearchPageResult.Success(base.executionKey, result.items, result.statuses, base.accept(result, setOf(source)), result.folded)
     }
 
     private suspend fun retrySingleSource(base: SearchContinuation, source: SourceKey): SearchPageResult = runCatchingExceptionsPreservingCancellation {
         val page = fetchSource(base, source, timeoutMs = SINGLE_SOURCE_RETRY_TIMEOUT_MS)
-        SearchPageResult.Success(base.executionKey, page.items, page.statuses, base.accept(page, setOf(source)))
+        SearchPageResult.Success(base.executionKey, page.items, page.statuses, base.accept(page, setOf(source)), page.folded)
     }.getOrElse { error ->
         SearchPageResult.Failure(base.executionKey, listOf(sourceFailureStatus(source, error)),
             error.message ?: "Could not retry source")
@@ -390,7 +390,7 @@ class SearchCoordinator(
         val next = continuation.accept(result, pageable)
         val gone = pageable - registry.availableSources()
         return SearchPageResult.Success(continuation.executionKey, result.items, statuses,
-            next.copy(cursor = next.cursor.copy(pageTokens = next.cursor.pageTokens - gone)), result.copies)
+            next.copy(cursor = next.cursor.copy(pageTokens = next.cursor.pageTokens - gone)), result.folded)
     }
 
     private suspend fun executeSourcePage(continuation: SearchContinuation, source: SourceKey): SearchPageResult {
@@ -398,7 +398,7 @@ class SearchCoordinator(
             return SearchPageResult.Success(continuation.executionKey, emptyList(), emptyList(), continuation.ended())
         }
         val page = fetchSource(continuation, source)
-        return SearchPageResult.Success(continuation.executionKey, page.items, page.statuses, continuation.accept(page, setOf(source)))
+        return SearchPageResult.Success(continuation.executionKey, page.items, page.statuses, continuation.accept(page, setOf(source)), page.folded)
     }
 
     private suspend fun fetchSource(
@@ -420,8 +420,8 @@ class SearchCoordinator(
         posts: List<Post>,
         statuses: List<SourceRunStatus>,
         next: SearchContinuation = this,
-        copies: Map<PostId, Set<PostId>> = emptyMap(),
-    ) = SearchExecutionResult.Success(executionKey, query, sourceScope, posts, statuses, next, copies = copies)
+        folded: List<Post> = emptyList(),
+    ) = SearchExecutionResult.Success(executionKey, query, sourceScope, posts, statuses, next, folded = folded)
 
     private fun SearchContinuation.ended() = copy(cursor = cursor.copy(pageTokens = emptyMap()))
 

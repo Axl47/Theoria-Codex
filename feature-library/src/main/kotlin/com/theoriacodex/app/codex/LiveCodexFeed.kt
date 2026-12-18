@@ -17,7 +17,6 @@ import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.groupedByFile
-import com.theoriacodex.domain.model.mergedCopies
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,7 +78,7 @@ interface LiveCodexFeedOwner {
 internal interface LiveCodexBranch {
     val id: String
     val posts: List<Post>
-    val copies: Map<PostId, Set<PostId>> get() = emptyMap()
+    val folded: List<Post> get() = emptyList()
     val canLoadMore: Boolean
     val error: String?
 }
@@ -231,8 +230,8 @@ internal class LiveCodexFeedController<B : LiveCodexBranch>(
 
     private fun publish(loading: Boolean) {
         val shown = slots.keys.withIndex().associate { (rank, id) -> id to rank }
-        val grouped = branches.values.flatMap { it.posts }.sortedBy { shown[it.id] ?: Int.MAX_VALUE }
-            .groupedByFile(branches.values.map { it.copies }.mergedCopies())
+        val grouped = (branches.values.flatMap { it.posts }.sortedBy { shown[it.id] ?: Int.MAX_VALUE } + branches.values.flatMap { it.folded })
+            .groupedByFile()
         val posts = grouped.kept
         posts.forEach { post -> slots.getOrPut(post.id) { FeedSlot(batch, post.createdAtEpochMs) } }
         val loadErrors = branches.values.mapNotNull { branch -> branch.error?.let { branch.id to it } }.toMap()

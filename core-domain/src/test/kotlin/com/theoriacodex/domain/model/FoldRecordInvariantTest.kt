@@ -22,13 +22,13 @@ class FoldRecordInvariantTest {
     )
 
     private fun List<Post>.loadedInPages(random: Random): FileGroups {
-        var groups = FileGroups(emptyList(), emptyMap())
+        var groups = FileGroups(emptyList(), emptyList(), emptyMap())
         var rest = this
         while (rest.isNotEmpty()) {
             val page = rest.take(random.nextInt(1, rest.size + 1))
             rest = rest.drop(page.size)
             val answer = page.groupedByFile()
-            groups = (groups.kept + answer.kept).groupedByFile(groups.copies.plusCopies(answer.copies))
+            groups = (groups.kept + groups.folded + answer.kept + answer.folded).groupedByFile()
         }
         return groups
     }
@@ -38,17 +38,14 @@ class FoldRecordInvariantTest {
         val hidden = groups.copies.values.flatten()
         assertEquals("seed $seed: cards and copies cover the load", loaded.map { it.id }.toSet(), shown + hidden)
         assertTrue("seed $seed: a copy is never a card", hidden.none { it in shown })
+        assertEquals("seed $seed: each copy sits under one card", hidden.size, hidden.toSet().size)
         assertTrue("seed $seed: every record names a shown card", groups.copies.keys.all { it in shown })
+        assertEquals("seed $seed: the folded posts are the recorded copies", hidden.toSet(), groups.folded.map { it.id }.toSet())
     }
 
     private fun assertRecords(seed: Int, loaded: List<Post>, groups: FileGroups) {
-        val shown = groups.kept.map { it.id }.toSet()
-        val hidden = groups.copies.values.flatten()
+        assertCovers(seed, loaded, groups)
         val hashes = loaded.associate { it.id to it.contentHash }
-        assertEquals("seed $seed: cards and copies cover the load", loaded.map { it.id }.toSet(), shown + hidden)
-        assertTrue("seed $seed: a copy is never a card", hidden.none { it in shown })
-        assertEquals("seed $seed: each copy sits under one card", hidden.size, hidden.toSet().size)
-        assertTrue("seed $seed: every record names a shown card", groups.copies.keys.all { it in shown })
         groups.copies.forEach { (card, cardCopies) ->
             assertTrue("seed $seed: a copy shares its card's file", cardCopies.all { hashes[it] == hashes[card] })
         }
@@ -65,7 +62,7 @@ class FoldRecordInvariantTest {
             parts.zip(branches).forEach { (part, branch) -> assertRecords(seed, part, branch) }
 
             repeat(2) {
-                val merged = branches.flatMap { it.kept }.shuffled(random).groupedByFile(branches.map { it.copies }.mergedCopies())
+                val merged = (branches.flatMap { it.kept }.shuffled(random) + branches.flatMap { it.folded }).groupedByFile()
                 assertRecords(seed, loaded, merged)
                 assertEquals("seed $seed: one card per file", merged.kept.size, loaded.distinctByFile().size)
             }
@@ -84,7 +81,7 @@ class FoldRecordInvariantTest {
             val parts = loaded.shuffled(random).partition { random.nextBoolean() }.toList()
             val branches = parts.map { it.loadedInPages(random) }
             parts.zip(branches).forEach { (part, branch) -> assertCovers(seed, part, branch) }
-            assertCovers(seed, loaded, branches.flatMap { it.kept }.shuffled(random).groupedByFile(branches.map { it.copies }.mergedCopies()))
+            assertCovers(seed, loaded, (branches.flatMap { it.kept }.shuffled(random) + branches.flatMap { it.folded }).groupedByFile())
         }
     }
 }

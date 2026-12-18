@@ -322,6 +322,26 @@ class SavedSearchesCodexViewModelTest {
         }
     }
 
+    @Test fun `an Animated Multi-Search keeps the animated copy of a file whose still copy it hides (ADR 0248)`() = runTest {
+        val file = "0123456789abcdef0123456789abcdef"
+        val sources = listOf(SourceKey.PIXIV, SourceKey.AIBOORU).map { source -> adapter(source) { _, _ ->
+            if (source == SourceKey.AIBOORU) Page(emptyList(), null) else Page(listOf(
+                testPost(source, "still").copy(contentHash = file),
+                testPost(source, "moving").copy(contentHash = file, canonicalTags = listOf("animated")),
+            ), null)
+        } }
+        val multi = entry("multi", "tag").let { it.copy(search = it.search.copy(
+            query = query("tag", QueryMode.Unified).copy(media = MediaFilter.ANIMATED), kind = RecentSearchKind.MULTI_SEARCH,
+            sources = listOf(SourceKey.AIBOORU, SourceKey.PIXIV),
+        )) }
+        withOwner(sources) { owner ->
+            owner.synchronize(listOf(multi), AppSettings(), sources.map { it.sourceKey }.toSet())
+            advanceUntilIdle()
+
+            assertEquals(listOf("moving"), owner.state.value.posts.map { it.id.sourcePostId })
+        }
+    }
+
     @Test fun `a later page repeating a post another search already showed leaves the shown order alone (ADR 0152)`() = runTest {
         val source = adapter(SourceKey.PIXIV) { query, token ->
             when (query.includeTags.single()) {

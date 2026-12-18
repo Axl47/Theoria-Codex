@@ -150,24 +150,13 @@ fun Post.keepingListingDataOf(listed: Post): Post {
 
 fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
 
-class FileGroups(val kept: List<Post>, val copies: Map<PostId, Set<PostId>>)
+class FileGroups(val kept: List<Post>, val folded: List<Post>, val copies: Map<PostId, Set<PostId>>)
 
-fun Map<PostId, Set<PostId>>.plusCopies(other: Map<PostId, Set<PostId>>): Map<PostId, Set<PostId>> =
-    if (other.isEmpty()) this else this + other.mapValues { (card, copies) -> this[card].orEmpty() + copies }
-
-fun Iterable<Map<PostId, Set<PostId>>>.mergedCopies(): Map<PostId, Set<PostId>> =
-    fold(emptyMap()) { merged, copies -> merged.plusCopies(copies) }
-
-fun Iterable<Post>.groupedByFile(copies: Map<PostId, Set<PostId>> = emptyMap()): FileGroups {
+fun Iterable<Post>.groupedByFile(): FileGroups {
     val sieve = FileSieve()
-    val kept = filter(sieve::admit)
-    val keptIds = kept.mapTo(HashSet()) { it.id }
-    val recorded = kept.mapNotNull { card ->
-        val direct = sieve.folded[card.id].orEmpty()
-        val all = copies[card.id].orEmpty() + direct + direct.flatMap { copies[it].orEmpty() }
-        (all - keptIds).takeIf { it.isNotEmpty() }?.let { card.id to it }
-    }.toMap()
-    return FileGroups(kept, recorded)
+    val (kept, rejected) = partition(sieve::admit)
+    val copied = sieve.folded.values.flatMapTo(HashSet()) { it }
+    return FileGroups(kept, rejected.filter { it.id in copied }.distinctBy(Post::id), sieve.folded)
 }
 
 fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> {
