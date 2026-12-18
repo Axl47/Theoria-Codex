@@ -34,7 +34,7 @@ class ViewerEpisodeHandoffTest {
             "/one.wav" to FixtureRoute.Body(silence()),
             "/two.wav" to FixtureRoute.Body(silence()),
             "/three.wav" to FixtureRoute.Body(silence()),
-            "/wide.wav" to FixtureRoute.Body(silence(sampleRate = 16_000)),
+            "/16khz.wav" to FixtureRoute.Body(silence(sampleRate = 16_000)),
             "/one-ja.wav" to FixtureRoute.Body(silence(sampleRate = 16_000)),
             "/two-ja.wav" to FixtureRoute.Body(silence()),
         ),
@@ -106,7 +106,7 @@ class ViewerEpisodeHandoffTest {
     }
 
     @Test fun `a track choice the next episode does not offer leaves it its own tracks, without dropping what it buffered (ADR 0228)`() {
-        val lease = pool.acquire(episode("/wide.wav"), loop = false)
+        val lease = pool.acquire(episode("/16khz.wav"), loop = false)
         val player = lease.player
         pool.queueNext(lease, two)
         until { player.playbackState == Player.STATE_READY && "/two.wav" in server.paths() }
@@ -127,7 +127,7 @@ class ViewerEpisodeHandoffTest {
         pool.recycle(next)
     }
 
-    @Test fun `a track choice the next episode shares carries on into it, without asking for it again (ADR 0228)`() {
+    @Test fun `an override for a track group the next episode shares keeps applying to it, without asking for it again (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
         pool.queueNext(lease, two)
@@ -152,7 +152,7 @@ class ViewerEpisodeHandoffTest {
     @Test fun `the next episode's own separate audio plays after the handoff, whatever the last one chose (ADR 0228)`() {
         val lease = pool.acquire(dubbed("/one.wav", "/one-ja.wav"), loop = false)
         val player = lease.player
-        val next = dubbed("/wide.wav", "/two-ja.wav")
+        val next = dubbed("/16khz.wav", "/two-ja.wav")
         pool.queueNext(lease, next)
         until { player.playbackTracks().audio.any { it.label == "Japanese" && it.selected } && "/two-ja.wav" in server.paths() }
         player.play()
@@ -165,6 +165,30 @@ class ViewerEpisodeHandoffTest {
         assertSame(lease, claimed)
         until { claimed.player.playbackTracks().audio.any { it.label == "Japanese" && it.selected } }
         pool.recycle(claimed)
+    }
+
+    @Test fun `a subtitle and its delay on the ended episode never drop the next one it buffered (ADR 0228)`() {
+        val first = subtitled("/one.wav")
+        val second = subtitled("/two.wav")
+        val lease = pool.acquire(first, loop = false)
+        val player = lease.player
+        pool.queueNext(lease, second)
+        until { player.playbackTracks().subtitles.isNotEmpty() && player.playbackState == Player.STATE_READY }
+        player.selectSubtitle(player.playbackTracks().subtitles.single().id)
+        player.setSubtitleDelay(500L)
+        player.play()
+        until { !player.playWhenReady }
+        val asked = server.paths()
+
+        pool.recycle(lease)
+        val next = pool.acquire(second, loop = false)
+        next.player.setSubtitleDelay(500L)
+        next.player.play()
+        until { next.player.isPlaying }
+
+        assertSame(lease, next)
+        assertEquals(asked, server.paths())
+        pool.recycle(next)
     }
 
     @Test fun `an ended episode sought back into is no longer handed on (ADR 0228)`() {
@@ -267,6 +291,9 @@ class ViewerEpisodeHandoffTest {
     }
 
     private fun episode(path: String) = VideoPlaybackRequest("${server.base}$path", STREAM_FIXTURE_HEADERS, cache = false)
+
+    private fun subtitled(path: String) =
+        episode(path).copy(subtitles = listOf(MediaTrack("${server.base}/subtitles/en.vtt", "English")))
 
     private fun dubbed(path: String, audio: String) =
         episode(path).copy(audioTracks = listOf(MediaTrack("${server.base}$audio", "Japanese")))

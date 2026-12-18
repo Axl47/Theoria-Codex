@@ -8,6 +8,19 @@ import com.theoriacodex.app.diagnostics.MediaStartListener
 
 internal const val VIEWER_EPISODE_HANDOFF_MS = 2_000L
 
+class ViewerItemEnd : Player.Listener {
+    var ended = false
+        private set
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        ended = !playWhenReady && (ended || reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM)
+    }
+
+    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) ended = false
+    }
+}
+
 internal class ViewerEpisodeHandoff(
     private val infrastructure: VideoPlaybackInfrastructure,
     private val handler: Handler,
@@ -16,17 +29,7 @@ internal class ViewerEpisodeHandoff(
     private val queued = HashMap<VideoPlayerLease, Queued>()
     private val parked = HashMap<VideoPlayerLease, Runnable>()
 
-    private class Queued(val request: VideoPlaybackRequest) : Player.Listener {
-        var ended = false
-
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (playWhenReady) ended = false else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) ended = true
-        }
-
-        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) ended = false
-        }
-    }
+    private class Queued(val request: VideoPlaybackRequest, val end: ViewerItemEnd = ViewerItemEnd())
 
     fun queue(lease: VideoPlayerLease, next: VideoPlaybackRequest?) {
         val current = queued[lease]
@@ -37,12 +40,12 @@ internal class ViewerEpisodeHandoff(
         val bound = infrastructure.bind(next, transfers = MediaStartListener.of(player)?.queueTransfers(), viewerLease = lease)
         player.addMediaSource(bound.mediaSourceFactory.createMediaSource(bound.mediaItem))
         player.pauseAtEndOfMediaItems = true
-        queued[lease] = Queued(next).also(player::addListener)
+        queued[lease] = Queued(next).also { player.addListener(it.end) }
     }
 
     fun parks(lease: VideoPlayerLease): Boolean {
         if (lease in parked) return true
-        if (queued[lease]?.ended != true) {
+        if (queued[lease]?.end?.ended != true) {
             forget(lease)
             return false
         }
@@ -57,7 +60,7 @@ internal class ViewerEpisodeHandoff(
         parked.keys.filter { it != lease }.forEach(::unpark)
         lease ?: return null
         parked.remove(lease)?.let(handler::removeCallbacks)
-        queued.remove(lease)?.let(lease.player::removeListener)
+        queued.remove(lease)?.let { lease.player.removeListener(it.end) }
         lease.player.apply {
             pauseAtEndOfMediaItems = false
             seekTo(1, startMs)
@@ -76,7 +79,7 @@ internal class ViewerEpisodeHandoff(
     private fun forget(lease: VideoPlayerLease) {
         val current = queued.remove(lease) ?: return
         lease.player.apply {
-            removeListener(current)
+            removeListener(current.end)
             pauseAtEndOfMediaItems = false
             if (mediaItemCount > 1) removeMediaItems(1, mediaItemCount)
         }

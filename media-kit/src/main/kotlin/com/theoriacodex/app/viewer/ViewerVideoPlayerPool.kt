@@ -174,7 +174,7 @@ private class FirstSeparateAudio(private val player: Player) : Player.Listener {
         val group = tracks.groups.firstOrNull { player.separateAudioIndex(it) == 0 } ?: return
         player.removeListener(this)
         val parameters = player.trackSelectionParameters
-        if (parameters.overrides.values.any { it.type == C.TRACK_TYPE_AUDIO && tracks.groups.any { offered -> offered.mediaTrackGroup == it.mediaTrackGroup } }) return
+        if (tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.mediaTrackGroup in parameters.overrides }) return
         val track = (0 until group.length).firstOrNull(group::isTrackSupported) ?: return
         player.trackSelectionParameters = parameters.buildUpon().setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track)).build()
     }
