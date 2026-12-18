@@ -87,6 +87,9 @@
 - Leaving a large GIF while it is still jumping to another moment no longer makes the next GIF wait for that jump before it appears.
 - Opening a file from another app no longer freezes Theoria Codex while that app is slow to answer.
 - Saved and liked posts whose preview failed to load are tried again for Picture Tags, look-alikes and Search by description a day later, while charging on Wi-Fi, instead of only after the Library next changed.
+- Closing the app just as you save an edited saved search no longer leaves the old search's new-post count on it.
+- Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
+- Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
 - More like this Codex: the first cards now come from the Codex instead of your usual interests.
 - More like this Codex says when For You's sources leave the Codex out, instead of "Not enough tags to match".
 - For You: a lane you set to Show less now has its own mark in Filters, and TalkBack says so, instead of looking like one cooled by skips.
