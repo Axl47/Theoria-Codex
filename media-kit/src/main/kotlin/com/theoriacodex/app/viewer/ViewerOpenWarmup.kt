@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.media.isVideoMediaRef
 import com.theoriacodex.app.media.postMediaItems
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.VideoQuality
@@ -27,7 +28,8 @@ class ViewerOpenWarmup(
         if (items.none(::isVideoMediaRef)) return
         val warm = capture() ?: return
         work.launch {
-            val videos = (savedPages(post.id) + 0).distinct().mapNotNull(items::getOrNull).filter(::isVideoMediaRef)
+            val saved = runCatchingPreservingCancellation { savedPages(post.id) }.getOrDefault(emptyList())
+            val videos = (saved + 0).distinct().mapNotNull(items::getOrNull).filter(::isVideoMediaRef)
             if (videos.isEmpty()) return@launch
             val videoQuality = quality()
             videos.forEach { video -> video.viewerPlayback(post.id.source, videoQuality, metered = false)?.let(warm) }
