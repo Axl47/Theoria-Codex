@@ -443,6 +443,23 @@ class ExtensionCatalogTest {
     }
 
     @Test
+    fun `a repo or an install the device could not save says so and leaves nothing half done (ADR 0319)`() = runTest {
+        serve(Triple("new", 2, "16"))
+        apk("new", key, 2)
+        store.full = true
+
+        assertEquals(mapOf(repoUrl to "Not saved. Try again."), catalog.add(listOf(NewExtensionRepo(repoUrl))))
+
+        store.full = false
+        catalog.add(listOf(NewExtensionRepo(repoUrl)))
+        store.full = true
+
+        assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
+        assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
+        assertEquals(emptyMap<String, String>(), store.choices.trusted)
+    }
+
+    @Test
     fun `adding a repo installs and turns on nothing (ADR 0007)`() = runTest {
         serve(Triple("new", 2, "16"))
         apk("new", key, 2)

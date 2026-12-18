@@ -2,7 +2,6 @@ package com.theoriacodex.extensionhost
 
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.series.ExtensionChoiceStore
-import com.theoriacodex.domain.series.ExtensionChoices
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
 import com.theoriacodex.domain.series.NewExtensionRepo
@@ -100,9 +99,11 @@ class ExtensionCatalog(
         val index = RepoReader.read(url, ::get)
         if (!index.signingKey.matches(FINGERPRINT)) throw RepoProblem("Names no signing key")
         if (knownKey != null && !knownKey.equals(index.signingKey, ignoreCase = true)) throw RepoProblem("Now signed with another key")
-        choices.update { current ->
-            if (current.repos.any { it.url == url }) current
-            else current.copy(repos = current.repos + ExtensionRepo(url, index.name.ifBlank { url }, index.signingKey))
+        saving {
+            choices.update { current ->
+                if (current.repos.any { it.url == url }) current
+                else current.copy(repos = current.repos + ExtensionRepo(url, index.name.ifBlank { url }, index.signingKey))
+            }
         }
         indexes[url] = Fetched(index, now())
     }
@@ -201,18 +202,22 @@ class ExtensionCatalog(
             if (problem != null) return problem
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
-                Files.move(download.toPath(), File(folder, "$packageName.apk").toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                commit { if (before == null) it.copy(trusted = it.trusted + (packageName to repo.signingKey)) else it }
+                val installed = File(folder, "$packageName.apk")
+                saving { Files.move(download.toPath(), installed.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }
+                if (before == null) {
+                    try {
+                        saving { choices.update { it.copy(trusted = it.trusted + (packageName to repo.signingKey)) } }
+                    } catch (failure: NotSaved) {
+                        installed.delete()
+                        throw failure
+                    }
+                }
+                onChanged()
             }
             return null
         } finally {
             download.delete()
         }
-    }
-
-    private suspend fun commit(change: (ExtensionChoices) -> ExtensionChoices) {
-        choices.update(change)
-        onChanged()
     }
 
     private suspend fun index(repo: ExtensionRepo, refresh: Boolean): Fetched {
@@ -266,8 +271,15 @@ class ExtensionCatalog(
 
     private fun isHttps(url: String) = url.toHttpUrlOrNull()?.isHttps == true
 
+    private inline fun <T> saving(write: () -> T): T = try {
+        write()
+    } catch (failure: IOException) {
+        throw NotSaved(failure)
+    }
+
     private fun describe(error: Throwable): String = when (error) {
         is RepoProblem -> error.message.orEmpty()
+        is NotSaved -> NOT_SAVED
         is HttpException -> "Answered ${error.code}"
         is SerializationException, is IllegalArgumentException -> "Not an extension repo"
         is IOException -> "Couldn't reach it"
@@ -279,6 +291,7 @@ class ExtensionCatalog(
         val PACKAGE_NAME = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)*")
         const val MAX_APK_BYTES = 64L * 1024 * 1024
         const val NOT_HTTPS = "Not an https address"
+        const val NOT_SAVED = "Not saved. Try again."
         const val STALE_MS = 24L * 60 * 60 * 1000
         const val STALE_ON_METERED_MS = 7 * STALE_MS
     }
@@ -287,6 +300,8 @@ class ExtensionCatalog(
 private class Fetched(val index: RepoIndex, val atEpochMs: Long)
 
 internal class RepoProblem(message: String) : Exception(message)
+
+private class NotSaved(cause: IOException) : IOException(cause)
 
 internal const val TOO_LARGE = "Too large"
 

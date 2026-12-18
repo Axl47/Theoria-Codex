@@ -81,6 +81,7 @@
 
 ### Fixed
 
+- Adding a repo or installing an extension when the phone cannot save it now says "Not saved. Try again." instead of "Couldn't reach it", and a failed install no longer leaves the extension installed but off.
 - A change on the Extensions page or a series' missing-extension sheet (turning an extension on or off, its languages, your reading languages, a source's setting, removing a repo or uninstalling) is no longer lost when you leave while it is still saving. One that cannot be saved says "Change not saved" and is left as it was, instead of closing the app or showing a setting that is gone after a restart.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.

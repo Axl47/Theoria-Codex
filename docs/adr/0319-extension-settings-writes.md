@@ -28,7 +28,9 @@ coroutine or, for a source setting, was discarded while the setting kept its new
   stays a skipped setting
   ([0060](0060-extension-isolation-and-failures.md)). `ExtensionCatalog.uninstall` removes the trust before
   deleting the file, so a failed write leaves the extension installed and on; a file it cannot delete leaves it
-  installed and off, and says so.
+  installed and off, and says so. Adding a repo or installing an extension reports a choice or file it could not
+  write as "Not saved. Try again." on its dialog or row, not as a network problem, and a new install whose trust
+  could not be written removes the file it just put in place.
 
 ## Consequences
 
@@ -44,12 +46,12 @@ loses both guarantees. A source setting change that runs past its time limit is 
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionsScreen.kt`: `ExtensionAnswers`, `NOT_SAVED`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/SourceSettings.kt`: `SourceSettings.change`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionRegistry.kt`: `change`
-- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionCatalog.kt`: `uninstall`
+- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionCatalog.kt`: `uninstall`, `installFrom`, `saving`, `NotSaved`
 
 ## Guarded by
 
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/ExtensionsViewModelTest.kt`: `every extension setting that fails to save says so once (ADR 0319)`, `leaving the page while a setting waits to be written still writes it (ADR 0319)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/SourceSettingsTest.kt`: `a change the store could not write is reported and not kept (ADR 0319)`, `a change a listener saved itself but the store could not write is reported and not kept (ADR 0319)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryTest.kt`: `a source setting that could not be written reaches the caller (ADR 0319)`
-- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionCatalogTest.kt`: `an uninstall whose choice cannot be written keeps the extension and says so (ADR 0319)`, `an uninstall that cannot delete the file says so (ADR 0319)`
+- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionCatalogTest.kt`: `a repo or an install the device could not save says so and leaves nothing half done (ADR 0319)`, `an uninstall whose choice cannot be written keeps the extension and says so (ADR 0319)`, `an uninstall that cannot delete the file says so (ADR 0319)`
 - `app/src/androidTest/java/com/theoriacodex/app/series/ExtensionSettingWriteDeviceTest.kt`: `turningOnAnExtensionTheDiskRefusesSaysSoAndLeavesItOff_adr_0319`
