@@ -235,8 +235,6 @@ internal data class ComparedPost(
     val label: String,
     val yourOpens: Long,
     val theirOpens: Long,
-    val yourViewingMs: Long,
-    val theirViewingMs: Long,
 )
 
 internal data class StatsComparison(
@@ -262,8 +260,6 @@ internal fun compareStats(yours: StatsShareFile, theirs: StatsShareFile): StatsC
             label = (mine ?: other)?.label ?: key,
             yourOpens = mine?.opens ?: 0L,
             theirOpens = other?.opens ?: 0L,
-            yourViewingMs = mine?.viewingMs ?: 0L,
-            theirViewingMs = other?.viewingMs ?: 0L,
         )
     }
     fun ranked(keys: Set<String>, score: (ComparedPost) -> Long) = keys.mapNotNull(compared::get)
@@ -279,7 +275,7 @@ internal fun compareStats(yours: StatsShareFile, theirs: StatsShareFile): StatsC
     )
 }
 
-private data class MergedPost(val label: String, val opens: Long, val viewingMs: Long)
+private data class MergedPost(val label: String, val opens: Long)
 
 private fun mergedPosts(codices: List<StatsShareCodex>): Map<String, MergedPost> {
     val merged = linkedMapOf<String, MergedPost>()
@@ -289,7 +285,6 @@ private fun mergedPosts(codices: List<StatsShareCodex>): Map<String, MergedPost>
         merged[key] = MergedPost(
             label = previous?.label ?: post.label ?: key,
             opens = ((previous?.opens ?: 0L) + post.opens).boundedStat(),
-            viewingMs = ((previous?.viewingMs ?: 0L) + post.videoMs + post.imageMs).boundedStat(),
         )
     }
     return merged
