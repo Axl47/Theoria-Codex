@@ -107,6 +107,7 @@
 - Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
 - Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
 - Very tall comic strips stay sharp in vertical reading instead of going blurry, and large pictures stay sharp there when you zoom in.
+- Back from picture-in-picture, the Viewer's rotate and rotation-lock buttons fade in with the other controls instead of appearing at once.
 - Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.
 - With a large Library, the Save button in the Viewer suggests a Codex for the first post you open about twice as fast, once the app has been running for a few seconds.

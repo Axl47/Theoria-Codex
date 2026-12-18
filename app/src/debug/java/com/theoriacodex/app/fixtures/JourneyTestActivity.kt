@@ -14,6 +14,9 @@ import androidx.core.app.ActivityOptionsCompat
 import java.util.concurrent.atomic.AtomicInteger
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.semantics
@@ -32,7 +35,7 @@ import com.theoriacodex.app.viewer.ViewerRotationState
 
 @OptIn(ExperimentalComposeUiApi::class)
 class JourneyTestActivity : ViewerHostActivity() {
-    override val viewerPictureInPictureActive = false
+    override var viewerPictureInPictureActive by mutableStateOf(false)
     override val viewerAutoPictureInPicture = ViewerAutoPictureInPicture(this)
     override val viewerRotation = ViewerRotationState()
     override val keepViewerPlayingOnPause = false
