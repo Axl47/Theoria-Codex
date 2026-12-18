@@ -38,7 +38,6 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -620,9 +619,6 @@ class PixivUgoiraSpoolTest {
         return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
-    private fun ByteArray.containedIn(haystack: ByteArray): Boolean =
-        (0..haystack.size - size).any { start -> indices.all { haystack[start + it] == this[it] } }
-
     private fun spoolTest(block: suspend CoroutineScope.() -> Unit) = runBlocking(Dispatchers.IO) { withTimeout(TIMEOUT_MS) { block() } }
 
     private suspend fun until(condition: suspend () -> Boolean) {
@@ -644,7 +640,6 @@ class PixivUgoiraSpoolTest {
         const val OVERSIZED_RESPONSE_CHARS = 70_000
         const val LISTED_PX = 4
         const val LOCAL_HEADER_BYTES = 30
-        const val REPLACED_COLOR = 0xFF993366.toInt()
         const val POLL_MS = 10L
         const val TIMEOUT_MS = 20_000L
     }

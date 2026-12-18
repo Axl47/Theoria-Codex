@@ -17,7 +17,6 @@ import com.theoriacodex.app.media.spool.SpoolRestartedException
 import com.theoriacodex.domain.coroutines.SharedFlights
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
-import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.pixiv.PixivAuthApi
@@ -159,7 +158,7 @@ class PixivUgoiraClient constructor(
     }
 
     private suspend fun downloadedFrames(postId: String, count: Int, sizePx: Int, budget: NetworkBudget): List<Bitmap> {
-        val metadata = metadataStore.cachedMetadata(postId) ?: fetchMetadataWithRetry(postId, tokenCoordinator.activeTokens())
+        val metadata = fetchMetadataWithRetry(postId)
         val temporary = File.createTempFile("ugoira-sample", ".zip")
         try {
             val budgeted = PixivUgoiraTransport(downloadClient.newBuilder().addNetworkInterceptor(budget.interceptor).build(), tokenCoordinator)
@@ -433,11 +432,9 @@ class PixivUgoiraClient constructor(
     }
 
     private suspend fun archiveMetadata(postId: String, role: StateFlow<AdmissionRole>): ParsedMetadata {
-        val stored = metadataStore.storedMetadata(postId)
-        if (stored != null && isArchiveCached(stored.zipUrl)) return stored
         metadataStore.cachedMetadata(postId)?.let { return it }
-        val tokens = tokenCoordinator.activeTokens()
-        return admission.admitted(role) { fetchMetadataWithRetry(postId, tokens) }
+        metadataStore.storedMetadata(postId)?.takeIf { isArchiveCached(it.zipUrl) }?.let { return it }
+        return admission.admitted(role) { fetchMetadataWithRetry(postId) }
     }
 
     private suspend fun isArchiveCached(zipUrl: String): Boolean =
@@ -457,11 +454,11 @@ class PixivUgoiraClient constructor(
 
     private fun archiveKey(zipUrl: String): String = ugoiraArchiveRequest(zipUrl).key
 
-    private suspend fun fetchMetadataWithRetry(postId: String, initialTokens: PixivAuthTokens): ParsedMetadata {
+    private suspend fun fetchMetadataWithRetry(postId: String): ParsedMetadata {
         metadataStore.cachedMetadata(postId)?.let { return it }
         return metadataFlights.share(postId) {
             metadataStore.cachedMetadata(postId)?.let { return@share it }
-            val response = transport.withUgoiraAuthRetry("metadata", initialTokens, TextResponse::statusCode) { accessToken ->
+            val response = transport.withUgoiraAuthRetry { accessToken ->
                 metadataFetcher?.let { fetch ->
                     runInterruptible(Dispatchers.IO) { fetch(postId, accessToken) }
                 } ?: transport.fetchMetadata(postId, accessToken)

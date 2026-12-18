@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.http.await
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import java.io.File
@@ -22,7 +21,7 @@ internal class PixivUgoiraTransport(
         }
     }
 
-    private suspend fun downloadZip(url: String, destination: File): BinaryResponse {
+    private suspend fun downloadZip(url: String, destination: File): Int {
         val temporary = File(destination.parentFile, ".${destination.name}.${System.nanoTime()}.tmp")
         return client.newCall(request(url, UGOIRA_ARCHIVE_HEADERS)).await { response ->
             try {
@@ -30,7 +29,7 @@ internal class PixivUgoiraTransport(
                     copyArchiveResponse(response.body.byteStream(), temporary)
                     publishArchive(temporary, destination)
                 }
-                BinaryResponse(statusCode = response.code)
+                response.code
             } finally {
                 if (temporary.exists()) temporary.delete()
             }
@@ -38,19 +37,14 @@ internal class PixivUgoiraTransport(
     }
 
     suspend fun downloadZipWithRetry(url: String, destination: File) {
-        withUgoiraRetry("zip", BinaryResponse::statusCode) { downloadZip(url, destination) }
+        withUgoiraRetry("zip", { status -> status }) { downloadZip(url, destination) }
     }
 
-    suspend fun <R> withUgoiraAuthRetry(
-        label: String,
-        initialTokens: PixivAuthTokens,
-        statusOf: (R) -> Int,
-        request: suspend (accessToken: String) -> R,
-    ): R {
-        var tokens = initialTokens
+    suspend fun withUgoiraAuthRetry(request: suspend (accessToken: String) -> TextResponse): TextResponse {
+        var tokens = tokenCoordinator.activeTokens()
         var didRefreshAfterAuthFailure = false
-        return withUgoiraRetry(label, statusOf, refreshAuth = { status ->
-            if (didRefreshAfterAuthFailure) throw IOException("Pixiv ugoira $label request failed ($status)")
+        return withUgoiraRetry("metadata", TextResponse::statusCode, refreshAuth = { status ->
+            if (didRefreshAfterAuthFailure) throw IOException("Pixiv ugoira metadata request failed ($status)")
             tokens = tokenCoordinator.refreshAfterAuthFailure(tokens)
             didRefreshAfterAuthFailure = true
         }) { request(tokens.accessToken) }
@@ -142,10 +136,6 @@ internal fun ugoiraRetryDelayMs(attempt: Int): Long {
 data class TextResponse(
     val statusCode: Int,
     val body: String,
-)
-
-data class BinaryResponse(
-    val statusCode: Int,
 )
 
 internal const val UGOIRA_NETWORK_MAX_ATTEMPTS = 3

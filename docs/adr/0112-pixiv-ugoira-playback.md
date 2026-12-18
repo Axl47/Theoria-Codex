@@ -25,7 +25,7 @@ An animation is downloaded and validated once however many consumers ask. Changi
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraDiskCache.kt`: `readUgoiraFrameMetadata`, `UgoiraCacheIndex`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraArchive.kt`: `checkUgoiraArchiveStructure`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraFrames.kt`: `decodeUgoiraFrames`, `decodeUgoiraFrame`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraTransport.kt`: `PixivUgoiraTransport`, `withUgoiraAuthRetry`, `UgoiraArchiveTooLarge`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraTransport.kt`: `PixivUgoiraTransport`, `withUgoiraAuthRetry`, `withUgoiraRetry`, `UgoiraArchiveTooLarge`
 
 ## Guarded by
 

@@ -186,10 +186,12 @@ class PixivUgoiraClientTest {
         val refused = temporaryFolder.fixtureClient(host = ScriptedMediaHost(ByteArray(0)).apply { status = 404 })
         assertEquals(FrameSample.Refused, refused.sampleFrames("gone", count = 6, sizePx = 2, budget))
 
-        val forbidding = ScriptedMediaHost(ByteArray(0)).apply { status = 403 }
-        val forbidden = temporaryFolder.fixtureClient(host = forbidding)
-        assertEquals(FrameSample.Unreachable, forbidden.sampleFrames("blocked", count = 6, sizePx = 2, budget))
-        assertNull(forbidding.requests.single().header("Authorization"))
+        for (status in listOf(401, 403)) {
+            val forbidding = ScriptedMediaHost(ByteArray(0)).apply { this.status = status }
+            val forbidden = temporaryFolder.fixtureClient(host = forbidding)
+            assertEquals(FrameSample.Unreachable, forbidden.sampleFrames("blocked-$status", count = 6, sizePx = 2, budget))
+            assertNull(forbidding.requests.single().header("Authorization"))
+        }
 
         val signedOut = temporaryFolder.fixtureClient(
             credentials = SavingCredentialsProvider(),
@@ -417,9 +419,24 @@ class PixivUgoiraClientTest {
             assertEquals(2, tokens.size)
 
             val refused = ScriptedMediaHost(ByteArray(0)).apply { this.status = status }
-            assertTrue(temporaryFolder.fixtureClient(host = refused).load("refused-$status", UgoiraSizeBucket.CARD).isFailure)
+            val failure = temporaryFolder.fixtureClient(host = refused).load("refused-$status", UgoiraSizeBucket.CARD).exceptionOrNull()
+            assertTrue(failure is IOException && failure !is MediaRefused)
             assertEquals(1, refused.requests.size)
         }
+    }
+
+    @Test
+    fun `a fresh archive needs no sign-in when the frame list is held`() = runIo {
+        val signInNeeded = CancellationException("The archive must not ask for credentials")
+        fun client(post: String) = temporaryFolder.fixtureClient(
+            credentials = CancellingCredentialsProvider(signInNeeded),
+            host = ScriptedMediaHost(frameZip("0001.png")),
+            metadataCache = heldMetadata(post),
+        )
+
+        assertTrue(client("held-load").load("held-load", UgoiraSizeBucket.CARD).isSuccess)
+        val sample = client("held-sample").sampleFrames("held-sample", count = 1, sizePx = 2, NetworkBudget(maxBytes = 1_000_000))
+        assertTrue(sample is FrameSample.Frames)
     }
 
     @Test
