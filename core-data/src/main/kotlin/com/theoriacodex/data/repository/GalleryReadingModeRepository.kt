@@ -20,6 +20,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.serializer
 
 interface GalleryReadingModeRepository {
     fun observe(): Flow<Map<PostId, GalleryReadingMode>>
@@ -44,8 +45,8 @@ class InMemoryGalleryReadingModeRepository :
 private fun fileBackedGalleryReadingModes(file: File, store: AtomicJsonFileStore, entryLimit: Int): GalleryReadingModeRepository {
     require(entryLimit > 0)
     val cell = FileStateCell(
-        load = { decodeGalleryReadingModes(store.read(file, GalleryReadingModesFile(), GalleryReadingModesFile.serializer()), entryLimit) },
-        write = { choices -> store.write(file, encodeGalleryReadingModes(choices), GalleryReadingModesFile.serializer()) },
+        load = { decodeGalleryReadingModes(store.read(file, GalleryReadingModesFile(), serializer<GalleryReadingModesFile>()), entryLimit) },
+        write = { choices -> store.write(file, encodeGalleryReadingModes(choices), serializer<GalleryReadingModesFile>()) },
     )
     return CellGalleryReadingModeRepository(cell, entryLimit)
 }
@@ -101,7 +102,7 @@ internal fun decodeGalleryReadingModes(
 private fun encodeGalleryReadingModes(choices: List<GalleryReadingModeChoice>) = GalleryReadingModesFile(
     choices = JsonArray(choices.map { choice ->
         DurableJson.encodeToJsonElement(
-            GalleryReadingModeRecord.serializer(),
+            serializer<GalleryReadingModeRecord>(),
             GalleryReadingModeRecord(choice.postId.source.id, choice.postId.sourcePostId, choice.mode.name),
         )
     }),

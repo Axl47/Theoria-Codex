@@ -4,13 +4,14 @@ import com.theoriacodex.data.storage.DurableJson
 import java.io.File
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 internal fun readUgoiraFrameMetadata(archive: File): List<UgoiraFrameSpec>? = runCatching {
     val sidecar = ugoiraMetadataFile(archive)
     if (!archive.isFile || !sidecar.isFile || sidecar.length() !in 1L..UGOIRA_METADATA_MAX_BYTES) {
         return null
     }
-    val root = DurableJson.decodeFromString(UgoiraCacheIndex.serializer(), sidecar.readText())
+    val root = DurableJson.decodeFromString(serializer<UgoiraCacheIndex>(), sidecar.readText())
     if (root.version != 1 || root.archiveBytes != archive.length() || root.archiveModifiedMs != archive.lastModified()) {
         return null
     }
@@ -28,7 +29,7 @@ internal fun writeUgoiraFrameMetadata(archive: File, frames: List<UgoiraFrameSpe
             archiveModifiedMs = archive.lastModified(),
             frames = frames.map { frame -> UgoiraCacheFrame(frame.fileName, frame.delayMs) },
         )
-        temporary.writeText(DurableJson.encodeToString(UgoiraCacheIndex.serializer(), root))
+        temporary.writeText(DurableJson.encodeToString(serializer<UgoiraCacheIndex>(), root))
         check(temporary.length() <= UGOIRA_METADATA_MAX_BYTES && temporary.renameTo(destination))
     }
     temporary.delete()
