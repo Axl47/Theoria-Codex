@@ -34,11 +34,9 @@ data class SiteFields(
 )
 
 sealed interface SiteForm {
-    val fields: SiteFields
-
     data class Add(
         val address: String = "",
-        override val fields: SiteFields = SiteFields(),
+        val fields: SiteFields = SiteFields(),
         val showCredentials: Boolean = false,
         val stage: AddStage = AddStage.Address(),
         val linkAfterSetup: String? = null,
@@ -46,7 +44,7 @@ sealed interface SiteForm {
 
     data class Edit(
         val sourceId: String,
-        override val fields: SiteFields,
+        val fields: SiteFields,
         val hasCredentials: Boolean,
         val expandKeys: Boolean = false,
         val clearCredentials: Boolean = false,
