@@ -9,12 +9,16 @@ class WindowClipboardImportRuleTest {
     private fun findings(imports: String): Int = WindowClipboardImportRule(Config.empty).lint("$imports\n\nval unused = 0\n").size
 
     @Test
-    fun `a raw dialog or bottom sheet import is reported (ADR 0187)`() {
+    fun `a raw dialog or bottom sheet import, or a star import that could bring one, is reported (ADR 0187)`() {
         val reported = listOf(
             "import androidx.compose.ui.window.Dialog",
             "import androidx.compose.material3.AlertDialog",
             "import androidx.compose.material3.BasicAlertDialog",
+            "import androidx.compose.material3.DatePickerDialog",
+            "import androidx.compose.material3.TimePickerDialog",
             "import androidx.compose.material3.ModalBottomSheet",
+            "import androidx.compose.material3.*",
+            "import androidx.compose.ui.window.*",
         )
 
         assertEquals(reported.map { 1 }, reported.map { findings(it) })

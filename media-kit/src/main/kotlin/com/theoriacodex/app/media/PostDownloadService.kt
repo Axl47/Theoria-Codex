@@ -187,10 +187,8 @@ suspend fun hidePostDownloadNotices(context: Context, io: CoroutineContext = Dis
 internal fun hidePostDownloadNotice(context: Context, downloadId: Long) = hideNotices(context, listOf(downloadId))
 
 private fun hideNotices(context: Context, downloadIds: List<Long>) {
-    val retitled = downloadIds.filter { rewriteDownload(context, it, genericTitle()) }
-    if (retitled.isEmpty()) return
-    redrawDownloadNotices(context)
-    if (retitled.count { rewriteDownload(context, it, progressOnly()) } > 0) redrawDownloadNotices(context)
+    if (downloadIds.count { rewriteDownload(context, it, genericTitle()) } > 0) redrawDownloadNotices(context)
+    if (downloadIds.count { rewriteDownload(context, it, progressOnly()) } > 0) redrawDownloadNotices(context)
 }
 
 private fun genericTitle() = ContentValues().apply {

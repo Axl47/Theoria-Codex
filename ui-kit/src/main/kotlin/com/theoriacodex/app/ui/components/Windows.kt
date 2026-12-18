@@ -3,6 +3,7 @@ package com.theoriacodex.app.ui.components
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
@@ -40,6 +41,20 @@ fun TheoriaAlertDialog(
         title = title?.keepingClipboard(),
         text = text?.keepingClipboard(),
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TheoriaDatePickerDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val clipboard = callerClipboard()
+    DatePickerDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton, dismissButton = dismissButton) {
+        CompositionLocalProvider(clipboard) { content() }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

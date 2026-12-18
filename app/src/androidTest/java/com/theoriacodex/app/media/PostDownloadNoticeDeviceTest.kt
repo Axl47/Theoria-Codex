@@ -4,6 +4,7 @@ import android.app.DownloadManager
 import android.app.Instrumentation
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -39,10 +40,14 @@ class PostDownloadNoticeDeviceTest {
                 instrumentation.awaitNotices("the completion notice to show") { title in it }
             }
             SystemClock.sleep(2_000L)
-            check(title in instrumentation.notices()) { "The completion notice went away by itself" }
+            val posted = instrumentation.notices()
+            check(title in posted) { "The completion notice went away by itself" }
             runBlocking { hidePostDownloadNotices(context) }
             assertEquals(DownloadManager.Request.VISIBILITY_VISIBLE, context.downloadVisibility(requireNotNull(id)))
             instrumentation.awaitNotices("the file name to leave the shade") { title !in it }
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.BAKLAVA) {
+                instrumentation.awaitNotices("the completion notice to leave the shade") { it.downloadNotices() < posted.downloadNotices() }
+            }
         } finally {
             id?.let { manager.remove(it) }
             file.delete()
@@ -75,8 +80,13 @@ class PostDownloadNoticeDeviceTest {
             if (done(notices())) return
             SystemClock.sleep(200L)
         }
-        error("Timed out waiting for $what")
+        error("Timed out waiting for $what: " + notices().split("NotificationRecord(").filter { "providers.downloads" in it }.joinToString(" || ") { record ->
+            record.lines().take(40).filter { line -> listOf("key=", "channel=", "flags=", "android.title", "android.text", "contentIntent", "groupKey", "pkg=").any { it in line } }
+                .joinToString(" | ") { it.trim().take(160) }
+        })
     }
+
+    private fun String.downloadNotices(): Int = lines().count { "NotificationRecord(" in it && "pkg=com.android.providers.downloads" in it }
 
     private fun Instrumentation.notices(): String =
         ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand("dumpsys notification --noredact"))

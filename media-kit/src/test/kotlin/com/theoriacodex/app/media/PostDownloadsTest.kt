@@ -82,6 +82,7 @@ class PostDownloadsTest {
     class Downloads : ContentProvider() {
         val visibilities = linkedMapOf<Long, Int>()
         var refused: Long? = null
+        var refusesTitles = false
         val events = mutableListOf<String>()
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor =
@@ -89,6 +90,7 @@ class PostDownloadsTest {
         override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?): Int {
             val id = ContentUris.parseId(uri)
             require(id != refused) { "refused" }
+            require(!(refusesTitles && requireNotNull(values).containsKey("title"))) { "refused title" }
             val written = requireNotNull(values).keySet().sorted().joinToString { "$it=${values.get(it)}" }
             events += "$id: $written"
             return 1
@@ -124,6 +126,16 @@ class PostDownloadsTest {
             ),
             provider.events,
         )
+    }
+
+    @Test fun `a download whose title cannot be rewritten still loses its completion notice (ADR 0187)`() = runBlocking {
+        val provider = downloads()
+        provider.visibilities[5] = DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+        provider.refusesTitles = true
+
+        hidePostDownloadNotices(context)
+
+        assertEquals(listOf("5: visibility=${DownloadManager.Request.VISIBILITY_VISIBLE}", "delete ${Long.MAX_VALUE}"), provider.events)
     }
 
     @Test fun `a download handed over as the lock was switching on is rewritten and the notices redrawn (ADR 0187)`() = runBlocking {
