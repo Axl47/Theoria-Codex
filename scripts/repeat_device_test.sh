@@ -30,6 +30,7 @@ done < <(owner_apks "$owner")
 if [[ "${EMULATOR_DIALOGS_PREPARED:-}" != 1 ]]; then
   prepare_emulator_dialogs "$serial" "$evidence/closed-error-dialogs.txt"
 fi
+set_emulator_provider_access "$serial"
 
 # `am instrument` exits 0 whatever happened, so its raw report decides: the run finished, at least one test
 # passed, and none failed or was skipped, since a skipped test proves nothing.

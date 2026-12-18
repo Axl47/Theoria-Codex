@@ -79,6 +79,38 @@ prepare_emulator_dialogs() {
   }
 }
 
+# Emulators only: app processes reach nothing but the device itself, so no launch sends a live provider request.
+# Loopback, which adb reverse uses, stays open, and Android still reports the network as online. iptables needs adbd
+# as root, which restarts it and drops adb reverses, so call this before setting any up. A property that a reboot
+# clears, along with the rules, records the block. THEORIA_LIVE_PROVIDERS=1 lifts it. CI runners are left alone.
+set_emulator_provider_access() {
+  local adb=("${ADB:-adb}" -s "$1") wanted=blocked current user rules status=0
+  [[ -z "${CI:-}" && "$("${adb[@]}" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || return 0
+  [[ "${THEORIA_LIVE_PROVIDERS:-}" == 1 ]] && wanted=live
+  current="$("${adb[@]}" shell getprop debug.theoria.providers | tr -d '\r')"
+  [[ "${current:-live}" == "$wanted" ]] && return 0
+  rules='set -e
+    for tables in iptables ip6tables; do
+      $tables -w -N theoria_offline 2>/dev/null || $tables -w -F theoria_offline
+      if [ '"$wanted"' = blocked ]; then
+        app="! -o lo -m owner --uid-owner 10000-99999"
+        $tables -w -A theoria_offline $app -p tcp -j REJECT --reject-with tcp-reset
+        $tables -w -A theoria_offline $app -j REJECT
+        $tables -w -C OUTPUT -j theoria_offline 2>/dev/null || $tables -w -I OUTPUT -j theoria_offline
+      fi
+    done
+    setprop debug.theoria.providers '"$wanted"
+  user="$("${adb[@]}" shell id -u | tr -d '\r')"
+  "${adb[@]}" root > /dev/null && "${adb[@]}" wait-for-device && "${adb[@]}" shell "$rules" || status=2
+  [[ "$user" == 0 ]] || { "${adb[@]}" unroot > /dev/null && "${adb[@]}" wait-for-device; } || status=2
+  if (( status )); then
+    echo "Could not set provider access on $1, which needs an emulator image that allows adb root." >&2
+  else
+    echo "providers=$wanted" >&2
+  fi
+  return "$status"
+}
+
 # The APKs one instrumentation owner installs, as "<application ID> <Gradle task> <path>" lines in install
 # order; the last is the test APK. Each owner is a module with its own device tests.
 owner_apks() {

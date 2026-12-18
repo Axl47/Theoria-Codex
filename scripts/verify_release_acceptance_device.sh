@@ -132,6 +132,7 @@ python3 "$script_directory/verify_device_apk.py" "$apk_path"
 
 serial="$(emulator_target)"
 readonly serial
+set_emulator_provider_access "$serial"
 adb_run install -r "$apk_path"
 
 package_dump="$(adb_run shell dumpsys package "$package_name")"
