@@ -60,7 +60,7 @@ class SourceCallThreadJourneyTest : AppJourneyFixture() {
     fun openOriginalPostParsesTheResolvedPostOffTheMainThread() {
         io {
             container.data.recentsRepository.recordSearch(
-                Query(QueryMode.Source(SOURCE), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null),
+                Query(QueryMode.Source(SOURCE), listOf("landscape"), emptyList(), SortMode.NEWEST, null),
                 RECENT_SEARCH,
             )
         }

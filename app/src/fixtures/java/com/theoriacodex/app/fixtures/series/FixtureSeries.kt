@@ -1,6 +1,7 @@
 package com.theoriacodex.app.fixtures.series
 
 import android.graphics.Color
+import java.util.concurrent.atomic.AtomicInteger
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
@@ -41,6 +42,8 @@ object FixtureSeries {
     }
 
     @Volatile var animeSourceDown = false
+
+    val searches = AtomicInteger()
 
     @Volatile var animeInSeasons = false
 

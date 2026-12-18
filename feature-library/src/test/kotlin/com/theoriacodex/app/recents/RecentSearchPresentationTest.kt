@@ -70,6 +70,5 @@ class RecentSearchPresentationTest {
         excludeTags = listOf("ai"),
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
     )
 }

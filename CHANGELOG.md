@@ -4,6 +4,7 @@
 
 ### Added
 
+- A page between chapters names the one you finished and the next one, says when chapter numbers are missing between them, and says when there is no next chapter.
 - Hide watched in a creator page's Filters hides the posts you have already watched.
 - Choose the languages you read under Languages on the Extensions page. Get extensions shows them as your languages, and extensions you turn on from then on start with them on; the ones already on keep theirs.
 - Check on Wi-Fi only, under Check for updates in Settings, holds the background check for series, followed creators and saved searches until you are on an unmetered network.
@@ -49,6 +50,8 @@
 
 ### Changed
 
+- Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
+- Tapping a source in the Series tab's search opens its results as their own screen without the bottom bar, like genre results. Back returns to the search, and the results are kept if Android closes the app in the background.
 - With many downloaded chapters or posts, opening the Viewer right after launch no longer waits for the app to re-check every download, and the Offline total, Codex offline rings and Series download states show at once.
 - A feed standing still while its videos play now refreshes the screen 60 times a second instead of 120, so it does about half the drawing; touching the screen brings back the full rate at once, and videos play as before.
 - A creator page's account details, bio, tabs and tag chips now scroll away with its posts, and its top bar hides as you scroll down and returns as you scroll up. In landscape the bio sits above the posts instead of behind a Bio button. Continue loading and a page that failed to load now show at the end of the posts, and an empty or failed page scrolls when its header is tall.
@@ -88,6 +91,15 @@
 
 - Adding a repo or installing an extension when the phone cannot save it now says "Not saved. Try again." instead of "Couldn't reach it", and a failed install no longer leaves the extension installed but off.
 - An extension setting that takes too long to change now says "Change not saved", and its settings no longer disappear from its page after a slow change.
+- When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
+- A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
+- Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.
+- Saving a Pixiv animation as a video works when its offline copy is damaged: it downloads the animation again for the video instead of failing on every retry. The offline copy is left as it is.
+- Saving a Pixiv animation as a video no longer waits indefinitely on a download that has stopped: after two minutes without new data it says the animation stopped downloading.
+- Saving a large Pixiv animation for offline use on a slow connection no longer fails after two minutes while it is still downloading.
+- Saving a Pixiv animation as a video no longer waits indefinitely on a very slow download: after two minutes it stops and says the animation took too long to download.
+- An extension setting that takes too long to change now says "Change not saved", and its settings no longer disappear from its page after a slow change.
+- When your Library can't be read, the Library and Smart Codices say so instead of looking empty, and show your posts again as soon as a retry reads them, without restarting the app.
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
 - Video lengths and Library picture tagging stop asking a site that answered "too many requests" until its wait is over; tagging picks those videos up afterwards without counting them as failed.
 - With App Lock on, a download you start no longer leaves an Android notification that opens the file without unlocking.
@@ -104,6 +116,8 @@
 - Saved GIFs, and GIFs that could not be streamed, no longer skip a frame that has no display time, such as the last one.
 - Sharing an episode of an anime split into seasons now opens that episode at the shared time, instead of only the series page.
 - Leaving a GIF or video before it finished downloading no longer sometimes evicts another cached file, which then had to be downloaded again.
+- A GIF or video reopened right after leaving it keeps its place in the download queue instead of waiting behind other preloads.
+- Hitomi galleries with an animated cover show their thumbnail right away and then start playing, instead of staying blank until the whole animation loads.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
 - Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
