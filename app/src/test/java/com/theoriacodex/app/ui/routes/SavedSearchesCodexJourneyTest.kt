@@ -174,7 +174,7 @@ class SavedSearchesCodexJourneyTest {
             JourneyAppContainer(ApplicationProvider.getApplicationContext(), temporary.newFolder(), mapOf(source to posts), scope).also {
                 it.awaitReady()
                 it.data.savedSearches.save("First search", RecentSearchEntry(
-                    Query(QueryMode.Source(source), listOf("a"), emptyList(), SortMode.NEWEST, null, null), "a", 1,
+                    Query(QueryMode.Source(source), listOf("a"), emptyList(), SortMode.NEWEST, null), "a", 1,
                 ))
             }
         }
