@@ -4,6 +4,7 @@ import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
@@ -42,6 +43,7 @@ internal class StoredSeriesFake(private val stored: List<StoredSeries>, private 
     override suspend fun storeEntries(id: SeriesId, entries: List<SeriesEntry>, seriesMemo: String?) = emptyList<SeriesEntry>()
     override suspend fun setFollowed(id: SeriesId, followed: Boolean) = Unit
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
+    override suspend fun setPageLayout(id: SeriesId, layout: PageLayout) = Unit
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
     override suspend fun setPreferredGroup(id: SeriesId, group: String?) = Unit
     override suspend fun setChaptersShareFirstPage(id: SeriesId) = Unit
