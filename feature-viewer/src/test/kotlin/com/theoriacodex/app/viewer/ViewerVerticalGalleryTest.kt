@@ -48,6 +48,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import com.theoriacodex.app.testing.waitUntilSettled
 import kotlinx.coroutines.CompletableDeferred
@@ -201,6 +202,8 @@ class ViewerVerticalGalleryTest {
             assertTrue(ready.isNotEmpty())
             assertTrue(ready.all { it.previewFallback })
         }
+        val first = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode().size
+        assertEquals("the preview does not reshape the page (ADR 0345)", first.width * 1000 / 800f, first.height.toFloat(), 1f)
     }
 
     @Test fun `a page that fails to load in a vertical gallery is reported to the Viewer`() {
@@ -522,9 +525,10 @@ class ViewerVerticalGalleryTest {
         val sized = gallery.copy(media = files.map { page.copy(localPath = it.path, mime = "image/png") })
         state.value = createViewerUiState(ViewerSessionIdentity("sized"), listOf(sized, next))
         val gate = CompletableDeferred<Unit>()
+        val decoded = ConcurrentHashMap.newKeySet<String>()
         installDrawableLoader { path ->
             gate.await()
-            BitmapDrawable(null, BitmapFactory.decodeFile(path) ?: error("No fixture at $path"))
+            BitmapDrawable(null, BitmapFactory.decodeFile(path) ?: error("No fixture at $path")).also { decoded += path }
         }
         show()
         fun shown() = (1..sizes.size).mapNotNull { number ->
@@ -540,7 +544,7 @@ class ViewerVerticalGalleryTest {
         val before = shown()
         assertTrue("pages above the selected one are on screen: $before", before.any { it.first < 4 })
         compose.runOnIdle { gate.complete(Unit) }
-        compose.waitUntilSettled(5_000) { state.value.currentPage?.media?.get(3)?.ready == true }
+        compose.waitUntilSettled(5_000) { before.all { (number) -> files[number - 1].path in decoded } }
         compose.waitForIdle()
         assertEquals(before, shown())
     }

@@ -15,7 +15,6 @@ import java.io.IOException
 fun readViewerImageSize(context: Context, location: String): Size? = attemptImageRead("read an image's size", report = false) {
     val diskCacheKey = location.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
     readViewerImageFile(context, location, diskCacheKey) { descriptor ->
-        if (!uprightImage(descriptor)) return@readViewerImageFile null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         descriptor()?.use { BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, bounds) }
         Size(bounds.outWidth, bounds.outHeight).takeIf { it.width > 0 && it.height > 0 }
@@ -29,12 +28,15 @@ internal fun <T> readViewerImageFile(
     diskCacheKey: String?,
     read: (descriptor: () -> ParcelFileDescriptor?) -> T?,
 ): T? = if (diskCacheKey == null) {
-    read { openLocalImage(context, data) }
+    readUpright({ openLocalImage(context, data) }, read)
 } else {
-    context.imageLoader.diskCache?.openSnapshot(diskCacheKey)?.use { snapshot -> read { openImageFile(snapshot.data.toFile()) } }
+    context.imageLoader.diskCache?.openSnapshot(diskCacheKey)?.use { snapshot -> readUpright({ openImageFile(snapshot.data.toFile()) }, read) }
 }
 
-internal fun uprightImage(descriptor: () -> ParcelFileDescriptor?): Boolean {
+private fun <T> readUpright(descriptor: () -> ParcelFileDescriptor?, read: (() -> ParcelFileDescriptor?) -> T?): T? =
+    if (uprightImage(descriptor)) read(descriptor) else null
+
+private fun uprightImage(descriptor: () -> ParcelFileDescriptor?): Boolean {
     val orientation = ParcelFileDescriptor.AutoCloseInputStream(descriptor() ?: return false).use {
         ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
     }

@@ -52,13 +52,12 @@ internal fun VerticalPageSizes(post: Post, pages: List<ViewerMediaState>, select
         val locations = withContext(Dispatchers.IO) { refs.map { ref -> viewerPageLocations(post, ref) } }
         val untried = locations.indices.toMutableSet()
         suspend fun read(indices: List<Int>) {
-            for (index in indices) {
-                if (!shapes.known(index)) {
-                    val size = withContext(Dispatchers.IO) { readViewerPageSize(context, locations[index]) }
-                    size?.let { shapes.measured(index, it.width, it.height) }
-                }
-                untried -= index
+            for (batch in indices.filterNot(shapes::known).chunked(READ_BATCH)) {
+                val sizes = withContext(Dispatchers.IO) { batch.map { index -> readViewerPageSize(context, locations[index]) } }
+                batch.zip(sizes) { index, size -> size?.let { shapes.measured(index, it.width, it.height) } }
+                untried -= batch.toSet()
             }
+            untried -= indices.toSet()
         }
         snapshotFlow { centre }.collectLatest { target ->
             val window = ((target - VIEWER_PREFETCH_LEFT_COUNT)..(target + VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT)).filter { it in locations.indices }
@@ -80,5 +79,6 @@ private fun viewerPageLocations(post: Post, ref: ImageRef): List<String> {
 private fun readViewerPageSize(context: Context, locations: List<String>) =
     locations.firstNotNullOfOrNull { location -> readViewerImageSize(context, location) }
 
+private const val READ_BATCH = 8
 private const val WINDOW_REREADS = 10
 private const val WINDOW_REREAD_MS = 1_000L

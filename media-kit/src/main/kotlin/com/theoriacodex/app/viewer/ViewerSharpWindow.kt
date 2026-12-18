@@ -68,7 +68,6 @@ class ViewerRegionImage private constructor(
         fun open(context: Context, data: Any, diskCacheKey: String?): ViewerRegionImage? =
             attemptImageRead("open an image for decoding in parts") {
                 readViewerImageFile(context, data, diskCacheKey) { descriptor ->
-                    if (!uprightImage(descriptor)) return@readViewerImageFile null
                     val file = descriptor() ?: return@readViewerImageFile null
                     var opened: ViewerRegionImage? = null
                     try {

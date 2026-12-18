@@ -68,8 +68,14 @@ class ViewerPageSizeJourneyTest : AppJourneyFixture() {
         waitFor("Page ${TARGET - 1} comes in above") { compose.onNodeWithContentDescription("Page ${TARGET - 1}").isDisplayed() }
         compose.waitForIdle()
 
-        val above = compose.onNodeWithContentDescription("Page ${TARGET - 1}").fetchSemanticsNode()
         val (width, height) = SIZES[(TARGET - 2) % SIZES.size]
+        fun above() = compose.onNodeWithContentDescription("Page ${TARGET - 1}").fetchSemanticsNode()
+        runCatching {
+            waitFor("page ${TARGET - 1} has its file's shape", timeoutMillis = 3_000) {
+                above().size.let { abs(it.height - it.width * height / width.toFloat()) <= 1f }
+            }
+        }
+        val above = above()
         Log.i(TAG, "before painting: page ${TARGET - 1} is ${above.size} at ${above.positionInRoot.y}, page $TARGET at ${top()}")
         assertTrue("page ${TARGET - 1} is above page $TARGET on screen", above.positionInRoot.y < top())
         assertEquals("page ${TARGET - 1} lays out at its file's shape before it paints", above.size.width * height / width.toFloat(), above.size.height.toFloat(), 1f)
@@ -83,6 +89,9 @@ class ViewerPageSizeJourneyTest : AppJourneyFixture() {
             }
         }
         Log.i(TAG, "page $TARGET top from $start while pages paint: $tops")
+        val painted = "/p${TARGET - 2}.png"
+        assertTrue("page ${TARGET - 1}'s rendition was served while sampling", servers.last().firstResponseAt(painted) != null)
+        assertEquals("page ${TARGET - 1} kept its shape once painted", above.size.height, above().size.height)
         assertTrue("page $TARGET kept its place: started at $start, then $tops", tops.all { abs(it - start) <= 1f })
     }
 

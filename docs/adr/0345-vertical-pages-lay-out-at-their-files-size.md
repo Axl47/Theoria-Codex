@@ -21,9 +21,10 @@ A page that paints from a file the device already has no longer moves the column
 
 ## Applies to
 
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerImageFile.kt`: `readViewerImageSize`, `readViewerImageFile`, `uprightImage`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerImageFile.kt`: `readViewerImageSize`, `readViewerImageFile`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVerticalPageShapes.kt`: `VerticalPageShapes`, `VerticalPageSizes`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGallery.kt`: `ViewerVerticalGallery`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerImageRenderer.kt`: `ViewerImageRenderer`
 
 ## Guarded by
 
