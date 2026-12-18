@@ -64,7 +64,12 @@ adb_run shell dumpsys battery unplug
 # Runs one phase and waits for its PASS or FAIL line: in a fresh process, or with "same" in the running one.
 phase() {
   local name="$1" line attempt
-  [[ "${2:-}" == same ]] || adb_run shell am force-stop "$package_name"
+  # A force-stop's broadcast cancels the package's jobs whenever it is delivered, so it is waited out before
+  # the next launch schedules them.
+  if [[ "${2:-}" != same ]]; then
+    adb_run shell am force-stop "$package_name"
+    adb_run shell am wait-for-broadcast-barrier --flush-broadcast-loopers --flush-application-threads > /dev/null
+  fi
   adb_run logcat -c
   # Clearing the top recreates the activity, so a phase in the running process starts again too.
   adb_run shell am start -W --activity-clear-top -n "$package_name/$activity" --es phase "$name" >/dev/null
