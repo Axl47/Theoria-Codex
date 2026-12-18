@@ -78,6 +78,7 @@
 
 ### Fixed
 
+- Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - More like this Codex: the first cards now come from the Codex instead of your usual interests.
 - More like this Codex says when For You's sources leave the Codex out, instead of "Not enough tags to match".
 - For You: a lane you set to Show less now has its own mark in Filters, and TalkBack says so, instead of looking like one cooled by skips.
