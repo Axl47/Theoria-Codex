@@ -21,7 +21,7 @@ Mixed-site feeds list the same file on several sites. Resizes, re-encodes and ot
 
 ## Consequences
 
-Cross-site copies collapse without a server-side key. Raising the distance risks hiding distinct pictures; lowering it shows resized copies twice.
+Cross-site copies collapse without a server-side key. Raising the distance risks hiding distinct pictures; lowering it shows resized copies twice. Matches chain: a copy of a copy folds into the same card, so a run of near pictures collapses into its first card whatever order it arrives in, which acts as a larger distance along the run.
 
 ## Applies to
 
