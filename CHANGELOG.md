@@ -101,6 +101,7 @@
 - With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch it on while the download runs or after it has finished.
 - With App Lock on, text you copy, such as tags and links, is hidden in Android's clipboard preview.
 - A creator page you left on Favorites reopens on Favorites, at the same spot, when Android closed the app in the background, instead of switching to Uploads.
+- A page of linked creators reopens as the whole group, at the same spot, when Android closed the app in the background, instead of briefly showing one creator and loading twice.
 - Chapter and episode downloads now wait for a site that answered "too many requests" before asking it again, instead of retrying at once.
 - A Pixiv sign-in that is finishing is no longer lost when you open a link or share a file before it completes.
 - Sharing a picture into the app no longer brings up an update offer over the lookup.
