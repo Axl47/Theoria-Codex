@@ -15,8 +15,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Undo and deferred removals (`UndoSlot`, `DeferredRemovals`), and the route-owner contract (`RouteStateOwner`).
 - The updater: release discovery, the one update target, the APK files and the installer handoff (`AppUpdater`).
 - The app lock and its redacted notifications (`AppLockGate`).
-- The shared UI kit (`ui-kit/`) and its test fixtures, the device and benchmark lanes, the `baseline-profile/` and
-  `macrobenchmark/` modules, the project's Detekt rules (`TheoriaRuleSetProvider`) and the subsystem docs check.
+- The shared UI kit (`ui-kit/`) and its test fixtures, the device and benchmark lanes, the `baseline-profile/`, `macrobenchmark/` and
+  `benchmark-journeys/` modules, the project's Detekt rules (`TheoriaRuleSetProvider`) and the subsystem docs check.
 - Not owned: source adapters ([sources.md](sources.md)); the settings store, backups and statistics storage
   ([persistence.md](persistence.md)); the offline catalog and Codices ([library.md](library.md)); extensions
   ([series.md](series.md)); HTTP clients and players ([media.md](media.md)); picture matching
@@ -244,7 +244,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - `app/src/fixtures/java/com/theoriacodex/app/fixtures/`,
   `app/src/benchmarkRelease/java/com/theoriacodex/app/benchmark/`: `JourneyAppContainer`, `BenchmarkFixtureActivity`
 - `macrobenchmark/src/main/java/com/theoriacodex/macrobenchmark/`: `requireChangingMedia`
-- `baseline-profile/src/main/java/com/theoriacodex/baselineprofile/`: `BaselineProfileGenerator`
+- `baseline-profile/src/main/java/com/theoriacodex/baselineprofile/`, `benchmark-journeys/`: `BaselineProfileGenerator`, `seriesReaderAndDeck`
 - `detekt-rules/src/main/kotlin/com/theoriacodex/detekt/`: `TheoriaRuleSetProvider`
 - `scripts/device_test_skips.py`: `INTENDED_SKIPS`, `API_SKIPS`
 - `scripts/check_subsystems.py`: `HEADINGS`, `MAX_LINES`

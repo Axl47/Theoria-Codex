@@ -5,6 +5,7 @@
     "app-logic",
     "baseline-profile",
     "macrobenchmark",
+    "benchmark-journeys",
     "core-domain",
     "core-data",
     "core-data-android",
