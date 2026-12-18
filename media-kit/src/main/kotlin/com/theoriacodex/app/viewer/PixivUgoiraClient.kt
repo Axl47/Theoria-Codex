@@ -80,6 +80,7 @@ class PixivUgoiraClient constructor(
     retiredArchiveDirectory: File? = null,
     archiveCacheMaxFiles: Int = UGOIRA_ARCHIVE_CACHE_MAX_FILES,
     private val completeTimeoutMs: Long = UGOIRA_COMPLETE_TIMEOUT_MS,
+    trickleMs: Long = SpoolPolicy().trickleMs,
 ) {
     private val transport = PixivUgoiraTransport(downloadClient, tokenCoordinator)
     private val cacheLock = Any()
@@ -90,7 +91,7 @@ class PixivUgoiraClient constructor(
     private val spool = MediaSpool(
         File(archiveDirectory, "archives"),
         downloadClient,
-        SpoolPolicy(maxBytes = UGOIRA_MAX_COMPRESSED_BYTES),
+        SpoolPolicy(maxBytes = UGOIRA_MAX_COMPRESSED_BYTES, trickleMs = trickleMs),
         SpoolBudget(maxBytes = UGOIRA_ARCHIVE_CACHE_MAX_BYTES, maxFiles = archiveCacheMaxFiles, maxAgeMs = Long.MAX_VALUE),
         scope = loadScope,
         admission = admission,
@@ -425,7 +426,7 @@ class PixivUgoiraClient constructor(
             when {
                 failure is SpoolFailure.TooLarge -> throw UgoiraArchiveTooLarge()
 
-                failure.cause is InvalidUgoiraArchive -> throw failure
+                failure is SpoolFailure.Trickle || failure.cause is InvalidUgoiraArchive -> throw failure
 
                 status != null && refusesUgoira(status) -> throw MediaRefused("Pixiv ugoira zip request failed ($status)")
 

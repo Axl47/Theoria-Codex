@@ -46,6 +46,7 @@ internal fun TemporaryFolder.fixtureClient(
     metadataFetcher: (String, String) -> TextResponse = { _, _ -> fixtureMetadata(frames) },
     metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
     completeTimeoutMs: Long = UGOIRA_COMPLETE_TIMEOUT_MS,
+    trickleMs: Long = 120_000L,
 ) = PixivUgoiraClient(
     credentialsProvider = credentials,
     httpClient = httpClient,
@@ -60,6 +61,7 @@ internal fun TemporaryFolder.fixtureClient(
     archiveCacheMaxFiles = archiveCacheMaxFiles,
     metadataCache = metadataCache,
     completeTimeoutMs = completeTimeoutMs,
+    trickleMs = trickleMs,
 )
 
 internal fun fixtureMetadata(frames: String, zipUrl: String = FIXTURE_ZIP_URL) = TextResponse(
