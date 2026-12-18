@@ -2,8 +2,10 @@ package com.theoriacodex.app.search
 
 import java.util.concurrent.ConcurrentHashMap
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
+import com.theoriacodex.domain.adapter.TagCount
 import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
 import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.adapter.TypedTagCountLookupSourceAdapter
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.sourceTagKey
@@ -25,45 +27,56 @@ class TagCountCoordinator(
     private val sourceLocks = ConcurrentHashMap<SourceKey, Mutex>()
     private val missingUntil = LinkedHashMap<Pair<SourceKey, String>, Long>()
 
-    suspend fun fetch(source: SourceKey, tags: List<String>): Map<String, Int?> =
+    suspend fun fetch(source: SourceKey, tags: List<String>, withSeriesTypes: Boolean = false): Map<String, Int?> =
         withContext(dispatcher) {
             val requested = tags.map(String::trim).filter(String::isNotBlank).distinct()
             val resolved = requested.associateWith { store.getCount(source, it) }.toMutableMap()
             val adapter = registry.adapterFor(source) as? TagCountLookupSourceAdapter ?: return@withContext resolved
+            val asksTypes = withSeriesTypes && adapter is TypedTagCountLookupSourceAdapter
+            val unanswered = { tag: String -> resolved[tag] == null || asksTypes && store.namesSeries(source, tag) == null }
             val completed = withTimeoutOrNull(timeoutMs) {
                 sourceLocks.computeIfAbsent(source) { Mutex() }.withLock {
-                    enrichCounts(source, requested, resolved, adapter)
+                    enrichCounts(source, requested, resolved, adapter, unanswered)
                 }
                 true
             }
-            if (completed == null) markMissing(source, requested.filter { resolved[it] == null })
+            if (completed == null) markMissing(source, requested.filter(unanswered))
             resolved
         }
+
     private suspend fun enrichCounts(
         source: SourceKey,
         requested: List<String>,
         resolved: MutableMap<String, Int?>,
         adapter: TagCountLookupSourceAdapter,
+        unanswered: (String) -> Boolean,
     ) {
         val missing = requested.filter { tag ->
             resolved[tag] = store.getCount(source, tag) ?: resolved[tag]
-            resolved[tag] == null && synchronized(missingUntil) {
+            unanswered(tag) && synchronized(missingUntil) {
                 (missingUntil[source to sourceTagKey(source, tag)] ?: 0L) <= clock()
             }
         }
         if (missing.isEmpty()) return
         runCatchingPreservingCancellation {
-            adapter.fetchTagCountsIncrementally(missing.map { prepareTag(source, it) }) { counts ->
+            lookUp(adapter, missing.map { prepareTag(source, it) }) { counts ->
                 val indexed = counts.mapKeys { sourceTagKey(source, it.key) }
-                if (counts.isNotEmpty()) store.put(source,
-                    counts.map { TagSuggestion(it.key, "tag_count_lookup", it.value) }, TagSuggestionOrigin.COUNT_LOOKUP)
+                if (counts.isNotEmpty()) store.put(source, counts.map { (tag, answer) ->
+                    val namesSeries = answer.namesSeries ?: store.namesSeries(source, tag)
+                    TagSuggestion(tag, "tag_count_lookup", answer.count,
+                        namesSeries = namesSeries ?: false.takeIf { adapter is TypedTagCountLookupSourceAdapter })
+                }, TagSuggestionOrigin.COUNT_LOOKUP)
                 missing.forEach { tag ->
-                    indexed[sourceTagKey(source, tag)]?.let { resolved[tag] = it }
+                    indexed[sourceTagKey(source, tag)]?.let { resolved[tag] = it.count }
                 }
             }
         }
-        markMissing(source, missing.filter { resolved[it] == null })
+        markMissing(source, missing.filter(unanswered))
     }
+
+    private suspend fun lookUp(adapter: TagCountLookupSourceAdapter, tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit) =
+        if (adapter is TypedTagCountLookupSourceAdapter) adapter.fetchTagCountsWithKinds(tags, onCounts)
+        else adapter.fetchTagCountsIncrementally(tags) { counts -> onCounts(counts.mapValues { TagCount(it.value) }) }
 
     private fun markMissing(source: SourceKey, tags: List<String>) = synchronized(missingUntil) {
         tags.forEach { missingUntil[source to sourceTagKey(source, it)] = clock() + 60_000L }

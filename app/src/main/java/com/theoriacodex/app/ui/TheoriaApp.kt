@@ -191,7 +191,7 @@ private fun TheoriaAppShellContent(
                 shell.features.search::fetchSearchTermCounts,
                 search.postTagSearchActions, savedTags,
                 shell.features.search::tagVideoCount, shell.features.search::fetchTagVideoCounts,
-                shell.features.search.suggestions::sourceTagSuggestions,
+                shell.features.search.suggestions::sourceTagSuggestions, shell.features.search::tagNamesSeries,
             ) {
                 TheoriaNightTheme {
                     ShellOverlaySheets(shell)
