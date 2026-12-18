@@ -29,6 +29,19 @@ class CreatorLinkJourneyTest : AppJourneyFixture() {
         if (post.id.source == SourceKey.PIXIV && index % 2 == 1) post.copy(creatorProfile = PARTNER) else post
 
     @Test
+    fun aLinkedGroupOpensOnItsNewestPostWhicheverProfilePostedIt() {
+        val pixiv = posts.getValue(SourceKey.PIXIV).first().creatorProfile!!
+        io { container.data.settingsRepository.updateSettings { it.copy(creatorAliases = listOf(listOf(pixiv, PARTNER))) } }
+        openCreatorPage()
+        waitFor("one page shows both profiles") { compose.onNodeWithContentDescription("Pixiv, Pixiv").isDisplayed() }
+        val newest = posts.getValue(SourceKey.PIXIV).take(MEMBER_PAGE * 2).maxBy { it.createdAtEpochMs ?: 0L }.id
+        waitFor("the newest post of either profile leads the page") {
+            compose.onAllNodesWithTag(searchCardTestTag(newest)).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(compose.onAllNodesWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV).first().id)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun aLinkedGroupOnOneSiteRecordsEachShownPostOnlyForTheProfileThatPostedIt() {
         val pixiv = posts.getValue(SourceKey.PIXIV).first().creatorProfile!!
         val follows = CreatorFollowsRepository(container.data.settingsRepository)
@@ -110,6 +123,7 @@ class CreatorLinkJourneyTest : AppJourneyFixture() {
     private companion object {
         const val RECENT_SEARCH = "journey:creator-link"
         const val SETTLE_MS = 3_000L
+        const val MEMBER_PAGE = 20
         val PARTNER_POST = PostId(SourceKey.PIXIV, "journey-1")
         val PARTNER = CreatorProfile(SourceKey.PIXIV, "Journey partner", "journey-partner", uploadsQuery = "journey-partner")
     }

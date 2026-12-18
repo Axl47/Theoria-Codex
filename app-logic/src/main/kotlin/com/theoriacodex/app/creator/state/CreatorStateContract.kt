@@ -4,6 +4,7 @@ import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.related.requestOrNull
 import com.theoriacodex.app.creator.mergeGroupPosts
+import com.theoriacodex.app.creator.releaseByDate
 import com.theoriacodex.app.creator.withSuppliers
 import com.theoriacodex.app.feed.mergeFeedPosts
 import com.theoriacodex.app.search.SearchVisibilityFilters
@@ -56,6 +57,7 @@ data class CreatorUiState(
     val members: List<CreatorProfile> = emptyList(),
     val failedMembers: Set<String> = emptySet(),
     val suppliers: Map<PostId, Set<String>> = emptyMap(),
+    val heldPosts: List<Post> = emptyList(),
     val feeds: List<AccountFeed> = emptyList(),
     val selectedFeed: AccountFeed = AccountFeed.UPLOADS,
     val parkedFeeds: Map<AccountFeed, CreatorFeedState> = emptyMap(),
@@ -198,9 +200,15 @@ private fun CreatorUiState.pageLoaded(action: CreatorAction.PageLoaded): Creator
     if (activeRequest != action.request) return unchanged()
     val refresh = action.request.kind == CreatorRequestKind.REFRESH
     val base = if (refresh) emptyList() else results
-    val posts = if (merged) mergeGroupPosts(base, action.page.items) else mergeFeedPosts(base, action.page.items)
+    val release = if (merged) {
+        val paging = action.page.nextPageToken?.takeIf(String::isNotBlank)?.let(::decodeMemberCursors).orEmpty()
+            .mapTo(mutableSetOf(), MemberCursor::key)
+        releaseByDate(if (refresh) emptyList() else heldPosts, action.page.items, action.suppliers, paging)
+    } else null
+    val posts = if (release != null) mergeGroupPosts(base, release.shown) else mergeFeedPosts(base, action.page.items)
     return CreatorTransition(copy(
         results = posts,
+        heldPosts = release?.held.orEmpty(),
         suppliers = if (refresh) action.suppliers else suppliers.withSuppliers(action.suppliers),
         failedMembers = if (refresh) action.failedMembers else (failedMembers - pagedMembers()) + action.failedMembers,
         nextPageToken = action.page.nextPageToken?.takeIf(String::isNotBlank),
@@ -252,6 +260,7 @@ private fun CreatorUiState.openCreator(action: CreatorAction.OpenCreator): Creat
         members = action.members.ifEmpty { listOf(action.creator) },
         failedMembers = emptySet(),
         suppliers = emptyMap(),
+        heldPosts = emptyList(),
         feeds = action.feeds,
         selectedFeed = first,
         parkedFeeds = emptyMap(),
@@ -314,6 +323,7 @@ private fun CreatorUiState.failed(
     failedMembers = if (clearResults) failedMembers else this.failedMembers + failedMembers,
     results = if (clearResults) emptyList() else results,
     suppliers = if (clearResults) emptyMap() else suppliers,
+    heldPosts = if (clearResults) emptyList() else heldPosts,
     nextPageToken = if (clearResults) null else nextPageToken,
     isRefreshing = false,
     isPaging = false,

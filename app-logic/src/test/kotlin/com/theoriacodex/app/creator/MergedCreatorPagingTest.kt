@@ -183,6 +183,51 @@ class MergedCreatorPagingTest {
         }
     }
 
+    @Test fun `a linked group's feed stays newest first across pages and ends with every post once (ADR 0327)`() = runTest {
+        val partner = CreatorProfile(SourceKey.PIXIV, "A", "2", uploadsQuery = "user:2")
+        val group = listOf(pixiv, partner, iwara)
+        repeat(300) { seed ->
+            val random = Random(seed)
+            val uploads = group.associateWith { member ->
+                List(random.nextInt(0, 12)) { index ->
+                    post(member.source, "${member.followKey()}-$index").copy(createdAtEpochMs = random.nextLong(0, 50).takeIf { random.nextInt(8) != 0 })
+                }.sortedByDescending { it.createdAtEpochMs ?: -1 }
+            }
+            val sizes = group.associateWith { random.nextInt(1, 4) }
+            var failed = false
+            var transition = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = group))
+            repeat(40) {
+                val effect = transition.effect as? CreatorEffect.LoadPage ?: return@repeat
+                val request = requireNotNull(transition.state.activeRequest)
+                val result = runCatching {
+                    load(group, effect.pageToken) { member, token ->
+                        if (random.nextInt(12) == 0) error("down")
+                        val start = token?.toInt() ?: 0
+                        val end = start + sizes.getValue(member)
+                        Page(uploads.getValue(member).drop(start).take(sizes.getValue(member)), end.takeIf { it < uploads.getValue(member).size }?.toString())
+                    }
+                }
+                val state = when {
+                    random.nextInt(10) == 0 -> transition.state.reduce(CreatorAction.RequestCancelled(request)).state
+                    result.isFailure -> transition.state.reduce(CreatorAction.RequestFailed(request, "down")).state
+                    else -> result.getOrThrow().let { merged ->
+                        failed = failed || merged.failedMembers.isNotEmpty()
+                        transition.state.reduce(CreatorAction.PageLoaded(request, merged.page, merged.failedMembers, merged.suppliers)).state
+                    }
+                }
+                val dated = state.results.mapNotNull(Post::createdAtEpochMs)
+                assertEquals("seed $seed", dated.sortedDescending(), dated)
+                assertEquals("seed $seed", state.results.map(Post::id).toSet().size, state.results.size)
+                if (!state.canLoadMore && state.errorMessage == null && !state.isRefreshing && !failed && state.results.isNotEmpty()) {
+                    assertEquals("seed $seed", uploads.values.flatten().map(Post::id).toSet(), state.results.map(Post::id).toSet())
+                    assertTrue("seed $seed", state.heldPosts.isEmpty())
+                }
+                transition = state.reduce(if (state.errorMessage != null && !state.canLoadMore) CreatorAction.Refresh else CreatorAction.RetryPage)
+                if (transition.state.activeRequest?.kind == com.theoriacodex.app.creator.state.CreatorRequestKind.REFRESH) failed = false
+            }
+        }
+    }
+
     @Test fun `posts merge by id only, keeping the first position`() {
         val a = post(SourceKey.PIXIV, "1")
         val b = post(SourceKey.IWARA, "1")
