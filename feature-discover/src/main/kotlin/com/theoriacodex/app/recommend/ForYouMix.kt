@@ -32,6 +32,8 @@ internal class MixLane(val lane: ForYouLane, label: String = lane.label) {
     var vets = 0
         private set
 
+    val settled: Boolean get() = opened && (buffer.isNotEmpty() || unvetted.isEmpty())
+
     val failed: Boolean get() = status?.state == SourceRunState.FAILED
     val canPage: Boolean get() = cursor != null && !failed && !loading
 
@@ -115,7 +117,15 @@ internal class ForYouMix(
 
     fun freshFirst(): List<Post> = released.drop(leadCount) + released.take(leadCount)
 
-    val ready: Boolean get() = lanes.any { it.opened } && (released.isNotEmpty() || lanes.none { it.lane.codexId != null && !it.opened })
+    private var blind = false
+
+    private val holding: Boolean get() = released.isEmpty() && !blind && lanes.any { it.lane.codexId != null && !it.settled }
+
+    fun cannotLook() {
+        blind = true
+    }
+
+    val ready: Boolean get() = lanes.any { it.opened } && !holding
 
     val opening: Boolean get() = lanes.any { !it.opened }
 
@@ -183,7 +193,7 @@ internal class ForYouMix(
         return TriageFeedSnapshot(
             posts = released,
             canLoadMore = buffered || vetting || lanes.any { it.cursor != null },
-            loadingMore = if (ready) wanted && (loading || vetting) else lanes.any { !it.opened },
+            loadingMore = if (ready) wanted && (loading || vetting) else holding || lanes.any { !it.opened },
             pageFailed = ready && wanted && !loading && !buffered && !vetting && lanes.any { it.failed },
         )
     }

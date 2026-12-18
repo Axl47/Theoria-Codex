@@ -97,6 +97,7 @@
 - Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.
 - A video whose site answers "too many requests" is asked again at most once; the Viewer then switches to another stream when there is one.
 - In For You, a post's hold menu no longer shows it unliked while the like you just tapped is still being saved, and a heart you just unliked no longer stays filled until the change is saved.
+- More like this Codex: the first cards come from the Codex also when its posts wait for a picture check because of hidden tags.
 - A For You like that fails to save after you switch profiles no longer undoes the new profile's choice on the same post.
 - Locking the app, or a theme or window change, while a Pixiv sign-in is finishing no longer breaks it.
 - Settings no longer offers to connect Pixiv again while a sign-in is still finishing.

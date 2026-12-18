@@ -39,7 +39,11 @@ internal class ForYouVetting(
         when (pictures.look(post)) {
             is PictureLook.Seen -> lane.vetted(post, shows(post))
             PictureLook.Unseen -> lane.vetted(post, shows = false)
-            PictureLook.Blind -> delay(BLIND_RETRY_MS)
+            PictureLook.Blind -> {
+                mix.cannotLook()
+                onVetted(mix)
+                delay(BLIND_RETRY_MS)
+            }
         }
     }
 
