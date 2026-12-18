@@ -24,18 +24,20 @@ such as `decodeFromString<Foo>()`, resolve the same way and are equally fine.
 
 ## Consequences
 
-Type-resolving rules now see stored-data codecs, and the typed Detekt tasks report zero compiler errors. A new
-`Foo.serializer()` call on a same-module class brings the blind spot back without failing anything until the
-check fails on a non-zero count. The reified form also compiles for a class that is not `@Serializable`,
+Type-resolving rules now see stored-data codecs, and the typed Detekt tasks report zero compiler errors.
+`ResolvedForDetektRule` reports every error typed Detekt meets, so a new `Foo.serializer()` call on a same-module
+class, or any other code Detekt cannot resolve, fails the check at that line. A call on a class from another
+module resolves from that module's jar and is left to this record. The reified form also compiles for a class that is not `@Serializable`,
 where `Foo.serializer()` would not, and fails at run time instead; several readers catch that failure as
 unreadable data, so a lost annotation needs a round-trip test to notice. Revisit when Detekt runs compiler plugins.
 
 ## Applies to
 
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/RepoIndex.kt`: `RepoReader.protoStore`
-- `scripts/check.sh`: `detekt_tasks`
+- `detekt-rules/src/main/kotlin/com/theoriacodex/detekt/ResolvedForDetektRule.kt`: `ResolvedForDetektRule`
 
 ## Guarded by
 
-- Left to prose: the typed Detekt tasks report the count but do not fail on it; the gate that fails the check on
-  a non-zero count belongs in `scripts/check.sh` beside `detekt_tasks` (#1142).
+- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/ResolvedForDetektRuleTest.kt`: `a generated member Detekt cannot see is reported where it is called (ADR 0316)`, `code that resolves is not reported (ADR 0316)`
+- `config/detekt/detekt.yml`: `ResolvedForDetektRule: active: true`
+- Left to prose: a call on another module's class resolves from its jar, so only this record keeps it reified.
