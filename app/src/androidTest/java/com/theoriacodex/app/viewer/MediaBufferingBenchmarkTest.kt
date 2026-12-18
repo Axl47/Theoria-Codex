@@ -353,7 +353,6 @@ class MediaBufferingBenchmarkTest {
         current.first.awaitFirstFrame()
         onMain { viewer.markShown(1) }
         delay(arguments.getString("mediaBenchSwipeWatchMs")?.toLong() ?: SWIPE_WATCH_MS)
-
         val beforeSwipe = serverStats()
         val swipeStarted = SystemClock.elapsedRealtime()
         val target = onMain {

@@ -44,5 +44,5 @@ of its Data saver player.
 
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerNetworkRenditionTest.kt`: `an adjacent page follows the network and the playing page keeps its rendition (ADR 0322)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerNetworkRenditionTest.kt`: `any order of network changes and swipes plays the rendition of the network last seen off screen (ADR 0322)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerViewModelPrefetchTest.kt`: `a network change warms the next video again for the rendition its page will play (ADR 0322)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchNetworkTest.kt`: `a network change warms the next video again for the rendition its page will play (ADR 0322)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedCardNetworkRenditionTest.kt`: `visible prefetch skips a card that still plays its Data saver rendition after Wi-Fi returns (ADR 0322)`
