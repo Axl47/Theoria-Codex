@@ -412,8 +412,8 @@ private class VisionPhases(
         checkNotNull(withTimeoutOrNull(IDLE_WAIT_MS) { pictures.tagger.library.first { it == PredictedTagIndex.Empty } }) { "index kept" }
         val progress = pictures.progress.first()
         check(progress.tagged == 0) { "after delete: $progress" }
-        checkNotNull(container.data.codexRepository.deleteCodexForUndo(codexId()))
-        container.data.codexRepository.deleteCodexForUndo(twinCodexId())
+        check(container.data.codexRepository.deleteCodex(codexId()))
+        container.data.codexRepository.deleteCodex(twinCodexId())
         return "tagged=${progress.tagged}"
     }
 

@@ -126,6 +126,10 @@ class RoomVisualSignatureRepository(
 
     override fun observeLibraryChanges(): Flow<Unit> = database.invalidationTracker.createFlow(*LIBRARY_TABLES).map { }
 
+    override suspend fun previewRetryWait(restingAtEpochMs: Long): Long? = withContext(Dispatchers.IO) {
+        dao.earliestRestingPreviewFailure(restingAtEpochMs - PREVIEW_RETRY_MS)?.let { it + PREVIEW_RETRY_MS - clock() }
+    }
+
     override fun observeLibraryTotal(): Flow<Int> =
         database.invalidationTracker.createFlow(*LIBRARY_TABLES).map { dao.libraryTotal() }.distinctUntilChanged().flowOn(Dispatchers.IO)
 

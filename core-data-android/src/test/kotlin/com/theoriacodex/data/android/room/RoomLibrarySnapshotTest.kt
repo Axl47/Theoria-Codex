@@ -380,8 +380,7 @@ class RoomLibrarySnapshotTest {
         }
 
         private suspend fun deleteCodex() {
-            val deleted = repository.deleteCodexForUndo(codices().randomOrNull(random) ?: return) ?: return
-            undos += { repository.restoreDeletedCodex(deleted) }
+            repository.deleteCodex(codices().randomOrNull(random) ?: return)
         }
 
         private suspend fun rollBack() {
