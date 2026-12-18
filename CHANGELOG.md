@@ -91,6 +91,7 @@
 - A series page keeps its scroll position when you go back to it after Android closed the app in the background.
 - Returning to the Series tab, for example through a title search, no longer shows the new search text or listing choice above the previous results for a moment.
 - Linked creators on the same site: browsing their shared page no longer records one profile's posts as seen for the other, which could later bring that profile's older posts back as new.
+- Restoring a backup with "Also apply global preferences" now also restores "Delete finished downloads". When the backup has it on, chapters and episodes finished on this phone or in the backup are deleted the next time the app starts or you close the reader, keeping the last one opened in each series.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
 - Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
