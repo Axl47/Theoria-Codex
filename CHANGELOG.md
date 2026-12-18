@@ -82,6 +82,9 @@
 - More like this Codex says when For You's sources leave the Codex out, instead of "Not enough tags to match".
 - For You: a lane you set to Show less now has its own mark in Filters, and TalkBack says so, instead of looking like one cooled by skips.
 - Importing a backup from an older Aniyomi now brings its extension repos and names the anime sources you're missing.
+- Closing the app just as you save an edited saved search no longer leaves the old search's new-post count on it.
+- Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
+- Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Videos in feeds go back to the higher quality the next time they start after you return to Wi-Fi, instead of staying on the data-saver version until scrolled away and reloaded.

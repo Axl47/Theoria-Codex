@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.checks.UnitAlert
+import com.theoriacodex.data.checks.searchUnitId
 
 import com.theoriacodex.data.storage.MemoryStateCell
 import com.theoriacodex.domain.model.Codex
@@ -499,6 +500,15 @@ class InMemoryUiRestoreRepository : UiRestoreRepository {
     }
 
     private val unitAlerts = MutableStateFlow<Map<String, UnitAlert>>(emptyMap())
+
+    override suspend fun followSavedSearches(queries: Map<String, String>) {
+        mutex.withLock {
+            val news = savedSearchNewPosts.value
+            val changed = news.changedQueries(queries).mapTo(mutableSetOf()) { searchUnitId(it).value }
+            savedSearchNewPosts.value = news.following(queries)
+            unitAlerts.value = unitAlerts.value.mapValues { (id, alert) -> if (id in changed) alert.reset() else alert }
+        }
+    }
 
     override fun observeUnitAlerts(): Flow<Map<String, UnitAlert>> = unitAlerts
 
