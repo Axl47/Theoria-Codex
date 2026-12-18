@@ -346,7 +346,7 @@ class TachiyomiBackupTest {
     }
 
     @Test
-    fun `every field Aniyomi's schema writes for an anime is read or passed over, in both its layouts (ADR 0039)`() {
+    fun `both of Aniyomi's layouts import an anime with its episodes, shelf, source name and repos (ADR 0039)`() {
         val current = decodeTachiyomiBackup(backup {
             aniyomiAnime(501); message(502) { string(1, "Shelf"); long(2, 4); long(3, 1); long(100, 0) }
             animeSource(503); message(504) { string(1, "pkg.name"); string(2, "apk") }
@@ -366,7 +366,7 @@ class TachiyomiBackupTest {
             assertEquals(listOf(1_000L, 9_000L), listOf(episode.position, episode.length))
             assertTrue(episode.read)
             assertEquals(listOf("Shelf"), anime.shelves)
-            assertEquals(listOf("AnimeSource"), imported.sourceNames.values.toList())
+            assertEquals("AnimeSource", imported.sourceNames[anime.series.series.id.source])
             assertEquals(
                 setOf("https://anime.example/index.json", "https://manga.example"),
                 imported.repos.mapTo(HashSet(), ExtensionRepo::url),
