@@ -87,7 +87,7 @@ class RemoteMediaRecoveryTest {
 
     private class RecoveryAdapter(
         private val recover: suspend (Post, ImageRef) -> Post?,
-    ) : SourceAdapter by FakeSourceAdapter(SourceKey.HITOMI), MediaRecoverySourceAdapter {
+    ) : SourceAdapter by FakeSourceAdapter(SourceKey.HITOMI, onResolve = { error("Not used") }), MediaRecoverySourceAdapter {
         override suspend fun recoverPostMedia(post: Post, failedMedia: ImageRef): Post? =
             recover(post, failedMedia)
     }
