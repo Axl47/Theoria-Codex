@@ -37,6 +37,11 @@ internal class PagedListing(scope: CoroutineScope) {
         }
     }
 
+    fun retry() {
+        val paged = state.value ?: return
+        start(paged.source, paged.kind)
+    }
+
     fun more() {
         val paged = state.value ?: return
         val loaded = paged.listing as? SeriesListing.Loaded ?: return
