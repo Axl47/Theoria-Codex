@@ -4,7 +4,9 @@
 
 ### Added
 
+- Choose the languages you read under Languages on the Extensions page. Get extensions shows them as your languages, and extensions you turn on from then on start with them on; the ones already on keep theirs.
 - Check on Wi-Fi only, under Check for updates in Settings, holds the background check for series, followed creators and saved searches until you are on an unmetered network.
+- Tap the left or right edge of a multi-page post to turn its page, as in series chapters. On moving pages a tap still shows or hides the controls.
 - Play next and Add to queue are in the post menu. Open Up next to change the order or remove posts. The Viewer thumbnails follow the queue, including posts from other sources. The queue lasts until the app closes.
 - Play in a Codex's actions, in a For You lane's menu, or when you hold a saved search, plays it hands-free: stills stay for five seconds, GIFs, animated WebP and ugoira loop for at least five seconds, and videos play through, every page of a multi-page post included. Anything that can't play is skipped, and it keeps going in picture-in-picture. Pausing, pressing the picture, swiping or Back stops it.
 - Holding a saved search's chip in Search offers Play too.
@@ -18,7 +20,7 @@
 - For You now favours what you did lately: likes, saves and searches fade over about two months, so a tag liked three times lately now scores higher than one liked ten times six months ago. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
 - Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, without hiding the tag. It applies to the cards still to come.
 - Stills only in For You's Filters shows pictures without animation, next to Animated only.
-- More like this Codex, in any Codex's actions and on the Followed and Searches pages, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike when it is a saved Codex.
+- More like this Codex, in any Codex's actions, on the Followed and Searches pages and as More like this behind ⋮ on their Saved shelves, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike when it is a saved Codex.
 - Tap the Viewer title to revisit earlier trail steps. Save search and Open in Search sit beside the title. Back from Search returns to the same trail or series page.
 - Choose Select several to search a group of sites without changing your defaults. If only some sites respond, tap the source count to retry the ones that failed.
 - Followed creators and saved searches are now checked in the background together with your series, and the Inbox button in Library › Saved lists everything new in one place, with a single "New posts" notification for creators and searches.
@@ -46,6 +48,8 @@
 
 ### Changed
 
+- Tapping a genre on a series page opens the results on top of it, so Back returns to the page where you left it.
+- On a slower connection, feed videos that scroll into view start a little sooner while the ones already on screen are still loading.
 - For You: after liking or saving many cards inside a focus, the Mix adds similar posts for the last three only, once you return to it, instead of for every one.
 - GIFs you scroll back to are loaded again far less often: up to 256 of them, 512 MB in all, stay on the phone, up from 64 and 128 MB.
 - Touching a gallery that will open on a saved video page starts connecting for that page, not only for its first one.
@@ -78,10 +82,16 @@
 ### Fixed
 
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
+- Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
+- Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.
+- With a large Library, the Save button in the Viewer suggests a Codex for the first post you open about twice as fast, once the app has been running for a few seconds.
+- Leaving a large GIF while it is still jumping to another moment no longer makes the next GIF wait for that jump before it appears.
+- Opening a file from another app no longer freezes Theoria Codex while that app is slow to answer.
 - More like this Codex: the first cards now come from the Codex instead of your usual interests.
 - More like this Codex says when For You's sources leave the Codex out, instead of "Not enough tags to match".
 - For You: a lane you set to Show less now has its own mark in Filters, and TalkBack says so, instead of looking like one cooled by skips.
 - Importing a backup from an older Aniyomi now brings its extension repos and names the anime sources you're missing.
+- With App Lock on, sharing a saved clip from its notification now asks for your fingerprint or screen lock first.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Videos in feeds go back to the higher quality the next time they start after you return to Wi-Fi, instead of staying on the data-saver version until scrolled away and reloaded.
@@ -147,6 +157,7 @@
 - A Codex you're deleting no longer shows as "Saved in" on the Viewer's Save button, and can't take a quick save while the delete can still be undone.
 - Save suggestions learn from a save only when it succeeds, including one you leave before it finishes.
 - Save suggestions on a Viewer brought back after Android closed the app are ranked by your search again.
+- Showing the Viewer's controls now fades every part in place; the slideshow and rotate buttons no longer slide up while the rest fades.
 
 ## [2.3.0] - 2026-12-05
 

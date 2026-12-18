@@ -20,6 +20,8 @@ data class ViewerGifSource(val attempt: Long, val transferId: Long) {
 }
 
 class ViewerGifDecoded<T : Any> internal constructor(val value: T, val source: ViewerGifSource) {
+    val lane = ViewerGifLane()
+
     companion object {
         fun <T : Any> local(value: T): ViewerGifDecoded<T> = ViewerGifDecoded(value, ViewerGifSource.local())
     }

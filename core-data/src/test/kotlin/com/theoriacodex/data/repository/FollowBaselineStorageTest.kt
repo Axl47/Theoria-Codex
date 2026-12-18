@@ -29,12 +29,13 @@ class FollowBaselineStorageTest {
         DurableJson.parseToJsonElement(bytes.decodeToString()).jsonObject.getValue("settings").jsonObject.getValue("followedCreators").jsonArray.single().jsonObject
 
     @Test fun `a follow's baseline survives its file and a backup, and a record without one still loads (ADR 0250)`() {
-        val follow = FollowedCreator(creator, "m", baselineAtEpochMs = 42L)
+        val follow = FollowedCreator(creator, "m", followedAtEpochMs = 41L, baselineAtEpochMs = 42L)
         val record = FollowedCreatorRecord.fromDomain(follow)
         assertEquals(follow, DurableJson.decodeFromString(FollowedCreatorRecord.serializer(), DurableJson.encodeToString(FollowedCreatorRecord.serializer(), record)).toDomain())
 
         val written = codec.encode(backup(follow))
         assertEquals(42L, codec.decode(written).settings.followedCreators.single().baselineAtEpochMs)
+        assertEquals(41L, codec.decode(written).settings.followedCreators.single().followedAtEpochMs)
 
         val older = JsonObject(followRecord(written).filterKeys { it != "baselineAtEpochMs" })
         assertTrue("baselineAtEpochMs" !in older)

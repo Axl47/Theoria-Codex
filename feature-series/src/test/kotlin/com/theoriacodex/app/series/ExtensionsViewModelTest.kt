@@ -220,7 +220,7 @@ class ExtensionsViewModelTest {
         assertEquals(listOf("all", "es", "es manga"), browseRows(extensions, "", english, LanguageFilter.Only("es")).map { it.name })
         assertEquals(listOf("es manga"), browseRows(extensions, "man", english, LanguageFilter.Only("es")).map { it.name })
         assertEquals(listOf("all", "es", "ja"), browseRows(extensions, "", english, LanguageFilter.Every, SeriesKind.ANIME).map { it.name })
-        assertEquals(listOf("es", "ja"), offeredLanguages(extensions).sortedBy { it })
+        assertEquals(listOf("es", "ja"), offeredLanguages(extensions.flatMap { it.languages }).sortedBy { it })
         val noneHere = browseRows(extensions, "ja", english)
         assertEquals(1, otherLanguageMatches(extensions, noneHere, "ja", english, LanguageFilter.Yours, null))
         assertEquals(0, otherLanguageMatches(extensions, noneHere, "", english, LanguageFilter.Yours, null))
