@@ -138,7 +138,8 @@ read back, recovered and carried between installs.
 - `ProfileLibraryWriteGuard` blocks a removed profile until the process exits or a restore brings it back
   (`ProfileLibraryWriteGuard.reinstate`). [0026](../adr/0026-profile-deletion-journal.md)
   [0025](../adr/0025-profile-backup-restore.md)
-- A profile that stored Codices or likes still name is recreated at startup, after pending restores and deletions.
+- After pending restores and deletions, startup recreates a missing profile still named by stored Codices or likes,
+  and a profile still under its default name takes its Likes Codex's name.
   [0324](../adr/0324-profiles-with-stored-content-come-back.md)
 
 ### Backup and restore
@@ -200,8 +201,7 @@ read back, recovered and carried between installs.
   thumbnails are private files outside it, and saved rate limits are in no-backup storage ([sources.md](sources.md)).
 - An unreadable file is kept beside the original under a name holding its size and SHA-256.
 - Backups are documents in a folder the person picks; the daily backup's schedule stays in device-local preferences.
-- Never in a backup: credentials, extension trust, verdicts, picture signatures, series pages, downloads and offline
-  copies.
+- Never in a backup: credentials, extension trust, verdicts, picture signatures, series pages, downloads, offline copies.
 
 ## More decisions
 
