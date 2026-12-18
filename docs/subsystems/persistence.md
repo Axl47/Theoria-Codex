@@ -138,9 +138,9 @@ read back, recovered and carried between installs.
   settings entry are gone, so a crash repeats the whole removal. [0026](../adr/0026-profile-deletion-journal.md)
 - `ProfileLibraryWriteGuard` blocks a removed profile until the process exits or a restore brings it back
   (`ProfileLibraryWriteGuard.reinstate`). [0026](../adr/0026-profile-deletion-journal.md)
+  [0025](../adr/0025-profile-backup-restore.md)
 - A profile that stored Codices or likes still name is recreated at startup, after pending restores and deletions.
   [0324](../adr/0324-profiles-with-stored-content-come-back.md)
-  [0025](../adr/0025-profile-backup-restore.md)
 
 ### Backup and restore
 

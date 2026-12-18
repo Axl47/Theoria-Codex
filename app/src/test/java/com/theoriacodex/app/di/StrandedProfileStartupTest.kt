@@ -46,9 +46,14 @@ class StrandedProfileStartupTest {
             val database = TheoriaRoomDatabase.create(context)
             try {
                 RoomProfileBackupStore(database).merge(BackupLibrary(
-                    listOf(Codex(ProfileLibraryIds.codex("second", "a"), "Kept", 0)), emptyList(), listOf(post),
+                    listOf(
+                        Codex(ProfileLibraryIds.codex("second", "a"), "Kept", 0),
+                        Codex(ProfileLibraryIds.likes("second"), "Likes (Art)", 0),
+                    ), emptyList(), listOf(post),
                     listOf(LikedPost("third", post.id, 1L, emptyList())),
                 ))
+                database.openHelper.writableDatabase
+                    .execSQL("DELETE FROM codices WHERE codex_id = '${ProfileLibraryIds.likes("third")}'")
             } finally {
                 database.close()
             }
@@ -61,7 +66,7 @@ class StrandedProfileStartupTest {
 
             val profiles = container.data.settingsRepository.observeSettings().first().recommendationProfiles
             assertEquals(listOf("profile-main", "profile-alt", "second", "third"), profiles.map { it.profileId })
-            assertEquals(listOf("Recovered profile", "Recovered profile 2"), profiles.drop(2).map { it.name })
+            assertEquals(listOf("Art", "Recovered profile"), profiles.drop(2).map { it.name })
             assertEquals("Kept", container.data.codexRepository.observeCodices().first()
                 .single { it.codexId == ProfileLibraryIds.codex("second", "a") }.name)
             container.workflows.profileBackup.export(includeRecents = true)

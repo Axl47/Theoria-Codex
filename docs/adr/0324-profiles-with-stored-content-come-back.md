@@ -12,14 +12,14 @@ fails until an older backup is restored.
 ## Decision
 
 Once pending restores and profile deletions have finished, startup adds back every profile that a stored Codex or
-like names and the settings do not hold, under its old id and a "Recovered profile" name. Its statistics, keyed by
+like names and the settings do not hold, under its old id, named after its Likes Codex ("Likes (name)") or else "Recovered profile". Its statistics, keyed by
 that id, show again. The step runs on every start, not only after a recovery, so an install that lost its settings
-on an earlier version is repaired too. It costs two small queries.
+on an earlier version is repaired too. It costs two small queries, and a failure is reported rather than blocking startup.
 
 ## Consequences
 
 Nothing is moved or rewritten; the person renames or deletes the recovered profile as any other. What only the
-settings file held (names, favorite tags, hidden tags, follows) is still lost. A profile whose deletion left a
+settings file held (favorite tags, hidden tags, follows, and any name no Likes Codex records) is still lost. A profile whose deletion left a
 Codex behind would return instead of staying hidden.
 
 ## Guarded by
