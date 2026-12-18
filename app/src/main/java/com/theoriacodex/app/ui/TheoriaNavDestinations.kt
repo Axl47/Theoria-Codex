@@ -3,10 +3,10 @@ package com.theoriacodex.app.ui
 import com.theoriacodex.app.series.ExtensionsDestination
 import com.theoriacodex.app.series.extensionsArguments
 import com.theoriacodex.app.series.seriesArguments
-import com.theoriacodex.app.series.seriesGenreArguments
+import com.theoriacodex.app.series.seriesSourceResultsArguments
 import com.theoriacodex.app.series.sharedExtensionsArguments
 import com.theoriacodex.app.series.sharedSeriesArguments
-import com.theoriacodex.app.series.SeriesGenreDestination
+import com.theoriacodex.app.series.SeriesSourceResultsDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
 import kotlinx.coroutines.flow.emptyFlow
@@ -141,7 +141,7 @@ internal fun NavGraphBuilder.theoriaDestinations(
     }
     opaqueScreen(AppRoute.Settings) { SettingsScreenDestination(shell) }
     opaqueScreen(AppRoute.Series, seriesArguments) { entry -> SeriesPageDestination(shell, entry) }
-    opaqueScreen(AppRoute.SeriesGenre, seriesGenreArguments) { entry -> SeriesGenreDestination(shell, entry) }
+    opaqueScreen(AppRoute.SeriesSourceResults, seriesSourceResultsArguments) { entry -> SeriesSourceResultsDestination(shell, entry) }
     opaqueScreen(AppRoute.SharedSeries, sharedSeriesArguments) { entry -> SeriesPageDestination(shell, entry) }
     opaqueScreen(AppRoute.Extensions, extensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
     opaqueScreen(AppRoute.SharedExtensions, sharedExtensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
