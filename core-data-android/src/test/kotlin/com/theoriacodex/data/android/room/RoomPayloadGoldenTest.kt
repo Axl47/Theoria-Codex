@@ -119,6 +119,7 @@ class RoomPayloadGoldenTest {
             golden("post-payload-video.json") to PostStorageCodec.encode(goldenVideoPost),
             golden("post-payload-labelled.json") to PostStorageCodec.encode(goldenLabelledPost),
             golden("post-payload-stand-in.json") to PostStorageCodec.encode(goldenStandInPost),
+            golden("post-payload-page-size.json") to PostStorageCodec.encode(goldenPageSizePost),
             golden("post-payload-series-tag.json") to PostStorageCodec.encode(goldenSeriesTagPost),
             golden("post-payload-animated-cover.json") to PostStorageCodec.encode(goldenAnimatedCoverPost),
         )
@@ -239,6 +240,15 @@ private val goldenStandInPost = Post(
     pageUrl = "https://example.com/video/2/", width = 320, height = 180,
     canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     title = "Stand-in", durationMs = 61_000, isVideo = true,
+)
+
+private val goldenPageSizePost = Post(
+    id = PostId(SourceKey.NHENTAI, "gold-page-size"),
+    preview = ImageRef("https://example.com/thumb.jpg", null, "image/jpeg"),
+    full = null, media = listOf(ImageRef("https://example.com/g/2/1.webp", null, "image/webp", width = 1280, height = 1810)),
+    pageUrl = "https://example.com/g/2", width = null, height = null,
+    canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    title = "Sized pages",
 )
 
 private val goldenLabelledPost = Post(
