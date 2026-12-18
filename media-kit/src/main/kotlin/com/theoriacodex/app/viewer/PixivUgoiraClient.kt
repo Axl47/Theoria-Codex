@@ -14,6 +14,7 @@ import com.theoriacodex.app.media.spool.SpoolOrigin
 import com.theoriacodex.app.media.spool.SpoolPolicy
 import com.theoriacodex.app.media.spool.SpoolRequest
 import com.theoriacodex.app.media.spool.SpoolRestartedException
+import com.theoriacodex.app.media.spool.failWhenIdle
 import com.theoriacodex.domain.coroutines.SharedFlights
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -80,7 +81,7 @@ class PixivUgoiraClient constructor(
     private val decodedCacheMaxBytes: Long = UGOIRA_DECODED_CACHE_MAX_BYTES,
     retiredArchiveDirectory: File? = null,
     archiveCacheMaxFiles: Int = UGOIRA_ARCHIVE_CACHE_MAX_FILES,
-    private val completeTimeoutMs: Long = UGOIRA_COMPLETE_TIMEOUT_MS,
+    private val idleTimeoutMs: Long = UGOIRA_IDLE_TIMEOUT_MS,
     trickleMs: Long = SpoolPolicy().trickleMs,
 ) {
     private val transport = PixivUgoiraTransport(downloadClient, tokenCoordinator)
@@ -135,9 +136,7 @@ class PixivUgoiraClient constructor(
     ): Boolean = withContext(Dispatchers.IO) {
         runCatchingPreservingCancellation {
             if (offlineArchive(postId) != null) return@runCatchingPreservingCancellation
-            withCompleteDeadline {
-                withArchive(postId, role, hold) { lease, frames -> lease.discardingDamage { checkStructure(it, frames) } }
-            }
+            withArchive(postId, role, hold) { lease, frames -> lease.discardingDamage { checkStructure(it, frames) } }
         }.isSuccess
     }
 
@@ -279,10 +278,8 @@ class PixivUgoiraClient constructor(
 
     suspend fun copyArchiveForOffline(postId: String, destination: File) = withContext(Dispatchers.IO) {
         offlineArchive(postId)?.let { (file, frames) -> return@withContext writeOfflineCopy(file, frames, destination) }
-        withCompleteDeadline {
-            withArchive(postId, MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)) { lease, frames ->
-                lease.discardingDamage { writeOfflineCopy(it, frames, destination) }
-            }
+        withArchive(postId, MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)) { lease, frames ->
+            lease.discardingDamage { writeOfflineCopy(it, frames, destination) }
         }
     }
 
@@ -303,9 +300,6 @@ class PixivUgoiraClient constructor(
         val context = currentCoroutineContext()
         runInterruptible(Dispatchers.IO) { validateUgoiraArchive(archive, frames) { context.ensureActive() } }
     }
-
-    private suspend fun <T> withCompleteDeadline(timeoutMs: Long = completeTimeoutMs, block: suspend () -> T): T =
-        withTimeoutOrNull(timeoutMs) { block() } ?: throw AnimationDownloadTimedOut()
 
     suspend fun clearDisposableCache(): Boolean = withContext(Dispatchers.IO) {
         releaseMemoryCaches()
@@ -387,17 +381,18 @@ class PixivUgoiraClient constructor(
     private fun openCompleteArchive(file: File, frames: List<UgoiraFrameSpec>): CompleteUgoiraFrames =
         ZipFileUgoiraFrames(openCheckedUgoiraZip(file, frames), verify = true)
 
-    private suspend fun <T> SpoolLease.discardingDamage(waitUntilNanos: Long? = null, block: suspend (File) -> T): T {
-        val file = waitUntilNanos?.let { until ->
-            val remainingMs = (until - System.nanoTime()) / 1_000_000L
-            if (remainingMs <= 0L) throw AnimationDownloadTimedOut()
-            withCompleteDeadline(remainingMs) { awaitComplete() }
-        } ?: awaitComplete()
+    private suspend fun <T> SpoolLease.discardingDamage(block: suspend (File) -> T): T {
+        val file = awaitCompleteWhileArriving()
         return try {
             block(file)
         } catch (damaged: UgoiraArchiveDamaged) {
             discardDamaged(damaged)
         }
+    }
+
+    private suspend fun SpoolLease.awaitCompleteWhileArriving(): File = coroutineScope {
+        val idle = launch { failWhenIdle(views, idleTimeoutMs, ::AnimationDownloadTimedOut) }
+        awaitComplete().also { idle.cancel() }
     }
 
     private suspend fun SpoolLease.discardArchive() = withContext(NonCancellable) { discard(view) }
@@ -519,10 +514,7 @@ class PixivUgoiraClient constructor(
             saveUgoiraMp4(destination, fileName, marker, archive, frames, encode)
         offlineArchive(postId)?.let { (file, frames) -> unlessDamaged { save(file, frames) }?.let { return@withContext it } }
         retryingDamagedCache {
-            val waitUntilNanos = System.nanoTime() + completeTimeoutMs * 1_000_000L
-            withArchive(postId, MutableStateFlow(AdmissionRole.ACTIVE)) { lease, frames ->
-                lease.discardingDamage(waitUntilNanos) { save(it, frames) }
-            }
+            withArchive(postId, MutableStateFlow(AdmissionRole.ACTIVE)) { lease, frames -> lease.discardingDamage { save(it, frames) } }
         }
     }
 
@@ -577,7 +569,7 @@ private class SharedUgoiraLoad(
 )
 
 private const val UGOIRA_ARCHIVE_CACHE_MAX_FILES = 128
-internal const val UGOIRA_COMPLETE_TIMEOUT_MS = 120_000L
+internal const val UGOIRA_IDLE_TIMEOUT_MS = 120_000L
 internal const val UGOIRA_DECODED_CACHE_MAX_BYTES = 96L * 1024L * 1024L
 internal const val UGOIRA_ARCHIVE_CACHE_MAX_BYTES = 512L * 1024L * 1024L
 

@@ -68,9 +68,11 @@ internal object AppRoute {
 
     const val Series = "series?source={source}&address={address}&entry={entry}"
 
-    const val SeriesGenre = "series-genre?source={source}&genre={genre}"
+    const val SeriesGenre = "series-genre?source={source}&genre={genre}&query={query}"
 
     fun seriesGenre(source: SourceKey, genre: String): String = "series-genre" + query("source" to source.id, "genre" to genre)
+
+    fun seriesSource(source: SourceKey, search: String): String = "series-genre" + query("source" to source.id, "query" to search)
 
     const val SharedSeries = "series-shared?source={source}&address={address}&entry={entry}" +
         "&sharedEntry={sharedEntry}&sharedNumber={sharedNumber}&sharedPage={sharedPage}&sharedAt={sharedAt}&link={link}&sharedWeb={sharedWeb}"
