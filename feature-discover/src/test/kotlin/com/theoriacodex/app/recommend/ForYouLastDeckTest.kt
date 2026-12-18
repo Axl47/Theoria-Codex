@@ -9,6 +9,7 @@ import com.theoriacodex.data.repository.ForYouVerdictKind
 import com.theoriacodex.data.repository.ForYouVerdictRepository
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
 import com.theoriacodex.data.repository.RecommendationProfile
+import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.CompletableDeferred
@@ -72,6 +73,17 @@ class ForYouLastDeckTest {
         assertEquals(undecided.ids(), next.posts.take(undecided.size).ids())
         assertTrue(next.posts.size > undecided.size)
         assertEquals(next.posts.size, next.posts.distinctBy(Post::id).size)
+    }
+
+    @Test fun `a kept card keeps the media it resolved while shown, so the next launch plays it without resolving again (ADR 0214)`() = runTest {
+        val first = owner()
+        val card = first.current
+        val stream = ImageRef("https://cdn.example/${card.id.sourcePostId}.mp4", null, "video/mp4")
+        engine.resolved[card.id] = card.copy(full = stream)
+        first.resolvePost(card.id)
+
+        val kept = owner().posts.first { it.id == card.id }
+        assertEquals(stream, kept.full)
     }
 
     @Test fun `cards skipped, liked or saved since they were kept are left out`() = runTest {
@@ -225,6 +237,9 @@ class ForYouLastDeckTest {
 
     private class DeckKeepingEngine(private val lanes: FakeForYouEngine) : ForYouRouteEngine by lanes {
         private val decks = mutableMapOf<String, List<Post>>()
+        val resolved = mutableMapOf<PostId, Post>()
+
+        override suspend fun resolvePost(postId: PostId): Post? = resolved[postId]
 
         override suspend fun lastDeck(request: ForYouFeedRequest): List<Post> = decks[request.deckKey()].orEmpty()
 

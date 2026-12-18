@@ -108,7 +108,9 @@ internal fun ForYouRoute(
     val durations = duration.owner.feedDurations(duration.states, config.resolveUnknownAnimatedDurations)
     val environment = rememberFeedCardEnvironment(services.pixivUgoiraClient, emptyMap(), durations, owner::resolvePost)
     val support = remember(environment, owner, services.recoverPostMedia) {
-        TriageCardSupport(environment, resolvePostById = owner::resolvePost, recoverPostMedia = services.recoverPostMedia)
+        TriageCardSupport(environment, resolvePostById = owner::resolvePost) { post, failed ->
+            services.recoverPostMedia(post, failed)?.also(owner::rememberResolvedPost)
+        }
     }
     val related = rememberFeedRelatedShelf(viewerFeed.relatedPosts, owner.related) { posts, index ->
         viewerFeed.relatedPosts.requestOrNull?.let { request -> callbacks.onOpenRelated(request.seed, posts, index) }
