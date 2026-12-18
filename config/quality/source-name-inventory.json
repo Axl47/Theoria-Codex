@@ -1,7 +1,6 @@
 {
   "app-logic/src/main/kotlin/com/theoriacodex/app/media/PostMediaPolicy.kt": {"count": 2, "adr": "0112"},
   "app-logic/src/main/kotlin/com/theoriacodex/app/search/SearchVisibilityFilters.kt": {"count": 1, "adr": "0080"},
-  "app-logic/src/main/kotlin/com/theoriacodex/app/search/state/SearchDraftReducer.kt": {"count": 1, "adr": "0139"},
   "app-logic/src/main/kotlin/com/theoriacodex/app/statistics/WrappedRecapTags.kt": {"count": 4, "adr": "0242"},
   "feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouLanes.kt": {"count": 1, "adr": "0133"},
   "feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouSearchSupport.kt": {"count": 1, "adr": "0003"},
