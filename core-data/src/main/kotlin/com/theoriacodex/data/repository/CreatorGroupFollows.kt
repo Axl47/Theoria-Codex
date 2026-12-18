@@ -54,11 +54,11 @@ internal suspend fun CreatorFollowsRepository.followMembers(members: List<Creato
 suspend fun CreatorFollowsRepository.markShownMembers(
     members: List<CreatorProfile>,
     shown: Collection<PostId>,
-    suppliers: Map<PostId, Set<String>> = emptyMap(),
+    suppliers: Map<PostId, Set<String>>? = null,
 ) {
     val shownIds = members.associate { member ->
         val key = member.followKey()
-        key to shown.filter { it.source == member.source && suppliers[it]?.contains(key) != false }.map(PostId::sourcePostId)
+        key to shown.filter { it.source == member.source && (suppliers == null || suppliers[it]?.contains(key) == true) }.map(PostId::sourcePostId)
     }
     settings.updateSettings { current ->
         val marked = current.followedCreators.map { follow ->

@@ -61,8 +61,8 @@ private val newPostCodexIds = setOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID)
 internal class NewPostsSeen(
     private val keys: Set<String>,
     private val members: List<CreatorProfile>,
-    private val suppliers: Map<PostId, Set<String>> = emptyMap(),
-    private val mark: suspend (Set<PostId>, List<CreatorProfile>, Map<PostId, Set<String>>) -> Unit,
+    private val suppliers: Map<PostId, Set<String>>? = null,
+    private val mark: suspend (Set<PostId>, List<CreatorProfile>, Map<PostId, Set<String>>?) -> Unit,
 ) {
     val following: Boolean get() = members.isNotEmpty()
 
@@ -73,7 +73,7 @@ internal class NewPostsSeen(
         return posts.mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf { it.markKey() in keys || it.source in sources } }
     }
 
-    fun forMembers(shown: List<CreatorProfile>, suppliedBy: Map<PostId, Set<String>> = emptyMap()): NewPostsSeen {
+    fun forMembers(shown: List<CreatorProfile>, suppliedBy: Map<PostId, Set<String>>? = null): NewPostsSeen {
         val shownKeys = shown.mapTo(mutableSetOf(), CreatorProfile::followKey)
         val bound = members.filter { it.followKey() in shownKeys }
         return if (bound == members && suppliedBy == suppliers) this else NewPostsSeen(keys, bound, suppliedBy, mark)
@@ -95,7 +95,7 @@ internal fun rememberNewPostsSeen(data: DataDependencies, followed: List<Creator
 private suspend fun DataDependencies.markPostsSeen(
     seen: Set<PostId>,
     followed: List<CreatorProfile> = emptyList(),
-    suppliers: Map<PostId, Set<String>> = emptyMap(),
+    suppliers: Map<PostId, Set<String>>? = null,
 ) {
     if (followed.isNotEmpty()) CreatorFollowsRepository(settingsRepository).markShownMembers(followed, seen, suppliers)
     markKeysSeen(seen.mapTo(mutableSetOf()) { it.markKey() })
