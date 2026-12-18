@@ -14,11 +14,11 @@ Each screen says once how a like and a save work there. Its destination wraps th
 
 The app-wide liked set is the stored likes with `PostMutationViewModel`'s like targets applied (`rememberShownLikes`). On every tap, `PostMutationViewModel` records in `LikeTargets` the state the user asked for: the opposite of what that post shows now. It records this at once, before the write waits its turn. So every heart and menu changes at the tap, and a pending unlike reads as not liked everywhere. When its write commits, the target becomes what the write actually stored, which differs from the request only if the shown state was stale. It then lasts until the stored likes agree with it (`settleLikes`, fed from the same state the liked set reads, so a target never goes before the stored likes it waited for are on screen). It goes away early when its own write fails, which `PostMutationViewModel` reports as before. Five seconds after its write commits, it goes away even if the stored likes never agreed. A newer tap on the same post replaces it, and an older write's result no longer touches it. Because a target outlives its write until the stored likes catch up, the heart never shows its old state in between, whatever order the write's Room updates arrive in. Each card environment keeps its own copy of the set and updates it after composition, as before ([0216](0216-feed-cards-skip-parent-passes.md)): a tap both changes the set and recomposes the screens that read pending likes, and if the cards read the shared set directly, that one pass would recompose every card instead of the liked one.
 
-Targets are kept per profile, and only the active profile's are applied and settled; a target left on another profile times out unseen. A target covers the tapped post only, so another site's copy of the same file on screen ([0125](0125-file-mirror-index.md)) follows its stored like and changes when the write lands, as it did before.
+Screens keep every post with a target, liked or unliked, on screen under Hide liked, saved or watched (`TheoriaShell.pendingLikePostIds`). An unlike's commit drops a related shelf seed's retention before the stored likes catch up, and the pending unlike holds the card until they do. Targets are kept per profile, and only the active profile's are applied and settled; a target left on another profile times out unseen. A target covers the tapped post only, so another site's copy of the same file on screen ([0125](0125-file-mirror-index.md)) follows its stored like and changes when the write lands, as it did before.
 
 Recents and Triage have no other use for the browsing metadata, so they wait for it with `rememberLikesLoaded` before drawing cards; otherwise their hearts would draw empty and then fill. Codex detail and Saved used to show no likes for a moment while a profile switch was still reaching their own state. They now read the active profile's likes like every other screen.
 
-The Viewer keeps its own `ViewerAction` like and save.
+The Viewer keeps its own `ViewerAction` like and save, which reach the same `PostMutationViewModel.like`. Its heart reads the same shown set (`ViewerScreenConfig.likedPostIds`), so it changes at the tap and agrees with the card it was opened from.
 
 ## Consequences
 
@@ -26,7 +26,7 @@ A new screen with cards or a hold menu gets the app-wide like by default. If its
 
 Likes are still written as toggles. If an older write fails while a newer tap on the same post waits, the newer write flips the stored state the other way from what that tap asked for, and the heart shows that stored state from the commit. That was also true before; writing the requested state instead of a toggle would remove it.
 
-Moving the Viewer onto the same context would remove its separate like path. That needs its own change, because the Viewer's liked set follows each session's saved-and-liked policy.
+Moving the Viewer's like onto the same context would remove its separate action path. That needs its own change, because the Viewer's stream filtering follows each session's saved-and-liked policy.
 
 ## Applies to
 
@@ -51,4 +51,4 @@ Moving the Viewer onto the same context would remove its separate like path. Tha
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/CreatorRelatedPostsScreenTest.kt`: `the creator page's heart and its hold menu like through one context and agree (ADR 0341)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexLikeControlsTest.kt`: `a live Codex's heart and its hold menu like through one context and agree (ADR 0341)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexLikeControlsTest.kt`: `a Codex without hearts keeps Like in the hold menu and saves to another Codex (ADR 0341)`
-- Left to prose: which like each destination provides (`TheoriaHomeDestinations`, `TriageDestination`, `LibraryDestination`, `TheoriaNavDestinations`). `PostMenuJourneyTest` and `ForYouPostActionsJourneyTest` exercise that wiring on a device.
+- Left to prose: which like each destination provides (`TheoriaHomeDestinations`, `TriageDestination`, `LibraryDestination`, `TheoriaNavDestinations`). `PostMenuJourneyTest` (including the Viewer heart) and `ForYouPostActionsJourneyTest` exercise that wiring on a device.
