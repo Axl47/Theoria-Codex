@@ -125,7 +125,7 @@ class SharedTagAffinityTest {
         settings.setActiveProfile(main)
         val statistics = InMemoryStatisticsRepository()
         statistics.recordSearch(main, setOf(SourceKey.GELBOORU), setOf(SearchTerm("river")))
-        val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null, null)
+        val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null)
         val saved = InMemorySavedSearchRepository(listOf(SavedSearchEntry("s", "Rivers", RecentSearchEntry(rivers, "h", 0L), 0L)))
         val affinity = share(settings, InMemoryCodexRepository(), statistics = statistics, savedSearches = saved)
 

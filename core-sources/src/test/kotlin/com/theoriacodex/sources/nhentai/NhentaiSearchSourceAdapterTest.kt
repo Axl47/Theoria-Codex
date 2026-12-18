@@ -42,7 +42,6 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
                 excludeTags = listOf("loli"),
                 sort = SortMode.POPULAR,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = null,
         )
@@ -78,7 +77,6 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
             ),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
 
         adapter.search(query = query, pageToken = null)
@@ -113,7 +111,6 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
                 excludeTags = emptyList(),
                 sort = SortMode.POPULAR,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = null,
         )
@@ -304,7 +301,6 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
                 excludeTags = emptyList(),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = null,
         )
@@ -349,7 +345,6 @@ internal class NhentaiSearchSourceAdapterTest : NhentaiSourceAdapterTestFixture(
                 excludeTerms = emptyList(),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = null,
         )

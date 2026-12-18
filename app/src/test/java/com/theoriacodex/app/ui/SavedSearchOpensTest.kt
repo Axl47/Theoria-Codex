@@ -13,7 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SavedSearchOpensTest {
-    private val aurora = Query(QueryMode.Unified, listOf("aurora"), emptyList(), SortMode.NEWEST, null, null)
+    private val aurora = Query(QueryMode.Unified, listOf("aurora"), emptyList(), SortMode.NEWEST, null)
 
     @Test
     fun `a query from the trail's Open in Search or from Play that replays as a saved search opens that saved search (ADR 0250)`() {

@@ -22,7 +22,6 @@ class IwaraLooseJsonTest {
         excludeTags = emptyList(),
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
     )
 
     private fun adapterReturning(body: String) = IwaraSourceAdapter(
