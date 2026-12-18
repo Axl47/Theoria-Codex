@@ -155,12 +155,12 @@ fun Post.keepingListingDataOf(listed: Post): Post {
 
 fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
 
-class FileGroups(val kept: List<Post>, val folded: Map<PostId, Set<PostId>>)
+class FileGroups(val kept: List<Post>, val folded: List<Post>, val copies: Map<PostId, Set<PostId>>)
 
 fun Iterable<Post>.groupedByFile(): FileGroups {
     val sieve = FileSieve()
     val kept = filter(sieve::admit)
-    return FileGroups(kept, sieve.folded)
+    return FileGroups(kept, sieve.folded, sieve.copies)
 }
 
 fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> {
@@ -173,14 +173,17 @@ private class FileSieve {
     private val ids = HashSet<PostId>()
     private val owners = HashMap<String, PostId>()
     private val pictures = PictureHashIndex<PostId>()
-    val folded = LinkedHashMap<PostId, MutableSet<PostId>>()
+    val copies = LinkedHashMap<PostId, MutableSet<PostId>>()
+    val folded = mutableListOf<Post>()
 
     fun admit(post: Post): Boolean {
         if (!ids.add(post.id)) return false
         val owner = post.contentHash?.let(owners::get) ?: post.pictureHash?.let { pictures.matches(it).firstOrNull() }
         if (owner != null) {
             post.contentHash?.let { owners.putIfAbsent(it, owner) }
-            folded.getOrPut(owner) { LinkedHashSet() } += post.id
+            post.pictureHash?.let { pictures.add(owner, it) }
+            copies.getOrPut(owner) { LinkedHashSet() } += post.id
+            folded += post
             return false
         }
         remember(post)

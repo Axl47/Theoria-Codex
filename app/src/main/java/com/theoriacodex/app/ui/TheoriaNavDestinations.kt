@@ -3,13 +3,15 @@ package com.theoriacodex.app.ui
 import com.theoriacodex.app.series.ExtensionsDestination
 import com.theoriacodex.app.series.extensionsArguments
 import com.theoriacodex.app.series.seriesArguments
-import com.theoriacodex.app.series.seriesGenreArguments
+import com.theoriacodex.app.series.seriesSourceResultsArguments
 import com.theoriacodex.app.series.sharedExtensionsArguments
 import com.theoriacodex.app.series.sharedSeriesArguments
-import com.theoriacodex.app.series.SeriesGenreDestination
+import com.theoriacodex.app.series.SeriesSourceResultsDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
+import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.emptyFlow
+import com.theoriacodex.app.ui.components.LocalPostMenuActions
 import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.feedDurations
 import androidx.activity.compose.BackHandler
@@ -143,7 +145,7 @@ internal fun NavGraphBuilder.theoriaDestinations(
     }
     opaqueScreen(AppRoute.Settings) { SettingsScreenDestination(shell) }
     opaqueScreen(AppRoute.Series, seriesArguments) { entry -> SeriesPageDestination(shell, entry) }
-    opaqueScreen(AppRoute.SeriesGenre, seriesGenreArguments) { entry -> SeriesGenreDestination(shell, entry) }
+    opaqueScreen(AppRoute.SeriesSourceResults, seriesSourceResultsArguments) { entry -> SeriesSourceResultsDestination(shell, entry) }
     opaqueScreen(AppRoute.SharedSeries, sharedSeriesArguments) { entry -> SeriesPageDestination(shell, entry) }
     opaqueScreen(AppRoute.Extensions, extensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
     opaqueScreen(AppRoute.SharedExtensions, sharedExtensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
@@ -387,7 +389,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     viewerQueue = shell.features.viewerQueue,
                     restoreSession = workflow::restoreSession,
                 ),
-                config = forSeries(state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient)),
+                config = forSeries(state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient, LocalPostMenuActions.current.likedPostIds.value)),
                 liveSourceState = viewerLiveSourceState(state, shell.pendingLikePostIds[state.browsing.activeProfile.profileId].orEmpty()),
                 effectCallbacks = effectCallbacks,
                 screenCallbacks = screenCallbacks,
@@ -455,7 +457,7 @@ private fun rememberSeriesViewerConfig(shell: TheoriaShell): (ViewerScreenConfig
 
 private const val SERIES_READER_KEY = "series-reader"
 
-private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: PixivUgoiraClient) = ViewerScreenConfig(
+private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: PixivUgoiraClient, shownLikes: Set<PostId>) = ViewerScreenConfig(
     playbackMode = settings.viewer.playbackMode,
     videoQuality = settings.viewer.videoQuality,
     pixivUgoiraClient = pixivUgoiraClient,
@@ -464,7 +466,7 @@ private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: Pixiv
     orientationLock = settings.viewer.orientationLock,
     commentOrder = settings.viewer.commentOrder,
     subtitleSizePercent = settings.viewer.subtitleSizePercent,
-    likedPostIds = likedPostIds,
+    likedPostIds = shownLikes,
     galleryReadingModes = galleryReadingModes,
     creatorBrowsing = creatorBrowsing,
     playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
@@ -472,7 +474,7 @@ private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: Pixiv
 
 private fun viewerLiveSourceState(
     state: ViewerDestinationState,
-    pendingLikes: Set<com.theoriacodex.domain.model.PostId>,
+    pendingLikes: Set<PostId>,
 ) = ViewerRouteLiveSourceState(
     feeds = state.feeds.mapValues { (_, feed) -> feed.copy(retainedLikedPostIds = feed.retainedLikedPostIds + pendingLikes) },
     likedPostIds = state.browsing.likedPostIds,

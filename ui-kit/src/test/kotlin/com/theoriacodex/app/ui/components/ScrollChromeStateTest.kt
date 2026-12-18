@@ -8,7 +8,7 @@ import org.junit.Test
 class ScrollChromeStateTest {
     private fun state(header: Int = 100) = ScrollChromeState().apply { record("header", header) }
 
-    @Test fun `scrolling down hides the header with the finger and stops at its height (ADR 0218)`() {
+    @Test fun `scrolling down hides the header with the finger and stops at its height (ADR 0330)`() {
         val chrome = state()
         assertEquals(-40f, chrome.consume(-40f))
         assertEquals(40f, chrome.offsetPx)
@@ -17,7 +17,7 @@ class ScrollChromeStateTest {
         assertEquals(0f, chrome.consume(-30f))
     }
 
-    @Test fun `any scroll up reveals before the list moves (ADR 0218)`() {
+    @Test fun `any scroll up reveals before the list moves (ADR 0330)`() {
         val chrome = state()
         chrome.consume(-100f)
         assertEquals(10f, chrome.consume(10f))
@@ -25,7 +25,7 @@ class ScrollChromeStateTest {
         assertEquals(0f, chrome.settleTarget())
     }
 
-    @Test fun `release settles toward the last direction but never hides at the top (ADR 0218)`() {
+    @Test fun `release settles toward the last direction but never hides at the top (ADR 0330)`() {
         val chrome = state()
         chrome.consume(-20f)
         assertEquals(100f, chrome.settleTarget())
@@ -33,7 +33,7 @@ class ScrollChromeStateTest {
         assertEquals(0f, chrome.settleTarget())
     }
 
-    @Test fun `the lowest hideable sets the range and an inactive chrome never hides (ADR 0218)`() {
+    @Test fun `the lowest hideable sets the range and an inactive chrome never hides (ADR 0330)`() {
         val chrome = state().apply { record("chips", 160) }
         assertEquals(160, chrome.hideablePx)
         chrome.active = false
@@ -41,7 +41,7 @@ class ScrollChromeStateTest {
         assertEquals(0, chrome.hideablePx)
     }
 
-    @Test fun `at the top a downward scroll goes to the list and pull to refresh, never the header (ADR 0218)`() {
+    @Test fun `at the top a downward scroll goes to the list and pull to refresh, never the header (ADR 0330)`() {
         val chrome = state().apply { listAtStart = { true } }
         assertEquals(0f, chrome.preScroll(-30f))
         assertEquals(0f, chrome.offsetPx)
@@ -49,7 +49,7 @@ class ScrollChromeStateTest {
         assertEquals(-30f, chrome.preScroll(-30f))
     }
 
-    @Test fun `a list that fits only once the header hides keeps it hidden at its end (ADR 0218)`() {
+    @Test fun `a list that fits only once the header hides keeps it hidden at its end (ADR 0330)`() {
         val chrome = state()
         chrome.consume(-50f)
         chrome.listAtStart = { true }
@@ -61,7 +61,7 @@ class ScrollChromeStateTest {
         assertEquals(0f, chrome.preScroll(-40f))
     }
 
-    @Test fun `a list that fits even with the header shown is at its top, so a hidden header returns (ADR 0218)`() {
+    @Test fun `a list that fits even with the header shown is at its top, so a hidden header returns (ADR 0330)`() {
         val chrome = state()
         chrome.consume(-100f)
         chrome.listAtStart = { true }
@@ -71,7 +71,7 @@ class ScrollChromeStateTest {
         assertEquals(0f, chrome.settleTarget())
     }
 
-    @Test fun `a focused header control keeps the header shown (ADR 0218)`() {
+    @Test fun `a focused header control keeps the header shown (ADR 0330)`() {
         val chrome = state()
         chrome.consume(-60f)
         chrome.focus("settings", hasFocus = true)
@@ -81,7 +81,7 @@ class ScrollChromeStateTest {
         assertEquals(-50f, chrome.consume(-50f))
     }
 
-    @Test fun `a hideable is off screen only once the shift covers it, and never while focused or inactive (ADR 0218)`() {
+    @Test fun `a hideable is off screen only once the shift covers it, and never while focused or inactive (ADR 0330)`() {
         val chrome = state(header = 60).apply { record("chips", 160) }
         chrome.consume(-59f)
         assertFalse(chrome.offScreen("header"))

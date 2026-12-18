@@ -32,7 +32,7 @@ class WhatsNewContentTest {
     )
 
     @Test
-    fun `a build without the updater shows only history, whatever the updater holds (ADR 0236)`() {
+    fun `a build without the updater shows only history, whatever the updater holds (ADR 0332)`() {
         for (target in everyTarget) {
             val content = content(target = target, enabled = false, check = ManualCheck.Failed)
 
@@ -65,7 +65,7 @@ class WhatsNewContentTest {
     }
 
     @Test
-    fun `the highest newer version is offered, not the latest published one (ADR 0236)`() {
+    fun `the highest newer version is offered, not the latest published one (ADR 0332)`() {
         val content = content(feed = feed(ReleaseFeedPhase.Cached, listOf(release, newer)))
 
         assertEquals(WhatsNewUpdate(newer, UpdateAction.Download), content.update)

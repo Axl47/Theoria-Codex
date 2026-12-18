@@ -16,7 +16,7 @@ class ViewerLocalGifTimingJourneyTest : AppJourneyFixture() {
     }
 
     @Test
-    fun aLocalGifRecordsItsFirstFrameAndFirstMotionThroughTheMoviePath() {
+    fun aLocalGifRecordsItsFirstFrameAndFirstMotionThroughTheStreamingDecoder_adr_0336() {
         openSearchPost(GIF_POST, RECENT_SEARCH)
         val shown = mutableSetOf<Int>()
         waitFor(
@@ -28,11 +28,11 @@ class ViewerLocalGifTimingJourneyTest : AppJourneyFixture() {
         }
         pressSystemBack()
         waitFor(
-            "the closed GIF's record has a first frame and a first motion from the Movie decoder", timeoutMillis = SLOW_EMULATOR_WAIT_MS,
+            "the closed GIF's record has a first frame and a first motion from the streaming decoder", timeoutMillis = SLOW_EMULATOR_WAIT_MS,
             diagnostics = { MediaTimings.log.report() },
         ) {
             MediaTimings.log.snapshot().any { record ->
-                record !in earlierRecords && record.event.decoder == MediaDecoder.MOVIE &&
+                record !in earlierRecords && record.event.decoder == MediaDecoder.STREAMING &&
                     record.event.firstFrameMs != null && record.event.firstMotionMs != null
             }
         }
