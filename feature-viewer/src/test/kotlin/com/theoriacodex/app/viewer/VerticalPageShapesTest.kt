@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class VerticalPageShapesTest {
-    @Test fun `a painted shape always wins, a file's size counts only before it, and unknown pages borrow the latest (ADR 0345)`() {
+    @Test fun `a painted shape always wins, a file's size counts only before it, and unknown pages borrow the latest painted one (ADR 0345)`() {
         val random = Random(1129)
         repeat(200) {
             val shapes = VerticalPageShapes(fallback = 0.7f)
@@ -23,10 +23,7 @@ class VerticalPageShapesTest {
                     if (valid) latest = width.toFloat() / height
                 } else {
                     shapes.measured(index, width, height)
-                    if (valid && index !in painted && index !in measured) {
-                        measured[index] = width.toFloat() / height
-                        latest = width.toFloat() / height
-                    }
+                    if (valid && index !in painted && index !in measured) measured[index] = width.toFloat() / height
                 }
                 for (page in 0 until 5) {
                     assertEquals(painted[page] ?: measured[page], shapes.shape(page))

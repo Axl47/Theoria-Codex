@@ -114,7 +114,7 @@ internal fun ViewerImageRenderer(
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
                             decoded(it.result.drawable)
-                            onPainted?.invoke(it.painter.intrinsicSize, it.result)
+                            if (candidate?.previewFallback != true) onPainted?.invoke(it.painter.intrinsicSize, it.result)
                             onReady()
                         },
                         onError = { onError(it.result.throwable) },

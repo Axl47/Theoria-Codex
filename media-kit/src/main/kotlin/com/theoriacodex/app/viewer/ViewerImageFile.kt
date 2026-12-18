@@ -10,9 +10,10 @@ import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 
-fun readViewerImageSize(context: Context, location: String): Size? = attemptImageRead("read an image's size") {
+fun readViewerImageSize(context: Context, location: String): Size? = attemptImageRead("read an image's size", ::missingFile) {
     val diskCacheKey = location.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
     readViewerImageFile(context, location, diskCacheKey) { descriptor ->
         if (!uprightImage(descriptor)) return@readViewerImageFile null
@@ -57,15 +58,17 @@ private fun openLocalImage(context: Context, data: Any): ParcelFileDescriptor? {
     }
 }
 
-internal inline fun <T> attemptImageRead(what: String, block: () -> T): T? = try {
+internal inline fun <T> attemptImageRead(what: String, expected: (Throwable) -> Boolean = { false }, block: () -> T): T? = try {
     block()
 } catch (error: IOException) {
-    Diagnostics.report("viewer-image", "Could not $what", error)
+    if (!expected(error)) Diagnostics.report("viewer-image", "Could not $what", error)
     null
 } catch (error: RuntimeException) {
-    Diagnostics.report("viewer-image", "Could not $what", error)
+    if (!expected(error)) Diagnostics.report("viewer-image", "Could not $what", error)
     null
 } catch (error: OutOfMemoryError) {
     Diagnostics.report("viewer-image", "Could not $what", error)
     null
 }
+
+private fun missingFile(error: Throwable) = error is FileNotFoundException || error is SecurityException

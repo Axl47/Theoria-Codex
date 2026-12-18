@@ -93,7 +93,8 @@ class ViewerPageSizeJourneyTest : AppJourneyFixture() {
         val fast = BenchMediaServer(originals, bytesPerSecond = 1L shl 40, ttfbMs = 0).also(servers::add)
         val held = BenchMediaServer(renditions, bytesPerSecond = 1L shl 40, ttfbMs = 0, holdUntilReleased = true).also(servers::add)
         (0 until PAGE_COUNT).map { index ->
-            ImageRef("${fast.baseUrl}/p$index.png", null, "image/png", progressiveUrls = listOf("${held.baseUrl}/p$index.png"))
+            val rendition = listOf("${held.baseUrl}/p$index.png").takeIf { index > 0 }.orEmpty()
+            ImageRef("${fast.baseUrl}/p$index.png", null, "image/png", progressiveUrls = rendition)
         }
     }
 
