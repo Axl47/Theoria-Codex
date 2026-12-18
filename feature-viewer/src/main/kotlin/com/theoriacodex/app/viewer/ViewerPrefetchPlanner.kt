@@ -77,7 +77,7 @@ fun viewerPrefetchAction(
             ViewerPrefetchRequest(
                 key, distance,
                 decode = item?.kind == ViewerMediaKind.IMAGE && distance <= VIEWER_MEMORY_PREFETCH_DISTANCE,
-                recordShape = screen > currentScreen && key.postId in spreads,
+                recordShape = key.postId in spreads,
                 pageWidthPx = pageWidthPx(key),
                 streamLabel = item?.let { episode.streamFor(key, it.ref)?.label },
                 metered = metered && (item?.kind == ViewerMediaKind.VIDEO || item?.kind == ViewerMediaKind.UGOIRA),

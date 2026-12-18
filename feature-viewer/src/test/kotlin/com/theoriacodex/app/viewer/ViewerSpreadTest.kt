@@ -169,10 +169,6 @@ class ViewerSpreadTest {
         assertEquals(listOf(2, 3, 4, 5), requests.map { it.key.mediaIndex })
         assertEquals(listOf(true, true, false, false), requests.map { it.decode })
         assertEquals(listOf(true, true, true, true), requests.map { it.recordShape })
-        val behind = viewerPrefetchAction(
-            state.value.pages, ViewerMediaKey(id, 4), swipeTarget = null, pageLayout = { PageLayout.SPREAD },
-        ).requests
-        assertTrue(behind.none { it.recordShape })
         val single = viewerPrefetchAction(state.value.pages, state.value.currentMedia?.key, swipeTarget = null).requests
         assertTrue(single.none { it.recordShape })
     }

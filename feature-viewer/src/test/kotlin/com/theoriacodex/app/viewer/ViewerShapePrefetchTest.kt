@@ -21,7 +21,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewerShapePrefetchTest {
     @Test
-    fun `a decoded prefetch records the page shape only when asked to (ADR 0342)`() = runTest {
+    fun `a prefetch records a page shape only when asked to, and only ahead of the reader (ADR 0342)`() = runTest {
         val shape = ViewerPageShape(2f, moves = false)
         val owner = testViewerOwner(
             savedStateHandle = SavedStateHandle(),
@@ -30,25 +30,27 @@ class ViewerShapePrefetchTest {
             },
             scopeOverride = this,
         )
-        val media = (0..2).map { ImageRef("https://example.test/$it.jpg", null, "image/jpeg") }
+        val media = (0..3).map { ImageRef("https://example.test/$it.jpg", null, "image/jpeg") }
         val post = Post(
             id = PostId(SourceKey.NHENTAI, "shapes"), preview = media.first(), full = media.first(), pageUrl = null, width = 40,
             height = 60, canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null, media = media,
         )
         owner.replaceSession(ViewerSession(listOf(post), ViewerLaunchContext("query", 0, ViewerStreamSource.SEARCH, 0), sessionId = "shapes"))
         val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
-        owner.onAction(ViewerAction.MediaReady(requireNotNull(owner.state.value.session), keys[0], 0L))
+        owner.onAction(ViewerAction.SelectMedia(1))
+        owner.onAction(ViewerAction.MediaReady(requireNotNull(owner.state.value.session), keys[1], 0L))
 
         owner.onAction(
             ViewerAction.QueuePrefetch(
                 listOf(
-                    ViewerPrefetchRequest(keys[1], distance = 1, decode = true, recordShape = true),
-                    ViewerPrefetchRequest(keys[2], distance = 1, decode = true),
+                    ViewerPrefetchRequest(keys[0], distance = 1, decode = true, recordShape = true),
+                    ViewerPrefetchRequest(keys[2], distance = 1, decode = true, recordShape = true),
+                    ViewerPrefetchRequest(keys[3], distance = 2, decode = true),
                 ),
             ),
         )
         runCurrent()
 
-        assertEquals(listOf(null, shape, null), owner.state.value.currentPage?.media.orEmpty().map { item -> item.shape })
+        assertEquals(listOf(null, null, shape, null), owner.state.value.currentPage?.media.orEmpty().map { item -> item.shape })
     }
 }

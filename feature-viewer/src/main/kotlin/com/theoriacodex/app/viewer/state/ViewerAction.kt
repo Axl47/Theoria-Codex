@@ -50,7 +50,7 @@ sealed interface ViewerAction {
         val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val looped: Boolean = false,
     ) : ViewerAction
     data class DurationKnown(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val durationMs: Long) : ChannelAction
-    data class SpreadRead(val session: ViewerSessionIdentity, val postId: PostId, val read: ViewerReadSpread) : ViewerAction
+    data class ReadThrough(val session: ViewerSessionIdentity, val postId: PostId, val read: ViewerReadThrough) : ViewerAction
     data class DecodedShape(
         val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val shape: ViewerPageShape,
     ) : ChannelAction

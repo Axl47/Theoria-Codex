@@ -5,7 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerPageState
-import com.theoriacodex.app.viewer.state.ViewerReadSpread
+import com.theoriacodex.app.viewer.state.ViewerReadThrough
 import com.theoriacodex.app.viewer.state.readThroughIndex
 import com.theoriacodex.domain.model.Post
 
@@ -28,7 +28,7 @@ internal fun ViewerReadReport(
     val paintedEnd = units.paintedEnd(pageState, selected)
     LaunchedEffect(
         mediaPagerState.settledPage, currentPostIndex, selected.takeIf { current }, pageState.pendingMediaIndex, swipe.dragging, swipe.settling, units,
-        paintedEnd, pageState.readThroughIndex,
+        paintedEnd,
     ) {
         if (swipe.settling || swipe.dragging || pageState.pendingMediaIndex != null) return@LaunchedEffect
         val settled = mediaPagerState.settledPage
@@ -48,8 +48,7 @@ private fun report(
 ) {
     val session = frame.uiState.session
     if (session != null && paintedEnd > pageState.readThroughIndex) {
-        onAction(ViewerAction.SpreadRead(session, pageState.post.id, ViewerReadSpread(selected, paintedEnd)))
-    } else {
-        onVisibleMediaChanged?.invoke(pageState.post, pageState.readThroughIndex + 1, null)
+        onAction(ViewerAction.ReadThrough(session, pageState.post.id, ViewerReadThrough(selected, paintedEnd)))
     }
+    onVisibleMediaChanged?.invoke(pageState.post, maxOf(paintedEnd, pageState.readThroughIndex) + 1, null)
 }

@@ -130,7 +130,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         ViewerAction.ToggleChrome -> ViewerReduction(if (chromeVisible) state.closingChromePanel() else state)
         is ViewerAction.SetChromeVisible -> ViewerReduction(if (chromeVisible && !action.visible) state.closingChromePanel() else state)
         ViewerAction.ToggleOverview -> state.reduceToggleOverview()
-        is ViewerAction.SpreadRead -> state.ifCurrentSession(action.session) { readSpread(action) }
+        is ViewerAction.ReadThrough -> state.ifCurrentSession(action.session) { recordReadThrough(action) }
         is ViewerAction.ShowPanel -> ViewerReduction(state.showPanel(action.panel))
         is ViewerAction.HidePanel -> ViewerReduction(state.hidePanel(action.panel))
         is ViewerAction.SetPlaybackMode -> state.withControls(state.controls.copy(playbackMode = action.mode))
@@ -576,10 +576,10 @@ internal fun ViewerUiState.requestResolution(session: ViewerSessionIdentity, pos
     )
 }
 
-private fun ViewerUiState.readSpread(action: ViewerAction.SpreadRead): ViewerUiState = copy(
+private fun ViewerUiState.recordReadThrough(action: ViewerAction.ReadThrough): ViewerUiState = copy(
     pages = pages.map { page ->
         val further = action.read.selected == page.selectedMediaIndex && action.read.last > page.readThroughIndex
-        if (page.post.id == action.postId && further) page.copy(readSpread = action.read) else page
+        if (page.post.id == action.postId && further) page.copy(readThrough = action.read) else page
     },
 )
 
@@ -619,7 +619,7 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
 }
 
 private fun ViewerPageState.withPageFacts(previous: ViewerPageState): ViewerPageState = copy(
-    readSpread = previous.readSpread,
+    readThrough = previous.readThrough,
     media = media.map { media ->
         previous.media.firstOrNull { it.key == media.key }?.let { media.copy(shape = it.shape, everFailed = it.everFailed) } ?: media
     },

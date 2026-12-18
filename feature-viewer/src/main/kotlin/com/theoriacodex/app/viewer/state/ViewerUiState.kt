@@ -20,7 +20,7 @@ enum class ViewerMediaKind(
     UNKNOWN,
 }
 
-data class ViewerReadSpread(val selected: Int, val last: Int)
+data class ViewerReadThrough(val selected: Int, val last: Int)
 
 data class ViewerMediaState(
     val key: ViewerMediaKey,
@@ -70,7 +70,7 @@ data class ViewerPageState(
     val selectedMediaIndex: Int = 0,
     val resolution: ViewerResolutionState = ViewerResolutionState(),
     val pendingMediaIndex: Int? = null,
-    val readSpread: ViewerReadSpread? = null,
+    val readThrough: ViewerReadThrough? = null,
 ) {
     val selectedMedia: ViewerMediaState?
         get() = media.getOrNull(selectedMediaIndex)
@@ -80,7 +80,7 @@ data class ViewerPageState(
 }
 
 val ViewerPageState.readThroughIndex: Int
-    get() = readSpread?.takeIf { it.selected == selectedMediaIndex }?.last ?: selectedMediaIndex
+    get() = readThrough?.takeIf { it.selected == selectedMediaIndex }?.last ?: selectedMediaIndex
 
 internal fun ViewerPageState.hasPendingGalleryMedia(): Boolean {
     if (resolution.status == ViewerResolutionStatus.RESOLVED ||

@@ -180,8 +180,14 @@ internal class ViewerPrefetchCoordinator(
         synchronized(lock) {
             if (state().session == session) prefetchLedger.record(request.target, result)
         }
-        result.shape?.takeIf { request.recordShape }?.let { onShape(ViewerAction.DecodedShape(session, media.key, media.loadGeneration, it)) }
+        result.shape?.takeIf { request.recordShape && state().isAhead(media.key) }?.let { onShape(ViewerAction.DecodedShape(session, media.key, media.loadGeneration, it)) }
     }
+}
+
+private fun ViewerUiState.isAhead(key: ViewerMediaKey): Boolean {
+    val page = pages.indexOfFirst { it.post.id == key.postId }
+    val selected = currentPage?.selectedMediaIndex ?: return false
+    return page > currentPageIndex || page == currentPageIndex && key.mediaIndex > selected
 }
 
 private data class ViewerPrefetchTarget(val key: ViewerMediaKey, val streamLabel: String?, val metered: Boolean)
