@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import androidx.datastore.core.CorruptionException
+import com.theoriacodex.data.storage.RETIRED_SETTINGS_KEYS
 import com.theoriacodex.data.storage.JsonDataStoreSerializer
 import com.theoriacodex.data.storage.UnsupportedStoreSchemaException
 import com.theoriacodex.data.storage.withDataStoreScope
@@ -46,11 +47,11 @@ class DataStoreGoldenTest {
         assertEquals(SettingsDataStoreFile().toDomain().copy(oldSearchBar = true), settings)
     }
 
-    @Test fun `settings holding the retired scenario key load and drop it on the next write`() = runTest {
+    @Test fun `settings holding retired keys load and drop them on the next write`() = runTest {
         val directory = directoryWith(DATASTORE_SETTINGS_FILE_NAME, "settings-full")
         val file = directory.resolve(DATASTORE_SETTINGS_FILE_NAME)
-        val retired = listOf("scenarioPreset")
-        retired.forEach { key -> assertTrue("golden lacks $key", file.readText().contains("\"$key\"")) }
+        val retired = RETIRED_SETTINGS_KEYS.filter { "\"$it\"" in file.readText() }
+        assertTrue("golden lacks a retired key", retired.isNotEmpty())
 
         withDataStoreScope { scope ->
             val repository = DataStoreSettingsRepository(directory, scope)

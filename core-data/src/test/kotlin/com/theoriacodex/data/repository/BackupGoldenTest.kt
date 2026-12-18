@@ -1,6 +1,9 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
+import com.theoriacodex.data.storage.RETIRED_SETTINGS_KEYS
+import com.theoriacodex.data.storage.RETIRED_STATISTICS_KEYS
+import com.theoriacodex.data.storage.withoutRetiredKeys
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
@@ -62,17 +65,17 @@ class BackupGoldenTest {
     @Test fun `backups holding retired settings and statistics keys still import (ADR 0024)`() {
         listOf("backup-v1.json", "backup-v2.json").forEach { name ->
             val raw = golden(name).decodeToString()
-            (RETIRED_SETTINGS + RETIRED_STATISTICS).forEach { key -> assertTrue("$name lacks $key", raw.contains("\"$key\"")) }
+            (RETIRED_SETTINGS_KEYS + RETIRED_STATISTICS_KEYS).forEach { key -> assertTrue("$name lacks $key", raw.contains("\"$key\"")) }
             val rewritten = codec.encode(codec.decode(golden(name))).decodeToString()
-            (RETIRED_SETTINGS + RETIRED_STATISTICS).forEach { key -> assertFalse("$name kept $key", rewritten.contains("\"$key\"")) }
+            (RETIRED_SETTINGS_KEYS + RETIRED_STATISTICS_KEYS).forEach { key -> assertFalse("$name kept $key", rewritten.contains("\"$key\"")) }
         }
     }
 
     @Test fun `a backup written now is the document the Gson codec wrote (ADR 0024, 0033)`() {
         val golden = golden("backup-v2.json")
-        val written = DurableJson.parseToJsonElement(golden.decodeToString()).jsonObject
-        val settings = written.getValue("settings").jsonObject - (RETIRED_SETTINGS + "lastSelectedTabRoute")
-        val statistics = written.getValue("statistics").jsonObject - RETIRED_STATISTICS +
+        val written = DurableJson.parseToJsonElement(golden.decodeToString()).withoutRetiredKeys().jsonObject
+        val settings = written.getValue("settings").jsonObject - "lastSelectedTabRoute"
+        val statistics = written.getValue("statistics").jsonObject +
             listOf("readingMs", "animeMs").associateWith { JsonPrimitive(0L) }
         assertEquals(JsonObject(written + ("settings" to JsonObject(settings)) + ("statistics" to JsonObject(statistics))),
             DurableJson.parseToJsonElement(codec.encode(codec.decode(golden)).decodeToString()))
@@ -146,9 +149,6 @@ class BackupGoldenTest {
     private fun golden(name: String): ByteArray =
         checkNotNull(javaClass.classLoader.getResource("golden/backup/$name")) { "Missing golden $name" }.readBytes()
 }
-
-private val RETIRED_SETTINGS = setOf("viewerAutomaticTextTranslationEnabled", "viewerEnabledOcrLanguages", "scenarioPreset", "viewerAutoRotateVideos")
-private val RETIRED_STATISTICS = setOf("translatedPhraseCount", "translatedSourceCharacterCount")
 
 private class RecordingBackupStore : ProfileBackupStore {
     val merged = mutableListOf<BackupLibrary>()
