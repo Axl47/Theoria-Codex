@@ -16,6 +16,8 @@ fun interface UndecodableFetch {
     fun discardUndecodable()
 }
 
+class UndecodableImageException(message: String) : IOException(message)
+
 class UndecodableImageEviction private constructor(private val diskCache: DiskCache) : EventListener {
     private var fetched: UndecodableFetch? = null
 
@@ -25,7 +27,7 @@ class UndecodableImageEviction private constructor(private val diskCache: DiskCa
 
     override fun onError(request: ImageRequest, result: ErrorResult) {
         val failure = result.throwable
-        val malformed = failure is ImageDecoder.DecodeException &&
+        val malformed = failure is UndecodableImageException || failure is ImageDecoder.DecodeException &&
             (failure.error == ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA || failure.error == ImageDecoder.DecodeException.SOURCE_INCOMPLETE)
         if (!malformed && (failure is IOException || failure is HttpException)) return
         val key = request.diskCacheKey ?: request.data.let { data -> data as? String ?: (data as? Uri)?.toString() }
