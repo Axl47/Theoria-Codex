@@ -145,7 +145,7 @@ A Triage deck:
   Viewer keeps it for 1 s. [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md) [0090](../adr/0090-viewer-and-feed-playback.md)
 - Detail requests and whole-file upgrades run only for cards whose playback is active, decided from what the post
   offers, never from a list of sources. [0090](../adr/0090-viewer-and-feed-playback.md)
-- A card keeps its video rendition while it holds a player, else follows the network. [0302](../adr/0302-feed-card-rendition.md)
+- A card keeps its video rendition while it holds a player, else follows the network; visible prefetch skips a card playing Data saver. [0302](../adr/0302-feed-card-rendition.md), [0322](../adr/0322-renditions-follow-the-network-until-played.md)
 - Cells receive identity-stable values and cards share state after composition, so a parent pass recomposes no
   card. [0216](../adr/0216-feed-cards-skip-parent-passes.md)
 - Hot state reaches cards through stable holders, and cards read the current feed at tap time.

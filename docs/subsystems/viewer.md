@@ -112,8 +112,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 
 ### Video pages
 
-- A page picks its stream once, reading the metered-network check then; the poster stands in only for a start at 0.
-  [0181](../adr/0181-viewer-video-surface-rules.md)
+- A page's stream follows the network until the page is current, then stays while it plays; the poster stands in only
+  for a start at 0. [0181](../adr/0181-viewer-video-surface-rules.md), [0322](../adr/0322-renditions-follow-the-network-until-played.md)
 - Subtitles draw in a Viewer-owned view outside the video frame, so zoom never clips them.
   [0181](../adr/0181-viewer-video-surface-rules.md)
 - A decoder error retries in place once, an episode stream asks for fresh links once per ask, and a load falls back
