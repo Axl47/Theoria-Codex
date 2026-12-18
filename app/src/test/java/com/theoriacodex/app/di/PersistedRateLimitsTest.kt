@@ -30,7 +30,7 @@ class PersistedRateLimitsTest {
 
     private suspend fun start(tracker: HostOutageTracker = HostOutageTracker(clock = { now })): HostOutageTracker {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also(scopes::add)
-        PersistedRateLimits(file, tracker, scope).awaitRestored()
+        PersistedRateLimits(file, tracker, scope).restoring.join()
         return tracker
     }
 
@@ -87,6 +87,16 @@ class PersistedRateLimitsTest {
         now += 60_000L
         tracker.recordResponse("https://nhentai.net/", 429, emptyMap())
         awaitFile("${now + 600_000L}")
+    }
+
+    @Test fun `a hold the restore shortened is written back, so a clock set back holds a site at most an hour in all (ADR 0315)`() = runBlocking {
+        file.writeText("""{"ahead.test":${now + 36_000_000L}}""")
+        assertEquals(mapOf("ahead.test" to now + 3_600_000L), start().rateLimits())
+        awaitFile("${now + 3_600_000L}")
+        scopes.forEach { it.cancel() }
+        now += 7_200_000L
+
+        assertTrue(start(HostOutageTracker(clock = { now })).rateLimits().isEmpty())
     }
 
     @Test fun `an ordinary start with nothing held writes nothing (ADR 0315)`() = runBlocking {

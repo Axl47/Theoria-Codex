@@ -6,6 +6,7 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -16,9 +17,7 @@ internal class PersistedRateLimits(
     private val scope: CoroutineScope,
     private val store: AtomicJsonFileStore = AtomicJsonFileStore(),
 ) {
-    private val restored = scope.launch { restoreThenFollow() }
-
-    suspend fun awaitRestored() = restored.join()
+    val restoring: Job = scope.launch { restoreThenFollow() }
 
     private suspend fun restoreThenFollow() {
         val stored = runCatchingExceptionsPreservingCancellation {
@@ -38,7 +37,7 @@ internal class PersistedRateLimits(
     }
 
     private fun Map<String, Long>.worthWritingOver(written: Map<String, Long>): Boolean =
-        keys != written.keys || any { (host, until) -> until - written.getValue(host) >= MIN_EXTENSION_MS }
+        keys != written.keys || any { (host, until) -> written.getValue(host).let { until < it || until - it >= MIN_EXTENSION_MS } }
 
     private companion object {
         const val LOG_AREA = "rate-limits"

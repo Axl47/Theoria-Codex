@@ -86,7 +86,7 @@ class TheoriaApplication :
 
     private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }) }
 
-    private val rateLimits by lazy { PersistedRateLimits(File(noBackupFilesDir, "rate_limit_holds.json"), hostOutages, applicationScope) }
+    private val savedRateLimits by lazy { PersistedRateLimits(File(noBackupFilesDir, "rate_limit_holds.json"), hostOutages, applicationScope) }
 
     val challengeBrowsers = ChallengeBrowsers(AndroidBrowserCookieStore, WebViewChallengeBrowser(this))
 
@@ -131,12 +131,12 @@ class TheoriaApplication :
             applicationScope = applicationScope,
             initializationDispatcher = Dispatchers.IO,
         ) {
-            val restoring = rateLimits
+            val savedHolds = savedRateLimits.restoring
             val container = initializingContainer
                 ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost).also { created ->
                     initializingContainer = created
                 }
-            restoring.awaitRestored()
+            savedHolds.join()
             runCatchingPreservingCancellation { container.awaitDurableStores() }
                 .onFailure { startupFeedPrefetch.stop() }.getOrThrow()
             container

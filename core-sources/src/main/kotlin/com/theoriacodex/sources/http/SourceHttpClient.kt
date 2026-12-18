@@ -16,7 +16,7 @@ fun Map<String, List<String>>.header(name: String): String? =
 fun Map<String, List<String>>.retryAfterMs(nowEpochMs: Long): Long? {
     val value = header("Retry-After")?.trim() ?: return null
     val seconds = value.removePrefix("+")
-    if (seconds.isNotEmpty() && seconds.all(Char::isDigit)) {
+    if (seconds.isNotEmpty() && seconds.all { it in '0'..'9' }) {
         return seconds.toLongOrNull()?.takeIf { it <= Long.MAX_VALUE / MILLIS_PER_SECOND }?.times(MILLIS_PER_SECOND) ?: Long.MAX_VALUE
     }
     return try {
