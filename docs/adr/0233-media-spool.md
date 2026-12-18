@@ -130,3 +130,4 @@ A neighbour's prefetch is never wasted when its page becomes current: the page's
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolGifFetcherTest.kt`: `a host that throttles every range still loads, for a feed card resuming after a stall and for the Viewer's fallback image (ADR 0233, 0235)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolRequestKeyTest.kt`: `header name case does not change the key (ADR 0233)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolRequestKeyTest.kt`: `the feed and the Viewer build one key for every source (ADR 0233, 0235)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/spool/SpoolRetentionTest.kt`: `the default budget keeps 256 small files, and 512 MiB, before it evicts (ADR 0233)`
