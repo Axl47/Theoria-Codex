@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
@@ -39,7 +38,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +47,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -146,7 +143,7 @@ fun CreatorProfileScreen(
     val filterScroll = rememberFeedScrollSignal()
     val clearFilters: () -> () -> Unit = { clearCreatorFilters(fabRestoreState, onFabRestoreStateChange) }
     val landscape = state.feeds.isNotEmpty() && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var bioShown by rememberSaveable(creator) { mutableStateOf(false) }
+    val trailStarts = rememberCreatorTrailStarts(creator)
     Scaffold(
         modifier = Modifier.nestedScroll(filterScroll.connection),
         contentWindowInsets = WindowInsets(0),
@@ -155,11 +152,10 @@ fun CreatorProfileScreen(
         },
     ) { padding ->
         ScrollChromeBox(Modifier.fillMaxSize().padding(padding)) {
-            ScrollChromeTopEffect(gridState)
             Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-                CreatorBar(state, creator, landscape, followed, onToggleFollow, onOpenUrl, { showLinked = true }, onAction, bioShown) { bioShown = it }
+                CreatorBar(state, creator, landscape, followed, onToggleFollow, onOpenUrl, { showLinked = true }, onAction)
                 val newSince = rememberNewSinceVisit(state.selectedFeed, feed.visiblePosts, seenAtOpen.takeUnless { state.merged })
-                val header = @Composable { CreatorHeader(state, creator, landscape, bioShown, followed, onToggleFollow, onAction) }
+                val header = @Composable { CreatorHeader(state, creator, landscape, trailStarts, followed, onToggleFollow, onAction) }
                 CreatorFeedBody(state, related, feed, cards, gridState, pageDemand, newSince, header, onAction, onLongPress = { selectedActionPost = it })
             }
         }
@@ -238,7 +234,6 @@ private fun rememberCreatorPageDemand(
     filters = feed.filters,
     gridState = gridState,
     projection = feed.related.projection,
-    gridHasHeader = true,
     onLoadNextPage = { onAction(CreatorAction.LoadNextPage) },
 )
 
@@ -310,12 +305,10 @@ private fun CreatorBar(
     onOpenUrl: (String) -> Unit,
     onShowLinked: () -> Unit,
     onAction: (CreatorAction) -> Unit,
-    bioShown: Boolean,
-    onBioShownChange: (Boolean) -> Unit,
 ) = Box(Modifier.hidesOnScroll().padding(top = 12.dp, bottom = 10.dp)) {
     val onBack = { onAction(CreatorAction.Back) }
     if (landscape) {
-        CompactAccountBar(state, creator, followed, onToggleFollow, onOpenUrl, onShowLinked, onBack, onAction, bioShown, onBioShownChange)
+        CompactAccountBar(state, creator, followed, onToggleFollow, onOpenUrl, onShowLinked, onBack, onAction)
     } else {
         CreatorAppBar(state, creator, followed, onToggleFollow, onOpenUrl, onShowLinked, onBack)
     }
@@ -326,18 +319,18 @@ private fun CreatorHeader(
     state: CreatorUiState,
     creator: CreatorProfile,
     landscape: Boolean,
-    bioShown: Boolean,
+    trailStarts: CreatorTrailStarts,
     followed: Boolean,
     onToggleFollow: () -> Unit,
     onAction: (CreatorAction) -> Unit,
 ) {
     Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (landscape) {
-            state.details.shownBio?.takeIf { bioShown }?.let { AccountBio(it) }
+            state.details.shownBio?.let { AccountBio(it) }
         } else if (state.feeds.isNotEmpty()) {
             AccountSection(state, creator, followed, !state.uploadsRefreshing, onToggleFollow, onAction)
         }
-        if (state.selectedFeed == AccountFeed.UPLOADS && !state.merged) CreatorTagChips(creator, state.results)
+        if (state.selectedFeed == AccountFeed.UPLOADS && !state.merged) CreatorTagChips(creator, state.results, trailStarts)
     }
 }
 
@@ -403,10 +396,7 @@ private fun CompactAccountBar(
     onShowLinked: () -> Unit,
     onBack: () -> Unit,
     onAction: (CreatorAction) -> Unit,
-    bioShown: Boolean,
-    onBioShownChange: (Boolean) -> Unit,
 ) {
-    val bio = state.details.shownBio
     SecondaryScreenAppBar(
         title = creator.displayName,
         subtitle = remember(creator.source, state.details) { accountHeaderText(creator.source, state.details).line },
@@ -415,11 +405,6 @@ private fun CompactAccountBar(
     ) {
         AccountFeedSegments(state.tabs, state.selectedFeed) { onAction(CreatorAction.SelectFeed(it)) }
         CreatorFollowButton(creator, followed, !state.uploadsRefreshing, onToggleFollow)
-        if (bio != null) {
-            IconToggleButton(checked = bioShown, onCheckedChange = onBioShownChange) {
-                Icon(Icons.Outlined.Info, contentDescription = "Bio")
-            }
-        }
         CreatorLinkActions(creator, onOpenUrl, onShowLinked)
     }
 }
@@ -553,6 +538,7 @@ private fun CreatorGrid(
     onLongPress: (Post) -> Unit,
 ) {
     val currentFeed by rememberUpdatedState(feed)
+    ScrollChromeTopEffect(gridState)
     FeedGrid(
         view = feed,
         state = gridState,

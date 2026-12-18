@@ -14,25 +14,29 @@ header taller than the screen could not be scrolled past, and a drag on the head
 - `FeedGrid` takes an optional `header`, laid out as one full-line item before the posts with a fixed key. One item,
   whatever it holds, so a saved grid position means the same post whether or not the account details, tabs or
   chips have loaded.
-- Every grid-index consumer reads lists aligned with the grid's items, so the header is a leading null slot in the
-  `posts` and shelf id lists `AdaptivePostGrid` receives (as the new-since divider is a gap at its split), and
-  `rememberFeedPageDemand(gridHasHeader = true)` offsets the indices it maps to canonical posts and its end check.
-  Preloading, visible-video prefetch, lookahead and Viewer return need no change of their own.
-- The Creator page's bar alone collapses with `ScrollChromeBox` and `hidesOnScroll`; the account header, bio, tabs
-  (portrait), the landscape bio and the tag chips are the grid's header. Loading, failure and empty states show the
-  same header above their tile.
+- Every grid-index consumer that looks up a post reads lists aligned with the grid's items, so the header is a
+  leading null slot in the `posts` and shelf id lists `AdaptivePostGrid` receives (as the new-since divider is a gap
+  at its split). Preloading, visible-video prefetch, lookahead and Viewer return need no change of their own. Page
+  demand maps raw grid indices, so a header, like the divider, makes it estimate one post early; its prefetch
+  ratio absorbs that, and a flag kept in step by hand at two call sites was rejected.
+- The Creator page's bar alone collapses with `ScrollChromeBox` and `hidesOnScroll`, not the series page's overlay
+  bar, so the grid's viewport always equals what is visible and every card on screen autoplays (ADR 0218). The bar
+  binds to the grid's top only while the grid is shown; a tile state releases it and the bar returns.
+- The account header, bio, tabs (portrait), the bio (landscape, where the old Bio toggle went once the bio stopped
+  costing pinned space) and the tag chips are the grid's header. Loading, failure and empty states show the same
+  header above their tile.
 
 ## Consequences
 
-The header leaves the composition once scrolled far enough, so its own state (an expanded bio) must be saveable;
-lazy items keep saveable state per key. Switching tabs from deep in a feed needs a scroll back to the top, as on
+The header leaves the composition once scrolled far enough, so its state must be saveable (lazy items keep
+saveable state per key) or held by the screen, as the tag chips' trail starts are. Switching tabs from deep in a feed needs a scroll back to the top, as on
 the series page. A second leading item would have to go through the same offset.
 
 ## Applies to
 
-- `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/PostStaggeredGrid.kt`: `FeedGrid`, `TwoColumnProjectedPostStaggeredGrid`, `FEED_GRID_HEADER_ITEMS`
-- `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/RelatedFeedPresentation.kt`: `rememberFeedPageDemand`
-- `feature-discover/src/main/kotlin/com/theoriacodex/app/creator/CreatorProfileScreen.kt`: `CreatorProfileScreen`, `CreatorHeader`, `CreatorBar`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/PostStaggeredGrid.kt`: `FeedGrid`, `TwoColumnProjectedPostStaggeredGrid`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/creator/CreatorProfileScreen.kt`: `CreatorProfileScreen`, `CreatorHeader`, `CreatorBar`, `CreatorGrid`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/creator/CreatorTagChips.kt`: `CreatorTrailStarts`
 
 ## Guarded by
 

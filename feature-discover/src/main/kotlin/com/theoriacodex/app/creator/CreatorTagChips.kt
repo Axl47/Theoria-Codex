@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SearchTerm
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 internal fun creatorTopTags(creator: CreatorProfile, posts: List<Post>): List<TagCount> {
@@ -35,14 +37,33 @@ internal fun creatorTopTags(creator: CreatorProfile, posts: List<Post>): List<Ta
 
 private fun tagIdentity(tag: String): String = tag.trim().lowercase().replace(' ', '_')
 
+@Stable
+internal class CreatorTrailStarts(private val scope: CoroutineScope) {
+    var busy by mutableStateOf<String?>(null)
+        private set
+    val empty = mutableStateListOf<String>()
+
+    fun start(opener: TrailOpener, request: TrailRequest.Tag) {
+        busy = request.tag
+        scope.launch {
+            try {
+                if (opener.openTrail(request) == TrailOutcome.Empty) empty += request.tag
+            } finally { busy = null }
+        }
+    }
+}
+
 @Composable
-internal fun CreatorTagChips(creator: CreatorProfile, posts: List<Post>) {
+internal fun rememberCreatorTrailStarts(creator: CreatorProfile): CreatorTrailStarts {
+    val scope = rememberCoroutineScope()
+    return remember(creator, scope) { CreatorTrailStarts(scope) }
+}
+
+@Composable
+internal fun CreatorTagChips(creator: CreatorProfile, posts: List<Post>, starts: CreatorTrailStarts) {
     val opener = LocalTrailOpener.current
     val tags = remember(creator, posts) { creatorTopTags(creator, posts) }
     if (opener == TrailOpener.None || tags.isEmpty()) return
-    val scope = rememberCoroutineScope()
-    var busy by remember(creator) { mutableStateOf<String?>(null) }
-    val empty = remember(creator) { mutableStateListOf<String>() }
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -54,17 +75,9 @@ internal fun CreatorTagChips(creator: CreatorProfile, posts: List<Post>) {
                 count = null,
                 compact = true,
                 tapLabel = "Start a trail from ${tag.tag}",
-                enabled = busy == null && tag.tag !in empty,
-                stateSuffix = "no posts".takeIf { tag.tag in empty },
-                onTap = {
-                    busy = tag.tag
-                    scope.launch {
-                        try {
-                            val outcome = opener.openTrail(TrailRequest.Tag(tag.tag, creator.source, context = null, from = tag.from))
-                            if (outcome == TrailOutcome.Empty) empty += tag.tag
-                        } finally { busy = null }
-                    }
-                },
+                enabled = starts.busy == null && tag.tag !in starts.empty,
+                stateSuffix = "no posts".takeIf { tag.tag in starts.empty },
+                onTap = { starts.start(opener, TrailRequest.Tag(tag.tag, creator.source, context = null, from = tag.from)) },
             )
         }
     }

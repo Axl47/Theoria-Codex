@@ -57,8 +57,6 @@ fun FeedGrid(
 
 internal fun feedPostItemKey(id: PostId): String = "post:${id.source.id}:${id.sourcePostId}"
 
-internal const val FEED_GRID_HEADER_ITEMS = 1
-
 class FeedGridDivider(val beforePost: PostId, val content: @Composable () -> Unit)
 
 @Composable
@@ -79,13 +77,13 @@ fun TwoColumnProjectedPostStaggeredGrid(
             projection.entries.indexOfFirst { (it as? RelatedFeedEntry.PostEntry)?.post?.id == id }.takeIf { it > 0 }
         }
     }
-    val leading = if (header != null) FEED_GRID_HEADER_ITEMS else 0
-    val shelfIds = remember(projection, split, leading) {
+    val headed = header != null
+    val shelfIds = remember(projection, split, headed) {
         projection.entries.map { (it as? RelatedFeedEntry.ShelfEntry)?.state?.requestOrNull?.seed?.id?.let(ViewerReturnShelfId::Related) }
-            .withGapAt(split).afterGaps(leading)
+            .withGapAt(split).withHeaderGap(headed)
     }
-    val posts = remember(projection, split, leading) {
-        projection.entries.map { (it as? RelatedFeedEntry.PostEntry)?.post }.withGapAt(split).afterGaps(leading)
+    val posts = remember(projection, split, headed) {
+        projection.entries.map { (it as? RelatedFeedEntry.PostEntry)?.post }.withGapAt(split).withHeaderGap(headed)
     }
     AdaptivePostGrid(posts = posts, state = state, modifier = modifier, shelfIds = shelfIds) {
         if (header != null) {
@@ -109,7 +107,7 @@ fun TwoColumnProjectedPostStaggeredGrid(
 
 private fun <T> List<T?>.withGapAt(index: Int?): List<T?> = if (index == null) this else toMutableList().apply { add(index, null) }
 
-private fun <T> List<T?>.afterGaps(count: Int): List<T?> = if (count == 0) this else List(count) { null } + this
+private fun <T> List<T?>.withHeaderGap(headed: Boolean): List<T?> = if (headed) listOf(null) + this else this
 
 private fun LazyStaggeredGridScope.projectedEntries(
     entries: List<RelatedFeedEntry>,

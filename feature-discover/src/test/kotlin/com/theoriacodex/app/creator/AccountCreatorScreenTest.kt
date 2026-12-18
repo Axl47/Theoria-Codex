@@ -9,9 +9,14 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.theoriacodex.app.creator.state.CreatorAction
 import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.testing.testPost
@@ -112,6 +117,25 @@ class AccountCreatorScreenTest {
     }
 
     @Test
+    fun `the bar hides on scroll down and returns when the feed turns empty (ADR 0323)`() {
+        val details = AccountDetails(uploadCount = 40, bio = "Hello there")
+        val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
+        var state by mutableStateOf(accountState(details).copy(results = posts))
+        compose.setContent {
+            MaterialTheme {
+                CreatorProfileScreen(state = state, related = testRelatedShelf(), marks = FeedMarks.NONE, onToggleLike = {}, onAction = {}, onOpenUrl = {})
+            }
+        }
+
+        repeat(3) { compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() } }
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+
+        state = state.copy(results = emptyList())
+
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+    }
+
+    @Test
     fun `Hide watched hides the posts the user has watched`() {
         val state = accountState(AccountDetails(uploadCount = 1))
         show(state, marks = FeedMarks(watched = setOf(state.results.single().id)), filters = FeedFabRestoreState(hideWatched = true))
@@ -121,14 +145,12 @@ class AccountCreatorScreenTest {
 
     @Test
     @Config(qualifiers = "w800dp-h360dp-land")
-    fun `a landscape account folds its facts and feeds into the bar and keeps the bio behind a toggle`() {
+    fun `a landscape account folds its facts and feeds into the bar and shows the bio above the grid`() {
         val actions = mutableListOf<CreatorAction>()
         val details = AccountDetails(uploadCount = 312, followerCount = 2, bio = "Hello there")
         show(accountState(details), actions)
 
         compose.onNodeWithText(accountHeaderText(SourceKey.GELBOORU, details).line).assertIsDisplayed()
-        compose.onNodeWithText("Hello there").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Bio").performClick()
         compose.onNodeWithText("Hello there").assertIsDisplayed()
         compose.onNodeWithText("Favorites").performClick()
 
