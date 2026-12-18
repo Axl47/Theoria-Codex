@@ -230,6 +230,19 @@ class MediaSpoolRefusalTest {
         }
     }
 
+    @Test
+    fun `a host that ends every response after a few new bytes fails the entry after four tries, and one whose every response brings the progress bound finishes (ADR 0233, 0321)`() = spoolTest {
+        val dropping = ScriptedMediaHost(gif(MIB)).apply { truncateAt = FEW_BYTES }
+        val failure = spool(dropping).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+        assertTrue("$failure", failure is SpoolFailure.Transport)
+        assertEquals(SpoolPolicy().maxFailures + 1, dropping.requests.size)
+
+        val honest = ScriptedMediaHost(gif(MIB)).apply { truncateAt = SpoolPolicy().progressBytes.toInt() }
+        val bytes = spool(honest).open(request, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete().readBytes() }
+        assertArrayEquals(honest.bytes, bytes)
+        assertEquals(MIB / SpoolPolicy().progressBytes.toInt(), honest.requests.size)
+    }
+
     private fun awaitStreamEnded(entry: SpoolEntry) {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
         while (entry.state.value.claims.any { it.sequential } && System.nanoTime() < deadline) Thread.sleep(POLL_MS)
@@ -256,6 +269,7 @@ class MediaSpoolRefusalTest {
 
     private companion object {
         const val MIB = 1024 * 1024
+        const val FEW_BYTES = 100
         const val HELD = 100_000
         const val HTTP_FORBIDDEN = 403
         const val HTTP_NOT_FOUND = 404

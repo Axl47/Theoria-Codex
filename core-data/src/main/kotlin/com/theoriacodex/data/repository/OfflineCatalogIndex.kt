@@ -8,6 +8,7 @@ import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 internal class OfflineCatalogIndex(
     private val directory: File,
@@ -23,7 +24,7 @@ internal class OfflineCatalogIndex(
     fun read(): Map<String, IndexedCopy>? = runCatching {
         pending.delete()
         if (!file.isFile) return null
-        val index = DurableJson.decodeFromString(IndexRecord.serializer(), file.readText())
+        val index = DurableJson.decodeFromString(serializer<IndexRecord>(), file.readText())
         if (index.version != VERSION || index.rules != rules()) return null
         index.copies.associateBy(IndexedCopy::folder).takeIf { it.size == index.copies.size }?.also { written = index.copies }
     }.getOrNull()
@@ -41,7 +42,7 @@ internal class OfflineCatalogIndex(
     }
 
     private fun writeFile(copies: List<IndexedCopy>) {
-        pending.writeBytes(DurableJson.encodeToString(IndexRecord.serializer(), IndexRecord(VERSION, rules(), copies)).toByteArray())
+        pending.writeBytes(DurableJson.encodeToString(serializer<IndexRecord>(), IndexRecord(VERSION, rules(), copies)).toByteArray())
         fileOperations.moveAtomically(pending, file)
     }
 

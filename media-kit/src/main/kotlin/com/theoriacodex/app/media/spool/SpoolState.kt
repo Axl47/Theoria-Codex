@@ -1,5 +1,6 @@
 package com.theoriacodex.app.media.spool
 
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 internal data class SpoolHead(
@@ -25,9 +26,10 @@ internal data class SpoolPolicy(
     val backoffMs: Long = 2_000L,
     val trickleMs: Long = 120_000L,
     val trickleBytes: Long = 64L * 1024,
+    val progressBytes: Long = 16L * 1024,
 ) {
     init {
-        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0 && maxRangeRefusals >= 1 && backoffMs >= 0 && trickleMs > 0 && trickleBytes > 0)
+        require(firstChunk in 1..maxChunk && maxChunk <= maxBytes && maxRestarts >= 0 && maxFailures >= 0 && maxRangeRefusals >= 1 && backoffMs >= 0 && trickleMs > 0 && trickleBytes > 0 && progressBytes > 0)
     }
 }
 
@@ -44,6 +46,7 @@ internal data class SpoolClaim(
     val committed: Long,
     val reserved: Long,
     val awaitingHead: Boolean,
+    val written: Long = 0,
 ) {
     val sequential: Boolean get() = end == null
     val inFlight: SpoolSpan get() = SpoolSpan(committed, reserved)
@@ -75,6 +78,7 @@ internal data class SpoolState private constructor(
     private val nextClaimId: Long,
     val policy: SpoolPolicy,
     private val failures: Int = 0,
+    private val sinceFailure: Long = 0,
     val failure: SpoolFailure? = null,
     private val rangeRefusals: Int = 0,
     val pausedUntil: Long? = null,
@@ -136,11 +140,11 @@ internal data class SpoolState private constructor(
     fun commit(claimId: Long, waitedNs: Long = 0L): SpoolState {
         val claim = claim(claimId) ?: return this
         if (claim.reserved == claim.committed) return this
-        val done = claim.copy(committed = claim.reserved)
+        val done = claim.copy(committed = claim.reserved, written = claim.written + claim.inFlight.size)
         val committed = copy(
             completed = completed.including(claim.inFlight),
             claims = if (done.committed == done.end) claims - claim else claims.replacing(done),
-            failures = 0,
+            sinceFailure = sinceFailure + claim.inFlight.size,
             rangeRefusals = if (claim.sequential) rangeRefusals else 0,
         ).completedIfWhole()
         return if (committed.outcome != null) committed else committed.timed(waitedNs, written = claim.inFlight.size, replayed = 0)
@@ -150,7 +154,7 @@ internal data class SpoolState private constructor(
         val claim = claim(claimId) ?: return this
         check(claim.reserved == claim.committed && !claim.awaitingHead) { "A stream ends after its head and its last commit" }
         val head = head
-        if (!claim.sequential || head == null || head.length != null) return release(claimId)
+        if (!claim.sequential || head == null || head.length != null) return attemptFailed(claimId, SpoolFailure.Transport(IOException("The media host ended the response early")))
         if (claim.committed < extent) return restarted()
         return copy(head = head.copy(length = claim.committed), claims = claims - claim).completedIfWhole()
     }
@@ -185,10 +189,11 @@ internal data class SpoolState private constructor(
     fun fail(claimId: Long, cause: SpoolFailure): SpoolState =
         if (claim(claimId) == null) this else end(SpoolOutcome.Failed).copy(failure = cause)
 
-    fun attemptFailed(claimId: Long, cause: SpoolFailure, throttledAt: Long? = null): SpoolState = when {
-        claim(claimId) == null -> this
-        failures >= policy.maxFailures -> fail(claimId, cause)
-        else -> copy(failures = failures + 1, pausedUntil = throttledAt?.let(::pausedFrom) ?: pausedUntil).release(claimId)
+    fun attemptFailed(claimId: Long, cause: SpoolFailure, throttledAt: Long? = null): SpoolState {
+        val claim = claim(claimId) ?: return this
+        val counted = if (claim.written >= policy.progressBytes || sinceFailure >= policy.progressBytes) 0 else failures
+        if (counted >= policy.maxFailures) return fail(claimId, cause)
+        return copy(failures = counted + 1, sinceFailure = 0, pausedUntil = throttledAt?.let(::pausedFrom) ?: pausedUntil).release(claimId)
     }
 
     fun lost(cause: SpoolFailure): SpoolState = end(SpoolOutcome.Failed).copy(failure = cause)
@@ -198,7 +203,7 @@ internal data class SpoolState private constructor(
     fun detach(): SpoolState {
         check(readers > 0) { "Every detach follows an attach" }
         if (readers > 1 || outcome != null) return copy(readers = readers - 1)
-        return copy(readers = 0, claims = emptyList(), nextClaimId = nextClaimId + 1)
+        return copy(readers = 0, claims = emptyList(), nextClaimId = nextClaimId + 1, failures = 0, sinceFailure = 0)
     }
 
     private fun restarted(): SpoolState = if (restarts >= policy.maxRestarts) end(SpoolOutcome.Failed) else SpoolState(

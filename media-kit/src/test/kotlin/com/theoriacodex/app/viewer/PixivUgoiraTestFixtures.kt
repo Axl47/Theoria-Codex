@@ -43,6 +43,7 @@ internal fun TemporaryFolder.fixtureClient(
     offlineArchiveLookup: suspend (String) -> File? = { null },
     retiredArchiveDirectory: File? = null,
     archiveCacheMaxFiles: Int = 128,
+    decodedCacheMaxBytes: Long = UGOIRA_DECODED_CACHE_MAX_BYTES,
     metadataFetcher: (String, String) -> TextResponse = { _, _ -> fixtureMetadata(frames) },
     metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
     trickleMs: Long = 120_000L,
@@ -58,6 +59,7 @@ internal fun TemporaryFolder.fixtureClient(
     admission = admission,
     retiredArchiveDirectory = retiredArchiveDirectory,
     archiveCacheMaxFiles = archiveCacheMaxFiles,
+    decodedCacheMaxBytes = decodedCacheMaxBytes,
     metadataCache = metadataCache,
     trickleMs = trickleMs,
 )
