@@ -110,6 +110,8 @@ compare and describe saved pictures.
   [0135](../adr/0135-for-you-picture-vetting.md)
 - The remembered deck leads only the first build, is never replaced by fresh cards, passes the same exclusions as a
   fresh deal and is ignored after 24 hours. [0214](../adr/0214-for-you-opens-on-its-last-deck.md)
+- Full display at launch is reported from the branch that draws the content, never from a full-screen loader.
+  [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 
 ### Creators
 

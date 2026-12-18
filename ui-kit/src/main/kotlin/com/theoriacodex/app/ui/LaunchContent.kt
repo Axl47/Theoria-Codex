@@ -24,13 +24,9 @@ class LaunchContent {
 val LocalLaunchContent = staticCompositionLocalOf<LaunchContent?> { null }
 
 @Composable
-fun ReportsLaunchContent(
-    homeTab: () -> TopLevelDestination,
-    settledTab: () -> TopLevelDestination,
-    content: @Composable () -> Unit,
-) {
+fun ReportsLaunchContent(settledTab: () -> TopLevelDestination, content: @Composable () -> Unit) {
     val launch = remember { LaunchContent() }
-    val restored = remember { homeTab() }
+    val restored = remember { settledTab() }
     ReportDrawnWhen { settledTab() == restored && restored in launch.drawn }
     CompositionLocalProvider(LocalLaunchContent provides launch, content = content)
 }

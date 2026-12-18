@@ -18,8 +18,8 @@ The startup benchmark also measured only time to initial display, the spinner's 
   - Series downloads read through `load` and `scannedSnapshots`.
   - The Offline sheet reads as refreshing, and `codexStates` (with `LocalCodexOfflineStates`) stays null, which hides Codex offline rings and the Codex menu's offline row until the copies are known.
 - `recoverPendingJobs` stays on the readiness gate. It reads only the small queue file, and it must register every recovered owner before a screen can start a job whose checkpoint would overwrite that file. Its jobs wait for sources, and their store calls wait for the scan.
-- The launch reports full display through `ReportsLaunchContent` in `HomePager`. It holds one `ReportDrawnWhen` lock until the pager rests on the tab restored at startup, captured once, and that tab has called `ReportLaunchContent`. A single lock at the pager survives the pages composed before the restored tab is shown, which per-page locks would release too early.
-- A tab calls `ReportLaunchContent` from the branch that renders its content, an empty result or a failure, never from the one that renders its loader. No second copy of the loading rules decides it, so the report cannot wait for a condition the screen never meets:
+- The launch reports full display through `ReportsLaunchContent` in `HomePager`. It holds one `ReportDrawnWhen` lock until the pager rests on the tab restored at startup, taken once from the page the pager first rests on, and that tab has called `ReportLaunchContent`. A single lock at the pager survives the pages composed before the restored tab is shown, which per-page locks would release too early.
+- A tab calls `ReportLaunchContent` from the branch that renders its content, an empty result or a failure, never from the one that renders its full-screen loader, so the report waits for nothing the screen itself does not wait for. A "Resolving durations…" or "Loading more pages…" message over an otherwise finished screen counts:
   - Search: past its loader, including the start screen, once restoration has finished or failed. The screen draws the start screen before restoration has run, so that one condition is checked.
   - For You: a card, the failure tile, or the end of the deck or grid. Cards kept from the last session count (ADR 0214), as Search's cached first page counts as results.
   - Library: Codices, History, or the first Saved shelf that draws. A live shelf counts only once it shows posts or errors, because it reads as not loading before its first fetch. Likes always settles.
@@ -30,7 +30,7 @@ The startup benchmark also measured only time to initial display, the spinner's 
 
 Startup no longer grows with downloads. For a moment after launch, the Offline sheet shows its progress bar, and Settings' one-line storage summary can read zero offline bytes. A Viewer opened during the scan waits for it.
 
-A new reader of the offline catalog must handle the null snapshot or call `load`. A new home tab must call `ReportLaunchContent`, or launches restored onto it never report full display.
+A new reader of the offline catalog must handle the null snapshot or call `load`. A new home tab must call `ReportLaunchContent`, or launches restored onto it never report full display. A launch that moves to another tab before the restored one has drawn (a notification, a link that opens Search) reports only if it comes back.
 
 ## Applies to
 

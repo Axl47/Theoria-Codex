@@ -129,7 +129,6 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
         }
     }
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
-    val content by viewModel.content.collectAsStateWithLifecycle()
     val alerts by series.extensionAlerts.collectAsStateWithLifecycle()
     SeriesTabScreen(
         viewModel,

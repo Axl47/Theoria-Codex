@@ -20,29 +20,25 @@ class LaunchContentTest {
 
     @Test
     fun `the launch reports once, and only for the tab restored at startup (ADR 0213)`() {
-        var homeTab by mutableStateOf(TopLevelDestination.Search)
         var settledTab by mutableStateOf(TopLevelDestination.Search)
         var drawing by mutableStateOf<TopLevelDestination?>(null)
         var reports = 0
         compose.activity.fullyDrawnReporter.addOnReportDrawnListener { reports++ }
         compose.setContent {
-            ReportsLaunchContent({ homeTab }, { settledTab }) { drawing?.let { ReportLaunchContent(it) } }
+            ReportsLaunchContent({ settledTab }) { drawing?.let { ReportLaunchContent(it) } }
+        }
+        fun assertReports(expected: Int, settled: TopLevelDestination, draws: TopLevelDestination) {
+            compose.runOnIdle {
+                settledTab = settled
+                drawing = draws
+            }
+            drawFrame()
+            compose.runOnIdle { assertEquals("resting on $settled, $draws drew", expected, reports) }
         }
 
-        compose.runOnIdle {
-            homeTab = TopLevelDestination.ForYou
-            settledTab = TopLevelDestination.ForYou
-            drawing = TopLevelDestination.ForYou
-        }
-        drawFrame()
-        compose.runOnIdle {
-            assertEquals(0, reports)
-            settledTab = TopLevelDestination.Search
-            drawing = TopLevelDestination.Search
-        }
-
-        drawFrame()
-        compose.runOnIdle { assertEquals(1, reports) }
+        assertReports(0, settled = TopLevelDestination.ForYou, draws = TopLevelDestination.ForYou)
+        assertReports(0, settled = TopLevelDestination.ForYou, draws = TopLevelDestination.Search)
+        assertReports(1, settled = TopLevelDestination.Search, draws = TopLevelDestination.Search)
     }
 
     private fun drawFrame() {
