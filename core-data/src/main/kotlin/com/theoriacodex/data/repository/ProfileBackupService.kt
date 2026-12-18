@@ -6,6 +6,7 @@ import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.data.storage.deleteOrphanedTempFilesOnce
 import com.theoriacodex.data.storage.deleteRegularFiles
 import java.io.File
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepoList
 import com.theoriacodex.domain.series.SourceAvailability
@@ -40,6 +41,7 @@ class ProfileBackupService(
     private val siteProfiles: SiteProfileRepository = InMemorySiteProfileRepository(),
     private val extensionRepos: ExtensionRepoList? = null,
     private val extensionSources: suspend () -> SourceAvailability = { SourceAvailability() },
+    private val learnSourceNames: suspend (Map<SourceKey, String>) -> Unit = {},
     private val flushPendingWrites: suspend () -> Unit = {},
 ) {
     private val mutex = Mutex()
@@ -95,6 +97,7 @@ class ProfileBackupService(
                 store.merge(BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList(), series = it.series, shelves = it.shelves))
             }
         }
+        runCatchingPreservingCancellation { learnSourceNames(backup.sourceNames) }
         val imported = backup.importPreview()
         val repos = extensionRepos?.takeIf { backup.repos.isNotEmpty() } ?: return@withContext SeriesImportResult(imported)
         val added = runCatchingPreservingCancellation { repos.restoreFromBackup(backup.repos) }

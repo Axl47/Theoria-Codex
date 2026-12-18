@@ -41,6 +41,7 @@ import com.theoriacodex.app.ui.components.SettingsGroup
 import com.theoriacodex.app.ui.components.SettingsGroupTitle
 import com.theoriacodex.app.ui.components.SettingsRowDivider
 import com.theoriacodex.app.ui.components.SheetHeader
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.InstalledExtension
 import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.RepoListing
@@ -164,13 +165,15 @@ private fun MissingGroups(
         FailureRow({ extensions.reloadListing(refresh = true) }, message = unreadReposLine(listing.problems.size))
     }
     if (groups.offered.isNotEmpty()) OfferedGroup(groups.offered, state, provider, actions)
-    if (groups.unlisted.isNotEmpty()) UnlistedGroup(groups.unlisted, if (listing.problems.isEmpty()) NOT_IN_YOUR_REPOS else NOT_FOUND, actions)
+    if (groups.unlisted.isNotEmpty()) {
+        UnlistedGroup(groups.unlisted, state.sourceNames, if (listing.problems.isEmpty()) NOT_IN_YOUR_REPOS else NOT_FOUND, actions)
+    }
 }
 
 @Composable
-private fun UnlistedGroup(unlisted: List<Series>, title: String, actions: TitleActions) {
-    val sites = unlisted.groupBy { siteHint(it.coverUrl) }
-    val named = sites.filterKeys { it != null }.toSortedMap(compareBy { it })
+private fun UnlistedGroup(unlisted: List<Series>, sourceNames: Map<SourceKey, String>, title: String, actions: TitleActions) {
+    val sites = unlisted.groupBy { unlistedGroupName(it, sourceNames) }
+    val named = sites.mapNotNull { (name, series) -> name?.let { it to series } }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.first })
     val unnamed = sites[null].orEmpty()
     if (named.isEmpty()) {
         SettingsGroup(title) { unnamed.forEach { FollowedTitleRow(it, nested = false, actions) } }

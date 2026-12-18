@@ -165,6 +165,8 @@ internal class ExtensionSourceHost : ExtensionSites {
 
     fun loadedSources(): List<SeriesSource> = registry.loadedSources()
 
+    suspend fun learnSourceNames(names: Map<SourceKey, String>) = choiceStore.update { it.withNamesIfAbsent(names) }
+
     suspend fun availability(): SourceAvailability {
         watching.value
         return registry.availability()
