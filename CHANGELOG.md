@@ -147,6 +147,7 @@
 - A Codex you're deleting no longer shows as "Saved in" on the Viewer's Save button, and can't take a quick save while the delete can still be undone.
 - Save suggestions learn from a save only when it succeeds, including one you leave before it finishes.
 - Save suggestions on a Viewer brought back after Android closed the app are ranked by your search again.
+- Showing the Viewer's controls now fades every part in place; the slideshow and rotate buttons no longer slide up while the rest fades.
 
 ## [2.3.0] - 2026-12-05
 
