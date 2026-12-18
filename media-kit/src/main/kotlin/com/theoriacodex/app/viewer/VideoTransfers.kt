@@ -153,12 +153,15 @@ internal class VideoTransfers(
             if (blocked || !feedOpen) entry.idle?.cancelDrain()
             val work = entry.speculative ?: return@forEach
             if (work.reason == VideoDemand.VIEWER) return@forEach
-            if (blocked || !eligible(work.reason) ||
-                work.reason == VideoDemand.VISIBLE && targets.none { it.first == key } ||
-                work.reason == VideoDemand.LOOKAHEAD && work.request !in window.value.requests ||
-                (work.reason == VideoDemand.PRESS || work.reason == VideoDemand.NEXT_ROW_WARM) && work.token !== generation
-            ) retire(key, entry)
+            if (blocked || !eligible(work.reason) || work.superseded()) retire(key, entry)
         }
+    }
+
+    private fun Transfer.superseded() = when (reason) {
+        VideoDemand.VISIBLE -> targets.none { it.first == key }
+        VideoDemand.LOOKAHEAD -> request !in window.value.requests
+        VideoDemand.PRESS, VideoDemand.NEXT_ROW_WARM -> token !== generation
+        VideoDemand.VIEWER, VideoDemand.VIEWER_WARM -> false
     }
 
     @Synchronized fun press(): ((VideoPlaybackRequest) -> Unit)? {
