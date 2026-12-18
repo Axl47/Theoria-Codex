@@ -16,6 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.data.repository.CacheSettings
+import com.theoriacodex.domain.model.ImageRef
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -77,6 +78,21 @@ class PostDownloadsTest {
         assertEquals("Download", lockedRequest.title.toString())
         assertEquals("Saved from Theoria Codex", lockedRequest.description.toString())
         assertEquals(DownloadManager.Request.VISIBILITY_VISIBLE, lockedRequest.notificationVisibility)
+    }
+
+    @Test fun `saving a stand-in clip from the Viewer looks the post up and saves its real video (ADR 0320)`() = runBlocking {
+        context.getSharedPreferences("app_lock", Context.MODE_PRIVATE).edit(commit = true) { putBoolean("enabled", false) }
+        val clip = ImageRef("https://example.test/preview.mp4", null, "video/mp4", isStandIn = true)
+        val real = ImageRef("https://example.test/full.mp4", null, "video/mp4")
+        val listing = testPost().copy(full = null, media = listOf(clip), isVideo = true)
+        val backend = AndroidPostDownloadBackend(
+            context, { CacheSettings() }, { MediaLookupSources.None }, { it.copy(full = real, media = listOf(real)) }, { _, _ -> Result.success(Unit) },
+        )
+
+        val transfer = backend.prepare(PostDownloadRequest(listing, SelectedDownloadMedia(clip, 0, 1))) as PreparedPostDownload.Transfer
+        val request = shadowOf(shadowOf(context.getSystemService(DownloadManager::class.java)).getRequest(requireNotNull(transfer.enqueue())))
+
+        assertEquals("https://example.test/full.mp4", request.uri.buildUpon().fragment(null).build().toString())
     }
 
     class Downloads : ContentProvider() {

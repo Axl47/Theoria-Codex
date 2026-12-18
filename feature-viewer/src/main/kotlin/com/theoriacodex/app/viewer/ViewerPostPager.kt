@@ -370,9 +370,9 @@ private fun ViewerScreenHost.rememberVideoOptions(
     qualityHeight: Int?,
     config: ViewerScreenConfig,
     next: ViewerNextEpisode?,
-): ViewerVideoOptions = remember(key, resolution, episode, session, screen, quality, qualityHeight, config.playbackDiagnosticsEnabled, config.mediaLookup, config.subtitleSizePercent, this, next) {
+): ViewerVideoOptions = remember(key, resolution, episode, session, screen, quality, qualityHeight, config.playbackDiagnosticsEnabled, config.subtitleSizePercent, this, next) {
     ViewerVideoOptions(
-        quality, qualityHeight, episode.streamLabelFor(key), resolution.terminalMessage(), config.playbackDiagnosticsEnabled, config.mediaLookup,
+        quality, qualityHeight, episode.streamLabelFor(key), resolution.terminalMessage(), config.playbackDiagnosticsEnabled,
         ViewerEpisodeOptions(screen.streamAttempts.forSession(session), episode.pickedStream(key), resolution.resolvedAtMs, { label ->
             onAction(ViewerAction.FallBackToStream(key, label))
         }, next),

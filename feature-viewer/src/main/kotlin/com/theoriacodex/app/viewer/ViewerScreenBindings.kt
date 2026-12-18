@@ -18,7 +18,6 @@ import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 
 data class ViewerScreenConfig(
     val creatorBrowsing: CreatorBrowsing = CreatorBrowsing.Empty,
-    val mediaLookup: MediaLookupSources = MediaLookupSources.None,
     val pixivUgoiraClient: PixivUgoiraClient? = null,
     val playbackMode: ViewerPlaybackMode = ViewerPlaybackMode.LOOP,
     val videoQuality: VideoQuality = VideoQuality.AUTO,
