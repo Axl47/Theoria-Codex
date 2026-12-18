@@ -60,9 +60,9 @@ internal fun ViewerAnimatedWebPPlayer(
     modifier: Modifier = Modifier,
     mediaModifier: Modifier = Modifier,
     onLoading: () -> Unit,
-    onSuccess: () -> Unit,
+    onSuccess: (Drawable) -> Unit,
     onError: (Throwable) -> Unit,
-    onStill: (Drawable) -> Unit,
+    onStill: () -> Unit,
     controls: ViewerRendererControls,
     events: ViewerRendererEvents,
 ) {
@@ -87,8 +87,8 @@ internal fun ViewerAnimatedWebPPlayer(
             modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
             onLoading = { onLoading() },
             onSuccess = {
-                if (state.loaded(it.result.drawable.unwrapWebPDrawable(), it.result.dataSource) == null) onStill(it.result.drawable)
-                onSuccess()
+                if (state.loaded(it.result.drawable.unwrapWebPDrawable(), it.result.dataSource) == null) onStill()
+                onSuccess(it.result.drawable)
             },
             onError = {
                 state.start?.finish(MediaFailure.OTHER)

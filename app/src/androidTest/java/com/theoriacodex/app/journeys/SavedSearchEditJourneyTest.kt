@@ -80,6 +80,7 @@ class SavedSearchEditJourneyTest : AppJourneyFixture() {
         library(LibrarySection.Saved)
         waitFor("Searches collection is listed") { compose.onAllNodesWithText("Searches").fetchSemanticsNodes().isNotEmpty() }
         longPress(compose.onNode(hasText("Searches") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)))
+        activate(compose.onNodeWithText("Manage"))
         activate(compose.onNodeWithContentDescription("Rename $name"))
         activate(compose.onNodeWithText("Edit search"))
         waitFor("Search opens editing $name") { compose.onNodeWithText("Update “$name”").isDisplayed() }

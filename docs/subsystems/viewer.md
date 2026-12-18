@@ -67,8 +67,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   commits when the settle ends or a press catches it. [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md)
 - A vertical gallery selects only on scrolls the reader makes; the Viewer's own moves are instant.
   [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md)
-- An edge tap turns only a still page of a series chapter read horizontally, along the swipe's path
-  (`ViewerSwipeController.turn`). [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
+- An edge tap turns only a still page of a series chapter or multi-page gallery read horizontally, along the swipe's
+  path (`ViewerSwipeController.turn`); still means the last decoded rendition does not animate. [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
 - Reading mode is the gallery's, else the global one; one page reads left to right except a series' one-page
   chapter; Vertical needs still pages (`readingModeOf`). [0173](../adr/0173-viewer-reading-modes-and-navigation.md)
 - One predicate decides whether a post has an overview (`viewerOverviewAvailable`), for dock and reducer alike.
@@ -125,7 +125,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0167](../adr/0167-viewer-episode-playback.md) [0228](../adr/0228-episode-fast-start.md)
 - Scrub previews come from a paused video-only player, only for single-file progressive streams.
   [0176](../adr/0176-viewer-scrub-preview-player.md)
-- Every Viewer GIF renders on one shared thread into two alternating bitmaps; the shown one is never written.
+- Each decoded GIF draws on its own serial lane into two alternating bitmaps; the shown one is never written.
   [0169](../adr/0169-viewer-gif-frame-rendering.md)
 - Only `viewerKeepsScreenOn` keeps the screen on, from whether a player actually plays, never the reducer's intent.
   [0211](../adr/0211-viewer-owns-keep-screen-on.md)
@@ -194,7 +194,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - Route effects run in the route's composition scope; work a dismissal need not wait for runs in the shell's scope.
 - A fork runs in its level's scope (`ViewerTrailForks`), through hidden chrome or a closed sheet, until the level
   closes or the user pages away.
-- GIF frames render on one shared thread; scrub previews are driven from the main thread.
+- GIF frames render on a lane per decoded GIF; scrub previews are driven from the main thread.
 - `ViewerVideoPositionStore` sits in the ViewModel store, so a level covered by a fork resumes its videos.
 - `ViewerQueue` lives in the app container for the app run; `ViewerSessionLevels` lives as long as the process.
 - `ViewerCoveredLifecycle` caps a covered level at created; a destroyed host always wins.
