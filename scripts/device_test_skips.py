@@ -44,6 +44,7 @@ INTENDED_SKIPS = {
     "com.theoriacodex.app.viewer.MediaStartupBenchmarkTest": MEDIA_BENCH,
     "com.theoriacodex.app.viewer.UgoiraStreamingDeviceBench": "Opt-in benchmark: runs only with -e ugoiraBench",
     "com.theoriacodex.app.media.spool.SpoolLockBenchDeviceTest": "Opt-in benchmark: runs only with -e spoolLockBench true",
+    "com.theoriacodex.app.media.OfflineCatalogLoadDeviceTest": "Opt-in benchmark: runs only with -e offlineCatalogBench true",
     "com.theoriacodex.app.media.PostDownloadProcessRecoveryDeviceTest":
         "Two-phase test: scripts/verify_transfer_recovery_device.py runs its write and read phases",
     "com.theoriacodex.app.source.HitomiLiveTransportDeviceTest":
