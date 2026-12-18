@@ -14,9 +14,10 @@ class SourceParsingTest {
         val labels = mutableListOf<OffMainLabel>()
         val previous = OffMainWork.install(OffMainChecker { label -> labels += label })
         try {
-            parseJsonArray("[]", Gson(), "test")
             parseJsonObject("{}", Gson(), "test")
-            parseJsonElement("1", Gson(), "test")
+            parseJsonArray("[]", "test")
+            parseJsonObject("{}", "test")
+            parseJsonElement("1", "test")
             parseHtml("<p>a</p>")
             parseXml("<a/>")
             parseHtmlFragment("<p>a</p>")
@@ -24,7 +25,7 @@ class SourceParsingTest {
             OffMainWork.install(previous)
         }
 
-        assertEquals(List(6) { OffMainLabel.SOURCE_PARSE }, labels)
+        assertEquals(List(7) { OffMainLabel.SOURCE_PARSE }, labels)
     }
 
     @Test

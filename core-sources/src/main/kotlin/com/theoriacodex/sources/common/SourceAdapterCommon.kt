@@ -38,30 +38,12 @@ internal fun originUrlOrNull(source: String?, pixivId: Long? = null): String? {
 private const val PIXIV_ARTWORK_URL = "https://www.pixiv.net/artworks/"
 private val PXIMG_ARTWORK_ID_REGEX = Regex("""^https?://i\d*\.pximg\.net/.*/(\d+)_(?:p\d+|ugoira)""")
 
-internal fun parseJsonArray(body: String, gson: Gson, errorLabel: String): JsonArray {
-    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
-    return runCatching { gson.fromJson(body, JsonArray::class.java) }.getOrNull()
-        ?: throw SourceAdapterException(
-            reason = SourceFailureReason.PARSE,
-            message = "$errorLabel returned malformed JSON array",
-        )
-}
-
 internal fun parseJsonObject(body: String, gson: Gson, errorLabel: String): JsonObject {
     OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return runCatching { gson.fromJson(body, JsonObject::class.java) }.getOrNull()
         ?: throw SourceAdapterException(
             reason = SourceFailureReason.PARSE,
             message = "$errorLabel returned malformed JSON object",
-        )
-}
-
-internal fun parseJsonElement(body: String, gson: Gson, errorLabel: String): JsonElement {
-    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
-    return runCatching { gson.fromJson(body, JsonElement::class.java) }.getOrNull()
-        ?: throw SourceAdapterException(
-            reason = SourceFailureReason.PARSE,
-            message = "$errorLabel returned malformed JSON",
         )
 }
 
@@ -167,25 +149,11 @@ internal fun JsonElement?.asLongOrNull(): Long? {
     }.getOrNull()
 }
 
-internal fun JsonElement?.asBooleanOrNull(): Boolean? {
-    if (this == null || isJsonNull || !isJsonPrimitive) return null
-    val primitive = asJsonPrimitive
-    if (primitive.isBoolean) return runCatching { primitive.asBoolean }.getOrNull()
-    if (!primitive.isString) return null
-    return when (primitive.asString.trim().lowercase()) {
-        "true" -> true
-        "false" -> false
-        else -> null
-    }
-}
-
 internal fun JsonObject.stringValue(name: String): String? = get(name).asStringOrNull()
 
 internal fun JsonObject.intValue(name: String): Int? = get(name).asIntOrNull()
 
 internal fun JsonObject.longValue(name: String): Long? = get(name).asLongOrNull()
-
-internal fun JsonObject.booleanValue(name: String): Boolean? = get(name).asBooleanOrNull()
 
 internal fun JsonObject.optionalJsonArray(name: String): JsonArray? {
     return get(name)?.takeIf(JsonElement::isJsonArray)?.asJsonArray
@@ -196,29 +164,6 @@ internal fun JsonObject.optionalJsonObject(name: String): JsonObject? {
 }
 
 internal fun JsonArray?.elementsOrEmpty(): List<JsonElement> = this?.toList().orEmpty()
-
-internal fun JsonElement.objectList(vararg envelopeKeys: String): List<JsonObject> {
-    if (isJsonArray) {
-        return asJsonArray.mapNotNull { item ->
-            item.takeIf(JsonElement::isJsonObject)?.asJsonObject
-        }
-    }
-    if (!isJsonObject) return emptyList()
-
-    val root = asJsonObject
-    return envelopeKeys.asSequence()
-        .mapNotNull { key ->
-            when {
-                root.get(key)?.isJsonArray == true -> root.getAsJsonArray(key).mapNotNull { item ->
-                    item.takeIf(JsonElement::isJsonObject)?.asJsonObject
-                }
-                root.get(key)?.isJsonObject == true -> listOf(root.getAsJsonObject(key))
-                else -> null
-            }
-        }
-        .firstOrNull()
-        .orEmpty()
-}
 
 internal fun normalizeBooruTag(raw: String): String = raw.trim().replace(BOORU_WHITESPACE_REGEX, "_").lowercase()
 
@@ -236,31 +181,6 @@ internal fun booruFull(url: String, mime: String?, sampleUrl: String?): ImageRef
 
 internal fun firstDurationMs(vararg candidates: Long?): Long? {
     return candidates.filterNotNull().firstOrNull { it > 0L }
-}
-
-internal fun JsonObject.durationFieldMs(name: String, multiplier: Long): Long? {
-    val element = get(name)?.takeUnless { it.isJsonNull } ?: return null
-    val parsed = when {
-        element.isJsonPrimitive && element.asJsonPrimitive.isNumber -> {
-            runCatching { element.asDouble }.getOrNull()
-                ?.let { value -> scaleDurationMs(value, multiplier) }
-        }
-        element.isJsonPrimitive && element.asJsonPrimitive.isString -> {
-            parseFlexibleDurationMs(element.asString, multiplier)
-        }
-        else -> null
-    }
-    return parsed?.takeIf { it > 0L }
-}
-
-internal fun JsonObject.ambiguousDurationFieldMs(name: String): Long? {
-    val element = get(name)?.takeUnless { it.isJsonNull } ?: return null
-    if (element.isJsonPrimitive && element.asJsonPrimitive.isNumber) {
-        val numeric = runCatching { element.asDouble }.getOrNull() ?: return null
-        val multiplier = if (numeric >= 1_000.0) 1L else 1_000L
-        return scaleDurationMs(numeric, multiplier)
-    }
-    return durationFieldMs(name = name, multiplier = 1_000L)
 }
 
 internal fun parseFlexibleDurationMs(raw: String, numericMultiplier: Long = 1_000L): Long? {
@@ -286,7 +206,7 @@ internal fun parseFlexibleDurationMs(raw: String, numericMultiplier: Long = 1_00
         ?.takeIf { it > 0L }
 }
 
-private fun scaleDurationMs(value: Double, multiplier: Long): Long? {
+internal fun scaleDurationMs(value: Double, multiplier: Long): Long? {
     if (!value.isFinite() || value <= 0.0 || multiplier <= 0L) return null
     val scaled = value * multiplier.toDouble()
     if (!scaled.isFinite() || scaled <= 0.0 || scaled >= Long.MAX_VALUE.toDouble()) return null

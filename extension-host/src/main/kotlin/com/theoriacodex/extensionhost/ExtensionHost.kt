@@ -104,12 +104,6 @@ object ExtensionHost {
     fun preferencesFile(context: Context, name: String): File =
         File(File(context.noBackupFilesDir, PREFERENCES_DIRECTORY), URLEncoder.encode(name, "UTF-8") + ".json")
 
-    fun deleteLegacyPreferences(context: Context) {
-        File(context.dataDir, "shared_prefs").list().orEmpty()
-            .filter { it.startsWith(LEGACY_PREFERENCES_PREFIX) && it.endsWith(".xml") }
-            .forEach { context.deleteSharedPreferences(it.removeSuffix(".xml")) }
-    }
-
     fun imageKey(context: Context): ByteArray {
         val file = File(context.noBackupFilesDir, "extension_image_key")
         runCatching { file.readBytes() }.getOrNull()?.takeIf { it.size == ExtensionImages.KEY_BYTES }?.let { return it }
@@ -123,7 +117,6 @@ object ExtensionHost {
     }
 
     private const val PREFERENCES_DIRECTORY = "mihon_preferences"
-    private const val LEGACY_PREFERENCES_PREFIX = "mihon_"
 
     private const val DEFAULT_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"

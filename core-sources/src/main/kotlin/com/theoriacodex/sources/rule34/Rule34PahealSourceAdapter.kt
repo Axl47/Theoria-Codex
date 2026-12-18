@@ -2,7 +2,6 @@ package com.theoriacodex.sources.rule34
 
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.adapter.AnimatedSearchTerm
-import com.google.gson.Gson
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceCapabilities
@@ -34,12 +33,12 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.serialization.json.JsonArray
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 class Rule34PahealSourceAdapter(
     private val httpClient: SourceHttpClient,
-    private val gson: Gson = Gson(),
 ) : SourceAdapter {
     override val sourceKey: SourceKey = SourceKey.RULE34PAHEAL
 
@@ -102,8 +101,8 @@ class Rule34PahealSourceAdapter(
         val normalized = prefix.trim()
         if (normalized.isBlank() || limit <= 0) return@sourceCall emptyList()
         val response = httpClient.getChecked(PAHEAL_LABEL, "$RULE34PAHEAL_BASE_URL/browser_search/${normalized.percentEncode()}")
-        val root = parseJsonArray(response, gson, "rule34.paheal.net browser search")
-        val values = root.get(1)?.takeIf { it.isJsonArray }?.asJsonArray?.toList().orEmpty()
+        val root = parseJsonArray(response, "rule34.paheal.net browser search")
+        val values = (root.getOrNull(1) as? JsonArray).orEmpty()
         values.mapNotNull { item ->
             val text = item.asStringOrNull()?.trim().orEmpty()
             if (text.isBlank()) null else TagSuggestion(text = text, type = "tag", count = null)

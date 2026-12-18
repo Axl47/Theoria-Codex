@@ -23,7 +23,8 @@ New adapters get main-thread safety by following one shape. A new entry point th
 
 ## Applies to
 
-- `core-sources/src/main/kotlin/com/theoriacodex/sources/common/SourceAdapterCommon.kt`: `sourceCall`, `parseJsonArray`, `parseHtmlFragment`
+- `core-sources/src/main/kotlin/com/theoriacodex/sources/common/SourceAdapterCommon.kt`: `sourceCall`, `parseHtmlFragment`
+- `core-sources/src/main/kotlin/com/theoriacodex/sources/common/SourceJson.kt`: `parseJsonArray`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/hitomi/HitomiSourceAdapter.kt`: `callContext`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/nhentai/NhentaiSourceAdapter.kt`: `callContext`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/pixiv/PixivSourceAdapter.kt`: `callContext`
