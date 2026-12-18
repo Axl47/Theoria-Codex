@@ -6,11 +6,18 @@ const val NHENTAI_TAG_NAMESPACE = "tag"
 const val NHENTAI_LANGUAGE_NAMESPACE = "language"
 const val NHENTAI_FULL_COLOR_TAG = "full color"
 
-private val NHENTAI_LANGUAGE_FILTER_TAGS = setOf("english", "chinese", "japanese")
+enum class NhentaiLanguageFilter(val tag: String?) {
+    ANY(null),
+    ENGLISH("english"),
+    CHINESE("chinese"),
+    JAPANESE("japanese"),
+}
 
-val SearchTerm.nhentaiLanguageFilterTag: String?
-    get() = normalizeMatchToken(value).takeIf {
-        (facet == SearchFacet.LANGUAGE || isPortableGeneralTag) && it in NHENTAI_LANGUAGE_FILTER_TAGS
+val SearchTerm.nhentaiLanguageFilter: NhentaiLanguageFilter?
+    get() {
+        if (facet != SearchFacet.LANGUAGE && !isPortableGeneralTag) return null
+        val token = normalizeMatchToken(value)
+        return NhentaiLanguageFilter.entries.firstOrNull { it.tag == token }
     }
 
 val SearchTerm.isNhentaiFullColorFilter: Boolean
@@ -18,10 +25,9 @@ val SearchTerm.isNhentaiFullColorFilter: Boolean
         normalizeMatchToken(value) == NHENTAI_FULL_COLOR_TAG
 
 fun Query.directNhentaiGalleryId(): String? {
-    if (mode != QueryMode.Unified && mode != QueryMode.Source(SourceKey.NHENTAI)) return null
     if (excludeTerms.isNotEmpty()) return null
     val term = includeTerms
-        .filterNot { it.nhentaiLanguageFilterTag != null || it.isNhentaiFullColorFilter }
+        .filterNot { it.nhentaiLanguageFilter != null || it.isNhentaiFullColorFilter }
         .singleOrNull() ?: return null
     if (!term.isPortableGeneralTag) return null
     return term.value.trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) }

@@ -1,6 +1,5 @@
 package com.theoriacodex.app.search.state
 
-import com.theoriacodex.app.search.NhentaiLanguageFilter
 import com.theoriacodex.app.search.ParsedScopedInput
 import com.theoriacodex.app.search.UNIFIED_SCOPED_INPUT_BLOCKED_MESSAGE
 import com.theoriacodex.app.search.UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE
@@ -13,6 +12,7 @@ import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.NHENTAI_FULL_COLOR_TAG
 import com.theoriacodex.domain.model.NHENTAI_LANGUAGE_NAMESPACE
 import com.theoriacodex.domain.model.NHENTAI_TAG_NAMESPACE
+import com.theoriacodex.domain.model.NhentaiLanguageFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -22,7 +22,7 @@ import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.directNhentaiGalleryId
 import com.theoriacodex.domain.model.isNhentaiFullColorFilter
-import com.theoriacodex.domain.model.nhentaiLanguageFilterTag
+import com.theoriacodex.domain.model.nhentaiLanguageFilter
 import com.theoriacodex.domain.model.normalizedForMode
 import com.theoriacodex.domain.query.SearchTermLimit
 import com.theoriacodex.domain.tags.sourceAutocompletePrefix
@@ -408,9 +408,9 @@ object SearchDraftReducer {
 
     fun setNhentaiLanguage(state: SearchUiState, filter: NhentaiLanguageFilter): SearchDraftReduction {
         val cleaned = state.query.draft.effectiveIncludeTermGroups.filterNot { group ->
-            group.terms.any { it.nhentaiLanguageFilterOrNull() != null }
+            group.terms.any { it.nhentaiLanguageFilter != null }
         }
-        val term = NHENTAI_LANGUAGE_TAG_BY_FILTER[filter]?.let { value ->
+        val term = filter.tag?.let { value ->
             SearchTerm(value, SearchFacet.LANGUAGE, NHENTAI_LANGUAGE_NAMESPACE)
         }
         return mutateQuery(state) { query ->
@@ -473,6 +473,7 @@ object SearchDraftReducer {
     }
 
     fun directNhentaiGalleryIdCandidate(query: Query): String? = query.directNhentaiGalleryId()
+        .takeIf { query.mode == QueryMode.Unified || query.mode == QueryMode.Source(SourceKey.NHENTAI) }
 
     private fun SearchUiState.switchDraft(
         draft: Query,
@@ -559,18 +560,10 @@ private val SearchTerm.isGeneralTag: Boolean
 private const val MAX_GROUP_ALTERNATIVES = 8
 
 internal fun Query.nhentaiLanguageFilter(): NhentaiLanguageFilter =
-    includeTerms.firstNotNullOfOrNull(SearchTerm::nhentaiLanguageFilterOrNull)
+    includeTerms.firstNotNullOfOrNull(SearchTerm::nhentaiLanguageFilter)
         ?: NhentaiLanguageFilter.ANY
-
-private fun SearchTerm.nhentaiLanguageFilterOrNull(): NhentaiLanguageFilter? =
-    nhentaiLanguageFilterTag?.let { tag -> NHENTAI_LANGUAGE_TAG_BY_FILTER.entries.firstOrNull { it.value == tag }?.key }
 
 internal fun Query.nhentaiFullColorFilter(): Boolean = includeTerms.any(SearchTerm::isNhentaiFullColorFilter)
 
-private val NHENTAI_LANGUAGE_TAG_BY_FILTER = mapOf(
-    NhentaiLanguageFilter.ENGLISH to "english",
-    NhentaiLanguageFilter.CHINESE to "chinese",
-    NhentaiLanguageFilter.JAPANESE to "japanese",
-)
 private fun SearchQueryUiState.exactTagInputError(): String =
     "For ${exactTagSources[draftExactTagSource]}, pick a suggested tag from autocomplete."

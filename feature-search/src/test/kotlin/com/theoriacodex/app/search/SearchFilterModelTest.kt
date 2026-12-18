@@ -13,6 +13,7 @@ import com.theoriacodex.app.ui.components.RelatedFeedPresentation
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.MediaFilter
+import com.theoriacodex.domain.model.NhentaiLanguageFilter
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
