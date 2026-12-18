@@ -14,7 +14,7 @@ sealed interface ApplicationDataState<out T> {
     data object NotStarted : ApplicationDataState<Nothing>
     data object Loading : ApplicationDataState<Nothing>
     data class Ready<T>(val value: T) : ApplicationDataState<T>
-    data class Failed(val cause: Throwable) : ApplicationDataState<Nothing>
+    data object Failed : ApplicationDataState<Nothing>
 }
 
 class ApplicationDataReadiness<T>(
@@ -70,7 +70,7 @@ class ApplicationDataReadiness<T>(
                 AttemptResult.Success(value)
             }.getOrElse { failure ->
                 com.theoriacodex.domain.diagnostics.Diagnostics.report("startup", "Saved data could not be opened", failure)
-                mutableState.value = ApplicationDataState.Failed(failure)
+                mutableState.value = ApplicationDataState.Failed
                 AttemptResult.Failure(failure)
             }
         }

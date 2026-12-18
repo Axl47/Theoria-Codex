@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.codex.CODEX_READ_FAILED
 import androidx.navigation.NavController
 import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.search.SearchVisibilityFilters
@@ -105,16 +106,17 @@ internal class CodexChannel(
     private val job: SoleJob,
     private val members: suspend (String) -> List<Post>,
     private val play: suspend (List<Post>, ViewerLaunchContext) -> Unit,
+    private val toast: (String) -> Unit,
 ) {
     fun play(codexId: String, displayed: List<Post>?) = job.launchReplacing {
-        val posts = displayed ?: runCatchingPreservingCancellation { members(codexId) }.getOrDefault(emptyList())
+        val posts = displayed ?: runCatchingPreservingCancellation { members(codexId) }.getOrElse { return@launchReplacing toast(CODEX_READ_FAILED) }
         if (posts.isNotEmpty()) play(posts, ViewerLaunchContext("codex:$codexId", 0, ViewerStreamSource.CODEX, 0))
     }
 }
 
 internal fun TheoriaShell.playCodex(codexId: String, displayed: List<Post>?) {
     val owns = channelOrigin()
-    CodexChannel(channelStart, codexMembers()::posts) { posts, context -> playChannel(posts, context, owns) }.play(codexId, displayed)
+    CodexChannel(channelStart, codexMembers()::posts, { posts, context -> playChannel(posts, context, owns) }, ::toast).play(codexId, displayed)
 }
 
 internal suspend fun TheoriaShell.playChannel(posts: List<Post>, context: ViewerLaunchContext, owns: () -> Boolean) {

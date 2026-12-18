@@ -9,10 +9,7 @@ sealed interface RelatedFeedEntry {
         val visibleIndex: Int,
     ) : RelatedFeedEntry
 
-    data class ShelfEntry(
-        val state: RelatedPostsUiState,
-        val anchorCanonicalIndex: Int,
-    ) : RelatedFeedEntry
+    data class ShelfEntry(val state: RelatedPostsUiState) : RelatedFeedEntry
 }
 
 data class CanonicalFeedPosition(
@@ -78,10 +75,7 @@ fun buildRelatedFeedProjection(
     val entries = postEntries.toMutableList<RelatedFeedEntry>().apply {
         add(
             index = insertionIndex.coerceIn(0, size),
-            element = RelatedFeedEntry.ShelfEntry(
-                state = relatedState,
-                anchorCanonicalIndex = request.anchorCanonicalIndex,
-            ),
+            element = RelatedFeedEntry.ShelfEntry(state = relatedState),
         )
     }
     return RelatedFeedProjection(entries)

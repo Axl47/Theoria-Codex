@@ -11,6 +11,7 @@ import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
 import com.theoriacodex.app.codex.LibraryRead
 import com.theoriacodex.app.codex.codexLoad
+import com.theoriacodex.app.codex.retryingLibraryRead
 import com.theoriacodex.app.codex.CodexHeaderActions
 import com.theoriacodex.app.codex.CodexSmartMode
 import com.theoriacodex.app.codex.CodexUndoAnchors
@@ -155,7 +156,7 @@ private fun rememberSmartLibraryMembers(
     sortMode: CodexSortMode,
 ): SmartLibraryState {
     val repository = shell.data.codexRepository
-    val codices = rememberRetained("codices") { repository.observeCodices() }.value
+    val codices = rememberRetained("codices") { repository.observeCodices().retryingLibraryRead() }.value
     val read by rememberRetained(libraryViewerId(profileId), rememberCodexContentFlows()) { libraryFlow(repository, profileId) }
     val library = rememberLibraryPosts(profileId, (read as? LibraryRead.Ready)?.value, sortMode).takeIf { codices != null }
     val scope = remember(codices, profileId) { ProfileLibraryIds.libraryScope(profileId, codices.orEmpty().map(Codex::codexId)) }
