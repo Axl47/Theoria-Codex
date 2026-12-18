@@ -4,6 +4,7 @@
 
 ### Added
 
+- Hide watched in a creator page's Filters hides the posts you have already watched.
 - Choose the languages you read under Languages on the Extensions page. Get extensions shows them as your languages, and extensions you turn on from then on start with them on; the ones already on keep theirs.
 - Check on Wi-Fi only, under Check for updates in Settings, holds the background check for series, followed creators and saved searches until you are on an unmetered network.
 - Tap the left or right edge of a multi-page post to turn its page, as in series chapters. On moving pages a tap still shows or hides the controls.
@@ -50,6 +51,7 @@
 
 - With many downloaded chapters or posts, opening the Viewer right after launch no longer waits for the app to re-check every download, and the Offline total, Codex offline rings and Series download states show at once.
 - A feed standing still while its videos play now refreshes the screen 60 times a second instead of 120, so it does about half the drawing; touching the screen brings back the full rate at once, and videos play as before.
+- A long creator bio shows three lines with More, and Less once opened, as series descriptions do; a short one is no longer tappable.
 - Tapping a genre on a series page opens the results on top of it, so Back returns to the page where you left it.
 - On a slower connection, feed videos that scroll into view start a little sooner while the ones already on screen are still loading.
 - For You: after liking or saving many cards inside a focus, the Mix adds similar posts for the last three only, once you return to it, instead of for every one.
