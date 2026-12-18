@@ -10,6 +10,7 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.TwoStatePreference
 import com.theoriacodex.domain.series.ExtensionSetting
 import com.theoriacodex.domain.series.ExtensionSettingOption
+import java.io.IOException
 
 class SettingsHook(val preferences: () -> SharedPreferences, val setup: (PreferenceScreen) -> Unit)
 
@@ -29,7 +30,8 @@ class SourceSettings(private val context: Context, private val hook: SettingsHoo
             is ExtensionSetting.MultiChoice -> setting.values.takeIf { preference is MultiSelectListPreference }?.also { editor.putStringSet(key, it) }
         } ?: return false
         if (preference.onPreferenceChangeListener?.onPreferenceChange(preference, value) == false) return false
-        return editor.commit()
+        if (!editor.commit()) throw IOException("$key was not saved")
+        return true
     }
 
     private fun screen(): List<Preference> {

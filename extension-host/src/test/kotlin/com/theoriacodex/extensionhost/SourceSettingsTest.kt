@@ -11,9 +11,11 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import com.theoriacodex.domain.series.ExtensionSetting
 import com.theoriacodex.domain.series.ExtensionSettingOption
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,6 +60,19 @@ class SourceSettingsTest {
 
         assertTrue(store.getBoolean("nsfw", false))
         assertEquals(setOf("a"), store.getStringSet("ratings", null))
+    }
+
+    @Test
+    fun `a change the store could not write is reported (ADR 0319)`() {
+        val failing = object : SharedPreferences by store {
+            override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor by store.edit() {
+                override fun commit() = false
+            }
+        }
+        val settings = SourceSettings(context, SettingsHook({ failing }) { screen -> screen.addPreference(SwitchPreferenceCompat(screen.context).apply { key = "data" }) })
+        val data = settings.list().single() as ExtensionSetting.Toggle
+
+        assertThrows(IOException::class.java) { settings.change(data.copy(on = true)) }
     }
 
     @Test

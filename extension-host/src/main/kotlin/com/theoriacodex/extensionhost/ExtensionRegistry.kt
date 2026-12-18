@@ -18,6 +18,7 @@ import com.theoriacodex.domain.series.languagesFor
 import com.theoriacodex.domain.series.readingLanguagesOr
 import com.theoriacodex.domain.series.trusts
 import com.theoriacodex.sources.http.HostOutageTracker
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.Dispatchers
@@ -205,7 +206,7 @@ class ExtensionRegistry(
         return withSettingsBudget { budget ->
             val source = sources.firstOrNull { it.key.id == sourceId }
             val hook = source?.settings
-            if (hook != null) budget.run("${source.name} settings") { settings(hook).change(setting) }
+            if (hook != null) budget.run("${source.name} settings") { settings(hook).change(setting) }.onFailure { if (it is IOException) throw it }
             sources.mapNotNull { settingsOf(it, budget) }
         }
     }
