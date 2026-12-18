@@ -36,7 +36,6 @@ class PixivUgoiraExportTest {
     private val names = List(FRAMES) { "%06d.png".format(it) }
     private val colors = List(FRAMES) { 0xFF000000.toInt() or (it + 1) * 0x102030 }
     private val zip = buildZip(names.mapIndexed { index, name -> ZipPart(name, pngFrame(colors[index])) })
-    private val damaged by lazy { damagedAt(0) }
     private lateinit var context: Context
     private lateinit var provider: ExportProvider
 
@@ -142,19 +141,33 @@ class PixivUgoiraExportTest {
     }
 
     @Test
-    fun `a damaged saved copy fails its export without a request and is left as it is (ADR 0300)`() = runIo {
-        val offline = File(temp.newFolder(), "saved.zip").apply { writeBytes(damaged) }
-        writeUgoiraFrameMetadata(offline, names.map { UgoiraFrameSpec(it, delayMs = 50) })
-        val host = ScriptedMediaHost(zip)
-        val client = temp.fixtureClient(host = host, offlineArchiveLookup = { offline })
+    fun `a damaged saved copy exports from the downloaded archive and is left as it is (ADR 0300)`() = runIo {
+        for (index in listOf(0, FRAMES - 1)) {
+            val broken = damagedAt(index)
+            val offline = File(temp.newFolder(), "saved.zip").apply { writeBytes(broken) }
+            writeUgoiraFrameMetadata(offline, names.map { UgoiraFrameSpec(it, delayMs = 50) })
+            val host = ScriptedMediaHost(zip)
+            val client = PixivUgoiraClient(
+                credentialsProvider = FixedCredentialsProvider,
+                httpClient = UnusedHttpClient,
+                archiveDirectory = temp.newFolder(),
+                metadataFetcher = { _, _ -> fixtureMetadata(framesJson(*names.toTypedArray())) },
+                encode = { frames, descriptor, _ ->
+                    var count = 0
+                    frames { count++ }
+                    FileOutputStream(descriptor).apply { write(count); flush() }
+                },
+                offlineArchiveLookup = { offline },
+                downloadClient = host.client,
+            )
 
-        val failure = client.exportToMp4(context, "saved", "title", "marker-saved").exceptionOrNull()
-
-        assertTrue(failure is UgoiraArchiveDamaged)
-        assertEquals(0, host.requests.size)
-        assertEquals(0, provider.rowCount)
-        assertEquals(emptyList<File>(), privateExports())
-        assertTrue(damaged.contentEquals(offline.readBytes()))
+            assertTrue(client.exportToMp4(context, "saved-$index", "title", "marker-saved-$index").isSuccess)
+            assertEquals(1, host.wholeRequests)
+            assertEquals(1, provider.rowCount)
+            assertEquals(emptyList<File>(), privateExports())
+            assertTrue(broken.contentEquals(offline.readBytes()))
+            provider.clear()
+        }
     }
 
     @Test

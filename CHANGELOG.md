@@ -81,6 +81,7 @@
 
 ### Fixed
 
+- Saving a Pixiv animation as a video works when its offline copy is damaged: it downloads the animation again for the video instead of failing on every retry. The offline copy is left as it is.
 - Saving a Pixiv animation as a video no longer waits indefinitely on a very slow download: after two minutes it stops and says the animation took too long to download.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
