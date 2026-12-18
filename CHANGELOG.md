@@ -85,6 +85,7 @@
 - Closing the app just as you save an edited saved search no longer leaves the old search's new-post count on it.
 - Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
 - Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
+- With App Lock on, sharing a saved clip from its notification now asks for your fingerprint or screen lock first.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Videos in feeds go back to the higher quality the next time they start after you return to Wi-Fi, instead of staying on the data-saver version until scrolled away and reloaded.
