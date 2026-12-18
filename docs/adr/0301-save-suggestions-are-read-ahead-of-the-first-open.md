@@ -8,14 +8,16 @@ The first post opened after a start waited seconds for its Save suggestion. On a
 
 ## Decision
 
-- 3 s after the app's content is composed, and only while the app is on screen, the shell warms `SaveSuggestionSource`: the active profile's Library snapshot, cover candidates and relevance index are built once, with no post to rank.
+- The shell warms `SaveSuggestionSource` `SUGGESTION_WARM_DELAY_MS` after the app's content is composed, so the read stays clear of the first frame and the feed's start, and it starts only while the app is on screen.
+- Warming builds the active profile's Library snapshot and cover candidates, and the relevance index, with no post to rank. The index covers every profile's Codices (0296), so their posts are read too.
 - Both shared flows keep that last value after their upstream stops, so a first open answers from memory and a change made since is applied when the upstream restarts.
 - Warming only collects the flows the Viewer already uses. It adds no second read path.
-- Since a kept value can now answer the first open after a profile switch, `observe` emits only for the active profile: a tap on another profile's Codex would save there.
+- Since a kept value can answer the first open after a profile switch, `observe` emits only for the active profile: a tap on another profile's Codex would save there.
 
 ## Consequences
 
-- The active profile's decoded Library is in memory from the first seconds of every start, not from the first opened post. This narrows "nothing is read while nothing collects" in 0296.
+- What the relevance index and the suggestions keep is in memory from the first seconds of every start, not from the first opened post. A memory trim drops the snapshot holder of 0296 but not these kept values, and the first read after a return from the background holds two copies until the new one replaces the old.
+- A read already started when the app leaves the screen finishes.
 - A post opened before the delay ends still pays for the read; one opened while warming joins the read in progress.
 - For a short moment after a change made with no post open, a first open can show the ranking from before it, as a later open already could.
 

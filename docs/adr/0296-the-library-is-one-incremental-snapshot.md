@@ -14,12 +14,12 @@ Status: Accepted
 - The first build, more than 2,000 changed keys, or a journal that dropped entries (it holds 4,096) runs the full statement once instead.
 - Each new collector asks for a sync and receives only answers at least that new, so a one-shot reader never gets the replayed state from before its own write. A failed read is passed to the collectors and the next one reads again.
 - The Save suggestion reads the same snapshot: `codicesHolding` says which Codices hold a post, `lastSavedAtByCodex` orders recent saves, and `postsByCodex` is what relevance scores the active profile's Codices on.
-- Nothing is read while nothing collects. After its last collector leaves, the latest profile's snapshot stays in memory; it goes when another profile takes that place or `releaseMemoryCaches` runs.
+- The holder reads nothing while nothing collects. After its last collector leaves, the latest profile's snapshot stays in memory; it goes when another profile takes that place or `releaseMemoryCaches` runs. The Save suggestion collects once shortly after a start and keeps what it read ([0301](0301-save-suggestions-are-read-ahead-of-the-first-open.md)).
 
 ## Consequences
 
 - One profile's decoded Library stays in memory between visits, outside the cap [0013](0013-room-read-paths-and-projections.md) puts on retained posts.
-- Relevance also scores other profiles' Codices, because the full Save sheet can switch profile. Those keep their own read (`observeSavedLibrary`), so with Codices in several profiles the first suggestion still waits for that read.
+- Relevance also scores other profiles' Codices, because the full Save sheet can switch profile. Those keep their own read (`observeSavedLibrary`), which the warm-up of [0301](0301-save-suggestions-are-read-ahead-of-the-first-open.md) pays ahead of the first suggestion.
 - Android tells an app to trim each time it goes to the background, so the first Library view after returning from another app builds the snapshot again.
 - A post row written past `SharedPosts` would leave the snapshot stale, which is why an architecture check refuses it.
 - Memory and timings at 20,000 posts are not measured yet. Phone calibration adds them here.

@@ -14,7 +14,6 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.vision.LibraryScope
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -26,8 +25,10 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -81,7 +82,7 @@ class SaveSuggestionSourceTest {
         codices.ensureCodex("dogs", "Dogs")
         codices.addItem("cats", held)
         val shown = Channel<SaveSuggestions>(Channel.UNLIMITED)
-        val source = suggestions(codices, backgroundScope)
+        val source = suggestions(codices)
 
         backgroundScope.launch { source.observe(held, null, 2).collect(shown::send) }
 
@@ -96,7 +97,7 @@ class SaveSuggestionSourceTest {
         codices.ensureCodex(ids.last(), "theirs")
         val profileId = InMemorySettingsRepository().observeSettings().first().activeProfileId
         val posts = (1..6).map { testPost(sourcePostId = "p$it") }
-        val source = suggestions(codices, backgroundScope)
+        val source = suggestions(codices)
         val shown = posts.associateWith { post ->
             MutableStateFlow<Shown?>(null).also { latest ->
                 backgroundScope.launch {
@@ -123,9 +124,15 @@ class SaveSuggestionSourceTest {
     @Test fun `a warmed source answers the first open from memory, with no Library read left to wait for (ADR 0301)`() = runTest {
         val stored = InMemoryCodexRepository()
         var closed = false
+        val reading = MutableStateFlow(0)
         fun <T> gated(flow: Flow<T>): Flow<T> = flow {
             if (closed) awaitCancellation()
-            emitAll(flow)
+            reading.update { it + 1 }
+            try {
+                emitAll(flow)
+            } finally {
+                reading.update { it - 1 }
+            }
         }
         val codices = object : CodexRepository by stored {
             override fun observeCodices() = gated(stored.observeCodices())
@@ -133,11 +140,12 @@ class SaveSuggestionSourceTest {
         }
         stored.ensureCodex("cats", "Cats")
         stored.addItem("cats", testPost(sourcePostId = "cat", canonicalTags = listOf("cat")))
-        val source = suggestions(codices, backgroundScope)
+        val source = suggestions(codices)
 
         source.warm()
         advanceTimeBy(10_000)
         runCurrent()
+        awaitIdle(reading)
         closed = true
         val first = withContext(Dispatchers.Default) {
             withTimeoutOrNull(5_000) { source.observe(testPost(sourcePostId = "incoming", canonicalTags = listOf("cat")), null, 2).first() }
@@ -154,24 +162,32 @@ class SaveSuggestionSourceTest {
         settings.setActiveProfile(first)
         val released = CompletableDeferred<Unit>()
         var holding = false
+        val reading = MutableStateFlow(0)
         val codices = object : CodexRepository by stored {
             override fun observeLibrarySnapshot(scope: LibraryScope): Flow<LibrarySnapshot> = flow {
                 if (holding) released.await()
-                emitAll(stored.observeLibrarySnapshot(scope))
+                reading.update { it + 1 }
+                try {
+                    emitAll(stored.observeLibrarySnapshot(scope))
+                } finally {
+                    reading.update { it - 1 }
+                }
             }
         }
         val mine = ProfileLibraryIds.codex(first, "mine")
         val theirs = ProfileLibraryIds.codex(second, "theirs")
         stored.ensureCodex(mine, "Mine")
         stored.ensureCodex(theirs, "Theirs")
-        val collection = CodexCollectionSource(codices, folder.root, InMemoryCacheRepository())
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val collection = CodexCollectionSource(codices, folder.root, InMemoryCacheRepository(), dispatcher)
         val activeProfile = settings.observeSettings().map { it.activeProfileId }
-        val relevance = CodexSaveRelevanceLoader(codices, backgroundScope, observeLibrary = { collection.observeSavedLibrary(activeProfile, it) })
-        val source = SaveSuggestionSource(codices, settings, collection, relevance, SearchSaveMemory(), backgroundScope)
+        val relevance = CodexSaveRelevanceLoader(codices, backgroundScope, dispatcher, observeLibrary = { collection.observeSavedLibrary(activeProfile, it) })
+        val source = SaveSuggestionSource(codices, settings, collection, relevance, SearchSaveMemory(), backgroundScope, dispatcher)
 
         source.warm()
         advanceTimeBy(10_000)
         runCurrent()
+        awaitIdle(reading)
         holding = true
         settings.setActiveProfile(second)
         val shown = Channel<List<String>>(Channel.UNLIMITED)
@@ -189,7 +205,7 @@ class SaveSuggestionSourceTest {
         val ids = (1..3).map { "codex-$it" }.onEach { codices.ensureCodex(it, it) }
         val profileId = InMemorySettingsRepository().observeSettings().first().activeProfileId
         val posts = (1..4).map { testPost(sourcePostId = "p$it") }
-        val source = suggestions(codices, backgroundScope)
+        val source = suggestions(codices)
         val random = Random(301)
         val now = System.currentTimeMillis()
         var warming: Job? = null
@@ -231,10 +247,16 @@ class SaveSuggestionSourceTest {
         }
     }
 
-    private fun suggestions(codices: CodexRepository, scope: CoroutineScope): SaveSuggestionSource {
-        val collection = CodexCollectionSource(codices, folder.root, InMemoryCacheRepository())
-        val relevance = CodexSaveRelevanceLoader(codices, scope, observeLibrary = collection::observeSavedLibrary)
-        return SaveSuggestionSource(codices, InMemorySettingsRepository(), collection, relevance, SearchSaveMemory(), scope)
+    private fun TestScope.suggestions(codices: CodexRepository): SaveSuggestionSource {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val collection = CodexCollectionSource(codices, folder.root, InMemoryCacheRepository(), dispatcher)
+        val relevance = CodexSaveRelevanceLoader(codices, backgroundScope, dispatcher, observeLibrary = collection::observeSavedLibrary)
+        return SaveSuggestionSource(codices, InMemorySettingsRepository(), collection, relevance, SearchSaveMemory(), backgroundScope, dispatcher)
+    }
+
+    private suspend fun awaitIdle(reading: Flow<Int>) {
+        withContext(Dispatchers.Default) { withTimeoutOrNull(5_000) { reading.first { it == 0 } } }
+            ?: error("the warm-up's reads never stopped")
     }
 
     private data class Shown(val savedIn: String?, val targets: List<String>)

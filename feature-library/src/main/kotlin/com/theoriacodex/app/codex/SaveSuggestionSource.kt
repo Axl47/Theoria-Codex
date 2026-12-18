@@ -35,7 +35,7 @@ class SaveSuggestionSource(
     private val relevance: CodexSaveRelevanceLoader,
     private val searchSaves: SearchSaveMemory,
     scope: CoroutineScope,
-    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private val activeProfile = settings.observeSettings().map { it.activeProfileId }.distinctUntilChanged()
 
@@ -62,7 +62,7 @@ class SaveSuggestionSource(
             )
             val suggestion = { codex: Codex -> SaveSuggestion(codex.codexId, codex.name, library.covers[codex.codexId].orEmpty()) }
             SaveSuggestions(targets = ranked.suggestions.take(limit).map(suggestion), savedIn = ranked.savedIn?.let(suggestion))
-        }.filterNotNull().distinctUntilChanged()
+        }.flowOn(dispatcher).filterNotNull().distinctUntilChanged()
 
     private fun observeLibrary(
         codices: CodexRepository,
