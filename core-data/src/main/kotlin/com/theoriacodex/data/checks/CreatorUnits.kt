@@ -39,7 +39,7 @@ fun searchUnits(searches: List<SavedSearchEntry>, marks: Map<String, NewPostMark
     searches.map { search ->
         val own = marks[search.id] ?: NewPostMarks()
         CheckedUnit(
-            id = CheckUnitId("search:${search.id}"),
+            id = searchUnitId(search.id),
             kind = CheckUnitKind.SEARCH,
             title = search.name,
             unread = own.newPostCount,
@@ -51,3 +51,5 @@ fun searchUnits(searches: List<SavedSearchEntry>, marks: Map<String, NewPostMark
             members = listOf(CheckMember(search.id, null)),
         )
     }
+
+fun searchUnitId(id: String) = CheckUnitId("search:$id")
