@@ -4,6 +4,7 @@
 
 ### Added
 
+- Tap the left or right edge of a multi-page post to turn its page, as in series chapters. On moving pages a tap still shows or hides the controls.
 - Play next and Add to queue are in the post menu. Open Up next to change the order or remove posts. The Viewer thumbnails follow the queue, including posts from other sources. The queue lasts until the app closes.
 - Play in a Codex's actions, in a For You lane's menu, or when you hold a saved search, plays it hands-free: stills stay for five seconds, GIFs, animated WebP and ugoira loop for at least five seconds, and videos play through, every page of a multi-page post included. Anything that can't play is skipped, and it keeps going in picture-in-picture. Pausing, pressing the picture, swiping or Back stops it.
 - Holding a saved search's chip in Search offers Play too.

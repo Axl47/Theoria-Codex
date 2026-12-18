@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import androidx.test.core.app.ApplicationProvider
 import coil.Coil
 import coil.EventListener
@@ -38,6 +39,10 @@ internal fun installGatedLoader(width: Int, height: Int): () -> Unit {
         DrawableResult(image, false, DataSource.MEMORY)
     }
     return { gate.complete(Unit) }
+}
+
+internal fun installDrawableLoader(drawables: (String) -> Drawable) = installTestLoader(EventListener.NONE) { data ->
+    DrawableResult(drawables(data.toString()), false, DataSource.MEMORY)
 }
 
 internal fun installFailingLoader(): ImageLoadLog {

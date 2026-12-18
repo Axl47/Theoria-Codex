@@ -60,7 +60,7 @@ internal fun ViewerAnimatedWebPPlayer(
     modifier: Modifier = Modifier,
     mediaModifier: Modifier = Modifier,
     onLoading: () -> Unit,
-    onSuccess: () -> Unit,
+    onSuccess: (Drawable) -> Unit,
     onError: (Throwable) -> Unit,
     onStill: (Drawable) -> Unit,
     controls: ViewerRendererControls,
@@ -88,7 +88,7 @@ internal fun ViewerAnimatedWebPPlayer(
             onLoading = { onLoading() },
             onSuccess = {
                 if (state.loaded(it.result.drawable.unwrapWebPDrawable(), it.result.dataSource) == null) onStill(it.result.drawable)
-                onSuccess()
+                onSuccess(it.result.drawable)
             },
             onError = {
                 state.start?.finish(MediaFailure.OTHER)

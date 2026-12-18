@@ -62,7 +62,8 @@ internal fun viewerConfirmedTap(
     return action.takeUnless { it == ViewerTapAction.ToggleChrome && bound.chromeVisible != chromeVisibleNow }
 }
 
-internal fun viewerTapTurnable(series: ViewerSeries?): Boolean = series is ViewerSeries.Reading
+internal fun viewerTapTurnable(series: ViewerSeries?, shownPages: Int): Boolean =
+    series is ViewerSeries.Reading || (series == null && shownPages > 1)
 
 internal fun viewerPlaysMotion(post: Post, mediaIndex: Int, kind: ViewerMediaKind, media: ImageRef, session: ViewerImageSession): Boolean =
     session.moves(kind, media) || (mediaIndex == 0 && post.awaitsVideoStream)

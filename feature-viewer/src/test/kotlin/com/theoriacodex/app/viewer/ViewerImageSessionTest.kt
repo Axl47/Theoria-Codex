@@ -30,9 +30,10 @@ class ViewerImageSessionTest {
         assertEquals(true, session.moves(ViewerMediaKind.ANIMATED_WEBP, fallback))
     }
 
-    private class AnimatedDrawable : ColorDrawable(), Animatable {
-        override fun start() = Unit
-        override fun stop() = Unit
-        override fun isRunning() = true
-    }
+}
+
+internal class AnimatedDrawable : ColorDrawable(), Animatable {
+    override fun start() = Unit
+    override fun stop() = Unit
+    override fun isRunning() = true
 }

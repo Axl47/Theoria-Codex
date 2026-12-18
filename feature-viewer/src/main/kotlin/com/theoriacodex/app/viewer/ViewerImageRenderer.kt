@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
@@ -49,12 +50,12 @@ internal class ViewerImageSession {
     val loadedLocations = mutableSetOf<String>()
     val recoveryRequests = mutableSetOf<String>()
     val stills = mutableStateSetOf<ImageRef>()
-    val decodedMotion = mutableStateSetOf<ImageRef>()
+    private val shownMotion = mutableStateMapOf<ImageRef, Boolean>()
 
     fun isAnimated(kind: ViewerMediaKind, media: ImageRef): Boolean = kind.animated && media !in stills
 
     fun recordDecoded(media: ImageRef, drawable: Drawable) {
-        if (drawable is Animatable) decodedMotion += media
+        shownMotion[media] = drawable is Animatable
     }
 
     fun recordStill(media: ImageRef, drawable: Drawable) {
@@ -62,7 +63,7 @@ internal class ViewerImageSession {
         stills += media
     }
 
-    fun moves(kind: ViewerMediaKind, media: ImageRef): Boolean = isAnimated(kind, media) || media in decodedMotion
+    fun moves(kind: ViewerMediaKind, media: ImageRef): Boolean = shownMotion[media] ?: kind.animated
 }
 
 @Composable
@@ -108,7 +109,8 @@ internal fun ViewerImageRenderer(
                         contentDescription = post.title ?: post.id.sourcePostId,
                         modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
                         controls = controls, events = events,
-                        onLoading = { state.loading = true }, onSuccess = onReady, onError = onError,
+                        onLoading = { state.loading = true }, onError = onError,
+                        onSuccess = { imageSession.recordDecoded(media, it); onReady() },
                         onStill = { imageSession.recordStill(media, it); events.onDecodedStill() },
                     )
                 model != null -> {

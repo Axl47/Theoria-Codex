@@ -1,4 +1,4 @@
-# 0254. The reader turns pages by tapping its edges and offers the overview on one-page chapters
+# 0254. Still chapter and gallery pages turn by tapping their edges, and one-page chapters offer the overview
 
 Status: Accepted
 
@@ -8,20 +8,21 @@ Reading a series chapter in paged mode needed a swipe for every page (#317). A t
 
 ## Decision
 
-- **Where a tap turns.** `viewerTapAction` (pure) turns only for a still image on a series chapter (`viewerTapTurnable`), read left to right or right to left, never a feed post or gallery (feed media can upgrade from a still rendition to an animated one, which the motion check below does not follow; #862), a page known to be motion (video, GIF, animated, not yet confirmed still, or any image whose decoded drawable animates, including a fallback the animated-WebP player hands back as still; an unknown kind counts as still) or a vertical column. The outer columns of `viewerGestureColumn` turn toward their side (right to left swaps them); the centre toggles the controls. Every other case toggles the controls and never turns: the page is zoomed, the controls were visible when the finger went down, a second finger touched, the finger travelled at least the touch slop, or the down was inside the system back-gesture insets.
+- **Where a tap turns.** `viewerTapAction` (pure) turns only for a still image on a series chapter, or on a post outside a series that shows two or more resolved pages (`viewerTapTurnable` counts the pages on screen, never the declared count or the resolution state), read left to right or right to left, never a page known to be motion or a vertical column. Feed media can swap a still rendition for an animated one and back, so motion is the last decoded rendition's: every successful decode, the animated-WebP player's included, records whether its drawable animates (`ViewerImageSession.recordDecoded`). A page with no decode yet (video, GIF, or an image still loading) counts as motion when its kind is animated; an unknown kind counts as still. The verdict is apart from `ViewerImageSession.stills`, which only decides the timeline band and player. The outer columns of `viewerGestureColumn` turn toward their side (right to left swaps them); the centre toggles the controls. Every other case toggles the controls and never turns: the page is zoomed, the controls were visible when the finger went down, a second finger touched, the finger travelled at least the touch slop, or the down was inside the system back-gesture insets.
 - **Tracking.** `viewerTapTracking` is a non-consuming Initial-pass tracker that records each gesture's down position, farthest travel (a second finger counts as infinite), whether the controls were visible and the back-gesture insets, because `onPress` sees no motion and a diagonal flick stays unlocked and unconsumed. `detectTapGestures` still owns tap, double tap and long press, so a double tap zooms and a long press holds or opens info without turning. The tracker includes historical samples and the lift position. The turn binds the press to the confirmed tap (a press farther than the slop from it only toggles), re-checks that the page is still active, and does nothing when auto-hide already hid the controls a press began with; the tap fires only after the double-tap timeout.
-- **Same path as a swipe.** `ViewerSwipeController.turn` picks the target a swipe would and settles to it. At a chapter's last page the trailing tap does what a swipe does: the next chapter, or the limit feedback. TalkBack, where taps never toggle, gets "Next page" and "Previous page" custom actions on the active page wherever tap zones apply, and they call the same navigation whatever the controls show.
+- **Same path as a swipe.** `ViewerSwipeController.turn` picks the target a swipe would and settles to it. At the last page the trailing tap does what a swipe does: the next chapter or post, or the limit feedback. TalkBack, where taps never toggle, gets "Next page" and "Previous page" custom actions on the active page wherever tap zones apply, and they call the same navigation whatever the controls show.
 - **One-page overview.** `viewerOverviewAvailable` is the single predicate (more than one page, or a series chapter with exactly one resolved page and nothing pending) behind both the selection's `overviewAvailable` and the reducer's overview state, so the dock never shows an overview toggle that does nothing, and a one-page chapter can switch reading mode (ADR 0173).
 
 ## Consequences
 
-Reading with the controls hidden turns by tap; with them shown the first tap only hides them, so the first turn after a toggle costs one more tap. A tap turn lands a double-tap timeout after the lift. Two-page spreads, if added, must route through the same `turn` and spot tracking. Revisiting the edge width means `viewerGestureColumn`, which the seek and level gestures share. Chapter cards and missing-chapter numbers (#296) and tap turns in feed galleries (#862) were cut from this change after review and remain open.
+Reading with the controls hidden turns by tap; with them shown the first tap only hides them, so the first turn after a toggle costs one more tap. A tap turn lands a double-tap timeout after the lift. Two-page spreads, if added, must route through the same `turn` and spot tracking. Revisiting the edge width means `viewerGestureColumn`, which the seek and level gestures share. Chapter cards and missing-chapter numbers (#296) were cut from this change after review and remain open.
 
 ## Applies to
 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerTapZones.kt`: `viewerTapAction`, `ViewerTapTracker`, `viewerTapTracking`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaGestures.kt`: `viewerMediaGestures`, `mediaAccessibilityActions`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSwipeController.kt`: `turn`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerImageRenderer.kt`: `ViewerImageSession.recordDecoded`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerMediaOverview.kt`: `viewerOverviewAvailable`
 
 ## Guarded by
@@ -36,7 +37,9 @@ Reading with the controls hidden turns by tap; with them shown the first tap onl
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTapEdgeGesturesTest.kt`: `a move that first passes the touch slop on the lift does not turn (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTapZonesTest.kt`: `a press that is not the confirmed tap only toggles the chrome (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTapZonesTest.kt`: `a press that began with the chrome shown never shows it again (ADR 0254)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTurnOfferTest.kt`: `only a still Series chapter page offers tap and TalkBack turns (ADR 0254)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTurnOfferTest.kt`: `tap and TalkBack turns are offered on a still page of a chapter or a multi-page gallery (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerImageSessionTest.kt`: `a decoded animation counts as motion, including a fallback the animated player reports as still (ADR 0254)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTurnRenditionTest.kt`: `a still sample upgraded to an animation counts as moving (ADR 0254)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTurnRenditionTest.kt`: `an animated sample replaced by a still counts as still (ADR 0254)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerTapEdgeGesturesTest.kt`: `the chrome counts as shown for a tap while the timeline stage still lags behind it (ADR 0254)`
-- Left to prose: hardware behaviour (TalkBack announcements, the system back-gesture insets on a real device) and the emulator journey `SeriesReaderJourneyTest` (tap turn, chrome-shown tap, the one-page overview) run only on a device, where tests cannot carry a tag.
+- Left to prose: hardware behaviour (TalkBack announcements, the system back-gesture insets on a real device) and the emulator journeys `SeriesReaderJourneyTest` (tap turn, chrome-shown tap, the one-page overview) and `ViewerReadingModeJourneyTest` (tap turns in a feed gallery) run only on a device, where tests cannot carry a tag.
