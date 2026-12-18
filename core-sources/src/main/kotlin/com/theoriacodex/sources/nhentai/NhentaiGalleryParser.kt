@@ -1,7 +1,5 @@
 package com.theoriacodex.sources.nhentai
 
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -10,11 +8,12 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.common.asIntOrNull
 import com.theoriacodex.sources.common.asLongOrNull
 import com.theoriacodex.sources.common.asStringOrNull
-import com.theoriacodex.sources.common.elementsOrEmpty
 import com.theoriacodex.sources.common.optionalJsonArray
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.media.mimeFromFileExt
 import com.theoriacodex.sources.common.objects
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 internal fun parseNhentaiGallery(raw: JsonObject): Post? {
     val galleryId = raw.get("id").asLongOrNull()?.toString()
@@ -73,8 +72,8 @@ private fun parseNhentaiImages(raw: JsonObject, mediaId: String): NhentaiGallery
     val oldImages = raw.optionalJsonObject("images")
     val oldThumbnail = oldImages?.optionalJsonObject("thumbnail")
     val oldCover = oldImages?.optionalJsonObject("cover")
-    val oldPages = oldImages?.optionalJsonArray("pages").elementsOrEmpty()
-    val newPages = raw.optionalJsonArray("pages").elementsOrEmpty()
+    val oldPages = oldImages?.optionalJsonArray("pages").orEmpty()
+    val newPages = raw.optionalJsonArray("pages").orEmpty()
     val pages = (if (newPages.isNotEmpty()) newPages else oldPages).sortedWithPageNumber()
 
     val oldThumbExt = imageExtension(oldThumbnail?.get("t").asStringOrNull())
@@ -95,7 +94,7 @@ private fun parseNhentaiImages(raw: JsonObject, mediaId: String): NhentaiGallery
         localPath = null,
         mime = mimeFromFileExt(newCoverPath?.substringAfterLast('.') ?: oldCoverExt),
     )
-    val hasCover = raw.has("cover") || oldCover != null
+    val hasCover = "cover" in raw || oldCover != null
 
     val mediaRefs = when {
         pageRefs.isNotEmpty() && hasCover ->
@@ -120,7 +119,7 @@ private fun parseNhentaiImages(raw: JsonObject, mediaId: String): NhentaiGallery
         else -> null
     }
 
-    val size = pages.firstOrNull(JsonElement::isJsonObject)?.asJsonObject.imageSize()
+    val size = pages.firstNotNullOfOrNull { it as? JsonObject }.imageSize()
         ?: (raw.optionalJsonObject("cover") ?: oldCover).imageSize()
         ?: (raw.optionalJsonObject("thumbnail") ?: oldThumbnail).imageSize()
         ?: imageSize(raw.get("thumbnail_width"), raw.get("thumbnail_height"))
@@ -145,7 +144,7 @@ private fun imageSize(width: JsonElement?, height: JsonElement?): Pair<Int, Int>
 
 private fun parseNhentaiPages(pages: List<JsonElement>, mediaId: String): List<ImageRef> {
     return pages.mapIndexedNotNull { index, pageElement ->
-        val page = pageElement.takeIf(JsonElement::isJsonObject)?.asJsonObject ?: return@mapIndexedNotNull null
+        val page = pageElement as? JsonObject ?: return@mapIndexedNotNull null
         val path = page.get("path").asStringOrNull()
         val ext = imageExtension(path?.substringAfterLast('.') ?: page.get("t").asStringOrNull())
         val url = sourceImageUrl(NHENTAI_IMAGES_BASE, path)
@@ -190,8 +189,7 @@ private fun ParsedNhentaiTag.toPostTaxonomyTerm(): PostTaxonomyTerm {
 
 private fun List<JsonElement>.sortedWithPageNumber(): List<JsonElement> {
     return sortedWith(compareBy { element ->
-        element.takeIf(JsonElement::isJsonObject)
-            ?.asJsonObject
+        (element as? JsonObject)
             ?.get("number")
             .asIntOrNull()
             ?: Int.MAX_VALUE
