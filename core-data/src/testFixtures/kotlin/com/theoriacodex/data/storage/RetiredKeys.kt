@@ -1,17 +1,16 @@
 package com.theoriacodex.data.storage
 
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
-val RETIRED_SETTINGS_KEYS = setOf(
-    "viewerAutomaticTextTranslationEnabled", "viewerEnabledOcrLanguages", "scenarioPreset", "viewerAutoRotateVideos",
-)
+val RETIRED_STORED_SETTINGS_KEYS = setOf("scenarioPreset", "viewerAutoRotateVideos")
+
+val RETIRED_SETTINGS_KEYS = RETIRED_STORED_SETTINGS_KEYS + "viewerAutomaticTextTranslationEnabled" + "viewerEnabledOcrLanguages"
 
 val RETIRED_STATISTICS_KEYS = setOf("translatedPhraseCount", "translatedSourceCharacterCount")
 
-fun JsonElement.withoutRetiredKeys(): JsonElement = when (this) {
-    is JsonObject -> JsonObject((this - RETIRED_SETTINGS_KEYS - RETIRED_STATISTICS_KEYS).mapValues { it.value.withoutRetiredKeys() })
-    is JsonArray -> JsonArray(map { it.withoutRetiredKeys() })
-    else -> this
-}
+private val RETIRED_BY_SECTION = mapOf("settings" to RETIRED_SETTINGS_KEYS, "statistics" to RETIRED_STATISTICS_KEYS)
+
+fun JsonObject.withoutRetiredKeys(): JsonObject = JsonObject(
+    mapValues { (section, value) -> RETIRED_BY_SECTION[section]?.let { JsonObject(value.jsonObject - it) } ?: value },
+)

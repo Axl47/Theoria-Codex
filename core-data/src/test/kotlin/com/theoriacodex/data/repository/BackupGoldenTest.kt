@@ -73,7 +73,7 @@ class BackupGoldenTest {
 
     @Test fun `a backup written now is the document the Gson codec wrote (ADR 0024, 0033)`() {
         val golden = golden("backup-v2.json")
-        val written = DurableJson.parseToJsonElement(golden.decodeToString()).withoutRetiredKeys().jsonObject
+        val written = DurableJson.parseToJsonElement(golden.decodeToString()).jsonObject.withoutRetiredKeys()
         val settings = written.getValue("settings").jsonObject - "lastSelectedTabRoute"
         val statistics = written.getValue("statistics").jsonObject +
             listOf("readingMs", "animeMs").associateWith { JsonPrimitive(0L) }

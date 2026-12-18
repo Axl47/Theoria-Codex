@@ -17,9 +17,9 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -44,7 +44,7 @@ class SourceIdentityGoldenTest {
 
     private fun assertGolden(name: String, actual: String) {
         val expected = javaClass.classLoader.getResource("golden/source-identity/$name")?.readText()?.let { golden ->
-            val stored = DurableJson.parseToJsonElement(golden)
+            val stored = DurableJson.parseToJsonElement(golden).jsonObject
             assertEquals("$name is not the bytes its tree encodes to", golden, DurableJson.encodeToString(JsonElement.serializer(), stored))
             val current = stored.withoutRetiredKeys()
             assertNotEquals("$name lacks its retired keys", stored, current)
