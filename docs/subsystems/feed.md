@@ -61,8 +61,8 @@ A Triage deck:
   already shows from another site is left out. [0069](../adr/0069-feed-paging.md)
 - A picture hash comes from the card's own still preview within one shared listing wait; a late hash never reaches
   the listing that missed it, so no card on screen collapses. [0111](../adr/0111-picture-hashing.md)
-- Copies across sites are grouped in memory from hashes learned this session and never persisted; listed posts are
-  bounded, library and history posts stay for the session. [0125](../adr/0125-file-mirror-index.md)
+- Copies across sites are grouped in memory from hashes learned this session, never by a gallery's picture, and
+  never persisted; listed posts are bounded, library and history posts stay for the session. [0125](../adr/0125-file-mirror-index.md)
 - Automatic draining stops at a page bound; a saved place loads past it until the place is present or the source
   runs out. [0069](../adr/0069-feed-paging.md)
 - A page request is acknowledged only by its route owner's settled generation, never by repeated viewport

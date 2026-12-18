@@ -4,6 +4,8 @@ import com.theoriacodex.domain.model.PictureHashIndex
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.fileHash
+import com.theoriacodex.domain.model.isGallery
+import com.theoriacodex.domain.model.pictureToMatch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +19,8 @@ class FileMirrorIndex(private val maxListed: Int = MAX_LISTED_POSTS) {
     private val fileOf = HashMap<PostId, String>()
     private val pictureOf = HashMap<PostId, Long>()
     private val pictures = PictureHashIndex<PostId>()
+    private val galleryOf = HashMap<PostId, Boolean>()
+    private val storedPictures = HashMap<PostId, Long>()
     private val pinned = HashSet<PostId>()
     private val listed = LinkedHashSet<PostId>()
     private val mutableLinks = MutableStateFlow(0)
@@ -24,20 +28,31 @@ class FileMirrorIndex(private val maxListed: Int = MAX_LISTED_POSTS) {
     val links: StateFlow<Int> = mutableLinks.asStateFlow()
 
     fun learn(posts: Iterable<Post>, stored: Boolean = false) {
-        learnAll(posts.map { Triple(it.id, it.fileHash, it.pictureHash) }, stored)
+        learnAll { posts.fold(false) { changed, post -> learnPost(post, stored) or changed } }
     }
 
     fun learnPictures(hashes: Map<PostId, Long>) {
-        learnAll(hashes.map { (id, hash) -> Triple(id, null, hash) }, stored = true)
+        learnAll {
+            hashes.entries.fold(false) { changed, (id, hash) ->
+                storedPictures[id] = hash
+                (galleryOf[id] == false && learnOne(id, null, hash, stored = true)) or changed
+            }
+        }
     }
 
-    private fun learnAll(entries: List<Triple<PostId, String?, Long?>>, stored: Boolean) {
-        var changed = false
+    private fun learnAll(learning: () -> Boolean) {
+        var changed: Boolean
         synchronized(lock) {
-            for ((id, file, picture) in entries) changed = learnOne(id, file, picture, stored) or changed
+            changed = learning()
             while (listed.size > maxListed) changed = forget(listed.first()) or changed
         }
         if (changed) mutableLinks.update { it + 1 }
+    }
+
+    private fun learnPost(post: Post, stored: Boolean): Boolean {
+        galleryOf[post.id] = post.isGallery
+        val picture = if (post.isGallery) null else post.pictureHash ?: storedPictures[post.id]
+        return learnOne(post.id, post.fileHash, picture, stored)
     }
 
     private fun learnOne(id: PostId, file: String?, picture: Long?, stored: Boolean): Boolean {
@@ -59,6 +74,7 @@ class FileMirrorIndex(private val maxListed: Int = MAX_LISTED_POSTS) {
 
     private fun forget(id: PostId): Boolean {
         listed.remove(id)
+        galleryOf.remove(id)
         val group = groupOf.remove(id)?.apply { remove(id) }
         fileOf.remove(id)?.let { file ->
             val sharing = idsByFile.getValue(file)
@@ -90,7 +106,7 @@ class FileMirrorIndex(private val maxListed: Int = MAX_LISTED_POSTS) {
         val found = hashSetOf(post.id)
         groupOf[post.id]?.let(found::addAll)
         post.fileHash?.let(idsByFile::get)?.firstOrNull()?.let(groupOf::get)?.let(found::addAll)
-        post.pictureHash?.let { hash -> pictures.matches(hash).forEach { id -> groupOf[id]?.let(found::addAll) } }
+        post.pictureToMatch?.let { hash -> pictures.matches(hash).forEach { id -> groupOf[id]?.let(found::addAll) } }
         found
     }
 

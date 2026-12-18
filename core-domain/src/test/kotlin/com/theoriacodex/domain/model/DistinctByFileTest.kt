@@ -140,47 +140,44 @@ class DistinctByFileTest {
     }
 
     @Test
-    fun `single pictures still fold by picture across sources and under a gallery's card (ADR 0006)`() {
+    fun `single pictures still fold by picture across sources, and galleries by ID and file hash (ADR 0006)`() {
         val danbooru = post(SourceKey.DANBOORU, "1", picture = PICTURE)
         val gelbooru = post(SourceKey.GELBOORU, "2", picture = PICTURE xor 0b11L, pages = 1)
         val cover = gallery(SourceKey.NHENTAI, "3", PICTURE xor 0xF000L)
-        val coverRepost = post(SourceKey.RULE34XXX, "4", picture = PICTURE xor 0xF001L)
         val sameFileGallery = gallery(SourceKey.HITOMI, "5", PICTURE xor 0xFF00L).copy(contentHash = HASH_A)
         val sameFilePost = post(SourceKey.DANBOORU, "6", HASH_A)
 
-        val groups = listOf(danbooru, gelbooru, cover, coverRepost, sameFilePost, sameFileGallery).groupedByFile()
+        val groups = listOf(danbooru, gelbooru, cover, cover, sameFilePost, sameFileGallery).groupedByFile()
 
         assertEquals(listOf("1", "3", "6"), groups.kept.map { it.id.sourcePostId })
         assertEquals(setOf(gelbooru.id), groups.folded[danbooru.id])
-        assertEquals(setOf(coverRepost.id), groups.folded[cover.id])
         assertEquals(setOf(sameFileGallery.id), groups.folded[sameFilePost.id])
     }
 
     @Test
-    fun `a gallery never folds through a picture that folded under another card (ADR 0006)`() {
+    fun `a single picture of a shared cover joins no translation, so none can reach another through it (ADR 0006)`() {
         val english = gallery(SourceKey.NHENTAI, "1", PICTURE)
         val coverRepost = post(SourceKey.DANBOORU, "2", picture = PICTURE xor 0x0FL)
         val chinese = gallery(SourceKey.HITOMI, "3", PICTURE xor 0x0FL xor 0xF0L)
         val shownRepost = post(SourceKey.GELBOORU, "4", picture = PICTURE)
 
-        val groups = listOf(english, coverRepost, chinese).groupedByFile()
-
-        assertEquals(listOf(english, chinese), groups.kept)
-        assertEquals(setOf(coverRepost.id), groups.folded[english.id])
+        assertEquals(listOf(english, coverRepost, chinese), listOf(english, coverRepost, chinese).distinctByFile())
         assertEquals(listOf(shownRepost, english), listOf(shownRepost).plusDistinctFiles(listOf(english)))
+        assertEquals(listOf(english, shownRepost), listOf(english).plusDistinctFiles(listOf(shownRepost)))
     }
 
     @Test
     fun `a cached page folded under the old rule gets its hidden translations back on the next refresh (ADR 0006)`() {
         val english = gallery(SourceKey.NHENTAI, "1", PICTURE)
         val chinese = gallery(SourceKey.NHENTAI, "2", PICTURE xor 0b1L)
-        val coverRepost = post(SourceKey.DANBOORU, "3", picture = PICTURE xor 0b10L)
+        val repost = post(SourceKey.DANBOORU, "3", picture = PICTURE xor 0b10L)
+        val repostCopy = post(SourceKey.GELBOORU, "4", picture = PICTURE xor 0b11L)
         val cachedCards = listOf(english)
 
-        val refreshed = cachedCards.plusDistinctFiles(listOf(english, chinese, coverRepost))
+        val refreshed = cachedCards.plusDistinctFiles(listOf(english, chinese, repost, repostCopy))
 
-        assertEquals(listOf(english, chinese), refreshed)
-        assertEquals(refreshed, (cachedCards + chinese + coverRepost).distinctByFile())
+        assertEquals(listOf(english, chinese, repost), refreshed)
+        assertEquals(refreshed, (cachedCards + chinese + repost + repostCopy).distinctByFile())
     }
 
     private companion object {

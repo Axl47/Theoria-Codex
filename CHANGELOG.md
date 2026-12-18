@@ -92,7 +92,7 @@
 
 ### Fixed
 
-- Translations of one nhentai or Hitomi gallery that share a cover now each get their own card in Search, feeds and saved searches. Before, only one language showed. A gallery listed on both sites now shows twice, and a newly visible translation newer than what a saved search last found counts as new.
+- Translations of one nhentai or Hitomi gallery that share a cover each get their own card, and liking, saving or watching one no longer marks the others. A gallery listed on both sites now shows twice.
 - Opening or saving a saved video post again from search no longer replaces its saved video with the site's short preview clip.
 - Saving a video from the Viewer before its full version has loaded saves the full video, not the short preview clip some sites list in its place.
 - Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.

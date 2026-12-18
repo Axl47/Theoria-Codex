@@ -28,12 +28,14 @@ class NewPostMarksTest {
         assertEquals(1, seen.checked(listOf("d", "a"), 30L).newPostCount)
     }
 
-    @Test fun `a translation a fold used to hide counts as new only when newer than the last known post (ADR 0006)`() {
-        val folded = NewPostMarks().checked(listOf("nhentai:2", "nhentai:1"), 10L).seen()
-        val unfolded = folded.checked(listOf("nhentai:4", "nhentai:2", "nhentai:3", "nhentai:1"), 20L)
+    @Test fun `a translation a fold used to hide counts as new only when newer than the newest post its site already listed (ADR 0006)`() {
+        val site: (String) -> String = { it.substringBefore(':') }
+        val page = listOf("nhentai:4", "nhentai:2", "nhentai:3", "nhentai:1")
+        val folded = NewPostMarks().checked(listOf("nhentai:2", "nhentai:1"), 10L, sourceOf = site).seen()
+        val unfolded = folded.checked(page, 20L, sourceOf = site)
         assertEquals(listOf("nhentai:4"), unfolded.newPostIds)
         assertEquals(folded.seenPostIds, unfolded.seenPostIds)
-        assertEquals(0, unfolded.seen().checked(listOf("nhentai:4", "nhentai:2", "nhentai:3", "nhentai:1"), 30L).newPostCount)
+        assertEquals(0, unfolded.seen().checked(page, 30L, sourceOf = site).newPostCount)
     }
 
     @Test fun `seen posts still in the latest check stay seen however far back they were seen (ADR 0019)`() {
