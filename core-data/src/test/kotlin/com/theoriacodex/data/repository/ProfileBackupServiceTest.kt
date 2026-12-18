@@ -235,7 +235,6 @@ class ProfileBackupServiceTest {
         assertEquals(1, result.collectionsAdded)
         assertEquals(existing.activeProfileId, settings.activeProfileId)
         assertEquals(existing.cache, settings.cache)
-        assertEquals(existing.codexLibrarySort, settings.codexLibrarySort)
         assertEquals(existing.seriesDeleteAfterReading, settings.seriesDeleteAfterReading)
         assertEquals(existing.recommendationProfiles, settings.recommendationProfiles)
         val imported = harness.store.library
@@ -301,14 +300,6 @@ class ProfileBackupServiceTest {
         assertEquals(1L, first.watchedByTag[StatisticsTagKey(SourceKey.PIXIV, "cat")])
         restoring.restore(exported)
         assertEquals(first, target.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first())
-    }
-
-    @Test fun `global preferences are restored only when explicitly requested (ADR 0025)`() = runTest {
-        val harness = harness()
-        harness.service.restore(codec.encode(backup()), applyPreferences = true)
-        val settings = harness.settings.observeSettings().first()
-        assertEquals(CodexLibrarySort.NEWEST, settings.codexLibrarySort)
-        assertEquals("profile-main", settings.activeProfileId)
     }
 
     @Test fun `canonical booru post links survive while arbitrary credential queries do not (ADR 0023)`() {

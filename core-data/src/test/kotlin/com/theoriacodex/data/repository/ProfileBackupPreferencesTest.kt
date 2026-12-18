@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import java.lang.reflect.Modifier
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -14,13 +15,25 @@ class ProfileBackupPreferencesTest {
 
     private val preferences = SettingToggles.all.map { toggle ->
         Preference(toggle.id, toggle.read) { toggle.write(it, !toggle.read(it)) }
-    } + SettingChoices.all.map { it.asPreference() }
+    } + SettingChoices.all.map { it.asPreference() } + listOf(
+        Preference("library-sort", { it.codexLibrarySort }) { it.copy(codexLibrarySort = CodexLibrarySort.NEWEST) },
+        Preference("enabled-sources", { it.runtime.enabledSources }) {
+            it.copy(runtime = it.runtime.copy(enabledSources = it.runtime.enabledSources.drop(1).toSet()))
+        },
+    )
+
+    private val notPreferences = setOf(
+        "followedCreators", "creatorAliases", "recommendationProfiles", "activeProfileId",
+        "forYouBlacklistByProfile", "favoriteTagsByProfile", "providerHealth",
+    )
+
+    private val fields = AppSettings::class.java.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }.onEach { it.isAccessible = true }
 
     private fun <T> SettingChoice<T>.asPreference() = Preference(id, read) { settings ->
         write(settings, options.first { it != read(settings) })
     }
 
-    @Test fun `every global preference in Settings is restored when asked and kept otherwise (ADR 0025)`() = runTest {
+    @Test fun `every global preference is restored when asked and kept otherwise (ADR 0025)`() = runTest {
         for (preference in preferences) {
             val exported = device(preference.changed(AppSettings())).service.export()
 
@@ -36,6 +49,16 @@ class ProfileBackupPreferencesTest {
     }
 
     private suspend fun device(initial: AppSettings) = Device().also { it.settings.updateSettings { initial } }
+
+    @Test fun `every settings field is either profile data or a preference the restore test changes (ADR 0025)`() {
+        val defaults = AppSettings()
+        val changed = preferences.flatMap { preference ->
+            val after = preference.changed(defaults)
+            fields.filter { it.get(defaults) != it.get(after) }.map { it.name }
+        }.toSet()
+
+        assertEquals(fields.map { it.name }.toSet() - notPreferences, changed)
+    }
 
     private inner class Device {
         private val directory = temporary.newFolder()
