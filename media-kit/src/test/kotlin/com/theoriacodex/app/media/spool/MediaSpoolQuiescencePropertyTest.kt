@@ -68,7 +68,7 @@ class MediaSpoolQuiescencePropertyTest {
     }
 }
 
-private enum class Steered { SKIPPED_BUSY_OP_OVER_BUDGET, REOPEN_AFTER_DRAIN_GAVE_UP, REOPEN_AFTER_FAILED_DELETE, REOPEN_ACROSS_BACKWARD_CLOCK }
+private enum class Steered { SKIPPED_BUSY_OP_OVER_BUDGET, REOPEN_WHILE_THE_OLD_DRIVER_RAN, REOPEN_AFTER_FAILED_DELETE, REOPEN_ACROSS_BACKWARD_CLOCK }
 
 private class QuiescenceScript(private val seed: Int, private val directory: File) {
     private val random = Random(seed)
@@ -137,7 +137,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             assertSettled(previous, current)
             val reached = setOfNotNull(
                 Steered.SKIPPED_BUSY_OP_OVER_BUDGET.takeIf { steered },
-                Steered.REOPEN_AFTER_DRAIN_GAVE_UP.takeIf { reopenAfterADrainGaveUp() },
+                Steered.REOPEN_WHILE_THE_OLD_DRIVER_RAN.takeIf { reopenWhileTheOldDriverRan() },
                 Steered.REOPEN_AFTER_FAILED_DELETE.takeIf { reopenAfterAFailedDelete() },
                 Steered.REOPEN_ACROSS_BACKWARD_CLOCK.takeIf { reopenAcrossABackwardClock() },
             )
@@ -149,7 +149,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
         }
     }
 
-    private suspend fun reopenAfterADrainGaveUp(): Boolean {
+    private suspend fun reopenWhileTheOldDriverRan(): Boolean {
         val request = requests.random(random)
         spool.markCurrent(setOf(request.key))
         spool.clear()
@@ -173,7 +173,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
                 until { lease.view.outcome == SpoolOutcome.Complete }
                 (lease.entry to lease.view.transferId) to lease.entry.transfer
             }
-            val gaveUp = driver?.isCompleted == false
+            val stillRunning = driver?.isCompleted == false
             val attached = CompletableDeferred<Unit>()
             val reopening = scope.async {
                 spool.open(request, AdmissionRole.ACTIVE) { lease ->
@@ -187,7 +187,7 @@ private class QuiescenceScript(private val seed: Int, private val directory: Fil
             publish.countDown()
             val reopened = reopening.await()
             quiesce()
-            return gaveUp && reopened == served
+            return stillRunning && reopened == served
         } finally {
             ending.countDown()
             publish.countDown()

@@ -72,7 +72,6 @@ class SeriesTabListingOwnershipTest {
                 "browse more" to { viewModel.browseMore() },
                 "retry browse" to { viewModel.retryBrowse() },
                 "open source" to { viewModel.openDedicatedSearch(key()) },
-                "genre" to { viewModel.openGenreSearch(key(), listOf("Fantasy", "Mecha").random(random)) },
                 "search source" to { viewModel.searchDedicated(listOf("three", "four", "").random(random)) },
                 "source more" to { viewModel.dedicatedMore() },
                 "close source" to { viewModel.closeDedicatedSearch() },

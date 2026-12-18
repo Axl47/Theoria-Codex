@@ -46,7 +46,7 @@ internal fun SettingsSearchField(query: String, onQuery: (String) -> Unit, onBac
 }
 
 @Composable
-internal fun SettingsFeatures.SettingsSearchResults(
+internal fun SettingsHost.SettingsSearchResults(
     query: String,
     state: SettingsUiState,
     onAction: (SettingsAction) -> Unit,
@@ -55,7 +55,7 @@ internal fun SettingsFeatures.SettingsSearchResults(
     val entries = searchSettingEntries(state.settings, hiddenSettings(), onAction) { binding ->
         when (binding) {
             is SettingBinding.Settings -> onAction(SettingsAction.OpenPage(binding.page, binding.sheet))
-            SettingBinding.Extensions -> onOpenExtensions?.invoke()
+            SettingBinding.Extensions -> series?.onOpenExtensions?.invoke()
             SettingBinding.WhatsNew -> onAction(SettingsAction.OpenChangelog)
             is SettingBinding.HomeControl, SettingBinding.Switch, SettingBinding.HiddenTags, SettingBinding.InViewer, SettingBinding.InSearch -> Unit
         }
@@ -78,16 +78,16 @@ internal fun SettingsFeatures.SettingsSearchResults(
     }
 }
 
-private fun SettingsFeatures.hiddenSettings() = setOfNotNull(
+private fun SettingsHost.hiddenSettings() = setOfNotNull(
     SettingDestinations.Home.id,
     SettingDestinations.AppLock.id.takeIf { appLock == null },
     SettingDestinations.HiddenTags.id,
     SettingDestinations.Sites.id.takeIf { sites == null },
     SettingDestinations.PictureTags.id.takeIf { pictures == null },
     SettingDestinations.Backup.id.takeIf { backup == null },
-    SettingDestinations.Diagnostics.id.takeUnless { showDiagnostics },
-    SettingDestinations.Extensions.id.takeIf { onOpenExtensions == null },
-    SettingToggles.SeriesDeleteAfterReading.id.takeUnless { showSeries },
+    SettingDestinations.Diagnostics.id.takeIf { diagnostics == null },
+    SettingDestinations.Extensions.id.takeIf { series == null },
+    SettingToggles.SeriesDeleteAfterReading.id.takeIf { series == null },
 )
 
 @Composable

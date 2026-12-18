@@ -119,6 +119,7 @@ private fun SavedLibraryDestination(shell: TheoriaShell, header: LibrarySectionH
         onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
         onOpenViewer = shell::openCodexViewer,
         onOpenCodexActions = shell.overlays::openCollectionActions,
+        onMoreLike = shell::moreLikeCodex,
         resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
         onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
         header = { Box(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { header { InboxButton { inboxOpen = true } } } },

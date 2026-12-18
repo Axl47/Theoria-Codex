@@ -37,6 +37,7 @@ data class ExtensionsState(
     val addRepo: AddRepo? = null,
     val sourcesOff: Map<SourceKey, SourceOff> = emptyMap(),
     val repoAlreadyAdded: Boolean = false,
+    val readingLanguages: Set<String>? = null,
 ) {
     val updates: List<RepoExtension> get() = listing?.extensions.orEmpty().filter { it.status == RepoExtension.Status.UPDATE }
 }
@@ -55,6 +56,7 @@ class ExtensionsViewModel(
     init {
         initialRepoUrl?.trim()?.takeIf(String::isNotEmpty)?.let(::offerLinkedRepo)
         var linkedExtension = entryExtension
+        viewModelScope.launch { showReadingLanguages() }
         viewModelScope.launch {
             extensions.revision.collect {
                 val installed = extensions.installed()
@@ -107,6 +109,18 @@ class ExtensionsViewModel(
             show(extensions.setLanguage(id, language, on))
             showSettings(id) { extensions.settings(id) }
         }
+    }
+
+    fun chooseReadingLanguages(languages: Set<String>) {
+        viewModelScope.launch {
+            extensions.setReadingLanguages(languages)
+            showReadingLanguages()
+        }
+    }
+
+    private suspend fun showReadingLanguages() {
+        val saved = extensions.readingLanguages()
+        mutableState.update { it.copy(readingLanguages = saved) }
     }
 
     fun open(id: String?) {

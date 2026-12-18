@@ -200,7 +200,7 @@ class ViewerGifLateRejectionTest {
 
     private fun playIntoTheDamagedFrame(vararg paths: String) {
         clockRuns = false
-        viewerGifRenderThread().execute { firstDraw.await() }
+        players.holdDraws(firstDraw)
         host(*paths)
         stepUntil("the damaged GIF never finished downloading") { players.alive().any { it.timeline.value?.settled == true } }
         repeat(HELD_FRAMES) {
