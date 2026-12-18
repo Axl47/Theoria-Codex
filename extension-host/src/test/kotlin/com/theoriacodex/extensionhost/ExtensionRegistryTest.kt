@@ -560,13 +560,15 @@ class ExtensionRegistryTest {
     }
 
     @Test
-    fun `a source setting that could not be written reaches the caller (ADR 0319)`() {
-        sourcesOf = { listOf(ConfigurableStub {}) }
-        val registry = registry { throw IOException("No space left on device") }
-        runBlocking { registry.setOn("/a.apk", "key-1", true) }
+    fun `a source setting change that failed in any way reaches the caller as not saved (ADR 0319)`() {
+        listOf(IOException("No space left on device"), IllegalStateException("Broken listener")).forEach { failure ->
+            sourcesOf = { listOf(ConfigurableStub {}) }
+            val registry = registry { throw failure }
+            runBlocking { registry.setOn("/a.apk", "key-1", true) }
 
-        assertThrows(IOException::class.java) {
-            runBlocking { registry.change("/a.apk", "custom_mihon_7", ExtensionSetting.Toggle("k", "", null, enabled = true, on = true)) }
+            assertThrows(IOException::class.java) {
+                runBlocking { registry.change("/a.apk", "custom_mihon_7", ExtensionSetting.Toggle("k", "", null, enabled = true, on = true)) }
+            }
         }
     }
 

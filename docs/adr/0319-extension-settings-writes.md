@@ -26,10 +26,11 @@ coroutine or, for a source setting, was discarded while the setting kept its new
   the shown value again before it throws `IOException`.
   `ExtensionRegistry.change` passes that one failure to its caller; an `IOException` from the extension's own change
   listener is passed on the same way, since that change was not saved either, and a change that runs past its time
-  limit is reported as not saved too. Anything else an extension throws stays a skipped setting
+  limit or fails in any other way is reported as not saved too; a listing still skips a source that fails
   ([0060](0060-extension-isolation-and-failures.md)). The change and the listing after it each get their own time
   limit, so a slow change never leaves the page without the extension's settings. After a change that was not saved,
-  the page lists the settings again, so a change that finished just past its limit shows what was kept.
+  the page lists the settings again, so a change that finished just past its limit shows what was kept; a source that
+  re-listing cannot read keeps what the page showed. After a saved change the page shows the fresh listing as it is.
   `ExtensionCatalog.uninstall` removes the trust before deleting the file, so a failed write leaves the extension
   installed and on; a file it cannot delete leaves it installed and off, and says so.
 
@@ -57,6 +58,6 @@ shown value again, so it keeps what it saw until the app restarts.
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/ExtensionsViewModelTest.kt`: `every extension setting that fails to save says so once (ADR 0319)`, `leaving the page while a setting waits to be written still writes it (ADR 0319)`, `a source setting that fails to save shows what the extension kept (ADR 0319)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/SourceSettingsTest.kt`: `a change the store could not write is reported and not kept (ADR 0319)`, `a change a listener saved itself but the store could not write is reported and not kept (ADR 0319)`, `a listener that took a change the store could not write is told the shown value again (ADR 0319)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistrySettingsTest.kt`: `a source setting change that runs past its time is reported as not saved (ADR 0319)`, `a change that used most of the time still lists the extension's settings afterwards (ADR 0319)`
-- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryTest.kt`: `a source setting that could not be written reaches the caller (ADR 0319)`
+- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryTest.kt`: `a source setting change that failed in any way reaches the caller as not saved (ADR 0319)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionCatalogTest.kt`: `an uninstall whose choice cannot be written keeps the extension and says so (ADR 0319)`, `an uninstall that cannot delete the file says so (ADR 0319)`
 - `app/src/androidTest/java/com/theoriacodex/app/series/ExtensionSettingWriteDeviceTest.kt`: `turningOnAnExtensionTheDiskRefusesSaysSoAndLeavesItOff_adr_0319`

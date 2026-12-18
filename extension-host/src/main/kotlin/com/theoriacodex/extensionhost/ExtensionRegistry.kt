@@ -208,8 +208,9 @@ class ExtensionRegistry(
         return settingsLocked {
             if (hook != null) {
                 when (val failure = limited("${source.name} settings", limitMs) { settings(hook).change(setting) }.exceptionOrNull()) {
+                    null -> Unit
                     is IOException -> throw failure
-                    is TimeoutException -> throw IOException("${source.name} settings did not answer in time", failure)
+                    else -> throw IOException("${source.name} settings were not saved", failure)
                 }
             }
             listSettings(sources)
