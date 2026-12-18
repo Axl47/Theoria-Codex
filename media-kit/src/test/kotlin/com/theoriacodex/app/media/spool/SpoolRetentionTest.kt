@@ -42,7 +42,8 @@ class SpoolRetentionTest {
 
         assertEquals(emptyList<Int>(), evicted(held(files = 256, bytes = 2 * MIB)))
         assertEquals(listOf(0), evicted(held(files = 257, bytes = 1)))
-        assertEquals(listOf(0), evicted(held(files = 9, bytes = 64 * MIB)))
+        assertEquals(emptyList<Int>(), evicted(held(files = 8, bytes = 64 * MIB)))
+        assertEquals(listOf(0), evicted(held(files = 8, bytes = 64 * MIB) + SpoolUsage(8, 1, retained = false, lastUsed = 8)))
     }
 
     private fun complete(length: Long): SpoolState = SpoolState.complete(length, policy)
