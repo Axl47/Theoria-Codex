@@ -1,6 +1,8 @@
 package com.theoriacodex.app.viewer
 
 import android.content.Context
+import android.graphics.drawable.Animatable
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -17,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,7 +31,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.graphics.drawable.Animatable
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.memory.MemoryCache
@@ -65,7 +68,7 @@ internal fun ViewerImageRenderer(
     imageSession: ViewerImageSession,
     onImageRecovery: ((Post, ImageRef) -> Unit)?,
     onPainted: ((Size) -> Unit)? = null,
-    onDecodedMotion: (Boolean) -> Unit = {},
+    onDecodedMotion: (Boolean?) -> Unit = {},
     spinnerModifier: Modifier = Modifier,
     fillWidth: Boolean = false,
 ) {
@@ -90,24 +93,27 @@ internal fun ViewerImageRenderer(
         if (!state.visible) ViewerLoadingPreview(post, media, mediaModifier)
         key(generation) {
             when {
-                animated && location != null ->
+                animated && location != null -> {
+                    val decoded = rememberDecodedMotion(key, onDecodedMotion)
                     ViewerAnimatedWebPPlayer(
                         sourceKey = post.id.source, location = location,
                         contentDescription = post.title ?: post.id.sourcePostId,
                         modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
                         controls = controls, events = events,
                         onLoading = { state.loading = true }, onError = onError,
-                        onSuccess = { onDecodedMotion(it is Animatable); onReady() },
+                        onSuccess = { decoded(it); onReady() },
                         onStill = { imageSession.stills += media; events.onDecodedStill() },
                     )
+                }
                 model != null -> {
+                    val decoded = rememberDecodedMotion(key, onDecodedMotion)
                     AsyncImage(
                         model = model, contentDescription = post.title ?: post.id.sourcePostId,
                         modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
                         onLoading = { state.loading = true },
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
-                            onDecodedMotion(it.result.drawable is Animatable)
+                            decoded(it.result.drawable)
                             onPainted?.invoke(it.painter.intrinsicSize)
                             onReady()
                         },
@@ -123,6 +129,17 @@ internal fun ViewerImageRenderer(
             }
         }
     }
+}
+
+@Composable
+private fun rememberDecodedMotion(key: ViewerMediaKey, onDecodedMotion: (Boolean?) -> Unit): (Drawable) -> Unit {
+    var moves by remember(key.toString()) { mutableStateOf<Boolean?>(null) }
+    val report by rememberUpdatedState(onDecodedMotion)
+    DisposableEffect(moves) {
+        report(moves)
+        onDispose { report(null) }
+    }
+    return { moves = it is Animatable }
 }
 
 private class ViewerImageState {

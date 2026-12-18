@@ -57,6 +57,14 @@ internal class ViewerTurnRenditionTest(private val mime: String) {
         assertTurnsOffered(animatedKind)
     }
 
+    @Test fun `a type that arrives for the shown picture keeps its motion verdict (ADR 0254)`() {
+        page.value = ImageRef("https://example.test/picture", null, null)
+        show(sample = AnimatedDrawable(), full = AnimatedDrawable())
+        assertTurnsOffered(false)
+        page.value = page.value.copy(mime = mime)
+        assertTurnsOffered(false)
+    }
+
     @Test fun `a still cover resolved into a GIF drops the cover's verdict (ADR 0254)`() {
         show(sample = ColorDrawable(), full = ColorDrawable())
         assertTurnsOffered(true)
