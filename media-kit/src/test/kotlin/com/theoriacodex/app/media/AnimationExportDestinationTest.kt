@@ -229,7 +229,7 @@ class AnimationExportDestinationTest {
         val backend = AndroidPostDownloadBackend(context, readSettings = { anyNetwork },
             mediaLookup = { MediaLookupSources.None }, resolvePost = { post }, exportAnimation = { _, _ -> Result.failure(AnimationDownloadTimedOut()) })
         val failure = runCatching { backend.prepare(PostDownloadRequest(post, marker = marker)) }.exceptionOrNull()
-        assertEquals("The animation took too long to download.", failure?.message)
+        assertEquals("The animation stopped downloading.", failure?.message)
     }
 
     private fun startedOutput(fd: FileDescriptor): UgoiraMuxerOutput {

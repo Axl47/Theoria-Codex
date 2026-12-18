@@ -10,6 +10,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
+import com.theoriacodex.app.codex.LibraryRead
+import com.theoriacodex.app.codex.codexLoad
+import com.theoriacodex.app.codex.libraryReads
 import com.theoriacodex.app.codex.LibrarySearchHeader
 import com.theoriacodex.app.codex.PhraseSearch
 import com.theoriacodex.app.codex.rememberRankedPosts
@@ -63,8 +66,9 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
     val libraryId = libraryViewerId(profileId)
     val fabRestoreState = shell.feedFabRestoreRegistry.state(libraryId) ?: return
     val sortMode = librarySort(fabRestoreState)
-    val rows by rememberRetained(libraryId, rememberCodexContentFlows()) { libraryFlow(shell.data.codexRepository, profileId) }
-    val stored = rememberLibraryPosts(profileId, rows, sortMode)
+    val read by rememberRetained(libraryId, rememberCodexContentFlows()) { libraryFlow(shell.data.codexRepository, profileId) }
+    val failed = read == LibraryRead.Failed
+    val stored = rememberLibraryPosts(profileId, (read as? LibraryRead.Ready)?.value, sortMode)
     val durationOwner = viewModel<MediaDurationRouteViewModel>(
         key = "library-duration-$profileId",
         factory = MediaDurationRouteViewModel.factory(shell.features.mediaDurationCoordinator, libraryId),
@@ -79,8 +83,8 @@ private fun LibrarySearchContent(shell: TheoriaShell, entry: NavBackStackEntry, 
     CodexDetailScreen(
         codexId = libraryId,
         codexName = "Library",
-        customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size, feedPosts != null, phraseSearch.notSearched) { shell.navController.popBackStack() } },
-        loading = posts == null,
+        customHeader = { feed, _ -> LibrarySearchHeader(feed, posts.orEmpty().size.takeUnless { failed }, feedPosts != null, phraseSearch.notSearched) { shell.navController.popBackStack() } },
+        load = read.codexLoad(pending = posts == null),
         posts = posts.orEmpty(),
         sortMode = sortMode,
         availableSources = available,
@@ -125,11 +129,12 @@ internal const val LIBRARY_VIEWER_PREFIX = "library:"
 internal fun libraryViewerId(profileId: String): String = "$LIBRARY_VIEWER_PREFIX$profileId"
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun libraryFlow(repository: CodexRepository, profileId: String): Flow<List<LibraryPost>> =
+internal fun libraryFlow(repository: CodexRepository, profileId: String): Flow<LibraryRead<List<LibraryPost>>> =
     repository.observeCodices()
         .map { codices -> ProfileLibraryIds.libraryScope(profileId, codices.map { it.codexId }) }
         .distinctUntilChanged()
         .flatMapLatest(repository::observeLibrary)
+        .libraryReads()
 
 internal fun librarySort(restore: FeedFabRestoreState): CodexSortMode =
     restore.sortMode?.let { encoded -> CodexSortMode.entries.firstOrNull { it.name == encoded } }?.takeUnless { it.usesUsage }

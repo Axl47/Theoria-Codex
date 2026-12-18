@@ -227,7 +227,7 @@ class StatisticsRepositoriesTest {
         SearchedTagKey(source, SearchTerm(value, facet, namespace))
 
     private fun query(mode: QueryMode, vararg include: SearchTerm) =
-        Query(mode, include.toList(), emptyList(), SortMode.NEWEST, dateRange = null, minScore = null)
+        Query(mode, include.toList(), emptyList(), SortMode.NEWEST, dateRange = null)
 
     private companion object {
         const val MAIN = DEFAULT_MAIN_PROFILE_ID

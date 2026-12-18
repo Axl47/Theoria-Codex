@@ -171,12 +171,12 @@ class PixivUgoiraExportTest {
     }
 
     @Test
-    fun `an export that waits too long for its archive fails without a destination (ADR 0300)`() = runIo {
+    fun `an export whose download stops sending fails without a destination (ADR 0300)`() = runIo {
         val host = ScriptedMediaHost(zip).apply {
             holdWholeAfter = 16
             holdRanges = true
         }
-        val client = temp.fixtureClient(host = host, frames = framesJson(*names.toTypedArray()), completeTimeoutMs = 300)
+        val client = temp.fixtureClient(host = host, frames = framesJson(*names.toTypedArray()), idleTimeoutMs = 300)
 
         val failure = client.exportToMp4(context, "slow", "title", "marker-slow").exceptionOrNull()
 
@@ -186,7 +186,32 @@ class PixivUgoiraExportTest {
     }
 
     @Test
-    fun `encoding a damaged cached archive does not use up the new download's wait (ADR 0300)`() = runIo {
+    fun `an archive that keeps arriving slowly finishes a warm, an offline copy and an export past the idle bound (ADR 0239)`() = runIo {
+        val padded = buildZip(names.mapIndexed { index, name -> ZipPart(name, pngFrame(colors[index]) + Random(index).nextBytes(FRAME_PADDING)) })
+        fun slowClient() = PixivUgoiraClient(
+            credentialsProvider = FixedCredentialsProvider,
+            httpClient = UnusedHttpClient,
+            archiveDirectory = temp.newFolder(),
+            metadataFetcher = { _, _ -> fixtureMetadata(framesJson(*names.toTypedArray())) },
+            encode = { frames, descriptor, _ ->
+                var count = 0
+                frames { count++ }
+                FileOutputStream(descriptor).apply { write(count); flush() }
+            },
+            downloadClient = ScriptedMediaHost(padded, bytesPerSecond = SLOW_BYTES_PER_SECOND).client,
+            idleTimeoutMs = SLOW_IDLE_MS,
+        )
+        val offline = temp.newFile()
+
+        assertTrue(slowClient().warmArchive("slow-warm"))
+        slowClient().copyArchiveForOffline("slow-offline", offline)
+        assertTrue(slowClient().exportToMp4(context, "slow-export", "title", "marker-slow-export").isSuccess)
+        assertTrue(padded.contentEquals(offline.readBytes()))
+        assertEquals(1, provider.rowCount)
+    }
+
+    @Test
+    fun `a slow encode of a damaged cached archive does not fail its new download (ADR 0300)`() = runIo {
         val host = ScriptedMediaHost(zip)
         val directory = temp.newFolder()
         var attempts = 0
@@ -202,7 +227,7 @@ class PixivUgoiraExportTest {
                 FileOutputStream(descriptor).apply { write(count); flush() }
             },
             downloadClient = host.client,
-            completeTimeoutMs = SLOW_FRAME_MS * 2,
+            idleTimeoutMs = SLOW_FRAME_MS * 2,
         )
         assertTrue(client.warmArchive("slow-damaged"))
         directory.spoolFiles().single().writeBytes(damagedAt(FRAMES - 1))
@@ -236,5 +261,8 @@ class PixivUgoiraExportTest {
         const val RANDOM_PLANS = 18
         const val SEED = 996
         const val SLOW_FRAME_MS = 500L
+        const val FRAME_PADDING = 48 * 1024
+        const val SLOW_BYTES_PER_SECOND = 160_000L
+        const val SLOW_IDLE_MS = 600L
     }
 }

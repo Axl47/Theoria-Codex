@@ -146,7 +146,7 @@ private fun multiSourceBackup(): ProfileBackup {
 
 private fun unifiedSearch(): RecentSearchEntry {
     val terms = listOf(SearchTerm("cat"))
-    val query = Query(QueryMode.Unified, terms, emptyList(), SortMode.NEWEST, null, null, listOf(SearchTermGroup(terms)))
+    val query = Query(QueryMode.Unified, terms, emptyList(), SortMode.NEWEST, null, listOf(SearchTermGroup(terms)))
     return RecentSearchEntry(
         query = query,
         queryHash = "unified-cats",

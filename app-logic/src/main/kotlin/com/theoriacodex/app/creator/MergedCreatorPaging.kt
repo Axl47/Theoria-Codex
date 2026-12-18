@@ -86,6 +86,31 @@ suspend fun loadMergedCreatorPage(
     return MergedCreatorPage(Page(interleave(pages.map(Page<Post>::items)), encodeMemberCursors(next)), failed.toSet(), suppliers)
 }
 
+class DatedRelease(val shown: List<Post>, val held: List<Post>)
+
+fun releaseByDate(
+    shown: List<Post>,
+    held: List<Post>,
+    incoming: List<Post>,
+    suppliers: Map<PostId, Set<String>>,
+    paging: Set<String>,
+): DatedRelease {
+    val candidates = mergeGroupPosts(held, incoming)
+    val reached = HashMap<String, Long>()
+    val heard = HashSet<String>()
+    (shown + candidates).forEach { post ->
+        val keys = suppliers[post.id].orEmpty()
+        heard += keys
+        post.createdAtEpochMs?.let { at -> keys.forEach { key -> reached.merge(key, at, ::minOf) } }
+    }
+    val floor = paging.mapNotNull { key -> reached[key] ?: Long.MAX_VALUE.takeIf { key !in heard } }.maxOrNull()
+        ?: return DatedRelease(candidates.newestFirst(), emptyList())
+    val (ready, later) = candidates.partition { (it.createdAtEpochMs ?: floor) >= floor }
+    return DatedRelease(ready.newestFirst(), later)
+}
+
+private fun List<Post>.newestFirst() = sortedByDescending { it.createdAtEpochMs ?: Long.MIN_VALUE }
+
 fun Map<PostId, Set<String>>.withSuppliers(added: Map<PostId, Set<String>>): Map<PostId, Set<String>> =
     if (added.isEmpty()) this else this + added.mapValues { (id, keys) -> this[id].orEmpty() + keys }
 
