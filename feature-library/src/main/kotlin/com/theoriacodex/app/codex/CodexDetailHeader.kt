@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.media.DurationFilterMetadata
 import com.theoriacodex.app.ui.components.FeedView
 import com.theoriacodex.app.ui.components.InlineNameField
-import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.Post
 
 class CodexHeaderActions(
@@ -68,7 +67,7 @@ internal fun CodexEditableHeader(
             filtersActive = filtersActive,
             selectedCount = editSelection.selectedPostIds.size.takeIf { editSelection.active },
         ).takeUnless { readFailed },
-        onRename = headerActions.onRename.takeUnless { editSelection.active || codexId.startsWith(ProfileLibraryIds.LIKES_PREFIX) },
+        onRename = headerActions.onRename.takeUnless { editSelection.active || codexId.startsWith(LIKES_CODEX_ID_PREFIX) },
         onBack = onBack,
     ) {
         if (editSelection.active) {
