@@ -48,6 +48,7 @@ internal fun TemporaryFolder.fixtureClient(
     metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
     idleTimeoutMs: Long = UGOIRA_IDLE_TIMEOUT_MS,
     trickleMs: Long = 120_000L,
+    firstFrameDeadline: suspend () -> Unit = { delay(timeoutMs) },
 ) = PixivUgoiraClient(
     credentialsProvider = credentials,
     httpClient = httpClient,
@@ -64,6 +65,7 @@ internal fun TemporaryFolder.fixtureClient(
     metadataCache = metadataCache,
     idleTimeoutMs = idleTimeoutMs,
     trickleMs = trickleMs,
+    firstFrameDeadline = firstFrameDeadline,
 )
 
 internal fun fixtureMetadata(frames: String, zipUrl: String = FIXTURE_ZIP_URL) = TextResponse(
