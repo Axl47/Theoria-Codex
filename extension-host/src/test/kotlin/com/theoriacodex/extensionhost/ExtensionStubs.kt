@@ -13,6 +13,12 @@ import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
 import okhttp3.Headers
 import okhttp3.OkHttpClient
+import java.io.File
+
+internal fun extension(name: String, signer: String?, apk: String = "/$name.apk", origin: ExtensionOrigin = ExtensionOrigin.PACKAGE) = ExtensionPackage(
+    packageName = name, name = name, versionName = "1.0", versionCode = 1, signer = signer, apk = File(apk), origin = origin,
+    kind = MihonKind, sourceClasses = listOf(".Source"),
+)
 
 internal open class StubSource(override val id: Long, override val lang: String) : Source {
     override val name = "Stub"

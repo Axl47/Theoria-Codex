@@ -135,6 +135,23 @@ class RoomLibrarySnapshotTest {
     }
 
     @Test
+    fun `post writes the journal could not hold are caught up by one full read (ADR 0296)`() = runBlocking {
+        repository.addItems(codex("saved"), (0 until 3).map { repositoryTestPost("p$it") })
+        val shared = RoomLibrarySnapshots(database, loops, reads, ::decode, rebuildKeys = Int.MAX_VALUE)
+        assertEquals(fullRead(mainScope()), shared.observe(mainScope()).first())
+        reads.awaitQuiet()
+        val built = reads.library.get()
+
+        repository.updatePost(repositoryTestPost("p0", title = "edited before a restore"))
+        repository.addItems(codex("restored"), (0 until PostChangeJournal.JOURNAL_KEYS).map { repositoryTestPost("r$it") })
+
+        val caughtUp = shared.observe(mainScope()).first()
+        assertEquals(fullRead(mainScope()), caughtUp)
+        assertEquals("edited before a restore", caughtUp.posts.single { it.post.id == id("p0") }.post.title)
+        assertEquals(built + 1, reads.library.get())
+    }
+
+    @Test
     fun `one idle profile stays in memory until another goes idle or memory is trimmed (ADR 0296)`() = runBlocking {
         repository.addItems(codex("saved"), listOf(repositoryTestPost("mine")))
         val other = ProfileLibraryIds.codex(OTHER, "theirs").also { repository.ensureCodex(it, "Theirs") }

@@ -63,9 +63,8 @@ class SeriesSettingsGroupTest {
         compose.setContent {
             MaterialTheme {
                 SettingsScreen(
-                    state = SettingsUiState(), onAction = {}, showSeries = series,
-                    onOpenExtensions = if (series) ({}) else null,
-                    extensionAlerts = alerts(),
+                    state = SettingsUiState(), onAction = {},
+                    host = SettingsHost(series = if (series) SettingsSeriesEntry({}, alerts()) else null),
                 )
             }
         }

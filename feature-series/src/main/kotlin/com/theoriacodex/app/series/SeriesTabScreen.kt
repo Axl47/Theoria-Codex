@@ -97,6 +97,7 @@ fun SeriesTabScreen(
     val dedicated = state.dedicated
 
     if (dedicated != null) {
+        TabBackHandler(onBack = viewModel::closeDedicatedSearch)
         DedicatedSourceSearchView(
             dedicated = dedicated,
             followedIds = content.followedIds,

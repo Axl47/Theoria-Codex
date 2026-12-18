@@ -8,7 +8,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.theoriacodex.app.settings.SettingsHost
 import com.theoriacodex.app.settings.SettingsScreen
+import com.theoriacodex.app.settings.SettingsSeriesEntry
 import com.theoriacodex.app.settings.SettingsSitesEntry
 import com.theoriacodex.app.settings.SettingsUiState
 import com.theoriacodex.app.ui.theme.TheoriaNightTheme
@@ -32,9 +34,11 @@ class SettingsSeriesScreenshotTest {
             TheoriaNightTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     SettingsScreen(
-                        state = SettingsUiState(), onAction = {}, showSeries = true, onOpenExtensions = {},
-                        extensionAlerts = ExtensionAlerts(missing = 3, updates = 2),
-                        sites = SettingsSitesEntry("") { _, _ -> },
+                        state = SettingsUiState(), onAction = {},
+                        host = SettingsHost(
+                            series = SettingsSeriesEntry({}, ExtensionAlerts(missing = 3, updates = 2)),
+                            sites = SettingsSitesEntry("") { _, _ -> },
+                        ),
                     )
                 }
             }

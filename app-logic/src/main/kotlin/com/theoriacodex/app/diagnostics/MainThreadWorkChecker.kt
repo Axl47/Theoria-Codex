@@ -1,6 +1,7 @@
 package com.theoriacodex.app.diagnostics
 
 import com.theoriacodex.domain.diagnostics.OffMainChecker
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 
 class MainThreadWorkChecker(
@@ -8,13 +9,13 @@ class MainThreadWorkChecker(
     private val report: (MainThreadWorkReport) -> Unit,
     private val ledger: ViolationLedger = ViolationLedger(),
 ) : OffMainChecker {
-    fun mainThreadRuns(label: String): Long = ledger.count(label)
+    fun mainThreadRuns(label: OffMainLabel): Long = ledger.count(label.toString())
 
-    override fun check(label: String) {
+    override fun check(label: OffMainLabel) {
         if (!isMainThread()) return
         runCatching {
             var frames = emptyList<StackTraceElement>()
-            val outcome = ledger.record(label) {
+            val outcome = ledger.record(label.toString()) {
                 frames = callSiteFrames(Thread.currentThread().stackTrace)
                 frames.take(CALL_SITE_DEPTH).joinToString(prefix = "$label@")
             }
@@ -28,7 +29,7 @@ class MainThreadWorkChecker(
 }
 
 sealed interface MainThreadWorkReport {
-    data class CallSite(val label: String, val frames: List<StackTraceElement>) : MainThreadWorkReport
+    data class CallSite(val label: OffMainLabel, val frames: List<StackTraceElement>) : MainThreadWorkReport
 
     data class LimitReached(val siteLimit: Int) : MainThreadWorkReport
 }

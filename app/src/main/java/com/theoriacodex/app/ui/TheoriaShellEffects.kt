@@ -117,14 +117,13 @@ internal fun ShellIncomingUriEffects(
     val appShellOwner = shell.appShellOwner
     LaunchedEffect(incomingUri) {
         val uri = incomingUri ?: return@LaunchedEffect
-        appShellOwner.onAction(
-            AppShellAction.AcceptIncomingUri(
-                uri = uri.toString(),
-                isPixivAuthorizationCallback = shell.sources.pixivAuthController.isAuthorizationCallback(uri),
-                isCodexImport = isCodexImportUri(appContext, uri),
-            )
-        )
+        shell.deliveries.accept(uri.toString(), shell.sources.pixivAuthController.isAuthorizationCallback(uri))
         onIncomingUriConsumed(uri)
+    }
+    val unclassified = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.UNCLASSIFIED }
+    LaunchedEffect(unclassified) {
+        val pending = unclassified ?: return@LaunchedEffect
+        appShellOwner.classifyIncomingUri(pending) { isCodexImportUri(appContext, pending.value.toUri()) }
     }
     val pendingPixivCallback = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK }
     PixivAuthorizationCallbackEffect(
@@ -148,11 +147,7 @@ internal fun ShellIncomingUriEffects(
     val pendingExternalContent = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.EXTERNAL_CONTENT }
     LaunchedEffect(pendingExternalContent) {
         val pending = pendingExternalContent ?: return@LaunchedEffect
-        val deliveries = shell.deliveries
-        deliveries.beforeLink()
-        shell.awaitNavGraph()
-        shell.openExternalContent(pending.value.toUri())
-        deliveries.consume(pending)
+        shell.deliveries.openLink(pending, awaitReady = { shell.awaitNavGraph() }) { shell.openExternalContent(it.toUri()) }
     }
     ShellSeriesNotificationEffect(shell)
     ShellInboxRequestEffect(shell)

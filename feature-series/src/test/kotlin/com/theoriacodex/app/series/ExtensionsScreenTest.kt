@@ -6,13 +6,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -35,12 +40,13 @@ import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.RepoListing
 import com.theoriacodex.domain.series.SeriesExtensions
 import com.theoriacodex.domain.series.SeriesKind
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -143,6 +149,53 @@ class ExtensionsScreenTest {
         assertEquals(listOf("https://repo.example/icon/a.pkg.png"), requested.drop(2).map(Any::toString).distinct())
     }
 
+    @Test fun `languages chosen on the Extensions page are saved and filter Get extensions`() {
+        val english = RepoExtension("https://repo.example", "en.pkg", "English one", listOf("en"), "1.0", SeriesKind.MANGA, RepoExtension.Status.AVAILABLE)
+        val spanish = english.copy(packageName = "es.pkg", name = "Spanish one", languages = listOf("es"))
+        val device = Device()
+        val vm = show(FakeRepos(listOf(english, spanish)), device)
+        compose.waitUntilSettled { vm.state.value.listing != null }
+
+        compose.onNodeWithText(READING_LANGUAGES).performScrollTo().performClick()
+        compose.onNodeWithText("Spanish").performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntilSettled { vm.state.value.readingLanguages == setOf("en", "es") }
+        assertEquals(setOf("en", "es"), device.saved)
+
+        vm.openSubpage(ExtensionsSubpage.BROWSE)
+        compose.waitForIdle()
+        compose.onNodeWithText("Spanish one").assertExists()
+    }
+
+    @Test fun `saved languages show while extensions are still loading, beside the device's (ADR 0310)`() {
+        val device = Device(loading = CompletableDeferred()).apply { saved = setOf("es") }
+        show(FakeRepos(), device)
+
+        compose.onNodeWithText(READING_LANGUAGES).performScrollTo().performClick()
+
+        compose.onNodeWithText("English").assertIsOff()
+        compose.onNode(hasText("Spanish") and isToggleable()).assertIsOn()
+    }
+
+    @Test fun `a language ticked in the dialog stays ticked when a slow repo listing adds another (ADR 0310)`() {
+        val english = RepoExtension("https://repo.example", "en.pkg", "English one", listOf("en"), "1.0", SeriesKind.MANGA, RepoExtension.Status.AVAILABLE)
+        val offered = mutableListOf(english, english.copy(packageName = "es.pkg", languages = listOf("es")))
+        val device = Device()
+        val vm = show(FakeRepos(offered), device)
+        compose.waitUntilSettled { vm.state.value.listing != null }
+        compose.onNodeWithText(READING_LANGUAGES).performScrollTo().performClick()
+        compose.onNodeWithText("Spanish").performClick()
+
+        offered += english.copy(packageName = "fr.pkg", languages = listOf("fr"))
+        vm.reloadListing()
+        compose.waitUntilSettled { vm.state.value.listing?.extensions?.size == 3 }
+        compose.onNodeWithText("French").assertExists()
+        compose.onNodeWithText("Save").performClick()
+
+        compose.waitUntilSettled { device.saved.isNotEmpty() }
+        assertEquals(setOf("en", "es"), device.saved)
+    }
+
     private fun show(repos: ExtensionRepos, device: SeriesExtensions = Device()): ExtensionsViewModel {
         val vm = ExtensionsViewModel(device, repos)
         compose.setContent {
@@ -179,14 +232,25 @@ class ExtensionsScreenTest {
 
         override suspend fun restore(repos: List<ExtensionRepo>) = emptyMap<String, String>()
         override suspend fun remove(url: String) = Unit
-        override suspend fun available(refresh: Boolean) = RepoListing(offered)
+        override suspend fun available(refresh: Boolean) = RepoListing(offered.toList())
         override suspend fun install(repo: String, packageName: String): String? = null
         override suspend fun uninstall(id: String) = Unit
     }
 
-    private class Device(private val installed: List<InstalledExtension> = emptyList()) : SeriesExtensions {
+    private class Device(
+        private val installed: List<InstalledExtension> = emptyList(),
+        private val loading: CompletableDeferred<Unit>? = null,
+    ) : SeriesExtensions {
+        var saved = emptySet<String>()
         override val revision = MutableStateFlow(0)
-        override suspend fun installed() = installed
+        override suspend fun readingLanguages() = saved
+        override suspend fun setReadingLanguages(languages: Set<String>) {
+            saved = languages
+        }
+        override suspend fun installed(): List<InstalledExtension> {
+            loading?.await()
+            return installed
+        }
         override suspend fun setOn(id: String, signer: String, on: Boolean) = emptyList<InstalledExtension>()
         override suspend fun setLanguage(id: String, language: String, on: Boolean) = emptyList<InstalledExtension>()
         override suspend fun settings(id: String) = emptyList<ExtensionSourceSettings>()
