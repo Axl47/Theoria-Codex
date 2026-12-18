@@ -51,7 +51,7 @@
 
 ### Changed
 
-- A heart on Search, Creator, History, Saved or Codex cards now fills the moment you tap it, as it already did in For You, and the post's hold menu shows the same state at the same moment.
+- A heart on Search, Creator, History, Saved or Codex cards, or in the Viewer, now fills the moment you tap it, as it already did in For You, and the post's hold menu shows the same state at the same moment.
 - Series whose extension no repo lists are grouped under their source's name in Missing extensions, also after the extension is removed. Importing a Mihon or Anikku backup names the sources it lists.
 - Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
 - Tapping a source in the Series tab's search opens its results as their own screen without the bottom bar, like genre results. Back returns to the search, and the results are kept if Android closes the app in the background.
