@@ -59,5 +59,5 @@ opens a related shelf on these sources too.
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `typed tags are counted by their own lookup, never the plain tag store (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a character on a source without typed search is counted as a plain tag (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a tagless post whose read fails reports the failure (ADR 0344)`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModelTest.kt`: `a short Similar list is topped up from the creator (ADR 0344)`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModelTest.kt`: `the creator top-up skips a copy of the Similar card (ADR 0344)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouAskForMoreTest.kt`: `a short Similar list is topped up from the creator (ADR 0344)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouAskForMoreTest.kt`: `the creator top-up skips a copy of the Similar card (ADR 0344)`
