@@ -13,6 +13,7 @@ An extension whose languages the reader never touched had no stored choice: whic
 - `languagesFor` gives the reader's own choice when there is one, else the defaults worked out from the recorded set, else from the current one. No worked-out list is stored as a choice.
 - Saving therefore loads no extension: an extension that is on keeps its languages whether or not its code loads.
 - An extension that is off when the set changes gets nothing recorded, so with nothing recorded earlier it starts from the new set when turned on.
+- Like trust and the reader's own choice, a record outlives removal, so a reinstalled extension returns as it was.
 
 ## Consequences
 

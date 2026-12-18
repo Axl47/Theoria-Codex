@@ -146,7 +146,7 @@ private fun ReadingLanguagesRow(saved: Set<String>, state: ExtensionsState, onCh
     if (editing) {
         MultiChoiceDialog(READING_LANGUAGES, offered.map { ExtensionSettingOption(it, languageName(it)) }, chosen, onDismiss = { editing = false }) { picked ->
             editing = false
-            if (picked != chosen) onChoose(picked)
+            if (picked != saved) onChoose(picked)
         }
     }
 }
