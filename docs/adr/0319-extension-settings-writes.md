@@ -48,7 +48,7 @@ loses both guarantees. A source setting change that runs past its time limit is 
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionsScreen.kt`: `ExtensionAnswers`, `NOT_SAVED`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/SourceSettings.kt`: `SourceSettings.change`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionRegistry.kt`: `change`
-- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionCatalog.kt`: `uninstall`, `installFrom`, `download`, `saving`, `NotSaved`, `SavingStream`
+- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionCatalog.kt`: `uninstall`, `installFrom`, `download`, `addOne`, `describe`, `saving`, `NotSaved`, `SavingStream`
 
 ## Guarded by
 

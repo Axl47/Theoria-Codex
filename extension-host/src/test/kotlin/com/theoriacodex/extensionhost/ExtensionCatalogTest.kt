@@ -83,7 +83,7 @@ class ExtensionCatalogTest {
         client = client,
         kinds = listOf(MihonKind, AniyomiKind),
         packages = {
-            val private = folder.listFiles { file -> file.extension == "apk" }.orEmpty().mapNotNull { read(it, ExtensionOrigin.PRIVATE) }
+            val private = folder.listFiles { file -> file.isFile && file.extension == "apk" }.orEmpty().mapNotNull { read(it, ExtensionOrigin.PRIVATE) }
             private + system.filter { installed -> private.none { it.packageName == installed.packageName } }
         },
         read = { read(it) },
@@ -484,6 +484,17 @@ class ExtensionCatalogTest {
 
         assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
         assertEquals(emptyMap<String, String>(), store.choices.trusted)
+
+        folder.delete()
+        File(folder, "new.apk/in-the-way").apply { parentFile.mkdirs() }.writeText("")
+
+        assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
+        assertEquals(listOf("new.apk"), folder.list().orEmpty().toList())
+
+        File(folder, "new.apk").deleteRecursively()
+
+        assertNull(catalog.install(repoUrl, "new"))
+        assertEquals(mapOf("new" to key), store.choices.trusted)
     }
 
     @Test

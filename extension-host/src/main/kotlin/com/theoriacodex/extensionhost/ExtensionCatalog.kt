@@ -1,6 +1,7 @@
 package com.theoriacodex.extensionhost
 
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.series.ExtensionChoiceStore
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
@@ -240,7 +241,10 @@ class ExtensionCatalog(
 
     private suspend fun download(url: String, file: File) {
         fetch(url, MAX_APK_BYTES) { input ->
-            SavingStream(saving { file.outputStream() }).use { output -> copyAtMost(input, output, MAX_APK_BYTES) }
+            SavingStream(saving { file.outputStream() }).use { output ->
+                copyAtMost(input, output, MAX_APK_BYTES)
+                output.sync()
+            }
         }
     }
 
@@ -264,7 +268,7 @@ class ExtensionCatalog(
 
     private fun describe(error: Throwable): String = when (error) {
         is RepoProblem -> error.message.orEmpty()
-        is NotSaved -> NOT_SAVED
+        is NotSaved -> NOT_SAVED.also { Diagnostics.report(LOG_AREA, "An extension repo or install could not be saved", error.cause) }
         is HttpException -> "Answered ${error.code}"
         is SerializationException, is IllegalArgumentException -> "Not an extension repo"
         is IOException -> "Couldn't reach it"
@@ -277,6 +281,7 @@ class ExtensionCatalog(
         const val MAX_APK_BYTES = 64L * 1024 * 1024
         const val NOT_HTTPS = "Not an https address"
         const val NOT_SAVED = "Not saved. Try again."
+        const val LOG_AREA = "extensions"
         const val STALE_MS = 24L * 60 * 60 * 1000
         const val STALE_ON_METERED_MS = 7 * STALE_MS
     }
@@ -299,7 +304,9 @@ private class SavingStream(private val file: FileOutputStream) : OutputStream() 
 
     override fun write(b: ByteArray, off: Int, len: Int) = saving { file.write(b, off, len) }
 
-    override fun close() = saving { file.use { it.fd.sync() } }
+    fun sync() = saving { file.fd.sync() }
+
+    override fun close() = saving { file.close() }
 }
 
 internal const val TOO_LARGE = "Too large"
