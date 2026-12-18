@@ -20,4 +20,18 @@ class RateLimitHoldTest {
 
         assertEquals(holds.map { true } + others.map { false }, (holds + others).map { it.isRateLimitHold })
     }
+
+    @Test
+    fun `a held host is read through wrappers, and there is none for another outage, an adapter's failure or a blank host (ADR 0112)`() {
+        val refusal = HostUnavailableException("app-api.pixiv.net", HostOutageKind.RATE_LIMITED)
+        val failures = listOf(
+            refusal,
+            IllegalStateException(IOException("wrapped", refusal)),
+            HostUnavailableException("app-api.pixiv.net", HostOutageKind.CHALLENGE),
+            SourceAdapterException(SourceFailureReason.RATE_LIMITED, "limited"),
+            HostUnavailableException("", HostOutageKind.RATE_LIMITED),
+        )
+
+        assertEquals(listOf("app-api.pixiv.net", "app-api.pixiv.net", null, null, null), failures.map { it.heldHost })
+    }
 }

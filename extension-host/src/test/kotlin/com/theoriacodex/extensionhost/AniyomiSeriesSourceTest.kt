@@ -418,16 +418,29 @@ class AniyomiSeriesSourceTest {
     }
 
     @Test
-    fun `details decide grouping both ways, and a season that holds seasons is refused (ADR 0256)`() = runBlocking {
+    fun `details decide grouping both ways, and a season that holds seasons fails alone (ADR 0256)`() = runBlocking {
         var grouping = FetchType.Seasons
+        val seasons = mutableListOf(season("/s/3", "Three", 3.0).apply { fetch_type = FetchType.Seasons }, season("/s/2", "Two", 2.0))
+        var down = false
+        val episodes = listOf(SEpisode.create().apply { url = "/e/1"; name = "Episode 1" })
         val source = ServerSource(
             listing = listOf(anime("/a/1", "Show").apply { fetch_type = FetchType.Seasons }),
             details = { SAnime.create().apply { fetch_type = grouping } },
-            episodes = listOf(SEpisode.create().apply { url = "/e/1"; name = "Episode 1" }),
-            seasons = listOf(season("/s/1", "One", 1.0).apply { fetch_type = FetchType.Seasons }),
+            seasons = seasons,
+            episodesOf = { if (down) throw IOException("down") else episodes },
         )
         val grouped = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
-        val refused = assertFailsWith<UnsupportedEntriesException> { grouped.entries(Series(SeriesId(grouped.key, "/a/1"), "Show"), emptyList()) }
+        val show = Series(SeriesId(grouped.key, "/a/1"), "Show")
+        val playable = grouped.entries(show, emptyList())
+        assertEquals(listOf("/s/2\n/e/1"), playable.entries.map { it.address })
+        assertTrue(playable.partial)
+        down = true
+        val retryable = runCatching { grouped.entries(show, emptyList()) }.exceptionOrNull()
+        assertTrue(retryable != null && retryable !is UnsupportedEntriesException)
+
+        down = false
+        seasons.removeAt(1)
+        val refused = assertFailsWith<UnsupportedEntriesException> { grouped.entries(show, emptyList()) }
         assertEquals("Seasons aren't supported yet", refused.message)
 
         grouping = FetchType.Episodes

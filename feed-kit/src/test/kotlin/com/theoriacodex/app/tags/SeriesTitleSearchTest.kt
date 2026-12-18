@@ -15,6 +15,7 @@ import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.seriesTitleTerms
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,7 +41,7 @@ class SeriesTitleActionsTest {
         assertTrue(seriesTitleActions(series, setOf(series), null).isEmpty())
     }
 
-    @Test fun `series facets and flagged tags name a series, the original placeholder never does (ADR 0326)`() {
+    @Test fun `series facets, flagged tags and tags their source types as a series name one, the original placeholder never does (ADR 0326)`() {
         val post = testPost().copy(
             taxonomy = listOf(
                 PostTaxonomyTerm("chainsaw_man", SearchFacet.SERIES, "series"),
@@ -52,6 +53,7 @@ class SeriesTitleActionsTest {
             ),
         )
         assertEquals(setOf(series, SearchTerm("blue_archive")), post.seriesTitleTerms())
+        assertEquals(setOf(series, SearchTerm("blue_archive"), SearchTerm("1girl")), post.seriesTitleTerms(setOf("1girl", "original")))
     }
 
     @Test fun `the series flag never reaches search, trails or taste (ADR 0326)`() {
@@ -84,11 +86,33 @@ class SeriesTitleSearchMenuTest {
         assertEquals(listOf("chainsaw man"), found)
     }
 
-    private fun showTags(term: PostTaxonomyTerm, find: (String) -> Unit, save: (String) -> Unit = {}) {
-        val post = testPost().copy(taxonomy = listOf(term))
+    @Test fun `an ordinary tag the source's count answer types as a series offers Find in Series, and an untyped one does not (ADR 0326)`() {
+        val found = mutableListOf<String>()
+        val saved = mutableListOf<String>()
+        val typed = mapOf("chainsaw man" to true, "blue hair" to false)
+        showTags(
+            PostTaxonomyTerm("chainsaw man"), find = { found += it }, save = { saved += it },
+            extra = PostTaxonomyTerm("blue hair"), namesSeries = { _, tag -> typed[tag] },
+        )
+        compose.onNode(hasText("blue hair")).performTouchInput { longClick() }
+        compose.onNodeWithText("Find blue hair in Series").assertDoesNotExist()
+        assertEquals(listOf("blue hair"), saved)
+        compose.onNode(hasText("chainsaw man")).performTouchInput { longClick() }
+        compose.onNodeWithText("Find chainsaw man in Series").performClick()
+        assertEquals(listOf("chainsaw man"), found)
+    }
+
+    private fun showTags(
+        term: PostTaxonomyTerm,
+        find: (String) -> Unit,
+        save: (String) -> Unit = {},
+        extra: PostTaxonomyTerm? = null,
+        namesSeries: (SourceKey, String) -> Boolean? = { _, _ -> false },
+    ) {
+        val post = testPost().copy(taxonomy = listOfNotNull(term, extra))
         compose.setContent {
             MaterialTheme {
-                PostTagContextProvider(null) {
+                PostTagContextProvider(null, tagVideoCount = { _, _ -> 1 }, tagNamesSeries = namesSeries) {
                     CompositionLocalProvider(LocalSeriesTitleSearch provides find) {
                         PostTagActionSection(
                             post = post,

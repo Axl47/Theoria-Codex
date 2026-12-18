@@ -74,7 +74,7 @@ class InMemoryCodexLikesTransactions(
         eligibleAutomaticCodexIds: Set<String>,
     ): CodexLikeSyncResult {
         if (CodexLikesPolicy.normalizeProfileId(profileId).isBlank()) return CodexLikeSyncResult(nowLiked = false, membershipChanged = false)
-        val codex = codices.ensureCodex(systemCodexId, systemCodexName)
+        val codex = codices.observeCodex(systemCodexId).first() ?: codices.ensureCodex(systemCodexId, systemCodexName)
         val before = codices.observeCodexItems(codex.codexId).first().any { it.postId == post.id }
         val automaticMembershipsBefore = eligibleAutomaticCodexIds.associateWith { automaticCodexId ->
             codices.observeCodexItems(automaticCodexId).first().any { item -> item.postId == post.id }

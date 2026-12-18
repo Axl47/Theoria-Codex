@@ -202,12 +202,6 @@ class ViewerReturnTransition {
         if (released === closing) resetClose()
     }
 
-    fun clear() {
-        adopted.clear()
-        resetClose()
-        resetOpening()
-    }
-
     private fun resetOpening() {
         origin = null
         pending = null

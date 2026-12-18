@@ -92,8 +92,4 @@ class SiteCookieBridge(private val store: BrowserCookieStore) {
     val cookieJar: CookieJar = BrowserCookieJar(store, ::isAllowed)
 }
 
-interface SiteCookieBridgeOwner {
-    val siteCookieBridge: SiteCookieBridge
-}
-
 private const val HTTPS_PORT = 443

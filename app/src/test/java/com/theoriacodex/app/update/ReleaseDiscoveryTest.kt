@@ -28,7 +28,7 @@ class ReleaseDiscoveryTest {
         testUpdater(backgroundScope, feedClient, store, { now }, { installed }, temporary.root)
 
     @Test
-    fun `a cached list answers automatic checks until the cooldown ends, then asks with its ETag (ADR 0237)`() = runTest {
+    fun `a cached list answers automatic checks until the cooldown ends, then asks with its ETag (ADR 0333)`() = runTest {
         feed.serve(release, etag = "\"v1\"")
         val updater = updater()
 
@@ -47,7 +47,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `a 304 after a restart keeps the cached list and judges it by the current version and decisions (ADR 0237)`() = runTest {
+    fun `a 304 after a restart keeps the cached list and judges it by the current version and decisions (ADR 0333)`() = runTest {
         feed.serve(release, etag = "\"v1\"")
         updater(installed = 10).checkForEligibleUpdate()
         now += DiscoveryPolicy.SUCCESS_COOLDOWN_MS + 1L
@@ -65,7 +65,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `a 304 without a cached list gets one unconditional retry inside the same check (ADR 0237)`() = runTest {
+    fun `a 304 without a cached list gets one unconditional retry inside the same check (ADR 0333)`() = runTest {
         feed.queued += { ReleaseFeedResponse.NotModified }
         feed.serve(release, etag = "\"v2\"")
         assertEquals(release, updater().checkForEligibleUpdate().getOrNull())
@@ -80,7 +80,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `a 200 replaces the list, ETag and deadlines in one write and drops a stale ETag (ADR 0237)`() = runTest {
+    fun `a 200 replaces the list, ETag and deadlines in one write and drops a stale ETag (ADR 0333)`() = runTest {
         store.snapshot = UpdateStateSnapshot(
             releaseFeedCache = ReleaseFeedCache(listOf(release), "\"old\""),
             retryNotBeforeEpochMs = now - 1L,
@@ -96,7 +96,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `403 and 429 hold every check, manual included, for at least an hour or the server's later deadline (ADR 0237)`() = runTest {
+    fun `403 and 429 hold every check, manual included, for at least an hour or the server's later deadline (ADR 0333)`() = runTest {
         feed.answer = { ReleaseFeedResponse.Throttled(retryAfterSeconds = 60L, resetEpochSeconds = null) }
         val updater = updater()
 
@@ -119,7 +119,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `a failed check keeps the cached list, retries after fifteen minutes and only a manual check reports it (ADR 0237)`() = runTest {
+    fun `a failed check keeps the cached list, retries after fifteen minutes and only a manual check reports it (ADR 0333)`() = runTest {
         feed.serve(release)
         val updater = updater()
         updater.checkForEligibleUpdate()
@@ -135,7 +135,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `an empty release list is cached and differs from having no cache (ADR 0237)`() = runTest {
+    fun `an empty release list is cached and differs from having no cache (ADR 0333)`() = runTest {
         feed.serve()
         val updater = updater()
 
@@ -146,7 +146,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `a crowded search cut off by the time budget caches nothing (ADR 0237)`() = runTest {
+    fun `a crowded search cut off by the time budget caches nothing (ADR 0333)`() = runTest {
         val next = "https://api.github.com/repositories/1/releases?per_page=50&page=2"
         val http = PagedHttp(
             mapOf(
@@ -165,7 +165,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `automatic, manual and What's New checks share one request (ADR 0237)`() = runTest {
+    fun `automatic, manual and What's New checks share one request (ADR 0333)`() = runTest {
         val gate = CompletableDeferred<Unit>()
         feed.answer = {
             gate.await()
@@ -186,7 +186,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `a manual check skips the success cooldown, repeats within a minute reuse it, later ones ask again (ADR 0237)`() = runTest {
+    fun `a manual check skips the success cooldown, repeats within a minute reuse it, later ones ask again (ADR 0333)`() = runTest {
         feed.serve(release)
         val updater = updater()
         updater.checkForEligibleUpdate()
@@ -202,7 +202,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `a manual check that joins a running automatic check counts toward the debounce (ADR 0237)`() = runTest {
+    fun `a manual check that joins a running automatic check counts toward the debounce (ADR 0333)`() = runTest {
         val gate = CompletableDeferred<Unit>()
         feed.answer = {
             gate.await()
@@ -222,7 +222,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `a deadline further ahead than its own longest window no longer holds checks (ADR 0237)`() = runTest {
+    fun `a deadline further ahead than its own longest window no longer holds checks (ADR 0333)`() = runTest {
         store.snapshot = UpdateStateSnapshot(
             nextAutomaticCheckAtEpochMs = now + DiscoveryPolicy.SUCCESS_COOLDOWN_MS + 1L,
             retryNotBeforeEpochMs = now + DiscoveryPolicy.MAX_THROTTLE_HOLD_MS + 1L,
@@ -240,7 +240,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `initialization publishes the stored list before the first request and runs once (ADR 0237)`() = runTest {
+    fun `initialization publishes the stored list before the first request and runs once (ADR 0333)`() = runTest {
         val pending = PendingPostInstallChangelog(
             releaseId = release.releaseId,
             fromVersionCode = 11,
@@ -270,7 +270,7 @@ class ReleaseDiscoveryTest {
     }
 
     @Test
-    fun `What's New answers from the cache at once and refreshes a due list in the background (ADR 0237)`() = runTest {
+    fun `What's New answers from the cache at once and refreshes a due list in the background (ADR 0333)`() = runTest {
         store.snapshot = UpdateStateSnapshot(releaseFeedCache = ReleaseFeedCache(listOf(release)))
         val gate = CompletableDeferred<Unit>()
         feed.answer = {

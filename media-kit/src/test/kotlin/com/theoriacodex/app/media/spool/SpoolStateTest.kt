@@ -263,6 +263,21 @@ class SpoolStateTest {
     }
 
     @Test
+    fun `claims that fail together, already in flight when the first of them was counted, count as one try, and the next claim's failure counts again (ADR 0233)`() {
+        var state = SpoolState.start(policy).attach()
+        val stream = state.claimed(1).also { state = it.first }.second
+        state = state.head(stream.id, ranged).written(stream, 300)
+        val ranges = List(3) { state.claimed(4).also { state = it.first }.second }
+        val reset = SpoolFailure.Transport(IOException("connection reset"))
+        (ranges + stream).forEach { claim -> state = state.attemptFailed(claim.id, reset, NOW) }
+        assertNull(state.outcome)
+        assertNull("one blip is one try, retried at once", state.pausedUntil)
+
+        state = state.claimed(4).let { (claimed, claim) -> claimed.attemptFailed(claim.id, reset, NOW) }
+        assertEquals(policy.retryBackoffMs, state.pausedUntil?.let { TimeUnit.NANOSECONDS.toMillis(it - NOW) })
+    }
+
+    @Test
     fun `failures count only for a live claim and reset on progress, the transfer fails past the bound with its own cause, and no later failure replaces it (ADR 0232, 0233)`() {
         var state = SpoolState.start(policy).attach()
         val stream = state.claimed(1).also { state = it.first }.second
