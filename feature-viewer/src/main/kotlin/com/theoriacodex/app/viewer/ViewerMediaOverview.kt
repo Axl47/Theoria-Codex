@@ -51,6 +51,7 @@ import coil.request.ImageRequest
 import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.mediaKind
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.hasPendingGalleryMedia
@@ -284,7 +285,7 @@ private fun viewerMediaOverviewPosterLocation(post: Post, media: ImageRef, kind:
     }
     if (mediaPoster != null) return mediaPoster
     if (media == post.preview) return null
-    return staticOverviewImageLocation(post.preview)
+    return staticOverviewImageLocation(post.stillPreview)
 }
 
 private fun staticOverviewImageLocation(ref: ImageRef): String? {
