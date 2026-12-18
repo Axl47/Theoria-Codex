@@ -212,6 +212,50 @@ internal class HitomiFacetHydrationSourceAdapterTest : HitomiSourceAdapterTestFi
     }
 
     @Test
+    fun `an animated cover keeps its animation and names its thumbnail, so a card paints the thumbnail first (ADR 0105)`() = runTest {
+        val http = RoutingHitomiHttpClient().apply {
+            textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = fixture("gg-shape.js")
+            binaryIndexes[HitomiNozomi.urlFor(HitomiNozomiRequest())] = listOf(4_042_375)
+            galleryBodies[4_042_375] = fixture("gallery-4042375.js").replace("\"name\":\"01.webp\"", "\"name\":\"01.GIF\"")
+        }
+        val adapter = adapter(http)
+
+        val card = adapter.search(query(), null).items.single()
+        val post = requireNotNull(adapter.resolvePost(PostId(SourceKey.HITOMI, "4042375")))
+
+        listOf(card.preview, post.preview).forEach { preview ->
+            assertTrue(preview.isAnimated)
+            assertFalse(preview.url.orEmpty().contains("tn.gold-usergeneratedcontent.net"))
+            assertTrue(preview.thumbnailUrl.orEmpty().contains("tn.gold-usergeneratedcontent.net/webpbigtn/"))
+        }
+        assertNull(card.full)
+    }
+
+    @Test
+    fun `an animated cover's thumbnail moves with its animation when recovery changes servers (ADR 0105)`() = runTest {
+        val config = fixture("gg-shape.js")
+        val http = RoutingHitomiHttpClient().apply {
+            textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = config
+            galleryBodies[4_042_375] = fixture("gallery-4042375.js").replace("\"name\":\"01.webp\"", "\"name\":\"01.GIF\"")
+        }
+        val adapter = HitomiSourceAdapter(httpClient = http, mediaUrlResolver = HitomiMediaUrlResolver(http))
+        val post = requireNotNull(adapter.resolvePost(PostId(SourceKey.HITOMI, "4042375")))
+        val thumbnail = requireNotNull(post.preview.thumbnailUrl)
+
+        http.textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = config
+            .replace("var o = 0;", "var o = 1;")
+            .replace("o = 1; break;", "o = 0; break;")
+        val recovered = requireNotNull(adapter.recoverPostMedia(post, post.preview))
+
+        assertTrue(recovered.preview.isAnimated)
+        val server = Regex("""^https://([ab])tn\.""")
+        val before = requireNotNull(server.find(thumbnail)).groupValues[1]
+        val after = requireNotNull(server.find(recovered.preview.thumbnailUrl.orEmpty())).groupValues[1]
+        assertTrue(before != after)
+        assertEquals(thumbnail.substringAfter("/webpbigtn/"), recovered.preview.thumbnailUrl.orEmpty().substringAfter("/webpbigtn/"))
+    }
+
+    @Test
     fun `smallest typed include drives popular range intersection and exclusions`() = runTest {
         val artistAutocomplete = HitomiProtocol.autocompleteUrl("artist", "najar")
         val typeAutocomplete = HitomiProtocol.autocompleteUrl("type", "artistcg")

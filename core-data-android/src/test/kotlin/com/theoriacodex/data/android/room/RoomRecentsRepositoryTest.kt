@@ -129,7 +129,7 @@ class RoomRecentsRepositoryTest {
 
         recents.clearWatchedPosts(RecentPostSection.CODEX)
         assertEquals(shared, codex.getPost(shared.id))
-        codex.deleteCodexForUndo(codexId)
+        codex.deleteCodex(codexId)
         assertEquals(shared, codex.getPost(shared.id))
     }
 
@@ -324,7 +324,6 @@ private fun recentQuery(tag: String) = Query(
     excludeTerms = emptyList(),
     sort = SortMode.NEWEST,
     dateRange = null,
-    minScore = null,
 )
 
 private fun recentPost(id: String) = Post(

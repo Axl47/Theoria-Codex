@@ -142,7 +142,7 @@ class PreviewPictureHasherTest {
         try {
             val card = "https://video-cdn4.gelbooru.com/images/card.jpg"
             runBlocking {
-                loadPreviewStill(context, requireNotNull(postPreviewImageCandidate(post("card").copy(id = PostId(SourceKey.GELBOORU, "card"), preview = ImageRef(card, null, "image/jpeg")))), 96)
+                loadPreviewStill(context, requireNotNull(postStillImageCandidate(post("card").copy(id = PostId(SourceKey.GELBOORU, "card"), preview = ImageRef(card, null, "image/jpeg")))), 96)
                 pictureHashAt(context, card, SourceKey.GELBOORU, cachedOnly = true)
             }
 

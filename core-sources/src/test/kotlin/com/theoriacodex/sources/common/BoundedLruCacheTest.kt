@@ -26,4 +26,14 @@ class BoundedLruCacheTest {
 
         assertEquals(listOf(1, 2), cache["a"])
     }
+
+    @Test
+    fun `removeIf drops an entry only when it still matches`() {
+        val cache = BoundedLruCache<String, Int>(maxEntries = 2)
+        cache.update("a") { 1 }
+        cache.removeIf("a") { it == 2 }
+        assertEquals(1, cache["a"])
+        cache.removeIf("a") { it == 1 }
+        assertNull(cache["a"])
+    }
 }

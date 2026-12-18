@@ -396,27 +396,18 @@ class RoomProfileBackupStoreTest {
         assertEquals(20L, recents.observeSearches().first().single().searchedAtEpochMs)
     }
 
-    @Test fun `deleting a Codex for Undo restores its place rules and otherwise orphaned posts (ADR 0016)`() = runTest {
+    @Test fun `deleting a Codex removes its rules and otherwise orphaned posts (ADR 0016)`() = runTest {
         content.ensureCodex("a", "First")
         content.ensureCodex("b", "Second")
         content.setAutomaticTag("a", CodexAutomaticTag(SourceKey.PIXIV, "cat"), true)
         val post = post("42")
         content.addItems("a", listOf(post))
 
-        val snapshot = requireNotNull(content.deleteCodexForUndo("a"))
+        assertTrue(content.deleteCodex("a"))
         assertEquals(null, content.getPost(post.id))
         assertEquals(listOf("b"), content.observeCodices().first().map { it.codexId })
-
-        content.ensureCodex("c", "First")
-        content.restoreDeletedCodex(snapshot)
-
-        val restored = content.observeCodices().first()
-        assertEquals(listOf("a", "b", "c"), restored.map { it.codexId })
-        assertEquals("First 2", restored.first().name)
-        assertEquals(listOf(CodexAutomaticTag(SourceKey.PIXIV, "cat")), restored.first().automaticTags)
-        assertEquals(listOf(post.id), content.observeCodexItems("a").first().map { it.postId })
-        assertEquals(post.id, content.getPost(post.id)?.id)
-        assertEquals(null, content.deleteCodexForUndo("missing"))
+        assertTrue(database.codexLikesDao().automaticTagsForCodex("a").isEmpty())
+        assertFalse(content.deleteCodex("missing"))
     }
 
     @Test fun `clearing Likes returns a snapshot that restores them and their membership`() = runTest {
@@ -478,4 +469,4 @@ private fun post(id: String) = Post(PostId(SourceKey.PIXIV, id),
     pageUrl = "https://example.test/$id", width = 100, height = 100, canonicalTags = listOf("cat"),
     rawTags = listOf("cat"), authorName = "Artist", createdAtEpochMs = 1L, title = "Existing title")
 
-private fun query() = Query(QueryMode.Source(SourceKey.PIXIV), listOf("cat"), emptyList<String>(), SortMode.NEWEST, null, null)
+private fun query() = Query(QueryMode.Source(SourceKey.PIXIV), listOf("cat"), emptyList<String>(), SortMode.NEWEST, null)

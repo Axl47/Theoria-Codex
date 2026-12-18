@@ -50,18 +50,13 @@ internal suspend fun decodeUgoiraFrames(
 ): UgoiraPlayback {
     val frames = ArrayList<UgoiraFrame>(specs.size)
     val delays = specs.map(UgoiraFrameSpec::delayMs)
+    val decoding = UgoiraFrameDecoding()
     var decodedBytes = 0L
-    var expandedBytes = 0L
     specs.forEach { spec ->
         currentCoroutineContext().ensureActive()
-        val bytes = source.frame(spec)
-        expandedBytes += bytes.size
-        if (expandedBytes > UGOIRA_MAX_TOTAL_EXPANDED_BYTES) throw IOException("Pixiv ugoira archive exceeds expanded-byte limit")
-        val bounds = ugoiraFrameBounds(bytes)
-        val sampleSize = ugoiraFrameSampleSize(bounds.outWidth, bounds.outHeight, specs.size, sizeBucket)
-        val bitmap = decodeUgoiraFrame(bytes, sampleSize, Bitmap.Config.HARDWARE)
-            ?: decodeUgoiraFrame(bytes, sampleSize, Bitmap.Config.ARGB_8888)
-            ?: throw IOException("Pixiv ugoira frame could not be decoded")
+        val bitmap = decoding.decode(source.frame(spec), Bitmap.Config.HARDWARE, Bitmap.Config.ARGB_8888) { width, height ->
+            ugoiraFrameSampleSize(width, height, specs.size, sizeBucket)
+        }
         decodedBytes += bitmap.allocationByteCount.toLong()
         if (decodedBytes > budget) {
             bitmap.recycle()
@@ -78,19 +73,21 @@ internal suspend fun decodeUgoiraFrames(
     return UgoiraPlayback(frames.toList(), delays, source.streamed)
 }
 
-internal fun ugoiraExportFrames(zip: ZipFile, specs: List<UgoiraFrameSpec>): Sequence<UgoiraFrame> = sequence {
-    specs.forEach { spec ->
-        val bytes = readUgoiraFrame(zip, zip.frameEntry(spec), verify = false)
+internal class UgoiraFrameDecoding {
+    private var expandedBytes = 0L
+
+    fun decode(bytes: ByteArray, vararg configs: Bitmap.Config, sampleSize: (width: Int, height: Int) -> Int = { _, _ -> 1 }): Bitmap {
+        expandedBytes += bytes.size
+        if (expandedBytes > UGOIRA_MAX_TOTAL_EXPANDED_BYTES) throw IOException("Pixiv ugoira archive exceeds expanded-byte limit")
         val bounds = ugoiraFrameBounds(bytes)
         checkUgoiraFrameDimensions(bounds.outWidth, bounds.outHeight)
-        val bitmap = decodeUgoiraFrame(bytes, sampleSize = 1, Bitmap.Config.ARGB_8888)
+        val sample = sampleSize(bounds.outWidth, bounds.outHeight)
+        return configs.firstNotNullOfOrNull { config -> decodeUgoiraFrame(bytes, sample, config) }
             ?: throw IOException("Pixiv ugoira frame could not be decoded")
-        yield(UgoiraFrame(bitmap, spec.delayMs))
-        bitmap.recycle()
     }
 }
 
-private fun ZipFile.frameEntry(spec: UgoiraFrameSpec): ZipEntry =
+internal fun ZipFile.frameEntry(spec: UgoiraFrameSpec): ZipEntry =
     getEntry(spec.fileName) ?: throw IOException("Pixiv ugoira frame is missing")
 
 private fun ugoiraFrameBounds(bytes: ByteArray) = BitmapFactory.Options().apply {

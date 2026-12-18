@@ -42,7 +42,8 @@ class SeriesTabListingOwnershipTest {
             fun installed(id: String) = Slow(id, instances.merge(id, 1, Int::plus)!!, waiting)
             var on = listOf(installed(FIRST), installed(SECOND))
             val changed = MutableStateFlow(0)
-            val viewModel = SeriesTabViewModel(NothingStored, { on }, changed) { _, _ -> NOTHING_CHECKED }
+            val handover = SourceResultsHandover()
+            val viewModel = SeriesTabViewModel(NothingStored, { on }, changed, handover = handover) { _, _ -> NOTHING_CHECKED }
             advanceUntilIdle()
             val trail = mutableListOf<String>()
             val emitted = mutableListOf<SeriesTabState>()
@@ -71,10 +72,14 @@ class SeriesTabListingOwnershipTest {
                 "choose" to { viewModel.choose(listOf(BrowseKind.Popular, BrowseKind.Latest).random(random)) },
                 "browse more" to { viewModel.browseMore() },
                 "retry browse" to { viewModel.retryBrowse() },
-                "open source" to { viewModel.openDedicatedSearch(key()) },
-                "search source" to { viewModel.searchDedicated(listOf("three", "four", "").random(random)) },
-                "source more" to { viewModel.dedicatedMore() },
-                "close source" to { viewModel.closeDedicatedSearch() },
+                "open source" to {
+                    viewModel.openSource(key()) { opened, query ->
+                        handover.take(opened, query)?.let { handed ->
+                            val shown = viewModel.state.value.copy(browse = null, searchQuery = query, search = listOf(SeriesSourceListing(opened, "", handed)))
+                            assertOwnAnswers("seed $seed: $trail, handed over", shown)
+                        }
+                    }
+                },
                 "toggle a source" to {
                     val id = listOf(FIRST, SECOND).random(random)
                     on = if (on.any { it.key.id == id }) on.filter { it.key.id != id } else on + installed(id)
@@ -119,7 +124,6 @@ class SeriesTabListingOwnershipTest {
 
     private fun SeriesTabState.listings(): List<Pair<SeriesSourceListing, BrowseKind>> = buildList {
         browse?.let { add(it to browseKind) }
-        dedicated?.let { add(it.source to it.kind) }
         search?.forEach { add(it to BrowseKind.Filtered(searchQuery, emptyList(), changed = 0)) }
     }
 

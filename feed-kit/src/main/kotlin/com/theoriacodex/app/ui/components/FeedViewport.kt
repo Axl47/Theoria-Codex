@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -18,9 +19,12 @@ import androidx.compose.ui.node.UnplacedAwareModifierNode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.theoriacodex.app.viewer.VideoPlaybackRequest
 
 @Stable
-internal class FeedViewport(val bounds: LayoutBoundsHolder, val lifecycleStarted: State<Boolean>)
+internal class FeedViewport(val bounds: LayoutBoundsHolder, val lifecycleStarted: State<Boolean>) {
+    val dataSaverHolds = mutableStateListOf<VideoPlaybackRequest>()
+}
 
 internal val LocalFeedViewport = staticCompositionLocalOf<FeedViewport?> { null }
 

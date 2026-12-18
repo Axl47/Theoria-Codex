@@ -19,6 +19,7 @@ import com.theoriacodex.sources.gelbooru.GelbooruLinks
 import com.theoriacodex.sources.gelbooru.GelbooruSite
 import com.theoriacodex.sources.gelbooru.GelbooruSourceAdapter
 import com.theoriacodex.sources.gelbooru.GelbooruTagList
+import com.theoriacodex.sources.http.HostUnavailableException
 import java.io.IOException
 
 object DanbooruFamily : SiteFamily {
@@ -100,6 +101,8 @@ object MoebooruSignature : UnsupportedFamilySignature {
 
     override suspend fun matches(address: SiteAddress, context: SiteRequestContext): Boolean = try {
         context.get(address, "/post.json", mapOf("limit" to "1")).isMoebooruPostList()
+    } catch (held: HostUnavailableException) {
+        throw held
     } catch (_: IOException) {
         false
     }
@@ -127,7 +130,8 @@ private suspend fun SiteFamily.verifyWithAdapter(
         when (error.reason) {
             SourceFailureReason.AUTH_REQUIRED, SourceFailureReason.AUTH_EXPIRED -> FamilyProbe.NeedsCredentials
             SourceFailureReason.NETWORK, SourceFailureReason.TIMED_OUT -> FamilyProbe.Failed((error.cause as? IOException)?.let(::probeFailureOf) ?: ProbeFailure.HTTP_ERROR)
-            SourceFailureReason.RATE_LIMITED, SourceFailureReason.BLOCKED -> FamilyProbe.Failed(ProbeFailure.HTTP_ERROR)
+            SourceFailureReason.RATE_LIMITED -> FamilyProbe.Failed(ProbeFailure.RATE_LIMITED)
+            SourceFailureReason.BLOCKED -> FamilyProbe.Failed(ProbeFailure.HTTP_ERROR)
             SourceFailureReason.PARSE, SourceFailureReason.UNKNOWN -> FamilyProbe.NoMatch
         }
     }

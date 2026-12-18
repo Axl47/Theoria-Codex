@@ -3,6 +3,7 @@ package com.theoriacodex.app.media.spool
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.app.media.admission.AdmissionConsumer
+import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.AdmissionTransfer
 import com.theoriacodex.app.media.validateOfflineMediaFile
@@ -110,6 +111,8 @@ internal sealed class SpoolFailure(message: String, cause: Throwable? = null) : 
 
     class Transport(cause: IOException) : SpoolFailure(cause.message ?: "The media download failed", cause)
 
+    class Trickle : SpoolFailure("The media host sends too slowly to finish")
+
     companion object {
         fun of(failure: IOException): SpoolFailure = when (failure) {
             is SpoolFailure -> failure
@@ -118,6 +121,8 @@ internal sealed class SpoolFailure(message: String, cause: Throwable? = null) : 
         }
     }
 }
+
+fun Throwable.isTrickledDownload(): Boolean = this is SpoolFailure.Trickle
 
 internal class SpoolEntry(
     val key: String,
@@ -164,13 +169,13 @@ internal class SpoolEntry(
         onScreen.value = roles.any(AdmissionRole::onScreen)
     }
 
-    suspend fun <T> withTurn(step: suspend () -> T): T {
+    suspend fun <T> withTurn(reservation: AdmissionReservation?, step: suspend () -> T): T {
         while (true) {
             if (held()) {
-                admission.cancelReservation()
+                reservation?.cancel()
                 awaitHolds()
             }
-            val granted = admission.withTurn { if (held()) null else Granted(step()) }
+            val granted = admission.withTurn(reservation) { if (held()) null else Granted(step()) }
             if (granted != null) return granted.value
         }
     }

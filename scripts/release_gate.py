@@ -9,6 +9,9 @@ is not an error: the workflow then runs the check itself.
 `prepare <version> <notes-file>` writes a release commit's files: the version and its Android code,
 the notes, and the dated CHANGELOG.md section.
 
+`approved <version> <notes-file> <commit>` exits 0 when the commit is that version with those notes; the
+theoria-release workflow asks it about a release commit it finds on main instead of writing.
+
 `push` sends the release commit at HEAD to main, as the repository's release deploy key when this machine has
 one (see the theoria-release skill), and with the checkout's own credentials otherwise.
 
@@ -37,7 +40,7 @@ import sys
 APP_BUILD = "app/build.gradle.kts"
 RELEASE_KEY = "~/.ssh/theoria-release"
 VERSION_CODE_BASE = 1_500_000_000
-VERSION_LINE = re.compile(r"^[+-]\s*version(Name|Code)\s*=")
+VERSION_LINE = re.compile(r'^[+-]\s*(versionName\s*=\s*"[^"$]*"|versionCode\s*=\s*[0-9_]+)\s*$')
 UNRELEASED = "## [Unreleased]\n\n"
 RESULT_REFS = {
     "check": "refs/verified",
@@ -126,6 +129,18 @@ def prepare(version: str, notes_file: str) -> Release:
     dated = date_changelog(changelog.read_text(encoding="utf-8"), release, datetime.date.today())
     changelog.write_text(dated, encoding="utf-8")
     return release
+
+
+def require_approved(commit: str, release: Release, notes_file: str) -> None:
+    """A resumed release run did not necessarily write the release commit it finds on main."""
+    approved = pathlib.Path(notes_file).read_text(encoding="utf-8").strip()
+    try:
+        build, notes = git("show", f"{commit}:{APP_BUILD}"), git("show", f"{commit}:{release.notes_file}")
+    except subprocess.CalledProcessError as error:
+        raise ReleaseError(error.stderr.strip()) from error
+    declared = re.search(r'^\s*versionName\s*=\s*"([^"]+)"', build, re.MULTILINE)
+    if declared is None or declared.group(1) != release.name or notes != approved:
+        raise ReleaseError(f"{commit[:9]} is not {release.name} with the approved notes.")
 
 
 def deploy_url(origin: str) -> str | None:
@@ -287,6 +302,9 @@ def main() -> int:
     prepare_command.add_argument("version")
     prepare_command.add_argument("notes_file")
     commands.add_parser("push", help="Push the release commit at HEAD to main.")
+    approved_command = commands.add_parser("approved", help="Exit 0 when a commit is this release as approved.")
+    for name in ("version", "notes_file", "commit"):
+        approved_command.add_argument(name)
     key_command = commands.add_parser("input-key", help="Print the result key for a commit.")
     key_command.add_argument("commit", nargs="?", default="HEAD")
     for name, help_text in [("record", "Push a result ref."), ("has", "Exit 0 when a result exists.")]:
@@ -296,15 +314,14 @@ def main() -> int:
         if name == "has":
             command.add_argument("--same-key", action="store_true", help="Only a result for this exact input key.")
     arguments = parser.parse_args()
-    if arguments.command == "prepare":
+    if arguments.command in ("prepare", "push", "approved"):
         try:
-            print(f"Prepared {prepare(arguments.version, arguments.notes_file).tag}.")
-            return 0
-        except ReleaseError as error:
-            print(f"::error::{error}", file=sys.stderr)
-            return 1
-    if arguments.command == "push":
-        try:
+            if arguments.command == "prepare":
+                print(f"Prepared {prepare(arguments.version, arguments.notes_file).tag}.")
+                return 0
+            if arguments.command == "approved":
+                require_approved(arguments.commit, parse_version(arguments.version), arguments.notes_file)
+                return 0
             return push_release(pathlib.Path(os.environ.get("THEORIA_RELEASE_KEY", RELEASE_KEY)).expanduser())
         except ReleaseError as error:
             print(f"::error::{error}", file=sys.stderr)

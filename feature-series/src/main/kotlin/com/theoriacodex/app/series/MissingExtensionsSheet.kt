@@ -118,7 +118,7 @@ fun SingleSeriesMissingExtensionsSheet(
         request = MissingSheetRequest(series.id.source.seriesKind, onOpenRepos, onOpenExtension, onDismiss),
         single = true,
     )
-    state.asking?.let { extension -> TurnOnDialog(extension, onDismiss = { extensions.ask(null) }) { extensions.setOn(extension, true) } }
+    ExtensionAnswers(state, extensions)
 }
 
 @Composable

@@ -36,9 +36,9 @@ class ExtensionClientTest {
     }
 
     @Test
-    fun `extension requests keep their own queue, timeouts and only Mihon's interceptors, whatever the base has (ADR 0057)`() {
+    fun `extension requests keep their own queue, timeouts and Mihon's interceptors with the rate-limit refusal, whatever the base has (ADR 0057)`() {
         assertNotSame("A hung extension must not hold the app's request slots", base.dispatcher, client.dispatcher)
-        assertEquals(listOf("UncaughtExceptionInterceptor", "UserAgentInterceptor", "CloudflareInterceptor"), client.interceptors.map { it.javaClass.simpleName })
+        assertEquals(listOf("UncaughtExceptionInterceptor", "BeforeConnecting", "UserAgentInterceptor", "CloudflareInterceptor"), client.interceptors.map { it.javaClass.simpleName })
         assertEquals(listOf(30_000, 30_000, 120_000), listOf(client.connectTimeoutMillis, client.readTimeoutMillis, client.callTimeoutMillis))
     }
 }
