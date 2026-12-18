@@ -17,18 +17,14 @@ internal class PixivUgoiraTransport(
 ) {
     suspend fun fetchMetadata(postId: String, accessToken: String): TextResponse {
         val url = "${PIXIV_API_BASE}/v1/ugoira/metadata?illust_id=$postId"
-        return client.newCall(request(url, accessToken)).await { response ->
+        return client.newCall(request(url, ugoiraMetadataHeaders(accessToken))).await { response ->
             TextResponse(statusCode = response.code, body = response.body.string())
         }
     }
 
-    suspend fun downloadZip(
-        url: String,
-        accessToken: String,
-        destination: File,
-    ): BinaryResponse {
+    private suspend fun downloadZip(url: String, destination: File): BinaryResponse {
         val temporary = File(destination.parentFile, ".${destination.name}.${System.nanoTime()}.tmp")
-        return client.newCall(request(url, accessToken)).await { response ->
+        return client.newCall(request(url, UGOIRA_ARCHIVE_HEADERS)).await { response ->
             try {
                 if (response.isSuccessful) {
                     copyArchiveResponse(response.body.byteStream(), temporary)
@@ -41,14 +37,8 @@ internal class PixivUgoiraTransport(
         }
     }
 
-    suspend fun downloadZipWithRetry(
-        url: String,
-        initialTokens: PixivAuthTokens,
-        destination: File,
-    ) {
-        withUgoiraAuthRetry("zip", initialTokens, BinaryResponse::statusCode) { accessToken ->
-            downloadZip(url, accessToken, destination)
-        }
+    suspend fun downloadZipWithRetry(url: String, destination: File) {
+        withUgoiraRetry("zip", BinaryResponse::statusCode) { downloadZip(url, destination) }
     }
 
     suspend fun <R> withUgoiraAuthRetry(
@@ -56,13 +46,25 @@ internal class PixivUgoiraTransport(
         initialTokens: PixivAuthTokens,
         statusOf: (R) -> Int,
         request: suspend (accessToken: String) -> R,
-    ): Pair<R, PixivAuthTokens> {
+    ): R {
         var tokens = initialTokens
         var didRefreshAfterAuthFailure = false
+        return withUgoiraRetry(label, statusOf, refreshAuth = { status ->
+            if (didRefreshAfterAuthFailure) throw IOException("Pixiv ugoira $label request failed ($status)")
+            tokens = tokenCoordinator.refreshAfterAuthFailure(tokens)
+            didRefreshAfterAuthFailure = true
+        }) { request(tokens.accessToken) }
+    }
 
+    private suspend fun <R> withUgoiraRetry(
+        label: String,
+        statusOf: (R) -> Int,
+        refreshAuth: (suspend (status: Int) -> Unit)? = null,
+        request: suspend () -> R,
+    ): R {
         repeat(UGOIRA_NETWORK_MAX_ATTEMPTS) { attempt ->
             val response = try {
-                request(tokens.accessToken)
+                request()
             } catch (error: UnreadableMedia) {
                 throw error
             } catch (error: IOException) {
@@ -72,13 +74,9 @@ internal class PixivUgoiraTransport(
             }
             val status = statusOf(response)
             when {
-                status in 200..299 -> return response to tokens
+                status in 200..299 -> return response
 
-                status == 401 || status == 403 -> {
-                    if (didRefreshAfterAuthFailure) throw IOException("Pixiv ugoira $label request failed ($status)")
-                    tokens = tokenCoordinator.refreshAfterAuthFailure(tokens)
-                    didRefreshAfterAuthFailure = true
-                }
+                refreshAuth != null && (status == 401 || status == 403) -> refreshAuth(status)
 
                 isRetryableUgoiraStatus(status) && attempt < UGOIRA_NETWORK_MAX_ATTEMPTS - 1 -> {
                     delay(ugoiraRetryDelayMs(attempt))
@@ -91,12 +89,6 @@ internal class PixivUgoiraTransport(
         }
 
         throw IOException("Pixiv ugoira $label request failed (retry limit reached)")
-    }
-
-    suspend fun tokensAfterAuthFailure(current: PixivAuthTokens?, refreshed: Boolean, status: Int): PixivAuthTokens = when {
-        current == null -> tokenCoordinator.activeTokens()
-        refreshed -> throw IOException("Pixiv ugoira zip request failed ($status)")
-        else -> tokenCoordinator.refreshAfterAuthFailure(current)
     }
 
     private fun isRetryableUgoiraStatus(statusCode: Int): Boolean {
@@ -127,19 +119,18 @@ internal class PixivUgoiraTransport(
         }
     }
 
-    private fun request(url: String, accessToken: String): Request = Request.Builder()
+    private fun request(url: String, headers: Map<String, String>): Request = Request.Builder()
         .url(url)
-        .apply { ugoiraRequestHeaders(accessToken).forEach { (name, value) -> header(name, value) } }
+        .apply { headers.forEach { (name, value) -> header(name, value) } }
         .build()
 }
 
-internal fun ugoiraRequestHeaders(accessToken: String): Map<String, String> = mapOf(
-    UGOIRA_AUTHORIZATION_HEADER to "Bearer $accessToken",
+internal val UGOIRA_ARCHIVE_HEADERS = mapOf(
     "Referer" to "https://www.pixiv.net/",
     "User-Agent" to "Mozilla/5.0",
 )
 
-internal const val UGOIRA_AUTHORIZATION_HEADER = "Authorization"
+private fun ugoiraMetadataHeaders(accessToken: String) = UGOIRA_ARCHIVE_HEADERS + ("Authorization" to "Bearer $accessToken")
 
 internal fun ugoiraRetryDelayMs(attempt: Int): Long {
     val cappedAttempt = attempt.coerceAtLeast(0).coerceAtMost(6)
