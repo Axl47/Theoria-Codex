@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.health
 
-import com.google.gson.GsonBuilder
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.RealAdapterRegistry
 import com.theoriacodex.sources.credentials.PixivAuthTokens
@@ -77,9 +76,6 @@ private suspend fun liveReport(publicSafe: Boolean): ProviderHealthReport {
         probeResults = probeResults,
     )
 }
-
-internal fun providerHealthReportJson(report: ProviderHealthReport): String =
-    GsonBuilder().setPrettyPrinting().create().toJson(report)
 
 internal fun parseRequestedSources(raw: String?): Set<SourceKey> {
     if (raw.isNullOrBlank()) return emptySet()
