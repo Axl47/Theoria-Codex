@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import kotlinx.coroutines.sync.Mutex
 import com.theoriacodex.app.triage.leaveSkippedUnfiled
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -53,7 +54,6 @@ internal val triageArguments: List<NamedNavArgument> = listOf(
     navArgument("feedKey") { type = NavType.StringType; defaultValue = "" },
     navArgument("removes") { type = NavType.BoolType; defaultValue = false },
     navArgument("alsoIn") { type = NavType.StringType; defaultValue = "" },
-    navArgument("unfiled") { type = NavType.BoolType; defaultValue = false },
 )
 
 internal fun NavBackStackEntry.triageRequest(): TriageRequest {
@@ -62,15 +62,13 @@ internal fun NavBackStackEntry.triageRequest(): TriageRequest {
     return TriageRequest(
         source = ViewerStreamSource.entries.firstOrNull { it.name == source } ?: ViewerStreamSource.SEARCH,
         feedKey = arguments?.getString("feedKey").orEmpty(),
-        mode = when {
-            arguments?.getBoolean("removes") == true -> TriageMode.RemoveFromCodex(alsoIn.toSet())
-            else -> TriageMode.Browse
-        },
+        mode = if (arguments?.getBoolean("removes") == true) TriageMode.RemoveFromCodex(alsoIn.toSet()) else TriageMode.Browse,
     )
 }
 
 internal class TriageHandOffViewModel : ViewModel() {
     private var handed: Pair<TriageRequest, TriageSeed>? = null
+    val unfiledMarksTurn = Mutex()
 
     fun hand(request: TriageRequest, seed: TriageSeed) {
         handed = request to seed
@@ -100,7 +98,7 @@ internal fun rememberTriageOpener(shell: TheoriaShell): TriageOpener {
 private suspend fun TheoriaShell.openTriage(request: TriageRequest, seed: TriageSeed, handOff: TriageHandOffViewModel) {
     val origin = navController.currentBackStackEntry
     val tab = navigation.homeTabRoute
-    val (settled, settledSeed) = settledTriage(request, seed)
+    val (settled, settledSeed) = settledTriage(request, seed, handOff.unfiledMarksTurn)
     if (navController.currentBackStackEntry !== origin || navigation.homeTabRoute != tab) return
     handOff.hand(settled, settledSeed)
     navController.navigate(AppRoute.triage(settled))
@@ -122,7 +120,7 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
         TriageDeckViewModel(
             feed, ShellTriageActions(shell), quickSave, query, handOff.viewModelScope, shell.triageRemoval(request),
             pictures = shell.features.pictureTags,
-            onDecision = shell.onTriageDecision(request, seed, handOff.viewModelScope),
+            onDecision = shell.onTriageDecision(request, seed, handOff),
         )
     }
     val deck by owner.deck.state.collectAsStateWithLifecycle()
@@ -163,10 +161,10 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
     }
 }
 
-private fun TheoriaShell.onTriageDecision(request: TriageRequest, seed: TriageSeed, scope: CoroutineScope): (TriageDecisionEvent) -> Unit {
-    val markSeen = markSeenOnDecision(request, seed, scope)
+private fun TheoriaShell.onTriageDecision(request: TriageRequest, seed: TriageSeed, handOff: TriageHandOffViewModel): (TriageDecisionEvent) -> Unit {
+    val markSeen = markSeenOnDecision(request, seed, handOff.viewModelScope)
     if (!seed.leavesSkippedUnfiled) return markSeen
-    val leave = leaveSkippedUnfiled(scope, requireNotNull(request.codexId), data.uiRestoreRepository)
+    val leave = leaveSkippedUnfiled(handOff.viewModelScope, handOff.unfiledMarksTurn, requireNotNull(request.codexId), data.uiRestoreRepository)
     return { event ->
         markSeen(event)
         leave(event)

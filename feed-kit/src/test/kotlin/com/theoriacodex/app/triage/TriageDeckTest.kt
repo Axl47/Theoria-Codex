@@ -1,5 +1,7 @@
 package com.theoriacodex.app.triage
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.runCurrent
 import com.theoriacodex.data.repository.LeftUnfiledStore
 import kotlinx.coroutines.flow.first
@@ -110,7 +112,7 @@ class TriageDeckTest {
             val store = InMemoryUiRestoreRepository()
             val deck = TriageDeck(
                 deckScope, FakeFeed(posts, canLoadMore = false), actions, quickSave, null, false, writeScope,
-                onDecision = leaveSkippedUnfiled(deckScope, "likes", store),
+                onDecision = leaveSkippedUnfiled(deckScope, Mutex(), "likes", store),
             )
             val left = mutableSetOf<String>()
             var last: Pair<TriageChoice, String>? = null
@@ -133,7 +135,7 @@ class TriageDeckTest {
         }
     }
 
-    @Test fun `an Undo that overtakes its swipe's write still leaves the like unmarked`() = runTest {
+    @Test fun `reopening reads the marks only after the last swipe and Undo have landed`() = runTest {
         val store = InMemoryUiRestoreRepository()
         val firstWrite = CompletableDeferred<Unit>()
         var writes = 0
@@ -143,13 +145,27 @@ class TriageDeckTest {
                 store.updateLeftUnfiled(transform)
             }
         }
-        val leave = leaveSkippedUnfiled(this, "likes", slowStart)
+        val turn = Mutex()
+        val leave = leaveSkippedUnfiled(this, turn, "likes", slowStart)
         leave(TriageDecisionEvent.Decided(TriageDecision.Skipped(posts[0])))
         leave(TriageDecisionEvent.Reverted(TriageDecision.Skipped(posts[0])))
         runCurrent()
-        firstWrite.complete(Unit)
+        val reopened = async { leftUnfiledAfterSwipes(turn, slowStart) }
         runCurrent()
-        assertEquals(emptySet<String>(), store.observeLeftUnfiled().first())
+        assertFalse(reopened.isCompleted)
+        firstWrite.complete(Unit)
+        assertEquals(emptySet<String>(), reopened.await())
+    }
+
+    @Test fun `Undo of a swipe on a like already left unfiled keeps that mark`() = runTest {
+        val store = InMemoryUiRestoreRepository()
+        val earlier = leftUnfiledKey("likes", posts[0].id)
+        store.updateLeftUnfiled { it + earlier }
+        val leave = leaveSkippedUnfiled(this, Mutex(), "likes", store)
+        leave(TriageDecisionEvent.Decided(TriageDecision.Skipped(posts[0])))
+        leave(TriageDecisionEvent.Reverted(TriageDecision.Skipped(posts[0])))
+        runCurrent()
+        assertEquals(setOf(earlier), store.observeLeftUnfiled().first())
     }
 
     @Test fun `like moves on, likes the post once and confirms once committed`() = runTest {

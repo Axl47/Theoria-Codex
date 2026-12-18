@@ -1,6 +1,7 @@
 package com.theoriacodex.app.ui
 
-import com.theoriacodex.data.repository.LeftUnfiledStore
+import kotlinx.coroutines.sync.Mutex
+import com.theoriacodex.app.triage.leftUnfiledAfterSwipes
 import com.theoriacodex.app.codex.unfiledOffer
 import com.theoriacodex.app.codex.codexCleaningCopies
 import com.theoriacodex.app.codex.codexCleaningReviewPosts
@@ -72,8 +73,8 @@ internal fun TheoriaShell.triageRemoval(request: TriageRequest): TriageRemoval? 
     return TriageRemoval { post -> commands.removeWithOwnUndo(codexId, post) }
 }
 
-internal suspend fun TheoriaShell.settledTriage(request: TriageRequest, seed: TriageSeed): Pair<TriageRequest, TriageSeed> {
-    if (seed.leavesSkippedUnfiled) return request to seed.offeringUnfiled(request, data.uiRestoreRepository)
+internal suspend fun TheoriaShell.settledTriage(request: TriageRequest, seed: TriageSeed, marksTurn: Mutex): Pair<TriageRequest, TriageSeed> {
+    if (seed.leavesSkippedUnfiled) return request to seed.offeringUnfiled(request, leftUnfiledAfterSwipes(marksTurn, data.uiRestoreRepository))
     val search = currentSearch.current?.takeIf { request.source == ViewerStreamSource.SEARCH } ?: return request to seed
     search.onAction(SearchAction.SettleSearch)
     val query = search.state.first { state -> !state.loading }.query
@@ -83,8 +84,8 @@ internal suspend fun TheoriaShell.settledTriage(request: TriageRequest, seed: Tr
     return settled to seed.settled(sameQuery, dates)
 }
 
-private suspend fun TriageSeed.offeringUnfiled(request: TriageRequest, store: LeftUnfiledStore): TriageSeed =
-    copy(posts = unfiledOffer(posts, requireNotNull(request.codexId), store.observeLeftUnfiled().first()))
+private fun TriageSeed.offeringUnfiled(request: TriageRequest, left: Set<String>): TriageSeed =
+    copy(posts = unfiledOffer(posts, requireNotNull(request.codexId), left))
 
 private fun ViewerFeedOwner.seededTriageFeed(
     queryHash: String,

@@ -39,6 +39,7 @@ internal suspend fun writeDataStores(current: File, shipped: File) {
             setFeedFabRestoreState("ctx", feedFilters)
             setViewerLaunchContext(launchContext)
             updateInProgressHidden { hiddenPositions }
+            updateLeftUnfiled { leftUnfiled }
         }
         DataStoreStatisticsRepository(current, scope).apply {
             recordAppOpen(PROFILE)
@@ -71,6 +72,8 @@ internal suspend fun verifyDataStores(current: File, shipped: File) {
             check(launch == launchContext) { "viewer launch context was $launch" }
             val hidden = observeInProgressHidden().first()
             check(hidden == hiddenPositions) { "hidden reading positions were $hidden" }
+            val left = observeLeftUnfiled().first()
+            check(left == leftUnfiled) { "likes left unfiled were $left" }
         }
         val repository = DataStoreStatisticsRepository(current, scope).apply { awaitReady() }
         val statistics = repository.observeLifetime(PROFILE).first()
@@ -98,7 +101,7 @@ private fun verifyCurrentKeys(current: File) {
     check(
         state.keys == setOf(
             "lastTab", "searchScrollStates", "feedFabRestoreStates", "viewerLaunchContext", "savedSearchNewPosts",
-            "switchSourceSkipped", "unitAlerts", "inProgressHidden",
+            "switchSourceSkipped", "unitAlerts", "inProgressHidden", "leftUnfiled",
         ),
     ) { "state keys were ${state.keys}" }
     check(state.getValue("searchScrollStates").jsonObject.getValue("h").jsonObject.keys ==
@@ -136,6 +139,7 @@ private suspend fun verifyShipped(shipped: File, scope: CoroutineScope) {
         val launch = observeViewerLaunchContext().first()
         check(launch == launchContext) { "viewer launch context was $launch" }
         check(observeInProgressHidden().first().isEmpty()) { "shipped data unexpectedly hid reading positions" }
+        check(observeLeftUnfiled().first().isEmpty()) { "shipped data unexpectedly left likes unfiled" }
     }
     val shippedStatistics = DataStoreStatisticsRepository(shipped, scope).apply { awaitReady() }
     val statistics = shippedStatistics.observeLifetime(PROFILE).first()
@@ -182,6 +186,7 @@ private val feedFilters = FeedFabRestoreState(
 )
 
 private val hiddenPositions = mapOf("gallery:WATCHED:PIXIV:1" to "5:5")
+private val leftUnfiled = setOf("system_likes_codex/PIXIV:1")
 
 private val launchContext = ViewerLaunchContext("q", 4, ViewerStreamSource.CODEX, 21)
 
