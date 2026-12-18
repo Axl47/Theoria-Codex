@@ -1,5 +1,7 @@
 package com.theoriacodex.app.journeys
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -177,6 +179,22 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         assertEquals(posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId, selectedPost())
     }
 
+    @Test
+    fun inLandscapeTheAddTagSheetShowsEverySuggestionAboveTheKeyboard() {
+        openSearchPost(ORIGINAL_POST, LANDSCAPE_SEARCH, tags = listOf("landscape"))
+        waitFor("Viewer shows the original post") { selectedPost() == posts.getValue(SourceKey.PIXIV)[ORIGINAL_POST].id.sourcePostId }
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        waitFor("the Viewer turns to landscape") {
+            var shown = Configuration.ORIENTATION_UNDEFINED
+            scenario.onActivity { shown = it.resources.configuration.orientation }
+            shown == Configuration.ORIENTATION_LANDSCAPE
+        }
+        compose.onNodeWithTag("viewer-trail-row").performScrollToKey("add")
+        activate(compose.onNodeWithContentDescription("Add tag"))
+        compose.onNodeWithTag("trail-tag-field").performTextInput("a_long")
+        waitFor("every matching tag is on screen at once") { ROW_FILLERS.all { compose.onNodeWithTag("trail-tag-suggestion-$it").isDisplayed() } }
+    }
+
     override fun customizePost(index: Int, post: Post): Post =
         if (index == ORIGINAL_POST) post.copy(canonicalTags = post.canonicalTags + ONLY_HERE_TAG + ROW_FILLERS) else post
 
@@ -209,6 +227,7 @@ class ViewerTrailJourneyTest : AppJourneyFixture() {
         const val ADD_REMOVE_SEARCH = "journey:trail-edit"
         const val ONLY_HERE_SEARCH = "journey:trail-only"
         const val INFO_SHEET_SEARCH = "journey:trail-info"
+        const val LANDSCAPE_SEARCH = "journey:trail-landscape"
         const val ONLY_HERE_TAG = "only_here"
         val ROW_FILLERS = listOf("a_long_fixture_tag_one", "a_long_fixture_tag_two", "a_long_fixture_tag_three")
     }

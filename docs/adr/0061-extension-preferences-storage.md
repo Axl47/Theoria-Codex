@@ -10,7 +10,7 @@ Extensions store what the user types into their settings, which for a self-hoste
 
 - Preferences are `FilePreferences` JSON files under `noBackupFilesDir`, which Android neither backs up nor transfers. The directory keeps the name `mihon_preferences` since renaming it would lose every source's stored settings.
 - A source asks for `source_<id>` and can never name an app file. This keeps names apart; it is no barrier against code in the same process. A manga and an anime source with the same id share one file because the host cannot tell which asked.
-- Values in memory are what readers see, even when a write fails; `apply` writes before returning on the caller's thread (files are a few hundred bytes and extensions change them off the main thread); the next commit writes even if it changes nothing after a failed write; listeners run on the main thread and a failing listener is reported, not fatal. `SourceSettings.change` uses `commit` so the value is on disk when it returns.
+- Values in memory are what readers see, even when a write fails; `apply` writes before returning on the caller's thread, and every write syncs its pending file before renaming it over the old one (`File.replaceDurably`), so a power loss leaves the old values or the new, never an empty file (files are a few hundred bytes and extensions change them off the main thread); the next commit writes even if it changes nothing after a failed write; listeners run on the main thread and a failing listener is reported, not fatal. `SourceSettings.change` uses `commit` so the value is on disk when it returns.
 - A corrupt file is set aside as `.corrupt` rather than replaced unseen; unreadable entries are skipped. Each value is stored under a one-letter type key.
 - `SourceSettings` builds the screen anew each call so computed summaries are current; "%s" in a list summary stands for the chosen entry.
 - `ExtensionHost.preferencesFile` places each file under `noBackupFilesDir`, with the extension-chosen name URL-encoded so it cannot leave the directory (`../../escape` stays inside).
@@ -28,6 +28,7 @@ Settings are not restored from backups. Making writes asynchronous would need a 
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/SourceSettings.kt`: `SettingsHook`, `SourceSettings`, `SourceSettings.change`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/SourceSettings.kt`: settings screen building
 - `extension-host/src/main/kotlin/androidx/preference/Preferences.kt`: `Preference.attach`
+- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ReplaceFile.kt`: `replaceDurably`
 
 ## Guarded by
 

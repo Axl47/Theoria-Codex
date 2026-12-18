@@ -17,13 +17,13 @@ import com.theoriacodex.app.ui.TheoriaShell
 import com.theoriacodex.app.ui.findActivity
 import com.theoriacodex.app.ui.launchViewer
 import com.theoriacodex.app.ui.navigation.TrailOpener
+import com.theoriacodex.app.ui.navigation.trailKey
 import com.theoriacodex.app.ui.navigation.TrailOutcome
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.app.ui.routes.BrowsingMetadata
 import com.theoriacodex.app.ui.routes.browsingMetadataOwner
 import com.theoriacodex.app.viewer.CrumbTag
 import com.theoriacodex.app.viewer.ViewerSession
-import com.theoriacodex.app.viewer.trailKey
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter

@@ -18,6 +18,7 @@ import com.theoriacodex.app.viewer.state.ViewerEffect
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.domain.model.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
+import com.theoriacodex.app.viewer.state.loadingChapterPages
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerUiState
 import com.theoriacodex.app.viewer.state.ViewerQueueEntry
@@ -537,7 +538,7 @@ private class ViewerVisit(val media: ViewerMediaKey?) {
 }
 
 private val ViewerUiState.currentMediaSettled: Boolean
-    get() = !(series is ViewerSeries.Reading && currentPage?.loadingGalleryMedia() == true) &&
+    get() = currentPage?.loadingChapterPages(series) != true &&
         (currentMedia?.ready == true || mediaError != null)
 
 internal fun firstMediaWaitMs(series: ViewerSeries?): Long =

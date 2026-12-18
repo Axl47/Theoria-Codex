@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -81,6 +82,21 @@ class SaveSuggestionSourceTest {
         val suggestions = shown.receive()
         assertEquals("Cats", suggestions.savedIn?.name)
         assertEquals(listOf("Dogs"), suggestions.targets.map { it.name })
+    }
+
+    @Test fun `a Codex being deleted is neither offered nor named as holding the post`() = runTest {
+        val codices = InMemoryCodexRepository()
+        val held = testPost(sourcePostId = "held")
+        listOf("cats", "dogs", "owls").forEach { codices.ensureCodex(it, it) }
+        codices.addItem("cats", held)
+        val shown = Channel<SaveSuggestions>(Channel.UNLIMITED)
+        val source = suggestions(codices, backgroundScope)
+
+        backgroundScope.launch { source.observe(held, null, 2, hidden = setOf("cats", "dogs")).collect(shown::send) }
+
+        val suggestions = shown.receive()
+        assertNull(suggestions.savedIn)
+        assertEquals(listOf("owls"), suggestions.targets.map { it.name })
     }
 
     @Test fun `saved-in and last-saved match a scan of every Codex's items under random saves and removals (ADR 0296)`() = runTest {
