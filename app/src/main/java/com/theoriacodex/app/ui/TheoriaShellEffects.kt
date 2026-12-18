@@ -117,7 +117,7 @@ internal fun ShellIncomingUriEffects(
     val appShellOwner = shell.appShellOwner
     LaunchedEffect(incomingUri) {
         val uri = incomingUri ?: return@LaunchedEffect
-        shell.deliveries.accept(uri.toString(), shell.sources.pixivAuthController.isAuthorizationCallback(uri))
+        shell.deliveries.accept(uri.toString())
         onIncomingUriConsumed(uri)
     }
     val unclassified = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.UNCLASSIFIED }
@@ -128,7 +128,7 @@ internal fun ShellIncomingUriEffects(
     PixivAuthorizationCallbackEffect(
         pending = appShellState.pendingSignIn,
         sources = shell.sources,
-        onConsumed = { pending -> appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending)) },
+        onConsumed = { callback -> appShellOwner.onAction(AppShellAction.ConsumeSignInCallback(callback)) },
         onCompleted = { failure -> shell.owners.settings.onAction(SettingsAction.PixivCallbackCompleted(failure)) },
     )
     val pendingCodexImport = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.CODEX_IMPORT }

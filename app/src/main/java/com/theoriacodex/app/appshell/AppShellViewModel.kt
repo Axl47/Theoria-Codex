@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
 
 internal data class AppShellUiState(
     val pendingIncomingUri: PendingIncomingUri? = null,
-    val pendingSignIn: PendingIncomingUri? = null,
+    val pendingSignIn: String? = null,
     val updateSheet: UpdateSheet? = null,
     val updateHistory: List<ReleaseChangelogEntry> = emptyList(),
     val updateTarget: UpdateState = UpdateState.Unloaded,
@@ -57,10 +57,9 @@ internal data class AppShellUiState(
 }
 
 internal sealed interface AppShellAction {
-    data class AcceptIncomingUri(
-        val uri: String,
-        val isPixivAuthorizationCallback: Boolean,
-    ) : AppShellAction
+    data class AcceptIncomingUri(val uri: String) : AppShellAction
+    data class AcceptSignInCallback(val uri: String) : AppShellAction
+    data class ConsumeSignInCallback(val uri: String) : AppShellAction
 
     data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
     data object ExternalEntry : AppShellAction
@@ -94,13 +93,19 @@ internal class AppShellViewModel @JvmOverloads constructor(
     override fun onAction(action: AppShellAction) {
         when (action) {
             is AppShellAction.AcceptIncomingUri -> {
-                if (!action.isPixivAuthorizationCallback) openingLink?.cancel()
-                incomingUriWorkflow.accept(
-                    uri = action.uri,
-                    isPixivAuthorizationCallback = action.isPixivAuthorizationCallback,
-                )
+                openingLink?.cancel()
+                incomingUriWorkflow.accept(action.uri)
                 publishIncoming()
                 withdrawOfferForExternalEntry()
+            }
+            is AppShellAction.AcceptSignInCallback -> {
+                incomingUriWorkflow.acceptSignIn(action.uri)
+                publishIncoming()
+                withdrawOfferForExternalEntry()
+            }
+            is AppShellAction.ConsumeSignInCallback -> {
+                incomingUriWorkflow.consumeSignIn(action.uri)
+                publishIncoming()
             }
             is AppShellAction.ConsumeIncomingUri -> {
                 incomingUriWorkflow.consume(action.incoming)

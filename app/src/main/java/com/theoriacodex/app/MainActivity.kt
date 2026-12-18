@@ -18,6 +18,7 @@ import com.theoriacodex.app.imagelookup.IncomingImages
 import com.theoriacodex.app.imagelookup.LookupPicture
 import com.theoriacodex.app.imagelookup.isImageShare
 import com.theoriacodex.app.imagelookup.sharedImageUri
+import com.theoriacodex.app.sourceauth.isPixivAuthorizationCallback
 import com.theoriacodex.app.ui.TheoriaApp
 import com.theoriacodex.app.viewer.ViewerAutoPictureInPicture
 import com.theoriacodex.app.viewer.ViewerHostActivity
@@ -51,6 +52,7 @@ class MainActivity : ViewerHostActivity() {
 
     private val appShell: AppShellViewModel by viewModels()
     private val deliveries = IncomingDeliveries(
+        signInReturned = { appShell.onAction(AppShellAction.AcceptSignInCallback(it)) },
         pictureShared = { appShell.onAction(AppShellAction.ExternalEntry) },
         withdrawAccepted = { appShell.withdrawIncomingUri() },
     )
@@ -90,7 +92,8 @@ class MainActivity : ViewerHostActivity() {
 }
 
 internal class IncomingDeliveries(
-    private val pictureShared: () -> Unit = {},
+    private val signInReturned: (String) -> Unit,
+    private val pictureShared: () -> Unit,
     private val withdrawAccepted: () -> Unit,
 ) {
     var uri by mutableStateOf<Uri?>(null)
@@ -106,7 +109,13 @@ internal class IncomingDeliveries(
             }
             return
         }
-        uri = intent.incomingPayloadUri() ?: return intent.retireIncomingPayload()
+        val payload = intent.incomingPayloadUri() ?: return intent.retireIncomingPayload()
+        if (isPixivAuthorizationCallback(payload)) {
+            intent.retireIncomingPayload()
+            signInReturned(payload.toString())
+            return
+        }
+        uri = payload
         IncomingImages.supersede()
         withdrawAccepted()
     }

@@ -39,12 +39,10 @@ class PixivPkceController constructor(
         authorizationUri
     }
 
-    fun isAuthorizationCallback(uri: Uri): Boolean = uri.callbackKind() != null
-
     suspend fun handleAuthorizationCallback(uri: Uri): Result<Unit> {
         return runCatchingPreservingCancellation {
             pixivPkceControllerMutex.withLock {
-                if (!isAuthorizationCallback(uri)) {
+                if (!isPixivAuthorizationCallback(uri)) {
                     throw IllegalStateException("Unsupported Pixiv callback URI")
                 }
                 val session = sessionStore.read()

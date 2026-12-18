@@ -8,14 +8,15 @@ import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.IncomingDeliveries
+import com.theoriacodex.app.quietDeliveries
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
@@ -36,7 +37,7 @@ class ImageLookupIntakeTest {
         IncomingImages.drop()
     }
 
-    private val deliveries = IncomingDeliveries {}
+    private val deliveries = quietDeliveries()
 
     private fun Intent.routed(): Uri? {
         deliveries.receive(this)
@@ -67,7 +68,7 @@ class ImageLookupIntakeTest {
         IncomingImages.drop()
         val state = Bundle().also(deliveries::save)
         val redelivered = send("image/jpeg") { clipData = ClipData.newRawUri("shared", stream) }
-        IncomingDeliveries {}.restore(state, redelivered)
+        quietDeliveries().restore(state, redelivered)
         assertNull(IncomingImages.offered.value)
         assertNull(redelivered.clipData)
     }
@@ -75,7 +76,7 @@ class ImageLookupIntakeTest {
     @Test
     fun `only a picture shared from outside counts as entering from outside, not a grabbed or picked one`() {
         var entered = 0
-        val activity = IncomingDeliveries(pictureShared = { entered++ }, withdrawAccepted = {})
+        val activity = IncomingDeliveries(signInReturned = {}, pictureShared = { entered++ }, withdrawAccepted = {})
         activity.image(LookupPicture.Grabbed(byteArrayOf(1)))
         activity.image(LookupPicture.Shared("content://media/picked/1".toUri()))
         assertEquals(0, entered)

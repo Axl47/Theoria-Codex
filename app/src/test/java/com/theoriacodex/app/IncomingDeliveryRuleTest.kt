@@ -33,7 +33,7 @@ class IncomingDeliveryRuleTest {
     }
 
     private class Activity {
-        var deliveries = IncomingDeliveries {}
+        var deliveries = quietDeliveries()
         var intent: Intent? = null
 
         fun newIntent(next: Intent) {
@@ -43,7 +43,7 @@ class IncomingDeliveryRuleTest {
 
         fun recreate() {
             val state = Bundle().also(deliveries::save)
-            deliveries = IncomingDeliveries {}.also { it.restore(state, intent) }
+            deliveries = quietDeliveries().also { it.restore(state, intent) }
         }
     }
 
@@ -100,7 +100,7 @@ class IncomingDeliveryRuleTest {
 
     @Test
     fun `handing off one link never clears a newer one that arrived meanwhile (ADR 0246)`() {
-        val deliveries = IncomingDeliveries {}
+        val deliveries = quietDeliveries()
         val older = "https://example.test/post/1".toUri()
         val newer = "https://example.test/post/2".toUri()
         deliveries.receive(Intent(Intent.ACTION_VIEW, older))
@@ -112,9 +112,9 @@ class IncomingDeliveryRuleTest {
     @Test
     fun `a restored activity takes its waiting link from saved state and clears what the system redelivers (ADR 0246)`() {
         val waiting = "https://example.test/post/2".toUri()
-        val state = Bundle().also { IncomingDeliveries {}.apply { receive(Intent(Intent.ACTION_VIEW, waiting)) }.save(it) }
+        val state = Bundle().also { quietDeliveries().apply { receive(Intent(Intent.ACTION_VIEW, waiting)) }.save(it) }
         val redelivered = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://example.test/post/1")
-        val restored = IncomingDeliveries {}.also { it.restore(state, redelivered) }
+        val restored = quietDeliveries().also { it.restore(state, redelivered) }
         assertEquals(waiting, restored.uri)
         assertTrue(redelivered.extras?.isEmpty ?: true)
     }
@@ -125,3 +125,5 @@ class IncomingDeliveryRuleTest {
         is ImageLookupRequest.Close -> Expected.Close
     }
 }
+
+internal fun quietDeliveries() = IncomingDeliveries(signInReturned = {}, pictureShared = {}, withdrawAccepted = {})

@@ -509,7 +509,7 @@ class UpdateOwnershipTest {
             ReleaseFeedResponse.Releases(listOf(release), etag = null)
         }
         val linked = visit()
-        linked.onAction(AppShellAction.AcceptIncomingUri("https://example.test/post", false))
+        linked.onAction(AppShellAction.AcceptIncomingUri("https://example.test/post"))
         answer.complete(Unit)
         runCurrent()
         assertNull(linked.state.value.updateSheet)

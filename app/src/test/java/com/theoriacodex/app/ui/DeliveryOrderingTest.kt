@@ -17,6 +17,7 @@ import com.theoriacodex.app.imagelookup.ImageLookupState
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
 import com.theoriacodex.app.imagelookup.IncomingImages
 import com.theoriacodex.app.imagelookup.LookupPicture
+import com.theoriacodex.app.sourceauth.isPixivAuthorizationCallback
 import com.theoriacodex.app.vision.PictureResult
 import com.theoriacodex.data.repository.InMemoryCacheRepository
 import com.theoriacodex.data.repository.InMemoryCodexLikesTransactions
@@ -60,7 +61,11 @@ class DeliveryOrderingTest {
     private inner class App {
         val saved = SavedStateHandle()
         val appShell = AppShellViewModel(saved, scope)
-        val activity = IncomingDeliveries(withdrawAccepted = appShell::withdrawIncomingUri)
+        val activity = IncomingDeliveries(
+            signInReturned = { appShell.onAction(AppShellAction.AcceptSignInCallback(it)) },
+            pictureShared = {},
+            withdrawAccepted = appShell::withdrawIncomingUri,
+        )
         private val repository = InMemoryCodexRepository()
         val imports = CodexImportViewModel(
             CodexTransferService(repository, InMemoryCodexLikesTransactions(codices = repository), InMemoryCacheRepository(), StubAdapterRegistry(), workerDispatcher = Dispatchers.Unconfined),
@@ -124,7 +129,7 @@ class DeliveryOrderingTest {
 
         private fun settle() {
             activity.uri?.let { uri ->
-                shell.accept(uri.toString(), isPixivAuthorizationCallback = uri.scheme == "theoriacodex")
+                shell.accept(uri.toString())
                 activity.consumed(uri, null)
             }
             repeat(3) {
@@ -185,10 +190,8 @@ class DeliveryOrderingTest {
                         trace.append(" type")
                         app.finishTypeLookup(random.nextInt(app.typeLookups.size))
                     }
-                    7 -> if (!app.locked) {
+                    7 -> "$CALLBACK&step=$step".let { callback ->
                         trace.append(" sign-in")
-                        if (latest is Shown.Image || app.awaitingType) latest = Shown.Nothing
-                        val callback = "theoriacodex://pixiv?code=$step"
                         signIn = callback
                         app.deliver(Intent(Intent.ACTION_VIEW, callback.toUri()))
                     }
@@ -209,7 +212,7 @@ class DeliveryOrderingTest {
             }
             app.finishTypeLookups()
             app.assertShows(latest, trace.toString())
-            assertEquals(trace.toString(), signIn, app.appShell.state.value.pendingSignIn?.value)
+            assertEquals(trace.toString(), signIn, app.appShell.state.value.pendingSignIn)
         }
     }
 
@@ -244,34 +247,34 @@ class DeliveryOrderingTest {
     fun `what a newer delivery replaced cannot open, from a stale composition or a late type answer (ADR 0243)`() {
         val address = "content://files/codex.json"
         val stale = App()
-        stale.shell.accept(address, isPixivAuthorizationCallback = false)
+        stale.shell.accept(address)
         stale.lookUpType(checkNotNull(stale.appShell.state.value.pendingIncomingUri))
         stale.typeLookups.removeAt(0).second.complete(true)
         val older = checkNotNull(stale.appShell.state.value.pendingIncomingUri)
-        stale.shell.accept("content://files/newer.json", isPixivAuthorizationCallback = false)
+        stale.shell.accept("content://files/newer.json")
         stale.shell.openFile(older)
         assertEquals(emptyList<Shown>(), stale.modal())
 
         val link = App()
-        link.shell.accept("https://example.test/post/1", isPixivAuthorizationCallback = false)
+        link.shell.accept("https://example.test/post/1")
         val replaced = checkNotNull(link.appShell.state.value.pendingIncomingUri)
-        link.shell.accept("https://example.test/post/2", isPixivAuthorizationCallback = false)
+        link.shell.accept("https://example.test/post/2")
         link.openLink(replaced)
         assertEquals(null, link.navigated)
         val waiting = checkNotNull(link.appShell.state.value.pendingIncomingUri)
         runBlocking {
             link.shell.openLink(
                 waiting,
-                awaitReady = { link.shell.accept("https://example.test/post/3", isPixivAuthorizationCallback = false) },
+                awaitReady = { link.shell.accept("https://example.test/post/3") },
             ) { link.navigated = it }
         }
         assertEquals(null, link.navigated)
         assertEquals("https://example.test/post/3", link.appShell.state.value.pendingIncomingUri?.value)
 
         val again = App()
-        again.shell.accept(address, isPixivAuthorizationCallback = false)
+        again.shell.accept(address)
         again.lookUpType(checkNotNull(again.appShell.state.value.pendingIncomingUri))
-        again.shell.accept(address, isPixivAuthorizationCallback = false)
+        again.shell.accept(address)
         val second = checkNotNull(again.appShell.state.value.pendingIncomingUri)
         val first = again.typeLookups.single().first
         again.lookUpType(second)
@@ -294,7 +297,7 @@ class DeliveryOrderingTest {
         val link = "https://example.test/post/1"
 
         val locked = App()
-        locked.shell.accept(link, isPixivAuthorizationCallback = false)
+        locked.shell.accept(link)
         locked.lock()
         locked.deliver(Intent(picture))
         assertEquals(null, AppShellViewModel(locked.saved, scope).state.value.pendingIncomingUri)
@@ -305,17 +308,17 @@ class DeliveryOrderingTest {
         val raced = App()
         raced.lock()
         raced.deliver(Intent(picture))
-        raced.shell.accept(link, isPixivAuthorizationCallback = false)
+        raced.shell.accept(link)
         IncomingImages.offered.value?.takeIf(IncomingImages::take)?.let { raced.shell.present(it, raced.lookup) }
         assertEquals(null, raced.appShell.state.value.pendingIncomingUri)
 
         listOf<App.() -> Unit>(
             { deliver(Intent(picture)) },
-            { shell.accept("https://example.test/post/2", isPixivAuthorizationCallback = false) },
+            { shell.accept("https://example.test/post/2") },
             { shell.openPicked("content://files/picked.json") },
         ).forEach { newer ->
             val app = App()
-            app.shell.accept(link, isPixivAuthorizationCallback = false)
+            app.shell.accept(link)
             val pending = checkNotNull(app.appShell.state.value.pendingIncomingUri)
             val resolved = CompletableDeferred<Unit>()
             scope.launch {
@@ -333,24 +336,42 @@ class DeliveryOrderingTest {
         val newerFile = Intent(Intent.ACTION_VIEW).setDataAndType("content://files/codex.json".toUri(), "application/json")
         listOf(newerLink, newerFile).forEach { newer ->
             val app = App()
-            app.shell.accept(link, isPixivAuthorizationCallback = false)
+            app.shell.accept(link)
             app.lock()
             app.deliver(Intent(newer))
             assertEquals(null, AppShellViewModel(app.saved, scope).state.value.pendingIncomingUri)
         }
 
-        val callback = "theoriacodex://pixiv?code=1"
+        val callback = "$CALLBACK&step=1"
+        val redirect = Intent(Intent.ACTION_VIEW, callback.toUri())
         val signingIn = App()
-        signingIn.shell.accept(callback, isPixivAuthorizationCallback = true)
+        signingIn.deliver(Intent(redirect))
+        val signedIn = signingIn.appShell.state.value
+        signingIn.deliver(Intent(redirect))
+        assertEquals(signedIn, signingIn.appShell.state.value)
         listOf(picture, newerLink, newerFile).forEach { signingIn.deliver(Intent(it)) }
-        assertEquals(callback, signingIn.appShell.state.value.pendingSignIn?.value)
+        assertEquals(callback, signingIn.appShell.state.value.pendingSignIn)
         val restored = AppShellViewModel(signingIn.saved, scope)
-        assertEquals(callback, restored.state.value.pendingSignIn?.value)
-        restored.onAction(AppShellAction.ConsumeIncomingUri(checkNotNull(restored.state.value.pendingSignIn)))
+        assertEquals(callback, restored.state.value.pendingSignIn)
+        restored.onAction(AppShellAction.ConsumeSignInCallback(callback))
         assertEquals(null, AppShellViewModel(signingIn.saved, scope).state.value.pendingSignIn)
+
+        val accepted = App()
+        accepted.shell.accept(link)
+        accepted.lock()
+        accepted.deliver(Intent(redirect))
+        assertEquals(link, accepted.appShell.state.value.pendingIncomingUri?.value)
+
+        val waitingBehindLock = App()
+        waitingBehindLock.lock()
+        waitingBehindLock.deliver(Intent(newerLink))
+        waitingBehindLock.deliver(Intent(redirect))
+        waitingBehindLock.unlock()
+        assertEquals(newerLink.dataString, waitingBehindLock.navigated)
+        assertEquals(callback, waitingBehindLock.appShell.state.value.pendingSignIn)
     }
 
-    private fun Intent.isSignIn() = data?.scheme == "theoriacodex"
+    private fun Intent.isSignIn() = data?.let(::isPixivAuthorizationCallback) == true
 
     private fun App.assertShows(latest: Shown, trace: String) {
         when (latest) {
@@ -364,5 +385,9 @@ class DeliveryOrderingTest {
                 assertEquals(trace, null, navigated)
             }
         }
+    }
+
+    private companion object {
+        const val CALLBACK = "theoriacodex://pixiv-auth/callback?code=1"
     }
 }
