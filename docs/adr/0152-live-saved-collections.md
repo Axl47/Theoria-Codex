@@ -32,7 +32,7 @@ Marks reflect what the user was actually shown. A new live collection type needs
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SavedSearchesCodexViewModel.kt`: `SavedSearchesCodexViewModel`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/SavedSearchNewPosts.kt`: `SavedSearchNewPostsChecker`, `newestFirst`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/FollowedCodexFilters.kt`: author filter rows
-- `app/src/main/java/com/theoriacodex/app/ui/NewPostsEffects.kt`: `rememberNewPostMarkers`, `newPostsSeenHandler`, `markViewedNewPost`
+- `app/src/main/java/com/theoriacodex/app/ui/NewPostsEffects.kt`: `rememberNewPostMarkers`, `rememberCollectionNewPostsSeen`, `markViewedNewPost`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/LiveCodexFeed.kt`: `rememberNewPostsReload`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/SeenPosts.kt`: `SeenPostsEffect`, `mostlyVisibleKeys`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/SavedCodexRoute.kt`: `SavedCodexSection` shelf markers

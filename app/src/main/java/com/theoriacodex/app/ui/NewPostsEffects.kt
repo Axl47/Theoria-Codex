@@ -53,13 +53,8 @@ internal fun NewPostsCheckEffect(shell: TheoriaShell) {
     }
 }
 
-internal fun newPostsSeenHandler(data: DataDependencies, codexId: String): (suspend (Set<PostId>) -> Unit)? =
-    if (codexId !in newPostCodexIds) null else { seen -> data.markKeysSeen(seen.mapTo(mutableSetOf()) { it.markKey() }) }
-
 internal fun newPostsDecisionHandler(data: DataDependencies, codexId: String, represents: Map<PostId, Set<PostId>>): (suspend (Set<PostId>) -> Unit)? =
-    newPostsSeenHandler(data, codexId)?.let { mark ->
-        { decided -> mark(decided + decided.flatMap { represents[it].orEmpty() }) }
-    }
+    if (codexId !in newPostCodexIds) null else { decided -> data.markPostsSeen(decided + decided.flatMap { represents[it].orEmpty() }) }
 
 private val newPostCodexIds = setOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID)
 
@@ -85,12 +80,16 @@ internal class NewPostsSeen(
 }
 
 @Composable
+internal fun rememberCollectionNewPostsSeen(data: DataDependencies, codexId: String): NewPostsSeen? =
+    if (codexId in newPostCodexIds) rememberNewPostsSeen(data) else null
+
+@Composable
 internal fun rememberNewPostsSeen(data: DataDependencies, followed: List<CreatorProfile> = emptyList()): NewPostsSeen {
     val keys = rememberSavedNewPosts(data).values.flatMapTo(mutableSetOf()) { it }
     return remember(data, followed, keys) { NewPostsSeen(keys, followed) { seen, members -> data.markPostsSeen(seen, members) } }
 }
 
-private suspend fun DataDependencies.markPostsSeen(seen: Set<PostId>, followed: List<CreatorProfile>) {
+private suspend fun DataDependencies.markPostsSeen(seen: Set<PostId>, followed: List<CreatorProfile> = emptyList()) {
     if (followed.isNotEmpty()) CreatorFollowsRepository(settingsRepository).markShownMembers(followed, seen)
     markKeysSeen(seen.mapTo(mutableSetOf()) { it.markKey() })
 }
@@ -106,12 +105,6 @@ internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: Vie
         viewedNewPosts.update { viewed -> viewed + (collection to viewed[collection].orEmpty() + key) }
     }
     markKeysSeen(setOf(key))
-}
-
-@Composable
-internal fun rememberUnreadNewPosts(data: DataDependencies, posts: List<Post>): Set<PostId> {
-    val seen = rememberNewPostsSeen(data)
-    return remember(seen, posts) { seen.among(posts) }
 }
 
 private class OpenedNewPosts(val markKeys: Set<String>) : ViewModel()

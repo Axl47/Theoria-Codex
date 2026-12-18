@@ -175,9 +175,8 @@ class NewPostMarkersTest {
         }
         val feed = rememberFeedView("new-post-markers", posts, SearchVisibilityFilters(), FeedDurations.NONE, RelatedPostsUiState.Idle)
         val grid = rememberLazyStaggeredGridState()
-        SeenPostsEffect(
-            grid, rememberUnreadNewPosts(data, posts), requireNotNull(newPostsSeenHandler(data, SAVED_SEARCHES_CODEX_ID)),
-        )
+        val newPosts = requireNotNull(rememberCollectionNewPostsSeen(data, SAVED_SEARCHES_CODEX_ID))
+        SeenPostsEffect(grid, remember(newPosts) { newPosts.among(posts) }, newPosts.onSeen)
         Column {
             Text("new: " + posts.filter { it.id in markers }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
             FeedGrid(feed, grid, footerMessage = null, modifier = Modifier.width(400.dp).height(500.dp), shelf = {}) { _, _ ->
