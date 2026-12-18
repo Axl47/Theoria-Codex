@@ -79,8 +79,9 @@ class HostOutageTracker(
 
     fun recordResponse(url: String, statusCode: Int, headers: Map<String, List<String>>): HostOutageKind? =
         outageKindOf(statusCode, headers)?.also { kind ->
-            val retryAfterMs = headers.retryAfterMs(clock())?.coerceAtMost(longestRateLimitMs)
-            val holdMs = if (kind == HostOutageKind.RATE_LIMITED) maxOf(outageMs, retryAfterMs ?: 0L) else outageMs
+            val holdMs = if (kind != HostOutageKind.RATE_LIMITED) outageMs else {
+                maxOf(outageMs, headers.retryAfterMs(clock())?.coerceAtMost(longestRateLimitMs) ?: 0L)
+            }
             record(url, kind, holdMs = holdMs)
         }
 
@@ -96,6 +97,7 @@ class HostOutageTracker(
             hostKey("https://$host/")?.takeIf { it == host && until > now }?.let { it to minOf(until, latest) }
         }
         if (holds.isEmpty()) return
+        workingHosts.update { working -> working - holds.mapTo(HashSet()) { it.first } }
         state.update { recorded ->
             holds.fold(recorded) { merged, (host, until) ->
                 val limit = merged[host]?.takeIf { it.isActiveRateLimit(now) }

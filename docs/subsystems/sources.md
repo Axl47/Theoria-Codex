@@ -186,7 +186,7 @@ Adding a custom site:
 - A verified built-in site's browser agent is kept per host (`BuiltInAgentStore`); cookies stay in the WebView's store,
   and `SiteCookieBridge.forget` drops a removed site's.
 - Active rate limits (host and expiry) are kept in no-backup storage and restored before any startup source request, with
-  their original expiry (`PersistedRateLimits`). [0315](../adr/0315-rate-limits-survive-restart.md)
+  their original expiry (`persistRateLimits`). [0315](../adr/0315-rate-limits-survive-restart.md)
 - Not saved: other outages, challenge state, latched fork quirks, and Hitomi's page tokens and caches.
 
 ## More decisions
@@ -231,7 +231,7 @@ Adding a custom site:
   `CloudflareInterceptor`
 - `app/src/main/java/com/theoriacodex/app/di/CustomSourceRuntime.kt`, `CompositeSourceAdapterRegistry.kt`,
   `CustomSitesControllerImpl.kt`, `PersistedRateLimits.kt`: `CustomSourceRuntime.awaitFirstBuild`,
-  `CompositeSourceAdapterRegistry`, `CustomSitesControllerImpl`, `PersistedRateLimits`
+  `CompositeSourceAdapterRegistry`, `CustomSitesControllerImpl`, `persistRateLimits`
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`, `ui/SiteCheckTargets.kt`, `ui/TheoriaApp.kt`:
   `TheoriaApplication`, `siteCheckTarget`, `rememberSourceHealth`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/customsites/`, `diagnostics/`: `CustomSitesController`,

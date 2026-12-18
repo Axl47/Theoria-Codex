@@ -47,6 +47,7 @@ class HostRateLimitHoldTest {
     }
 
     @Test fun `restored holds keep their expiry, merge with live ones by the later, and drop what is expired, too far ahead or not a host (ADR 0315)`() {
+        tracker.recordAnswer("https://kept.test/", 200)
         tracker.recordResponse("https://live.test/", 429, mapOf("Retry-After" to listOf("1800")))
         tracker.recordChallenge("https://challenged.test/", RefusedRequest("https://challenged.test/", "agent"))
         tracker.restoreRateLimits(
@@ -71,6 +72,7 @@ class HostRateLimitHoldTest {
             tracker.rateLimits(),
         )
         assertTrue(tracker.isRateLimited("https://img.kept.test/1.jpg"))
+        assertTrue(tracker.working.value.isEmpty())
         now.addAndGet(120_000L)
         assertEquals(setOf("live.test", "ahead.test"), tracker.rateLimits().keys)
     }
