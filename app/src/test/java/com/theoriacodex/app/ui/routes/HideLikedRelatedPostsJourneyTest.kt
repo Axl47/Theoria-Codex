@@ -3,8 +3,6 @@ package com.theoriacodex.app.ui.routes
 import android.app.Application
 import com.theoriacodex.app.library.librarySectionTag
 import com.theoriacodex.app.library.LibrarySection
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -26,14 +24,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.fixtures.JourneyAppContainer
+import com.theoriacodex.app.fixtures.showJourney
 import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.testing.testPost
@@ -77,15 +74,10 @@ class HideLikedRelatedPostsJourneyTest {
             )
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val showApp = mutableStateOf(true)
-        var viewModelOwner: ViewModelStoreOwner? = null
         val graph = createLikesGraph(posts, scope)
+        var hideApp = {}
         try {
-            compose.setContent {
-                val owner = LocalViewModelStoreOwner.current
-                SideEffect { viewModelOwner = owner }
-                if (showApp.value) TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>())
-            }
+            hideApp = compose.showJourney { TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>()) }
             compose.waitUntilSettled(15_000) { compose.onAllNodesWithContentDescription("Library").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("Library").performClick()
             compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(librarySectionTag(LibrarySection.History)).fetchSemanticsNodes().isNotEmpty() }
@@ -119,10 +111,7 @@ class HideLikedRelatedPostsJourneyTest {
             })
             throw error
         } finally {
-            compose.tearDownJourney(graph, scope) {
-                showApp.value = false
-                viewModelOwner?.viewModelStore?.clear()
-            }
+            compose.tearDownJourney(graph, scope, hideApp)
         }
     }
     private fun likeAndVerifyRetained(

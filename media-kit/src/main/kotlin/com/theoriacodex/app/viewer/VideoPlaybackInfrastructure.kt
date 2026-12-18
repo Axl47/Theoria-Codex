@@ -31,6 +31,8 @@ import com.theoriacodex.app.diagnostics.SniffingDataSource
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.allowsVideoPrefetch
 import com.theoriacodex.app.media.mediaNetworkMeteredChanges
+import com.theoriacodex.app.network.CancellableCalls
+import com.theoriacodex.app.network.withCancellableCalls
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -208,7 +210,6 @@ class VideoPlaybackInfrastructure(
             .setTag(separateAudio.takeIf { it.isNotEmpty() }?.let { tracks -> SeparateAudioLabels(tracks.map { it.label }) })
             .build()
         return BoundVideoPlaybackRequest(
-            request = request,
             mediaSourceFactory = StreamMediaSourceFactory(
                 dataSourceFactory = dataSourceFactory,
                 audio = separateAudio,
@@ -351,16 +352,16 @@ class VideoPlaybackInfrastructure(
         if (!isHttpVideoLocation(location)) {
             return@withContext sampleVideoFrames(sharedFactories.local.createDataSource(), uri, key = null, count, sizePx, job)
         }
-        val immutableHeaders = headers.toMap()
-        val http = AbandoningHttpDataSourceFactory(videoClient.newBuilder().addNetworkInterceptor(budget.interceptor).build())
-        val upstream = ResolvingDataSource.Factory(http) { it.withAdditionalHeaders(immutableHeaders) }
-        val source = CacheDataSource.Factory()
-            .setCache(sharedFactories.cache)
-            .setUpstreamDataSourceFactory(upstream)
-            .setCacheWriteDataSinkFactory(null)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-            .createDataSource()
-        sampleVideoFrames(source, uri, videoCacheKey(location, headers), count, sizePx, job)
+        withCancellableCalls { calls ->
+            val client = videoClient.newBuilder().addNetworkInterceptor(budget.interceptor).build()
+            val source = CacheDataSource.Factory()
+                .setCache(sharedFactories.cache)
+                .setUpstreamDataSourceFactory(requestScopedHttp(headers, AbandoningHttpDataSourceFactory(calls.over(client))))
+                .setCacheWriteDataSinkFactory(null)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                .createDataSource()
+            sampleVideoFrames(source, uri, videoCacheKey(location, headers), count, sizePx, job)
+        }
     }
 
     internal suspend fun clearDisposableCache() = withContext(Dispatchers.IO) {
@@ -379,8 +380,10 @@ class VideoPlaybackInfrastructure(
         sharedFactories.cache.cacheSpace
     }
 
-    internal fun dataSourceFactory(headers: Map<String, String>): DataSource.Factory =
-        DefaultDataSource.Factory(appContext, requestScopedHttp(headers))
+    internal fun dataSourceFactory(headers: Map<String, String>, calls: CancellableCalls? = null): DataSource.Factory {
+        val http = calls?.let { AbandoningHttpDataSourceFactory(it.over(videoClient)) } ?: sharedFactories.http
+        return DefaultDataSource.Factory(appContext, requestScopedHttp(headers, http))
+    }
 
     private fun requestScopedHttp(headers: Map<String, String>, http: DataSource.Factory = sharedFactories.http): DataSource.Factory {
         val immutableHeaders = headers.toMap()
@@ -464,7 +467,6 @@ private class NetworkBytes(private val onFirst: () -> Unit) : TransferListener {
 }
 
 data class BoundVideoPlaybackRequest(
-    val request: VideoPlaybackRequest,
     val mediaSourceFactory: MediaSource.Factory,
     val mediaItem: MediaItem,
 )

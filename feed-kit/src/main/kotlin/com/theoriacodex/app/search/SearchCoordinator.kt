@@ -267,7 +267,7 @@ class SearchCoordinator(
             onPartial = onPartial?.let { publish ->
                 { partial ->
                     fileMirrors.learn(partial.items)
-                    publish(base.found(partial.items, mergeFeedStatuses(excluded, partial.statuses)))
+                    publish(base.found(partial.items, mergeFeedStatuses(excluded, partial.statuses), folded = partial.folded))
                 }
             },
         )
@@ -279,7 +279,7 @@ class SearchCoordinator(
                 unifiedFailureMessage(statuses), next)
         }
         if (!listing) listed(result.items)
-        return base.found(result.items, statuses, next)
+        return base.found(result.items, statuses, next, result.folded)
     }
 
     private suspend fun executeSourceInitial(base: SearchContinuation, mode: QueryMode.Source, listing: Boolean): SearchExecutionResult {
@@ -332,7 +332,7 @@ class SearchCoordinator(
             )
         }
         listed(result.items)
-        return SearchPageResult.Success(base.executionKey, result.items, result.statuses, base.accept(result, setOf(source)))
+        return SearchPageResult.Success(base.executionKey, result.items, result.statuses, base.accept(result, setOf(source)), result.folded)
     }
 
     private suspend fun retrySingleSource(base: SearchContinuation, source: SourceKey): SearchPageResult = runCatchingExceptionsPreservingCancellation {
@@ -390,7 +390,7 @@ class SearchCoordinator(
         val next = continuation.accept(result, pageable)
         val gone = pageable - registry.availableSources()
         return SearchPageResult.Success(continuation.executionKey, result.items, statuses,
-            next.copy(cursor = next.cursor.copy(pageTokens = next.cursor.pageTokens - gone)))
+            next.copy(cursor = next.cursor.copy(pageTokens = next.cursor.pageTokens - gone)), result.folded)
     }
 
     private suspend fun executeSourcePage(continuation: SearchContinuation, source: SourceKey): SearchPageResult {
@@ -420,7 +420,8 @@ class SearchCoordinator(
         posts: List<Post>,
         statuses: List<SourceRunStatus>,
         next: SearchContinuation = this,
-    ) = SearchExecutionResult.Success(executionKey, query, sourceScope, posts, statuses, next)
+        folded: List<Post> = emptyList(),
+    ) = SearchExecutionResult.Success(executionKey, query, sourceScope, posts, statuses, next, folded = folded)
 
     private fun SearchContinuation.ended() = copy(cursor = cursor.copy(pageTokens = emptyMap()))
 
@@ -469,8 +470,11 @@ class SearchCoordinator(
     fun tagVideoCount(source: SourceKey, tag: String): Int? =
         tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.getCount(source, it) }
 
+    fun tagNamesSeries(source: SourceKey, tag: String): Boolean? =
+        tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.namesSeries(source, it) }
+
     suspend fun fetchTagVideoCounts(source: SourceKey, tags: List<String>): Map<String, Int?> =
-        tagCounts.fetch(source, tags)
+        tagCounts.fetch(source, tags, withSeriesTypes = true)
 
     suspend fun fetchSearchTermCounts(source: SourceKey, terms: List<SearchTerm>): Map<SearchTerm, Int?> =
         searchTermCounts.fetch(source, terms)

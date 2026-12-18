@@ -60,14 +60,9 @@ data class PostDownloadItem(
 data class PostDownloadBatch(val id: Long, val title: String, val items: List<PostDownloadItem>) {
     val active: Boolean get() = items.any { it.active }
     val savedCount: Int get() = items.count { it.status == PostDownloadStatus.SAVED }
-    val existingCount: Int get() = items.count { it.status == PostDownloadStatus.ALREADY_EXISTS }
     val failedCount: Int get() = items.count { it.status == PostDownloadStatus.FAILED }
     val retryable: Boolean get() = items.any(PostDownloadItem::retryable)
-    val settledCount: Int get() = items.count { !it.active }
 }
-
-fun List<PostDownloadBatch>.savedBytes(): Long =
-    sumOf { batch -> batch.items.filter { it.status == PostDownloadStatus.SAVED }.sumOf(PostDownloadItem::downloadedBytes) }
 
 sealed interface PreparedPostDownload {
     data class Transfer(val enqueue: () -> Long?) : PreparedPostDownload

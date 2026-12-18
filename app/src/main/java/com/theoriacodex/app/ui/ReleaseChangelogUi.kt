@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -75,7 +75,7 @@ internal fun PostInstallChangelogDialog(
     installedVersionCode: Int,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
         title = { Text(SettingDestinations.WhatsNew.title) },

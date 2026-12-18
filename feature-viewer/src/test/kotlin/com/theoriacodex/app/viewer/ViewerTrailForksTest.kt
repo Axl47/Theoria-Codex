@@ -100,7 +100,7 @@ class ViewerTrailForksTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `a fork opened from inside a fork that runs in place owns the chip, and the replaced one leaves it alone (ADR 0241)`() = runTest {
+    fun `a fork opened from inside a fork that runs in place owns the chip, and the replaced one leaves it alone (ADR 0334)`() = runTest {
         val forks = ViewerTrailForks(CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)))
         val similar = CompletableDeferred<TrailOutcome>()
 

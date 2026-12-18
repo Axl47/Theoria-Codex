@@ -144,7 +144,7 @@ internal fun viewerVideoListener(
             if (!owns()) return
             com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Viewer video error: ${error.errorCodeName}", error)
             if (state.pending != null) return
-            val decision = recovery.decide(ViewerRecoveryEvent.PlayerError(error.errorCode, player.currentPosition.coerceAtLeast(0L)))
+            val decision = recovery.decide(ViewerRecoveryEvent.PlayerError(error.errorCode, player.currentPosition.coerceAtLeast(0L), error.answeredTooManyRequests))
             state.follow(decision, viewerVideoFailureMessage(error.errorCode, error.message), events)
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {

@@ -74,6 +74,7 @@ internal suspend fun <T : Any> loadStreamedGif(
     var decoded: ViewerGifDecoded<T>? = null
     try {
         decoded = streamViewerGif(context, location, source, current, start, show, display, decode)
+    } catch (_: GifDecodeException) {
     } finally {
         if (decoded == null && currentCoroutineContext().isActive) start?.attemptFailed()
     }
@@ -112,7 +113,7 @@ internal suspend fun <T : Any> streamDecoded(
         val rejected = streamTransfers(stream, pages, complete, start, display, show)
         val playable = complete.await().getOrThrow()
         decoded = withContext(stream.io) {
-            readViewerGifWithinLimitsOrNull(playable.file)?.let(decode)
+            playable.gif.readWithinLimits()?.let(decode)
         }?.let { ViewerGifDecoded(it, rejected) }
         if (decoded != null) {
             start?.decoder = MediaDecoder.MOVIE
@@ -221,7 +222,13 @@ private fun settleComplete(gif: StreamedViewerGif, file: Result<ReadyGif>, lates
     file.getOrNull()?.atMs?.let { start?.loaded(it) }
 }
 
-internal class ReadyGif(val file: File, val atMs: Long?)
+internal class ReadyGif(val gif: CompleteViewerGif, val atMs: Long?)
+
+internal fun interface CompleteViewerGif {
+    fun readWithinLimits(): ByteArray?
+}
+
+internal fun File.asCompleteViewerGif() = CompleteViewerGif { inputStream().use { readViewerGifWithinLimitsOrNull(it, length()) } }
 
 private suspend fun followCurrentPage(stream: ViewerGifStream, current: Flow<Boolean>, start: MediaStart?) {
     var wasCurrent: Boolean? = null
@@ -240,13 +247,13 @@ internal class ViewerGifStream(
     private val currentView: () -> SpoolView,
     val views: Flow<SpoolView>,
     private val readSpool: (SpoolView, Long, ByteArray, Int, Int) -> Int,
-    private val awaitFile: suspend () -> File,
+    private val awaitFile: suspend () -> CompleteViewerGif,
     val idleTimeoutMs: Long = VIEWER_GIF_STREAM_IDLE_MS,
     val io: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
     constructor(lease: SpoolLease, idleTimeoutMs: Long = VIEWER_GIF_STREAM_IDLE_MS) : this(
-        lease.startPath(), { lease.view }, lease.views, lease::read, lease::awaitComplete, idleTimeoutMs,
+        lease.startPath(), { lease.view }, lease.views, lease::read, { lease.awaitComplete().asCompleteViewerGif() }, idleTimeoutMs,
     ) {
         this.lease = lease
     }
@@ -267,11 +274,18 @@ internal class ViewerGifStream(
 
     suspend fun <T> timingFirstBytes(start: MediaStart?, block: suspend () -> T): T =
         lease.let { active -> if (active != null) active.timingFirstBytes(start, block) else block() }
-    suspend fun awaitComplete(): File = awaitFile()
+    suspend fun awaitComplete(): CompleteViewerGif = awaitFile()
 }
 
 internal suspend fun <T> openViewerGifStream(
     context: Context, source: SourceKey, location: String, role: AdmissionRole, block: suspend (ViewerGifStream) -> T,
-): T = openViewerGif(context, source, location, role) { lease -> block(ViewerGifStream(lease)) }
+): T = if (location.isRemoteGifLocation()) {
+    openViewerGif(context, source, location, role) { lease -> block(ViewerGifStream(lease)) }
+} else {
+    openLocalViewerGif(context, location, block)
+}
+
+private fun String.isRemoteGifLocation(): Boolean =
+    startsWith("http://", ignoreCase = true) || startsWith("https://", ignoreCase = true)
 
 private const val VIEWER_GIF_STREAM_IDLE_MS = 120_000L

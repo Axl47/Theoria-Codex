@@ -4,6 +4,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,12 +39,12 @@ internal class StalledPageRescue(
     }
 
     private fun executeRescue(original: Call, request: Request): Response {
-        val response = rescue().newCall(request).execute()
-        if (original.isCanceled()) {
-            response.close()
-            throw IOException("Canceled")
-        }
-        return response
+        val rescued = rescue().newCall(request)
+        original.addEventListener(object : EventListener() {
+            override fun canceled(call: Call) = rescued.cancel()
+        })
+        if (original.isCanceled()) rescued.cancel()
+        return rescued.execute()
     }
 
     private fun openFrom(original: Call, request: Request, offset: Long): Source {

@@ -91,11 +91,16 @@ data class SettingsAccountUiState(
     val rule34XxxStatusLabel: String = "Not configured",
     val mutationsEnabled: Boolean = false,
     val showRecoveryDialog: Boolean = false,
+    val pixivSignInPending: Boolean = false,
 ) {
+    val pixivStatusText: String
+        get() = if (pixivSignInPending && mutationsEnabled && !pixivConnected) PIXIV_AWAITING_SIGN_IN else pixivStatusLabel
+
     val pixivConnectEnabled: Boolean
-        get() = mutationsEnabled && !pixivConnected &&
-            !pixivStatusLabel.startsWith("Awaiting authorization callback")
+        get() = mutationsEnabled && !pixivConnected && pixivStatusText != PIXIV_AWAITING_SIGN_IN
 }
+
+internal const val PIXIV_AWAITING_SIGN_IN = "Awaiting authorization callback..."
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
@@ -192,6 +197,7 @@ sealed interface SettingsAction {
     data object ClearRule34XxxCredentials : SettingsAction
     data object RefreshAccounts : SettingsAction
     data class PixivCallbackCompleted(val errorMessage: String? = null) : SettingsAction
+    data class PixivSignInPending(val pending: Boolean) : SettingsAction
     data object DismissCredentialRecovery : SettingsAction
     data object ResetCredentialStore : SettingsAction
 

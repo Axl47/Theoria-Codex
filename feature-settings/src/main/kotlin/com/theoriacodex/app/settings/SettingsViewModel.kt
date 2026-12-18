@@ -22,6 +22,7 @@ import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.data.repository.UiRestoreRepository
+import com.theoriacodex.data.repository.renameProfileAndLikes
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.data.storage.CorruptionRecovery
@@ -170,6 +171,7 @@ class SettingsViewModel(
     private var likesJob: Job? = null
     private var observedLikesProfileId: String? = null
     private val accountRefreshGeneration = AtomicLong()
+    private var pixivSignInFailure: String? = null
     private val profileMutationMutex = Mutex()
 
     val statistics: StateFlow<StatisticsSummary> = SettingsStatisticsSource(
@@ -272,7 +274,9 @@ class SettingsViewModel(
             }
             is SettingsAction.AddProfile -> addProfile(action.name)
             is SettingsAction.RenameProfile -> launchMutation {
-                dependencies.settingsRepository.renameRecommendationProfile(action.profileId, action.name)
+                profileMutationMutex.withLock {
+                    dependencies.settingsRepository.renameProfileAndLikes(dependencies.codexRepository, action.profileId, action.name)
+                }
             }
             is SettingsAction.RequestRemoveProfile -> updateState { copy(profileDeleteTargetId = action.profileId) }
             SettingsAction.DismissRemoveProfile -> updateState { copy(profileDeleteTargetId = null) }
@@ -334,7 +338,10 @@ class SettingsViewModel(
     private fun handleAccountAction(action: SettingsAction) {
         when (action) {
             SettingsAction.ConnectPixiv -> connectPixiv()
-            SettingsAction.DisconnectPixiv -> runCredentialMutation(dependencies.accounts::disconnectPixiv)
+            SettingsAction.DisconnectPixiv -> {
+                pixivSignInFailure = null
+                runCredentialMutation(dependencies.accounts::disconnectPixiv)
+            }
             is SettingsAction.SetGelbooruUserId -> updateAccounts {
                 copy(gelbooruUserIdInput = action.value.trim())
             }
@@ -353,6 +360,7 @@ class SettingsViewModel(
             }
             SettingsAction.RefreshAccounts -> refreshAccounts()
             is SettingsAction.PixivCallbackCompleted -> handlePixivCallback(action.errorMessage)
+            is SettingsAction.PixivSignInPending -> updateAccounts { copy(pixivSignInPending = action.pending) }
             SettingsAction.DismissCredentialRecovery -> updateAccounts { copy(showRecoveryDialog = false) }
             SettingsAction.ResetCredentialStore -> resetCredentialStore()
             SettingsAction.OpenCustomSites -> {
@@ -416,13 +424,14 @@ class SettingsViewModel(
 
     private fun connectPixiv() {
         if (blockCredentialMutationIfNeeded()) return
+        pixivSignInFailure = null
         ownerScope.launch {
             val authorization = runCatchingPreservingCancellation {
                 dependencies.accounts.startPixivAuthorization()
             }
             authorization.onSuccess { uri ->
                 updateAccounts {
-                    copy(pixivStatusLabel = "Awaiting authorization callback...", pixivConnected = false)
+                    copy(pixivStatusLabel = PIXIV_AWAITING_SIGN_IN, pixivConnected = false)
                 }
                 effectChannel.send(SettingsEffect.OpenExternalUri(uri))
             }.onFailure {
@@ -534,9 +543,10 @@ class SettingsViewModel(
             applyRecoveryState(loadedRecovery)
             return
         }
+        if (snapshot.pixivConnected) pixivSignInFailure = null
         updateAccounts {
             copy(
-                pixivStatusLabel = snapshot.pixivStatusLabel,
+                pixivStatusLabel = pixivSignInFailure ?: snapshot.pixivStatusLabel,
                 pixivConnected = snapshot.pixivConnected,
                 gelbooruUserIdInput = snapshot.gelbooruUserId,
                 gelbooruApiKeyInput = "",
@@ -596,13 +606,17 @@ class SettingsViewModel(
     }
 
     private fun handlePixivCallback(errorMessage: String?) {
+        pixivSignInFailure = null
         if (errorMessage == null) {
             updateAccounts { copy(pixivStatusLabel = "Connected") }
             refreshAccounts()
         } else {
             val recovery = dependencies.accounts.recoveryState.value
             if (recovery == CredentialStoreRecoveryState.Ready) {
-                updateAccounts { copy(pixivStatusLabel = "Connection failed: $errorMessage") }
+                val failure = "Connection failed: $errorMessage"
+                pixivSignInFailure = failure
+                updateAccounts { copy(pixivStatusLabel = failure) }
+                refreshAccounts()
             } else {
                 applyRecoveryState(recovery)
             }
@@ -610,6 +624,7 @@ class SettingsViewModel(
     }
 
     private fun resetCredentialStore() {
+        pixivSignInFailure = null
         updateAccounts { copy(showRecoveryDialog = false) }
         ownerScope.launch {
             val reset = dependencies.accounts.resetAfterReconnectRequired()

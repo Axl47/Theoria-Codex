@@ -8,6 +8,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
+import com.theoriacodex.app.viewer.state.ViewerPageShape
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 
 internal fun viewerRendererEvents(
@@ -39,6 +40,9 @@ internal fun viewerRendererEvents(
     onPlaybackProgress = onPlaybackProgress,
     onClipRangeChanged = { range -> onAction(ViewerAction.SetClipRange(range)) },
     onDecodedStill = { session?.let { onAction(ViewerAction.DecodedStill(it, key, generation)) } },
+    onDecodedShape = { aspectRatio, moves ->
+        session?.let { onAction(ViewerAction.DecodedShape(it, key, generation, ViewerPageShape(aspectRatio, moves))) }
+    },
 )
 
 @Composable

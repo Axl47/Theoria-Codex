@@ -86,11 +86,6 @@ data class FilterSheetState(
     val expanded: Set<String> = emptySet(),
 )
 
-data class DedicatedSourceState(
-    val source: SeriesSourceListing,
-    val kind: BrowseKind,
-)
-
 data class SeriesTabState(
     val sources: List<SeriesSource>? = null,
     val browse: SeriesSourceListing? = null,

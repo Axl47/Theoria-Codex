@@ -5,8 +5,7 @@ import com.theoriacodex.data.repository.DATASTORE_STATISTICS_FILE_NAME
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.DataStoreStatisticsRepository
 import com.theoriacodex.data.repository.StatisticsTagKey
-import com.theoriacodex.data.storage.closeDataStores
-import com.theoriacodex.data.storage.newDataStoreScope
+import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.sourceTagKey
 import java.time.Clock
@@ -28,8 +27,7 @@ class AgedStatisticsTest {
         val directory = temporary.newFolder()
         val today = LocalDate.of(2026, 12, 4)
         val written = AgedStatistics.write(directory, today)
-        val scope = newDataStoreScope()
-        try {
+        withDataStoreScope { scope ->
             val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
             val repository = DataStoreStatisticsRepository(directory, scope, clock = clock)
             val loaded = repository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
@@ -50,8 +48,6 @@ class AgedStatisticsTest {
             }
             val evictions = (listOf(loaded.watchedTagFloors.getValue(SourceKey.PIXIV)) + floors).zipWithNext().count { (before, after) -> after > before }
             assertTrue("evictions=$evictions", evictions >= 2)
-        } finally {
-            scope.closeDataStores()
         }
     }
 

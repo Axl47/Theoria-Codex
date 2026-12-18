@@ -1,7 +1,10 @@
 package com.theoriacodex.app.media.spool
 
+import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.util.Collections
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -16,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -204,11 +208,40 @@ class MediaSpoolRefusalTest {
     }
 
     @Test
-    fun `a host that ends every response after a few new bytes fails the entry after four tries, and one whose every response brings the progress bound finishes (ADR 0233, 0321)`() = spoolTest {
-        val dropping = ScriptedMediaHost(gif(MIB)).apply { truncateAt = FEW_BYTES }
+    fun `a 503 that says retry at once is seen by the spool every time, so a host that keeps answering it costs only the four tries the bound allows (ADR 0233)`() = spoolTest {
+        val requests = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+            createContext("/") { exchange ->
+                requests.incrementAndGet()
+                exchange.responseHeaders.add("Retry-After", "0")
+                exchange.sendResponseHeaders(HTTP_UNAVAILABLE, -1)
+                exchange.close()
+            }
+            start()
+        }
+        try {
+            val spool = MediaSpool(temporary.newFolder(), OkHttpClient(), scope = scope, stallMs = STALL_MS)
+            val address = "http://127.0.0.1:${server.address.port}/unavailable.gif"
+            val failure = spool.open(SpoolRequest(address, emptyMap()), AdmissionRole.ACTIVE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
+            assertEquals(HTTP_UNAVAILABLE, (failure as SpoolFailure.Http).code)
+            assertEquals(SpoolPolicy().maxFailures + 1, requests.get())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `a host that ends every response after a few new bytes fails the entry after four tries, the last two after pauses of 500 ms and 1 s, and one whose every response brings the progress bound finishes (ADR 0233, 0321)`() = spoolTest {
+        val sent = Collections.synchronizedList(mutableListOf<Long>())
+        val dropping = ScriptedMediaHost(gif(MIB)).apply {
+            truncateAt = FEW_BYTES
+            onRequest = { _, _ -> sent += System.nanoTime() }
+        }
         val failure = spool(dropping).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
         assertTrue("$failure", failure is SpoolFailure.Transport)
         assertEquals(SpoolPolicy().maxFailures + 1, dropping.requests.size)
+        val gaps = sent.zipWithNext { before, after -> TimeUnit.NANOSECONDS.toMillis(after - before) }
+        assertTrue("$gaps", gaps[1] >= SpoolPolicy().retryBackoffMs && gaps[2] >= 2 * SpoolPolicy().retryBackoffMs)
 
         val honest = ScriptedMediaHost(gif(MIB)).apply { truncateAt = SpoolPolicy().progressBytes.toInt() }
         val bytes = spool(honest).open(request, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete().readBytes() }

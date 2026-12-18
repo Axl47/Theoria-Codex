@@ -83,10 +83,8 @@ read back, recovered and carried between installs.
 ### Stored formats
 
 - Stores serialize storage records (`PostStorageRecord`, `QueryStorageRecord`, `RecentSearchPayloadRecord`), never
-  domain models. A missing version means the original shape; an unknown explicit version fails closed.
-  [0038](../adr/0038-stored-record-compatibility.md)
-- A newer optional field is written only when set, so records without it keep their exact bytes.
-  [0038](../adr/0038-stored-record-compatibility.md)
+  domain models. A missing version means the original shape; an unknown explicit version fails closed, and a newer
+  optional field is written only when set. [0038](../adr/0038-stored-record-compatibility.md)
 - Persisted ids and hashes never change form: a source's id and the v3 query hash, whose slot for the retired score is
   always written as none. [0009](../adr/0009-stored-data-compatibility.md)
 - Every file, Room payload and export uses `DurableJson` (its record names the exceptions), which accepts only strict
@@ -100,8 +98,9 @@ read back, recovered and carried between installs.
 - The minified acceptance APK writes every stored format, restarts, reads it back, and loads literal files that Gson
   builds wrote. [0200](../adr/0200-release-data-acceptance.md)
 - A portable post snapshot carries no device paths or stream addresses, and keeps a query in a page address only as
-  Gelbooru-style page, s and id keys. `mergeSparsePost` never lets an absent field erase known media or metadata.
-  [0023](../adr/0023-post-snapshots.md)
+  Gelbooru-style page, s and id keys. `mergeSparsePost` never lets an absent field erase known media or metadata, and
+  never mixes a stand-in clip with a full file. [0023](../adr/0023-post-snapshots.md)
+  [0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)
 
 ### Files and DataStores
 
@@ -115,8 +114,8 @@ read back, recovered and carried between installs.
 - `AtomicJsonFileStore` syncs each temporary file before the rename replaces the live one, then syncs the directory
   where the filesystem allows; only an intent (`AtomicJsonFileStore.writeIntent`) requires that directory sync, so
   only an intent's rename is promised to survive a power loss. [0032](../adr/0032-datastore-open-and-recovery.md)
-- A DataStore opens and closes only through `withDataStoreScope` or `newDataStoreScope`, and closing waits until
-  DataStore has released the file. [0032](../adr/0032-datastore-open-and-recovery.md)
+- `AsynchronousStore.close` returns once DataStore released the file, and a store opened on a file still releasing
+  waits up to `DATASTORE_CLOSE_TIMEOUT`. [0335](../adr/0335-datastores-own-their-lifetime.md)
 - Reading positions and gallery reading modes refuse any version but 1 and skip one unreadable entry; a cached first
   page is disposable and dropped whole when its file or shape does not match. [0021](../adr/0021-local-state-files.md)
 - Repositories keep their rules over a `StateCell`, so in-memory fakes and durable stores run one code path, and
@@ -139,7 +138,8 @@ read back, recovered and carried between installs.
 - `ProfileLibraryWriteGuard` blocks a removed profile until the process exits or a restore brings it back
   (`ProfileLibraryWriteGuard.reinstate`). [0026](../adr/0026-profile-deletion-journal.md)
   [0025](../adr/0025-profile-backup-restore.md)
-- A profile that stored Codices or likes still name is recreated at startup, after pending restores and deletions.
+- After pending restores and deletions, startup recreates a missing profile still named by stored Codices or likes,
+  and a profile still under its default name takes its Likes Codex's name, which a profile rename sets first.
   [0324](../adr/0324-profiles-with-stored-content-come-back.md)
 
 ### Backup and restore
@@ -178,8 +178,7 @@ read back, recovered and carried between installs.
 - `ApplicationDataReadiness` lives for the process: it does no work until started, every caller shares one attempt,
   and a failed attempt runs again only on Retry.
 - DataStore transforms run on the IO dispatcher (`updateDataInBackground`) and still obey the caller's cancellation.
-- The application scope hosts the app's stores and is never closed. Any other container gives its stores a
-  `newDataStoreScope` and closes it after its other work stops, waiting at most `DATASTORE_CLOSE_TIMEOUT`.
+- The application scope parents the app's stores and is never closed; any other owner closes the stores it opens.
 - Each write-behind cell runs its reads, updates and flushes on its own single-threaded queue off the main thread,
   and its updates cannot be cancelled.
 - The Viewer records a visible post under one lock without cancellation, and the activity-stop flush waits for that
@@ -197,12 +196,12 @@ read back, recovered and carried between installs.
 - DataStore JSON files: settings, UI restore, sites and statistics (schema 4).
 - Atomic JSON files: reading positions, gallery reading modes, pinned searches, the query store, tag suggestions,
   For You lane dials, the offline and download queues, and the restore and profile-removal journals.
-- Disposable: the search first page ([feed.md](feed.md)) and the For You deck in the cache directory. Statistics
+- Disposable: the search first page ([feed.md](feed.md)), the For You deck and the live shelves' last pages
+  ([library.md](library.md)) in the cache directory. Statistics
   thumbnails are private files outside it, and saved rate limits are in no-backup storage ([sources.md](sources.md)).
 - An unreadable file is kept beside the original under a name holding its size and SHA-256.
 - Backups are documents in a folder the person picks; the daily backup's schedule stays in device-local preferences.
-- Never in a backup: credentials, extension trust, verdicts, picture signatures, series pages, downloads and offline
-  copies.
+- Never in a backup: credentials, extension trust, verdicts, picture signatures, series pages, downloads, offline copies.
 
 ## More decisions
 
@@ -224,9 +223,10 @@ read back, recovered and carried between installs.
 - `core-data-android/src/sharedTest/kotlin/com/theoriacodex/data/android/room/`: `RoomUpgradeScenario`
 - `core-data/src/main/kotlin/com/theoriacodex/data/storage/`: `ApplicationDataReadiness`, `JsonDataStore.awaitReady`,
   `whenOpened`, `UnsupportedStoreSchemaException`, `FileStoreRecoveryRegistry`, `setAsideCorruptFile`,
-  `AtomicJsonFileStore.writeIntent`, `updateDataInBackground`, `withDataStoreScope`, `newDataStoreScope`,
-  `DATASTORE_CLOSE_TIMEOUT`, `DurableJson`, `decodeEachOrSkip`, `PostStorageRecord`, `QueryStorageRecord`,
-  `RecentSearchPayloadRecord`, `StateCell.updateReturning`, `FileStateCell`, `WriteBehind.flushAll`, `writeBehind`
+  `AtomicJsonFileStore.writeIntent`, `updateDataInBackground`, `withDataStoreScope`, `FileLeases`,
+  `AsynchronousStore.close`, `DATASTORE_CLOSE_TIMEOUT`, `DurableJson`, `decodeEachOrSkip`, `PostStorageRecord`,
+  `QueryStorageRecord`, `RecentSearchPayloadRecord`, `StateCell.updateReturning`, `FileStateCell`,
+  `WriteBehind.flushAll`, `writeBehind`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `ProfileBackupService.recoverPendingRestore`,
   `ProfileBackupCodec`, `ProfileBackupStore.merge`, `validateBackupSeries`, `ReadOnlyProfileBackupFiles`,
   `ProfileDeletionService.recoverPendingDeletion`, `ProfileLibraryWriteGuard.reinstate`, `statisticsOwner`,

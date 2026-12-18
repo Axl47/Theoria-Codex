@@ -68,7 +68,7 @@ class AppLockNotificationsTest {
                 addRow(arrayOf<Any>(7L, DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED))
             }
         override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?): Int {
-            hidden += ContentUris.parseId(uri)
+            if (values?.containsKey("visibility") == true) hidden += ContentUris.parseId(uri)
             return 1
         }
         override fun getType(uri: Uri): String? = null

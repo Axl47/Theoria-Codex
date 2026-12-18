@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer.state
 
+import com.theoriacodex.app.media.postMediaIsPreviewStandIn
 import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.newViewerPosts
@@ -129,6 +130,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         ViewerAction.ToggleChrome -> ViewerReduction(if (chromeVisible) state.closingChromePanel() else state)
         is ViewerAction.SetChromeVisible -> ViewerReduction(if (chromeVisible && !action.visible) state.closingChromePanel() else state)
         ViewerAction.ToggleOverview -> state.reduceToggleOverview()
+        is ViewerAction.ReadThrough -> state.ifCurrentSession(action.session) { recordReadThrough(action) }
         is ViewerAction.ShowPanel -> ViewerReduction(state.showPanel(action.panel))
         is ViewerAction.HidePanel -> ViewerReduction(state.hidePanel(action.panel))
         is ViewerAction.SetPlaybackMode -> state.withControls(state.controls.copy(playbackMode = action.mode))
@@ -178,6 +180,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
 
 private fun ViewerUiState.reduceChannelAction(action: ViewerAction.ChannelAction, nowMs: Long): ViewerReduction = when (action) {
     is ViewerAction.DurationKnown -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(durationMs = action.durationMs) } }
+    is ViewerAction.DecodedShape -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(shape = action.shape) } }
     is ViewerAction.DecodedStill -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(decodedStill = true) } }
     is ViewerAction.AdvanceDue -> ViewerReduction(advanceDue(action, nowMs))
     is ViewerAction.SetBlocker -> ViewerReduction(copy(blockers = if (action.active) blockers + action.blocker else blockers - action.blocker))
@@ -440,6 +443,7 @@ private fun ViewerUiState.selectMedia(mediaIndex: Int): ViewerReduction {
     val selected = mediaIndex.coerceInMedia(page.media)
     val updatedPage = page.copy(
         selectedMediaIndex = selected,
+        readThrough = page.readThrough.takeIf { selected == page.selectedMediaIndex },
         pendingMediaIndex = mediaIndex.takeIf {
             it > page.media.lastIndex && page.resolution.status != ViewerResolutionStatus.NOT_REQUIRED &&
                 page.resolution.status != ViewerResolutionStatus.RESOLVED
@@ -585,11 +589,18 @@ internal fun ViewerUiState.requestResolution(session: ViewerSessionIdentity, pos
     )
 }
 
+private fun ViewerUiState.recordReadThrough(action: ViewerAction.ReadThrough): ViewerUiState = copy(
+    pages = pages.map { page ->
+        val further = action.read.selected == page.selectedMediaIndex && action.read.last in page.readThroughIndex + 1..page.media.lastIndex
+        if (page.post.id == action.postId && further) page.copy(readThrough = action.read) else page
+    },
+)
+
 private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, recovered: Boolean): ViewerUiState {
     val pageIndex = pages.indexOfFirst { page -> page.post.id == post.id }
     if (pageIndex < 0) return this
     val previous = pages[pageIndex]
-    val resolved = post.toViewerPageState(
+    val fresh = post.toViewerPageState(
         selectedMediaIndex = previous.targetMediaIndex,
         resolution = previous.resolution.copy(
             status = ViewerResolutionStatus.RESOLVED,
@@ -598,6 +609,8 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
             resolvedAtMs = resolvedAtMs,
         ),
     )
+    val standIn = previous.hasPendingGalleryMedia() || postMediaIsPreviewStandIn(previous.post)
+    val resolved = if (standIn) fresh else fresh.withPageFacts(previous)
     if (previous.receivesLateStreams(resolved, recovered)) return withLateStreams(pageIndex, previous, resolved)
     val replacement = when {
         recovered -> resolved.withLoadGenerationsAfter(previous, step = 0L)
@@ -617,6 +630,13 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
         channel = channel.copy(readyAtMs = null),
     )
 }
+
+private fun ViewerPageState.withPageFacts(previous: ViewerPageState): ViewerPageState = copy(
+    readThrough = previous.readThrough?.takeIf { it.last <= media.lastIndex },
+    media = media.map { media ->
+        previous.media.firstOrNull { it.key == media.key }?.let { media.copy(shape = it.shape, everFailed = it.everFailed) } ?: media
+    },
+)
 
 private fun ViewerPageState.withLoadGenerationsAfter(previous: ViewerPageState, step: Long): ViewerPageState = copy(
     media = media.map { media ->

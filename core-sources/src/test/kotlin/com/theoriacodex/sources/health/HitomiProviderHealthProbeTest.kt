@@ -1,14 +1,9 @@
 package com.theoriacodex.sources.health
 
-import com.theoriacodex.domain.adapter.Page
-import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceCapabilities
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.hitomi.HitomiMediaUrlResolver
 import com.theoriacodex.sources.http.SourceByteRange
@@ -20,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class HitomiProviderHealthProbeTest {
     @Test
@@ -171,29 +167,21 @@ class HitomiProviderHealthProbeTest {
         ).readText()
     }
 
-    private class ExactGalleryAdapter : SourceAdapter {
-        override val sourceKey: SourceKey = SourceKey.HITOMI
-        override val capabilities = SourceCapabilities(
-            supportsSortNewest = true,
-            supportsSortPopular = true,
-            supportsSortTop = true,
-            supportsSortRandom = true,
-            supportsExcludeTagsServerSide = true,
-            mediaLinksExpire = false,
-            listingOmitsPages = false,
-        )
-
-        override suspend fun resolvePost(id: PostId): Post? {
-            return when (id.sourcePostId) {
-                HitomiProviderHealthProbe.ANIMATED_GALLERY_ID.toString() -> animatedGallery()
-                HitomiProviderHealthProbe.ANIME_GALLERY_ID.toString() -> animeGallery()
-                else -> null
+    private class ExactGalleryAdapter : FakeSourceAdapter(
+        SourceKey.HITOMI,
+        onSearch = { _, _ -> error("Unexpected search") },
+        onTrending = { error("Unexpected trending") },
+        onAutocomplete = { _, _ -> error("Unexpected autocomplete") },
+    ) {
+        init {
+            onResolve = { id ->
+                when (id.sourcePostId) {
+                    HitomiProviderHealthProbe.ANIMATED_GALLERY_ID.toString() -> animatedGallery()
+                    HitomiProviderHealthProbe.ANIME_GALLERY_ID.toString() -> animeGallery()
+                    else -> null
+                }
             }
         }
-
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> = error("Unexpected search")
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = error("Unexpected trending")
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = error("Unexpected autocomplete")
 
         private fun animatedGallery(): Post {
             val media = List(HitomiProviderHealthProbe.ANIMATED_GALLERY_MEDIA_COUNT) {

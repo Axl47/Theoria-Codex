@@ -9,8 +9,8 @@ import com.theoriacodex.app.ui.components.LoadingState
 import com.theoriacodex.domain.series.SeriesId
 
 @Composable
-fun SeriesGenreScreen(
-    viewModel: SeriesGenreViewModel,
+fun SeriesSourceResultsScreen(
+    viewModel: SeriesSourceResultsViewModel,
     onBack: () -> Unit,
     onOpenSeries: (SeriesId) -> Unit,
     modifier: Modifier = Modifier,
@@ -19,7 +19,7 @@ fun SeriesGenreScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val followedIds by viewModel.followedIds.collectAsStateWithLifecycle()
     val results = state.results ?: return LoadingState(modifier.fillMaxSize())
-    DedicatedSourceSearchView(
+    SourceResultsView(
         dedicated = results,
         followedIds = followedIds,
         supportsLatest = state.supportsLatest,

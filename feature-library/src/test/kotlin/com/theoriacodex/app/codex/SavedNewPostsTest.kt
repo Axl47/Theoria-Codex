@@ -34,10 +34,10 @@ class SavedNewPostsTest {
         val kept = testPost(SourceKey.PIXIV, "p1")
         val dropped = testPost(SourceKey.IWARA, "w1")
         val news = setOf(dropped.id.markKey())
-        val represents = mapOf(kept.id to setOf(dropped.id))
+        val copies = mapOf(kept.id to setOf(dropped.id))
 
         assertFalse(kept.standsForUnread(news))
-        assertTrue(kept.standsForUnread(news, represents))
-        assertFalse(testPost(SourceKey.PIXIV, "p2").standsForUnread(news, represents))
+        assertTrue(kept.standsForUnread(news, copies))
+        assertFalse(testPost(SourceKey.PIXIV, "p2").standsForUnread(news, copies))
     }
 }

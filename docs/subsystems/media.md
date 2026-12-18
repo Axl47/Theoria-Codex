@@ -28,7 +28,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 3. `MediaSpool.open` attaches a lease. The entry's one transfer asks admission for a turn per chunk, writes a part file,
    and publishes the whole file under its final name.
 4. A Viewer GIF page plays from the growing file: `loadStreamedViewerGif` indexes arrived frames and `KotlinGifDecoder`
-   draws them. A file it rejects falls back to the platform Movie decoder, then to Coil.
+   draws them, a saved or content-URI one as one complete transfer. A file it rejects falls back to Movie, then Coil.
 5. A video card or page leases a pooled player; `VideoPlaybackInfrastructure.bind` builds its source over the shared
    video cache (progressive web files only) and `videoHttpClient`, and claims the video for playback.
 6. Ahead of demand, a cold start and each grid fetch the first 1 MiB of the visible cards' videos, the look-ahead fills
@@ -53,11 +53,11 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Every client, the extension host's included, derives from `AppHttpClients`, sharing one pool and address lookup; only
   a fixed list of files, which only shrinks, may build an OkHttp client of its own.
   [0102](../adr/0102-app-http-clients.md) [0057](../adr/0057-extension-challenge-handling.md)
-- A post's media is looked up again when it names no address, or when its adapter says remote video links expire or
-  listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
+- A post's media is looked up again when it names no address or lists a marked stand-in clip, or when its adapter says
+  remote video links expire or listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
   background work without holding back pictures the user opens; downloads stand down, and spool range requests never mark it.
-  [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md)
+  The player retries a 429 once, then the Viewer tries another stream. [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
 - Video HTTP is HTTP/1.1 only and cancels a half-read response instead of draining it, except that a feed card idle for
   40 ms on an unmetered network reads out its bounded chunk, so its socket returns to the pool.
   [0118](../adr/0118-video-http-transport.md)
@@ -80,8 +80,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A transfer publishes its part file only once it holds exactly the file's length and starts with a media signature,
   so no reader sees a partial file. [0233](../adr/0233-media-spool.md) [0108](../adr/0108-media-disk-caches.md)
 - A transfer lives exactly as long as some lease, and a partial file stays for a resume only with a strong validator.
-  A request silent for 5 s or ending short fails and the transfer resumes from the prefix; four in a row, the last three
-  under 16 KiB each, fail the entry, as does, with no retry, a download bringing under 64 KiB in 120 s of reads. [0233](../adr/0233-media-spool.md) [0321](../adr/0321-spool-short-responses-count-as-failed-tries.md)
+  A request silent for 5 s, cut or ending short fails, and the transfer resumes from the prefix at once, then after 500
+  ms and 1 s; four in a row, the last three under 16 KiB each, fail the entry, as does, with no retry, a download bringing under 64 KiB in 120 s of reads. [0233](../adr/0233-media-spool.md) [0321](../adr/0321-spool-short-responses-count-as-failed-tries.md)
 - The state lock guards only the map, per-key ops and retention, never suspends, and is never held during seeds,
   drains, fences or deletions; slow per-key work runs as spool-owned ops a caller's cancellation cannot half-finish,
   and a last reader's download is cancelled without waiting for it. [0236](../adr/0236-spool-lock-scope.md)
@@ -155,8 +155,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A feed card buffers until it can play, even past its 1 MiB target; once ready, a paused card stops loading.
   [0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md)
   [0272](../adr/0272-feed-video-refill-and-range-growth.md)
-- A stand-in clip waits up to 400 ms for the full video before binding, and only while the page's resolution is
-  pending. [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md)
+- A clip its listing marks as a stand-in ([0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)) waits up to
+  400 ms for the full video while its page resolves; readers decide from the mark alone. [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md)
 
 ### Decoding
 
@@ -165,13 +165,13 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - The spool's finished file is a GIF's only stored copy, patched in place only when finished, before the platform
   image decoder reads it (the Viewer's fallback re-times its bytes in memory), and feed cards decode it there so every card still autoplays.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0235](../adr/0235-gif-spool-fetcher-and-first-frame.md)
-- A Viewer GIF plays while it downloads, from the streamed player's frame 1; it reports readiness, length and completion
-  only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md)
+- A Viewer GIF, saved ones too, plays while it arrives from the streamed player's frame 1; it reports readiness, length
+  and completion only once its transfer has an outcome. [0238](../adr/0238-viewer-gif-plays-while-downloading.md) [0336](../adr/0336-local-viewer-gifs-stream.md)
 - Ugoira archives hold per-frame and total limits on declared and inflated bytes, publish frames in list order, start
   again on a transfer restart, and pass the central-directory check before playback completes.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0239](../adr/0239-ugoira-streams-from-the-spool.md)
-- A ugoira archive request carries no token, so a cached archive depends on no account; only the spool retries its 429
-  and 5xx, and a refused archive refetches its frame list once, retrying if it moved. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
+- A ugoira archive request carries no token, so a cached archive depends on no account; only the spool retries its 429,
+  5xx and transport failures, a refused archive refetches its frame list once, retrying if it moved, and a held frame list keeps its card still. [0239](../adr/0239-ugoira-streams-from-the-spool.md) [0112](../adr/0112-pixiv-ugoira-playback.md)
 - A cached ugoira archive is discarded only on proof its bytes are bad, offline archives are never touched, and display
   frames decode to hardware bitmaps. [0112](../adr/0112-pixiv-ugoira-playback.md)
 - Ugoira exports read the archive once, convert a frame at a time, and publish after MP4 finalization. [0300](../adr/0300-ugoira-mp4-export.md)
@@ -204,6 +204,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   log writes, reads and clears on one thread.
 - Speculative video transfers run in the infrastructure's scope and end with the demand for them; the newest grid on
   screen decides what they fetch. `ViewerLoadControl` state lives on its player's playback thread.
+- A network read that blocks a thread under a coroutine cancels its OkHttp call when cancelled. [0346](../adr/0346-blocking-reads-cancel-their-calls.md)
 
 ## Saved data
 
@@ -219,13 +220,12 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Also decided in records linked above: IPv6 memory and stalled-page rescue [0102](../adr/0102-app-http-clients.md);
   start buffer, scrubbing and separate audio [0119](../adr/0119-video-player-tuning.md); stream types and subtitle
   sniffing [0116](../adr/0116-stream-playback-requests.md)
-- Tests: the loopback stream fixture and playback errors in journeys
-  [0109](../adr/0109-media-kit-device-and-fixture-tests.md)
+- Tests: the loopback stream fixture and playback errors in journeys [0109](../adr/0109-media-kit-device-and-fixture-tests.md)
 
 ## Code map
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/network/`: `AppHttpClients`, `warmRecentHosts`, `ConnectionMemory`,
-  `StalledPageRescue`
+  `StalledPageRescue`, `withCancellableCalls`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/`: `NetworkMonitor`, `isMediaNetworkMetered`,
   `previewMediaDeliveryPlan`, `mediaDeliveryPlan`, `MediaCacheMaintenance`, `UndecodableImageEviction`,
   `MediaDurationCoordinator`, `FileBackedGifDecoder`, `PreparedGifFiles`, `AnimatedWebPDecoder`

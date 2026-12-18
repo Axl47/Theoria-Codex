@@ -18,7 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -112,7 +112,7 @@ internal fun repoHost(url: String): String? = storedRepoAddress(url).toHttpUrlOr
 private fun AddRepoDialog(ask: AddRepo, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
     var url by rememberSaveable(ask.initialUrl) { mutableStateOf(ask.initialUrl) }
     val submit = { if (url.isNotBlank() && !ask.busy) onAdd(url.trim()) }
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = { if (!ask.busy) onDismiss() },
         title = { Text(ADD_REPO_LABEL) },
         text = {

@@ -15,8 +15,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,27 +28,35 @@ class PostMutationViewModel(
     private val scope = scopeOverride ?: viewModelScope
     private val commands = Mutex()
     val feedback = MutationFeedback()
-    private val mutablePendingLikePostIds = MutableStateFlow<Map<String, Set<PostId>>>(emptyMap())
-    val pendingLikePostIds = mutablePendingLikePostIds.asStateFlow()
+    private val targets = LikeTargets(scope)
+    val likeTargets = targets.state
 
     fun like(profile: RecommendationProfile, post: Post, onCommitted: (LikeToggleOutcome) -> Unit = {}) {
+        val request = targets.request(profile.profileId, post.id)
         scope.launch {
-            commands.withLock {
-                mutablePendingLikePostIds.value = mapOf(profile.profileId to setOf(post.id))
-                try {
+            var outcome: LikeToggleOutcome? = null
+            try {
+                commands.withLock {
                     val result = runCatchingPreservingCancellation {
                         val tags = withContext(computationDispatcher) { trainingTagsFor(post) }
                         toggle(profile, post, tags)
                     }
-                    result.fold(onSuccess = onCommitted, onFailure = {
+                    result.fold(onSuccess = { written ->
+                        outcome = written
+                        onCommitted(written)
+                    }, onFailure = {
                         feedback.add("Could not update Likes. Please try again.")
                     })
-                } finally {
-                    mutablePendingLikePostIds.value = emptyMap()
                 }
+            } finally {
+                val written = outcome
+                if (written == null) targets.failed(profile.profileId, post.id, request)
+                else targets.committed(profile.profileId, post.id, request, liked = written == LikeToggleOutcome.LIKED)
             }
         }
     }
+
+    fun settleLikes(profileId: String, liked: Set<PostId>) = targets.settle(profileId, liked)
 
     fun favorite(profileId: String, source: SourceKey, tags: List<String>, add: Boolean, name: String? = null) {
         updateFavorites {
