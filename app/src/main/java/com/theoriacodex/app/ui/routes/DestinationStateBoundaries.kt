@@ -33,7 +33,6 @@ import com.theoriacodex.app.codex.usesUsage
 import com.theoriacodex.app.codex.storeOrder
 import com.theoriacodex.app.codex.rememberSortedCodexPosts
 import com.theoriacodex.app.codex.rememberCodexPostUsage
-import com.theoriacodex.app.codex.rememberCodexPostDurations
 import com.theoriacodex.app.media.MediaDurationStates
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -545,22 +544,17 @@ private fun FollowedCodexDestinationStateBoundary(
             settings.followedCreators, filters.followedSources.toSet(), filters.followedAuthors.toSet(),
         )
     }
-    val usage = rememberCodexPostUsage(data.statisticsRepository, settings.activeProfileId, FOLLOWED_CODEX_ID, sort)
-    val feed = owner.state.collectAsStateWithLifecycle().value
-    val reloading = com.theoriacodex.app.codex.rememberNewPostsReload(owner, feed, selected.map { it.marks }, followNewMarks)
-    val durations = rememberCodexPostDurations(feed.posts, sort, durationStates, FOLLOWED_CODEX_ID)
-    androidx.compose.runtime.LaunchedEffect(settings.activeProfileId, selected, available, sort, usage, durations) {
-        if (usage != null) owner.synchronize(selected, available, sort, usage, durations)
-    }
-    val posts = rememberSortedCodexPosts(FOLLOWED_CODEX_ID, feed.posts, sort, usage, durations, settings.activeProfileId).orEmpty()
-    val newPostIds = com.theoriacodex.app.ui.rememberNewPostMarkers(data, FOLLOWED_CODEX_ID, posts, live = followNewMarks) {
-        com.theoriacodex.app.codex.savedNewPosts(settings.followedCreators)[FOLLOWED_CODEX_ID].orEmpty()
-    }
+    val live = rememberLiveCollectionPosts(
+        data, FOLLOWED_CODEX_ID, settings.activeProfileId, owner, selected.map { it.marks },
+        sort, durationStates, followNewMarks,
+        newOnOpen = { com.theoriacodex.app.codex.savedNewPosts(settings.followedCreators)[FOLLOWED_CODEX_ID].orEmpty() },
+        feedInputs = listOf(selected, available),
+    ) { usage, durations -> owner.synchronize(selected, available, sort, usage, durations) }
     content(CodexDetailDestinationState(
         codex = Codex(com.theoriacodex.app.codex.FOLLOWED_CODEX_ID, "Followed", 0),
-        items = emptyList(), posts = posts, activeProfile = settings.activeRecommendationProfile(),
+        items = emptyList(), posts = live.posts, activeProfile = settings.activeRecommendationProfile(),
         availableSources = available,
         resolveUnknownAnimatedDurations = settings.contentFilters.resolveUnknownAnimatedDurations,
-        followedOwner = owner, follows = settings.followedCreators, followAliases = settings.creatorAliases, loading = feed.loading || reloading, newPostIds = newPostIds,
+        followedOwner = owner, follows = settings.followedCreators, followAliases = settings.creatorAliases, loading = live.loading, newPostIds = live.newPostIds,
     ))
 }
