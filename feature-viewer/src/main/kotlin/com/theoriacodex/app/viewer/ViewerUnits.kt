@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaState
 import com.theoriacodex.app.viewer.state.ViewerPageState
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
 
 internal class ViewerMediaPager(val state: PagerState, val units: ViewerUnits)
@@ -29,12 +30,24 @@ internal class ViewerUnits(private val leads: IntArray, val mediaCount: Int) {
 
     fun partnerOf(unit: Int): Int? = (leadOf(unit) + 1).takeIf { sizeOf(unit) == 2 }
 
+    fun paintedEnd(page: ViewerPageState, selected: Int): Int {
+        val unit = unitOf(selected)
+        val painted = unit < count && (leadOf(unit)..lastOf(unit)).all { page.media.getOrNull(it)?.ready == true }
+        return if (painted) maxOf(selected, lastOf(unit)) else selected
+    }
+
     override fun equals(other: Any?): Boolean = other is ViewerUnits && mediaCount == other.mediaCount && leads.contentEquals(other.leads)
 
     override fun hashCode(): Int = 31 * leads.contentHashCode() + mediaCount
 }
 
 internal fun unitsOf(page: ViewerPageState?): ViewerUnits = viewerUnits(page?.media?.size ?: 0)
+
+internal fun viewerUnits(page: ViewerPageState, layout: PageLayout): ViewerUnits =
+    viewerUnits(page.media.size, layout) { pairable(page.media[it]) }
+
+internal fun ViewerScreenConfig.shownPageLayout(page: ViewerPageState, series: ViewerSeries?, landscape: Boolean): PageLayout =
+    pageLayouts[page.post.id]?.takeIf { landscape && readingModeOf(page, series) != GalleryReadingMode.VERTICAL } ?: PageLayout.SINGLE
 
 private const val PORTRAIT_MAX_ASPECT_RATIO = 1f
 
@@ -46,7 +59,7 @@ private fun pairable(media: ViewerMediaState): Boolean {
 
 @Composable
 internal fun rememberViewerUnits(page: ViewerPageState, layout: PageLayout, held: Boolean): ViewerUnits {
-    val current = remember(page.media, layout) { viewerUnits(page.media.size, layout) { pairable(page.media[it]) } }
+    val current = remember(page.media, layout) { viewerUnits(page, layout) }
     val shown = remember(layout) { arrayOf(current) }
     if (!held || shown[0].mediaCount != page.media.size) shown[0] = current
     return shown[0]

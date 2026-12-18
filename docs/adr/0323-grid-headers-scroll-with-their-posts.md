@@ -6,7 +6,7 @@ Status: Accepted
 
 The Creator page pinned its app bar, account header, bio, tabs and tag chips above the grid, which took 35–40% of
 a portrait screen, and an expanded bio could push the grid off it. Collapsing the whole header with
-`ScrollChromeBox` (ADR 0218) was rejected for everything below the bar: that box only hides as much as fits, so a
+`ScrollChromeBox` (ADR 0330) was rejected for everything below the bar: that box only hides as much as fits, so a
 header taller than the screen could not be scrolled past, and a drag on the header itself scrolls nothing.
 
 ## Decision
@@ -20,7 +20,7 @@ header taller than the screen could not be scrolled past, and a drag on the head
   demand maps raw grid indices, so a header, like the divider, makes it estimate one post early; its prefetch
   ratio absorbs that, and a flag kept in step by hand at two call sites was rejected.
 - The Creator page's bar alone collapses with `ScrollChromeBox` and `hidesOnScroll`, not the series page's overlay
-  bar, so the grid's viewport always equals what is visible and every card on screen autoplays (ADR 0218). The bar
+  bar, so the grid's viewport always equals what is visible and every card on screen autoplays (ADR 0330). The bar
   binds to the grid's top only while the grid is shown; a tile state releases it and the bar returns.
 - The account header, bio, tabs (portrait), the bio (landscape, where the old Bio toggle went once the bio stopped
   costing pinned space) and the tag chips are the grid's header; Continue loading and the paging failure row are its
