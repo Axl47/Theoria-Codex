@@ -86,6 +86,7 @@
 
 ### Fixed
 
+- A Pixiv animation whose offline copy is damaged plays again: it downloads the animation instead of failing every time. The offline copy is left as it is.
 - Saving a Pixiv animation as a video works when its offline copy is damaged: it downloads the animation again for the video instead of failing on every retry. The offline copy is left as it is.
 - Saving a Pixiv animation as a video no longer waits indefinitely on a very slow download: after two minutes it stops and says the animation took too long to download.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
