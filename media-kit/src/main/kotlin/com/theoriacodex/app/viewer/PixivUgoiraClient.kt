@@ -337,6 +337,12 @@ class PixivUgoiraClient constructor(
         }
     }
 
+    private suspend fun <T> unlessDamaged(block: suspend () -> T): T? = try {
+        block()
+    } catch (_: UgoiraArchiveDamaged) {
+        null
+    }
+
     private suspend fun <T> retryingDamagedCache(block: suspend () -> T): T = try {
         block()
     } catch (_: CachedArchiveInvalid) {
@@ -510,7 +516,7 @@ class PixivUgoiraClient constructor(
         val fileName = ugoiraMp4FileName(postId = postId, title = title)
         suspend fun save(archive: File, frames: List<UgoiraFrameSpec>): Uri =
             saveUgoiraMp4(destination, fileName, marker, archive, frames, encode)
-        offlineArchive(postId)?.let { (file, frames) -> return@withContext save(file, frames) }
+        offlineArchive(postId)?.let { (file, frames) -> unlessDamaged { save(file, frames) }?.let { return@withContext it } }
         retryingDamagedCache {
             val waitUntilNanos = System.nanoTime() + completeTimeoutMs * 1_000_000L
             withArchive(postId, MutableStateFlow(AdmissionRole.ACTIVE)) { lease, frames ->

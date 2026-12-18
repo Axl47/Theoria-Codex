@@ -92,6 +92,7 @@
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
 - A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
 - Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.
+- Saving a Pixiv animation as a video works when its offline copy is damaged: it downloads the animation again for the video instead of failing on every retry. The offline copy is left as it is.
 - Saving a Pixiv animation as a video no longer waits indefinitely on a very slow download: after two minutes it stops and says the animation took too long to download.
 - An extension setting that takes too long to change now says "Change not saved", and its settings no longer disappear from its page after a slow change.
 - When your Library can't be read, the Library and Smart Codices say so instead of looking empty, and show your posts again as soon as a retry reads them, without restarting the app.
