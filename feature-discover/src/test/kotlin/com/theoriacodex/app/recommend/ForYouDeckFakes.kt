@@ -207,7 +207,7 @@ internal class FakeDeckQuickSave : QuickSave {
 
 internal object NoRelatedPosts : RelatedPostsLoading {
     override fun supports(source: SourceKey): Boolean = false
-    override suspend fun load(seed: PostId): List<Post> = emptyList()
+    override suspend fun load(seed: Post): List<Post> = emptyList()
 }
 
 internal fun deckWiring(

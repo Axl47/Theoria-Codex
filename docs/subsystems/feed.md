@@ -9,8 +9,8 @@ pools are [media.md](media.md); the paged Viewer is [viewer.md](viewer.md).
 
 - Feed paging and merging: page demand, each source's continuation token, the merged post list (`FeedPageDemand`,
   `FeedCursor`, `mergeFeedPosts`).
-- Which posts are the same post: dedup by ID, MD5 and picture hash, and the session index of copies across sites
-  (`distinctByFile`, `FileMirrorIndex`, `PreviewPictureHasher`).
+- Which posts are the same post: dedup by ID, MD5 and picture hash, and the cross-site copy index (`distinctByFile`,
+  `FileMirrorIndex`, `PreviewPictureHasher`).
 - The pipeline every grid runs: duration reveal, mark and visibility filters, related shelves, and the state it
   keeps while the Viewer covers the feed (`rememberFeedView`, `FeedRetainedState`).
 - Feed cards: visibility, motion, and when a card leases a player and gives it back (`SearchResultCard`,
@@ -73,12 +73,12 @@ A Triage deck:
 - Provider calls parse pages off the main thread; first answers publish early and later sources append below, so
   cards on screen never move. [0011](../adr/0011-unified-search-orchestration.md)
 - A term-capped source gets only the leading terms; a source without server-side grouping gets one request per
-  alternative of the smallest "or" group, matched and merged locally.
-  [0011](../adr/0011-unified-search-orchestration.md)
+  alternative of the smallest "or" group, matched and merged locally. [0011](../adr/0011-unified-search-orchestration.md)
+- Similar without related posts searches a post's two rarest telling tags. [0344](../adr/0344-similar-searches-rare-tags.md)
 - Out-of-range posts drop before merging, and posts whose details cannot be parsed drop during hydration, so
   unverified tags never reach local filters. [0011](../adr/0011-unified-search-orchestration.md)
-- `SearchCoordinator` owns provider access, durable writes and bounded caches, never route jobs, queries, results
-  or UI state; overlapping resolves of one post share one request. [0128](../adr/0128-search-service-rules.md)
+- `SearchCoordinator` owns provider access, durable writes and bounded caches, never route jobs, queries, results or
+  UI state; overlapping resolves of one post share one request. [0128](../adr/0128-search-service-rules.md)
 
 ### Search runs
 
