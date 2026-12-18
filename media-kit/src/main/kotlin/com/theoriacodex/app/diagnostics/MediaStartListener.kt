@@ -378,6 +378,10 @@ fun Player.noteMediaDemand(
     MediaStartListener.of(this)?.noteDemand(demandedAtMs, resolvedAtMs, kind, path, debug)
 }
 
+fun Player.noteMediaRetry(error: PlaybackException) {
+    MediaStartListener.of(this)?.suppressRecoveredError(error)
+}
+
 fun Player.noteMediaSource(source: String) {
     MediaStartListener.of(this)?.noteSource(source)
 }

@@ -255,7 +255,7 @@ private fun ViewerVideoStreamRecovery(state: ViewerVideoState, recovery: ViewerV
     LaunchedEffect(state, state.pending) {
         when (val pending = state.pending) {
             ViewerRecoveryDecision.RetryInPlace -> {
-                delay(250L)
+                delay(VIDEO_DECODER_RETRY_DELAY_MS)
                 state.pending = null
                 state.bindings += 1
             }

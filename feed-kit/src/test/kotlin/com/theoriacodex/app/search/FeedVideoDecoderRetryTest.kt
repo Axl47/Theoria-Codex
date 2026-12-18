@@ -1,0 +1,216 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.theoriacodex.app.search
+
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.app.diagnostics.MediaTimings
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
+import java.io.File
+import java.io.IOException
+import java.time.Duration
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = FeedCardActivationTest.PlayerApplication::class)
+class FeedVideoDecoderRetryTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val application = ApplicationProvider.getApplicationContext<FeedCardActivationTest.PlayerApplication>()
+    private val pool get() = application.videoPlaybackInfrastructure.feedPreviewPlayerPool
+    private val active = mutableStateOf(true)
+    private val errors = mutableListOf<Int>()
+    private var fallbacks = 0
+    private lateinit var rootView: View
+
+    @Test
+    fun `a card retries a decoder error once and falls back on the second (ADR 0301)`() {
+        val player = showPlayingCard()
+        val seen = MediaTimings.log.snapshot().toSet()
+
+        player.fail(PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED)
+        await { errors.size == 1 && player.isReady() }
+        assertEquals(0, fallbacks)
+        assertEquals("the retried start must not be recorded as failed", emptyList<Any>(), MediaTimings.log.snapshot().filterNot { it in seen })
+
+        player.fail(PlaybackException.ERROR_CODE_DECODING_FAILED)
+        await { fallbacks == 1 }
+        assertEquals(2, errors.size)
+    }
+
+    @Test
+    fun `a card falls back at once on an error a retry cannot fix (ADR 0301)`() {
+        val player = showPlayingCard()
+        player.failSource(PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        await { fallbacks == 1 }
+        assertEquals(1, errors.size)
+    }
+
+    @Test
+    fun `a card that stops playing holds its retry until it plays again (ADR 0301)`() {
+        val player = showPlayingCard()
+        setActive(false)
+        player.fail(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
+        await { errors.size == 1 }
+        settle(FEED_PLAYER_RELEASE_GRACE_MS / 2)
+        assertEquals(Player.STATE_IDLE, player.playbackState)
+        assertTrue(player.playerError != null)
+
+        setActive(true)
+        await { player.isReady() }
+        assertEquals(0, fallbacks)
+    }
+
+    @Test
+    fun `any order of errors, stops and releases gives each lease one retry (ADR 0301)`() {
+        val random = Random(SEED)
+        var player = showPlayingCard()
+        var retryUsed = false
+        repeat(RANDOM_MOVES) { move ->
+            val context = "seed $SEED move $move"
+            when (random.nextInt(4)) {
+                0 -> if (active.value && player.isReady()) {
+                    val errorsBefore = errors.size
+                    player.fail(PlaybackException.ERROR_CODE_DECODING_FAILED)
+                    await { errors.size > errorsBefore }
+                    if (retryUsed) {
+                        await { fallbacks == 1 }
+                        return
+                    }
+                    retryUsed = true
+                    if (random.nextBoolean()) await { player.isReady() }
+                }
+                1 -> setActive(false)
+                2 -> {
+                    setActive(true)
+                    await { playerOrNull()?.isReady() == true }
+                    player = checkNotNull(playerOrNull())
+                }
+                else -> {
+                    settle(random.nextLong(2 * FEED_PLAYER_RELEASE_GRACE_MS))
+                    if (pool.activePlayerCount() == 0) retryUsed = false
+                }
+            }
+            assertEquals(context, 0, fallbacks)
+            if (!active.value && player.playerError != null) assertEquals(context, Player.STATE_IDLE, player.playbackState)
+        }
+        setActive(true)
+        await { playerOrNull()?.isReady() == true }
+        assertNull(checkNotNull(playerOrNull()).playerError)
+    }
+
+    private fun showPlayingCard(): ExoPlayer {
+        val clip = File(application.cacheDir, "decoder-retry.mov").apply {
+            writeBytes(application.assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() })
+        }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            rootView = LocalView.current
+            SearchVideoPreview(
+                media = ImageRef(url = null, localPath = clip.absolutePath, mime = "video/mp4"),
+                postId = PostId(SourceKey.GELBOORU, "retry"),
+                mediaIndex = 0,
+                sourceKey = SourceKey.GELBOORU,
+                playbackDiagnosticsEnabled = false,
+                isActive = active.value,
+                keepLeaseWhileInactive = true,
+                modifier = Modifier.size(80.dp),
+                onPlaybackError = { fallbacks += 1 },
+            )
+        }
+        await { playerOrNull()?.isReady() == true }
+        val player = checkNotNull(playerOrNull())
+        player.addListener(object : Player.Listener {
+            override fun onPlayerErrorChanged(error: PlaybackException?) {
+                if (error != null) errors += error.errorCode
+            }
+        })
+        return player
+    }
+
+    private fun setActive(value: Boolean) {
+        compose.runOnUiThread {
+            active.value = value
+            Snapshot.sendApplyNotifications()
+        }
+        settle(STEP_MS)
+    }
+
+    private fun ExoPlayer.isReady() = playbackState == Player.STATE_READY && playerError == null
+
+    private fun ExoPlayer.fail(errorCode: Int) = failWith {
+        ExoPlaybackException.createForRenderer(
+            IOException("injected"), "injected", 0, null, C.FORMAT_HANDLED, null, false, errorCode,
+        )
+    }
+
+    private fun ExoPlayer.failSource(errorCode: Int) = failWith { ExoPlaybackException.createForSource(IOException("injected"), errorCode) }
+
+    private fun ExoPlayer.failWith(error: () -> ExoPlaybackException) {
+        createMessage { _, _ -> throw error() }.send()
+    }
+
+    private fun await(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (!condition()) {
+            val player = playerOrNull()
+            check(System.nanoTime() < deadline) {
+                "Timed out: state=${player?.playbackState} error=${player?.playerError} errors=$errors fallbacks=$fallbacks"
+            }
+            settle(STEP_MS)
+        }
+    }
+
+    private fun settle(ms: Long) {
+        var left = ms
+        do {
+            compose.runOnUiThread { Snapshot.sendApplyNotifications() }
+            compose.mainClock.advanceTimeBy(STEP_MS)
+            playerOrNull()?.let { shadowOf(it.playbackLooper).idleFor(Duration.ofMillis(STEP_MS)) }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(STEP_MS))
+            Thread.sleep(2L)
+            left -= STEP_MS
+        } while (left > 0)
+    }
+
+    private fun playerOrNull(): ExoPlayer? =
+        if (::rootView.isInitialized) playerViews(rootView).firstNotNullOfOrNull { it.player as? ExoPlayer } else null
+
+    private fun playerViews(view: View): List<PlayerView> = when (view) {
+        is PlayerView -> listOf(view)
+        is ViewGroup -> (0 until view.childCount).flatMap { playerViews(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private companion object {
+        const val STEP_MS = 20L
+        const val SEED = 888
+        const val RANDOM_MOVES = 40
+    }
+}
