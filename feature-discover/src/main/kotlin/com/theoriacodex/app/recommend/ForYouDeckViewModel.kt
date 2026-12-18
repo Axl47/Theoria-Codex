@@ -93,7 +93,8 @@ class ForYouDeckViewModel(
     private var dealtBefore = false
     private var lastKept: Pair<String, List<Post>>? = null
     private val deckWrites = Channel<KeptDeck>(Channel.CONFLATED)
-    private val heldAsks = LinkedHashMap<PostId, Post>()
+    private val openingAsks = LinkedHashMap<PostId, Post>()
+    private val focusAsks = LinkedHashMap<PostId, Post>()
 
     private val session = UUID.randomUUID().toString().take(8)
 
@@ -133,6 +134,8 @@ class ForYouDeckViewModel(
     )
 
     private val top: ForYouLevel get() = stack.value.last()
+
+    private val focused: Boolean get() = stack.value.size > 1
 
     private val dealSize: Int get() = if (grid) GRID_DEAL else DECK_DEAL
 
@@ -240,7 +243,8 @@ class ForYouDeckViewModel(
         mix = null
         steeredFrom.clear()
         plannedUnder = emptyList()
-        heldAsks.clear()
+        openingAsks.clear()
+        focusAsks.clear()
         resetLevels()
         ui.update { it.copy(mix = ForYouMixState.Dealing, failure = null, lanes = emptyList(), failures = emptyList()) }
         if (request.availableSources.isEmpty()) return settle(ForYouMixState.NoSources)
@@ -272,8 +276,8 @@ class ForYouDeckViewModel(
         refill(built)
         opening = false
         if (built.wanted) makeUp(built)
-        heldAsks.values.forEach { post -> askForMore(built, post) }
-        heldAsks.clear()
+        openingAsks.values.forEach { post -> askForMore(built, post) }
+        openingAsks.clear()
         vetting.vet(built)
     }
 
@@ -375,6 +379,7 @@ class ForYouDeckViewModel(
         relatedPosts.clear("level left")
         resume(levels[depth])
         stack.value = levels.take(depth + 1)
+        if (!focused) releaseFocusAsks()
     }
 
     private fun resume(level: ForYouLevel) {
@@ -592,20 +597,29 @@ class ForYouDeckViewModel(
     private fun isKnown(id: PostId): Boolean = id in seen || id in verdictLog || id in kept
 
     private fun steer(event: TriageDecisionEvent) {
-        val mix = mix ?: return holdAsk(event)
+        val mix = mix
         val post = event.decision.post
         when (event) {
             is TriageDecisionEvent.Decided -> {
                 val signal = event.decision.verdictKind() ?: return
-                mix.origins[post.id]?.let { origin ->
+                mix?.origins?.get(post.id)?.let { origin ->
                     val before = mix.steering
                     mix.steering = before.after(signal, origin)
                     steeredFrom[post.id] = before.signals() to mix.steering.signals()
                     publish()
                 }
-                if (signal == ForYouVerdictKind.LIKED || signal == ForYouVerdictKind.SAVED) askForMore(mix, post)
+                if (signal == ForYouVerdictKind.LIKED || signal == ForYouVerdictKind.SAVED) {
+                    when {
+                        focused -> holdFocusAsk(post)
+                        mix == null -> openingAsks[post.id] = post
+                        else -> askForMore(mix, post)
+                    }
+                }
             }
             is TriageDecisionEvent.Reverted -> {
+                openingAsks.remove(post.id)
+                focusAsks.remove(post.id)
+                if (mix == null) return
                 asking.remove(post.id)?.cancel()
                 val before = steeredFrom.remove(post.id)?.takeIf { (_, after) -> after == mix.steering.signals() }?.first
                 mix.steering = mix.steering.undone(before ?: mix.steering, post.id)
@@ -614,15 +628,16 @@ class ForYouDeckViewModel(
         }
     }
 
-    private fun holdAsk(event: TriageDecisionEvent) {
-        val post = event.decision.post
-        when (event) {
-            is TriageDecisionEvent.Decided -> when (event.decision.verdictKind()) {
-                ForYouVerdictKind.LIKED, ForYouVerdictKind.SAVED -> heldAsks[post.id] = post
-                else -> Unit
-            }
-            is TriageDecisionEvent.Reverted -> heldAsks.remove(post.id)
-        }
+    private fun holdFocusAsk(post: Post) {
+        focusAsks.remove(post.id)
+        focusAsks[post.id] = post
+        while (focusAsks.size > FOCUSED_ASKS) focusAsks.remove(focusAsks.keys.first())
+    }
+
+    private fun releaseFocusAsks() {
+        val mix = mix
+        if (mix == null) openingAsks.putAll(focusAsks) else focusAsks.values.forEach { askForMore(mix, it) }
+        focusAsks.clear()
     }
 
     private fun askForMore(mix: ForYouMix, post: Post) {
@@ -654,6 +669,8 @@ class ForYouDeckViewModel(
         const val GRID_DEAL = 12
 
         const val DECK_PAGE_AHEAD = 2
+
+        const val FOCUSED_ASKS = 3
 
         const val KEPT_DECK_SIZE = 12
 

@@ -70,7 +70,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-@Suppress("LargeClass")
 class SearchCoordinator(
     private val registry: SourceAdapterRegistry,
     private val queryRepository: QueryRepository,

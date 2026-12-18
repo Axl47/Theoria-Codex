@@ -8,6 +8,7 @@ import com.theoriacodex.app.IncomingDeliveries
 import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.IncomingUriKind
+import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.transfer.CodexImportState
 import com.theoriacodex.app.codex.transfer.CodexImportViewModel
 import com.theoriacodex.app.codex.transfer.CodexTransferService
@@ -21,9 +22,12 @@ import com.theoriacodex.data.repository.InMemoryCodexLikesTransactions
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.stubs.StubAdapterRegistry
 import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -71,6 +75,8 @@ class DeliveryOrderingTest {
         val shell = ShellDeliveries(appShell, imports)
         var locked = false
         var navigated: String? = null
+        val typeLookups = mutableListOf<Pair<PendingIncomingUri, CompletableDeferred<Boolean>>>()
+        val awaitingType get() = appShell.state.value.pendingIncomingUri?.kind == IncomingUriKind.UNCLASSIFIED
 
         fun lock() {
             locked = true
@@ -92,20 +98,37 @@ class DeliveryOrderingTest {
             if (!locked) settle()
         }
 
+        fun openLink(pending: PendingIncomingUri) {
+            scope.launch { shell.openLink(pending, awaitReady = {}) { navigated = it } }
+        }
+
+        fun lookUpType(pending: PendingIncomingUri) {
+            appShell.classifyIncomingUri(pending) {
+                CompletableDeferred<Boolean>().also { typeLookups += pending to it }.await()
+            }
+        }
+
+        fun finishTypeLookup(index: Int) {
+            val (pending, answer) = typeLookups.removeAt(index)
+            answer.complete(pending.value.endsWith(".json"))
+            if (!locked) settle()
+        }
+
+        fun finishTypeLookups() {
+            while (typeLookups.isNotEmpty()) finishTypeLookup(0)
+        }
+
         private fun settle() {
             activity.uri?.let { uri ->
-                appShell.onAction(AppShellAction.AcceptIncomingUri(uri.toString(), false, isCodexImport = uri.scheme == "content"))
+                shell.accept(uri.toString(), isPixivAuthorizationCallback = false)
                 activity.consumed(uri, null)
             }
             repeat(3) {
                 val pending = appShell.state.value.pendingIncomingUri
                 when (pending?.kind) {
+                    IncomingUriKind.UNCLASSIFIED -> lookUpType(pending)
                     IncomingUriKind.CODEX_IMPORT -> shell.openFile(pending)
-                    IncomingUriKind.EXTERNAL_CONTENT -> {
-                        shell.beforeLink()
-                        navigated = pending.value
-                        shell.consume(pending)
-                    }
+                    IncomingUriKind.EXTERNAL_CONTENT -> openLink(pending)
                     else -> Unit
                 }
                 IncomingImages.offered.value?.takeIf(IncomingImages::take)?.let { shell.present(it, lookup) }
@@ -127,7 +150,7 @@ class DeliveryOrderingTest {
             var latest: Shown = Shown.Nothing
             val trace = StringBuilder("seed $seed:")
             repeat(random.nextInt(1, 12)) { step ->
-                when (random.nextInt(6)) {
+                when (random.nextInt(8)) {
                     0 -> "content://com.example.chat/shared/$step".toUri().let { picture ->
                         trace.append(" image")
                         app.deliver(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture))
@@ -153,18 +176,27 @@ class DeliveryOrderingTest {
                         app.grab(picture)
                         latest = Shown.Image(picture)
                     }
+                    5, 6 -> if (app.typeLookups.isNotEmpty()) {
+                        trace.append(" type")
+                        app.finishTypeLookup(random.nextInt(app.typeLookups.size))
+                    }
                     else -> {
                         trace.append(" launcher")
                         app.deliver(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))
                     }
                 }
-                if (!app.locked) app.assertShows(latest, trace.toString())
+                when {
+                    app.locked -> Unit
+                    app.awaitingType -> assertEquals(trace.toString(), emptyList<Shown>(), app.modal())
+                    else -> app.assertShows(latest, trace.toString())
+                }
             }
             if (app.locked) {
                 trace.append(" unlock")
                 app.unlock()
-                app.assertShows(latest, trace.toString())
             }
+            app.finishTypeLookups()
+            app.assertShows(latest, trace.toString())
         }
     }
 
@@ -190,8 +222,56 @@ class DeliveryOrderingTest {
             if (locked) app.lock()
             intents.forEach { app.deliver(Intent(it)) }
             if (locked) app.unlock()
+            app.finishTypeLookups()
             app.assertShows(latest, name)
         }
+    }
+
+    @Test
+    fun `what a newer delivery replaced cannot open, from a stale composition or a late type answer (ADR 0243)`() {
+        val address = "content://files/codex.json"
+        val stale = App()
+        stale.shell.accept(address, isPixivAuthorizationCallback = false)
+        stale.lookUpType(checkNotNull(stale.appShell.state.value.pendingIncomingUri))
+        stale.typeLookups.removeAt(0).second.complete(true)
+        val older = checkNotNull(stale.appShell.state.value.pendingIncomingUri)
+        stale.shell.accept("content://files/newer.json", isPixivAuthorizationCallback = false)
+        stale.shell.openFile(older)
+        assertEquals(emptyList<Shown>(), stale.modal())
+
+        val link = App()
+        link.shell.accept("https://example.test/post/1", isPixivAuthorizationCallback = false)
+        val replaced = checkNotNull(link.appShell.state.value.pendingIncomingUri)
+        link.shell.accept("https://example.test/post/2", isPixivAuthorizationCallback = false)
+        link.openLink(replaced)
+        assertEquals(null, link.navigated)
+        val waiting = checkNotNull(link.appShell.state.value.pendingIncomingUri)
+        runBlocking {
+            link.shell.openLink(
+                waiting,
+                awaitReady = { link.shell.accept("https://example.test/post/3", isPixivAuthorizationCallback = false) },
+            ) { link.navigated = it }
+        }
+        assertEquals(null, link.navigated)
+        assertEquals("https://example.test/post/3", link.appShell.state.value.pendingIncomingUri?.value)
+
+        val again = App()
+        again.shell.accept(address, isPixivAuthorizationCallback = false)
+        again.lookUpType(checkNotNull(again.appShell.state.value.pendingIncomingUri))
+        again.shell.accept(address, isPixivAuthorizationCallback = false)
+        val second = checkNotNull(again.appShell.state.value.pendingIncomingUri)
+        val first = again.typeLookups.single().first
+        again.lookUpType(second)
+        again.lookUpType(second)
+        again.lookUpType(first)
+        assertEquals(listOf(first, second), again.typeLookups.map { it.first })
+        again.typeLookups.removeAt(0).second.complete(false)
+        assertEquals(second, again.appShell.state.value.pendingIncomingUri)
+
+        again.shell.openPicked("content://files/picked.json")
+        again.typeLookups.removeAt(0).second.complete(true)
+        assertEquals(null, again.appShell.state.value.pendingIncomingUri)
+        assertEquals(listOf(Shown.File("content://files/picked.json")), again.modal())
     }
 
     private fun App.assertShows(latest: Shown, trace: String) {

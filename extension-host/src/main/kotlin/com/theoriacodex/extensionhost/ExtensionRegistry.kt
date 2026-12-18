@@ -14,7 +14,8 @@ import com.theoriacodex.domain.series.SeriesExtensions
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.SourceAvailability
 import com.theoriacodex.domain.series.SourceOff
-import com.theoriacodex.domain.series.defaultLanguages
+import com.theoriacodex.domain.series.languagesFor
+import com.theoriacodex.domain.series.readingLanguagesOr
 import com.theoriacodex.domain.series.trusts
 import com.theoriacodex.sources.http.HostOutageTracker
 import java.util.concurrent.TimeUnit
@@ -44,13 +45,15 @@ class ExtensionRegistry(
     private val log: (String) -> Unit = {},
     fatal: (Throwable) -> Unit = ::endTheProcess,
 ) : SeriesExtensions {
-    private class Loaded(val sources: List<HostedSource>, val problem: String? = null)
+    private class Loaded(val sources: List<HostedSource>, val problem: String? = null, val timedOut: Boolean = false)
 
     private val mutex = Mutex()
 
     private val settingsMutex = Mutex()
 
     private val loaded = HashMap<ExtensionPackage, Loaded>()
+
+    private val retried = HashSet<ExtensionPackage>()
 
     @Volatile
     private var active: Map<String, List<HostedSource>> = emptyMap()
@@ -150,7 +153,7 @@ class ExtensionRegistry(
         locked { if (listed) refresh() }
     }
 
-    override suspend fun installed(): List<InstalledExtension> = locked { refresh(all = true) }
+    override suspend fun installed(): List<InstalledExtension> = locked { refresh(all = true, retry = true) }
 
     override suspend fun setOn(id: String, signer: String, on: Boolean): List<InstalledExtension> = locked {
         val onDevice = packages()
@@ -171,10 +174,22 @@ class ExtensionRegistry(
         val extension = onDevice.firstOrNull { it.id == id }
         val languages = extension?.let { loaded[it] }?.sources?.map { it.language }
         if (extension != null && languages != null) {
-            val current = choices.choices().languages[extension.packageName] ?: defaultLanguages(languages.distinct(), deviceLanguages())
+            val current = choices.choices().languagesFor(extension.packageName, languages.distinct(), deviceLanguages())
             choices.update { it.copy(languages = it.languages + (extension.packageName to if (on) current + language else current - language)) }
         }
         refresh(onDevice, all = true)
+    }
+
+    override suspend fun readingLanguages(): Set<String> = choices.choices().readingLanguages
+
+    override suspend fun setReadingLanguages(languages: Set<String>) = withContext(Dispatchers.IO) {
+        val onDevice = packages()
+        choices.update { current ->
+            val before = readingLanguagesOr(current.readingLanguages, deviceLanguages())
+            val on = onDevice.filter { current.trusts(it.identity, it.signer) }.map { it.packageName }
+            val kept = (on - current.defaultsFrom.keys).associateWith { before }
+            current.copy(readingLanguages = languages, defaultsFrom = current.defaultsFrom + kept)
+        }
     }
 
     override suspend fun settings(id: String): List<ExtensionSourceSettings> {
@@ -210,7 +225,11 @@ class ExtensionRegistry(
         refresh(all = true)
     }
 
-    private suspend fun refresh(found: List<ExtensionPackage>? = null, all: Boolean = everything): List<InstalledExtension> {
+    private suspend fun refresh(
+        found: List<ExtensionPackage>? = null,
+        all: Boolean = everything,
+        retry: Boolean = false,
+    ): List<InstalledExtension> {
         listed = true
         if (all) everything = true
         val onDevice = found ?: packages()
@@ -236,13 +255,14 @@ class ExtensionRegistry(
                     icon = ApkIcon(extension.packageName, extension.versionCode, extension.apk.path, extension.modified, extension.size),
                 )
                 if (!trusted || extension.unsupported != null) return@map listing
-                val code = loaded[extension] ?: if (all || extension.identity in wanted) {
+                val kept = loaded[extension]?.takeUnless { retry && it.timedOut && retried.add(extension) }
+                val code = kept ?: if (all || extension.identity in wanted) {
                     load(extension).also { loaded[extension] = it }
                 } else {
                     return@map listing
                 }
                 val languages = code.sources.map { it.language }.distinct()
-                val chosen = choices.languages[extension.packageName] ?: defaultLanguages(languages, device)
+                val chosen = choices.languagesFor(extension.packageName, languages, device)
                 val activeSources = code.sources.filter { it.language in chosen && taken.add(it.key) }
                 activeSources.forEach { learned.putIfAbsent(it.key.id, extension.identity) }
                 code.sources.filter { it.language !in chosen }.forEach { disabledLearned.putIfAbsent(it.key.id, extension.identity) }
@@ -285,7 +305,7 @@ class ExtensionRegistry(
             log("Loaded ${extension.name} ${extension.versionName}: ${sources.size} sources, signer ${extension.signer}")
             Loaded(sources, NO_SOURCES.takeIf { sources.isEmpty() })
         },
-        onFailure = { error -> Loaded(emptyList(), error.message ?: error.toString()) },
+        onFailure = { error -> Loaded(emptyList(), error.message ?: error.toString(), timedOut = error is TimeoutException) },
     )
 
     private suspend fun settingsOf(source: HostedSource, budget: SettingsBudget): ExtensionSourceSettings? {

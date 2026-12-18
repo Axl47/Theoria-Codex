@@ -19,6 +19,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.SubtitleAdjustment
+import com.theoriacodex.domain.series.ExtensionAlerts
 
 enum class SettingsPage { HOME, CONTROLS, DOWNLOADS, SITES, STORAGE, BACKUP, STATS, STATS_SHARE, STATS_COMPARE, DIAGNOSTICS, PICTURE_TAGS }
 
@@ -55,6 +56,22 @@ class SettingsDiagnosticsEntry(
     val download: suspend (String) -> Unit,
     val clear: suspend () -> Unit,
 )
+
+class SettingsHost(
+    val storageSummary: String? = null,
+    val sites: SettingsSitesEntry? = null,
+    val backup: SettingsBackupEntry? = null,
+    val pictures: SettingsPicturesEntry? = null,
+    val diagnostics: SettingsDiagnosticsEntry? = null,
+    val series: SettingsSeriesEntry? = null,
+    val statsActions: StatsActions = StatsActions(),
+    val storageTools: (@Composable () -> Unit)? = null,
+    val appLock: (@Composable () -> Unit)? = null,
+    val onClose: () -> Unit = {},
+    val closesFrom: SettingsPage = SettingsPage.HOME,
+)
+
+class SettingsSeriesEntry(val onOpenExtensions: () -> Unit, val extensionAlerts: ExtensionAlerts = ExtensionAlerts())
 
 class SettingsSitesEntry(val summary: String, val page: @Composable (onBack: () -> Unit, accounts: BuiltInAccounts) -> Unit)
 

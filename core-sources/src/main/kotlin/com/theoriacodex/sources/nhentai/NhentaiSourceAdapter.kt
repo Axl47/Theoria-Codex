@@ -1,8 +1,5 @@
 package com.theoriacodex.sources.nhentai
 
-import com.google.gson.Gson
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.adapter.CommentsSourceAdapter
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.FacetedSearchScope
@@ -21,15 +18,17 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.CommentPage
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.NHENTAI_ARTIST_QUERY_PREFIX
+import com.theoriacodex.domain.model.NHENTAI_TAG_NAMESPACE
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostComment
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
-import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchFacet
+import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.directNhentaiGalleryId
 import com.theoriacodex.domain.model.nhentaiArtistCreatorProfile
 import com.theoriacodex.sources.common.BoundedLruCache
 import com.theoriacodex.sources.common.asIntOrNull
@@ -38,6 +37,7 @@ import com.theoriacodex.sources.common.canonicalPostPage
 import com.theoriacodex.sources.common.classifyHttpFailure
 import com.theoriacodex.sources.common.isSuccessful
 import com.theoriacodex.sources.common.matchesChallenge
+import com.theoriacodex.sources.common.objects
 import com.theoriacodex.sources.common.optionalJsonArray
 import com.theoriacodex.sources.common.parseJsonArray as parseSourceJsonArray
 import com.theoriacodex.sources.common.parseJsonObject as parseSourceJsonObject
@@ -50,11 +50,13 @@ import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.http.THEORIA_SOURCE_USER_AGENT
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
-import com.theoriacodex.sources.common.objects
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class NhentaiSourceAdapter(
     private val httpClient: SourceHttpClient,
-    private val gson: Gson = Gson(),
     private val minRequestIntervalMs: Long = 350L,
     private val callContext: CoroutineContext = Dispatchers.Default,
 ) : SourceAdapter, TagCountLookupSourceAdapter, FacetedSearchSourceAdapter, RelatedPostsSourceAdapter, CreatorPostsSourceAdapter,
@@ -78,7 +80,7 @@ class NhentaiSourceAdapter(
     private val mirror = NhentaiMirror(httpClient, pacer)
 
     override suspend fun search(query: Query, pageToken: String?): Page<Post> = sourceCall(callContext) {
-        val directGalleryId = query.directNhentaiGalleryIdCandidate()
+        val directGalleryId = query.directNhentaiGalleryId()
         if (directGalleryId != null) {
             val resolved = resolvePost(
                 PostId(
@@ -311,7 +313,7 @@ class NhentaiSourceAdapter(
     private suspend fun requestJsonArrayPost(
         url: String,
         body: String,
-    ): JsonArray = parseSourceJsonArray(jsonBody(requestJsonPost(url = url, body = body).ensureNhentaiOk()), gson, "NHentai")
+    ): JsonArray = parseSourceJsonArray(jsonBody(requestJsonPost(url = url, body = body).ensureNhentaiOk()), "NHentai")
 
     private suspend fun requestDirect(
         url: String,
@@ -342,11 +344,7 @@ class NhentaiSourceAdapter(
         val normalizedQuery = normalizeNhentaiTag(query)
         if (normalizedQuery.isBlank()) return emptyList()
 
-        val body = gson.toJson(
-            mapOf(
-                "query" to normalizedQuery,
-            )
-        )
+        val body = buildJsonObject { put("query", normalizedQuery) }.toString()
         return requestJsonArrayPost(
             url = NHENTAI_TAGS_SEARCH_URL,
             body = body,
@@ -372,7 +370,7 @@ class NhentaiSourceAdapter(
     }
 
     private fun parseJsonObject(response: SourceHttpResponse): JsonObject =
-        parseSourceJsonObject(jsonBody(response), gson, "NHentai")
+        parseSourceJsonObject(jsonBody(response), "NHentai")
 
     private fun jsonBody(response: SourceHttpResponse): String {
         val trimmed = response.body.trimStart()

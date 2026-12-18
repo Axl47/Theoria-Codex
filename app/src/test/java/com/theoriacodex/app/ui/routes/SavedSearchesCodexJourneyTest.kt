@@ -1,6 +1,12 @@
 package com.theoriacodex.app.ui.routes
 
 import android.app.Application
+import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
+import com.theoriacodex.app.recommend.FOR_YOU_FILTERS_TAG
+import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.ui.components.codexFeedFabContext
+import com.theoriacodex.data.repository.FeedFabRestoreState
+import kotlinx.coroutines.cancel
 import com.theoriacodex.app.library.librarySectionTag
 import com.theoriacodex.app.library.LibrarySection
 import androidx.compose.runtime.SideEffect
@@ -124,13 +130,87 @@ class SavedSearchesCodexJourneyTest {
             compose.tearDownJourney(graph, scope) { show.value = false; owners?.viewModelStore?.clear() }
         }
     }
+    @Test fun `a post opened from a Saved shelf keeps that Codex's Animated only`() {
+        val source = SourceKey.PIXIV
+        val posts = savedSearchPosts(source).map { post ->
+            val media = requireNotNull(post.full).copy(mime = "image/gif", isAnimated = true)
+            if (post.id.sourcePostId == "first") post.copy(preview = media, full = media, media = listOf(media)) else post
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val retention = ViewerSessionRetentionViewModel()
+        val graph = runBlocking(Dispatchers.IO) {
+            JourneyAppContainer(ApplicationProvider.getApplicationContext(), temporary.newFolder(), mapOf(source to posts), scope).also {
+                it.awaitReady()
+                it.data.savedSearches.save("First search", RecentSearchEntry(
+                    Query(QueryMode.Source(source), listOf("a"), emptyList(), SortMode.NEWEST, null, null), "a", 1,
+                ))
+                it.data.uiRestoreRepository.setFeedFabRestoreState(
+                    codexFeedFabContext(SAVED_SEARCHES_CODEX_ID), FeedFabRestoreState(animatedOnly = true),
+                )
+            }
+        }
+        try {
+            compose.setContent { TheoriaAppContent(graph, retention, viewModel<AppShellViewModel>()) }
+            openSavedShelves()
+            val animated = searchCardTestTag(posts[0].id)
+            compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(animated).fetchSemanticsNodes().isNotEmpty() }
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithTag(animated).performSemanticsAction(SemanticsActions.OnClick)
+            val deadline = System.nanoTime() + 10_000_000_000L
+            while (retention.session.value == null && System.nanoTime() < deadline) compose.mainClock.advanceTimeByFrame()
+            assertEquals(SearchVisibilityFilters(animatedOnly = true), retention.session.value?.searchVisibilityFilters)
+            compose.mainClock.autoAdvance = true
+        } finally {
+            graph.close()
+            scope.cancel()
+        }
+    }
+
+    @Test fun `a live Saved shelf's actions open a menu that manages it or starts a For You lane from its posts`() {
+        val source = SourceKey.PIXIV
+        val posts = savedSearchPosts(source)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val graph = runBlocking(Dispatchers.IO) {
+            JourneyAppContainer(ApplicationProvider.getApplicationContext(), temporary.newFolder(), mapOf(source to posts), scope).also {
+                it.awaitReady()
+                it.data.savedSearches.save("First search", RecentSearchEntry(
+                    Query(QueryMode.Source(source), listOf("a"), emptyList(), SortMode.NEWEST, null, null), "a", 1,
+                ))
+            }
+        }
+        try {
+            compose.setContent { TheoriaAppContent(graph, viewModel<ViewerSessionRetentionViewModel>(), viewModel<AppShellViewModel>()) }
+            openSavedShelves()
+            compose.waitUntilSettled(10_000) {
+                compose.onAllNodesWithTag(searchCardTestTag(posts[0].id)).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithContentDescription("Actions for Searches").performClick()
+            compose.onNodeWithText("Manage").performClick()
+            compose.onNodeWithContentDescription("Include First search").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Close sheet").performSemanticsAction(SemanticsActions.OnClick)
+
+            compose.onNodeWithContentDescription("Actions for Searches").performClick()
+            compose.onNodeWithText("More like this").performClick()
+            compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(FOR_YOU_FILTERS_TAG).fetchSemanticsNodes().isNotEmpty() }
+        } finally {
+            graph.close()
+            scope.cancel()
+        }
+    }
+
     private fun openMergedSearches(): Unit {
+        openSavedShelves()
+        compose.onNodeWithText("Searches").performClick()
+    }
+
+    private fun openSavedShelves(): Unit {
         compose.waitUntilSettled(15_000) { compose.onAllNodesWithContentDescription("Library").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Library").performClick()
         compose.waitUntilSettled(10_000) { compose.onAllNodesWithTag(librarySectionTag(LibrarySection.Saved)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(librarySectionTag(LibrarySection.Saved)).performClick()
         compose.waitUntilSettled(10_000) { compose.onAllNodesWithText("Searches").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Searches").performScrollTo().performClick()
+        compose.onNodeWithText("Searches").performScrollTo()
     }
 
     private fun verifySavedRouteReentry(graph: JourneyAppContainer, second: String, roots: Int): Unit {

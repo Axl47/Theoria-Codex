@@ -223,5 +223,110 @@ class ResultRefTest(unittest.TestCase):
         self.assertEqual(1, self.gate("has", "check"))
 
 
+class ReleasePushTest(unittest.TestCase):
+    """One repository stands for GitHub: https is rewritten to it, and a stand-in `ssh` serves it."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        self.repo = self.root / "repo"
+        self.github = self.root / "github.git"
+        subprocess.run(["git", "init", "-q", "--bare", self.github], check=True)
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        self.git("config", "user.name", "t")
+        self.git("config", "user.email", "t@t")
+        self.git("remote", "add", "origin", "https://github.com/owner/name.git")
+        self.git("config", f"url.{self.github}.insteadOf", "https://github.com/owner/name.git")
+        self.commit({gate.APP_BUILD: 'versionCode = 1\nversionName = "1.0.0"\n'})
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        self.commit({gate.APP_BUILD: 'versionCode = 2\nversionName = "1.0.1"\n', "release-notes/v1.0.1.md": "n"})
+        self.used_ssh = self.root / "used-ssh"
+        self.key = self.root / "release-key"
+        self.serve_ssh(f'exec git receive-pack "{self.github}"')
+
+    def serve_ssh(self, command: str) -> None:
+        ssh = self.root / "bin" / "ssh"
+        ssh.parent.mkdir(exist_ok=True)
+        ssh.write_text(f'#!/bin/sh\ntouch "{self.used_ssh}"\n{command}\n')
+        ssh.chmod(0o755)
+
+    def git(self, *arguments: str) -> str:
+        return subprocess.run(["git", *arguments], cwd=self.repo, check=True, capture_output=True, text=True).stdout
+
+    def commit(self, files: dict[str, str]) -> None:
+        for path, text in files.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "change")
+
+    def push_error(self) -> str:
+        self.push(status=1)
+        return self.stderr
+
+    def push(self, status: int = 0) -> str:
+        env = {**os.environ, "THEORIA_RELEASE_KEY": str(self.key), "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}"}
+        env.pop("GIT_SSH_COMMAND", None)
+        result = subprocess.run([sys.executable, SCRIPTS_DIR / "release_gate.py", "push"], cwd=self.repo, env=env,
+                                capture_output=True, text=True)
+        self.assertEqual(status, result.returncode, result.stderr)
+        self.stderr = result.stderr
+        return result.stdout
+
+    def landed(self) -> bool:
+        main = subprocess.run(["git", "-C", self.github, "rev-parse", "main"], capture_output=True, text=True).stdout
+        return main == self.git("rev-parse", "HEAD")
+
+    def test_without_a_key_the_checkouts_own_credentials_push(self) -> None:
+        self.assertIn("own credentials", self.push())
+        self.assertTrue(self.landed())
+        self.assertFalse(self.used_ssh.exists())
+
+    def test_the_release_key_pushes_when_it_exists(self) -> None:
+        self.key.write_text("key")
+        self.assertIn("Pushed with the release deploy key.", self.push())
+        self.assertTrue(self.landed())
+        self.assertTrue(self.used_ssh.exists())
+
+    def test_a_refused_key_still_releases_and_says_so(self) -> None:
+        self.key.write_text("key")
+        self.serve_ssh("echo refused-by-github >&2; exit 1")
+        output = self.push()
+        self.assertIn("own credentials", output)
+        self.assertIn("refused-by-github", output)
+        self.assertTrue(self.landed())
+
+    def test_when_both_are_refused_the_keys_reason_is_kept(self) -> None:
+        self.key.write_text("key")
+        self.serve_ssh("echo refused-by-github >&2; exit 1")
+        hook = self.github / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.assertIn("refused-by-github", self.push_error())
+
+    def test_a_url_rewrite_off_ssh_is_not_counted_as_the_release_key(self) -> None:
+        self.key.write_text("key")
+        self.git("config", "--add", f"url.{self.github}.insteadOf", "git@github.com:owner/name.git")
+        self.assertIn("own credentials", self.push())
+
+    def test_a_commit_already_on_main_is_not_attributed_to_anyone(self) -> None:
+        self.key.write_text("key")
+        self.push()
+        self.assertIn("what pushed it is unknown", self.push())
+
+    def test_only_one_release_commit_on_top_of_main_is_pushed(self) -> None:
+        self.key.write_text("key")
+        self.commit({"app/Feature.kt": "class Feature"})
+        self.push(status=1)
+        self.git("reset", "-q", "--hard", "HEAD~2")
+        self.commit({"app/Feature.kt": "class Feature"})
+        self.push(status=1)
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        self.commit({"CHANGELOG.md": "notes without a version bump"})
+        self.push(status=1)
+        self.assertFalse(self.used_ssh.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

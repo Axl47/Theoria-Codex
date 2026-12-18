@@ -119,7 +119,7 @@ private fun clipNotification(context: Context, title: String?, percent: Int?): N
 internal fun notifyClipSaved(context: Context, item: PostDownloadItem, file: DownloadedPostFile, locked: Boolean) {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (!manager.areNotificationsEnabled()) return
-    val share = PendingIntent.getActivity(context, item.id.toInt(), shareDownloadedPostFileIntent(file),
+    val share = PendingIntent.getActivity(context, item.id.toInt(), ClipShareActivity.intent(context, file),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     manager.notify(CLIP_OUTCOME_TAG, item.id.toInt(), clipNotificationBuilder(context)
         .setContentTitle("Clip saved")

@@ -9,7 +9,7 @@ A restore can be interrupted by a crash or repeated by the user, and it touches 
 ## Decision
 
 - Restore merges by the backup's own identities through a durable journal, so repeating it or retrying after a crash adds nothing twice. The journal is an intent written with `AtomicJsonFileStore.writeIntent`, so the file and its directory are synced before the first merge starts. Startup finishes `recoverPendingRestore` before exposing repository-backed routes; it first deletes the temporary journal files an interrupted write left, `<journal>.<n>.tmp` and the `restore-<n>.tmp` that builds before #785 wrote. Nothing on the device is deleted: existing profiles, Codices, items, Likes, posts, sites and follows stay, and settings merge adds what is missing with existing values winning. The merge does change some things:
-  - Imported preferences (search bar, Codex sort, runtime, cache, content filters, Viewer) replace the device's only when the caller asks (`applyPreferences`).
+  - Imported preferences (search bar, Codex sort, runtime, cache, content filters, Viewer, series check interval and Wi-Fi only) replace the device's only when the caller asks (`applyPreferences`).
   - `selectImportedProfile` makes the imported profile the active one.
   - An imported pinned search replaces an ordinary local pin with the same id.
   - A newer Recents entry or reading position replaces an older one (an older Recents entry only raises media progress), and Recents are pruned to their caps afterwards.

@@ -1,10 +1,11 @@
 package com.theoriacodex.sources.nhentai
 
+import com.theoriacodex.domain.model.NHENTAI_LANGUAGE_NAMESPACE
+import com.theoriacodex.domain.model.NHENTAI_TAG_NAMESPACE
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
-import com.theoriacodex.domain.tags.normalizeMatchToken
 import com.theoriacodex.sources.common.FacetNamespaces
 
 internal fun compileNhentaiQuery(query: Query): String {
@@ -48,33 +49,11 @@ internal fun normalizeNhentaiTag(value: String): String {
         .trim()
 }
 
-internal fun Query.directNhentaiGalleryIdCandidate(): String? {
-    if (excludeTerms.isNotEmpty()) return null
-    val searchable = includeTerms.filterNot(SearchTerm::isNhentaiDirectLookupFilter)
-    if (searchable.size != 1) return null
-    val candidate = searchable.single()
-    if (!candidate.isPortableGeneralTag) return null
-    return candidate.value.trim().takeIf { value -> value.isNotBlank() && value.all(Char::isDigit) }
-}
-
 internal fun Query.singleIncludeTagCandidate(): String? {
     if (excludeTerms.isNotEmpty() || includeTerms.size != 1) return null
     val term = includeTerms.single()
     if (!term.isPortableGeneralTag) return null
     return normalizeNhentaiTag(term.value).takeIf(String::isNotBlank)
-}
-
-private fun SearchTerm.isNhentaiDirectLookupFilter(): Boolean {
-    val normalized = normalizeMatchToken(value)
-    val isLanguage = normalized in NHENTAI_LANGUAGE_FILTER_TAGS && (
-        isPortableGeneralTag ||
-            (facet == SearchFacet.LANGUAGE && sourceNamespace in setOf(null, NHENTAI_LANGUAGE_NAMESPACE))
-        )
-    val isFullColor = normalized == NHENTAI_FULL_COLOR_TAG && (
-        isPortableGeneralTag ||
-            (facet == SearchFacet.TAG && sourceNamespace == NHENTAI_TAG_NAMESPACE)
-        )
-    return isLanguage || isFullColor
 }
 
 internal fun mapSortParam(sortMode: SortMode): String? = when (sortMode) {
@@ -98,14 +77,11 @@ internal fun mapMirrorSortParam(sortMode: SortMode): String? = when (sortMode) {
     SortMode.RANDOM -> "date"
 }
 
-internal const val NHENTAI_FULL_COLOR_TAG = "full color"
-internal const val NHENTAI_TAG_NAMESPACE = "tag"
 internal const val NHENTAI_ARTIST_NAMESPACE = "artist"
 internal const val NHENTAI_CHARACTER_NAMESPACE = "character"
 internal const val NHENTAI_SERIES_NAMESPACE = "parody"
 internal const val NHENTAI_GROUP_NAMESPACE = "group"
 internal const val NHENTAI_TYPE_NAMESPACE = "category"
-internal const val NHENTAI_LANGUAGE_NAMESPACE = "language"
 
 internal val NHENTAI_FACETS = FacetNamespaces(
     NHENTAI_TAG_NAMESPACE to SearchFacet.TAG,
@@ -116,6 +92,5 @@ internal val NHENTAI_FACETS = FacetNamespaces(
     NHENTAI_TYPE_NAMESPACE to SearchFacet.TYPE,
     NHENTAI_LANGUAGE_NAMESPACE to SearchFacet.LANGUAGE,
 )
-internal val NHENTAI_LANGUAGE_FILTER_TAGS = setOf("english", "chinese", "japanese")
 internal val NHENTAI_WHITESPACE_REGEX = Regex("\\s+")
 private const val MAX_NHENTAI_QUERY_TERMS = 40

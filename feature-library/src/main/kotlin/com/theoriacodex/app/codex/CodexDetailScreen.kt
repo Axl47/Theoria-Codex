@@ -133,6 +133,7 @@ fun CodexDetailScreen(
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit = {},
     likedPostIds: Set<PostId> = emptySet(),
     newPostIds: Set<PostId> = emptySet(),
+    unreadPostIds: Set<PostId> = newPostIds,
     onToggleLike: ((Post) -> Unit)? = null,
     related: RelatedShelfBinding? = null,
     onSearchSites: ((SourceKey, Query) -> Unit)? = null,
@@ -195,7 +196,7 @@ fun CodexDetailScreen(
             padding, codexId, codexName, posts, feed, related, viewFilters.isActive || (smart == null && tagFilter.selected.isNotEmpty()), chips, customHeader, customFiltersActive,
             editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, loading || !tagFilter.ready || feedPosts == null, gridState,
             pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it }, emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack, onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove },
-            liveOwner, onNewPostsSeen,
+            liveOwner, onNewPostsSeen, unreadPostIds,
         )
     }
     overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
@@ -296,6 +297,7 @@ private fun CodexDetailBody(
     onRemovePosts: ((List<Post>) -> Unit)?,
     liveOwner: LiveCodexFeedOwner?,
     onNewPostsSeen: (suspend (Set<PostId>) -> Unit)?,
+    unreadPostIds: Set<PostId>,
 ) {
     val focusManager = LocalFocusManager.current
     Column(
@@ -306,7 +308,7 @@ private fun CodexDetailBody(
         if (customHeader != null) {
             customHeader(feed, gridState)
         } else CodexEditableHeader(
-            codexId, codexName, posts, feed.visiblePosts, filtersActive || customFiltersActive, editSelection, headerActions,
+            codexId, codexName, posts, feed.visiblePosts, (filtersActive || customFiltersActive) && !feed.countPending, editSelection, headerActions,
             onEditSelectionChange, onBack, onAddPostsToAnotherCodex, onRemovePosts,
         )
         val chipsWanted = posts.isNotEmpty() || chips.tagFilter.selected.isNotEmpty() || chips.actionChips.isNotEmpty() || chips.phraseSearch?.applied == true
@@ -326,7 +328,7 @@ private fun CodexDetailBody(
                 onEditSelectionChange, onOpenPostActions, emptyMessage, related,
             )
         }
-        onNewPostsSeen?.let { SeenPostsEffect(gridState, newPostIds, it) }
+        onNewPostsSeen?.let { SeenPostsEffect(gridState, unreadPostIds, it) }
         if (liveOwner == null) {
             grid()
         } else {
@@ -391,9 +393,7 @@ internal fun rememberCodexDetailFeed(
     tagKeys: List<String> = emptyList(),
     maxVisible: Int? = null,
 ): FeedView {
-    val visibility = remember(filters.animatedOnly, filters.animatedDurationRange) {
-        SearchVisibilityFilters(animatedOnly = filters.animatedOnly, animatedDurationRange = filters.animatedDurationRange)
-    }
+    val visibility = remember(filters.animatedOnly, filters.animatedDurationRange) { filters.visibility() }
     return rememberFeedView(
         "codex-detail:$codexId", posts, visibility, durations, relatedShelf?.state ?: RelatedPostsUiState.Idle,
         revealInOrder = !sortMode.usesDuration,

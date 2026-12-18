@@ -44,8 +44,8 @@ internal class SpoolRequest(
 }
 
 internal data class SpoolBudget(
-    val maxBytes: Long = 128L * 1024 * 1024,
-    val maxFiles: Int = 64,
+    val maxBytes: Long = 512L * 1024 * 1024,
+    val maxFiles: Int = 256,
     val maxAgeMs: Long = 24 * 60 * 60_000L,
     val maxConnections: Int = 4,
 )
@@ -60,6 +60,10 @@ internal class SpoolLease internal constructor(
     internal val look: Boolean,
     private val discarder: suspend (SpoolEntry, Long) -> Unit,
 ) {
+    init {
+        consumer.counts = { entry.state.value.outcome == null }
+    }
+
     var role: AdmissionRole
         get() = consumer.role
         set(value) {

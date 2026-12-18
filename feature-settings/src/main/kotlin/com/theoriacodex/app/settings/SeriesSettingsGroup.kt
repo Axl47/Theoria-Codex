@@ -45,6 +45,8 @@ internal fun SeriesSettingsGroup(
             target = SettingsTarget.CHOICE,
             onClick = { onAction(SettingsAction.OpenPage(SettingsPage.HOME, SettingsSheet.SERIES_UPDATES)) },
         )
+        SettingsRowDivider()
+        PreferenceSwitch(SettingToggles.CheckUpdatesOnWifiOnly, state, onAction)
         if (showSeries) {
             SettingsRowDivider()
             PreferenceSwitch(SettingToggles.SeriesDeleteAfterReading, state, onAction)

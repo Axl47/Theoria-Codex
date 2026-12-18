@@ -15,8 +15,6 @@ enum class DateRangePreset(val label: String, val days: Int?) {
     LAST_YEAR("1 year", 365),
 }
 
-enum class NhentaiLanguageFilter { ANY, ENGLISH, CHINESE, JAPANESE }
-
 val DateRangePreset.range: DateRange?
     get() = days?.let(DateRange::LastDays)
 

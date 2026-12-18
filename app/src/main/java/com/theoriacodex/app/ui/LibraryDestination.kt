@@ -3,7 +3,6 @@ package com.theoriacodex.app.ui
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.Flow
 import com.theoriacodex.app.codex.observeCodexCleaningCopies
-import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.ui.components.ScrollChromeBox
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -118,8 +117,9 @@ private fun SavedLibraryDestination(shell: TheoriaShell, header: LibrarySectionH
         features = shell.features,
         restoreRegistry = shell.feedFabRestoreRegistry,
         onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
-        onOpenViewer = { codexId, posts, index -> shell.openCodexViewer(codexId, posts, index, SearchVisibilityFilters()) },
+        onOpenViewer = shell::openCodexViewer,
         onOpenCodexActions = shell.overlays::openCollectionActions,
+        onMoreLike = shell::moreLikeCodex,
         resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
         onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
         header = { Box(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { header { InboxButton { inboxOpen = true } } } },

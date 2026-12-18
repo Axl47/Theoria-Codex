@@ -3,8 +3,10 @@ package com.theoriacodex.app.ui
 import com.theoriacodex.app.series.ExtensionsDestination
 import com.theoriacodex.app.series.extensionsArguments
 import com.theoriacodex.app.series.seriesArguments
+import com.theoriacodex.app.series.seriesGenreArguments
 import com.theoriacodex.app.series.sharedExtensionsArguments
 import com.theoriacodex.app.series.sharedSeriesArguments
+import com.theoriacodex.app.series.SeriesGenreDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
 import kotlinx.coroutines.flow.emptyFlow
@@ -52,7 +54,6 @@ import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.RelatedShelfBinding
 import com.theoriacodex.app.related.requestOrNull
-import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.tags.LocalPostTagSearchActions
@@ -140,6 +141,7 @@ internal fun NavGraphBuilder.theoriaDestinations(
     }
     opaqueScreen(AppRoute.Settings) { SettingsScreenDestination(shell) }
     opaqueScreen(AppRoute.Series, seriesArguments) { entry -> SeriesPageDestination(shell, entry) }
+    opaqueScreen(AppRoute.SeriesGenre, seriesGenreArguments) { entry -> SeriesGenreDestination(shell, entry) }
     opaqueScreen(AppRoute.SharedSeries, sharedSeriesArguments) { entry -> SeriesPageDestination(shell, entry) }
     opaqueScreen(AppRoute.Extensions, extensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
     opaqueScreen(AppRoute.SharedExtensions, sharedExtensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
@@ -171,8 +173,9 @@ private fun CodexDetailEntry(
                 restoreRegistry = shell.feedFabRestoreRegistry,
                 header = { SavedBackHeader { shell.navController.popBackStack() } },
                 onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
-                onOpenViewer = { codexId, posts, index -> shell.openCodexViewer(codexId, posts, index, SearchVisibilityFilters()) },
+                onOpenViewer = shell::openCodexViewer,
                 onOpenCodexActions = shell.overlays::openCollectionActions,
+                onMoreLike = shell::moreLikeCodex,
                 resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
                 onGoToSearch = { shell.showSearch() },
             )
@@ -238,6 +241,7 @@ private fun CodexDetailContent(
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
+    val newPosts = rememberCollectionNewPostsSeen(shell.data, codexId)
     CodexDetailScreen(
         codexId = codexId,
         codexName = state.codex?.name,
@@ -247,7 +251,8 @@ private fun CodexDetailContent(
             onTopUpOffline = { shell.transfers.offline.makeAvailableOffline(codexId) },
         ),
         customHeader = virtualUi?.header,
-        onNewPostsSeen = newPostsSeenHandler(shell.data, codexId),
+        onNewPostsSeen = newPosts?.onSeen,
+        unreadPostIds = remember(newPosts, state.posts) { newPosts?.among(state.posts).orEmpty() },
         likedPostIds = state.likedPostIds,
         newPostIds = state.newPostIds,
         onToggleLike = liveOwner?.let { owner ->

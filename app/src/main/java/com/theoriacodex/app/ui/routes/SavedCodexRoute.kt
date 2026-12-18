@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Recommend
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +59,8 @@ import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.codex.savedCollectionFilters
 import com.theoriacodex.app.codex.savedCodexChildren
 import com.theoriacodex.app.codex.standsForUnread
+import com.theoriacodex.app.codex.visibility
+import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.SourceDependencies
 import com.theoriacodex.app.di.FeatureDependencies
@@ -74,6 +78,8 @@ import com.theoriacodex.app.viewer.ViewerReturnShelf
 import com.theoriacodex.app.viewer.ViewerReturnShelfId
 import com.theoriacodex.app.ui.components.PostShelfSection
 import com.theoriacodex.app.ui.components.ShelfFailure
+import com.theoriacodex.app.ui.components.ActionMenuRow
+import com.theoriacodex.app.ui.components.ActionMenuSheet
 import com.theoriacodex.app.ui.components.DurationRouteEnvironmentEffect
 import com.theoriacodex.app.ui.components.POST_SHELF_CARD_WIDTH
 import com.theoriacodex.app.ui.components.POST_SHELF_MEDIA_ASPECT_RATIO
@@ -94,8 +100,9 @@ internal fun SavedCodexRoute(
     features: FeatureDependencies,
     restoreRegistry: FeedFabRestoreRegistry,
     onOpenCodex: (String) -> Unit,
-    onOpenViewer: (String, List<Post>, Int) -> Unit,
+    onOpenViewer: (String, List<Post>, Int, SearchVisibilityFilters) -> Unit,
     onOpenCodexActions: (String) -> Unit,
+    onMoreLike: (codexId: String, name: String, posts: List<Post>) -> Unit,
     resolvePost: suspend (PostId) -> Post?,
     onGoToSearch: () -> Unit,
     header: @Composable () -> Unit,
@@ -120,7 +127,7 @@ internal fun SavedCodexRoute(
                     item(key = child.codexId) {
                         SavedCodexShelf(child, counts.getValue(child.codexId), news[child.codexId].orEmpty(), data, sources, features, restoreRegistry, { scroll.isScrollInProgress },
                             SavedShelfActions({ onOpenCodex(child.codexId) }, { onOpenCodexActions(child.codexId) },
-                                { posts, position -> onOpenViewer(child.codexId, posts, position) }, resolvePost, onGoToSearch,
+                                { onMoreLike(child.codexId, child.name, it) }, { posts, position, filters -> onOpenViewer(child.codexId, posts, position, filters) }, resolvePost, onGoToSearch,
                                 { owner -> liveOwners[child.codexId] = owner }))
                     }
                 }
@@ -148,7 +155,8 @@ internal fun SavedBackHeader(onBack: () -> Unit) {
 private class SavedShelfActions(
     val open: () -> Unit,
     val openActions: () -> Unit,
-    val openViewer: (List<Post>, Int) -> Unit,
+    val moreLike: (List<Post>) -> Unit,
+    val openViewer: (List<Post>, Int, SearchVisibilityFilters) -> Unit,
     val resolvePost: suspend (PostId) -> Post?,
     val goToSearch: () -> Unit,
     val registerLive: (LiveCodexFeedOwner) -> Unit,
@@ -225,19 +233,20 @@ private fun SavedCodexSection(
         if (unread.isEmpty()) null
         else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread, represents = represents)) })
     }
+    val openActions = rememberShelfActionsOpener(liveOwner != null, posts, actions)
     ViewerReturnShelf(ViewerReturnShelfId.Saved(id), postIds, row) {
         PostShelfSection(title, count, posts, state.loading, feed?.shelfFailure(),
-            actions.open, { liveOwner?.retry() }, actions.openActions,
+            actions.open, { liveOwner?.retry() }, openActions,
             icon = savedCodexChildIcon(id),
             countSuffix = savedCodexCountSuffix(id, count),
-            onMore = actions.openActions,
+            onMore = openActions,
             highlight = newPostsLabel(news.size), onSwipe = swipeNew) {
             LazyRow(state = row, modifier = Modifier.height(rowHeight), contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(posts, key = { _, post -> "${post.id.source.id}:${post.id.sourcePostId}" }) { index, post ->
                     Box(Modifier.width(cardWidth)) {
                         FeedPostCard(post = post, environment = cards,
-                            onClick = { actions.openViewer(posts, index) }, onLongPress = { menuPost = post },
+                            onClick = { actions.openViewer(posts, index, filters.visibility()) }, onLongPress = { menuPost = post },
                             showSourceBadge = true, showTitle = false,
                             mediaAspectRatio = POST_SHELF_MEDIA_ASPECT_RATIO)
                     }
@@ -253,4 +262,17 @@ private fun LiveCodexFeedState.shelfFailure(): ShelfFailure? = when {
     errors.isEmpty() -> null
     refreshFailedOnly -> ShelfFailure.Refresh
     else -> ShelfFailure.Load
+}
+
+@Composable
+private fun rememberShelfActionsOpener(live: Boolean, posts: List<Post>, actions: SavedShelfActions): () -> Unit {
+    if (!live) return actions.openActions
+    var open by remember { mutableStateOf(false) }
+    if (open) {
+        ActionMenuSheet({ open = false }) {
+            ActionMenuRow(Icons.Default.Recommend, "More like this", posts.isNotEmpty()) { open = false; actions.moreLike(posts) }
+            ActionMenuRow(Icons.Default.Tune, "Manage") { open = false; actions.openActions() }
+        }
+    }
+    return { open = true }
 }

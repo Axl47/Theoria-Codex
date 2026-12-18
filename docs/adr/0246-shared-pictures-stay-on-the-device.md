@@ -52,10 +52,11 @@ shares again.
 
 Grabbed pictures add no holder: they ride the activity's `IncomingDeliveries` and `IncomingImages` like shares. Latest-wins is enforced across five holders (the activity's `IncomingDeliveries`, `IncomingImages`, the shell's saved
 pending link, the Codex import prompt, and Pixiv sign-in), with known limits, all shared with earlier releases or
-not competing for the screen. Delivery identity is the address alone and the shell's steps run in Compose effects, so
-work an older delivery already started can still finish under the latest one. A slow post, creator, or series link can
+not competing for the screen. The activity's slot knows a delivery by its address alone (the shell's pending
+value also numbers each arrival, ADR 0243) and the shell's steps run in Compose effects, so work an older delivery
+already started can still finish under the latest one. A slow post, creator, or series link can
 finish after an image arrives but before the lookup sheet takes it, and open its page or show an error under the
-sheet; a Codex file the shell has already captured starts reading even if an image replaced it meanwhile. A link the
+sheet. A link the
 shell accepted before App Lock and an image that waits for unlock both land: the lookup sheet is shown and the link
 may open underneath it. A link restored in the first frame after unlocking can finish opening before a file
 that arrived meanwhile shows its confirmation on top, as with two links before. If the app relocks while a link is

@@ -61,6 +61,7 @@ class MediaStartListener(
     private var queuedTransfers: Transfers? = null
     private var suppressedError: PlaybackException? = null
     private var suppressRecoveredIdle = false
+    private var unopenedDemandAt: Long? = null
 
     private class Load(val item: Any?, val pass: Long?, var counted: Long = 0L)
 
@@ -69,7 +70,12 @@ class MediaStartListener(
     }
 
     internal fun noteDemand(demandedAtMs: Long?, resolvedAtMs: Long?, kind: MediaKind, path: MediaStartPath?, debug: (() -> MediaDebugRef?)?) {
-        current?.demanded(demandedAtMs, resolvedAtMs, kind, path, debug)
+        val start = current
+        if (start != null) {
+            start.demanded(demandedAtMs, resolvedAtMs, kind, path, debug)
+        } else if (demandedAtMs != null) {
+            unopenedDemandAt = minOf(demandedAtMs, unopenedDemandAt ?: demandedAtMs)
+        }
     }
 
     internal fun suppressRecoveredError(error: PlaybackException) {
@@ -162,7 +168,7 @@ class MediaStartListener(
         playbackState = state
         when (state) {
             Player.STATE_BUFFERING -> {
-                if (current == null) start(eventTime)
+                if (current == null) start(eventTime, minOf(eventTime.realtimeMs, unopenedDemandAt ?: eventTime.realtimeMs))
                 stallIfWaiting(eventTime)
             }
             Player.STATE_READY -> {
@@ -178,7 +184,9 @@ class MediaStartListener(
 
     override fun onPlayWhenReadyChanged(eventTime: EventTime, playWhenReady: Boolean, reason: Int) {
         this.playWhenReady = playWhenReady
-        if (playWhenReady) stallIfWaiting(eventTime) else current?.stallEnded(eventTime.realtimeMs)
+        if (playWhenReady) return stallIfWaiting(eventTime)
+        unopenedDemandAt = null
+        current?.stallEnded(eventTime.realtimeMs)
     }
 
     override fun onPositionDiscontinuity(
@@ -307,6 +315,7 @@ class MediaStartListener(
     private fun start(eventTime: EventTime, atMs: Long = eventTime.realtimeMs): MediaStart =
         newStart(surface, atMs).also { start ->
             current = start
+            unopenedDemandAt = null
             readyOnce = false
             seeking = false
             firstPass = null
@@ -348,6 +357,7 @@ class MediaStartListener(
     private fun finish(failure: MediaFailure? = null, atMs: Long? = null) {
         suppressedError = null
         suppressRecoveredIdle = false
+        unopenedDemandAt = null
         val start = current ?: return
         current = null
         if (atMs == null) start.finish(failure) else start.finish(failure, atMs)
@@ -376,6 +386,10 @@ fun Player.noteMediaDemand(
     debug: (() -> MediaDebugRef?)? = null,
 ) {
     MediaStartListener.of(this)?.noteDemand(demandedAtMs, resolvedAtMs, kind, path, debug)
+}
+
+fun Player.noteMediaRetry(error: PlaybackException) {
+    MediaStartListener.of(this)?.suppressRecoveredError(error)
 }
 
 fun Player.noteMediaSource(source: String) {
