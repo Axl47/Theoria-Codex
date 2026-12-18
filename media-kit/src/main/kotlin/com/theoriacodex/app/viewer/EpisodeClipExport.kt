@@ -215,7 +215,7 @@ internal fun ExportException.asEpisodeClipFailure(): EpisodeClipException = Epis
 )
 
 private fun loadSubtitleCues(infrastructure: VideoPlaybackInfrastructure, stream: MediaStream, index: Int): List<CuesWithTiming>? {
-    val track = stream.subtitles.filter { it.url.isNotBlank() }.getOrNull(index) ?: return null
+    val track = stream.subtitles.playable().getOrNull(index) ?: return null
     val bytes = infrastructure.dataSourceFactory(stream.headers).createDataSource().run {
         try {
             open(DataSpec(videoLocationToUri(track.url)))

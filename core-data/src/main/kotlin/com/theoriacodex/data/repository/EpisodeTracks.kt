@@ -21,7 +21,7 @@ internal fun MediaStream.offeredAudio() = audioTracks.playable()
 internal class EpisodeTracks(private val transport: SeriesTransport, private val retryDelay: Duration, private val reresolved: Boolean) {
     suspend fun subtitles(stream: MediaStream): List<SubtitleFile> {
         var total = 0L
-        return stream.subtitles.filter { it.url.isNotBlank() }.mapNotNull { track ->
+        return stream.subtitles.playable().mapNotNull { track ->
             kept("A subtitle") {
                 val fetched = text(stream, track.url, EpisodeDownloads.SUBTITLE_MAX_BYTES)
                 val mime = transport.subtitle(fetched.bytes, track.url, fetched.url) ?: throw NotDownloadable()

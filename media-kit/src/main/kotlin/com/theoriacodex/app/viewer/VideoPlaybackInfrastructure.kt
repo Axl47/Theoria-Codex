@@ -212,7 +212,7 @@ class VideoPlaybackInfrastructure(
             mediaSourceFactory = StreamMediaSourceFactory(
                 dataSourceFactory = dataSourceFactory,
                 audio = separateAudio,
-                subtitles = request.subtitles.filter { it.url.isNotBlank() },
+                subtitles = request.subtitles.playable(),
                 continueLoadingCheckIntervalBytes = FEED_LOAD_CHECK_INTERVAL_BYTES.takeIf { boundedLocks },
                 subtitleDelay = viewerLease?.player?.delayedTextRenderer()?.clock,
             ),
