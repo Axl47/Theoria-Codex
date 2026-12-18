@@ -174,10 +174,10 @@ def instrument(reports: Path, serial: str) -> None:
     for name in tested:
         verify(apk(reports, name), INSTALLABLE[name])
     require_emulator(serial)
+    emulator_step(serial, 'set_emulator_provider_access "$1"')
     for name in tested:
         adb(serial, "install", "-r", "-t", str(apk(reports, name)))
-    emulator_step(serial, 'prepare_emulator_dialogs "$1" "$2" && set_emulator_provider_access "$1"',
-                  str(reports / "emulator-dialogs.log"))
+    emulator_step(serial, 'prepare_emulator_dialogs "$1" "$2"', str(reports / "emulator-dialogs.log"))
     output = adb(serial, "shell", "am", "instrument", "-w", "-e", "class", TEST_CLASS, RUNNER)
     (reports / "file-provider-test.log").write_text(output)
     print(output.strip())

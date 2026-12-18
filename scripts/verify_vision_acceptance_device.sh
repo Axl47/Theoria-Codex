@@ -34,6 +34,8 @@ if [[ "$(adb_run shell getprop ro.kernel.qemu | tr -d '\r')" != 1 ]]; then
   exit 1
 fi
 python3 "$script_directory/verify_device_apk.py" "$apk_path"
+source "$script_directory/device_validation_common.sh"
+set_emulator_provider_access "$(adb_run get-serialno | tr -d '\r')"
 
 serve="$(mktemp -d)"
 cleanup() {

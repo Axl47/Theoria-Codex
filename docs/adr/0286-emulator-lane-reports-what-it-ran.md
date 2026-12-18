@@ -44,6 +44,7 @@ A subclass's `@After` methods still run before the capture, so a journey that cl
 - `scripts/device_validation_common.sh`: `emulator_target`, `require_physical_device`, `set_emulator_provider_access`
 - `scripts/device_target.sh`: `emulator_target`, `prepare_emulator_dialogs`
 - `scripts/verify_updater_acceptance.py`: `emulator_step`
+- `scripts/verify_transfer_recovery_device.py`, `scripts/verify_vision_acceptance_device.sh`: `set_emulator_provider_access`
 - `scripts/verify_debug_device.sh`: `emulator_target`
 - `scripts/verify_release_acceptance_device.sh`: `emulator_target`
 - `scripts/repeat_device_test.sh`: `emulator_target`

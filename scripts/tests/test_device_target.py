@@ -94,6 +94,8 @@ esac
         self.assertNotIn("emulator-5554 root", self.provider_calls(THEORIA_LIVE_PROVIDERS="1"))
         calls = self.provider_calls(THEORIA_LIVE_PROVIDERS="1", FAKE_PROVIDERS="blocked")
         self.assertTrue(any("if [ live = blocked ]" in line for line in calls), calls)
+        self.assertIn("emulator-5554 root", self.provider_calls(FAKE_PROVIDERS="changing"))
+        self.assertIn("emulator-5554 root", self.provider_calls(THEORIA_LIVE_PROVIDERS="1", FAKE_PROVIDERS="changing"))
 
     def test_prepare_prints_no_serial_when_adb_cannot_become_root_adr_0286(self) -> None:
         self.assert_refused(self.target("emulator-5554", prepare=True, FAKE_NO_ROOT="1"), "adb root")

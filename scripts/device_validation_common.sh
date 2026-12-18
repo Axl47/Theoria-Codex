@@ -84,12 +84,15 @@ prepare_emulator_dialogs() {
 # as root, which restarts it and drops adb reverses, so call this before setting any up. A property that a reboot
 # clears, along with the rules, records the block. THEORIA_LIVE_PROVIDERS=1 lifts it. CI runners are left alone.
 set_emulator_provider_access() {
-  local adb=("${ADB:-adb}" -s "$1") wanted=blocked current user rules status=0
-  [[ -z "${CI:-}" && "$("${adb[@]}" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || return 0
+  local adb=("${ADB:-adb}" -s "$1") wanted=blocked qemu current user rules status=0
+  [[ -z "${CI:-}" ]] || return 0
+  qemu="$("${adb[@]}" shell getprop ro.kernel.qemu | tr -d '\r')" || return 2
+  [[ "$qemu" == 1 ]] || return 0
   [[ "${THEORIA_LIVE_PROVIDERS:-}" == 1 ]] && wanted=live
   current="$("${adb[@]}" shell getprop debug.theoria.providers | tr -d '\r')"
   [[ "${current:-live}" == "$wanted" ]] && return 0
   rules='set -e
+    setprop debug.theoria.providers changing
     for tables in iptables ip6tables; do
       $tables -w -N theoria_offline 2>/dev/null || $tables -w -F theoria_offline
       if [ '"$wanted"' = blocked ]; then

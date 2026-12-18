@@ -84,6 +84,8 @@ def main() -> None:
     verify(target, "com.theoriacodex.debug")
     verify(runner, "com.theoriacodex.debug.test")
     device = [adb, "-s", args.serial]
+    run(["env", f"ADB={adb}", "bash", "-c", 'source scripts/device_validation_common.sh && set_emulator_provider_access "$1"',
+         "bash", args.serial], "providers.log")
     run(device + ["install", "-r", str(target)], "install-target.log")
     run(device + ["install", "-r", str(runner)], "install-runner.log")
     token = uuid.uuid4().hex

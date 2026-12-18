@@ -23,6 +23,7 @@ assemblies=()
 while read -r _ task _; do assemblies+=("$task"); done < <(owner_apks "$owner")
 ./gradlew "${assemblies[@]}" --console=plain > "$evidence/build.log" 2>&1 || { tail -n 40 "$evidence/build.log" >&2; exit 1; }
 verify_owner_apks "$owner"
+set_emulator_provider_access "$serial"
 while read -r package _ apk; do
   "${device[@]}" install -r -t "$apk" < /dev/null
   test_package="$package"
@@ -30,7 +31,6 @@ done < <(owner_apks "$owner")
 if [[ "${EMULATOR_DIALOGS_PREPARED:-}" != 1 ]]; then
   prepare_emulator_dialogs "$serial" "$evidence/closed-error-dialogs.txt"
 fi
-set_emulator_provider_access "$serial"
 
 # `am instrument` exits 0 whatever happened, so its raw report decides: the run finished, at least one test
 # passed, and none failed or was skipped, since a skipped test proves nothing.
