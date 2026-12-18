@@ -14,9 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import java.util.WeakHashMap
-import java.util.concurrent.Executor
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -26,6 +23,7 @@ internal class ViewerGifFrameRenderer(
     private val writer: ViewerGifWriter? = null,
     frameAt: (positionMs: Long) -> Int = { it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() },
     partial: () -> Boolean = { false },
+    private val lane: ViewerGifLane = ViewerGifLane(),
     drawFrame: (Bitmap, frame: Int) -> Int?,
 ) {
     private class Decoder(val frameAt: (Long) -> Int, val partial: () -> Boolean, val draw: (Bitmap, Int) -> Int?)
@@ -57,14 +55,14 @@ internal class ViewerGifFrameRenderer(
         closed = true
         shown = null
         frame = null
-        gifRenderThread.execute {
+        lane.execute {
             spare = null
             decoder = null
         }
     }
 
     private fun schedule() {
-        if (scheduled.compareAndSet(false, true)) gifRenderThread.execute(renderTask)
+        if (scheduled.compareAndSet(false, true)) lane.execute(renderTask)
     }
 
     private fun renderLatest() {
@@ -99,35 +97,34 @@ internal class ViewerGifFrameRenderer(
         frame = image
         drawnFrame = drawn
         writer?.publish(drawn, decoder?.partial?.invoke() == true)
-        gifRenderThread.execute { if (previous != null) spare = previous; schedule() }
+        lane.execute { if (previous != null) spare = previous; schedule() }
     }
 
     companion object {
-        fun of(movie: Movie, writer: ViewerGifWriter? = null) =
-            ViewerGifFrameRenderer(movie.width(), movie.height(), writer, drawFrame = movieFrames(movie))
+        fun of(decoded: ViewerGifDecoded<Movie>, writer: ViewerGifWriter? = null) = decoded.value.let { movie ->
+            ViewerGifFrameRenderer(movie.width(), movie.height(), writer, lane = decoded.lane, drawFrame = movieFrames(movie, decoded.lane))
+        }
 
         fun of(gif: StreamedViewerGif, width: Int, height: Int, writer: ViewerGifWriter? = null) =
-            ViewerGifFrameRenderer(width, height, writer, gif::frameAt, { gif.partial }, gif::draw)
+            ViewerGifFrameRenderer(width, height, writer, gif::frameAt, { gif.partial }, gif.lane, gif::draw)
 
         private const val GIF_RENDER_BUFFERS = 2
         private val mainHandler = Handler(Looper.getMainLooper())
-        private val gifRenderThread: Executor = Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "ViewerGifRender").apply { isDaemon = true }
-        }
     }
 }
 
-private val timeSetBy = WeakHashMap<Any, Any>()
+private fun movieFrames(movie: Movie, lane: ViewerGifLane) = sharedClockFrames(lane, movie::setTime) { movie.draw(it, 0f, 0f) }
 
-private fun movieFrames(movie: Movie) = sharedClockFrames(movie, movie::setTime) { movie.draw(it, 0f, 0f) }
-
-internal fun sharedClockFrames(clock: Any, setTime: (Int) -> Boolean, draw: (Canvas) -> Unit): (Bitmap, Int) -> Int {
+internal fun sharedClockFrames(lane: ViewerGifLane, setTime: (Int) -> Boolean, draw: (Canvas) -> Unit): (Bitmap, Int) -> Int {
     val owner = Any()
     var shown = 0
     var shownAtMs: Int? = null
     return { bitmap, positionMs ->
         bitmap.eraseColor(0)
-        if (timeSetBy.put(clock, owner) !== owner) shownAtMs?.let(setTime)
+        if (lane.clockOwner !== owner) {
+            lane.clockOwner = owner
+            shownAtMs?.let(setTime)
+        }
         if (setTime(positionMs)) shown += 1
         shownAtMs = positionMs
         draw(Canvas(bitmap))

@@ -237,8 +237,9 @@ class ViewerGifFrameRendererTest {
         val log = MediaTimingLog()
         val start = MediaStart(MediaKind.GIF, MediaSurface.VIEWER, clock = { now }, log = log, trace = NoMediaTrace, demandedAtMs = 0L)
         val movie = SharedClock()
-        val main = ViewerGifFrameRenderer(4, 4, writer(start), drawFrame = sharedClockFrames(movie, movie::setTime, movie::draw))
-        val preview = ViewerGifFrameRenderer(4, 4, drawFrame = sharedClockFrames(movie, movie::setTime, movie::draw))
+        val lane = ViewerGifLane()
+        val main = ViewerGifFrameRenderer(4, 4, writer(start), lane = lane, drawFrame = sharedClockFrames(lane, movie::setTime, movie::draw))
+        val preview = ViewerGifFrameRenderer(4, 4, lane = lane, drawFrame = sharedClockFrames(lane, movie::setTime, movie::draw))
 
         now = 10L
         main.request(0)
