@@ -40,6 +40,7 @@ import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.comments.CommentsLoading
 import com.theoriacodex.app.related.RelatedPostsLoader
 import com.theoriacodex.app.search.TagCountCoordinator
+import com.theoriacodex.domain.tags.sourceAutocompletePrefix
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.loadSeedTagSuggestions
@@ -612,7 +613,10 @@ internal class DefaultTheoriaAppContainer(
         ),
         tagAffinity = tagAffinity,
         relatedPosts = RelatedPostsLoader(
-            sourceRegistry, data.fileMirrors, TagCountCoordinator(sourceRegistry, tagSuggestionStore, { _, tag -> tag }), pictures.tagger,
+            sourceRegistry,
+            data.fileMirrors,
+            TagCountCoordinator(sourceRegistry, tagSuggestionStore, ::sourceAutocompletePrefix),
+            pictures.tagger,
         ),
         comments = CommentsLoader(sourceRegistry),
         creatorProfile = CreatorProfileCoordinator(registry = sourceRegistry,

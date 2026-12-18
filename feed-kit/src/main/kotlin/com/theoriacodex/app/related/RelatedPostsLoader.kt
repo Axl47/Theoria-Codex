@@ -25,7 +25,7 @@ class RelatedPostsLoader(
     tagCounts: TagCountCoordinator? = null,
     pictures: PictureTags = PictureTags.None,
 ) : RelatedPostsLoading {
-    private val rareTags = RareTagSearch(tagCounts, pictures)
+    private val rareTags = RareTagSearch(registry, tagCounts, pictures)
 
     override fun supports(source: SourceKey): Boolean = registry.adapterFor(source) != null
 

@@ -12,6 +12,8 @@ import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.SearchFacet
+import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.query.SearchTermLimit
@@ -75,7 +77,7 @@ class RareTagSearchTest {
     @Test
     fun `a post with few tags of its own borrows what its picture shows`() = runTest {
         val bare = post("bare", "highres")
-        val adapter = SearchingAdapter(mapOf("witch hat" to 90)) { (1..6).map { post("r$it") } }
+        val adapter = SearchingAdapter(mapOf("witch_hat" to 90)) { (1..6).map { post("r$it") } }
         val pictures = object : PictureTags by PictureTags.None {
             override suspend fun look(post: Post) = PictureLook.Seen(
                 listOf(PredictedTag("witch hat", 0.9f, PredictedTag.Kind.GENERAL), PredictedTag("doubtful", 0.4f, PredictedTag.Kind.GENERAL)),
@@ -84,7 +86,42 @@ class RareTagSearchTest {
 
         loader(adapter, pictures).load(bare)
 
-        assertEquals(listOf(listOf("witch hat")), adapter.searches)
+        assertEquals(listOf(listOf("witch_hat")), adapter.searches)
+    }
+
+    @Test
+    fun `every tag is counted however many the post has`() = runTest {
+        val many = (1..40).map { "tag_%02d".format(it) }
+        val adapter = SearchingAdapter(many.associateWith { 1_000 } + ("tag_39" to 50) + ("tag_40" to 60)) { (1..6).map { post("r$it") } }
+
+        loader(adapter).load(post("long", *many.toTypedArray()))
+
+        assertEquals(listOf(listOf("tag_39", "tag_40")), adapter.searches)
+    }
+
+    @Test
+    fun `a listing without tags reads them from the post itself`() = runTest {
+        val full = post("bare", "rare_dress", "red_eyes")
+        val adapter = SearchingAdapter(counts, resolved = full) { (1..6).map { post("r$it") } }
+
+        loader(adapter).load(post("bare"))
+
+        assertEquals(listOf(listOf("rare_dress", "red_eyes")), adapter.searches)
+    }
+
+    @Test
+    fun `predictions are spelled for the source and keep their kind`() = runTest {
+        val adapter = SearchingAdapter(emptyMap(), sourceKey = SourceKey.HITOMI) { (1..6).map { post("r$it", source = SourceKey.HITOMI) } }
+        val pictures = object : PictureTags by PictureTags.None {
+            override suspend fun look(post: Post) = PictureLook.Seen(
+                listOf(PredictedTag("hakurei_reimu", 0.95f, PredictedTag.Kind.CHARACTER), PredictedTag("witch_hat", 0.9f, PredictedTag.Kind.GENERAL)),
+            )
+        }
+
+        loader(adapter, pictures).load(post("bare", source = SourceKey.HITOMI))
+
+        assertEquals(listOf(listOf("hakurei reimu", "witch hat")), adapter.searches)
+        assertEquals(listOf(SearchFacet.CHARACTER, SearchFacet.TAG), adapter.facets.single())
     }
 
     @Test
@@ -102,16 +139,19 @@ class RareTagSearchTest {
         return RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore(), { _, tag -> tag }), pictures = pictures)
     }
 
-    private fun post(id: String, vararg tags: String) = testPost(SourceKey.DANBOORU, id).copy(canonicalTags = tags.toList(), rawTags = emptyList(), taxonomy = emptyList())
+    private fun post(id: String, vararg tags: String, source: SourceKey = SourceKey.DANBOORU) =
+        testPost(source, id).copy(canonicalTags = tags.toList(), rawTags = emptyList(), taxonomy = emptyList())
 
     private class SearchingAdapter(
         private val counts: Map<String, Int>,
         termLimit: SearchTermLimit? = null,
+        private val resolved: Post? = null,
+        override val sourceKey: SourceKey = SourceKey.DANBOORU,
         private val results: (List<String>) -> List<Post>,
     ) : SourceAdapter, TagCountLookupSourceAdapter {
         val searches = mutableListOf<List<String>>()
+        val facets = mutableListOf<List<SearchFacet>>()
         val sorts = mutableListOf<SortMode>()
-        override val sourceKey = SourceKey.DANBOORU
         override val capabilities = SourceCapabilities(
             supportsSortNewest = true,
             supportsSortPopular = false,
@@ -125,6 +165,7 @@ class RareTagSearchTest {
 
         override suspend fun search(query: Query, pageToken: String?): Page<Post> {
             searches += query.includeTags
+            facets += query.includeTerms.map(SearchTerm::facet)
             sorts += query.sort
             return Page(results(query.includeTags), null)
         }
@@ -132,6 +173,6 @@ class RareTagSearchTest {
         override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = counts.filterKeys { it in tags }
         override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
         override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun resolvePost(id: PostId): Post? = null
+        override suspend fun resolvePost(id: PostId): Post? = resolved
     }
 }
