@@ -161,8 +161,13 @@ class Rule34VideoSourceAdapterTest {
         ).autocompleteTags("a", limit = 5)
 
         listOf("", "  ", "null", "[]", "<html><body>Just a moment</body></html>", "Unauthorized", "{").forEach { body ->
-            val failure = runCatching { lookup(body) }.exceptionOrNull()
-            assertEquals(body, SourceFailureReason.PARSE, (failure as? SourceAdapterException)?.reason)
+            val reason = try {
+                lookup(body)
+                null
+            } catch (failure: SourceAdapterException) {
+                failure.reason
+            }
+            assertEquals(body, SourceFailureReason.PARSE, reason)
         }
         listOf("""{"items": null}""", """{"items": {}}""", "{}").forEach { body ->
             assertEquals(body, emptyList<TagSuggestion>(), lookup(body))

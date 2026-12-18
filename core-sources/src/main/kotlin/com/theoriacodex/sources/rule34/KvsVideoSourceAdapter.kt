@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.rule34
 
-import com.google.gson.Gson
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SearchMetadataSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapter
@@ -17,7 +16,6 @@ import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.common.autocompleteTagCounts
 import com.theoriacodex.sources.common.canonicalPostPage
-import com.theoriacodex.sources.common.elementsOrEmpty
 import com.theoriacodex.sources.common.getCheckedOrNull
 import com.theoriacodex.sources.common.intValue
 import com.theoriacodex.sources.common.optionalJsonArray
@@ -37,6 +35,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
 
 enum class KvsPaging {
@@ -80,7 +79,6 @@ enum class KvsVideoSite(
 class KvsVideoSourceAdapter(
     private val site: KvsVideoSite,
     private val httpClient: SourceHttpClient,
-    private val gson: Gson = Gson(),
     private val callContext: CoroutineContext = Dispatchers.Default,
 ) : SourceAdapter, SearchMetadataSourceAdapter, TagCountLookupSourceAdapter {
     override val sourceKey: SourceKey = site.source
@@ -114,7 +112,7 @@ class KvsVideoSourceAdapter(
         runCatchingPreservingCancellation {
             request("$baseUrl/tags_json.php?id=true&advanced_search=true")
         }.map { body ->
-            parseTagSuggestionsFromSelect2(body, gson, "trending").take(limit).ifEmpty {
+            parseTagSuggestionsFromSelect2(body, "trending").take(limit).ifEmpty {
                 fallbackTrendingTags(limit)
             }
         }.getOrDefault(emptyList())
@@ -128,7 +126,7 @@ class KvsVideoSourceAdapter(
             runCatchingPreservingCancellation {
                 request("$baseUrl/tags_json.php?id=true&advanced_search=true&q=${prefix.percentEncode()}")
             }.getOrNull()
-                ?.let { body -> parseTagSuggestionsFromSelect2(body, gson, "trending") }
+                ?.let { body -> parseTagSuggestionsFromSelect2(body, "trending") }
                 ?.forEach { suggestion ->
                     if (suggestions.size < limit) {
                         suggestions.putIfAbsent(suggestion.text.lowercase(), suggestion.copy(type = "trending"))
@@ -144,7 +142,7 @@ class KvsVideoSourceAdapter(
         runCatchingPreservingCancellation {
             request("$baseUrl/tags_json.php?id=true&advanced_search=true&q=${normalized.percentEncode()}")
         }.map { body ->
-            parseTagSuggestionsFromSelect2(body, gson, "tag").take(limit)
+            parseTagSuggestionsFromSelect2(body, "tag").take(limit)
         }.getOrDefault(emptyList())
     }
 
@@ -349,12 +347,10 @@ private fun compileRule34VideoSearchText(query: Query): String {
 
 private fun parseTagSuggestionsFromSelect2(
     body: String,
-    gson: Gson,
     defaultType: String,
 ): List<TagSuggestion> {
-    val root = parseJsonObject(body, gson, "Rule34 video tag lookup")
-    return root.optionalJsonArray("items").elementsOrEmpty().mapNotNull { item ->
-        val obj = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+    val root = parseJsonObject(body, "Rule34 video tag lookup")
+    return root.optionalJsonArray("items").orEmpty().filterIsInstance<JsonObject>().mapNotNull { obj ->
         val text = obj.stringValue("title")?.trim().orEmpty()
         if (text.isBlank()) return@mapNotNull null
         TagSuggestion(

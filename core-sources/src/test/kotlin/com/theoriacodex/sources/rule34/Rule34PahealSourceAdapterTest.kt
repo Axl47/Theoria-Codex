@@ -160,8 +160,13 @@ class Rule34PahealSourceAdapterTest {
 
         listOf("", "null", "{}", "<html><body>Just a moment</body></html>", "[1,").forEach { body ->
             httpClient.nextGetResponse = SourceHttpResponse(statusCode = 200, body = body)
-            val failure = runCatching { adapter.autocompleteTags("a", limit = 10) }.exceptionOrNull()
-            assertEquals(body, SourceFailureReason.PARSE, (failure as? SourceAdapterException)?.reason)
+            val reason = try {
+                adapter.autocompleteTags("a", limit = 10)
+                null
+            } catch (failure: SourceAdapterException) {
+                failure.reason
+            }
+            assertEquals(body, SourceFailureReason.PARSE, reason)
         }
     }
 
