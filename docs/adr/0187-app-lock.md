@@ -32,13 +32,13 @@ An owner without a screen lock gets no protection and no lockout. A cancelled pr
 - `app/src/main/java/com/theoriacodex/app/media/ClipShareActivity.kt`: `ClipShareActivity`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/AppLockSetting.kt`: `appLockPreferences`, `appLockOn`, `appLockEnabled`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/PostDownloadService.kt`: `enqueuePostDownloadId`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/PostDownloadNotices.kt`: `hidePostDownloadNotices`, `hidePostDownloadNotice`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/PostClipboard.kt`: `copyTextToClipboard`
 
 ## Guarded by
 
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PostDownloadNoticesTest.kt`: `every download still asking for a completion notice loses it and its title, and one refusal stops no other (ADR 0187)`
-- `app/src/test/java/com/theoriacodex/app/applock/AppLockDownloadNoticeTest.kt`: `switching the lock on, and a later start with it on, hide the notices of earlier downloads (ADR 0187)`
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PostDownloadNoticesTest.kt`: `copied text is marked sensitive only while App Lock is on (ADR 0187)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PostDownloadsTest.kt`: `every download still asking for a completion notice loses it and its title, and one refusal stops no other (ADR 0187)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PostDownloadsTest.kt`: `a download handed over as the lock was switching on is rewritten and the notices redrawn (ADR 0187)`
+- `app/src/test/java/com/theoriacodex/app/applock/AppLockNotificationsTest.kt`: `switching the lock on, and a later start with it on, hide the notices of earlier downloads (ADR 0187)`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/PostClipboardTest.kt`: `copied text is marked sensitive only while App Lock is on (ADR 0187)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/PostDownloadsTest.kt`: `with app lock on, a download hides the title and page address and asks for no completion notice (ADR 0187)`
 - Left to prose: that the download provider accepts the rewrite and drops a notice already posted, that Android removes a progress-only notice when the download ends and that tapping it opens nothing; checked on an emulator, never in a test.

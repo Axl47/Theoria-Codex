@@ -86,11 +86,10 @@
 
 ### Fixed
 
-- Switching App Lock on while a download is running, or after one has finished, no longer leaves a notification that opens the file without unlocking.
-- With App Lock on, tags and links you copy are hidden in Android's clipboard preview.
+- With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch the lock on while it runs or after it finished.
+- With App Lock on, text you copy, such as tags and links, is hidden in Android's clipboard preview.
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
 - Video lengths and Library picture tagging stop asking a site that answered "too many requests" until its wait is over; tagging picks those videos up afterwards without counting them as failed.
-- With App Lock on, a download you start no longer leaves an Android notification that opens the file without unlocking.
 - With a length filter on, a feed no longer stops loading more posts when it is handed the same results again.
 - A change on the Extensions page or a series' missing-extension sheet (turning an extension on or off, its languages, your reading languages, a source's setting, removing a repo or uninstalling) is no longer lost when you leave while it is still saving. One that cannot be saved says "Change not saved" and is left as it was, instead of closing the app or showing a setting that is gone after a restart.
 - A series page keeps its scroll position when you go back to it after Android closed the app in the background.
