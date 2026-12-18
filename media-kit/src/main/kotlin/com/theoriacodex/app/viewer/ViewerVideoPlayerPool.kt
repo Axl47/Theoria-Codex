@@ -49,7 +49,7 @@ class ViewerVideoPlayerPool(
 
     fun acquire(playback: VideoPlaybackRequest, loop: Boolean = true, startMs: Long = 0L): VideoPlayerLease {
         checkMainThread()
-        val claimed = episodes.claim(playback, startMs, ::resetForNextUse)
+        val claimed = episodes.claim(playback, startMs)
         infrastructure.onViewerStreamAcquired()
         if (claimed != null) {
             claimed.player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -174,7 +174,7 @@ private class FirstSeparateAudio(private val player: Player) : Player.Listener {
         val group = tracks.groups.firstOrNull { player.separateAudioIndex(it) == 0 } ?: return
         player.removeListener(this)
         val parameters = player.trackSelectionParameters
-        if (parameters.overrides.values.any { it.type == C.TRACK_TYPE_AUDIO }) return
+        if (tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.mediaTrackGroup in parameters.overrides }) return
         val track = (0 until group.length).firstOrNull(group::isTrackSupported) ?: return
         player.trackSelectionParameters = parameters.buildUpon().setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track)).build()
     }
