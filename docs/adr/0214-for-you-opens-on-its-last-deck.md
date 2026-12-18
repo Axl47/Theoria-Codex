@@ -33,3 +33,7 @@ A relaunch opens on the cards that were next, from the disk image and video cach
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/FirstPageStore.kt`: `FirstPageStore`, `save` (`admit`), `clear`, `FOR_YOU_FILE_NAME`, `FOR_YOU_MAX_AGE_MS`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileDeletionService.kt`: `removeProfileCaches`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/MediaCacheMaintenance.kt`: `clear`
+
+## Guarded by
+
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLastDeckTest.kt`: `a kept card keeps the media it resolved while shown, so the next launch plays it without resolving again (ADR 0214)`
