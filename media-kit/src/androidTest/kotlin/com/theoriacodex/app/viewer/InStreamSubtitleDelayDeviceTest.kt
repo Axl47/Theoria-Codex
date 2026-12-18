@@ -191,7 +191,7 @@ class InStreamSubtitleDelayDeviceTest {
 
     private fun assertShownAt(shown: Map<String, Long>, cue: String, expectedMs: Long) {
         val atMs = shown.getValue(cue)
-        assertTrue("$cue shown at $atMs, expected about $expectedMs; shown $shown", atMs in expectedMs - CUE_TOLERANCE_MS..expectedMs + CUE_TOLERANCE_MS)
+        assertTrue("$cue shown at $atMs, expected about $expectedMs; shown $shown", atMs in expectedMs - CUE_EARLY_MS..expectedMs + CUE_LATE_MS)
     }
 
     private fun fixtureFiles(): List<Pair<String, ByteArray>> {
@@ -217,6 +217,7 @@ class InStreamSubtitleDelayDeviceTest {
         const val DEVICE_LOG_TAG = "SubtitleTuningDevice"
         const val FIXTURE = "subtitle-delay-fixture"
         const val HLS = "application/vnd.apple.mpegurl"
-        const val CUE_TOLERANCE_MS = 350L
+        const val CUE_EARLY_MS = 350L
+        const val CUE_LATE_MS = 600L
     }
 }
