@@ -2,6 +2,7 @@ package com.theoriacodex.app.developercopy
 
 import android.content.Context
 import com.theoriacodex.app.di.DeviceExtensionChoices
+import com.theoriacodex.app.network.AppHttpClients
 import com.theoriacodex.data.android.room.RoomProfileBackupStore
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.android.room.openProfileLibrary
@@ -15,7 +16,7 @@ import com.theoriacodex.data.repository.ReadOnlyProfileBackupFiles
 import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.extensionhost.ExtensionCatalog
 import java.io.File
-import okhttp3.OkHttpClient
+import okhttp3.CookieJar
 
 internal suspend fun readProductionBackup(context: Context, staging: File): ByteArray {
     val files = ReadOnlyProfileBackupFiles.capture(storageDirectory(context))
@@ -54,7 +55,7 @@ internal suspend fun restoreDeveloperCopy(context: Context, bytes: ByteArray) {
 
 private fun repoList(context: Context) = ExtensionCatalog(
     choices = DeviceExtensionChoices.on(context),
-    client = OkHttpClient(),
+    client = AppHttpClients(CookieJar.NO_COOKIES).shared,
     kinds = emptyList(),
     packages = ::emptyList,
     read = { null },
