@@ -354,16 +354,19 @@ class PixivUgoiraClientTest {
     @Test
     fun `frames already playing outlive the loading deadline and finish decoding (ADR 0112)`() = runIo {
         val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        val deadlineStarted = CompletableDeferred<Unit>()
         val firstShown = CompletableDeferred<Unit>()
         val deadlinePassed = CompletableDeferred<Unit>()
         val client = temporaryFolder.fixtureClient(
             decode = { _, _, _, publish ->
+                deadlineStarted.await()
                 publish(UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50)), listOf(50, 50)))
                 firstShown.complete(Unit)
                 deadlinePassed.await()
                 UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50), UgoiraFrame(bitmap, 50)))
             },
             firstFrameDeadline = {
+                deadlineStarted.complete(Unit)
                 withContext(NonCancellable) {
                     firstShown.await()
                     deadlinePassed.complete(Unit)
