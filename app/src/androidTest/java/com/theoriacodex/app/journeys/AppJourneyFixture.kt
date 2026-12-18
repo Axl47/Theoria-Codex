@@ -5,6 +5,7 @@ import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.library.librarySectionTag
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -178,6 +179,12 @@ abstract class AppJourneyFixture {
         waitFor("app shows its Search tab after launch", timeoutMillis = 15_000) {
             compose.onNodeWithContentDescription("Search").isDisplayed()
         }
+    }
+
+    protected fun launch(link: Uri) {
+        JourneyTestActivity.fixtureContainer = container
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        scenario = ActivityScenario.launch(Intent(context, JourneyTestActivity::class.java).setData(link))
     }
 
     protected fun tab(label: String) {
