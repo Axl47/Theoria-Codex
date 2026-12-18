@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.pixiv
 
-import com.google.gson.Gson
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.sources.common.classifyHttpFailure
@@ -15,7 +14,6 @@ import com.theoriacodex.sources.http.SourceHttpClient
 
 class PixivAuthApi(
     private val httpClient: SourceHttpClient,
-    private val gson: Gson = Gson(),
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     fun buildAuthorizationUrl(
@@ -74,7 +72,7 @@ class PixivAuthApi(
     }
 
     private fun parseTokenResponse(body: String): PixivAuthTokens {
-        val root = parseJsonObject(body, gson, "Pixiv token response")
+        val root = parseJsonObject(body, "Pixiv token response")
 
         val accessToken = root.stringValue("access_token")
         val refreshToken = root.stringValue("refresh_token")

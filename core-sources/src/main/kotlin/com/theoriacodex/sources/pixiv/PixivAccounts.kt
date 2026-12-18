@@ -1,10 +1,10 @@
 package com.theoriacodex.sources.pixiv
 
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.sources.common.intValue
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.stringValue
+import kotlinx.serialization.json.JsonObject
 
 internal fun parsePixivAccountDetails(root: JsonObject): AccountDetails? {
     val user = root.optionalJsonObject("user")
