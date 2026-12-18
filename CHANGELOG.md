@@ -82,6 +82,8 @@
 - Custom Sites whose redirects contain spaces or other unencoded characters load instead of failing.
 - Rule34Video posts and posts on similar video sites whose page lists very long titles or tags load instead of failing.
 - A Custom Site whose address contains an underscore can no longer redirect the app, with your API key, to a different site.
+- Closing the app just as you save an edited saved search no longer leaves the old search's new-post count on it.
+- Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
 - Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
 - An extension that took too long to load is tried again when you open Settings › Extensions, instead of staying broken until the app restarts.
 - Shared series links now open for sources that identify series by a number or code.

@@ -33,9 +33,7 @@ import androidx.lifecycle.ViewModel
 import androidx.navigation.compose.rememberNavController
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
-import com.theoriacodex.app.checks.resetSearch
 import com.theoriacodex.app.codex.SavedSearchActions
-import com.theoriacodex.app.codex.resetSavedSearchNewPosts
 import com.theoriacodex.app.codex.CodexCommandViewModel
 import com.theoriacodex.app.codex.CodexSaveViewModel
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
@@ -260,7 +258,7 @@ internal class ShellOwners(
 private fun rememberShellOwners(container: TheoriaAppContainer, appContext: Context): ShellOwners {
     val data = container.data
     val workflows = container.workflows
-    val savedSearches = viewModel(key = "saved-searches") { SavedSearchViewModel(data.savedSearches) { id -> data.uiRestoreRepository.resetSavedSearchNewPosts(id); data.resetSearch(id) } }
+    val savedSearches = viewModel(key = "saved-searches") { SavedSearchViewModel(data.savedSearches) }
     val siteChecks = viewModel(key = "site-checks") {
         val app = appContext as? TheoriaApplication
         SiteChecks(
