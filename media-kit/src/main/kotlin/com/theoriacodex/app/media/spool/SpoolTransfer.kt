@@ -5,7 +5,7 @@ import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.checkedMediaLength
 import com.theoriacodex.app.media.mediaRequest
 import com.theoriacodex.app.media.withResponse
-import com.theoriacodex.app.network.withoutRateLimitRecording
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.withoutRateLimitRecording
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
