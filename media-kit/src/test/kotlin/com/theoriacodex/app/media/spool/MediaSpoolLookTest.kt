@@ -1,5 +1,6 @@
 package com.theoriacodex.app.media.spool
 
+import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
@@ -207,7 +208,7 @@ class MediaSpoolLookTest {
     }
 
     @Test
-    fun `an open that queues behind a look's adoption of a file that went stale downloads with its own request (ADR 0236)`() = spoolTest {
+    fun `an open that queues behind a look's adoption of a file that went stale downloads with its own request, and the waiting look joins no admission transfer (ADR 0236)`() = spoolTest {
         val host = oneRequestHost()
         val directory = temporary.newFolder()
         val leftover = leftover(directory, first, ageMs = AGE_STEP_MS)
@@ -219,10 +220,11 @@ class MediaSpoolLookTest {
         val spool = spool(host, directory, observer = observer)
         assertNull(spool.openIfComplete(third) { it })
         assertTrue(leftover.setLastModified(0L))
-        val look = scope.async { spool.openIfComplete(request("first", token = "")) { it.origin } }
+        val look = scope.async { spool.openIfComplete(request("first", LOOK)) { it.origin } }
         adopting.await()
+        assertNull("a waiting look joins no admission transfer", spool.audit().roles[first.key])
         val opener = scope.async(start = CoroutineStart.UNDISPATCHED) {
-            spool.open(request("first", token = TOKEN), AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes() }
+            spool.open(first, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes() }
         }
         until { spool.audit().waiters[first.key] == 2 }
 
@@ -230,7 +232,7 @@ class MediaSpoolLookTest {
 
         assertNull(look.await())
         assertArrayEquals(served, opener.await())
-        assertEquals(listOf(TOKEN), host.requests.map { it.header(TOKEN_HEADER) })
+        assertEquals(listOf(OPEN), host.requests.map { it.tag(NetworkUsage.Stack::class.java) })
     }
 
     @Test
@@ -251,7 +253,7 @@ class MediaSpoolLookTest {
         armed.set(true)
         val discard = scope.launch { spool.discard(entry, entry.state.value.transferId) }
         fenced.await()
-        val look = scope.async { spool.openIfComplete(request("first", token = "")) { it.origin } }
+        val look = scope.async { spool.openIfComplete(request("first", LOOK)) { it.origin } }
         until { spool.audit().waiters[first.key] == 1 }
         val opener = scope.async { spool.open(first, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete().readBytes() } }
         until { spool.audit().waiters[first.key] == 2 }
@@ -261,7 +263,7 @@ class MediaSpoolLookTest {
         assertNull(look.await())
         assertArrayEquals(served, opener.await())
         discard.join()
-        assertEquals(listOf(TOKEN, TOKEN), host.requests.map { it.header(TOKEN_HEADER) })
+        assertEquals(listOf(OPEN, OPEN), host.requests.map { it.tag(NetworkUsage.Stack::class.java) })
     }
 
     @Test
@@ -399,8 +401,7 @@ class MediaSpoolLookTest {
         check(setLastModified(System.currentTimeMillis() - ageMs))
     }
 
-    private fun request(name: String, token: String = TOKEN) =
-        SpoolRequest("$URL?$name", mapOf(TOKEN_HEADER to token), unkeyedHeaders = setOf(TOKEN_HEADER))
+    private fun request(name: String, usage: NetworkUsage.Stack = OPEN) = SpoolRequest("$URL?$name", mapOf(), usage)
 
     private fun spool(
         host: ScriptedMediaHost,
@@ -423,7 +424,7 @@ class MediaSpoolLookTest {
         const val AGE_STEP_MS = 60_000L
         const val TIMEOUT_MS = 30_000L
         const val POLL_MS = 5L
-        const val TOKEN = "Bearer fixture"
-        const val TOKEN_HEADER = "Authorization"
+        val OPEN = NetworkUsage.Stack.DOWNLOAD
+        val LOOK = NetworkUsage.Stack.IMAGE
     }
 }
