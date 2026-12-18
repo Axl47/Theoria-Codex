@@ -117,7 +117,7 @@ class ViewerGifDroppedDecoderTest {
     @Test
     fun `a player rejected before its first frame is unreachable once that download completes (ADR 0238)`() {
         downloads += damagedGif(frame = 0)
-        holdRenderThread()
+        holdDraws()
         open()
         awaitFirstPlayer(drawsFrame = false)
 
@@ -213,7 +213,8 @@ class ViewerGifDroppedDecoderTest {
     @Test
     fun `a renderer closed while a draw is running keeps its decoder until that draw ends, then drops it (ADR 0238)`() {
         val drawing = CountDownLatch(1)
-        val renderer = ViewerGifFrameRenderer(SIDE, SIDE) { _, frame ->
+        val lane = ViewerGifLane()
+        val renderer = ViewerGifFrameRenderer(SIDE, SIDE, lane = lane) { _, frame ->
             drawing.countDown()
             renderGate.await()
             frame
@@ -226,7 +227,7 @@ class ViewerGifDroppedDecoderTest {
 
         renderGate.countDown()
         val drained = CountDownLatch(1)
-        viewerGifRenderThread().execute { drained.countDown() }
+        lane.execute { drained.countDown() }
         assertTrue(drained.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
         assertNull(decoderOf(renderer))
     }
@@ -304,7 +305,7 @@ class ViewerGifDroppedDecoderTest {
 
     private fun centre(): Int = compose.onNodeWithTag("gif").captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() }
 
-    private fun holdRenderThread() = viewerGifRenderThread().execute { renderGate.await() }
+    private fun holdDraws() = players.holdDraws(renderGate)
 
     private fun decoderOf(renderer: ViewerGifFrameRenderer): Any? =
         ViewerGifFrameRenderer::class.java.getDeclaredField("decoder").apply { isAccessible = true }.get(renderer)

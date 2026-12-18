@@ -135,14 +135,14 @@ A Triage deck:
 
 - Every visible animated or video card autoplays. Media is visible while placed and partly inside both its feed
   viewport and the window. [0216](../adr/0216-feed-cards-skip-parent-passes.md) [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md)
+- Card video uses TextureView, not SurfaceView. [0307](../adr/0307-feed-cards-stay-on-textureview.md)
 - While a card's video plays in a feed that stands still, the window asks for 60 Hz until any input or another window takes focus. [0317](../adr/0317-standing-feed-asks-for-60-hz.md)
 - A card starts at once when the feed stands still; while any enclosing container scrolls, and two frames after,
   it waits up to 180 ms. [0262](../adr/0262-feed-players-start-at-once-when-the-feed-stands-still.md)
 - One gate decides video leases, animated upgrades and card Ugoira, and starts nothing while a closing Viewer's
   media settles. [0262](../adr/0262-feed-players-start-at-once-when-the-feed-stands-still.md)
 - A card scrolled fully off screen returns its player to the pool at once; a visible card covered by an opening
-  Viewer keeps it for 1 s. [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md)
-  [0090](../adr/0090-viewer-and-feed-playback.md)
+  Viewer keeps it for 1 s. [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md) [0090](../adr/0090-viewer-and-feed-playback.md)
 - Detail requests and whole-file upgrades run only for cards whose playback is active, decided from what the post
   offers, never from a list of sources. [0090](../adr/0090-viewer-and-feed-playback.md)
 - A card keeps its video rendition while it holds a player, else follows the network. [0302](../adr/0302-feed-card-rendition.md)

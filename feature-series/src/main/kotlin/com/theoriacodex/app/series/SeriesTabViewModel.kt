@@ -13,24 +13,19 @@ import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SeriesShelf
 import com.theoriacodex.data.repository.SeriesShelfRepository
 import com.theoriacodex.domain.adapter.SourceAdapterException
-import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.series.Inclusion
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesFilter
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.UnsupportedEntriesException
-import com.theoriacodex.domain.series.changedFrom
 import com.theoriacodex.domain.series.seriesKind
-import com.theoriacodex.domain.series.withChoices
 import com.theoriacodex.domain.series.languageName
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -181,10 +176,6 @@ class SeriesTabViewModel(
 ) : ViewModel() {
     private var finishedShown: Job? = null
 
-    private var pendingGenre: Pair<SourceKey, String>? = null
-
-    private var filterLoad: Job? = null
-
     private var shownWatch: Job? = null
     private val fields = MutableStateFlow(
         SeriesTabState(
@@ -194,6 +185,7 @@ class SeriesTabViewModel(
     )
     private val browseListing = PagedListing(viewModelScope)
     private val dedicatedListing = PagedListing(viewModelScope)
+    private val filters = SeriesFilters(viewModelScope)
     private val searchListings = MutableStateFlow<Map<SourceKey, PagedListing>>(emptyMap())
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -201,7 +193,7 @@ class SeriesTabViewModel(
         if (listings.isEmpty()) flowOf(Unit) else combine(listings.values.map { it.state }) {}
     }
 
-    val state: StateFlow<SeriesTabState> = combine(fields, browseListing.state, dedicatedListing.state, searches) { _, _, _, _ -> snapshot() }
+    val state: StateFlow<SeriesTabState> = combine(fields, browseListing.state, dedicatedListing.state, searches, filters.sheet) { _, _, _, _, _ -> snapshot() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, snapshot())
 
     val content: StateFlow<SeriesTabContent> = combine(
@@ -343,10 +335,6 @@ class SeriesTabViewModel(
             val kept = searchListings.value
             showSearches(sources.associate { source -> source.key to (kept[source.key]?.takeIf { source !in fresh } ?: searching(source, query)) })
         }
-        pendingGenre?.let { (genreSource, genre) ->
-            pendingGenre = null
-            openGenreSearch(genreSource, genre)
-        }
     }
 
     fun browse(key: SourceKey) {
@@ -375,28 +363,7 @@ class SeriesTabViewModel(
         dedicatedListing.start(source, kind, existing?.takeIf { query.isNotEmpty() }?.copy(loadingMore = false, moreFailed = false))
     }
 
-    fun openGenreSearch(key: SourceKey, genre: String) {
-        val needle = genre.trim()
-        if (needle.isEmpty()) return
-        if (fields.value.sources == null) {
-            pendingGenre = key to needle
-            return
-        }
-        val source = source(key) ?: return
-        closeFilters()
-        dedicatedListing.start(source) {
-            val defaults = runCatchingExceptionsPreservingCancellation { source.filters() }.getOrElse { emptyList() }
-            val matched = defaults.selectingGenre(needle)
-            if (matched != null) {
-                BrowseKind.Filtered("", matched, matched.changedFrom(defaults))
-            } else {
-                BrowseKind.Filtered(needle, emptyList(), changed = 0)
-            }
-        }
-    }
-
     fun closeDedicatedSearch() {
-        pendingGenre = null
         if (dedicatedListing.state.value == null) return
         closeFilters()
         dedicatedListing.close()
@@ -404,14 +371,7 @@ class SeriesTabViewModel(
 
     fun searchDedicated(text: String) {
         val open = dedicatedListing.state.value ?: return
-        val query = text.trim()
-        val applied = open.kind as? BrowseKind.Filtered
-        val nextKind = if (query.isEmpty() && (applied == null || applied.changed == 0)) {
-            BrowseKind.Popular
-        } else {
-            BrowseKind.Filtered(query, applied?.filters.orEmpty(), applied?.changed ?: 0)
-        }
-        dedicatedListing.start(open.source, nextKind)
+        dedicatedListing.start(open.source, open.kind.searching(text))
     }
 
     fun chooseDedicated(kind: BrowseKind) {
@@ -423,16 +383,9 @@ class SeriesTabViewModel(
     fun dedicatedMore() = dedicatedListing.more()
 
     fun searchSource() {
-        val sheet = fields.value.filterSheet ?: return
-        val inDedicated = dedicatedListing.state.value != null
-        val applied = (dedicatedListing.state.value ?: browseListing.state.value)?.kind as? BrowseKind.Filtered
-        val query = sheet.text.trim()
-        closeFilters()
-        val nextKind = when {
-            sheet.draft != null -> BrowseKind.Filtered(query, sheet.draft, sheet.draft.changedFrom(sheet.defaults.orEmpty()))
-            else -> BrowseKind.Filtered(query, applied?.filters.orEmpty(), applied?.changed ?: 0)
-        }
-        if (inDedicated) chooseDedicated(nextKind) else choose(nextKind)
+        val open = dedicatedListing.state.value
+        val next = filters.apply((open ?: browseListing.state.value)?.kind) ?: return
+        if (open != null) chooseDedicated(next) else choose(next)
     }
 
     fun followShown(shown: Flow<Boolean>) {
@@ -449,33 +402,12 @@ class SeriesTabViewModel(
 
     fun openFilters() {
         val open = (dedicatedListing.state.value ?: browseListing.state.value) ?: return
-        val source = open.source
-        val applied = open.kind as? BrowseKind.Filtered
-        filterLoad?.cancel()
-        fields.update { it.copy(filterSheet = FilterSheetState(text = applied?.text.orEmpty())) }
-        val load = viewModelScope.launch {
-            val defaults = runCatchingExceptionsPreservingCancellation {
-                source.filters()
-            }.getOrElse {
-                emptyList()
-            }
-            ensureActive()
-            fields.update { state ->
-                state.copy(filterSheet = state.filterSheet?.copy(defaults = defaults, draft = defaults.withChoices(applied?.filters.orEmpty())))
-            }
-        }
-        filterLoad = load
+        filters.open(open.source, open.kind)
     }
 
-    fun editFilters(edit: (FilterSheetState) -> FilterSheetState) {
-        fields.update { it.copy(filterSheet = it.filterSheet?.let(edit)) }
-    }
+    fun editFilters(edit: (FilterSheetState) -> FilterSheetState) = filters.edit(edit)
 
-    fun closeFilters() {
-        filterLoad?.cancel()
-        filterLoad = null
-        fields.update { it.copy(filterSheet = null) }
-    }
+    fun closeFilters() = filters.close()
 
     fun browseMore() = browseListing.more()
 
@@ -509,7 +441,7 @@ class SeriesTabViewModel(
         }
     }
 
-    private fun snapshot() = fields.value.showing(
+    private fun snapshot() = fields.value.copy(filterSheet = filters.sheet.value).showing(
         browseListing.state.value,
         dedicatedListing.state.value,
         searchListings.value.mapValues { (_, listing) -> listing.state.value },
@@ -527,40 +459,9 @@ class SeriesTabViewModel(
     private fun source(key: SourceKey) = fields.value.sources?.firstOrNull { it.key == key }
 }
 
-internal fun List<SeriesFilter>.selectingGenre(genre: String): List<SeriesFilter>? {
-    val needle = genre.trim()
-    if (needle.isEmpty()) return null
-    var matched = false
-    fun apply(filters: List<SeriesFilter>): List<SeriesFilter> = filters.map { filter ->
-        if (matched) filter else matchGenreFilter(filter, needle, ::apply)?.also { matched = true } ?: filter
-    }
-    return apply(this).takeIf { matched }
-}
-
-private fun matchGenreFilter(
-    filter: SeriesFilter,
-    needle: String,
-    recurse: (List<SeriesFilter>) -> List<SeriesFilter>,
-): SeriesFilter? = when (filter) {
-    is SeriesFilter.Check -> filter.takeIf { it.name.equals(needle, ignoreCase = true) }?.copy(checked = true)
-    is SeriesFilter.TriState -> filter.takeIf { it.name.equals(needle, ignoreCase = true) }?.copy(state = Inclusion.INCLUDE)
-    is SeriesFilter.Select -> filter.options.indexOfFirst { it.equals(needle, ignoreCase = true) }
-        .takeIf { it >= 0 }
-        ?.let { filter.copy(selected = it) }
-    is SeriesFilter.Group -> recurse(filter.filters).takeIf { it != filter.filters }?.let { filter.copy(filters = it) }
-    else -> null
-}
-
 private fun SeriesTabState.showing(browse: Paged?, dedicated: Paged?, search: Map<SourceKey, Paged?>): SeriesTabState {
     val all = sources.orEmpty()
-    fun row(source: SeriesSource, paged: Paged?) = SeriesSourceListing(
-        key = source.key,
-        name = source.label(all),
-        listing = paged?.listing ?: SeriesListing.Loading,
-        sourceName = source.name,
-        language = source.language,
-        generation = paged?.generation ?: 0,
-    )
+    fun row(source: SeriesSource, paged: Paged?) = source.listed(all, paged)
     fun Paged.current() = takeIf { all.any { it === source } }
     val browsed = browse?.current()
     return copy(
@@ -574,6 +475,15 @@ private fun SeriesTabState.showing(browse: Paged?, dedicated: Paged?, search: Ma
         dedicated = dedicated?.current()?.let { DedicatedSourceState(row(it.source, it), it.kind) },
     )
 }
+
+internal fun SeriesSource.listed(all: List<SeriesSource>, paged: Paged?) = SeriesSourceListing(
+    key = key,
+    name = label(all),
+    listing = paged?.listing ?: SeriesListing.Loading,
+    sourceName = name,
+    language = language,
+    generation = paged?.generation ?: 0,
+)
 
 internal fun failureLine(error: Throwable): String = when (error) {
     is UnsupportedEntriesException -> error.message

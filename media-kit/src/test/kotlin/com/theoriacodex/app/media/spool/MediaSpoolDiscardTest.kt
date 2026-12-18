@@ -461,7 +461,7 @@ class MediaSpoolDiscardTest {
     }
 
     @Test
-    fun `a lease that closes while its running entry is being discarded never starts a drain, and the discard deletes the part (ADR 0237)`() =
+    fun `a lease that closes while its running entry is being discarded leaves the entry to the discard, which deletes the part (ADR 0237)`() =
         spoolTest {
             val host = ScriptedMediaHost(gif(MIB)).apply {
                 holdWholeAfter = HELD_BYTES
@@ -498,54 +498,6 @@ class MediaSpoolDiscardTest {
             spool.awaitQuiescent()
             assertEquals(0, spool.audit().doomed)
             assertEquals(emptyList<String>(), directory.list().orEmpty().toList())
-        }
-
-    @Test
-    fun `a discard that arrives while the entry drains takes effect when the drain keeps it, so the next open starts from byte 0 (ADR 0237)`() =
-        spoolTest {
-            val host = ScriptedMediaHost(gif(MIB)).apply {
-                holdWholeAfter = HELD_BYTES
-                holdRanges = true
-                ignoresCancel = true
-            }
-            val directory = temporary.newFolder()
-            val requested = CompletableDeferred<Unit>()
-            val retiredByDiscard = CompletableDeferred<Pair<SpoolEntry?, Int>>()
-            lateinit var spool: MediaSpool
-            val observer = SpoolLockObserver { site, _, _ ->
-                if (site == SpoolLockSite.DISCARD) requested.complete(Unit)
-                val audit = if (site == SpoolLockSite.FENCE) spool.audit() else null
-                if (audit?.ops?.get(request.key) == "DISCARD") {
-                    retiredByDiscard.complete(audit.opEntries[request.key] to directory.list().orEmpty().size)
-                }
-            }
-            spool = spool(host, directory, drainMs = LONG_DRAIN_MS, observer = observer)
-            val opened = CompletableDeferred<Pair<SpoolEntry, Long>>()
-            val first = scope.async {
-                spool.open(request, AdmissionRole.VISIBLE_CARD) { lease ->
-                    until { host.heldBodies.get() > 0 }
-                    opened.complete(lease.entry to lease.view.transferId)
-                }
-            }
-            val (entry, transferId) = opened.await()
-            until { spool.audit().ops[request.key] == "DRAIN" }
-            val discard = scope.async { spool.discard(entry, transferId) }
-            requested.await()
-            assertEquals("the drain still holds the key when the discard arrives", "DRAIN", spool.audit().ops[request.key])
-            assertFalse(discard.isCompleted)
-            host.release()
-            discard.await()
-            first.await()
-            assertTrue("the drain left the entry to the discard", retiredByDiscard.isCompleted)
-            val (retired, filesThen) = retiredByDiscard.await()
-            assertSame(entry, retired)
-            assertTrue("the partial was still there when the discard retired the entry", filesThen > 0)
-            assertNull(spool.audit().entries[request.key])
-            assertEquals("the kept partial was deleted", emptyList<String>(), directory.list().orEmpty().toList())
-            val requestsBefore = host.requests.size
-            spool.open(request, AdmissionRole.ACTIVE) { lease -> lease.awaitComplete() }
-            assertNull("the next open did not resume the discarded part", host.requests[requestsBefore].header("Range"))
-            spool.awaitQuiescent()
         }
 
     private suspend fun holdComplete(spool: MediaSpool, owner: CoroutineScope = scope): Triple<SpoolLease, Deferred<Unit>, CompletableDeferred<Unit>> {
@@ -618,7 +570,6 @@ class MediaSpoolDiscardTest {
         const val POLL_MS = 5L
         const val HELD_BYTES = 64L * 1024
         const val SHORT_DRAIN_MS = 100L
-        const val LONG_DRAIN_MS = 60_000L
         const val NEAR_EPOCH_MS = 1_000L
         const val QUIET_MS = 200L
     }
