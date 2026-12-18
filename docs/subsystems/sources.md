@@ -154,7 +154,7 @@ Adding a custom site:
   [0067](../adr/0067-custom-sites-controller.md)
 - The add probe is read-only and bounded (`SiteProber`), and a family match counts only once the real adapter reads a
   page (`verifyWithAdapter`). [0040](../adr/0040-custom-site-probing.md)
-- The probe stops at its first 429 or standing rate limit and records it like any other client. [0050](../adr/0050-source-host-outages-and-challenges.md)
+- The probe records its first 429 like any other client and sends nothing more to that host. [0050](../adr/0050-source-host-outages-and-challenges.md)
 - A retest that finds another family reports it and never switches to it. [0067](../adr/0067-custom-sites-controller.md)
 - Removing a site clears its keys first, then its profile and opt-in, and never touches library data
   ([library.md](library.md)); Settings › Sites holds the removal back for Undo.
