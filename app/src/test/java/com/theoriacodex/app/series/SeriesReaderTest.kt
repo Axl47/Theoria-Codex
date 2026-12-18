@@ -165,7 +165,7 @@ class SeriesReaderTest {
         assertEquals(SeriesChoices(session.context.queryHash, GalleryReadingMode.RIGHT_TO_LEFT, PageLayout.SPREAD), choices.latest.first())
 
         val other = session.copy(context = session.context.copy(queryHash = "series:other"))
-        assertEquals(SeriesChoices("series:other", GalleryReadingMode.LEFT_TO_RIGHT, PageLayout.SINGLE), choices.shownFor(other))
+        assertEquals(SeriesChoices("series:other", GalleryReadingMode.LEFT_TO_RIGHT, PageLayout.SINGLE), choices.shownFor(other, choices.latest.value))
         choices.close()
     }
 
