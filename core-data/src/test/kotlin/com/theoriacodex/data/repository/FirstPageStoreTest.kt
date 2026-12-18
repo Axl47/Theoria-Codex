@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -86,12 +87,13 @@ class FirstPageStoreTest {
         runCurrent()
         val clear = launch { store.clear() }
         runCurrent()
-        while (!write.isCompleted || !clear.isCompleted) {
+        repeat(4) {
             io.release()
             runCurrent()
         }
 
-        assertTrue(!file().exists())
+        assertTrue(write.isCompleted && clear.isCompleted)
+        assertFalse(file().exists())
     }
 
     @Test
@@ -148,7 +150,7 @@ class FirstPageStoreTest {
             held += block
         }
         fun release() {
-            while (held.isNotEmpty()) held.removeFirst().run()
+            while (held.isNotEmpty()) held.removeLast().run()
         }
     }
 }
