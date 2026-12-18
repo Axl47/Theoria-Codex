@@ -15,7 +15,7 @@ Status: Accepted
 - Extension work returns values; the host writes its own caches (listed series, chapters, anime and episodes, page addresses, a page's image address) only after the boundary returns, on the caller's side. Work whose caller stopped waiting has no caller side, so it changes nothing.
 - Ordering a server's streams (`sortVideos`) and reading the source's headers run as one limited step per emission with the per-server limit; past it, the streams are sent unsorted with each video's own headers.
 - A page's image address is looked up once per page address (`imageUrls`), and each request waits for it cancellably; no monitor is held around `getImageUrl`. The page's monitor covers only storing that address and building the request from it.
-- `settings` and `change` hold the registry lock only to copy the extension's sources. The hooks then run one at a time under `settingsMutex` and share one `limitMs` budget per request; sources the budget did not reach are left out and reported once.
+- `settings` and `change` hold the registry lock only to copy the extension's sources. The hooks then run one at a time under `settingsMutex` and each listing shares one `limitMs` budget; sources the budget did not reach are left out and reported once. A `change` gets its own `limitMs` before the listing that follows it ([0319](0319-extension-settings-writes.md)).
 
 ## Consequences
 
@@ -29,7 +29,7 @@ Amends 0060: the call lane and its timing moved onto `HostServices`, and the reg
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionImages.kt`: `failingAsIo`, `ExtensionImages.intercept`
 - `extension-host/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/HostInterceptors.kt`: `UncaughtExceptionInterceptor`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/FilePreferences.kt`: `FilePreferences`, `announce`
-- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionRegistry.kt`: `limited`, `load`, `settings`, `change`, `settingsMutex`, `withSettingsBudget`, `SettingsBudget`
+- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionRegistry.kt`: `limited`, `load`, `settings`, `change`, `settingsMutex`, `settingsLocked`, `listSettings`, `SettingsBudget`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/MihonImages.kt`: `imageCall`, `imageUrls`, `remember`, `unresolvedPage`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/MihonSeriesSource.kt`: `listing`, `details`, `entries`, `pages`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/AniyomiSeriesSource.kt`: `listing`, `opened`, `listed`

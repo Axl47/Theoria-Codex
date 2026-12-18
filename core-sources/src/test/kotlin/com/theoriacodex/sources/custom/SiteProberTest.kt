@@ -9,6 +9,8 @@ import com.theoriacodex.domain.source.SiteAddressParse
 import com.theoriacodex.domain.source.SiteCredentials
 import com.theoriacodex.domain.source.SiteProbeResult
 import com.theoriacodex.domain.source.SiteProfile
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostUnavailableException
 import com.theoriacodex.sources.http.SourceHttpBodyTooLargeException
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
@@ -192,6 +194,39 @@ class SiteProberTest {
         val result = SiteProber(SiteFamilyRegistry.default(), failing).probe("booru.example")
 
         assertEquals(SiteProbeResult.Unreachable(address("https://booru.example"), ProbeFailure.DNS), result)
+    }
+
+    @Test
+    fun `a probe stops at its first rate limit, met by a family, its adapter, Moebooru's check or the anonymous repeat of a keyed match (ADR 0050)`() = runTest {
+        val held = HostUnavailableException("booru.example", HostOutageKind.RATE_LIMITED)
+        val limitedAt = listOf<(String, String?) -> Boolean>(
+            { _, _ -> true },
+            { url, _ -> url == "https://booru.example/posts.json" },
+            { url, _ -> url.endsWith("/post.json") },
+            { _, key -> key == null },
+        )
+        for ((case, limited) in limitedAt.withIndex()) {
+            val sent = mutableListOf<String>()
+            var refused: String? = null
+            val site = object : SourceHttpClient by NoWrites {
+                override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse {
+                    sent += url
+                    if (limited(url, query["api_key"])) throw held.also { refused = refused ?: url }
+                    return when {
+                        case == 2 -> SourceHttpResponse(404, "")
+                        url.endsWith("/counts/posts.json") -> SourceHttpResponse(200, """{"counts":{"posts":3}}""")
+                        url.endsWith("/profile.json") -> SourceHttpResponse(200, """{"tag_query_limit":4}""")
+                        url.endsWith("/posts.json") -> SourceHttpResponse(200, "[]")
+                        else -> SourceHttpResponse(404, "")
+                    }
+                }
+            }
+
+            val result = SiteProber(SiteFamilyRegistry.default(), site).probe("booru.example", GOOD_KEYS.takeIf { case == 3 })
+
+            assertEquals("case $case", SiteProbeResult.Unreachable(address("https://booru.example"), ProbeFailure.RATE_LIMITED), result)
+            assertEquals("case $case", refused, sent.last())
+        }
     }
 
     @Test

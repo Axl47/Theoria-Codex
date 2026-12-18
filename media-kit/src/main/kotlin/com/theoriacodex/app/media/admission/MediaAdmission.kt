@@ -52,7 +52,7 @@ class MediaAdmission(
                     }
                 }
                 try {
-                    transfer.withTurn(step)
+                    transfer.withTurn(step = step)
                 } finally {
                     follow.cancel()
                 }
@@ -71,9 +71,9 @@ class MediaAdmission(
         }
     }
 
-    internal suspend fun <T> withTurn(transfer: AdmissionTransfer, step: suspend () -> T): T {
+    internal suspend fun <T> withTurn(transfer: AdmissionTransfer, reservation: AdmissionReservation?, step: suspend () -> T): T {
         currentCoroutineContext().ensureActive()
-        val turn = acquire(transfer)
+        val turn = acquire(transfer, reservation)
         try {
             currentCoroutineContext().ensureActive()
             return coroutineScope {
@@ -96,14 +96,14 @@ class MediaAdmission(
 
     internal val idle: Boolean get() = read { waiting.isEmpty() && running.isEmpty() }
 
-    internal fun reserve(transfer: AdmissionTransfer): AdmissionReservation? {
+    internal fun reserve(transfer: AdmissionTransfer, owner: Job?): AdmissionReservation? {
         var reservation: AdmissionReservation? = null
         update {
-            val busy = waiting.any { it.transfer === transfer } || running.any { it.transfer === transfer }
-            if (!busy && transfer.currentRole() != null) {
-                val waiter = Waiter(transfer, Turn(transfer)).also { waiting += it }
-                transfer.reservation = waiter
-                reservation = AdmissionReservation(this, waiter)
+            if (transfer.reservation?.waiter?.turn?.abandoned == true) transfer.dropReservation()
+            val busy = waiting.any { it.transfer === transfer && !it.turn.abandoned } || running.any { it.transfer === transfer && !it.abandoned }
+            if (!busy && owner?.isCancelled != true && transfer.currentRole() != null) {
+                val waiter = Waiter(transfer, Turn(transfer).also { it.job = owner }).also { waiting += it }
+                reservation = AdmissionReservation(this, waiter).also { transfer.reservation = it }
             }
         }
         return reservation
@@ -111,13 +111,21 @@ class MediaAdmission(
 
     internal fun cancel(reservation: AdmissionReservation) = update {
         val transfer = reservation.waiter.transfer
-        if (transfer.reservation === reservation.waiter) transfer.dropReservation()
+        if (transfer.reservation === reservation) transfer.dropReservation()
     }
 
-    internal fun cancelReservation(transfer: AdmissionTransfer) = update { transfer.dropReservation() }
+    internal fun claim(transfer: AdmissionTransfer): AdmissionReservation? = synchronized(lock) {
+        val held = transfer.reservation?.takeUnless { it.waiter.turn.abandoned } ?: return null
+        held.waiter.turn.job = null
+        AdmissionReservation(this, held.waiter).also { transfer.reservation = it }
+    }
+
+    internal fun bind(reservation: AdmissionReservation, owner: Job) = synchronized(lock) {
+        if (reservation.waiter.transfer.reservation === reservation) reservation.waiter.turn.job = owner
+    }
 
     private fun AdmissionTransfer.dropReservation() {
-        reservation?.let(::forget)
+        reservation?.waiter?.let(::forget)
         reservation = null
     }
 
@@ -141,16 +149,18 @@ class MediaAdmission(
     }
 
     internal fun releaseAbandoned(transfer: AdmissionTransfer) = update {
-        running.removeAll { turn -> turn.transfer === transfer && turn.job?.isCancelled == true }
+        running.removeAll { turn -> turn.transfer === transfer && turn.abandoned }
+        waiting.removeAll { waiter -> waiter.transfer === transfer && waiter.turn.abandoned }
+        if (transfer.reservation?.waiter?.turn?.abandoned == true) transfer.dropReservation()
     }
 
-    private suspend fun acquire(transfer: AdmissionTransfer): Turn {
+    private suspend fun acquire(transfer: AdmissionTransfer, reservation: AdmissionReservation?): Turn {
         val job = currentCoroutineContext()[Job]
         lateinit var waiter: Waiter
         update {
-            waiter = transfer.reservation ?: Waiter(transfer, Turn(transfer)).also { waiting += it }
-            waiter.turn.job = job
-            transfer.reservation = null
+            val reserved = reservation?.takeIf { it === transfer.reservation }?.waiter
+            if (reserved != null) transfer.reservation = null
+            waiter = (reserved ?: Waiter(transfer, Turn(transfer)).also { waiting += it }).also { it.turn.job = job }
         }
         var acquired = false
         try {
@@ -194,6 +204,7 @@ class MediaAdmission(
     internal class Turn(val transfer: AdmissionTransfer) {
         var leaseOver = false
         var job: Job? = null
+        val abandoned: Boolean get() = job?.isCancelled == true
     }
 
     internal class Waiter(val transfer: AdmissionTransfer, val turn: Turn) {
@@ -208,7 +219,7 @@ class MediaAdmission(
 
 class AdmissionTransfer internal constructor(private val admission: MediaAdmission) {
     internal val consumers = ArrayList<AdmissionConsumer>()
-    internal var reservation: MediaAdmission.Waiter? = null
+    internal var reservation: AdmissionReservation? = null
 
     val role: AdmissionRole? get() = admission.read(::currentRole)
 
@@ -217,23 +228,25 @@ class AdmissionTransfer internal constructor(private val admission: MediaAdmissi
     fun join(role: AdmissionRole): AdmissionConsumer =
         AdmissionConsumer(this, role).also { consumer -> admission.update { consumers += consumer } }
 
-    suspend fun <T> withTurn(step: suspend () -> T): T = admission.withTurn(this, step)
+    suspend fun <T> withTurn(reservation: AdmissionReservation? = null, step: suspend () -> T): T = admission.withTurn(this, reservation, step)
 
     internal fun currentRole(): AdmissionRole? = consumers.filter { it.counts() }.maxOfOrNull(AdmissionConsumer::role)
 
     internal fun update(change: () -> Unit) = admission.update(change)
 
-    fun reserve(): AdmissionReservation? = admission.reserve(this)
-
-    fun cancelReservation() = admission.cancelReservation(this)
+    fun reserve(owner: Job? = null): AdmissionReservation? = admission.reserve(this, owner)
 
     fun releaseAbandoned() = admission.releaseAbandoned(this)
+
+    internal fun claimReservation(): AdmissionReservation? = admission.claim(this)
 
     internal fun leave(consumer: AdmissionConsumer) = admission.leave(this, consumer)
 }
 
 class AdmissionReservation internal constructor(private val admission: MediaAdmission, internal val waiter: MediaAdmission.Waiter) {
     fun cancel() = admission.cancel(this)
+
+    internal fun bind(owner: Job) = admission.bind(this, owner)
 }
 
 class AdmissionConsumer internal constructor(private val transfer: AdmissionTransfer, role: AdmissionRole) : AutoCloseable {

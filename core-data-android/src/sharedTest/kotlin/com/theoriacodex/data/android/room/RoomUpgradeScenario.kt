@@ -229,7 +229,7 @@ object RoomUpgradeScenario {
     )
 
     private fun query() = Query(QueryMode.Source(SourceKey.PIXIV), includeTags = listOf("sky"),
-        excludeTags = listOf("comic"), sort = SortMode.NEWEST, dateRange = null, minScore = null)
+        excludeTags = listOf("comic"), sort = SortMode.NEWEST, dateRange = null)
 
     private const val LEGACY_QUERY = """{"schemaVersion":1,"modeType":"source","modeSource":"PIXIV","includeTags":["sky"],"excludeTags":["comic"],"sort":"NEWEST"}"""
 }

@@ -1,6 +1,8 @@
 package com.theoriacodex.sources.custom
 
 import com.sun.net.httpserver.HttpServer
+import com.theoriacodex.sources.http.holdingRateLimits
+import com.theoriacodex.domain.source.SiteProbeResult
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.source.ProbeFailure
 import com.theoriacodex.sources.http.HttpRequestSpec
@@ -173,6 +175,18 @@ class CustomSiteHttpClientTest {
             server.stop(0)
         }
         return result to synchronized(hits) { hits.toList() }
+    }
+
+    @Test
+    fun `a probe through the shipped client records its first 429 and the next probe sends nothing (ADR 0050)`() {
+        val outages = HostOutageTracker()
+        val (results, hits) = withLoopbackSite({ _, _, _ -> 429 to null }) { okHttp ->
+            val prober = SiteProber(SiteFamilyRegistry.default(), CustomSiteHttpClient(okHttpClient = okHttp.holdingRateLimits(outages)))
+            List(2) { prober.probe("booru.example") }
+        }
+
+        assertEquals(List(2) { ProbeFailure.RATE_LIMITED }, results.map { (it as? SiteProbeResult.Unreachable)?.reason })
+        assertEquals(1, hits.size)
     }
 
     @Test

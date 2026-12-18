@@ -28,7 +28,7 @@ class ViewerTrailLevelTest {
 
     @Test
     fun `a root crumb names its search's tags, else where it was opened from`() {
-        val search = Query(QueryMode.Unified, listOf("long_hair", "cat"), emptyList(), SortMode.NEWEST, null, null)
+        val search = Query(QueryMode.Unified, listOf("long_hair", "cat"), emptyList(), SortMode.NEWEST, null)
 
         assertEquals("long hair cat", viewerRootLabel(context(ViewerStreamSource.SEARCH), search))
         assertEquals("Search", viewerRootLabel(context(ViewerStreamSource.SEARCH), null))
