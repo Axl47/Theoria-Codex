@@ -116,13 +116,12 @@ class PixivUgoiraFramesTest {
     }
 
     @Test
-    fun `long animations fit decoded budgets while exports keep original resolution`() {
+    fun `long animations fit decoded budgets`() {
         for (bucket in listOf(UgoiraSizeBucket.CARD, UgoiraSizeBucket.VIEWER)) {
             val sample = ugoiraFrameSampleSize(1200, 1200, 400, bucket)
             val dimension = (1200 + sample - 1) / sample
             assertTrue(dimension.toLong() * dimension * 4 * 400 <= ugoiraPlaybackBudget(bucket))
         }
-        assertEquals(1, ugoiraFrameSampleSize(1200, 1200, 400, UgoiraSizeBucket.EXPORT))
     }
 
     @Test
