@@ -39,6 +39,11 @@ and then waited out its timeout.
   returns.
 - The path is normalized but not resolved through symlinks, as `AtomicJsonFileStore` names its files, so it works
   before the file exists; every store reaches its file by one spelled path.
+- `DataStoreStatisticsRepository.close` first flushes its write-behind cell, so revisions still waiting for their
+  timed write are written before the store closes, and the timed write that comes later finds nothing to write.
+  Only a direct `close()` flushes: a store ended by cancelling its scope (`withDataStoreScope`, or its parent) skips
+  the cell, so such a caller runs `WriteBehind.flushAll` first. Either way, writers stop before the close; a
+  revision recorded after the flush is acknowledged and then lost. Nothing shipped closes this store.
 - A write in flight when its store closes keeps the meaning it had under the helpers: it lands whole, since
   DataStore replaces the file through a temporary one, or its caller gets the failure. No shipped code closes a
   store: the app's stores live under the application scope for the whole process.
@@ -48,11 +53,11 @@ and then waited out its timeout.
 Two stores held open on one file at once fail after the bound instead of at once. If DataStore ever registered
 its release later than at construction, `close()` could return before the file is free;
 `DataStore lets go of a file before completion handlers registered after the store was built run` fails if it
-does. A statistics store with a write-behind cell must be flushed before it is closed, as the journey
-container does; `close()` does not flush it.
+does.
 
 ## Applies to
 
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/StatisticsRepositories.kt`: `DataStoreStatisticsRepository`
 - `core-data/src/main/kotlin/com/theoriacodex/data/storage/DataStoreStorage.kt`: `AsynchronousStore`,
   `JsonDataStore.awaitReady`, `JsonDataStore.update`, `JsonDataStore.close`, `openDecodedJsonDataStore`,
   `FileLeases`, `DATASTORE_CLOSE_TIMEOUT`
@@ -60,4 +65,5 @@ container does; `close()` does not flush it.
 ## Guarded by
 
 - `core-data/src/test/kotlin/com/theoriacodex/data/storage/DataStoreLeaseTest.kt`: `a reopen while the last store is still releasing waits for it and then reads what it wrote (ADR 0335)`, `a reopen at any moment of the last store's close never collides and keeps every write it acknowledged (ADR 0335)`, `a reopen fails with a clear error when the last store on its file never closes (ADR 0335)`, `a store that was built but never opened does not hold its file (ADR 0335)`, `a store whose open gave up waiting or was cancelled does not hold its file for the stores after it (ADR 0335)`, `closing a store twice is harmless, opening or using it after fails clearly, and the file reopens with its value (ADR 0335)`, `a store closed while its open waits fails to open with a clear error instead of its caller's cancellation (ADR 0335)`, `closing a store from the scope it was opened in neither hangs nor cancels that scope (ADR 0335)`, `closing a store whose write never ends fails instead of hanging (ADR 0335)`, `DataStore lets go of a file before completion handlers registered after the store was built run (ADR 0335)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/StatisticsWriteBehindTest.kt`: `closing a statistics store writes the revisions still waiting and leaves its scheduled write nothing to do (ADR 0335)`
 - Left to prose: that the path is spelled one way for every store of a file; a store reached through a symlink would skip the wait and meet DataStore's own error instead.
