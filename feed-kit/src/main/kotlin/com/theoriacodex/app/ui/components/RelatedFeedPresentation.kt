@@ -76,12 +76,16 @@ fun rememberFeedPageDemand(
     filters: SearchVisibilityFilters,
     gridState: LazyStaggeredGridState,
     projection: RelatedFeedProjection,
+    gridHasHeader: Boolean = false,
     onLoadNextPage: () -> Unit,
-): FeedPageDemandControl = rememberFeedPageDemand(
-    input = input,
-    filters = filters,
-    gridState = gridState,
-    presentedItemCount = projection.entries.size,
-    canonicalIndexForVisibleItems = projection::greatestVisibleCanonicalIndex,
-    onLoadNextPage = onLoadNextPage,
-)
+): FeedPageDemandControl {
+    val leading = if (gridHasHeader) FEED_GRID_HEADER_ITEMS else 0
+    return rememberFeedPageDemand(
+        input = input,
+        filters = filters,
+        gridState = gridState,
+        presentedItemCount = projection.entries.size + leading,
+        canonicalIndexForVisibleItems = { indices -> projection.greatestVisibleCanonicalIndex(indices.map { it - leading }) },
+        onLoadNextPage = onLoadNextPage,
+    )
+}

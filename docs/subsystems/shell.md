@@ -104,7 +104,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Every Viewer launch goes through `launchViewer`, a Viewer opened from no card leaves in one frame, and a return
   belongs to the entry that began it; the card return itself is [viewer.md](viewer.md)'s.
   [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
-- A tab header hides by shifting its content inside `ScrollChromeBox`, so each list's viewport always equals what
+- A tab header, or the Creator page's bar, hides by shifting its content inside `ScrollChromeBox`, so each list's viewport always equals what
   is visible. It stays shown while its tab is not shown, its screen is stopped, touch exploration is on or a
   header control holds focus. [0218](../adr/0218-tab-headers-hide-on-scroll.md)
 

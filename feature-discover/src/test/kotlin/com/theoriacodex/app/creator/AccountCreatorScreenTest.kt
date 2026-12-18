@@ -5,6 +5,9 @@ import com.theoriacodex.app.related.testRelatedShelf
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -93,6 +96,19 @@ class AccountCreatorScreenTest {
         compose.onNodeWithText(accountHeaderText(SourceKey.GELBOORU, null).stats).assertIsDisplayed()
         compose.onNodeWithText("Uploads").assertDoesNotExist()
         compose.onNodeWithText("Follow").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the account header, bio and tabs scroll away with the grid (ADR 0323)`() {
+        val details = AccountDetails(uploadCount = 40, favoriteCount = 2, bio = "Hello there")
+        val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
+        show(accountState(details).copy(results = posts))
+        compose.onNodeWithText("Hello there").assertIsDisplayed()
+
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
+
+        compose.onNodeWithText("Hello there").assertIsNotDisplayed()
+        compose.onNodeWithText("Favorites").assertIsNotDisplayed()
     }
 
     @Test
