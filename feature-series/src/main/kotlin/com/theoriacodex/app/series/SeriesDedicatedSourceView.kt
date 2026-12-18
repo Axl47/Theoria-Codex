@@ -18,8 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.theoriacodex.app.ui.ScrollToTopOnTabReselect
-import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.components.CollapsingSearchChrome
 import com.theoriacodex.app.ui.components.SecondaryScreenAppBar
 import com.theoriacodex.domain.series.Series
@@ -49,10 +47,6 @@ internal fun DedicatedSourceSearchView(
         query = (dedicated.kind as? BrowseKind.Filtered)?.text.orEmpty()
     }
     SeriesScrollChromeEffect(grid, onScrollStarted = { searchBarDismissed = true })
-    ScrollToTopOnTabReselect(TopLevelDestination.Series) {
-        grid.animateScrollToItem(0)
-        searchBarDismissed = false
-    }
 
     Column(modifier.fillMaxSize()) {
         DedicatedSourceHeader(dedicated.source, onBack = onBack)

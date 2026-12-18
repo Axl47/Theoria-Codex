@@ -35,7 +35,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
    extension's package (`watchPackages`) relists the device; a changed offer reloads the Series tab and Extensions page.
 3. The Series tab and page call sources through `ExtensionCalls.calling`; a refresh stores the entries it lists
    (`storeEntries`). Covers and pages are tagged addresses the app's media client answers through the source.
-   A genre on the series page opens that source's results above it, so Back returns there.
+   A genre on the series page, or a source in the tab's search, opens that source's results above it.
 4. Opening an entry builds a session over the stored entries (`SeriesReader.session`). Each open asks
    `SeriesReader.resolve` for fresh pages or streams, or reads the offline copy, and progress comes back through
    `SeriesReader.record`.
@@ -225,7 +225,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   `extension-host/src/main/kotlin/uy/kohesive/injekt/`: `HttpSource`, `AnimeHttpSource`, `CloudflareInterceptor`,
   `sourceId`, `Preference`, `Injekt`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/`: `ExtensionChoices.owners`, `ExtensionRepos`,
-  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`
+  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`, `missingChapters`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/links/`: `TheoriaShareLinks`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `SeriesRepository`, `checkFollowed`, `checkVerdict`,
   `checkWait`, `SeriesCheckFacts`, `chapterArrivals`, `carryProgress`, `readingChapters`, `SeriesShelfRepository`,

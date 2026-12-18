@@ -132,18 +132,28 @@ class ExtensionsViewModel(
     }
 
     fun change(id: String, sourceId: String, setting: ExtensionSetting) {
-        save({ extensions.change(id, sourceId, setting) }) { settings -> showSettings(id) { settings } }
+        save(
+            write = { extensions.change(id, sourceId, setting) },
+            failed = { showSettings(id) { keepingShown(extensions.settings(id)) } },
+        ) { settings -> showSettings(id) { settings } }
+    }
+
+    private fun keepingShown(listed: List<ExtensionSourceSettings>): List<ExtensionSourceSettings> {
+        val shown = mutableState.value.settings ?: return listed
+        val fresh = listed.associateBy { it.sourceId }
+        return shown.map { fresh[it.sourceId] ?: it } + listed.filter { new -> shown.none { it.sourceId == new.sourceId } }
     }
 
     fun notSavedShown() = mutableState.update { it.copy(notSaved = false) }
 
-    private fun <T> save(write: suspend () -> T, then: suspend (T) -> Unit = {}) {
+    private fun <T> save(write: suspend () -> T, failed: suspend () -> Unit = {}, then: suspend (T) -> Unit = {}) {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val saved = try {
                 withContext(NonCancellable) { write() }
             } catch (failure: IOException) {
                 Diagnostics.report(LOG_AREA, "An extension setting could not be saved", failure)
                 mutableState.update { it.copy(notSaved = true) }
+                failed()
                 return@launch
             }
             then(saved)
@@ -231,6 +241,7 @@ class ExtensionsViewModel(
     }
 
     private suspend fun showSettings(id: String, read: suspend () -> List<ExtensionSourceSettings>) {
+        if (mutableState.value.openId != id) return
         val settings = read()
         mutableState.update { if (it.openId == id) it.copy(settings = settings) else it }
     }

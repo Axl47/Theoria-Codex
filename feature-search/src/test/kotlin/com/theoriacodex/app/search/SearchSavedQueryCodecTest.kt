@@ -18,7 +18,6 @@ class SearchSavedQueryCodecTest {
             excludeTerms = listOf(SearchTerm("blocked")),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         ).withIncludeTermGroups(
             listOf(
                 SearchTermGroup.single(SearchTerm("tag1")),
@@ -31,7 +30,7 @@ class SearchSavedQueryCodecTest {
 
     @Test
     fun `saved state keeps a preset relative and picked dates fixed`() {
-        val query = Query(QueryMode.Unified, emptyList<String>(), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Unified, emptyList<String>(), emptyList(), SortMode.NEWEST, null)
         listOf(DateRange.LastDays(7), DateRange.Between(100L, null), DateRange.Between(null, 200L)).forEach { range ->
             val dated = query.copy(dateRange = range)
             assertEquals(dated, SearchSavedQueryCodec.decode(SearchSavedQueryCodec.encode(dated)))

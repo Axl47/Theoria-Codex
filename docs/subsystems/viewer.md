@@ -69,6 +69,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md)
 - An edge tap turns only a still page of a series chapter or multi-page gallery read horizontally, along the swipe's
   path (`ViewerSwipeController.turn`); still means the last decoded rendition does not animate. [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
+- A paged chapter ends on one transition page the selection never enters; it records and prefetches nothing.
+  [0312](../adr/0312-a-transition-page-ends-each-chapter.md)
 - Reading mode is the gallery's, else the global one; one page reads left to right except a series' one-page
   chapter; Vertical needs still pages (`readingModeOf`). [0173](../adr/0173-viewer-reading-modes-and-navigation.md)
 - One predicate decides whether a post has an overview (`viewerOverviewAvailable`), for dock and reducer alike.
@@ -234,7 +236,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `ViewerSession`, `ViewerSession.posts`, `viewerPostNavigation`, `ViewerLoadedScreen`, `ViewerFrame`,
   `ViewerFrame.chromeVisible`, `ViewerControls`, `ViewerNavigationEffects`, `ViewerActivityClock`,
   `viewerKeepsScreenOn`, `viewerRendererEvents`, `ViewerImageRenderer`, `ViewerGifFrameRenderer`,
-  `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
+  `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerChapterCard`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
   `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`,
   `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
   `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,
