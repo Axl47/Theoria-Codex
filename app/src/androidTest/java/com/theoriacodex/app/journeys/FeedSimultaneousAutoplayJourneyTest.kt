@@ -107,7 +107,7 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
         val startedAt = SystemClock.uptimeMillis()
         val window = List(SHOTS) { shot ->
             frames.run(SHOT_GAP_MS + shot * SHOT_GAP_DRIFT_MS)
-            SystemClock.uptimeMillis() - startedAt to colours()
+            colours().let { SystemClock.uptimeMillis() - startedAt to it }
         }
 
         val motionless = Card.entries.filter { card -> window.map { it.second[card.ordinal] }.distinct().size < 2 }
@@ -150,7 +150,7 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
         const val UNTHROTTLED = 1L shl 40
         const val SHOTS = 8
         const val SHOT_GAP_MS = 300L
-        const val SHOT_GAP_DRIFT_MS = 20L
+        const val SHOT_GAP_DRIFT_MS = 30L
         val STILL_CARD = Card.entries.size
         val SAMPLE_POINTS = listOf(0.3f to 0.5f, 0.5f to 0.4f, 0.5f to 0.6f, 0.7f to 0.5f)
     }
