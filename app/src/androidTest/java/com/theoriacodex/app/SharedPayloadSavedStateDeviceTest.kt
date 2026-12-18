@@ -2,6 +2,7 @@ package com.theoriacodex.app
 
 import android.app.Activity
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.compose.ui.test.isDisplayed
@@ -14,6 +15,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.imagelookup.IncomingImages
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
@@ -96,8 +98,20 @@ class SharedPayloadSavedStateDeviceTest {
         start()
         awaitShell()
         start("-a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT $text")
+        compose.waitFor("the shell is done with the shared text", timeoutMillis = 30_000L) { shellIsDoneWithSharedText() }
         compose.waitForIdle()
         probe()
+    }
+
+    private fun shellIsDoneWithSharedText(): Boolean {
+        var done = false
+        instrumentation.runOnMainSync {
+            val activity = open.single()
+            val intent = activity.intent
+            done = intent.action == Intent.ACTION_SEND && !intent.hasExtra(Intent.EXTRA_TEXT) &&
+                ViewModelProvider(activity)[AppShellViewModel::class.java].state.value.pendingIncomingUri == null
+        }
+        return done
     }
 
     private fun probe() = instrumentation.runOnMainSync { ViewModelProvider(open.single())[SavedStateProbe::class.java] }
