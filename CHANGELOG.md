@@ -81,6 +81,8 @@
 
 ### Fixed
 
+- Switching App Lock on while a download is running, or after one has finished, no longer leaves a notification that opens the file without unlocking.
+- With App Lock on, tags and links you copy are hidden in Android's clipboard preview.
 - With App Lock on, a download you start no longer leaves an Android notification that opens the file without unlocking.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.

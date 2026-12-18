@@ -117,8 +117,8 @@ object PostDownloadService {
 }
 
 private const val DOWNLOAD_DIRECTORY = "TheoriaCodex"
-private const val DOWNLOAD_DESCRIPTION = "Saved from Theoria Codex"
-private const val PRIVATE_DOWNLOAD_TITLE = "Download"
+internal const val DOWNLOAD_DESCRIPTION = "Saved from Theoria Codex"
+internal const val PRIVATE_DOWNLOAD_TITLE = "Download"
 
 private fun fileExtension(location: String, mime: String?): String {
     val pathExtension = location
