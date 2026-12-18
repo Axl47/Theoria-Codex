@@ -79,11 +79,14 @@ the text renderer reads at most one second ahead of the position it is given.
   delay behind the video until its segments leave the playlist window. Under a negative delay a live rendition is paced the same way; it can load only when its playlist refreshes, which can leave the video less buffer but cannot stall it. A separate subtitle-only period was rejected: each
   HLS period owns its own timestamp offsets, and WebVTT cue times are mapped through the video's. The renderer, the
   period and the loader read one delay per player (`SubtitleDelayClock`), written on the playback thread.
-  A DASH subtitle adaptation set loads in its own chunk stream the same way and gets the same wrapper and loader
-  pacing. DASH tags its embedded captions with the video's group, as HLS does, so those stay unshifted. A static
-  manifest has no discontinuity inside a period (each period is its own Media3 period), and the lookback is the first
-  video segment's duration, since Media3 does not keep the manifest's maximum segment duration; dynamic manifests are
-  not shifted, like live HLS.
+  A DASH subtitle adaptation set loads in its own chunk stream and gets the same wrapper and loader pacing. In Media3
+  1.11 only a set made of one WebVTT file plays correctly: its subtitle extractor reads a single file, so a segmented
+  WebVTT set shows only the first segment it loads, with or without a delay. A one-file set is loaded whole, but a
+  seek inside it starts reading at the playback position, so under a positive delay the cues that began within the
+  delay were skipped; the restart reloads it from the shifted time. DASH tags its embedded captions with the video's
+  group, as HLS does, so those stay unshifted. A static manifest has no discontinuity inside a period (each period is
+  its own Media3 period), and the lookback is the first video segment's duration, since Media3 does not keep the
+  manifest's maximum segment duration; dynamic manifests are not shifted, like live HLS.
 - Clips: a clip burns subtitles at the Viewer's size and delay when Save was pressed (`EpisodeClipTracks.subtitleTuning`).
   The burn-in reads each frame's cues at `clip start + frame time − delay`.
 
@@ -120,7 +123,7 @@ remembered per series.
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerEpisodeControlsTest.kt`: `the subtitle sheet offers size and delay only while a track is on, and opens their panel (ADR 0224)`, `the size and delay panel steps each value, resets both from one button, and closes on a tap outside it but not on it (ADR 0224)`, `holding a step button repeats until its limit, and letting go adds no extra step (ADR 0224)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerWatchingTest.kt`: `the size and delay panel closes with the chrome, and the delay carries across episodes and sessions it replaces but starts at zero in a new one (ADR 0224)`
 - `media-kit/src/androidTest/kotlin/com/theoriacodex/app/viewer/StreamPlaybackDeviceTest.kt`: `aPositiveSubtitleDelayShowsCuesLaterAndPlaybackStillEndsWithTheVideo_adr_0224`, `aNegativeSubtitleDelayChosenDuringPlaybackShowsCuesEarlier_adr_0224`, `aDelayChangeDuringPlaybackReloadsPassedCuesWithoutSeekingOrRebuffering_adr_0224`
-- `media-kit/src/androidTest/kotlin/com/theoriacodex/app/viewer/InStreamSubtitleDelayDeviceTest.kt`: `aSeekShowsInStreamCuesOnTimeWithoutDelayAndTheDelayLaterWithOne_adr_0224`, `aNegativeDelayLargerThanTheBufferedVideoShowsCuesEarlyAfterASeek_adr_0224`, `aSeekKeepsALongCueThatBeganInTheSegmentBefore_adr_0224`, `aDashSeekUnderADelayShowsTheCueThatBeganWithinIt_adr_0224`, `aDashNegativeDelayLargerThanTheBufferedVideoShowsCuesEarlyAfterASeek_adr_0224`, `aDashSeekKeepsALongCueThatBeganInTheSegmentBefore_adr_0224`, `aSeekUnderADelayKeepsALongCueThatBeganInTheSegmentBefore_adr_0224`, `aDelayChangeDuringPlaybackReloadsInStreamCuesFromTheShiftedTime_adr_0224`, `aNegativeDelayPlaysAcrossAnHlsDiscontinuityWithoutStallingTheVideo_adr_0224`, `aSubtitleSwitchUnderADelayStartsTheNewTrackTheDelayBehindPlayback_adr_0224`, `anAudioSwitchUnderADelayKeepsTheSubtitlesWhereTheyWere_adr_0224`, `aPositiveDelayNeverStartsSubtitlesAcrossAnHlsDiscontinuityButShiftsWithinOne_adr_0224`, `aDownloadedCopyShowsTheCueThatBeganWithinThePositiveDelayAfterASeek_adr_0224`
+- `media-kit/src/androidTest/kotlin/com/theoriacodex/app/viewer/InStreamSubtitleDelayDeviceTest.kt`: `aSeekShowsInStreamCuesOnTimeWithoutDelayAndTheDelayLaterWithOne_adr_0224`, `aNegativeDelayLargerThanTheBufferedVideoShowsCuesEarlyAfterASeek_adr_0224`, `aSeekKeepsALongCueThatBeganInTheSegmentBefore_adr_0224`, `aDashSeekUnderADelayShowsTheCueThatBeganWithinIt_adr_0224`, `aSeekUnderADelayKeepsALongCueThatBeganInTheSegmentBefore_adr_0224`, `aDelayChangeDuringPlaybackReloadsInStreamCuesFromTheShiftedTime_adr_0224`, `aNegativeDelayPlaysAcrossAnHlsDiscontinuityWithoutStallingTheVideo_adr_0224`, `aSubtitleSwitchUnderADelayStartsTheNewTrackTheDelayBehindPlayback_adr_0224`, `anAudioSwitchUnderADelayKeepsTheSubtitlesWhereTheyWere_adr_0224`, `aPositiveDelayNeverStartsSubtitlesAcrossAnHlsDiscontinuityButShiftsWithinOne_adr_0224`, `aDownloadedCopyShowsTheCueThatBeganWithinThePositiveDelayAfterASeek_adr_0224`
 - `media-kit/src/androidTest/kotlin/com/theoriacodex/app/viewer/EpisodeClipExportDeviceTest.kt`: `aClipBurnsSubtitlesAtTheChosenSizeAndDelay_adr_0224`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/EpisodeSubtitlesJourneyTest.kt`: `aWatchedEpisodeTurnsSubtitlesOnAndKeepsTheSizeAndDelayItWasGiven_adr_0224`
 - Left to prose: text muxed into the video's own stream; no source or fixture carries it.

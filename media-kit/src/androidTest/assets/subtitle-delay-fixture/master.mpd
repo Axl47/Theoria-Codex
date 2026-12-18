@@ -19,16 +19,7 @@
 			<Label>English</Label>
 			<Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle"/>
 			<Representation id="en" bandwidth="256">
-				<SegmentTemplate timescale="1000000" duration="2000000" media="subs-en-$Number$.vtt" startNumber="1">
-				</SegmentTemplate>
-			</Representation>
-		</AdaptationSet>
-		<AdaptationSet id="2" contentType="text" mimeType="text/vtt" lang="en">
-			<Label>Lyrics</Label>
-			<Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle"/>
-			<Representation id="lyrics" bandwidth="256">
-				<SegmentTemplate timescale="1000000" duration="2000000" media="subs-lyrics-$Number$.vtt" startNumber="1">
-				</SegmentTemplate>
+				<BaseURL>subs-en.vtt</BaseURL>
 			</Representation>
 		</AdaptationSet>
 	</Period>

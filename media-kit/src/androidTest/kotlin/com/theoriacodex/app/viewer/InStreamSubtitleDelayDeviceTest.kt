@@ -115,26 +115,6 @@ class InStreamSubtitleDelayDeviceTest {
     }
 
     @Test
-    fun aDashNegativeDelayLargerThanTheBufferedVideoShowsCuesEarlyAfterASeek_adr_0224() {
-        playFixture(master = "master.mpd", videoSegmentDelayMs = 1_000L) { player, shown ->
-            onMain { player.setSubtitleDelay(-12_000L) }
-            seekAndPlay(player, 2_000L)
-            awaitCue(player, shown, "English 14.5")
-            assertShownAt(shown, "English 14.5", 2_500L)
-        }
-    }
-
-    @Test
-    fun aDashSeekKeepsALongCueThatBeganInTheSegmentBefore_adr_0224() {
-        playFixture(master = "master.mpd") { player, shown ->
-            onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "Lyrics" }.id) }
-            seekAndPlay(player, 8_500L)
-            awaitCue(player, shown, "Lyrics 07.2")
-            assertShownAt(shown, "Lyrics 07.2", 8_500L)
-        }
-    }
-
-    @Test
     fun aSubtitleSwitchUnderADelayStartsTheNewTrackTheDelayBehindPlayback_adr_0224() {
         playFixture { player, shown ->
             onMain { player.setSubtitleDelay(3_000L) }
