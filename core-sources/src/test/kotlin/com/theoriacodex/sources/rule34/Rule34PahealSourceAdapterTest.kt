@@ -10,6 +10,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
+import com.theoriacodex.sources.testing.sourceFailureReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -171,13 +172,7 @@ class Rule34PahealSourceAdapterTest {
 
         listOf("", "null", "{}", "<html><body>Just a moment</body></html>", "[1,").forEach { body ->
             httpClient.nextGetResponse = SourceHttpResponse(statusCode = 200, body = body)
-            val reason = try {
-                adapter.autocompleteTags("a", limit = 10)
-                null
-            } catch (failure: SourceAdapterException) {
-                failure.reason
-            }
-            assertEquals(body, SourceFailureReason.PARSE, reason)
+            assertEquals(body, SourceFailureReason.PARSE, sourceFailureReason { adapter.autocompleteTags("a", limit = 10) })
         }
     }
 

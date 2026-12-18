@@ -11,6 +11,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
+import com.theoriacodex.sources.testing.sourceFailureReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -161,13 +162,7 @@ class Rule34VideoSourceAdapterTest {
         ).autocompleteTags("a", limit = 5)
 
         listOf("", "  ", "null", "[]", "<html><body>Just a moment</body></html>", "Unauthorized", "{").forEach { body ->
-            val reason = try {
-                lookup(body)
-                null
-            } catch (failure: SourceAdapterException) {
-                failure.reason
-            }
-            assertEquals(body, SourceFailureReason.PARSE, reason)
+            assertEquals(body, SourceFailureReason.PARSE, sourceFailureReason { lookup(body) })
         }
         listOf("""{"items": null}""", """{"items": {}}""", "{}").forEach { body ->
             assertEquals(body, emptyList<TagSuggestion>(), lookup(body))

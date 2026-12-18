@@ -19,7 +19,7 @@ internal fun parseJsonObject(body: String, errorLabel: String): JsonObject =
 internal fun parseJsonElement(body: String, errorLabel: String): JsonElement =
     parseJsonOrNull(body) ?: malformedJson("$errorLabel returned malformed JSON")
 
-private fun parseJsonOrNull(body: String): JsonElement? {
+internal fun parseJsonOrNull(body: String): JsonElement? {
     OffMainWork.note(OffMainWork.SOURCE_PARSE)
     return runCatching { Json.parseToJsonElement(body.removePrefix(BYTE_ORDER_MARK)) }.getOrNull()
 }

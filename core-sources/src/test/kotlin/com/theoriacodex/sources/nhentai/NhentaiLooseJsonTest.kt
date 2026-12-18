@@ -1,12 +1,12 @@
 package com.theoriacodex.sources.nhentai
 
-import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.FakeHttpClient
 import com.theoriacodex.sources.testing.commentTestPost
+import com.theoriacodex.sources.testing.sourceFailureReason
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -68,17 +68,10 @@ class NhentaiLooseJsonTest {
 
         listOf("", "null", "[]", "Unauthorized", "{").forEach { body ->
             respond(body)
-            assertEquals(body, SourceFailureReason.PARSE, resolveFailure())
+            assertEquals(body, SourceFailureReason.PARSE, sourceFailureReason { adapter.resolvePost(id) })
         }
         respond("  <html><body>Just a moment</body></html>")
-        assertEquals(SourceFailureReason.NETWORK, resolveFailure())
-    }
-
-    private suspend fun resolveFailure(): SourceFailureReason? = try {
-        adapter.resolvePost(id)
-        null
-    } catch (failure: SourceAdapterException) {
-        failure.reason
+        assertEquals(SourceFailureReason.NETWORK, sourceFailureReason { adapter.resolvePost(id) })
     }
 
     @Test
