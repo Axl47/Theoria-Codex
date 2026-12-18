@@ -14,7 +14,7 @@ data class NewPostMarks(
     @SerialName("unannounced") val unannouncedPostIds: List<String> = emptyList(),
     @SerialName("comeback") val comeback: Boolean = false,
     @SerialName("baselineAt") val baselineAtEpochMs: Long? = null,
-    @SerialName("baseline") val baselinePostIds: List<String> = emptyList(),
+    @SerialName("baselineIds") val baselinePostIds: List<String> = emptyList(),
 ) {
     val newPostIds: List<String> get() = latestPostIds.filter { it !in seenPostIds }
     val userSeenPostIds: List<String>
@@ -34,7 +34,7 @@ data class NewPostMarks(
             val arrived = page.filter { it in arrivedIds && it !in seenPostIds }
             val listed = (page - arrived.toSet()).filter { it !in seenPostIds }
             val first = copy(latestPostIds = page, checkedAtEpochMs = atEpochMs, baselineAtEpochMs = baseline)
-                .including(listed).listedAtBaseline(listed)
+                .including(listed).copy(baselinePostIds = listed)
             return if (arrived.isEmpty()) first else first.copy(addedAtEpochMs = atEpochMs, unannouncedPostIds = arrived)
         }
         val previous = latestPostIds.toHashSet()
@@ -77,12 +77,9 @@ data class NewPostMarks(
             val evicted = seen.asReversed().asSequence().filter { it !in current }.take(excess).toSet()
             seen.filter { it !in evicted }
         }
-        return copy(seenPostIds = kept).listedAtBaseline(baselinePostIds - ids.toSet())
-    }
-
-    private fun listedAtBaseline(ids: List<String>): NewPostMarks {
-        val seen = seenPostIds.toHashSet()
-        return copy(baselinePostIds = ids.filter { it in seen })
+        val shown = ids.toHashSet()
+        val stillSeen = kept.toHashSet()
+        return copy(seenPostIds = kept, baselinePostIds = baselinePostIds.filter { it !in shown && it in stillSeen })
     }
 }
 
