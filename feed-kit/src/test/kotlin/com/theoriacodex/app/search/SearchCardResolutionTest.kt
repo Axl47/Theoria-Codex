@@ -103,7 +103,8 @@ class SearchCardResolutionTest {
         val listed = listPost(SourceKey.RULE34VIDEO)
         val recovered = listed.copy(title = "recovered")
         val answer = CompletableDeferred<Post?>()
-        val resolution = SearchCardResolution(id) {}
+        var resolvedCalls = 0
+        val resolution = SearchCardResolution(id) { resolvedCalls++ }
         val scope = CoroutineScope(Dispatchers.Unconfined)
 
         resolution.requestPreview(scope) { answer.await() }
@@ -111,7 +112,27 @@ class SearchCardResolutionTest {
         answer.complete(listed.copy(title = "late"))
 
         assertEquals(recovered, resolution.resolvedPost)
+        assertEquals(0, resolvedCalls)
         assertEquals(false, resolution.pending)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a late detail answer that plays replaces a recovered post that does not`() = runBlocking {
+        val id = PostId(SourceKey.RULE34VIDEO, "p1")
+        val listed = listPost(SourceKey.RULE34VIDEO)
+        val playing = listed.copy(media = listOf(ImageRef("https://cdn.test/v.mp4", null, "video/mp4")), isVideo = true)
+        val answer = CompletableDeferred<Post?>()
+        var resolvedCalls = 0
+        val resolution = SearchCardResolution(id) { resolvedCalls++ }
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+
+        resolution.requestPreview(scope) { answer.await() }
+        resolution.recover(listed, ImageRef("https://cdn.test/a.jpg", null, "image/jpeg")) { _, _ -> listed.copy(title = "recovered") }
+        answer.complete(playing)
+
+        assertEquals(playing, resolution.resolvedPost)
+        assertEquals(1, resolvedCalls)
         scope.cancel()
     }
 
