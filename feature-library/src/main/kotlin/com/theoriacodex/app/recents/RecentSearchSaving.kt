@@ -25,7 +25,8 @@ import com.theoriacodex.app.ui.components.InlineNameField
 import com.theoriacodex.data.repository.MAX_SAVED_SEARCH_NAME_LENGTH
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.SavedSearchEntry
-import com.theoriacodex.data.repository.savedFor
+import com.theoriacodex.data.repository.SearchReplay
+import com.theoriacodex.data.repository.replayIdentity
 
 class RecentSearchSaves(
     val saved: List<SavedSearchEntry>,
@@ -36,18 +37,17 @@ class RecentSearchSaves(
 
 internal class RecentSearchSaving(
     private val saves: RecentSearchSaves,
-    private val savedByHash: Map<String, List<SavedSearchEntry>>,
-    val renamingId: String?,
-    val startRename: (SavedSearchEntry) -> Unit,
+    private val savedByReplay: Map<SearchReplay, SavedSearchEntry>,
+    val renamingHash: String?,
+    val startRename: (RecentSearchEntry) -> Unit,
     private val endRename: () -> Unit,
 ) {
     val justSavedId: String? get() = saves.justSavedId
 
-    fun savedFor(entry: RecentSearchEntry): SavedSearchEntry? = savedByHash[entry.queryHash]?.savedFor(entry)
+    fun savedFor(entry: RecentSearchEntry): SavedSearchEntry? = savedByReplay[entry.replayIdentity()]
 
     fun bookmark(entry: RecentSearchEntry) {
-        val saved = savedFor(entry)
-        if (saved == null) saves.save(savedSearchName(entry), entry) else startRename(saved)
+        if (savedFor(entry) == null) saves.save(savedSearchName(entry), entry) else startRename(entry)
     }
 
     fun finishRename(saved: SavedSearchEntry, name: String?) {
@@ -58,14 +58,14 @@ internal class RecentSearchSaving(
 
 @Composable
 internal fun rememberRecentSearchSaving(saves: RecentSearchSaves?): RecentSearchSaving? {
-    var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renamingHash by rememberSaveable { mutableStateOf<String?>(null) }
     val saved = saves?.saved.orEmpty()
-    val savedByHash = remember(saved) { saved.groupBy { it.search.queryHash } }
-    return saves?.let { RecentSearchSaving(it, savedByHash, renamingId, { entry -> renamingId = entry.id }, { renamingId = null }) }
+    val savedByReplay = remember(saved) { saved.asReversed().associateBy { it.search.replayIdentity() } }
+    return saves?.let { RecentSearchSaving(it, savedByReplay, renamingHash, { entry -> renamingHash = entry.queryHash }, { renamingHash = null }) }
 }
 
 internal fun RecentSearchSaving?.renaming(entry: RecentSearchEntry): SavedSearchEntry? =
-    this?.savedFor(entry)?.takeIf { it.id == renamingId }
+    this?.takeIf { it.renamingHash == entry.queryHash }?.savedFor(entry)
 
 @Composable
 internal fun SavedSearchNameField(saved: SavedSearchEntry, saving: RecentSearchSaving, style: TextStyle, modifier: Modifier) {
@@ -82,9 +82,9 @@ internal fun SaveSearchControl(entry: RecentSearchEntry, saving: RecentSearchSav
         }
         saved.id == saving.justSavedId -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Saved", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-            TextButton(onClick = { saving.startRename(saved) }) { Text("Rename") }
+            TextButton(onClick = { saving.startRename(entry) }) { Text("Rename") }
         }
-        else -> IconButton(onClick = { saving.startRename(saved) }) {
+        else -> IconButton(onClick = { saving.startRename(entry) }) {
             Icon(Icons.Default.Bookmark, "Rename ${saved.name}", tint = colors.primary)
         }
     }

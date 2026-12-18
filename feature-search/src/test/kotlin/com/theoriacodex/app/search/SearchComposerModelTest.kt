@@ -392,6 +392,8 @@ class SearchComposerModelTest {
             applied = state.query.applied.withIncludeTermsAsRequired(emptyList()),
         ))
         assertEquals(true, update(untagged, evening, listOf(evening)).onUpdate != null)
+        val pinned = morning.copy(search = shown.copy(query = untagged.query.applied, queryHash = "older"))
+        assertEquals(true, composerSavedSearches(untagged, listOf(pinned), { _, _ -> }, { _, _ -> }, {}, {}).isCurrent(pinned))
         val duplicate = update(state, evening, listOf(evening, morning))
         assertEquals("Morning", duplicate.conflict)
         assertEquals(null, duplicate.onUpdate)

@@ -36,6 +36,7 @@ data class TriageSeed(
     val filters: SearchVisibilityFilters,
     val lengthFilterActive: Boolean,
     val represents: Map<PostId, Set<PostId>> = emptyMap(),
+    val leavesSkippedUnfiled: Boolean = false,
     private val filterInRange: (posts: List<Post>, dateRange: DateRange.Between?, knownDurationMsByPostId: Map<PostId, Long>) -> List<Post>,
 ) {
     fun filter(posts: List<Post>, knownDurationMsByPostId: Map<PostId, Long>): List<Post> =

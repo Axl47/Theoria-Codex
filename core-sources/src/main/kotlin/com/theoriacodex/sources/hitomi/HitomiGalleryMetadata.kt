@@ -1,7 +1,6 @@
 package com.theoriacodex.sources.hitomi
 
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.encoding.decodePercentEncodedUtf8Strict
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.HITOMI_ARTIST_QUERY_PREFIX
 import com.theoriacodex.domain.model.PostTaxonomyTerm
@@ -10,7 +9,6 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.canonicalHitomiArtistIdentity
 import com.theoriacodex.sources.common.FacetNamespaces
 import com.theoriacodex.sources.common.asStringOrNull
-import java.net.URI
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -19,7 +17,6 @@ import java.util.Locale
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import com.theoriacodex.sources.common.parseEpochMs
-import com.theoriacodex.domain.encoding.percentEncode
 
 internal data class ParsedHitomiGallery(
     val id: Int,
@@ -65,45 +62,21 @@ private fun JsonObject.parseCreatorProfiles(): List<CreatorProfile> {
     return (get("artists") as? JsonArray)
         ?.mapNotNull { element ->
             val artist = element as? JsonObject ?: return@mapNotNull null
-            artist["artist"].asStringOrNull()?.let { name -> hitomiArtistProfile(name, artist.stringValue("url")) }
+            artist["artist"].asStringOrNull()?.let { name -> hitomiArtistProfile(name) }
         }
         .orEmpty()
         .distinctBy { creator -> creator.profileId }
 }
 
-internal fun hitomiArtistProfile(displayName: String, providerRelativeUrl: String? = null): CreatorProfile? {
+internal fun hitomiArtistProfile(displayName: String): CreatorProfile? {
     val identity = canonicalHitomiArtistIdentity(displayName) ?: return null
     return CreatorProfile(
         source = SourceKey.HITOMI,
         displayName = displayName.trim(),
         profileId = identity,
-        profileUrl = canonicalHitomiArtistUrl(artistIdentity = identity, providerRelativeUrl = providerRelativeUrl),
+        profileUrl = HitomiLinks.artistUrl(identity),
         uploadsQuery = "$HITOMI_ARTIST_QUERY_PREFIX$identity",
     )
-}
-
-private fun canonicalHitomiArtistUrl(
-    artistIdentity: String,
-    providerRelativeUrl: String?,
-): String {
-    providerRelativeUrl
-        ?.takeIf { value -> value.isSafeHitomiArtistPathFor(artistIdentity) }
-        ?.let { value -> return "https://hitomi.la$value" }
-    val encoded = artistIdentity.percentEncode()
-    return "https://hitomi.la/artist/$encoded-all.html"
-}
-
-private fun String.isSafeHitomiArtistPathFor(artistIdentity: String): Boolean {
-    if ('+' in this) return false
-    val parsed = runCatching { URI(this) }.getOrNull() ?: return false
-    if (parsed.isAbsolute || parsed.host != null || parsed.rawQuery != null || parsed.rawFragment != null) {
-        return false
-    }
-    val path = parsed.rawPath ?: return false
-    if (!path.startsWith("/artist/") || !path.endsWith("-all.html")) return false
-    val encodedSlug = path.removePrefix("/artist/").removeSuffix("-all.html")
-    val decodedSlug = decodePercentEncodedUtf8Strict(encodedSlug) ?: return false
-    return canonicalHitomiArtistIdentity(decodedSlug) == artistIdentity
 }
 
 private fun JsonObject.parseTaxonomy(): List<PostTaxonomyTerm> {
