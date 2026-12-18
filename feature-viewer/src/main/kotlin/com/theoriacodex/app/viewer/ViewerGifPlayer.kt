@@ -255,7 +255,11 @@ internal fun ViewerGifCompletePlayer(
 ) {
     val painted = renderer.painted
     SideEffect { if (painted) onPainted() }
-    val frames = rememberAnimatedFrames(renderer, durationMs = durationMs, controls = controls, events = events)
+    val endDrawn by remember(renderer, durationMs) { derivedStateOf { renderer.drawnTarget >= durationMs - 2 } }
+    val frames = rememberAnimatedFrames(
+        renderer, durationMs = durationMs, controls = controls, events = events,
+        availableUntilMs = viewerGifEndHeldUntilMs(durationMs, durationMs, wraps = controls.loopPlayback, endDrawn),
+    )
     AnimatedFramesPlayer(frames, controls, events, aspectRatio, modifier, preview = preview) {
         ViewerGifMainCanvas(renderer, { frames.positionMs }, Modifier.fillMaxSize().then(mediaModifier))
     }
@@ -303,10 +307,11 @@ private fun viewerGifFinalDrawn(renderer: ViewerGifFrameRenderer, timeline: View
     return finalDrawn || endDrawn
 }
 
-private fun viewerGifPlayableUntilMs(timeline: ViewerGifTimeline, loop: Boolean, endDrawn: Boolean, finalDrawn: Boolean): Long {
-    val wraps = loop && (finalDrawn || !timeline.settled)
-    return if (wraps || endDrawn) timeline.playableUntilMs else minOf(timeline.playableUntilMs, timeline.durationMs - 1)
-}
+private fun viewerGifPlayableUntilMs(timeline: ViewerGifTimeline, loop: Boolean, endDrawn: Boolean, finalDrawn: Boolean): Long =
+    viewerGifEndHeldUntilMs(timeline.playableUntilMs, timeline.durationMs, wraps = loop && (finalDrawn || !timeline.settled), endDrawn)
+
+private fun viewerGifEndHeldUntilMs(playableUntilMs: Long, durationMs: Long, wraps: Boolean, endDrawn: Boolean): Long =
+    if (wraps || endDrawn) playableUntilMs else minOf(playableUntilMs, durationMs - 1)
 
 @Composable
 private fun ViewerGifMoviePreview(movie: Movie, positionMs: Long) =

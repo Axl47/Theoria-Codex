@@ -75,6 +75,31 @@ class ViewerGifPlayerDeviceTest {
     }
 
     @Test
+    fun aCompleteFilePlayOnceGifFinishesOnceAndOnItsLastFrame_adr_0238() {
+        val frames = List(3) { index -> FixtureFrame(0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE) { index.toByte() }, delayCentiseconds = 30) }
+        file.writeBytes(FixtureGif(SIDE, SIDE, frames, globalPalette = intArrayOf(0x00FF00, 0xFF0000, 0x0000FF)).encode())
+        val completions = AtomicInteger()
+
+        compose.mainClock.autoAdvance = false
+        play(loop = false) { completions.incrementAndGet() }
+
+        val deadline = SystemClock.uptimeMillis() + WAIT_MS
+        while (completions.get() == 0) {
+            assertTrue("the GIF never completed", SystemClock.uptimeMillis() < deadline)
+            step()
+        }
+        assertEquals(0xFF0000FF.toInt(), centre())
+        repeat(SETTLE_FRAMES) { step() }
+        assertEquals(1, completions.get())
+    }
+
+    private fun step() {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        SystemClock.sleep(FRAME_MS)
+    }
+
+    @Test
     fun aPlayOnceGifOnTheLastResortPlayerIsNotFinishedByPausingRestartingOrLoopingIt_adr_0238() {
         val frames = List(TOO_MANY_FRAMES) { index ->
             FixtureFrame(0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE) { (index % 2).toByte() }, delayCentiseconds = 10)
@@ -127,6 +152,8 @@ class ViewerGifPlayerDeviceTest {
         const val TOO_MANY_FRAMES = 50_001
         const val WAIT_MS = 30_000L
         const val SETTLE_MS = 500L
+        const val SETTLE_FRAMES = 60
+        const val FRAME_MS = 16L
         const val SAMPLES = 8
         const val SAMPLE_GAP_MS = 70L
         val COLOURS = intArrayOf(0x00FF00, 0xFF0000)

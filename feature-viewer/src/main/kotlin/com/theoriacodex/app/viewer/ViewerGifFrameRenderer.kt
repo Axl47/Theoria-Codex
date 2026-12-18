@@ -36,6 +36,8 @@ internal class ViewerGifFrameRenderer(
     val painted by derivedStateOf { frame != null }
     var drawnFrame by mutableIntStateOf(-1)
         private set
+    var drawnTarget by mutableIntStateOf(-1)
+        private set
 
     private val requested = AtomicLong(-1L)
     private val scheduled = AtomicBoolean(false)
@@ -82,7 +84,7 @@ internal class ViewerGifFrameRenderer(
             return
         }
         renderedFrame = frame
-        mainHandler.post { publish(target, drawn) }
+        mainHandler.post { publish(target, drawn, frame) }
     }
 
     private fun newBuffer(): Bitmap? {
@@ -91,13 +93,14 @@ internal class ViewerGifFrameRenderer(
         return Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     }
 
-    private fun publish(bitmap: Bitmap, drawn: Int) {
+    private fun publish(bitmap: Bitmap, drawn: Int, asked: Int) {
         if (closed) return
         val previous = shown
         shown = bitmap
         val image = bitmap.asImageBitmap()
         frame = image
         drawnFrame = drawn
+        drawnTarget = asked
         writer?.publish(drawn, decoder?.partial?.invoke() == true)
         gifRenderThread.execute { if (previous != null) spare = previous; schedule() }
     }
