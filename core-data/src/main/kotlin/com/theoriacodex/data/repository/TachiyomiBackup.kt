@@ -47,10 +47,11 @@ internal fun decodeTachiyomiBackup(bytes: ByteArray, now: Long): TachiyomiImport
     val shelves = (mangaCategories.values + animeCategories.values + legacyAnimeCategories.values).distinct()
     require(series.isNotEmpty()) { "This backup has no series to import." }
     validateBackupSeries(series)
-    val listed = (backup.repos + backup.animeRepos).filter { it.url.trim().startsWith("https://") && it.signingKey.isNotBlank() }
+    val listed = (backup.repos + backup.animeRepos + backup.aniyomiRepos + backup.aniyomiAnimeRepos).filter { it.url.trim().startsWith("https://") && it.signingKey.isNotBlank() }
         .distinctBy { storedRepoAddress(it.url) }
     val repos = listed.map { ExtensionRepo(it.url.trim(), it.name.trim().ifBlank { it.url.trim() }, it.signingKey.trim()) }
-    val names = backup.sources.named(SeriesKind.MANGA) + backup.animeSources.named(SeriesKind.ANIME)
+    val names = backup.sources.named(SeriesKind.MANGA) +
+        (backup.animeSources + backup.aniyomiAnimeSources).named(SeriesKind.ANIME)
     return TachiyomiImport(series, repos, names, shelves)
 }
 
@@ -155,7 +156,10 @@ private class TachiyomiBackup(
     @ProtoNumber(3) val aniyomiAnime: List<TachiyomiSeries> = emptyList(),
     @ProtoNumber(4) val aniyomiAnimeCategories: List<TachiyomiCategory> = emptyList(),
     @ProtoNumber(101) val sources: List<TachiyomiSource> = emptyList(),
+    @ProtoNumber(103) val aniyomiAnimeSources: List<TachiyomiSource> = emptyList(),
     @ProtoNumber(106) val repos: List<TachiyomiRepo> = emptyList(),
+    @ProtoNumber(107) val aniyomiAnimeRepos: List<TachiyomiRepo> = emptyList(),
+    @ProtoNumber(108) val aniyomiRepos: List<TachiyomiRepo> = emptyList(),
     @ProtoNumber(501) val anime: List<TachiyomiSeries> = emptyList(),
     @ProtoNumber(502) val animeCategories: List<TachiyomiCategory> = emptyList(),
     @ProtoNumber(503) val animeSources: List<TachiyomiSource> = emptyList(),
