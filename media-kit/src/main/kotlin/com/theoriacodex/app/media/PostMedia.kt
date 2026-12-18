@@ -126,7 +126,7 @@ fun postMotion(post: Post): PostMotion? {
 
 fun HostOutageTracker.holdsMotion(post: Post): Boolean =
     isSiteRateLimited(post.id.source.referer()) ||
-        postPreviewImageCandidate(post)?.let { isRateLimited(it.url) } == true ||
+        postStillImageCandidate(post)?.let { isRateLimited(it.url) } == true ||
         (postMotion(post) as? PostMotion.Video)?.let { isRateLimited(it.location) } == true
 
 val Post.fileComesFromDetails: Boolean
