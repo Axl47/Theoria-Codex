@@ -47,14 +47,16 @@ data class RepoListing(
     val offers: List<RepoExtension> = extensions,
 )
 
-interface ExtensionRepos {
-    val changes: Flow<Unit> get() = emptyFlow()
-
+interface ExtensionRepoList {
     suspend fun repos(): List<ExtensionRepo>
 
-    suspend fun add(repos: List<NewExtensionRepo>): Map<String, String>
-
     suspend fun restore(repos: List<ExtensionRepo>): Map<String, String>
+}
+
+interface ExtensionRepos : ExtensionRepoList {
+    val changes: Flow<Unit> get() = emptyFlow()
+
+    suspend fun add(repos: List<NewExtensionRepo>): Map<String, String>
 
     suspend fun remove(url: String)
 

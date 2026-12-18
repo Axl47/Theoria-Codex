@@ -1,12 +1,10 @@
 package com.theoriacodex.app.creator
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.ui.components.MoreLessText
 import com.theoriacodex.app.ui.components.SourceImage
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.tags.compactTagCount
@@ -42,7 +41,6 @@ import java.util.Locale
 
 private val AVATAR_SIZE = 48.dp
 internal val COMPACT_AVATAR_SIZE = 32.dp
-private const val BIO_COLLAPSED_LINES = 3
 
 internal data class AccountHeaderText(val stats: String, val secondary: String?) {
     val line: String get() = listOfNotNull(stats, secondary).joinToString(" · ")
@@ -114,13 +112,7 @@ internal fun AccountHeader(
 @Composable
 internal fun AccountBio(bio: String) {
     var expanded by rememberSaveable(bio) { mutableStateOf(false) }
-    Text(
-        bio,
-        style = MaterialTheme.typography.bodyMedium,
-        maxLines = if (expanded) Int.MAX_VALUE else BIO_COLLAPSED_LINES,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
-    )
+    MoreLessText(bio, expanded, onToggle = { expanded = !expanded })
 }
 
 @Composable

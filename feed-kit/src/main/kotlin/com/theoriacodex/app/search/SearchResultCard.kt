@@ -263,7 +263,7 @@ private class SearchCardMediaGeometry {
 }
 
 @Stable
-private class SearchCardResolution(private val postId: PostId, private val onResolved: () -> Unit) {
+internal class SearchCardResolution(private val postId: PostId, private val onResolved: () -> Unit) {
     var resolvedPost by mutableStateOf<Post?>(null)
         private set
     var pending by mutableStateOf(false)
@@ -293,8 +293,10 @@ private class SearchCardResolution(private val postId: PostId, private val onRes
         failedRef: ImageRef,
         recoverPostMedia: (suspend (Post, ImageRef) -> Post?)?,
     ): Boolean {
-        val recovered = runCatchingPreservingCancellation { recoverPostMedia?.invoke(current, failedRef) }.getOrNull()
-        if (recovered == null || recovered == current) return false
+        val shown = resolvedPost
+        val base = shown ?: current
+        val recovered = runCatchingPreservingCancellation { recoverPostMedia?.invoke(base, failedRef) }.getOrNull()
+        if (resolvedPost !== shown || recovered == null || recovered == base) return false
         resolvedPost = recovered
         return true
     }
@@ -442,7 +444,7 @@ private fun CardVideoLookupEffect(
 ) {
     val scope = rememberCoroutineScope()
     val currentResolvePostById by rememberUpdatedState(resolvePostById)
-    LaunchedEffect(post.id, videoRef?.url, videoRef?.localPath, resolvePostById != null, playbackActive) {
+    LaunchedEffect(post.id, videoRef?.url, videoRef?.localPath, resolvePostById != null, playbackActive, post.fileComesFromDetails) {
         if (playbackActive && videoRef == null && resolution.resolvedPost == null && post.fileComesFromDetails) {
             resolution.requestPreview(scope, currentResolvePostById)
         }

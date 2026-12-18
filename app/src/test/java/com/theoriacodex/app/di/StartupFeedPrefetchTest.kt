@@ -304,7 +304,7 @@ class StartupFeedPrefetchTest {
         activity.intent = link
         assertFalse(isStartupFeedHostActivity(activity, null))
         val state = Bundle()
-        IncomingDeliveries().apply { receive(link); save(state) }
+        IncomingDeliveries {}.apply { receive(link); save(state) }
         activity.intent = Intent()
         assertFalse(isStartupFeedHostActivity(activity, state))
         assertFalse(isStartupFeedHostActivity(activity, Bundle()))

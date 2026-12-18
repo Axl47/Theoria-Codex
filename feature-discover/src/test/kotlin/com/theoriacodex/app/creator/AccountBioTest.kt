@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
@@ -36,5 +37,24 @@ class AccountBioTest {
         restoration.emulateSavedInstanceStateRestore()
 
         assertEquals(expanded, bioHeight())
+    }
+
+    @Test
+    fun `a long bio offers More, then Less once expanded`() {
+        compose.setContent { MaterialTheme { AccountBio(bio) } }
+        compose.onNodeWithText("More").assertExists()
+
+        compose.onNodeWithText(bio).performClick()
+
+        compose.onNodeWithText("Less").assertExists()
+        compose.onNodeWithText("More").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a bio that fits offers neither More nor a click`() {
+        compose.setContent { MaterialTheme { AccountBio("Short bio") } }
+
+        compose.onNodeWithText("More").assertDoesNotExist()
+        compose.onNodeWithText("Short bio").assertIsNotEnabled()
     }
 }
