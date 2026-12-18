@@ -82,7 +82,7 @@ internal class SpoolLease internal constructor(
         }
     }
 
-    internal fun close() = consumer.close()
+    internal fun withdraw() = consumer.close()
 
     suspend fun discard(view: SpoolView) = discarder(entry, view.transferId)
 
@@ -189,7 +189,10 @@ internal class SpoolEntry(
         while (true) {
             val old = state.value
             val (next, result) = change(old)
-            if (state.compareAndSet(old, next)) return next to result
+            if (state.compareAndSet(old, next)) {
+                if (old.outcome == null && next.outcome != null) leases.value.forEach(SpoolLease::withdraw)
+                return next to result
+            }
         }
     }
 

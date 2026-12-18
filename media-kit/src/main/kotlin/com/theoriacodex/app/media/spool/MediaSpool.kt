@@ -155,6 +155,7 @@ internal class MediaSpool(
             doomed = doomed.size,
             retentionIdle = pendingSettles.get() == 0 && !retentionRunning && !retentionNeeded,
             activeClears = activeClears.size,
+            roles = synchronized(transfers) { transfers.mapValues { (_, transfer) -> transfer.role } },
         )
     }
 
@@ -320,6 +321,7 @@ internal class MediaSpool(
         val lease = SpoolLease(entry, waiter.consumer, waiter.hold, origin, waiter.look, ::discard)
         entry.update(SpoolState::attach)
         entry.leases.update { it + lease }
+        if (entry.state.value.outcome != null) lease.withdraw()
         waiter.attached.set(lease)
         if (!waiter.look) entry.lastUsed = clock()
         entry.updateConnections()
@@ -334,7 +336,7 @@ internal class MediaSpool(
         var dropStaleParts = false
         val burial = locked(SpoolLockSite.DETACH) {
             val idle = entry.leases.updateAndGet { it - lease }.isEmpty()
-            lease.close()
+            lease.withdraw()
             val discarding = ops[entry.key]?.let { it.kind == KeyOpKind.DISCARD && it.entry === entry } == true
             if (idle && entries[entry.key] === entry && !discarding) {
                 dropStaleParts = leaveLocked(entry)
@@ -698,6 +700,7 @@ internal class SpoolAudit(
     val doomed: Int,
     val retentionIdle: Boolean,
     val activeClears: Int,
+    val roles: Map<String, AdmissionRole?>,
 )
 
 internal enum class SpoolLockSite { ATTACH, DETACH, DISCARD, RETAIN, CURRENT, CLEAR, KEY, SEED, DRAIN, FENCE, DROP, AUDIT, KNOWN }
