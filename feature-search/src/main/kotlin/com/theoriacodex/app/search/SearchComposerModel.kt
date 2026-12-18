@@ -11,7 +11,9 @@ import com.theoriacodex.app.tags.TagChipState
 import com.theoriacodex.app.tags.TagTapEffect
 import com.theoriacodex.app.tags.tagTapEffect
 import com.theoriacodex.data.repository.FavoriteTagEntry
+import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.SavedSearchEntry
+import com.theoriacodex.data.repository.replaysAs
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
@@ -73,14 +75,14 @@ internal fun savedGroupTapLabel(label: String, state: TagChipState): String =
 
 internal class ComposerSavedSearches(
     val entries: List<SavedSearchEntry> = emptyList(),
-    private val currentQueryHash: String? = null,
+    private val current: RecentSearchEntry? = null,
     val onOpen: (SavedSearchEntry) -> Unit = {},
     val action: ComposerSavedSearchAction? = null,
     val onManage: () -> Unit = {},
     val onPlay: ((SavedSearchEntry) -> Unit)? = null,
 ) {
 
-    fun isCurrent(entry: SavedSearchEntry): Boolean = currentQueryHash != null && entry.search.queryHash == currentQueryHash
+    fun isCurrent(entry: SavedSearchEntry): Boolean = current != null && entry.search.replaysAs(current)
 }
 
 internal sealed interface ComposerSavedSearchAction {

@@ -240,6 +240,7 @@ private fun CodexDetailContent(
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
+    val newPosts = rememberCollectionNewPostsSeen(shell.data, codexId)
     CodexDetailScreen(
         codexId = codexId,
         codexName = state.codex?.name,
@@ -249,7 +250,8 @@ private fun CodexDetailContent(
             onTopUpOffline = { shell.transfers.offline.makeAvailableOffline(codexId) },
         ),
         customHeader = virtualUi?.header,
-        onNewPostsSeen = newPostsSeenHandler(shell.data, codexId),
+        onNewPostsSeen = newPosts?.onSeen,
+        unreadPostIds = remember(newPosts, state.posts) { newPosts?.among(state.posts).orEmpty() },
         likedPostIds = state.likedPostIds,
         newPostIds = state.newPostIds,
         onToggleLike = liveOwner?.let { owner ->

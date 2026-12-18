@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.app.codex.LocalNewCodexOpener
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -115,6 +116,9 @@ private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remembe
         mediaLookup = shell.sources.registry::mediaLookupSources,
         quality = { shell.data.settingsRepository.observeSettings().first().viewer.videoQuality },
         capture = { shell.appContext.videoPlaybackInfrastructureOrNull()?.captureFeedPress() },
+        savedPages = { id ->
+            RecentPostSection.entries.mapNotNull { shell.data.readingPositions.get(id, it)?.mediaNumber?.minus(1) }
+        },
         scope = shell.scope,
     )::onPress
 }
