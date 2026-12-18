@@ -4,9 +4,9 @@ import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.GroupFollowChange
 import com.theoriacodex.data.repository.RemovedFollows
 import com.theoriacodex.data.repository.creatorGroupKey
-import com.theoriacodex.data.repository.unitNewCount
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.membersOf
+import com.theoriacodex.data.repository.unitNewCount
 import com.theoriacodex.domain.model.CreatorProfile
 
 internal sealed interface FollowedCreatorRow {

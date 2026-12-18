@@ -337,7 +337,7 @@ class SearchCoordinator(
 
     private suspend fun retrySingleSource(base: SearchContinuation, source: SourceKey): SearchPageResult = runCatchingExceptionsPreservingCancellation {
         val page = fetchSource(base, source, timeoutMs = SINGLE_SOURCE_RETRY_TIMEOUT_MS)
-        SearchPageResult.Success(base.executionKey, page.items, page.statuses, base.accept(page, setOf(source)), page.folded)
+        SearchPageResult.Success(base.executionKey, page.items, page.statuses, base.accept(page, setOf(source)))
     }.getOrElse { error ->
         SearchPageResult.Failure(base.executionKey, listOf(sourceFailureStatus(source, error)),
             error.message ?: "Could not retry source")
@@ -398,7 +398,7 @@ class SearchCoordinator(
             return SearchPageResult.Success(continuation.executionKey, emptyList(), emptyList(), continuation.ended())
         }
         val page = fetchSource(continuation, source)
-        return SearchPageResult.Success(continuation.executionKey, page.items, page.statuses, continuation.accept(page, setOf(source)), page.folded)
+        return SearchPageResult.Success(continuation.executionKey, page.items, page.statuses, continuation.accept(page, setOf(source)))
     }
 
     private suspend fun fetchSource(

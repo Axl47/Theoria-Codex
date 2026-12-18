@@ -28,7 +28,9 @@ class FoldRecordInvariantTest {
             val page = rest.take(random.nextInt(1, rest.size + 1))
             rest = rest.drop(page.size)
             val answer = page.groupedByFile()
+            val folded = groups.folded.map { it.id }.toSet()
             groups = (groups.kept + groups.folded + answer.kept + answer.folded).groupedByFile()
+            assertTrue("a folded post never comes back as a card", groups.kept.none { it.id in folded })
         }
         return groups
     }
@@ -75,13 +77,19 @@ class FoldRecordInvariantTest {
             val random = Random(seed)
             val pictures = List(random.nextInt(1, 4)) { random.nextLong() }
             val loaded = (0 until random.nextInt(1, 16)).map { index ->
-                val picture = pictures.getOrNull(random.nextInt(pictures.size + 1))?.let { it xor (1L shl random.nextInt(64)) }
+                val picture = pictures.getOrNull(random.nextInt(pictures.size + 1))?.let { it xor CHAIN[random.nextInt(CHAIN.size)] }
                 post("p$index", null, picture)
             }
             val parts = loaded.shuffled(random).partition { random.nextBoolean() }.toList()
             val branches = parts.map { it.loadedInPages(random) }
             parts.zip(branches).forEach { (part, branch) -> assertCovers(seed, part, branch) }
-            assertCovers(seed, loaded, (branches.flatMap { it.kept }.shuffled(random) + branches.flatMap { it.folded }).groupedByFile())
+            val merged = (branches.flatMap { it.kept }.shuffled(random) + branches.flatMap { it.folded }).groupedByFile()
+            assertCovers(seed, loaded, merged)
+            assertTrue("seed $seed: a folded post never comes back as a card", merged.kept.none { post -> branches.any { post in it.folded } })
         }
+    }
+
+    private companion object {
+        val CHAIN = listOf(0L, 0x3L, 0x0FL, 0x3FL, 0xFFL)
     }
 }

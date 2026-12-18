@@ -26,15 +26,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 data class SavedSearchBranch(
     val entry: SavedSearchEntry,
-    val parts: List<SavedSearchQueryBranch> = emptyList(),
+    val part: SavedSearchQueryBranch? = null,
     val requestError: String? = null,
 ) : LiveCodexBranch {
     override val id get() = entry.id
-    private val files by lazy { (parts.flatMap { it.posts } + parts.flatMap { it.folded }).groupedByFile() }
-    override val posts get() = files.kept
-    override val folded get() = files.folded
-    override val canLoadMore get() = requestError == null && parts.any { it.canLoadMore }
-    override val error get() = requestError ?: parts.mapNotNull { it.error }.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    override val posts get() = part?.posts.orEmpty()
+    override val folded get() = part?.folded.orEmpty()
+    override val canLoadMore get() = requestError == null && part?.canLoadMore == true
+    override val error get() = requestError ?: part?.error
 }
 
 data class SavedSearchQueryBranch(
@@ -71,13 +70,11 @@ class SavedSearchFeedLoader(
     suspend fun load(branch: SavedSearchBranch, retry: Boolean): SavedSearchBranch = withContext(dispatcher) {
         runCatchingExceptionsPreservingCancellation {
             withTimeoutOrNull(15_000L) {
-                val parts = branch.parts.ifEmpty { plans(branch.entry) }
-                branch.copy(parts = parts.mapConcurrent(concurrency = 2) { part ->
-                    when {
-                        retry && (part.error != null || branch.requestError != null) -> retry(part)
-                        !retry && (!part.started || part.canLoadMore) -> advance(part)
-                        else -> part
-                    }
+                val part = branch.part ?: plan(branch.entry)
+                branch.copy(part = when {
+                    retry && (part.error != null || branch.requestError != null) -> retry(part)
+                    !retry && (!part.started || part.canLoadMore) -> advance(part)
+                    else -> part
                 }, requestError = null)
             } ?: branch.copy(requestError = "Saved search timed out")
         }.getOrElse { error ->
@@ -85,12 +82,12 @@ class SavedSearchFeedLoader(
         }
     }
 
-    private fun plans(entry: SavedSearchEntry): List<SavedSearchQueryBranch> {
+    private fun plan(entry: SavedSearchEntry): SavedSearchQueryBranch {
         val search = entry.newestFirst().search
-        return listOf(SavedSearchQueryBranch(search.query,
+        return SavedSearchQueryBranch(search.query,
             if (search.kind == RecentSearchKind.MULTI_SEARCH) SearchSourceScope.fromSources(search.sources)
             else SearchSourceScope.fromQuery(search.query),
-        ))
+        )
     }
 
     private suspend fun advance(part: SavedSearchQueryBranch): SavedSearchQueryBranch {

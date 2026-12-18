@@ -111,6 +111,19 @@ class DistinctByFileTest {
     }
 
     @Test
+    fun `a copy found through another copy's picture folds into the same card (ADR 0248)`() {
+        val card = post(SourceKey.DANBOORU, "1", picture = PICTURE)
+        val near = post(SourceKey.GELBOORU, "2", picture = PICTURE xor 0x0FL)
+        val chained = post(SourceKey.PIXIV, "3", picture = PICTURE xor 0xFFL)
+
+        val groups = listOf(card, near, chained).groupedByFile()
+
+        assertEquals(listOf(card.id), groups.kept.map { it.id })
+        assertEquals(setOf(near.id, chained.id), groups.copies[card.id])
+        assertEquals(listOf(near, chained), groups.folded)
+    }
+
+    @Test
     fun `a Paheal post whose hash comes from its file address folds into the same file on rule34 (ADR 0006)`() {
         val file = ImageRef(url = "https://r34i.paheal-cdn.net/01/23/$HASH_A", localPath = null, mime = "image/png")
         val paheal = post(SourceKey.RULE34PAHEAL, "7242058").copy(full = file).let { it.copy(contentHash = it.fileHash) }
