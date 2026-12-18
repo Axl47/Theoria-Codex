@@ -9,6 +9,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import androidx.core.net.toUri
 import java.io.File
 import java.io.FileOutputStream
+import com.theoriacodex.app.viewer.AnimationDownloadTimedOut
 import com.theoriacodex.app.viewer.EpisodeClipException
 import com.theoriacodex.app.viewer.EpisodeClipRange
 import com.theoriacodex.app.viewer.label
@@ -106,10 +107,7 @@ internal class AndroidPostDownloadBackend(
             if (request.untrackedPreparation) throw DownloadPreparationException(
                 "An older animation save was interrupted. Check saved videos before starting a new download.")
             context.animationExportNetworkBlock(settings)?.let { throw DownloadPreparationException(it) }
-            exportAnimation(post, request.marker).getOrElse {
-                if (it is CancellationException) throw it
-                throw DownloadPreparationException("Could not export this animation. Try again.")
-            }
+            exportAnimation(post, request.marker).getOrElse { throw animationExportFailure(it) }
             return PreparedPostDownload.Saved
         }
         if (request.selectedMedia == null) {
@@ -117,6 +115,12 @@ internal class AndroidPostDownloadBackend(
             if (pages.isNotEmpty()) return PreparedPostDownload.Gallery(pages)
         }
         return PreparedPostDownload.Transfer { enqueueResolved(request, post, settings) }
+    }
+
+    private fun animationExportFailure(error: Throwable): Throwable = when (error) {
+        is CancellationException -> error
+        is AnimationDownloadTimedOut -> DownloadPreparationException("The animation stopped downloading.")
+        else -> DownloadPreparationException("Could not export this animation. Try again.")
     }
 
     private suspend fun prepareClip(request: PostDownloadRequest, clip: EpisodeClipRequest): PreparedPostDownload {
@@ -157,7 +161,7 @@ internal class AndroidPostDownloadBackend(
             page.copy(media = post.downloadablePages.getOrNull(page.pageIndex)
                 ?: throw DownloadPreparationException("This gallery page is no longer available."))
         }
-        return PostDownloadService.enqueuePostDownloadId(context, post, selected, settings, request.marker) { appLockOn(context) }
+        return PostDownloadService.enqueuePostDownloadId(context, post, selected, settings, request.marker)
     }
 
     override suspend fun findTransfer(marker: String): Long? = withContext(Dispatchers.IO) {

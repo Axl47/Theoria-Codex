@@ -43,6 +43,9 @@ import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import coil.Coil
+import androidx.test.core.app.ApplicationProvider
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.Bitmap
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -159,6 +162,38 @@ class ViewerVerticalGalleryTest {
         compose.waitForIdle()
         assertTrue(actions.any { it is ViewerAction.Dismiss })
         assertTrue(page.fetchSemanticsNode().positionInRoot.y > top)
+    }
+
+    @Test fun `a vertical gallery page that only shows the post's preview tells the Viewer so (ADR 0178)`() {
+        val remote = gallery.copy(
+            preview = ImageRef(url = "https://e.test/thumb.jpg", localPath = null, mime = "image/jpeg"),
+            full = null,
+            media = (1..2).map { ImageRef(url = "https://e.test/page-$it.jpg", localPath = null, mime = "image/jpeg") },
+        )
+        val image = BitmapDrawable(
+            ApplicationProvider.getApplicationContext<Application>().resources,
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
+        )
+        installDrawableLoader { url -> if (url.endsWith("thumb.jpg")) image else error("No page in tests: $url") }
+        val remoteState = ViewerTestState(createViewerUiState(ViewerSessionIdentity("vertical"), listOf(remote)))
+        val seen = mutableListOf<ViewerAction>()
+        compose.setContent {
+            MaterialTheme {
+                ViewerScreen(
+                    uiState = remoteState.value,
+                    chrome = remoteState.chrome,
+                    host = ViewerScreenHost(onAction = { action -> seen += action; remoteState.onAction(action) }),
+                    config = ViewerScreenConfig(galleryReadingModes = mapOf(remote.id to GalleryReadingMode.VERTICAL)),
+                )
+            }
+        }
+
+        compose.runOnIdle {
+            val ready = seen.filterIsInstance<ViewerAction.MediaReady>()
+                .filter { it.key == ViewerMediaKey(remote.id, 0) && it.ready }
+            assertTrue(ready.isNotEmpty())
+            assertTrue(ready.all { it.previewFallback })
+        }
     }
 
     @Test fun `a page that fails to load in a vertical gallery is reported to the Viewer`() {

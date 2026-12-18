@@ -31,11 +31,11 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 1. A repo is added with the signing key its index names. Installing from it verifies the APK, moves it into the
    private folder and turns the extension on (`ExtensionCatalog.installFrom`).
 2. The first lookup of a source loads only the extension recorded as offering it (`ExtensionChoices.owners`) from a
-   verified read-only copy (`ExtensionLoader`), and `ExtensionRegistry` publishes one complete offer. A package
-   change (`watchPackages`) lists the device again, and a changed offer reloads the Series tab and Extensions page.
+   verified read-only copy (`ExtensionLoader`), and `ExtensionRegistry` publishes one complete offer. A change to an
+   extension's package (`watchPackages`) relists the device; a changed offer reloads the Series tab and Extensions page.
 3. The Series tab and page call sources through `ExtensionCalls.calling`; a refresh stores the entries it lists
    (`storeEntries`). Covers and pages are tagged addresses the app's media client answers through the source.
-   A genre on the series page opens that source's results above it, so Back returns there.
+   A genre on the series page, or a source in the tab's search, opens that source's results above it.
 4. Opening an entry builds a session over the stored entries (`SeriesReader.session`). Each open asks
    `SeriesReader.resolve` for fresh pages or streams, or reads the offline copy, and progress comes back through
    `SeriesReader.record`.
@@ -64,8 +64,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   listed file's package, signer, version and length. Only debug builds also load pushed APK files.
   [0063](../adr/0063-extension-repos-and-install.md) [0189](../adr/0189-extension-host-wiring.md)
 - Extension choices and settings, installed APKs, the image key and the download queue are never backed up or
-  transferred; of these, a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md)
-  [0061](../adr/0061-extension-preferences-storage.md)
+  transferred; of these, a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md) [0061](../adr/0061-extension-preferences-storage.md)
+  A change to them is written even if its page closes first; a failed write changes nothing and says "Change not saved". [0319](../adr/0319-extension-settings-writes.md)
 - Saved reading languages set the defaults of extensions turned on afterwards; ones already on keep theirs, without being loaded. [0310](../adr/0310-saved-reading-languages.md)
 - Nothing loads at startup. A lookup loads only the source's recorded owner; only an unknown source, or one its
   owner no longer offers, loads every extension that is on, an image lookup never does, and the offer changes only
@@ -90,7 +90,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - An extension's error text is never shown, except `UnsupportedEntriesException`, which is written for the user and
   offers no Retry. [0161](../adr/0161-series-page-refresh.md) [0162](../adr/0162-series-source-listing-and-filters.md)
 - `extensionClient` shares the app's connection pool and IPv4/IPv6 handling but keeps Mihon's timeouts, user agent and
-  interceptors, the browser's cookies and its own queue; a challenge a hidden pass cannot clear is never an answer: it
+  interceptors (plus the rate-limit refusal, [0050](../adr/0050-source-host-outages-and-challenges.md)), the browser's cookies and its own queue; a challenge a hidden pass cannot clear is never an answer: it
   is recorded as an outage for the browser check. [0057](../adr/0057-extension-challenge-handling.md)
 
 ### Media
@@ -225,7 +225,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   `extension-host/src/main/kotlin/uy/kohesive/injekt/`: `HttpSource`, `AnimeHttpSource`, `CloudflareInterceptor`,
   `sourceId`, `Preference`, `Injekt`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/`: `ExtensionChoices.owners`, `ExtensionRepos`,
-  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`
+  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`, `missingChapters`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/links/`: `TheoriaShareLinks`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `SeriesRepository`, `checkFollowed`, `checkVerdict`,
   `checkWait`, `SeriesCheckFacts`, `chapterArrivals`, `carryProgress`, `readingChapters`, `SeriesShelfRepository`,

@@ -367,6 +367,5 @@ fun emptySearchQuery(mode: QueryMode = QueryMode.Unified): Query {
         excludeTerms = emptyList(),
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
     )
 }

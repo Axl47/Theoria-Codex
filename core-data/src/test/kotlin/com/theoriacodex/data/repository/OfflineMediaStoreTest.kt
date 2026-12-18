@@ -90,13 +90,33 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
             }
             override fun syncDirectory(directory: File) {
                 super.syncDirectory(directory)
-                events += "sync folder holding ${File(directory, "manifest.json").isFile}"
+                events += if (directory.name.startsWith(".pending-")) "sync staging folder" else "sync folder holding ${File(directory, "manifest.json").isFile}"
             }
         }
         val post = gallery()
         OfflineMediaStore(tempDir("synced-manifest"), Dispatchers.IO, OfflineManifest.serializer(), operations)
             .save(post, post.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null }
-        assertEquals(listOf("sync manifest.pending", "move manifest.json", "sync folder holding true"), events)
+        assertEquals(
+            listOf(
+                "sync staging folder", "sync manifest.pending", "move manifest.json", "sync folder holding true", "move $OFFLINE_CATALOG_INDEX",
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun `every page and companion of a copy is on disk before the copy is promoted (ADR 0022)`() = runTest {
+        val operations = RecordingFileOperations()
+        val post = gallery()
+        OfflineMediaStore(tempDir("synced-pages"), Dispatchers.IO, OfflineManifest.serializer(), operations).save(post, post.media, "codex:a") { ref, file ->
+            file.writeText(ref.url!!)
+            File(file.parentFile, "${file.name}.json").writeText("timing ${ref.url}")
+            null
+        }
+
+        val beforePromotion = operations.beforeManifest()
+        assertEquals(listOf("sync 0.part", "sync 0.part.json", "sync 1.part", "sync 1.part.json"), beforePromotion.dropLast(1).sorted())
+        assertEquals("sync folder .pending", beforePromotion.last())
     }
 
     @Test
@@ -157,7 +177,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         val post = gallery()
         val store = OfflineMediaStore(directory)
         val completed = store.save(post, post.media, "codex:a") { ref, file -> file.writeText(ref.url!!); null }
-        assertEquals(directory.walkTopDown().filter(File::isFile).sumOf(File::length), store.snapshot.value!!.bytes)
+        assertEquals(directory.walkTopDown().filter { it.isFile && it.name != OFFLINE_CATALOG_INDEX }.sumOf(File::length), store.snapshot.value!!.bytes)
         assertEquals(2, completed.media.size)
         assertEquals(completed.media.first(), completed.full)
         assertTrue(completed.media.all { File(it.localPath!!).readText() == it.url })
@@ -168,7 +188,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         assertEquals(completed, restored.find(post.id))
         assertEquals(mapOf("codex:a" to setOf(post.id), "codex:b" to setOf(post.id)), restored.snapshot.value!!.postsByOwner)
         assertEquals(2, restored.snapshot.value!!.mediaCount)
-        assertEquals(directory.walkTopDown().filter(File::isFile).sumOf(File::length), restored.snapshot.value!!.bytes)
+        assertEquals(directory.walkTopDown().filter { it.isFile && it.name != OFFLINE_CATALOG_INDEX }.sumOf(File::length), restored.snapshot.value!!.bytes)
 
         restored.removeOwner("codex:a")
         assertNotNull(restored.find(post.id))
@@ -212,7 +232,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         val directory = tempDir("stopped-delete")
         val post = gallery()
         OfflineMediaStore(directory).save(post, post.media, "codex:a") { _, file -> file.writeText("bytes"); null }
-        val folder = directory.listFiles().orEmpty().single()
+        val folder = directory.listFiles().orEmpty().single(File::isDirectory)
         val generation = folder.listFiles().orEmpty().single(File::isDirectory)
         generation.setWritable(false)
         try {
@@ -234,7 +254,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         for (post in listOf(kept, stopped)) {
             OfflineMediaStore(directory).save(post, listOf(requireNotNull(post.full)), "codex:a") { _, file -> file.writeText("bytes"); null }
         }
-        val folders = directory.listFiles().orEmpty().toList()
+        val folders = directory.listFiles().orEmpty().filter(File::isDirectory)
         val (unreadable, manifestless) = folders.partition { "kept" in it.resolve("manifest.json").readText() }
         unreadable.single().resolve("manifest.json").writeText("{not json")
         manifestless.single().resolve("manifest.json").delete()
@@ -342,7 +362,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         store.save(post, post.media, "codex:b") { _, file -> file.writeText("second"); null }
         assertTrue(first.media.all { File(it.localPath!!).readText() == "first" })
         assertEquals(mapOf("codex:a" to setOf(post.id), "codex:b" to setOf(post.id)), store.snapshot.value!!.postsByOwner)
-        assertEquals(1, directory.listFiles().orEmpty().single().listFiles().orEmpty().count(File::isDirectory))
+        assertEquals(1, directory.listFiles().orEmpty().single(File::isDirectory).listFiles().orEmpty().count(File::isDirectory))
     }
 
     @Test
@@ -454,7 +474,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         val directory = tempDir("v2")
         val post = gallery()
         OfflineMediaStore(directory).save(post, post.media, "codex:a") { _, file -> file.writeText("bytes"); null }
-        val folder = directory.listFiles().orEmpty().single()
+        val folder = directory.listFiles().orEmpty().single(File::isDirectory)
         val oldGeneration = folder.listFiles().orEmpty().single(File::isDirectory)
         editManifest(directory) { root ->
             root["version"] = JsonPrimitive(2)
@@ -507,7 +527,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         val directory = tempDir("undecodable-removal")
         val post = gallery()
         OfflineMediaStore(directory).save(post, post.media, "codex:a") { _, file -> file.writeText("bytes"); null }
-        val folder = directory.listFiles().orEmpty().single()
+        val folder = directory.listFiles().orEmpty().single(File::isDirectory)
         editManifest(directory) { root ->
             root["version"] = JsonPrimitive(2)
             root["owners"] = JsonArray(listOf(JsonPrimitive("codex:a"), JsonPrimitive("codex:z")))
@@ -528,7 +548,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         val directory = tempDir("numeric-owner")
         val post = gallery()
         OfflineMediaStore(directory).save(post, post.media, "codex:a") { _, file -> file.writeText("bytes"); null }
-        val folder = directory.listFiles().orEmpty().single()
+        val folder = directory.listFiles().orEmpty().single(File::isDirectory)
         editManifest(directory) { root ->
             root["version"] = JsonPrimitive(2)
             root["owners"] = JsonArray(listOf(JsonPrimitive("codex:a"), JsonPrimitive(7)))
@@ -544,7 +564,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         val directory = tempDir("ownerless")
         val post = gallery()
         OfflineMediaStore(directory).save(post, post.media, "codex:a") { _, file -> file.writeText("bytes"); null }
-        val folder = directory.listFiles().orEmpty().single()
+        val folder = directory.listFiles().orEmpty().single(File::isDirectory)
         val indexed = OfflineMediaStore(directory).apply { load() }
         manifestFile(directory).writeText("{not json")
 
@@ -594,7 +614,7 @@ internal class OfflineMediaStoreTest : FileBackedRepositoryTestFixture() {
         }
     }
 
-    private fun manifestFile(directory: File) = directory.listFiles().orEmpty().single().resolve("manifest.json")
+    private fun manifestFile(directory: File) = directory.listFiles().orEmpty().single(File::isDirectory).resolve("manifest.json")
 
     private fun manifestOf(directory: File): JsonObject = Json.parseToJsonElement(manifestFile(directory).readText()).jsonObject
 

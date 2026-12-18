@@ -18,6 +18,7 @@ import com.theoriacodex.domain.series.languagesFor
 import com.theoriacodex.domain.series.readingLanguagesOr
 import com.theoriacodex.domain.series.trusts
 import com.theoriacodex.sources.http.HostOutageTracker
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.Dispatchers
@@ -197,16 +198,22 @@ class ExtensionRegistry(
             loadEverything()
             active[id].orEmpty()
         }
-        return withSettingsBudget { budget -> sources.mapNotNull { settingsOf(it, budget) } }
+        return settingsLocked { listSettings(sources) }
     }
 
     override suspend fun change(id: String, sourceId: String, setting: ExtensionSetting): List<ExtensionSourceSettings> {
         val sources = locked { active[id].orEmpty() }
-        return withSettingsBudget { budget ->
-            val source = sources.firstOrNull { it.key.id == sourceId }
-            val hook = source?.settings
-            if (hook != null) budget.run("${source.name} settings") { settings(hook).change(setting) }
-            sources.mapNotNull { settingsOf(it, budget) }
+        val source = sources.firstOrNull { it.key.id == sourceId }
+        val hook = source?.settings
+        return settingsLocked {
+            if (hook != null) {
+                when (val failure = limited("${source.name} settings", limitMs) { settings(hook).change(setting) }.exceptionOrNull()) {
+                    null -> Unit
+                    is IOException -> throw failure
+                    else -> throw IOException("${source.name} settings were not saved", failure)
+                }
+            }
+            listSettings(sources)
         }
     }
 
@@ -314,10 +321,14 @@ class ExtensionRegistry(
         return list.takeIf { it.isNotEmpty() }?.let { ExtensionSourceSettings(source.key.id, source.name, source.language, it) }
     }
 
-    private suspend fun <T> withSettingsBudget(block: suspend (SettingsBudget) -> T): T = withContext(Dispatchers.IO) {
-        settingsMutex.withLock {
-            val budget = SettingsBudget(services.clock() + TimeUnit.MILLISECONDS.toNanos(limitMs))
-            block(budget).also { budget.reportSkipped() }
+    private suspend fun <T> settingsLocked(block: suspend () -> T): T = withContext(Dispatchers.IO) { settingsMutex.withLock { block() } }
+
+    private suspend fun listSettings(sources: List<HostedSource>): List<ExtensionSourceSettings> {
+        val budget = SettingsBudget(services.clock() + TimeUnit.MILLISECONDS.toNanos(limitMs))
+        return try {
+            sources.mapNotNull { settingsOf(it, budget) }
+        } finally {
+            budget.reportSkipped()
         }
     }
 

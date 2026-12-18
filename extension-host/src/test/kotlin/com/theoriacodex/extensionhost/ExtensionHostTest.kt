@@ -54,7 +54,7 @@ class ExtensionHostTest {
 
         val client = Injekt.getInstance<NetworkHelper>(NetworkHelper::class.java).client
 
-        assertEquals(listOf("UncaughtExceptionInterceptor", "UserAgentInterceptor", "CloudflareInterceptor"), client.interceptors.map { it.javaClass.simpleName })
+        assertEquals(listOf("UncaughtExceptionInterceptor", "BeforeConnecting", "UserAgentInterceptor", "CloudflareInterceptor"), client.interceptors.map { it.javaClass.simpleName })
         assertEquals(listOf(30_000, 30_000, 120_000), listOf(client.connectTimeoutMillis, client.readTimeoutMillis, client.callTimeoutMillis))
         assertEquals(listOf("session=abc"), client.cookieJar.loadForRequest("https://api.any-site.test/list".toHttpUrl()).map { "${it.name}=${it.value}" })
         assertTrue(client.dns is BrowserAddressDns)

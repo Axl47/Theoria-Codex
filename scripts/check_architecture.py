@@ -300,9 +300,10 @@ def test_lines(pattern: str, helpers: str):
 @rule
 def host_tests_wait_settled() -> list[str]:
     failures = []
-    for source, number, line in test_lines("*/src/test*/**/*.kt", WAIT_HELPERS):
+    for source, number, line in [*test_lines("*/src/test*/**/*.kt", WAIT_HELPERS), *test_lines("*/src/sharedTest/**/*.kt", WAIT_HELPERS)]:
         if is_bare_compose_wait(line):
-            failures.append(f"{source}:{number} uses a bare waitUntil; use waitUntilSettled (docs/adr/0210-host-test-compose-waits.md)")
+            fix = "move the wait into the host or device test" if "/src/sharedTest/" in source else "use waitUntilSettled"
+            failures.append(f"{source}:{number} uses a bare waitUntil; {fix} (docs/adr/0210-host-test-compose-waits.md)")
         if NON_IDLING_WAIT.search(line) and source not in NON_IDLING_WAIT_FILES:
             failures.append(
                 f"{source}:{number} uses waitUntilWithoutIdling, which only the screens listed in "
@@ -525,6 +526,7 @@ KEEP_SCREEN_ON_OWNERS: dict[str, int | None] = {
     "app/src/debug/java/com/theoriacodex/app/fixtures/JourneyTestActivity.kt": None,
 }
 KEEP_SCREEN_ON_ADR = "(docs/adr/0211-viewer-owns-keep-screen-on.md)"
+XML_KEEP_SCREEN_ON = re.compile(r"\bandroid:keepScreenOn\b")
 
 
 @rule
@@ -533,8 +535,8 @@ def viewer_owns_keep_screen_on() -> list[str]:
         KEEP_SCREEN_ON, KEEP_SCREEN_ON_OWNERS, f"keeps the screen on; only the Viewer decides that {KEEP_SCREEN_ON_ADR}",
     ) + [
         f"{path.relative_to(ROOT).as_posix()} sets keepScreenOn; only the Viewer decides that {KEEP_SCREEN_ON_ADR}"
-        for path in shipped_files("*/src/*/res/layout*/*.xml")
-        if "keepScreenOn" in XML_COMMENT.sub("", path.read_text(encoding="utf-8"))
+        for path in shipped_files("*/src/*/res/layout*/*.xml", "*/src/*/res/values*/*.xml")
+        if XML_KEEP_SCREEN_ON.search(XML_COMMENT.sub("", path.read_text(encoding="utf-8")))
     ]
 
 
@@ -683,7 +685,7 @@ def kotlin_backend_threads_stay_unset() -> list[str]:
 
 
 ROBOLECTRIC_RUNTIME = re.compile(r'^robolectricAndroidAll\s*=\s*"(\d+)-', re.MULTILINE)
-ROBOLECTRIC_SDK = re.compile(r"^\s*sdk\s*=\s*(.+)$", re.MULTILINE)
+ROBOLECTRIC_SDK = re.compile(r"^[ \t\f]*sdk(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+)(.+)$", re.MULTILINE)
 # An API level is its Android release plus 20 from Android 13 (API 33) on, which covers the support window.
 ANDROID_RELEASE_TO_API = 20
 
@@ -698,13 +700,13 @@ def robolectric_runtime_matches_its_sdk() -> list[str]:
         f"{path.relative_to(ROOT).as_posix()} runs sdk {sdk}, but robolectricAndroidAll is Android {runtime.group(1)} "
         f"(API {api}); Robolectric can only load the runtime Gradle resolved (AGENTS.md)"
         for path in sorted(ROOT.glob("*/src/*/resources/robolectric.properties"))
-        for line in ROBOLECTRIC_SDK.findall(path.read_text(encoding="utf-8"))
+        for line in ROBOLECTRIC_SDK.findall(active_properties_text(path.read_text(encoding="utf-8")))
         for sdk in (part.strip() for part in line.split(","))
         if sdk != str(api)
     ]
 
 
-SUPPRESSION = re.compile(r"\bSuppress\s*\(([^)]*)\)")
+SUPPRESSION = re.compile(r"\bSuppress(?:Warnings)?\s*\(([^)]*)\)")
 DETEKT_CONFIG = "config/detekt/detekt.yml"
 DETEKT_RULE_SWITCHED_OFF = re.compile(r"^  (\w+):[^\n]*\n(?:(?: {4}[^\n]*)?\n)*? {4}active:\s*false\b", re.MULTILINE)
 # Every id shipped code may suppress. Detekt's naming rules are off as a set, which DETEKT_RULE_SWITCHED_OFF cannot
@@ -720,7 +722,6 @@ ALLOWED_SUPPRESSIONS = {
     # Detekt rules.
     "IgnoredReturnValue",
     "ImplicitDefaultLocale",
-    "LargeClass",
     "StoredJsonUsesDurableJsonRule",
     "SuspendFunSwallowedCancellation",
     "SwallowedException",

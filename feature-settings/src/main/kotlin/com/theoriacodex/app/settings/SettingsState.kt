@@ -8,7 +8,6 @@ import com.theoriacodex.app.statistics.WrappedRecap
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CacheSnapshot
-import com.theoriacodex.data.repository.ForYouBlacklistEntry
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.data.repository.SettingChoice
 import com.theoriacodex.data.repository.SettingToggle
@@ -107,7 +106,6 @@ data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
     val activeProfile: RecommendationProfile = settings.recommendationProfiles.first(),
     val activeProfileLikesCount: Int = 0,
-    val activeProfileBlacklist: List<ForYouBlacklistEntry> = emptyList(),
     val availableSources: List<SourceKey> = emptyList(),
     val cacheSnapshot: CacheSnapshot = CacheSnapshot(thumbnailCount = 0, fullImageCount = 0),
     val page: SettingsPage = SettingsPage.HOME,
@@ -173,8 +171,6 @@ sealed interface SettingsAction {
     data class RequestRemoveProfile(val profileId: String) : SettingsAction
     data object DismissRemoveProfile : SettingsAction
     data object ConfirmRemoveProfile : SettingsAction
-    data class RemoveBlacklistEntry(val source: SourceKey, val tags: List<String>) : SettingsAction
-    data class SetEnabledSources(val sources: Set<SourceKey>) : SettingsAction
     data class SetSourceWeights(val sources: Set<SourceKey>, val weights: Map<SourceKey, Double>) : SettingsAction
     data class SetToggle(val toggle: SettingToggle, val enabled: Boolean) : SettingsAction
 

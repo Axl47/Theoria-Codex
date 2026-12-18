@@ -6,7 +6,7 @@ import org.junit.Test
 
 class TheoriaRuleSetProviderTest {
     @Test
-    fun `the Theoria rule set runs every Theoria rule once (ADR 0002, 0032, 0033)`() {
+    fun `the Theoria rule set runs every Theoria rule once (ADR 0002, 0032, 0033, 0316)`() {
         val rules = TheoriaRuleSetProvider().instance().rules.values.map { it(Config.empty) }
 
         assertEquals(
@@ -20,6 +20,7 @@ class TheoriaRuleSetProviderTest {
                 OffMainNoteRule::class,
                 PlatformFreeImportRule::class,
                 OnDeviceImageImportRule::class,
+                ResolvedForDetektRule::class,
             ).associateWith { 1 },
             rules.groupingBy { it::class }.eachCount(),
         )

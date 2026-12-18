@@ -246,7 +246,7 @@ class GelbooruCommentsTest {
         val post = gelbooru().search(Query(
             mode = QueryMode.Source(SourceKey.GELBOORU),
             includeTags = emptyList(), excludeTags = emptyList(),
-            sort = SortMode.NEWEST, dateRange = null, minScore = null,
+            sort = SortMode.NEWEST, dateRange = null,
         ), null).items.single()
 
         assertEquals(CommentHint.Some, post.commentHint)

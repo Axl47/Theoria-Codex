@@ -1,8 +1,8 @@
 package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.media.admission.AdmissionRole
-import com.theoriacodex.app.network.recordingRateLimits
 import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimitInterceptor
 import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -97,12 +97,14 @@ internal class ScriptedMediaHost(
 
     @Volatile var stallAfter = 0L
 
+    @Volatile var endDelayMs = 0L
+
     private val released = CountDownLatch(1)
 
     val outages = HostOutageTracker()
 
     val client: OkHttpClient = OkHttpClient.Builder()
-        .addInterceptor(recordingRateLimits(outages))
+        .addInterceptor(RateLimitInterceptor(outages))
         .addInterceptor { chain -> serve(chain.request(), chain.call(), chain.readTimeoutMillis().toLong()) }
         .build()
 
@@ -192,6 +194,7 @@ internal class ScriptedMediaHost(
             bytesPerSecond?.let { rate -> Thread.sleep(maxOf(1L, chunk * MILLIS_PER_SECOND / rate)) }
             if (call.isCanceled() && !ignoresCancel) cancel()
             return super.read(sink, chunk).also { read ->
+                if (read < 0) Thread.sleep(endDelayMs)
                 if (read > 0) position += read
                 if (read > 0 && pacing.whole) lastWholeByteAt = System.nanoTime()
             }

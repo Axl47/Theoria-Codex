@@ -21,6 +21,8 @@ interface VisualSignatureRepository {
 
     suspend fun failPreviews(postIds: Collection<PostId>)
 
+    suspend fun previewRetryWait(restingAtEpochMs: Long): Long? = null
+
     suspend fun libraryPostsWithoutSignature(limit: Int, skip: Int = 0): List<Post>
 
     @VisionCommit

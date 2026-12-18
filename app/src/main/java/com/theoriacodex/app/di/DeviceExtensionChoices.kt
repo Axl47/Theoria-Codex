@@ -12,11 +12,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 
 internal class DeviceExtensionChoices(private val file: File) : ExtensionChoiceStore {
     private val lock = Mutex()
 
-    @Volatile private var stored: Record? = runCatching { json.decodeFromString(Record.serializer(), file.readText()) }.getOrNull()
+    @Volatile private var stored: Record? = runCatching { json.decodeFromString(serializer<Record>(), file.readText()) }.getOrNull()
 
     override suspend fun choices(): ExtensionChoices = lock.withLock { load() }.choices()
 
@@ -34,7 +35,7 @@ internal class DeviceExtensionChoices(private val file: File) : ExtensionChoiceS
     private fun load(): Record = stored ?: Record()
 
     private suspend fun write(record: Record) = withContext(Dispatchers.IO) {
-        file.replaceDurably(json.encodeToString(Record.serializer(), record).toByteArray())
+        file.replaceDurably(json.encodeToString(serializer<Record>(), record).toByteArray())
         stored = record
     }
 

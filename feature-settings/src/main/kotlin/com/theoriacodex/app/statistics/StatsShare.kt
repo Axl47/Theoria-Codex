@@ -8,6 +8,7 @@ import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 private const val STATS_SHARE_FORMAT = "theoria-codex-stats"
 private const val STATS_SHARE_VERSION = 1
@@ -166,14 +167,14 @@ internal fun buildStatsShareForProfiles(
     recap = recap,
 )
 
-fun encodeStatsShare(file: StatsShareFile): String = DurableJson.encodeToString(StatsShareFile.serializer(), file)
+fun encodeStatsShare(file: StatsShareFile): String = DurableJson.encodeToString(serializer<StatsShareFile>(), file)
 
 @Suppress("ImplicitDefaultLocale")
 fun parseStatsShare(raw: String): StatsShareFile? {
     val file = runCatching {
         require(raw.toByteArray(Charsets.UTF_8).size <= STATS_SHARE_MAX_BYTES)
         checkDocumentDepth(raw)
-        DurableJson.decodeFromString(StatsShareFile.serializer(), raw)
+        DurableJson.decodeFromString(serializer<StatsShareFile>(), raw)
     }.getOrNull() ?: return null
     if (file.format != STATS_SHARE_FORMAT || file.version != STATS_SHARE_VERSION) return null
     return file.copy(
@@ -234,8 +235,6 @@ internal data class ComparedPost(
     val label: String,
     val yourOpens: Long,
     val theirOpens: Long,
-    val yourViewingMs: Long,
-    val theirViewingMs: Long,
 )
 
 internal data class StatsComparison(
@@ -261,8 +260,6 @@ internal fun compareStats(yours: StatsShareFile, theirs: StatsShareFile): StatsC
             label = (mine ?: other)?.label ?: key,
             yourOpens = mine?.opens ?: 0L,
             theirOpens = other?.opens ?: 0L,
-            yourViewingMs = mine?.viewingMs ?: 0L,
-            theirViewingMs = other?.viewingMs ?: 0L,
         )
     }
     fun ranked(keys: Set<String>, score: (ComparedPost) -> Long) = keys.mapNotNull(compared::get)
@@ -278,7 +275,7 @@ internal fun compareStats(yours: StatsShareFile, theirs: StatsShareFile): StatsC
     )
 }
 
-private data class MergedPost(val label: String, val opens: Long, val viewingMs: Long)
+private data class MergedPost(val label: String, val opens: Long)
 
 private fun mergedPosts(codices: List<StatsShareCodex>): Map<String, MergedPost> {
     val merged = linkedMapOf<String, MergedPost>()
@@ -288,7 +285,6 @@ private fun mergedPosts(codices: List<StatsShareCodex>): Map<String, MergedPost>
         merged[key] = MergedPost(
             label = previous?.label ?: post.label ?: key,
             opens = ((previous?.opens ?: 0L) + post.opens).boundedStat(),
-            viewingMs = ((previous?.viewingMs ?: 0L) + post.videoMs + post.imageMs).boundedStat(),
         )
     }
     return merged

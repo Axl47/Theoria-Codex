@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import com.theoriacodex.app.fixtures.series.FixtureSeries
 import org.junit.Assert.assertEquals
@@ -28,6 +29,24 @@ class SeriesReaderJourneyTest : SeriesJourneyFixture() {
 
         tapAt(RIGHT_EDGE)
         waitFor("with the controls hidden the next tap turns again") { position(1) == 3L }
+    }
+
+    @Test
+    fun theLastPageOfAChapterTurnsToATransitionPageThatNamesTheGap() {
+        launch()
+        openFixtureChapter(number = 2, group = "Group A", page = 2)
+        waitFor("chapter 2 is where it was left") { position(2) == 2L }
+        hideControls()
+
+        tapAt(RIGHT_EDGE)
+        waitFor("the tap turned to its last page") { position(2) == 3L }
+        tapAt(RIGHT_EDGE)
+        waitFor("the transition page names the gap") { compose.onNodeWithText("Missing chapter 3", useUnmergedTree = true).isDisplayed() }
+        assertEquals("the transition page records nothing", 0L, position(4))
+
+        compose.onNodeWithText("Finished").performTouchInput { click(Offset(width * RIGHT_EDGE, height * 0.5f)) }
+        compose.waitForIdle()
+        waitFor("the next turn opens chapter 4") { position(4) == 1L }
     }
 
     @Test

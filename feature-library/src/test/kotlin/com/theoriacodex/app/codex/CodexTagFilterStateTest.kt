@@ -96,7 +96,7 @@ class CodexTagFilterStateTest {
         compose.setContent {
             MaterialTheme {
                 CodexDetailScreen(
-                    codexId = "codex", codexName = "Codex", loading = loading,
+                    codexId = "codex", codexName = "Codex", load = if (loading) CodexLoadState.Loading else CodexLoadState.Ready,
                     posts = if (loading) emptyList() else listOf(testPost(source = SourceKey.DANBOORU, sourcePostId = "1")),
                     sortMode = CodexSortMode.NEWEST_SAVED, availableSources = setOf(SourceKey.DANBOORU), onOpenViewer = { _, _, _ -> },
                     onAddPostsToAnotherCodex = {}, onRemovePosts = {}, onSavePostToDevice = {}, onBack = {},

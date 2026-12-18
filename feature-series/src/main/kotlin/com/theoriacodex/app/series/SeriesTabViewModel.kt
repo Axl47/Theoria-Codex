@@ -98,7 +98,6 @@ data class SeriesTabState(
     val filterSheet: FilterSheetState? = null,
     val search: List<SeriesSourceListing>? = null,
     val searchQuery: String = "",
-    val dedicated: DedicatedSourceState? = null,
     val checking: CheckProgress? = null,
     val finished: FollowedCheck? = null,
     val failedCheck: FollowedCheck? = null,
@@ -122,6 +121,8 @@ data class SeriesTabContent(
     val sources: List<SeriesSource>?,
     val browse: SeriesSourceListing?,
     val search: List<SeriesSourceListing>?,
+    val browseKind: BrowseKind = BrowseKind.Popular,
+    val searchQuery: String = "",
     val downloads: Map<SeriesId, Int> = emptyMap(),
     val shelves: List<SeriesShelf> = emptyList(),
     val shelf: Long? = null,
@@ -157,6 +158,8 @@ internal fun SeriesTabState.content(
         sources = sources,
         browse = browse,
         search = search?.filter { filter.admits(it.key) },
+        browseKind = browseKind,
+        searchQuery = searchQuery,
         downloads = downloads.orEmpty(),
         shelves = shelves,
         shelf = shelf,
@@ -172,6 +175,7 @@ class SeriesTabViewModel(
     downloads: Flow<Map<SeriesId, Int>> = flowOf(emptyMap()),
     private val download: (suspend (SeriesId, DownloadChoice) -> Unit)? = null,
     val shelves: SeriesShelfRepository = NoSeriesShelves,
+    private val handover: SourceResultsHandover? = null,
     private val checkFollowed: suspend (only: Set<SeriesId>?, onProgress: (CheckProgress) -> Unit) -> FollowedCheck,
 ) : ViewModel() {
     private var finishedShown: Job? = null
@@ -184,7 +188,6 @@ class SeriesTabViewModel(
         ),
     )
     private val browseListing = PagedListing(viewModelScope)
-    private val dedicatedListing = PagedListing(viewModelScope)
     private val filters = SeriesFilters(viewModelScope)
     private val searchListings = MutableStateFlow<Map<SourceKey, PagedListing>>(emptyMap())
 
@@ -193,7 +196,7 @@ class SeriesTabViewModel(
         if (listings.isEmpty()) flowOf(Unit) else combine(listings.values.map { it.state }) {}
     }
 
-    val state: StateFlow<SeriesTabState> = combine(fields, browseListing.state, dedicatedListing.state, searches, filters.sheet) { _, _, _, _, _ -> snapshot() }
+    val state: StateFlow<SeriesTabState> = combine(fields, browseListing.state, searches, filters.sheet) { _, _, _, _ -> snapshot() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, snapshot())
 
     val content: StateFlow<SeriesTabContent> = combine(
@@ -322,15 +325,6 @@ class SeriesTabViewModel(
         val query = fields.value.searchQuery
         fields.update { it.copy(sources = sources) }
         if (sources.none { it === browseListing.state.value?.source }) browseListing.close()
-        dedicatedListing.state.value?.let { open ->
-            val current = sources.firstOrNull { it.key == open.source.key }
-            if (current == null) {
-                closeDedicatedSearch()
-            } else if (current in fresh) {
-                closeFilters()
-                dedicatedListing.start(current, open.kind)
-            }
-        }
         if (query.isNotEmpty()) {
             val kept = searchListings.value
             showSearches(sources.associate { source -> source.key to (kept[source.key]?.takeIf { source !in fresh } ?: searching(source, query)) })
@@ -354,38 +348,15 @@ class SeriesTabViewModel(
 
     fun retryBrowse() = browseListing.retry()
 
-    fun openDedicatedSearch(key: SourceKey) {
-        val source = source(key) ?: return
+    fun openSource(key: SourceKey, opened: (SourceKey, String) -> Unit) {
         val query = fields.value.searchQuery
-        closeFilters()
-        val kind = if (query.isNotEmpty()) BrowseKind.Filtered(query, emptyList(), changed = 0) else BrowseKind.Popular
-        val existing = searchListings.value[key]?.state?.value?.listing as? SeriesListing.Loaded
-        dedicatedListing.start(source, kind, existing?.takeIf { query.isNotEmpty() }?.copy(loadingMore = false, moreFailed = false))
+        val shown = searchListings.value[key]?.state?.value?.takeIf { (it.kind as? BrowseKind.Filtered)?.text == query }
+        handover?.hand(key, query, shown?.listing as? SeriesListing.Loaded)
+        opened(key, query)
     }
-
-    fun closeDedicatedSearch() {
-        if (dedicatedListing.state.value == null) return
-        closeFilters()
-        dedicatedListing.close()
-    }
-
-    fun searchDedicated(text: String) {
-        val open = dedicatedListing.state.value ?: return
-        dedicatedListing.start(open.source, open.kind.searching(text))
-    }
-
-    fun chooseDedicated(kind: BrowseKind) {
-        dedicatedListing.start(dedicatedListing.state.value?.source ?: return, kind)
-    }
-
-    fun retryDedicated() = dedicatedListing.retry()
-
-    fun dedicatedMore() = dedicatedListing.more()
 
     fun searchSource() {
-        val open = dedicatedListing.state.value
-        val next = filters.apply((open ?: browseListing.state.value)?.kind) ?: return
-        if (open != null) chooseDedicated(next) else choose(next)
+        choose(filters.apply(browseListing.state.value?.kind) ?: return)
     }
 
     fun followShown(shown: Flow<Boolean>) {
@@ -401,7 +372,7 @@ class SeriesTabViewModel(
     }
 
     fun openFilters() {
-        val open = (dedicatedListing.state.value ?: browseListing.state.value) ?: return
+        val open = browseListing.state.value ?: return
         filters.open(open.source, open.kind)
     }
 
@@ -418,7 +389,6 @@ class SeriesTabViewModel(
     fun search(text: String) {
         val query = text.trim().ifEmpty { return clearSearch() }
         saved[SAVED_SEARCH] = query
-        closeDedicatedSearch()
         showSearches(fields.value.sources.orEmpty().associate { it.key to searching(it, query) })
         fields.update { it.copy(searchQuery = query) }
     }
@@ -429,7 +399,6 @@ class SeriesTabViewModel(
 
     fun clearSearch() {
         saved.remove<String>(SAVED_SEARCH)
-        closeDedicatedSearch()
         showSearches(emptyMap())
         fields.update { it.copy(searchQuery = "") }
     }
@@ -443,7 +412,6 @@ class SeriesTabViewModel(
 
     private fun snapshot() = fields.value.copy(filterSheet = filters.sheet.value).showing(
         browseListing.state.value,
-        dedicatedListing.state.value,
         searchListings.value.mapValues { (_, listing) -> listing.state.value },
     )
 
@@ -459,7 +427,7 @@ class SeriesTabViewModel(
     private fun source(key: SourceKey) = fields.value.sources?.firstOrNull { it.key == key }
 }
 
-private fun SeriesTabState.showing(browse: Paged?, dedicated: Paged?, search: Map<SourceKey, Paged?>): SeriesTabState {
+private fun SeriesTabState.showing(browse: Paged?, search: Map<SourceKey, Paged?>): SeriesTabState {
     val all = sources.orEmpty()
     fun row(source: SeriesSource, paged: Paged?) = source.listed(all, paged)
     fun Paged.current() = takeIf { all.any { it === source } }
@@ -472,7 +440,6 @@ private fun SeriesTabState.showing(browse: Paged?, dedicated: Paged?, search: Ma
                 row(source, search[source.key]?.takeIf { it.source === source && (it.kind as BrowseKind.Filtered).text == searchQuery })
             }
         },
-        dedicated = dedicated?.current()?.let { DedicatedSourceState(row(it.source, it), it.kind) },
     )
 }
 

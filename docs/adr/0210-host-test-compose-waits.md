@@ -8,7 +8,7 @@ Under Robolectric, `ComposeTestRule.waitUntil` advances Compose frames but does 
 
 ## Decision
 
-- Host tests (`*/src/test`, `*/src/testDebug` and shared fixtures under `*/src/testFixtures`) wait with `waitUntilSettled`, which calls `waitForIdle` on every poll. A bare `waitUntil` fails `scripts/check_architecture.py`.
+- Host tests (`*/src/test`, `*/src/testDebug` and shared fixtures under `*/src/testFixtures`) wait with `waitUntilSettled`, which calls `waitForIdle` on every poll. A bare `waitUntil` fails `scripts/check_architecture.py`. Code under `*/src/sharedTest` builds into both host and device tests, where neither `waitUntilSettled` nor the device waits are reachable, so it holds no wait at all; a bare `waitUntil` there fails too.
 - `waitUntilWithoutIdling` exists for screens where idling must not happen, and only the files in `NON_IDLING_WAIT_FILES` may use it:
   - `ViewerUgoiraReadyTest`: a playing ugoira loops forever, so Compose never goes idle.
   - `OffMainComputationTest`: the wait observes a worker thread parked on purpose; idling would wait on that worker.
