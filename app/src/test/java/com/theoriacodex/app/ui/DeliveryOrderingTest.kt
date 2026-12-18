@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -244,6 +245,15 @@ class DeliveryOrderingTest {
         link.shell.accept("https://example.test/post/2", isPixivAuthorizationCallback = false)
         link.openLink(replaced)
         assertEquals(null, link.navigated)
+        val waiting = checkNotNull(link.appShell.state.value.pendingIncomingUri)
+        runBlocking {
+            link.shell.openLink(
+                waiting,
+                awaitReady = { link.shell.accept("https://example.test/post/3", isPixivAuthorizationCallback = false) },
+            ) { link.navigated = it }
+        }
+        assertEquals(null, link.navigated)
+        assertEquals("https://example.test/post/3", link.appShell.state.value.pendingIncomingUri?.value)
 
         val again = App()
         again.shell.accept(address, isPixivAuthorizationCallback = false)
