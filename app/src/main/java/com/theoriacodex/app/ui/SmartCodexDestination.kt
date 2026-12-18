@@ -9,6 +9,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
+import com.theoriacodex.app.codex.LIBRARY_READ_FAILED
+import com.theoriacodex.app.codex.LibraryRead
 import com.theoriacodex.app.codex.CodexHeaderActions
 import com.theoriacodex.app.codex.CodexSmartMode
 import com.theoriacodex.app.codex.CodexUndoAnchors
@@ -57,7 +59,7 @@ private fun SmartCodexContent(shell: TheoriaShell, entry: NavBackStackEntry, cod
     val smart = rememberSmartRule(shell, codexId)
     val lookup = smart.lookup
     val rule = smart.rule
-    val (library, members) = rememberSmartLibraryMembers(shell, profileId, rule, sortMode)
+    val (library, members, failed) = rememberSmartLibraryMembers(shell, profileId, rule, sortMode)
     val durationOwner = viewModel<MediaDurationRouteViewModel>(
         key = "smart-codex-duration-$codexId",
         factory = MediaDurationRouteViewModel.factory(shell.features.mediaDurationCoordinator, "codex-detail:$codexId"),
@@ -76,8 +78,8 @@ private fun SmartCodexContent(shell: TheoriaShell, entry: NavBackStackEntry, cod
             onOpenActions = { displayed -> shell.overlays.openCodexActions(codexId, displayed) },
             onTopUpOffline = null,
         ),
-        emptyMessage = members.message,
-        loading = lookup == null || posts == null,
+        emptyMessage = if (failed) LIBRARY_READ_FAILED else members.message,
+        loading = !failed && (lookup == null || posts == null),
         posts = posts.orEmpty(),
         sortMode = sortMode,
         availableSources = available,
@@ -150,11 +152,12 @@ private fun rememberSmartLibraryMembers(
     profileId: String,
     rule: SmartCodexRule?,
     sortMode: CodexSortMode,
-): Pair<List<Post>?, SmartCodexMembersState> {
+): Triple<List<Post>?, SmartCodexMembersState, Boolean> {
     val repository = shell.data.codexRepository
     val codices = rememberRetained("codices") { repository.observeCodices() }.value
-    val rows by rememberRetained(libraryViewerId(profileId), rememberCodexContentFlows()) { libraryFlow(repository, profileId) }
-    val library = rememberLibraryPosts(profileId, rows, sortMode).takeIf { codices != null }
+    val read by rememberRetained(libraryViewerId(profileId), rememberCodexContentFlows()) { libraryFlow(repository, profileId) }
+    val library = rememberLibraryPosts(profileId, (read as? LibraryRead.Ready)?.value, sortMode).takeIf { codices != null }
     val scope = remember(codices, profileId) { ProfileLibraryIds.libraryScope(profileId, codices.orEmpty().map(Codex::codexId)) }
-    return library to rememberSmartCodexMembers(library, rule, shell.features.pictureTags.library, shell.features.pictureLikeness, scope)
+    val members = rememberSmartCodexMembers(library, rule, shell.features.pictureTags.library, shell.features.pictureLikeness, scope)
+    return Triple(library, members, read == LibraryRead.Failed)
 }
