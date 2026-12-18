@@ -37,6 +37,7 @@ else
   case "${*:3}" in
     "shell getprop ro.kernel.qemu") printf '%s\\n' "$FAKE_QEMU"; exit 0 ;;
     "shell getprop ro.build.version.sdk") echo 37; exit 0 ;;
+    "shell getprop debug.theoria.providers") echo blocked; exit 0 ;;
     "shell settings put global hide_error_dialogs 1") exit 0 ;;
     "shell dumpsys window windows")
       if [[ "${FAKE_DIALOG:-}" == stuck || ( "${FAKE_DIALOG:-}" == open && ! -e "$FAKE_CLOSED" ) ]]; then

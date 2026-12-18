@@ -1,5 +1,6 @@
 package com.theoriacodex.app.acceptance
 
+import com.theoriacodex.data.checks.UnitAlert
 import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.data.repository.CodexPostOpen
 import com.theoriacodex.data.repository.DATASTORE_SETTINGS_FILE_NAME
@@ -10,12 +11,16 @@ import com.theoriacodex.data.repository.DataStoreSiteProfileRepository
 import com.theoriacodex.data.repository.DataStoreStatisticsRepository
 import com.theoriacodex.data.repository.DataStoreUiRestoreRepository
 import com.theoriacodex.data.repository.FeedFabRestoreState
+import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.ProviderHealthSnapshotStatus
 import com.theoriacodex.data.repository.SITE_PROFILES_FILE_NAME
 import com.theoriacodex.data.repository.SearchAnimationFilterRestoreState
 import com.theoriacodex.data.repository.SearchScrollState
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.SearchFacet
+import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import java.time.LocalDate
@@ -31,18 +36,22 @@ internal suspend fun writeDataStores(current: File, shipped: File) {
     check(current.mkdirs() && shipped.mkdirs()) { "could not create ${current.path} / ${shipped.path}" }
     withDataStoreScope { scope ->
         val settings = DataStoreSettingsRepository(current, scope)
-        settings.updateSettings { it.copy(oldSearchBar = true) }
+        settings.updateSettings {
+            it.copy(oldSearchBar = true, followedCreators = listOf(followedCreator), creatorAliases = listOf(linkedCreators))
+        }
         check(settings.addFavoriteTag(PROFILE, SourceKey.GELBOORU, listOf("cat_ears", "fox_ears"), FAVORITE_NAME)) { "favorite tag was not added" }
         DataStoreUiRestoreRepository(current, scope).apply {
             setLastTab("codex")
             setSearchScrollState("h", SearchScrollState(7, 12))
-            setFeedFabRestoreState("ctx", feedFilters)
+            setFeedFabRestoreState("ctx", currentFeedFilters)
+            updateUnitAlerts { unitAlerts }
             setViewerLaunchContext(launchContext)
             updateInProgressHidden { hiddenPositions }
         }
         DataStoreStatisticsRepository(current, scope).apply {
             recordAppOpen(PROFILE)
             recordWatchedPost(PROFILE, SourceKey.PIXIV, setOf("cat"), CodexPostOpen("codex", "PIXIV:1", "Label & <x>"))
+            recordSearch(PROFILE, setOf(SourceKey.PIXIV), searchedTerms)
         }
     }
     shipped.resolve(DATASTORE_SETTINGS_FILE_NAME).writeText(SHIPPED_SETTINGS)
@@ -59,6 +68,8 @@ internal suspend fun verifyDataStores(current: File, shipped: File) {
         val settings = DataStoreSettingsRepository(current, scope).apply { awaitReady() }.observeSettings().first()
         val favorites = settings.favoriteTagsByProfile[PROFILE]
         check(settings.oldSearchBar && favorites?.singleOrNull()?.name == FAVORITE_NAME) { "oldSearchBar=${settings.oldSearchBar} favorites=$favorites" }
+        check(settings.followedCreators == listOf(followedCreator)) { "followed creators were ${settings.followedCreators}" }
+        check(settings.creatorAliases == listOf(linkedCreators)) { "linked creators were ${settings.creatorAliases}" }
         DataStoreUiRestoreRepository(current, scope).apply {
             awaitReady()
             val lastTab = getLastTab()
@@ -66,7 +77,9 @@ internal suspend fun verifyDataStores(current: File, shipped: File) {
             val scroll = getSearchScrollState("h")
             check(scroll == SearchScrollState(7, 12)) { "search scroll state was $scroll" }
             val fabStates = getFeedFabRestoreStates()
-            check(fabStates == mapOf("ctx" to feedFilters)) { "fab restore states were $fabStates" }
+            check(fabStates == mapOf("ctx" to currentFeedFilters)) { "fab restore states were $fabStates" }
+            val alerts = observeUnitAlerts().first()
+            check(alerts == unitAlerts) { "unit alerts were $alerts" }
             val launch = observeViewerLaunchContext().first()
             check(launch == launchContext) { "viewer launch context was $launch" }
             val hidden = observeInProgressHidden().first()
@@ -77,6 +90,7 @@ internal suspend fun verifyDataStores(current: File, shipped: File) {
         check(statistics.appOpenCount == 1L && statistics.watchedPostCount == 1L) { "statistics open/watched counts were ${statistics.appOpenCount} / ${statistics.watchedPostCount}" }
         val codexPost = statistics.codexStatistics["codex"]?.posts?.get("PIXIV:1")
         check(codexPost?.label == "Label & <x>") { "codex stats PIXIV:1 was $codexPost in ${statistics.codexStatistics}" }
+        check(statistics.searchedOn.keys.map { it.term }.toSet() == searchedTerms) { "search dates were ${statistics.searchedOn}" }
         val years = repository.observeAvailableYears(PROFILE).first()
         check(years.size == 1) { "statistics years were $years" }
         val year = repository.observeYear(PROFILE, years.single()).first()?.statistics
@@ -92,6 +106,15 @@ private fun verifyCurrentKeys(current: File) {
     val favorite = settings.getValue("settings").jsonObject.getValue("favoriteTagsByProfile").jsonObject
         .getValue(PROFILE).jsonArray.single().jsonObject
     check(favorite.keys == setOf("source", "tag", "tags", "name")) { "favorite keys were ${favorite.keys}" }
+    val follow = settings.getValue("settings").jsonObject.getValue("followedCreators").jsonArray.single().jsonObject
+    check(
+        follow.keys == setOf(
+            "source", "name", "profileId", "profileUrl", "uploadsQuery", "membershipId", "seenPostIds", "latestPostIds",
+            "checkedAtEpochMs", "attemptedAtEpochMs", "addedAtEpochMs", "unannounced", "comeback", "baselineAtEpochMs",
+        ),
+    ) { "followed creator keys were ${follow.keys}" }
+    val alias = settings.getValue("settings").jsonObject.getValue("creatorAliases").jsonArray.single().jsonArray.first().jsonObject
+    check(alias.keys == setOf("source", "displayName", "profileId", "profileUrl", "uploadsQuery")) { "linked creator keys were ${alias.keys}" }
     val restore = current.json(DATASTORE_UI_RESTORE_FILE_NAME)
     check(restore.keys == setOf("schemaVersion", "state")) { "restore keys were ${restore.keys}" }
     val state = restore.getValue("state").jsonObject
@@ -105,6 +128,10 @@ private fun verifyCurrentKeys(current: File) {
         setOf("firstVisibleItemIndex", "firstVisibleItemOffsetPx")) { "scroll state keys were ${state.getValue("searchScrollStates").jsonObject.getValue("h").jsonObject.keys}" }
     check(state.getValue("viewerLaunchContext").jsonObject.keys ==
         setOf("queryHash", "startIndex", "streamSource", "scrollOffsetHint")) { "launch context keys were ${state.getValue("viewerLaunchContext").jsonObject.keys}" }
+    val alert = state.getValue("unitAlerts").jsonObject.getValue(ALERT_UNIT).jsonObject
+    check(alert.keys == setOf("pending", "since", "announcedAt", "baselineAt", "listed", "witness")) { "unit alert keys were ${alert.keys}" }
+    val filters = state.getValue("feedFabRestoreStates").jsonObject.getValue("ctx").jsonObject
+    check(filters["stillsOnly"]?.jsonPrimitive?.content == "true") { "feed filters were $filters" }
     val statistics = current.json(DATASTORE_STATISTICS_FILE_NAME)
     check(statistics.keys == setOf("schemaVersion", "profiles")) { "statistics keys were ${statistics.keys}" }
     val version = statistics.getValue("schemaVersion").jsonPrimitive.content
@@ -119,6 +146,10 @@ private fun verifyCurrentKeys(current: File) {
     val post = year.getValue("codexStatistics").jsonObject.getValue("codex").jsonObject
         .getValue("posts").jsonObject.getValue("PIXIV:1").jsonObject
     check(post.keys == setOf("label", "opens", "videoMs", "imageMs")) { "post stats keys were ${post.keys}" }
+    val searched = year.getValue("searchedOn").jsonArray.single().jsonObject
+    check(searched.keys == setOf("source", "tag", "date")) { "search date keys were ${searched.keys}" }
+    val typed = year.getValue("typedSearchedOn").jsonArray.single().jsonObject
+    check(typed.keys == setOf("source", "tag", "facet", "sourceNamespace", "date")) { "typed search date keys were ${typed.keys}" }
 }
 
 private suspend fun verifyShipped(shipped: File, scope: CoroutineScope) {
@@ -180,6 +211,32 @@ private val feedFilters = FeedFabRestoreState(
     sortMode = "NEWEST",
     searchAnimationByScope = mapOf("s" to SearchAnimationFilterRestoreState(1, 9)),
 )
+
+private val currentFeedFilters = feedFilters.copy(animatedOnly = false, stillsOnly = true)
+
+private val linkedCreators = listOf("artist", "alt").map { name ->
+    CreatorProfile(SourceKey.PIXIV, name, "id-$name", "https://example.test/$name", "user:$name")
+}
+
+private val followedCreator = FollowedCreator(
+    creator = linkedCreators.first(),
+    membershipId = "follow-current",
+    seenPostIds = listOf("1"),
+    latestPostIds = listOf("2", "1"),
+    checkedAtEpochMs = 30,
+    attemptedAtEpochMs = 31,
+    addedAtEpochMs = 10,
+    unannouncedPostIds = listOf("2"),
+    comeback = true,
+    baselineAtEpochMs = 20,
+)
+
+private const val ALERT_UNIT = "creator:follow-current"
+private val unitAlerts = mapOf(
+    ALERT_UNIT to UnitAlert(pending = 2, since = 40, announcedAt = 41, baselineAt = 20, listed = true, witness = "2"),
+)
+
+private val searchedTerms = setOf(SearchTerm("cat"), SearchTerm("artist name", SearchFacet.ARTIST, "artist"))
 
 private val hiddenPositions = mapOf("gallery:WATCHED:PIXIV:1" to "5:5")
 
