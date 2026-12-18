@@ -9,10 +9,11 @@ import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.RateLimitInterceptor
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,8 +43,15 @@ class BackgroundVideoRateLimitTest {
         assertEquals(emptyList<String>(), server.paths())
     }
 
-    @Test fun `a warm-up answered with an error does not count as warmed (ADR 0050)`() = runBlocking {
-        assertFalse(VideoConnectionWarmer(OkHttpClient()).warm(server.base + "/missing.mp4", STREAM_FIXTURE_HEADERS))
-        assertTrue(VideoConnectionWarmer(OkHttpClient()).warm(server.base + "/clip.mp4", STREAM_FIXTURE_HEADERS))
+    @Test fun `a warm-up answered 429 does not count as warmed, while any other answer still leaves a warm connection (ADR 0050)`() = runBlocking {
+        fun answering(code: Int) = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("").body("".toResponseBody()).build()
+        }.build()
+
+        assertEquals(listOf(false, true, true), listOf(429, 404, 206).map { VideoConnectionWarmer(answering(it)).warm("https://cdn.example/$it.mp4", emptyMap()) })
+    }
+
+    @Test fun `only a visible card and a press may still reach a held video host (ADR 0050)`() {
+        assertEquals(setOf(VideoDemand.VISIBLE, VideoDemand.PRESS), VideoDemand.entries.filterNot { it.standsDownWhileHeld }.toSet())
     }
 }

@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.sources.http.await
+import com.theoriacodex.sources.http.isRateLimitHold
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -45,7 +46,7 @@ internal class VideoConnectionWarmer(
         var finished = false
         return try {
             val result = runCatchingPreservingCancellation { exchange(url, headers, transfer) }
-            finished = result.exceptionOrNull() !is RevokedVideoTransfer
+            finished = result.exceptionOrNull().let { it !is RevokedVideoTransfer && it?.isRateLimitHold != true }
             result.getOrDefault(false)
         } finally {
             if (!finished) warmedAt.remove(origin, at)
@@ -63,7 +64,7 @@ internal class VideoConnectionWarmer(
             val length = body.contentLength()
             val small = length in 0..WARM_UP_DRAIN_LIMIT_BYTES || length < 0 && !body.source().request(WARM_UP_DRAIN_LIMIT_BYTES + 1)
             if (small) body.source().readAll(blackholeSink()) else call.cancel()
-            response.isSuccessful
+            response.code != HTTP_TOO_MANY_REQUESTS
         }
     }
 
@@ -71,6 +72,7 @@ internal class VideoConnectionWarmer(
 }
 
 private const val MAX_WARM_UPS_IN_FLIGHT = 2
+private const val HTTP_TOO_MANY_REQUESTS = 429
 private const val WARM_UP_REPEAT_MS = 30_000L
 private const val WARMED_ORIGINS_KEPT = 64
 private const val WARM_UP_TIMEOUT_MS = 8_000L

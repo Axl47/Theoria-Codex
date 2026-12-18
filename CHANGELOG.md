@@ -89,6 +89,7 @@
 
 ### Fixed
 
+- An offline save stopped by a site limiting requests says so, instead of asking you to check your connection.
 - A post saved for offline just before the phone lost power no longer comes back as a broken copy.
 - With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch it on while the download runs or after it has finished.
 - With App Lock on, text you copy, such as tags and links, is hidden in Android's clipboard preview.
