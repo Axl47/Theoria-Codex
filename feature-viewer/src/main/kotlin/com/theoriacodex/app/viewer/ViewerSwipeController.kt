@@ -98,6 +98,7 @@ internal class ViewerSwipeController(
         dragging = true
         val direction = if (displacement < 0f) ViewerHorizontalSwipeDirection.Next else ViewerHorizontalSwipeDirection.Previous
         val target = current.target(origin, direction)
+        if (target != null && target != loadTarget && target.postIndex != origin.postIndex) current.prepareDestination(target)
         loadTarget = target
         current.mediaPager(origin.postIndex)
             ?.dragViewerPage(origin.mediaIndex, target?.takeIf { it.postIndex == origin.postIndex }?.mediaIndex, displacement)

@@ -21,7 +21,7 @@ class HistorySwipeJourneyTest : AppJourneyFixture() {
         io {
             listOf("swipe-kept", "swipe-gone").forEach { tag ->
                 container.data.recentsRepository.recordSearch(
-                    Query(QueryMode.Source(SourceKey.PIXIV), listOf(tag), emptyList(), SortMode.POPULAR, null, null), tag,
+                    Query(QueryMode.Source(SourceKey.PIXIV), listOf(tag), emptyList(), SortMode.POPULAR, null), tag,
                 )
             }
         }

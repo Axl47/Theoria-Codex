@@ -72,7 +72,7 @@ class SaveSuggestionSource(
     ): Flow<SuggestionLibrary> {
         if (profileCodices.isEmpty()) return flowOf(SuggestionLibrary(profileId, emptyList(), LibrarySnapshot.Empty, emptyMap()))
         val ids = profileCodices.mapTo(linkedSetOf(), Codex::codexId)
-        val saved = codices.observeLibrarySnapshot(ProfileLibraryIds.libraryScope(profileId, ids)).catch { emit(LibrarySnapshot.Empty) }
+        val saved = codices.observeLibrarySnapshot(ProfileLibraryIds.libraryScope(profileId, ids)).retryingLibraryRead { emit(LibrarySnapshot.Empty) }
         val covers = collection.observe(ids).map { it.coverCandidates }.catch { emit(emptyMap()) }
         return combine(saved, covers) { snapshot, coverCandidates ->
             SuggestionLibrary(profileId, profileCodices, snapshot, coverCandidates)

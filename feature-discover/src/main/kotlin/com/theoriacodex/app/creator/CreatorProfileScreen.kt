@@ -479,7 +479,7 @@ private fun CreatorFeedBody(
     onAction: (CreatorAction) -> Unit,
     onLongPress: (Post) -> Unit,
 ) {
-    val loading = state.isRefreshing && feed.visiblePosts.isEmpty()
+    val loading = state.isRefreshing && feed.visiblePosts.isEmpty() || state.results.isEmpty() && state.heldPosts.isNotEmpty()
     val tile: (@Composable () -> Unit)? = when {
         loading -> { { FeedLoadingState() } }
 

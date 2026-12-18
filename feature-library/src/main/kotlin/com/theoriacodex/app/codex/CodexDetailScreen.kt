@@ -107,6 +107,16 @@ private fun CodexUnavailable(loading: Boolean, onBack: () -> Unit) {
     }
 }
 
+sealed interface CodexLoadState {
+    data object Ready : CodexLoadState
+
+    data object Loading : CodexLoadState
+
+    data class Failed(val message: String) : CodexLoadState
+}
+
+private val CodexLoadState.failure: String? get() = (this as? CodexLoadState.Failed)?.message
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CodexDetailScreen(
@@ -129,7 +139,7 @@ fun CodexDetailScreen(
     customFilters: (@Composable (() -> Unit) -> Unit)? = null,
     customFiltersActive: Boolean = false,
     emptyMessage: String? = null,
-    loading: Boolean = false,
+    load: CodexLoadState = CodexLoadState.Ready,
     fabRestoreState: FeedFabRestoreState = FeedFabRestoreState(),
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit = {},
     newPostIds: Set<PostId> = emptySet(),
@@ -149,6 +159,7 @@ fun CodexDetailScreen(
     phraseSearch: PhraseSearch? = null,
     feedPosts: List<Post>? = posts,
 ) {
+    val loading = load != CodexLoadState.Ready
     val overlays = remember { CodexDetailOverlays() }
     var editSelection by rememberCodexEditSelection(posts)
     val gridState = rememberRetainedFeedGridState("codex-detail:$codexId")
@@ -194,9 +205,9 @@ fun CodexDetailScreen(
     ) { padding ->
         CodexDetailBody(
             padding, codexId, codexName, posts, feed, related, viewFilters.isActive || (smart == null && tagFilter.selected.isNotEmpty()), chips, customHeader, customFiltersActive,
-            editSelection, { editSelection = it }, newPostIds, loading || !tagFilter.ready || feedPosts == null, gridState,
-            pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it }, emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack, onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove },
-            liveOwner, onNewPostsSeen, unreadPostIds, { covered() || overlays.covers() || (tagFilter.known && tagFilter.sheet != null) },
+            editSelection, { editSelection = it }, newPostIds, load.failure == null && (loading || !tagFilter.ready || feedPosts == null), gridState,
+            pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it }, load.failure ?: emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack,
+            onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove }, liveOwner, onNewPostsSeen, unreadPostIds, load.failure != null, { covered() || overlays.covers() || (tagFilter.known && tagFilter.sheet != null) },
         )
     }
     overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
@@ -298,6 +309,7 @@ private fun CodexDetailBody(
     liveOwner: LiveCodexFeedOwner?,
     onNewPostsSeen: (suspend (Set<PostId>) -> Unit)?,
     unreadPostIds: Set<PostId>,
+    readFailed: Boolean,
     covered: () -> Boolean,
 ) {
     val focusManager = LocalFocusManager.current
@@ -310,7 +322,7 @@ private fun CodexDetailBody(
             customHeader(feed, gridState)
         } else CodexEditableHeader(
             codexId, codexName, posts, feed.visiblePosts, (filtersActive || customFiltersActive) && !feed.countPending, editSelection, headerActions,
-            onEditSelectionChange, onBack, onAddPostsToAnotherCodex, onRemovePosts,
+            onEditSelectionChange, onBack, onAddPostsToAnotherCodex, onRemovePosts, readFailed,
         )
         val chipsWanted = posts.isNotEmpty() || chips.tagFilter.selected.isNotEmpty() || chips.actionChips.isNotEmpty() || chips.phraseSearch?.applied == true
         if (chipsWanted && !editSelection.active) CodexDetailChipRow(chips)
