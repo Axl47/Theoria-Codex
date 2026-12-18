@@ -326,7 +326,8 @@ class PixivUgoiraClient constructor(
         publish: suspend (UgoiraPlayback) -> Unit,
     ): UgoiraPlayback = withContext(Dispatchers.IO) {
         offlineArchive(postId)?.let { (file, frames) ->
-            return@withContext ZipFileUgoiraFrames(file, verify = false).use { source -> decode(source, frames, sizeBucket, publish) }
+            unlessDamaged { ZipFileUgoiraFrames(file, verify = false).use { source -> decode(source, frames, sizeBucket, publish) } }
+                ?.let { return@withContext it }
         }
         retryingDamagedCache {
             withArchive(postId, role) { lease, frames -> decodeArchive(lease, frames, sizeBucket, publish) }
