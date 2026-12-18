@@ -10,10 +10,15 @@ import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
+import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.media.gif.GifDecodeException
+import com.theoriacodex.app.media.gif.asGifInput
+import com.theoriacodex.app.media.spool.SpoolOutcome
+import com.theoriacodex.app.media.spool.SpoolView
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -84,6 +89,33 @@ class ViewerLocalGifTest {
 
         assertArrayEquals(damaged, checkNotNull(fallback).value)
         assertEquals(null, shown.last())
+    }
+
+    @Test
+    fun `a GIF the frame index refuses is not read again for Movie, while one only the raster refuses is (ADR 0231)`() = runBlocking(Dispatchers.IO) {
+        val hugeCanvas = VALID.copyOf().also { bytes -> (6..9).forEach { bytes[it] = ALL_BITS } }
+        val indexReads = AtomicInteger()
+        val refused = withTimeout(TIMEOUT_MS) { streamDecoded(completeStream(hugeCanvas, indexReads), MutableStateFlow(true), null, shown::add) { it } }
+        assertEquals(null, refused)
+        assertEquals(0, indexReads.get())
+
+        val damaged = VALID.copyOf().also { it[lzwStart] = ALL_BITS; it[lzwStart + 1] = ALL_BITS }
+        val rasterReads = AtomicInteger()
+        val load = async { streamDecoded(completeStream(damaged, rasterReads), MutableStateFlow(true), null, shown::add) { it } }
+        withTimeout(TIMEOUT_MS) { while (shown.filterNotNull().none { it.timeline.value?.complete == true }) delay(POLL_MS) }
+        shown.filterNotNull().last().decodeFrame(0)
+        assertArrayEquals(damaged, checkNotNull(withTimeout(TIMEOUT_MS) { load.await() }).value)
+        assertEquals(1, rasterReads.get())
+    }
+
+    private fun completeStream(bytes: ByteArray, reads: AtomicInteger): ViewerGifStream {
+        val view = SpoolView(1L, bytes.size.toLong(), bytes.size.toLong(), SpoolOutcome.Complete)
+        val input = bytes.asGifInput()
+        return ViewerGifStream(
+            MediaStartPath.CACHE, { view }, MutableStateFlow(view),
+            { _, position, buffer, offset, count -> if (position >= bytes.size) -1 else input.read(position, buffer, offset, count) },
+            { CompleteViewerGif { reads.incrementAndGet(); bytes } },
+        )
     }
 
     private suspend fun play(location: String, decode: (ByteArray) -> ByteArray?): ViewerGifDecoded<ByteArray>? =

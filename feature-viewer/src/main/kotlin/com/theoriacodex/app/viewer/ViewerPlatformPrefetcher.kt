@@ -85,10 +85,7 @@ private suspend fun prefetchViewerFile(
         ?: media.ref.localPath
         ?: media.ref.url
         ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
-    if (media.kind == ViewerMediaKind.GIF && location.startsWith("http", ignoreCase = true)) {
-        val bytes = warmRemoteViewerGif(context, media.key.postId.source, location, role, hold)
-        return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytes)
-    }
+    if (media.kind == ViewerMediaKind.GIF) return prefetchViewerGif(context, media, location, role, hold)
     if (media.kind == ViewerMediaKind.IMAGE) {
         viewerPrefetchThumbnailLocation(media.ref, location)?.let { thumbnail ->
             context.imageLoader.execute(
@@ -105,6 +102,18 @@ private suspend fun prefetchViewerFile(
     } else {
         ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
     }
+}
+
+private suspend fun prefetchViewerGif(
+    context: Context, media: ViewerMediaState, location: String, role: StateFlow<AdmissionRole>, hold: suspend () -> Unit,
+): ViewerPrefetchResult {
+    if (location.startsWith("http", ignoreCase = true)) {
+        return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, warmRemoteViewerGif(context, media.key.postId.source, location, role, hold))
+    }
+    if (location.startsWith("content://", ignoreCase = true)) return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
+    val bytes = File(location).takeIf(File::isFile)?.length()?.takeIf { it > 0L }
+        ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
+    return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytesCached = bytes)
 }
 
 private fun viewerPrefetchImageRequest(

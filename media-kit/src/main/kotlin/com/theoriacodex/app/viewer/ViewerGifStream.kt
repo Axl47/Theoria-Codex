@@ -113,9 +113,9 @@ internal suspend fun <T : Any> streamDecoded(
     try {
         val rejected = streamTransfers(stream, pages, complete, start, display, show)
         val playable = complete.await().getOrThrow()
-        decoded = withContext(stream.io) {
+        decoded = if (rejected.indexRefused) null else withContext(stream.io) {
             playable.gif.readWithinLimits()?.let(decode)
-        }?.let { ViewerGifDecoded(it, rejected) }
+        }?.let { ViewerGifDecoded(it, rejected.source) }
         if (decoded != null) {
             start?.decoder = MediaDecoder.MOVIE
             playable.atMs?.let { start?.loaded(it) }
@@ -138,7 +138,7 @@ private suspend fun streamTransfers(
     start: MediaStart?,
     display: ViewerGifRecord,
     show: (StreamedViewerGif?) -> Unit,
-): ViewerGifSource {
+): StreamedViewerGif {
     val policy = ViewerGifMotionStart.policy
     start?.motionStart = policy
     start?.decoder = MediaDecoder.STREAMING
@@ -150,7 +150,7 @@ private suspend fun streamTransfers(
 private suspend fun runTransfer(
     stream: ViewerGifStream, transferId: Long, policy: MediaMotionStart, pages: StateFlow<Boolean>,
     complete: Deferred<Result<ReadyGif>>, start: MediaStart?, display: ViewerGifRecord, show: (StreamedViewerGif?) -> Unit,
-): ViewerGifSource? {
+): StreamedViewerGif? {
     display.streaming()
     val gif = stream.streamed(transferId, policy)
     val rejected = AtomicBoolean(false)
@@ -177,7 +177,7 @@ private suspend fun runTransferScope(
     gif: StreamedViewerGif, stream: ViewerGifStream, pages: StateFlow<Boolean>,
     complete: Deferred<Result<ReadyGif>>, start: MediaStart?, show: (StreamedViewerGif?) -> Unit,
     isRejected: () -> Boolean, onRejected: () -> Unit,
-): ViewerGifSource? = coroutineScope {
+): StreamedViewerGif? = coroutineScope {
     val idle = launch {
         failWhenIdle(stream.views.takeWhile { it.transferId == gif.transferId }, stream.idleTimeoutMs) {
             gif.timeline.value?.complete == true && !isRejected()
@@ -190,7 +190,7 @@ private suspend fun runTransferScope(
         if (stream.transferId != gif.transferId) null else {
             onRejected()
             complete.join()
-            gif.source.takeIf { stream.transferId == gif.transferId }
+            gif.takeIf { stream.transferId == gif.transferId }
         }
     } finally {
         idle.cancel()
