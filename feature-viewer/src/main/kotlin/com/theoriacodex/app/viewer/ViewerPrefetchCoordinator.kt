@@ -180,7 +180,7 @@ internal class ViewerPrefetchCoordinator(
         synchronized(lock) {
             if (state().session == session) prefetchLedger.record(request.target, result)
         }
-        result.shape?.let { onShape(ViewerAction.DecodedShape(session, media.key, media.loadGeneration, it)) }
+        result.shape?.takeIf { request.recordShape }?.let { onShape(ViewerAction.DecodedShape(session, media.key, media.loadGeneration, it)) }
     }
 }
 

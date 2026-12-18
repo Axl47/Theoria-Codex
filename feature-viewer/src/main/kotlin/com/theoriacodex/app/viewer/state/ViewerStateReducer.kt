@@ -619,6 +619,7 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
 }
 
 private fun ViewerPageState.withPageFacts(previous: ViewerPageState): ViewerPageState = copy(
+    readSpread = previous.readSpread,
     media = media.map { media ->
         previous.media.firstOrNull { it.key == media.key }?.let { media.copy(shape = it.shape, everFailed = it.everFailed) } ?: media
     },

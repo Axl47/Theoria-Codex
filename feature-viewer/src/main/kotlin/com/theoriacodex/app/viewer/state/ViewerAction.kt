@@ -136,6 +136,7 @@ data class ViewerPrefetchRequest(
     val pageWidthPx: Int? = null,
     val streamLabel: String? = null,
     val metered: Boolean = false,
+    val recordShape: Boolean = false,
 )
 
 sealed interface ViewerEffect {

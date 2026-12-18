@@ -37,7 +37,6 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.media.rememberMediaNetworkMetered
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
-import com.theoriacodex.app.viewer.state.readThroughIndex
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerAction
@@ -373,8 +372,7 @@ private fun ViewerNavigationEffects(
     val onChapterCard = controls.showsChapterCard(frame)
     LaunchedEffect(frame.selection.post.id, currentPostIndex, uiState.currentPage?.pendingMediaIndex, onChapterCard) {
         if (!onChapterCard && uiState.currentPage?.pendingMediaIndex == null) {
-            val read = frame.uiState.currentPage?.readThroughIndex ?: frame.selection.mediaIndex
-            onVisiblePostChanged?.invoke(frame.selection.post, read + 1)
+            onVisiblePostChanged?.invoke(frame.selection.post, frame.selection.mediaIndex + 1)
         }
     }
 }

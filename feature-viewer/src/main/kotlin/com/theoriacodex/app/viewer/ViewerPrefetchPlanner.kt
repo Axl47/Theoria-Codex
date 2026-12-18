@@ -62,6 +62,7 @@ fun viewerPrefetchAction(
 ): ViewerAction.QueuePrefetch {
     val screens = pages.screens(pageLayout)
     val media = screens.flatten().associateBy(ViewerMediaState::key)
+    val spreads = pages.filter { pageLayout(it) != PageLayout.SINGLE }.map { it.post.id }.toSet()
     val currentScreen = current?.let(screens::screenOf) ?: -1
     fun pageWidthPx(key: ViewerMediaKey) = pages.firstOrNull { page -> page.post.id == key.postId }?.let(verticalPageWidthPx)
     val vertical = current?.let(::pageWidthPx) != null
@@ -76,6 +77,7 @@ fun viewerPrefetchAction(
             ViewerPrefetchRequest(
                 key, distance,
                 decode = item?.kind == ViewerMediaKind.IMAGE && distance <= VIEWER_MEMORY_PREFETCH_DISTANCE,
+                recordShape = screen > currentScreen && key.postId in spreads,
                 pageWidthPx = pageWidthPx(key),
                 streamLabel = item?.let { episode.streamFor(key, it.ref)?.label },
                 metered = metered && (item?.kind == ViewerMediaKind.VIDEO || item?.kind == ViewerMediaKind.UGOIRA),

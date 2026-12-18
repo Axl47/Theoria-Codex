@@ -11,6 +11,7 @@ import com.theoriacodex.app.viewer.ViewerOwnerTestData.video
 import com.theoriacodex.app.media.admission.MEDIA_ADMISSION_STEP_LEASE_MS
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.admission.MEDIA_ADMISSION_TURNS
+import com.theoriacodex.app.viewer.state.ViewerPageShape
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaState
@@ -47,6 +48,33 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewerViewModelPrefetchTest {
+    @Test
+    fun `a decoded prefetch records the page shape only when asked to (ADR 0342)`() = runTest {
+        val shape = ViewerPageShape(2f, moves = false)
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, _, _, _, _ ->
+                ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, decoded = true, shape = shape)
+            },
+            scopeOverride = this,
+        )
+        owner.replaceSession(session("shapes", listOf(post("gallery", media = (0..2).map { image("$it.jpg") }))))
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { media -> media.key }
+        owner.onAction(ViewerAction.MediaReady(requireNotNull(owner.state.value.session), keys[0], 0L))
+
+        owner.onAction(
+            ViewerAction.QueuePrefetch(
+                listOf(
+                    ViewerPrefetchRequest(keys[1], distance = 1, decode = true, recordShape = true),
+                    ViewerPrefetchRequest(keys[2], distance = 1, decode = true),
+                ),
+            ),
+        )
+        runCurrent()
+
+        assertEquals(listOf(null, shape, null), owner.state.value.currentPage?.media.orEmpty().map { media -> media.shape })
+    }
+
     @Test
     fun `neighbors wait for the first media on screen, or until the wait runs out`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()

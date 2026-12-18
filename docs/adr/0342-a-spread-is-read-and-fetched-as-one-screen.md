@@ -8,7 +8,7 @@ A spread ([0328](0328-spreads-pair-only-still-portrait-pages.md)) selects its fi
 
 ## Decision
 
-Once every half of the selected unit has painted, the Viewer records the unit's last index against that selection (`ViewerReadSpread`). Both progress reports and the restart of a finished chapter use it, so splitting the pair afterwards never reports less. Prefetch counts distance in units and takes both halves, and a decode it makes records the page's shape.
+Once every half of the selected unit has painted, the Viewer records the unit's last index against that selection (`ViewerReadSpread`). Both progress reports and the restart of a finished chapter use it, so splitting the pair afterwards never reports less. Prefetch counts distance in units and takes both halves, and a decode it makes ahead of the reader records the page's shape. Pages behind are never recorded: pairing runs from the first page, so a fact learned there would re-pair the screen being read.
 
 ## Consequences
 
@@ -17,7 +17,9 @@ Once every half of the selected unit has painted, the Viewer records the unit's 
 ## Applies to
 
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerUiState.kt`: `readThroughIndex`
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`: `planAdjacentViewerPrefetch`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPrefetchPlanner.kt`: `planAdjacentViewerPrefetch`, `viewerPrefetchAction`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReadProgress.kt`: `ViewerReadReport`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReadingMode.kt`: `entryMediaIndex`
 
 ## Guarded by
 

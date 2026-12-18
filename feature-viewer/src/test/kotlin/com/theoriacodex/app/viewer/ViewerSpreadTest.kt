@@ -16,7 +16,6 @@ import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.viewer.state.ViewerUiState
-import com.theoriacodex.app.viewer.state.readThroughIndex
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
@@ -153,12 +152,12 @@ class ViewerSpreadTest {
 
     @Test
     fun `a chapter left on a pair holding its last page restarts from the beginning (ADR 0342)`() {
-        show(widths = listOf(40, 40), layout = PageLayout.SPREAD)
-        compose.waitUntilSettled(5_000) { read.lastOrNull() == 2 }
+        show(widths = listOf(40, 40, 40, 40), layout = PageLayout.SPREAD)
+        turn(forward = true)
+        compose.waitUntilSettled(5_000) { read.lastOrNull() == 4 }
         val page = state.value.currentPage!!
-        val series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT)
-        assertEquals(0, ViewerScreenConfig().entryMediaIndex(page.copy(selectedMediaIndex = 0), series))
-        assertEquals(1, page.readThroughIndex)
+        assertEquals(2, page.selectedMediaIndex)
+        assertEquals(0, ViewerScreenConfig().entryMediaIndex(page, ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT)))
     }
 
     @Test
@@ -169,6 +168,13 @@ class ViewerSpreadTest {
         ).requests
         assertEquals(listOf(2, 3, 4, 5), requests.map { it.key.mediaIndex })
         assertEquals(listOf(true, true, false, false), requests.map { it.decode })
+        assertEquals(listOf(true, true, true, true), requests.map { it.recordShape })
+        val behind = viewerPrefetchAction(
+            state.value.pages, ViewerMediaKey(id, 4), swipeTarget = null, pageLayout = { PageLayout.SPREAD },
+        ).requests
+        assertTrue(behind.none { it.recordShape })
+        val single = viewerPrefetchAction(state.value.pages, state.value.currentMedia?.key, swipeTarget = null).requests
+        assertTrue(single.none { it.recordShape })
     }
 
     private fun fail(page: Int) {
