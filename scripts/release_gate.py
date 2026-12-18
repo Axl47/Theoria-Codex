@@ -9,6 +9,9 @@ is not an error: the workflow then runs the check itself.
 `prepare <version> <notes-file>` writes a release commit's files: the version and its Android code,
 the notes, and the dated CHANGELOG.md section.
 
+`push` sends the release commit at HEAD to main, as the repository's release deploy key when this machine has
+one (see the theoria-release skill), and with the checkout's own credentials otherwise.
+
 The other subcommands share the result refs with check.sh and the workflows:
   input-key [<commit>]          print the key naming every result for that commit's inputs
   record <kind> [<commit>]      push refs/<kind ref>/<key> to origin
@@ -26,11 +29,13 @@ import hashlib
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 
 
 APP_BUILD = "app/build.gradle.kts"
+RELEASE_KEY = "~/.ssh/theoria-release"
 VERSION_CODE_BASE = 1_500_000_000
 VERSION_LINE = re.compile(r"^[+-]\s*version(Name|Code)\s*=")
 UNRELEASED = "## [Unreleased]\n\n"
@@ -123,6 +128,61 @@ def prepare(version: str, notes_file: str) -> Release:
     return release
 
 
+def deploy_url(origin: str) -> str | None:
+    """The SSH address of a GitHub origin, or None for any other remote."""
+    repository = re.fullmatch(r"(?:https://github\.com/|(?:ssh://)?git@github\.com[:/])(.+?)(?:\.git)?/?", origin)
+    return f"git@github.com:{repository.group(1)}.git" if repository else None
+
+
+def remote_main() -> str:
+    return git("ls-remote", "origin", "refs/heads/main").split()[0]
+
+
+def require_release_commit(main: str) -> None:
+    """The deploy key passes the ruleset, so it may only carry one release commit on top of main."""
+    parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+    bumps = APP_BUILD in git("diff", "--name-only", "HEAD^", "HEAD").splitlines() if parents == [main] else False
+    if not (bumps and adds_only_release_files("HEAD")):
+        raise ReleaseError("HEAD is not a release commit on top of main, so it was not pushed.")
+
+
+def push_release(key: pathlib.Path) -> int:
+    """Push HEAD to main as the release deploy key. The checkout's own credentials remain the fallback, which
+    main's ruleset refuses once the owner's bypass is gone."""
+    # Git calls a push that changes nothing a success, whichever credential it used.
+    head, main = git("rev-parse", "HEAD"), remote_main()
+    if main == head:
+        print("The release commit was already on main, so what pushed it is unknown.")
+        return 0
+    require_release_commit(main)
+    refspec = "HEAD:refs/heads/main"
+    url = deploy_url(git("config", "--get", "remote.origin.url"))
+    # The release workflow keeps only stdout, so why the key was passed over goes there too.
+    reason = ""
+    if key.is_file() and url is None:
+        reason = "\norigin is not a GitHub address."
+    elif key.is_file():
+        # No ssh config or agent identity, which would let the owner's own key answer as this one, and no other
+        # transport, which a url.insteadOf rewrite would use with the owner's credentials.
+        ssh = (f"ssh -F /dev/null -i {shlex.quote(str(key))} -o IdentitiesOnly=yes -o IdentityAgent=none "
+               "-o BatchMode=yes -o StrictHostKeyChecking=accept-new")
+        pushed = subprocess.run(["git", "push", "--quiet", url, refspec], capture_output=True, text=True,
+                                env={**os.environ, "GIT_SSH_COMMAND": ssh, "GIT_ALLOW_PROTOCOL": "ssh"})
+        if pushed.returncode == 0:
+            print("Pushed with the release deploy key.")
+            return 0
+        reason = f"\nThe release deploy key could not push:\n{pushed.stderr.strip()}"
+        if remote_main() == head:
+            print("The release commit reached main, but what pushed it is unknown.")
+            return 0
+    pushed = subprocess.run(["git", "push", "--quiet", "origin", refspec], capture_output=True, text=True)
+    if pushed.returncode != 0:
+        print(f"{pushed.stderr.strip()}{reason}", file=sys.stderr)
+        return 1
+    print(f"Pushed with this checkout's own credentials, not the release deploy key.{reason}")
+    return 0
+
+
 def require_newer_than_published(release: Release, tags: list[str]) -> None:
     published = [
         tuple(map(int, match.groups()))
@@ -189,12 +249,16 @@ def is_verified(kind: str, commit: str = "HEAD") -> bool:
     """The commit's inputs passed, or it only adds release files to a commit whose inputs did."""
     if is_recorded(kind, commit):
         return True
+    return adds_only_release_files(commit) and is_recorded(kind, f"{commit}^")
+
+
+def adds_only_release_files(commit: str) -> bool:
     try:
         changed = git("diff", "--name-only", "--no-renames", f"{commit}^", commit).splitlines()
-        build_diff = git("diff", "--unified=0", f"{commit}^", commit, "--", APP_BUILD)
+        build_diff = git("diff", "--no-color", "--unified=0", f"{commit}^", commit, "--", APP_BUILD)
     except subprocess.CalledProcessError:  # A root commit, or a shallow clone without the parent.
         return False
-    return is_release_only(changed, build_diff) and is_recorded(kind, f"{commit}^")
+    return is_release_only(changed, build_diff)
 
 
 def run_result_command(arguments: argparse.Namespace) -> int:
@@ -222,6 +286,7 @@ def main() -> int:
     prepare_command = commands.add_parser("prepare", help="Write a release commit's files.")
     prepare_command.add_argument("version")
     prepare_command.add_argument("notes_file")
+    commands.add_parser("push", help="Push the release commit at HEAD to main.")
     key_command = commands.add_parser("input-key", help="Print the result key for a commit.")
     key_command.add_argument("commit", nargs="?", default="HEAD")
     for name, help_text in [("record", "Push a result ref."), ("has", "Exit 0 when a result exists.")]:
@@ -235,6 +300,12 @@ def main() -> int:
         try:
             print(f"Prepared {prepare(arguments.version, arguments.notes_file).tag}.")
             return 0
+        except ReleaseError as error:
+            print(f"::error::{error}", file=sys.stderr)
+            return 1
+    if arguments.command == "push":
+        try:
+            return push_release(pathlib.Path(os.environ.get("THEORIA_RELEASE_KEY", RELEASE_KEY)).expanduser())
         except ReleaseError as error:
             print(f"::error::{error}", file=sys.stderr)
             return 1

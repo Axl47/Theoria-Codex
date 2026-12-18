@@ -28,7 +28,7 @@ class UgoiraMp4ExportDeviceTest {
 
     @Test
     fun anExportHoldsEachFrameForItsDelayInItsOwnColours_adr_0300() {
-        FileOutputStream(output).use { encodeUgoiraMp4(playback, it.fd) }
+        FileOutputStream(output).use { encodeUgoiraMp4(playback.frames.asSequence(), it.fd) }
 
         val expected = FRAMES.flatMap { (color, _, repeats) -> List(repeats) { color } }
         val times = sampleTimes()
@@ -55,7 +55,7 @@ class UgoiraMp4ExportDeviceTest {
         var checks = 0
         FileOutputStream(output).use { stream ->
             assertThrows(CancellationException::class.java) {
-                encodeUgoiraMp4(playback, stream.fd) { if (++checks == CANCELLED_CHECK) throw CancellationException("cancelled") }
+                encodeUgoiraMp4(playback.frames.asSequence(), stream.fd) { if (++checks == CANCELLED_CHECK) throw CancellationException("cancelled") }
             }
         }
         assertEquals(CANCELLED_CHECK, checks)

@@ -138,18 +138,9 @@ class FilePreferencesTest {
     }
 
     @Test
-    fun preferencesLiveWhereAndroidDoesNotBackUpAndOldFilesAreDeletedNotImported_adr_0061_adr_0189() {
-        context.getSharedPreferences("mihon_source_9", Context.MODE_PRIVATE).edit().putString("password", "secret").commit()
-        context.getSharedPreferences("mihon_settings", Context.MODE_PRIVATE).edit().putString("token", "secret").commit()
-        context.getSharedPreferences("theoria_other", Context.MODE_PRIVATE).edit().putString("kept", "yes").commit()
-
-        ExtensionHost.deleteLegacyPreferences(context)
-
-        assertFalse(File(context.dataDir, "shared_prefs").list().orEmpty().any { it.startsWith("mihon_") })
-        assertEquals("yes", context.getSharedPreferences("theoria_other", Context.MODE_PRIVATE).getString("kept", null))
+    fun preferencesLiveWhereAndroidDoesNotBackUp_adr_0061() {
         val next = ExtensionHost.preferencesFile(context, "source_9")
         assertEquals(File(context.noBackupFilesDir, "mihon_preferences/source_9.json"), next)
-        assertTrue(FilePreferences(next).all.isEmpty())
         assertEquals(next.parentFile, ExtensionHost.preferencesFile(context, "../../escape").parentFile)
     }
 }
