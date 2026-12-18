@@ -60,6 +60,15 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
                     status = subprocess.run(["bash", "-e", "-c", script], cwd=directory, capture_output=True).returncode
                     self.assertEqual(passes, status == 0, f"{owner} verdict {verdict!r}")
 
+    def test_each_lane_times_out_inside_its_emulator_step_adr_0286(self) -> None:
+        wrapper = (REPOSITORY_ROOT / "scripts/verify_ci_emulator.sh").read_text(encoding="utf-8")
+        for owner, step in (("debug", "device-tests"), ("acceptance", "acceptance")):
+            lane = int(re.search(rf"readonly {owner}_timeout=(\d+)", wrapper).group(1))
+            header = self.workflow.split(f"id: {step}\n", 1)[1].split("uses:", 1)[0]
+            bound = int(re.search(r"timeout-minutes: (\d+)", header).group(1)) * 60
+            # Boot and the wrapper's readiness checks come out of the same step.
+            self.assertLessEqual(lane + 240, bound)
+
     def test_skips_are_reported_per_job_and_audited_before_recording_adr_0286(self) -> None:
         connected = self.workflow.split("  connected-tests:", 1)[1].split("  release-acceptance:", 1)[0]
         audit = self.workflow.split("  skip-audit:", 1)[1].split("  record:", 1)[0]

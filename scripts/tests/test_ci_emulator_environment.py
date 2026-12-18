@@ -22,10 +22,11 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
         # Exercise real process deadlines with shorter budgets; keep the timeout implementation intact.
         wrapper = scripts / "verify_ci_emulator.sh"
         wrapper.write_text(wrapper.read_text().replace("readonly probe_timeout=10", "readonly probe_timeout=1")
-                           .replace("readonly readiness_timeout=60", "readonly readiness_timeout=2"))
+                           .replace("readonly readiness_timeout=60", "readonly readiness_timeout=2")
+                           .replace("readonly debug_timeout=1800", "readonly debug_timeout=2"))
         (self.root / "gradle").mkdir()
         shutil.copyfile(REPO / "gradle/libs.versions.toml", self.root / "gradle/libs.versions.toml")
-        self.executable(scripts / "verify_debug_device.sh", "#!/bin/sh\nprintf '%s' \"$*\" > delegated\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
+        self.executable(scripts / "verify_debug_device.sh", "#!/bin/sh\nprintf '%s' \"$*\" > delegated\nsleep \"${FAKE_TEST_HANG:-0}\"\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
         self.executable(scripts / "verify_release_acceptance_device.sh", "#!/bin/sh\necho acceptance > delegated\n")
         self.executable(scripts / "repeat_device_test.sh", "#!/bin/sh\nprintf '%s|' probe \"$@\" > delegated\nexit \"${FAKE_TEST_EXIT:-0}\"\n")
         self.avd = self.root / "avd"
@@ -95,6 +96,11 @@ class CiEmulatorEnvironmentTest(unittest.TestCase):
             self.assertTrue((evidence / name).is_file(), name)
         self.assertEqual("23", (evidence / "verdict").read_text().strip())
         self.assertFalse((self.root / "dialogs-closed").exists())
+
+    def test_a_hung_lane_fails_with_a_verdict_so_it_is_not_retried_adr_0286(self):
+        result = self.run_wrapper(FAKE_TEST_HANG="60")
+        self.assertEqual(124, result.returncode, result.stderr)
+        self.assertEqual("124", (self.root / "build/reports/ci-emulator/debug/verdict").read_text().strip())
 
     def test_probe_runs_the_requested_class_on_a_ready_emulator_and_keeps_its_result(self):
         result = self.run_wrapper("probe", PROBE_OWNER="app", PROBE_CLASS="a.b.SomeTest", PROBE_REPEAT="20", FAKE_TEST_EXIT="1")
