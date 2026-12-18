@@ -74,6 +74,7 @@ import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.hasPendingGalleryMedia
+import com.theoriacodex.app.viewer.state.loadingChapterPages
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -191,7 +192,7 @@ internal fun ViewerVerticalGallery(
                 assistive = assistive,
             )
         }
-        galleryEnd(frame, postPage, pageState.loadingGalleryMedia(), onOpenNext)
+        galleryEnd(frame, postPage, pageState.loadingChapterPages(frame.uiState.series), onOpenNext)
     }
 }
 
