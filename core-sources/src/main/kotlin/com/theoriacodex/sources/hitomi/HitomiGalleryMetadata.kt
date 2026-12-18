@@ -9,7 +9,6 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.canonicalHitomiArtistIdentity
 import com.theoriacodex.sources.common.FacetNamespaces
 import com.theoriacodex.sources.common.asStringOrNull
-import java.net.URI
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -63,38 +62,21 @@ private fun JsonObject.parseCreatorProfiles(): List<CreatorProfile> {
     return (get("artists") as? JsonArray)
         ?.mapNotNull { element ->
             val artist = element as? JsonObject ?: return@mapNotNull null
-            artist["artist"].asStringOrNull()?.let { name -> hitomiArtistProfile(name, artist.stringValue("url")) }
+            artist["artist"].asStringOrNull()?.let { name -> hitomiArtistProfile(name) }
         }
         .orEmpty()
         .distinctBy { creator -> creator.profileId }
 }
 
-internal fun hitomiArtistProfile(displayName: String, providerRelativeUrl: String? = null): CreatorProfile? {
+internal fun hitomiArtistProfile(displayName: String): CreatorProfile? {
     val identity = canonicalHitomiArtistIdentity(displayName) ?: return null
     return CreatorProfile(
         source = SourceKey.HITOMI,
         displayName = displayName.trim(),
         profileId = identity,
-        profileUrl = canonicalHitomiArtistUrl(artistIdentity = identity, providerRelativeUrl = providerRelativeUrl),
+        profileUrl = HitomiLinks.artistUrl(identity),
         uploadsQuery = "$HITOMI_ARTIST_QUERY_PREFIX$identity",
     )
-}
-
-private fun canonicalHitomiArtistUrl(
-    artistIdentity: String,
-    providerRelativeUrl: String?,
-): String = providerRelativeUrl
-    ?.takeIf { value -> value.isSafeHitomiArtistPathFor(artistIdentity) }
-    ?.let(HitomiLinks::url)
-    ?: HitomiLinks.artistUrl(artistIdentity)
-
-private fun String.isSafeHitomiArtistPathFor(artistIdentity: String): Boolean {
-    val parsed = runCatching { URI(this) }.getOrNull() ?: return false
-    if (parsed.isAbsolute || parsed.rawAuthority != null || parsed.rawQuery != null || parsed.rawFragment != null) {
-        return false
-    }
-    val path = parsed.rawPath ?: return false
-    return path.endsWith(".html") && HitomiLinks.artistIn(path) == artistIdentity
 }
 
 private fun JsonObject.parseTaxonomy(): List<PostTaxonomyTerm> {

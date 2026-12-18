@@ -18,14 +18,10 @@ internal object HitomiLinks : SourceLinks {
     override fun post(address: WebAddress): PostLink? =
         (address.idUnder(SITE, READER_PAGE) ?: address.idUnder(SITE, GALLERY_PAGE))?.let(::PostLink)
 
-    override fun creatorId(address: WebAddress): String? = address.pathUnder(SITE)?.let(::artistIn)
-
-    fun artistIn(path: String): String? = ARTIST_PAGE.matchEntire(path)?.groupValues?.get(1)
+    override fun creatorId(address: WebAddress): String? = address.idUnder(SITE, ARTIST_PAGE)
         ?.takeIf { it.length <= MAX_ENCODED_ARTIST_LENGTH }
         ?.let(::decodePercentEncodedUtf8Strict)
         ?.let(::canonicalHitomiArtistIdentity)
 
     fun artistUrl(identity: String): String = "$SITE/artist/${identity.percentEncode()}-all.html"
-
-    fun url(path: String): String = SITE + path
 }
