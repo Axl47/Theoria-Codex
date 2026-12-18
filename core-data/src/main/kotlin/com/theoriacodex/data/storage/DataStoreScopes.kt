@@ -1,7 +1,6 @@
 package com.theoriacodex.data.storage
 
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -10,8 +9,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-
-val DATASTORE_CLOSE_TIMEOUT: Duration = 5.seconds
 
 fun newDataStoreScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
