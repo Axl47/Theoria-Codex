@@ -45,6 +45,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.serializer
 
 class OfflineMediaStore internal constructor(
     private val directory: File,
@@ -53,7 +54,7 @@ class OfflineMediaStore internal constructor(
     private val fileOperations: AtomicFileOperations = DefaultAtomicFileOperations,
 ) {
     constructor(directory: File, ioDispatcher: CoroutineDispatcher = Dispatchers.IO) :
-        this(directory, ioDispatcher, OfflineManifest.serializer())
+        this(directory, ioDispatcher, serializer<OfflineManifest>())
 
     private val ownedPath = directory.absoluteFile.toPath().normalize()
     private val collectedOfflineRefs = ReferenceQueue<ImageRef>()
@@ -415,7 +416,7 @@ class OfflineMediaStore internal constructor(
     }
 
     private fun salvageOwners(folder: File): Set<String> =
-        runCatching { readManifest(folder, ManifestOwners.serializer())?.owners }.getOrNull().orEmpty()
+        runCatching { readManifest(folder, serializer<ManifestOwners>())?.owners }.getOrNull().orEmpty()
             .filterIsInstance<JsonPrimitive>().filter { it.isString }.map { it.content }.toSet()
 
     private fun hasCanonicalSourceSnapshot(offline: Post, source: Post): Boolean {

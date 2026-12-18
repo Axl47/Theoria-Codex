@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -80,6 +81,28 @@ class MediaSpoolRetentionTest {
         } finally {
             gate.countDown()
         }
+    }
+
+    @Test
+    fun `a download stopped by its last reader runs no retention when it ends after the spool went quiet (ADR 0236, 0308)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL)).apply {
+            holdWholeAfter = 1
+            ignoresCancel = true
+        }
+        val passes = AtomicInteger()
+        val spool = spool(host, budget = SpoolBudget(), observer = { site, _, _ -> if (site == SpoolLockSite.RETAIN) passes.incrementAndGet() })
+        val driver = CompletableDeferred<Job>()
+        spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            until { host.heldBodies.get() == 1 }
+            driver.complete(checkNotNull(lease.entry.transfer))
+        }
+        spool.awaitQuiescent()
+        val quiet = passes.get()
+        assertFalse("the stopped download ended before the spool went quiet", driver.await().isCompleted)
+        host.release()
+        driver.await().join()
+        spool.awaitQuiescent()
+        assertEquals("the stopped download ran retention after the spool went quiet", quiet, passes.get())
     }
 
     @Test

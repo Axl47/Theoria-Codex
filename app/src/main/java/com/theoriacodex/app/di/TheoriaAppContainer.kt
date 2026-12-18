@@ -25,10 +25,12 @@ import com.theoriacodex.app.media.OfflineMediaCoordinator
 import com.theoriacodex.app.media.SeriesHttpTransport
 import com.theoriacodex.app.media.PostDownloads
 import com.theoriacodex.app.media.codexOfflineOwner
+import com.theoriacodex.app.media.holdsMotion
 import com.theoriacodex.app.media.pictureHashAt
 import com.theoriacodex.app.media.postPreviewImageCandidate
 import com.theoriacodex.app.series.ChapterPictures
 import com.theoriacodex.app.codex.LikesCodexSyncService
+import com.theoriacodex.app.codex.followSavedSearchQueries
 import com.theoriacodex.app.codex.transfer.CodexTransferService
 import com.theoriacodex.app.recommend.ForYouCoordinator
 import com.theoriacodex.app.recommend.PictureEvidence
@@ -82,6 +84,7 @@ import com.theoriacodex.data.repository.InMemoryReadingPositionRepository
 import com.theoriacodex.data.repository.FileBackedSavedSearchRepository
 import com.theoriacodex.data.repository.InMemorySavedSearchRepository
 import com.theoriacodex.data.repository.SavedSearchRepository
+import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.OfflinePendingJobStore
 import com.theoriacodex.data.repository.ProfileBackupService
@@ -134,6 +137,7 @@ import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
 import com.theoriacodex.sources.http.DefaultSourceHttpClient
+import com.theoriacodex.sources.http.holdingRateLimits
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
@@ -165,6 +169,7 @@ import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.series.followDownloadsWaiting
 import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.data.repository.reclaimStrandedProfiles
 
 data class DataDependencies(
     val storageDirectory: File,
@@ -385,9 +390,10 @@ internal class DefaultTheoriaAppContainer(
     private val previewReachable: (Post) -> Boolean = { post ->
         postPreviewImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
     }
+    private val motionReachable: (Post) -> Boolean = { post -> !hostOutages.holdsMotion(post) }
     override val pictures = appPictures(
         appContext, httpClients.shared, visualSignatures, RoomDescriptionVectorRepository(contentDatabase), LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash),
-        pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable,
+        pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable, motionReachable,
         { activeLibraryScope(settingsRepository, codexRepository) }, durableStoreScope,
     )
     private val codexRepository: CodexRepository = contentRepository
@@ -642,12 +648,13 @@ internal class DefaultTheoriaAppContainer(
 
     private var seriesScheduling: Job? = null
     private var checksScheduling: Job? = null
+    private var savedSearchMarks: Job? = null
     private var activeProfileUsage: Job? = null
 
     override val customSites: CustomSitesController = CustomSitesControllerImpl(
         profiles = siteProfiles,
         credentials = credentialStore,
-        prober = SiteProber(siteFamilies, CustomSiteHttpClient(okHttpClient = httpClients.sources)),
+        prober = SiteProber(siteFamilies, CustomSiteHttpClient(okHttpClient = httpClients.sources.holdingRateLimits(hostOutages))),
         runtime = customSourceRuntime.snapshot,
         settings = settingsRepository,
         library = contentRepository,
@@ -694,6 +701,8 @@ internal class DefaultTheoriaAppContainer(
         data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
+        reclaimStrandedProfiles()
+        keepSavedSearchMarksCurrent()
         claimOrphanedMainStatistics()
         offlineMedia.recoverPendingJobs()
         sourceReadiness.open()
@@ -707,6 +716,24 @@ internal class DefaultTheoriaAppContainer(
             runCatchingPreservingCancellation { pictures.tags.writeThrough() }
                 .onFailure { Diagnostics.report("vision", "This session's picture tags could not be stored", it) }
         }
+    }
+
+    private suspend fun reclaimStrandedProfiles() {
+        runCatchingPreservingCancellation {
+            settingsRepository.reclaimStrandedProfiles(
+                contentRepository.observeCodices().first(), contentRepository.likedProfileIds(),
+            )
+        }.onFailure { Diagnostics.report("library", "Profiles missing from settings could not be brought back", it) }
+    }
+
+    private suspend fun keepSavedSearchMarksCurrent() {
+        if (savedSearchMarks != null) return
+        suspend fun follow(entries: List<SavedSearchEntry>) {
+            runCatchingPreservingCancellation { uiRestoreRepository.followSavedSearchQueries(entries) }
+                .onFailure { Diagnostics.report("checks", "Saved search marks could not follow an edit", it) }
+        }
+        follow(savedSearches.observeSavedSearches().first())
+        savedSearchMarks = durableStoreScope.launch { savedSearches.observeSavedSearches().collect(::follow) }
     }
 
     private fun startSeriesScheduling() {

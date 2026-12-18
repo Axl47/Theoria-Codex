@@ -10,6 +10,7 @@ import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 internal class OfflinePartials(private val directory: File, private val fileOperations: AtomicFileOperations) {
     fun owns(folder: File): Boolean = folder.name.startsWith(PREFIX)
@@ -29,7 +30,7 @@ internal class OfflinePartials(private val directory: File, private val fileOper
         folder.mkdirs()
         val record = PartialRecord(VERSION, owner, id.source.id, id.sourcePostId, identity)
         val pending = File(folder, "$RECORD_NAME.pending")
-        fileOperations.writeAndSync(pending, DurableJson.encodeToString(PartialRecord.serializer(), record).toByteArray())
+        fileOperations.writeAndSync(pending, DurableJson.encodeToString(serializer<PartialRecord>(), record).toByteArray())
         fileOperations.moveAtomically(pending, File(folder, RECORD_NAME))
     }
 

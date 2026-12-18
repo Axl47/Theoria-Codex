@@ -117,8 +117,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - Each follow and saved search is stamped as attempted when its request starts, so a failed or cancelled check waits
   out the interval, and as checked when its result arrives, so a result landing during a refresh still counts as newer.
   [0019](../adr/0019-followed-and-saved-new-post-marks.md) [0152](../adr/0152-live-saved-collections.md)
-- A new post stays new until its card is mostly on screen, the Viewer shows it, or a triage decision clears it;
-  opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
+- A new post stays new until its card is mostly on screen with no sheet over it, the Viewer shows it, or a triage
+  decision clears it; opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
   [0152](../adr/0152-live-saved-collections.md) [0248](../adr/0248-continue-strip-and-swipe-new.md)
 - Clearing marks only removes keys, so no stored mark comes back and none a later check adds is dropped.
   [0152](../adr/0152-live-saved-collections.md)
@@ -130,8 +130,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   the newest posts. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md)
 - Two searches are the same saved search when they replay alike (`replaysAs`): saving one again renames it, and
   duplicates stored earlier are left as they are. [0218](../adr/0218-editing-saved-searches.md)
-- Editing a saved search updates it in place, refuses a search that replays as another pin, and starts its new posts
-  over. [0218](../adr/0218-editing-saved-searches.md)
+- Editing a saved search updates it in place and refuses a search that replays as another pin. Its new-post marks
+  start over when its query changes. [0218](../adr/0218-editing-saved-searches.md) [0306](../adr/0306-saved-search-marks-carry-their-query.md)
 - Retired For You searches convert to ordinary source searches and never displace existing ones.
   [0020](../adr/0020-for-you-retired-searches.md)
 

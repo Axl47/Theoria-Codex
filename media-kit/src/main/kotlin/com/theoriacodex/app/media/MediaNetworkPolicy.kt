@@ -3,6 +3,11 @@ package com.theoriacodex.app.media
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -23,6 +28,13 @@ internal fun Context.allowsVideoPrefetch() =
 
 fun Context.mediaNetworkMeteredChanges(): Flow<Boolean> =
     (applicationContext as? MediaNetworkOwner)?.mediaNetworkMeteredChanges ?: flow { emit(isMediaNetworkMetered()) }
+
+@Composable
+fun rememberMediaNetworkMetered(): State<Boolean> {
+    val context = LocalContext.current
+    return remember(context) { context.mediaNetworkMeteredChanges() }
+        .collectAsStateWithLifecycle(remember(context) { context.isMediaNetworkMetered() })
+}
 
 fun videoQualityLabel(quality: com.theoriacodex.domain.model.VideoQuality): String = when (quality) {
     com.theoriacodex.domain.model.VideoQuality.AUTO -> "Auto"

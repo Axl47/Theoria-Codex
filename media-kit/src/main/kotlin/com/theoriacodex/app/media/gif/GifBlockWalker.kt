@@ -35,6 +35,8 @@ internal class GifBlockWalker(private val input: GifInput) {
         private set
     var delayPosition = 0L
         private set
+    var imagePosition = 0L
+        private set
     private var graphicControlLength = 0
     private val terminator = ByteArray(1)
     var transparentIndex = NO_TRANSPARENCY
@@ -59,8 +61,31 @@ internal class GifBlockWalker(private val input: GifInput) {
     var dataLength = 0
         private set
 
-    fun atBlockBoundary(available: Long): Boolean =
+    private fun atBlockBoundary(available: Long): Boolean =
         (state == State.BLOCK && position == available) || state == State.DONE
+
+    fun requireEndAt(available: Long, frames: Int) {
+        if (frames == 0 || !atBlockBoundary(available)) {
+            throw GifDecodeException(Reason.TRUNCATED, "GIF ends at byte $available inside a block")
+        }
+    }
+
+    fun requireCanvas(limits: GifLimits): Long {
+        if (canvasWidth == 0 || canvasHeight == 0) throw GifDecodeException(Reason.CORRUPT, "Empty ${canvasWidth}x$canvasHeight canvas")
+        val pixels = canvasWidth.toLong() * canvasHeight
+        if (pixels > limits.maxCanvasPixels) {
+            throw GifDecodeException(Reason.LIMIT_EXCEEDED, "Canvas ${canvasWidth}x$canvasHeight exceeds ${limits.maxCanvasPixels} pixels")
+        }
+        return pixels
+    }
+
+    fun requireFrame(index: Int, isNew: Boolean, limits: GifLimits) {
+        if (isNew && index >= limits.maxFrames) throw GifDecodeException(Reason.LIMIT_EXCEEDED, "More than ${limits.maxFrames} frames")
+        if (imageWidth.toLong() * imageHeight > limits.maxCanvasPixels) {
+            throw GifDecodeException(Reason.LIMIT_EXCEEDED, "Frame ${imageWidth}x$imageHeight exceeds ${limits.maxCanvasPixels} pixels")
+        }
+        if (!hasLocalPalette && !hasGlobalPalette) throw GifDecodeException(Reason.CORRUPT, "Frame $index has no colour table")
+    }
 
     fun isCanonicalGraphicControl(available: Long): Boolean {
         if (graphicControlLength != GRAPHIC_CONTROL_BYTES || position >= available) return false
@@ -121,7 +146,10 @@ internal class GifBlockWalker(private val input: GifInput) {
                 state = State.EXTENSION
                 null
             }
-            IMAGE_SEPARATOR -> readImageDescriptor()
+            IMAGE_SEPARATOR -> {
+                imagePosition = position
+                readImageDescriptor()
+            }
             TRAILER -> {
                 skip(1)
                 state = State.DONE

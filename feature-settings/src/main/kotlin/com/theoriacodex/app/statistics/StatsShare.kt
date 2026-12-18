@@ -8,6 +8,7 @@ import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 private const val STATS_SHARE_FORMAT = "theoria-codex-stats"
 private const val STATS_SHARE_VERSION = 1
@@ -166,14 +167,14 @@ internal fun buildStatsShareForProfiles(
     recap = recap,
 )
 
-fun encodeStatsShare(file: StatsShareFile): String = DurableJson.encodeToString(StatsShareFile.serializer(), file)
+fun encodeStatsShare(file: StatsShareFile): String = DurableJson.encodeToString(serializer<StatsShareFile>(), file)
 
 @Suppress("ImplicitDefaultLocale")
 fun parseStatsShare(raw: String): StatsShareFile? {
     val file = runCatching {
         require(raw.toByteArray(Charsets.UTF_8).size <= STATS_SHARE_MAX_BYTES)
         checkDocumentDepth(raw)
-        DurableJson.decodeFromString(StatsShareFile.serializer(), raw)
+        DurableJson.decodeFromString(serializer<StatsShareFile>(), raw)
     }.getOrNull() ?: return null
     if (file.format != STATS_SHARE_FORMAT || file.version != STATS_SHARE_VERSION) return null
     return file.copy(

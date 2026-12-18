@@ -10,6 +10,7 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.TwoStatePreference
 import com.theoriacodex.domain.series.ExtensionSetting
 import com.theoriacodex.domain.series.ExtensionSettingOption
+import java.io.IOException
 
 class SettingsHook(val preferences: () -> SharedPreferences, val setup: (PreferenceScreen) -> Unit)
 
@@ -28,8 +29,25 @@ class SourceSettings(private val context: Context, private val hook: SettingsHoo
             is ExtensionSetting.Choice -> setting.value?.takeIf { preference is ListPreference }?.also { editor.putString(key, it) }
             is ExtensionSetting.MultiChoice -> setting.values.takeIf { preference is MultiSelectListPreference }?.also { editor.putStringSet(key, it) }
         } ?: return false
-        if (preference.onPreferenceChangeListener?.onPreferenceChange(preference, value) == false) return false
-        return editor.commit()
+        val before = store.all.toMap()
+        val accepted = preference.onPreferenceChangeListener?.onPreferenceChange(preference, value) != false
+        if (!(if (accepted) editor else store.edit()).commit()) {
+            val now = store.all
+            store.edit().apply { (before.keys + now.keys).filter { before[it] != now[it] }.forEach { restore(it, before[it]) } }.commit()
+            throw IOException("$key was not saved")
+        }
+        return accepted
+    }
+
+    private fun SharedPreferences.Editor.restore(key: String, value: Any?): SharedPreferences.Editor = when (value) {
+        null -> remove(key)
+        is Boolean -> putBoolean(key, value)
+        is String -> putString(key, value)
+        is Int -> putInt(key, value)
+        is Long -> putLong(key, value)
+        is Float -> putFloat(key, value)
+        is Set<*> -> putStringSet(key, value.filterIsInstanceTo(HashSet()))
+        else -> remove(key)
     }
 
     private fun screen(): List<Preference> {

@@ -167,8 +167,8 @@ class MediaAdmissionTest {
         runCurrent()
         val reserving = admission.transfer()
         reserving.join(NEXT_SWIPE)
-        reserving.reserve()
-        reserving.reserve()
+        val reservation = reserving.reserve()
+        assertNull(reserving.reserve())
         steps.start("later", NEXT_SWIPE)
         val leaving = admission.transfer()
         val gone = leaving.join(NEXT_SWIPE)
@@ -178,7 +178,7 @@ class MediaAdmissionTest {
 
         steps.finishInTurn("held")
         assertEquals(listOf("held"), steps.started)
-        steps.start("reserved", reserving)
+        steps.start("reserved", reserving, reservation)
         runCurrent()
         assertEquals(listOf("held", "reserved"), steps.started)
 
@@ -194,7 +194,7 @@ class MediaAdmissionTest {
         val transfer = admission.transfer().apply { join(NEXT_SWIPE) }
         val first = checkNotNull(transfer.reserve())
         assertNull(transfer.reserve())
-        steps.start("first", transfer)
+        steps.start("first", transfer, first)
         runCurrent()
         steps.finishInTurn("first")
         val second = checkNotNull(transfer.reserve())
@@ -359,9 +359,9 @@ class MediaAdmissionTest {
         fun start(name: String, role: AdmissionRole): AdmissionConsumer =
             admission.transfer().let { transfer -> transfer.join(role).also { start(name, transfer) } }
 
-        fun start(name: String, transfer: AdmissionTransfer) {
+        fun start(name: String, transfer: AdmissionTransfer, reservation: AdmissionReservation? = null) {
             jobs[name] = test.backgroundScope.launch {
-                transfer.withTurn {
+                transfer.withTurn(reservation) {
                     started += name
                     gate(name).await()
                 }

@@ -17,7 +17,7 @@ internal data class ParsedHitomiFile(
     val height: Int?,
 )
 
-internal fun JsonObject.stringValue(name: String): String? = get(name).asStringOrNull()?.trim()?.takeIf(String::isNotBlank)
+internal fun JsonObject.nonBlankString(name: String): String? = get(name).asStringOrNull()?.trim()?.takeIf(String::isNotBlank)
 
 internal fun JsonObject.truthy(name: String): Boolean {
     val primitive = get(name) as? JsonPrimitive ?: return false
@@ -29,8 +29,8 @@ internal fun JsonObject.truthy(name: String): Boolean {
 }
 
 internal fun JsonObject.toHitomiMediaFile(): ParsedHitomiFile? {
-    val hash = stringValue("hash") ?: return null
-    val name = stringValue("name") ?: return null
+    val hash = nonBlankString("hash") ?: return null
+    val name = nonBlankString("name") ?: return null
     val extension = name.substringAfterLast('.', missingDelimiterValue = "")
     if (!HITOMI_FILE_HASH.matches(hash.lowercase(Locale.ROOT)) || !HITOMI_FILE_EXTENSION.matches(extension)) {
         return null
