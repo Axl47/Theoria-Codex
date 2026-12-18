@@ -14,7 +14,7 @@ At launch, For You showed nothing until its lanes were planned, the recent skips
 - Every later build (Refresh, Start over, Retry, a changed profile or filter) deals a fresh Mix without kept cards, even while the first build is still planning. Lane planning can need the network (trending tags), so when it fails or finds no lanes the kept cards are still shown once read, with the failure or end state after them; the grid shows its Retry tile above them. A reconnect does not rebuild over shown cards; Retry does.
 - Liking or saving a kept card asks for similar or creator posts like any card; one decided before the lanes are planned asks once the Mix exists.
 - Kept cards are first content for `reportFullyDrawn` (ADR 0213), as Search's cached page already is.
-- Deleting any profile clears the file, and the store refuses writes for a retired profile under the same lock as the clear, so a write in flight cannot bring a deleted profile's deck back. Settings' cache clearing deletes it with Search's, and clearing app data removes the cache directory.
+- Deleting any profile clears the file, and the store refuses writes for a retired profile under the same lock as the clear, so a write in flight cannot bring a deleted profile's deck back. Settings' cache clearing clears it with every other first-page store under the same lock (ADR 0337), and clearing app data removes the cache directory.
 - Search's cached page stays keyed by its search alone: Search keeps one applied search for all profiles (`LAST_ACTIVE_QUERY_KEY`), so its page belongs to no profile.
 
 ## Consequences

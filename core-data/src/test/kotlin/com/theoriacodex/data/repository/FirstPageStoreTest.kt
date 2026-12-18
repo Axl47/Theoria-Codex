@@ -6,8 +6,12 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -74,6 +78,23 @@ class FirstPageStoreTest {
     }
 
     @Test
+    fun `clearing during a write in flight leaves no page behind (ADR 0337)`() = runTest {
+        val io = HeldDispatcher()
+        val store = FirstPageStore(file(), io)
+
+        val write = launch { store.save("key", listOf(post("1"))) }
+        runCurrent()
+        val clear = launch { store.clear() }
+        runCurrent()
+        while (!write.isCompleted || !clear.isCompleted) {
+            io.release()
+            runCurrent()
+        }
+
+        assertTrue(!file().exists())
+    }
+
+    @Test
     fun `clearing removes the page, and a refused write leaves nothing behind`() = runTest {
         val store = FirstPageStore(file(), StandardTestDispatcher(testScheduler))
         store.save("key", listOf(post("1")))
@@ -119,5 +140,15 @@ class FirstPageStoreTest {
 
         assertEquals(listOf("1", "3"), store.loadWithMiddlePost("source" to JsonPrimitive("no_such_source")))
         assertEquals(listOf("1", "3"), store.loadWithMiddlePost("schemaVersion" to JsonPrimitive(99)))
+    }
+
+    private class HeldDispatcher : CoroutineDispatcher() {
+        private val held = ArrayDeque<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            held += block
+        }
+        fun release() {
+            while (held.isNotEmpty()) held.removeFirst().run()
+        }
     }
 }
