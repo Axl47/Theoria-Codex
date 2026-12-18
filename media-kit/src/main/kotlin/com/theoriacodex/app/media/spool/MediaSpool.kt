@@ -334,22 +334,27 @@ internal class MediaSpool(
 
     private suspend fun detach(lease: SpoolLease) {
         val entry = lease.entry
-        val followUp = locked(SpoolLockSite.DETACH) {
+        var stale = false
+        val burial = locked(SpoolLockSite.DETACH) {
             val idle = entry.leases.updateAndGet { it - lease }.isEmpty()
             lease.close()
+            val discarding = ops[entry.key]?.let { it.kind == KeyOpKind.DISCARD && it.entry === entry } == true
+            val leaving = idle && entries[entry.key] === entry && !discarding
+            val driver = if (leaving) entry.takeDriverLocked()?.also(Job::cancel) else null
             entry.update(SpoolState::detach)
+            driver?.let { entry.admission.releaseAbandoned() }
             entry.updateConnections()
             if (!lease.look) entry.lastUsed = clock()
-            val inMap = entries[entry.key] === entry
-            val discarding = ops[entry.key]?.let { it.kind == KeyOpKind.DISCARD && it.entry === entry } == true
-            if (!idle || !inMap || discarding || (entry.transfer == null && entry.state.value.outcome == SpoolOutcome.Complete)) {
-                scheduleRetentionLocked()
-                if (idle && entry in doomed) startBurialLocked(entry) else null
-            } else {
-                startDrainLocked(entry, entry.takeDriverLocked()).job
+            scheduleRetentionLocked()
+            if (leaving && !resumable(entry.state.value)) {
+                entries.remove(entry.key, entry)
+                doomed += entry
             }
+            stale = driver != null && entry !in doomed && entry.state.value.outcome == null
+            if (idle && entry in doomed) startBurialLocked(entry) else null
         }
-        followUp?.join()
+        if (stale) entry.deleteStaleParts()
+        burial?.join()
     }
 
     private fun startPrepareLocked(
@@ -404,15 +409,6 @@ internal class MediaSpool(
         scheduleRetentionLocked()
         notifyIfQuiescentLocked()
     }
-
-    private fun startDrainLocked(entry: SpoolEntry, driver: Job?): KeyOp =
-        launchOpLocked(entry.key, KeyOpKind.DRAIN, ArrayList(), entry) { op ->
-            try {
-                keepOrDrop(entry, driver)
-            } finally {
-                enterStateLock { finishNonPrepareOpLocked(entry.key, op, scheduleRetention = true) }
-            }
-        }
 
     private fun requestDiscardLocked(entry: SpoolEntry, transferId: Long, callerJob: Job?): KeyOp? {
         if (callerJob?.isActive == false) return null
@@ -498,15 +494,6 @@ internal class MediaSpool(
         ops[key] = op
         op.job = scope.launch(Dispatchers.IO, CoroutineStart.ATOMIC) { run(op) }
         return op
-    }
-
-    private suspend fun keepOrDrop(entry: SpoolEntry, driver: Job?) {
-        if (stop(entry, driver) && resumable(entry.state.value)) {
-            entry.deleteStaleParts()
-        } else if (locked(SpoolLockSite.DETACH) { entry.state.value.outcome != SpoolOutcome.Complete && entries.remove(entry.key, entry) }) {
-            timed(SpoolLockSite.FENCE) { entry.retire() }
-            timed(SpoolLockSite.DROP) { files.deleteOwned(entry) }
-        }
     }
 
     private fun settle() {
@@ -629,7 +616,7 @@ internal class MediaSpool(
 
     private fun bury(entry: SpoolEntry) {
         timed(SpoolLockSite.FENCE) { entry.retire() }
-        files.deleteOwned(entry)
+        timed(SpoolLockSite.DROP) { files.deleteOwned(entry) }
     }
 
     private fun doomedOf(key: String): List<SpoolEntry> = doomed.filter { it.key == key }
@@ -676,7 +663,7 @@ internal class MediaSpool(
 
 }
 
-private enum class KeyOpKind { PREPARE, DRAIN, PURGE, DISCARD }
+private enum class KeyOpKind { PREPARE, PURGE, DISCARD }
 
 private class PendingAttach(
     val request: SpoolRequest,

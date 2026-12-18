@@ -187,7 +187,7 @@ internal data class SpoolState private constructor(
 
     fun detach(): SpoolState {
         check(readers > 0) { "Every detach follows an attach" }
-        return copy(readers = readers - 1)
+        return copy(readers = readers - 1, claims = if (readers == 1) emptyList() else claims)
     }
 
     private fun restarted(): SpoolState = if (restarts >= policy.maxRestarts) end(SpoolOutcome.Failed) else SpoolState(

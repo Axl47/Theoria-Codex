@@ -30,7 +30,7 @@ class MediaSpoolStressTest {
     private val request = SpoolRequest(URL, emptyMap())
 
     @Test
-    fun `random opens, role changes, holds, cancellations, version changes, stalls and 429s leave no stranded claim, reservation, response or part file, and the next open completes (ADR 0233, 0234)`() {
+    fun `random opens and reopens, role changes, holds, cancellations, stuck lookups, version changes, stalls and 429s leave no stranded claim, reservation, response or part file, and the next open completes (ADR 0233, 0234, 0301)`() {
         repeat(RUNS) { run ->
             val seed = FIRST_SEED + run
             try {
@@ -47,13 +47,19 @@ class MediaSpoolStressTest {
         val versions = CopyOnWriteArrayList(listOf(gif(size, seed)))
         val protocol = if (random.nextBoolean()) Protocol.HTTP_2 else Protocol.HTTP_1_1
         val host = ScriptedMediaHost(versions.first(), protocol = protocol, bytesPerSecond = BYTES_PER_SECOND)
+        val lookups = Random(seed.inv())
+        host.ignoresCancel = random.nextBoolean()
+        host.onRequest = { _, _ -> Thread.sleep(synchronized(lookups) { if (lookups.nextInt(STUCK_ODDS) == 0) lookups.nextLong(STUCK_MS) else 0L }) }
         val directory = temporary.newFolder()
         val admission = MediaAdmission(turns = 1)
         val transfers = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val held = MutableStateFlow(false)
         try {
             val spool = MediaSpool(directory, host.client, SpoolPolicy(firstChunk = CHUNK / 2L, maxChunk = CHUNK.toLong()), scope = transfers, stallMs = STALL_MS, admission = admission)
-            val openers = List(OPENERS) { launch { open(spool, Random(random.nextInt()), held, versions) } }
+            val openers = List(OPENERS) {
+                val own = Random(random.nextInt())
+                launch { repeat(OPENS) { open(spool, own, held, versions) } }
+            }
             repeat(CHAOS_STEPS) {
                 delay(random.nextLong(CHAOS_MIN_MS, CHAOS_MAX_MS))
                 when (random.nextInt(CHAOS_KINDS)) {
@@ -114,6 +120,9 @@ class MediaSpoolStressTest {
         const val CHUNK = 256 * 1024
         const val BYTES_PER_SECOND = 16L * MIB
         const val OPENERS = 6
+        const val OPENS = 3
+        const val STUCK_ODDS = 4
+        const val STUCK_MS = 60L
         const val CHAOS_STEPS = 16
         const val CHAOS_KINDS = 5
         const val CHAOS_MIN_MS = 5L

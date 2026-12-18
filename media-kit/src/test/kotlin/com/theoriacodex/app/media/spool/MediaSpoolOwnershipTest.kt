@@ -106,7 +106,7 @@ class MediaSpoolOwnershipTest {
     }
 
     @Test
-    fun `a resumable entry whose driver outlives the stop timeout is replaced, so reopening it completes while the old body is still blocked (ADR 0233)`() = spoolTest {
+    fun `a resumable entry whose driver ignores cancellation is resumed beside it, so reopening it completes while the old body is still blocked (ADR 0233, 0301)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB), protocol = Protocol.HTTP_2).apply {
             holdWholeAfter = HELD.toLong()
             ignoresCancel = true
@@ -125,7 +125,7 @@ class MediaSpoolOwnershipTest {
     }
 
     @Test
-    fun `a detach whose driver ignores cancellation gives up after the drain limit, so an attach of another key waiting behind it is not held for the stall timeout, and the abandoned writer leaves nothing (ADR 0233)`() = spoolTest {
+    fun `a detach never waits for a driver that ignores cancellation, another key attaches, and the abandoned writer adds nothing to the kept partial (ADR 0233, 0301)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply {
             holdWholeAfter = HELD.toLong()
             ignoresCancel = true
@@ -152,7 +152,7 @@ class MediaSpoolOwnershipTest {
         val entry = abandoned.await().first
         host.release()
         driver.join()
-        assertTrue(entry.part(entry.state.value.transferId).parentFile?.list().orEmpty().none { it.startsWith(entry.partPrefix) })
+        assertEquals(HELD.toLong(), entry.part(entry.state.value.transferId).length())
         assertEquals(null, spool.keptFile(request.key))
     }
 
