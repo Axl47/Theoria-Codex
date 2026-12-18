@@ -32,10 +32,9 @@ data class SavedSearchBranch(
     val parts: List<SavedSearchQueryBranch> = emptyList(),
     val requestError: String? = null,
 ) : LiveCodexBranch {
-    private val files by lazy { parts.flatMap { it.posts }.groupedByFile(parts.map { it.absorbed }.mergedCopies()) }
     override val id get() = entry.id
-    override val posts get() = files.kept
-    override val absorbed get() = files.folded
+    override val posts get() = parts.flatMap { it.posts }
+    override val copies get() = parts.map { it.copies }.mergedCopies()
     override val canLoadMore get() = requestError == null && parts.any { it.canLoadMore }
     override val error get() = requestError ?: parts.mapNotNull { it.error }.takeIf { it.isNotEmpty() }?.joinToString("; ")
 }
@@ -44,7 +43,7 @@ data class SavedSearchQueryBranch(
     val query: Query,
     val scope: SearchSourceScope,
     val posts: List<Post> = emptyList(),
-    val absorbed: Map<PostId, Set<PostId>> = emptyMap(),
+    val copies: Map<PostId, Set<PostId>> = emptyMap(),
     val continuation: SearchContinuation? = null,
     val started: Boolean = false,
     val failures: Map<SourceKey, String> = emptyMap(),
@@ -53,8 +52,8 @@ data class SavedSearchQueryBranch(
     val canLoadMore get() = requestError == null && continuation?.canLoadMore == true
     val error get() = requestError ?: failures.values.takeIf { it.isNotEmpty() }?.joinToString("; ")
 
-    fun withPosts(found: List<Post>, copies: Map<PostId, Set<PostId>>): SavedSearchQueryBranch =
-        found.groupedByFile(copies).let { copy(posts = it.kept, absorbed = it.folded) }
+    fun withPosts(found: List<Post>, carried: Map<PostId, Set<PostId>>): SavedSearchQueryBranch =
+        found.groupedByFile(carried).let { copy(posts = it.kept, copies = it.copies) }
 }
 
 class SavedSearchFeedLoader(
@@ -105,7 +104,7 @@ class SavedSearchFeedLoader(
                 is SearchExecutionResult.Success -> part.copy(
                     continuation = result.continuation,
                     started = true, failures = failures(emptyMap(), result.statuses), requestError = null,
-                ).withPosts(result.posts.keptByMedia(part.query), result.absorbed)
+                ).withPosts(result.posts.keptByMedia(part.query), result.copies)
                 is SearchExecutionResult.Failure -> part.copy(
                     continuation = result.continuation, started = result.continuation != null,
                     failures = failures(part.failures, result.statuses), requestError = result.message,
@@ -146,7 +145,7 @@ class SavedSearchFeedLoader(
                     )
                 }
                 copy(continuation = next, failures = failures(failures, result.statuses), requestError = null)
-                    .withPosts(posts + result.posts.keptByMedia(query), absorbed.plusCopies(result.absorbed))
+                    .withPosts(posts + result.posts.keptByMedia(query), copies.plusCopies(result.copies))
             }
         }
 

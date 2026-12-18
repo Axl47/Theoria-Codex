@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FoldRecordInvariantTest {
-    private fun post(id: String, hash: String?) = Post(
+    private fun post(id: String, hash: String?, picture: Long? = null) = Post(
         id = PostId(SourceKey.DANBOORU, id),
         preview = ImageRef(url = null, localPath = null, mime = null),
         full = null,
@@ -18,6 +18,7 @@ class FoldRecordInvariantTest {
         authorName = null,
         createdAtEpochMs = null,
         contentHash = hash,
+        pictureHash = picture,
     )
 
     private fun List<Post>.loadedInPages(random: Random): FileGroups {
@@ -27,20 +28,28 @@ class FoldRecordInvariantTest {
             val page = rest.take(random.nextInt(1, rest.size + 1))
             rest = rest.drop(page.size)
             val answer = page.groupedByFile()
-            groups = (groups.kept + answer.kept).groupedByFile(groups.folded.plusCopies(answer.folded))
+            groups = (groups.kept + answer.kept).groupedByFile(groups.copies.plusCopies(answer.copies))
         }
         return groups
     }
 
+    private fun assertCovers(seed: Int, loaded: List<Post>, groups: FileGroups) {
+        val shown = groups.kept.map { it.id }.toSet()
+        val hidden = groups.copies.values.flatten()
+        assertEquals("seed $seed: cards and copies cover the load", loaded.map { it.id }.toSet(), shown + hidden)
+        assertTrue("seed $seed: a copy is never a card", hidden.none { it in shown })
+        assertTrue("seed $seed: every record names a shown card", groups.copies.keys.all { it in shown })
+    }
+
     private fun assertRecords(seed: Int, loaded: List<Post>, groups: FileGroups) {
         val shown = groups.kept.map { it.id }.toSet()
-        val copies = groups.folded.values.flatten()
+        val hidden = groups.copies.values.flatten()
         val hashes = loaded.associate { it.id to it.contentHash }
-        assertEquals("seed $seed: cards and copies cover the load", loaded.map { it.id }.toSet(), shown + copies)
-        assertTrue("seed $seed: a copy is never a card", copies.none { it in shown })
-        assertEquals("seed $seed: each copy sits under one card", copies.size, copies.toSet().size)
-        assertTrue("seed $seed: every record names a shown card", groups.folded.keys.all { it in shown })
-        groups.folded.forEach { (card, cardCopies) ->
+        assertEquals("seed $seed: cards and copies cover the load", loaded.map { it.id }.toSet(), shown + hidden)
+        assertTrue("seed $seed: a copy is never a card", hidden.none { it in shown })
+        assertEquals("seed $seed: each copy sits under one card", hidden.size, hidden.toSet().size)
+        assertTrue("seed $seed: every record names a shown card", groups.copies.keys.all { it in shown })
+        groups.copies.forEach { (card, cardCopies) ->
             assertTrue("seed $seed: a copy shares its card's file", cardCopies.all { hashes[it] == hashes[card] })
         }
     }
@@ -56,10 +65,26 @@ class FoldRecordInvariantTest {
             parts.zip(branches).forEach { (part, branch) -> assertRecords(seed, part, branch) }
 
             repeat(2) {
-                val merged = branches.flatMap { it.kept }.shuffled(random).groupedByFile(branches.map { it.folded }.mergedCopies())
+                val merged = branches.flatMap { it.kept }.shuffled(random).groupedByFile(branches.map { it.copies }.mergedCopies())
                 assertRecords(seed, loaded, merged)
                 assertEquals("seed $seed: one card per file", merged.kept.size, loaded.distinctByFile().size)
             }
+        }
+    }
+
+    @Test
+    fun `copies matched by picture alone stay recorded under some shown card through every fold (ADR 0248)`() {
+        repeat(300) { seed ->
+            val random = Random(seed)
+            val pictures = List(random.nextInt(1, 4)) { random.nextLong() }
+            val loaded = (0 until random.nextInt(1, 16)).map { index ->
+                val picture = pictures.getOrNull(random.nextInt(pictures.size + 1))?.let { it xor (1L shl random.nextInt(64)) }
+                post("p$index", null, picture)
+            }
+            val parts = loaded.shuffled(random).partition { random.nextBoolean() }.toList()
+            val branches = parts.map { it.loadedInPages(random) }
+            parts.zip(branches).forEach { (part, branch) -> assertCovers(seed, part, branch) }
+            assertCovers(seed, loaded, branches.flatMap { it.kept }.shuffled(random).groupedByFile(branches.map { it.copies }.mergedCopies()))
         }
     }
 }

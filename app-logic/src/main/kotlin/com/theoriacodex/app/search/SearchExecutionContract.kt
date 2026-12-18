@@ -126,7 +126,7 @@ sealed interface SearchExecutionResult {
         override val statuses: List<SourceRunStatus>,
         val continuation: SearchContinuation,
         override val profileId: String? = null,
-        val absorbed: Map<PostId, Set<PostId>> = emptyMap(),
+        val copies: Map<PostId, Set<PostId>> = emptyMap(),
     ) : SearchExecutionResult
 
     data class Failure(
@@ -152,7 +152,7 @@ sealed interface SearchPageResult {
         val posts: List<Post>,
         override val statuses: List<SourceRunStatus>,
         val continuation: SearchContinuation,
-        val absorbed: Map<PostId, Set<PostId>> = emptyMap(),
+        val copies: Map<PostId, Set<PostId>> = emptyMap(),
     ) : SearchPageResult
 
     data class Failure(

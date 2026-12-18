@@ -105,9 +105,9 @@ class DistinctByFileTest {
         val groups = listOf(kept, sameFile, samePicture, pictureTwin, far, between).groupedByFile()
 
         assertEquals(listOf(kept, samePicture, far).map { it.id }, groups.kept.map { it.id })
-        assertEquals(setOf(sameFile.id), groups.folded[kept.id])
-        assertTrue(pictureTwin.id in groups.folded.getValue(samePicture.id))
-        assertEquals(1, listOf(samePicture.id, far.id).count { between.id in groups.folded[it].orEmpty() })
+        assertEquals(setOf(sameFile.id), groups.copies[kept.id])
+        assertTrue(pictureTwin.id in groups.copies.getValue(samePicture.id))
+        assertEquals(1, listOf(samePicture.id, far.id).count { between.id in groups.copies[it].orEmpty() })
     }
 
     @Test

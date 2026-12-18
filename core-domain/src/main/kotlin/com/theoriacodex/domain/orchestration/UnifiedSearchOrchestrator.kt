@@ -56,7 +56,7 @@ data class UnifiedSearchResult(
     val nextPageTokens: Map<SourceKey, String?>,
     val statuses: List<SourceRunStatus>,
     val queriesBySource: Map<SourceKey, Query> = emptyMap(),
-    val absorbed: Map<PostId, Set<PostId>> = emptyMap(),
+    val copies: Map<PostId, Set<PostId>> = emptyMap(),
 )
 
 class UnifiedSearchOrchestrator(
@@ -140,7 +140,7 @@ class UnifiedSearchOrchestrator(
             if (combined.statuses.any { it.state == SourceRunState.SUCCESS }) onPartial(combined)
             val latest = answered.first { answers -> answers.size > included.size }
             val lateItems = latest.drop(included.size).flatMap { (_, result) -> result.getOrNull()?.items.orEmpty() }
-            val files = (combined.items + lateItems).groupedByFile(combined.absorbed)
+            val files = (combined.items + lateItems).groupedByFile(combined.copies)
             combined = combineResults(latest, hardExcluded, weights, preparedQueries, files)
             included = latest
         }
@@ -188,7 +188,7 @@ class UnifiedSearchOrchestrator(
             nextPageTokens = succeededPages.mapValues { it.value.nextPageToken },
             statuses = statuses.sortedBy { it.source.id },
             queriesBySource = preparedQueries.toMap(),
-            absorbed = grouped.folded,
+            copies = grouped.copies,
         )
     }
 
