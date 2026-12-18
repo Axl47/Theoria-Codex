@@ -63,9 +63,11 @@ class UnifiedSearchOrchestrator(
     private val sourceTimeoutMs: Long = 15_000L,
     private val providerContext: CoroutineContext = Dispatchers.Default,
     private val annotateListing: suspend (List<Post>) -> List<Post> = { it },
+    private val keptByMedia: (List<Post>, Query) -> List<Post> = { posts, _ -> posts },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    fun withoutAnnotation() = UnifiedSearchOrchestrator(adaptersBySource, sourceTimeoutMs, providerContext, clock = clock)
+    fun withoutAnnotation() =
+        UnifiedSearchOrchestrator(adaptersBySource, sourceTimeoutMs, providerContext, keptByMedia = keptByMedia, clock = clock)
 
     suspend fun search(
         query: Query,
@@ -221,7 +223,7 @@ class UnifiedSearchOrchestrator(
                 hydrated.copy(items = applyClientSideExcludeFilter(hydrated.items, sourceBaseQuery.excludeTags))
             } else page
         } ?: throw SourceAdapterException(SourceFailureReason.NETWORK, "Source timed out")
-        return page.copy(items = annotateListing(page.items))
+        return page.listed(sourceBaseQuery)
     }
 
     suspend fun searchSource(
@@ -234,8 +236,10 @@ class UnifiedSearchOrchestrator(
             withTimeoutOrNull(timeoutMs) { fetchSource(adapter, query, pageToken) }
                 ?: throw SourceAdapterException(SourceFailureReason.NETWORK, "Source timed out")
         }
-        return page.copy(items = annotateListing(page.items))
+        return page.listed(query)
     }
+
+    private suspend fun Page<Post>.listed(query: Query): Page<Post> = copy(items = annotateListing(keptByMedia(items, query)))
 
     private suspend fun fetchSource(adapter: SourceAdapter, query: Query, pageToken: String?): Page<Post> =
         fetchUnfiltered(adapter, query, pageToken).inDateRange(query.dateRange)

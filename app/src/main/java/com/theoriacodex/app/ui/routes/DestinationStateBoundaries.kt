@@ -117,6 +117,8 @@ internal data class CodexDetailDestinationState(
     val followAliases: List<List<com.theoriacodex.domain.model.CreatorProfile>> = emptyList(),
     val loading: Boolean = false,
     val newPostIds: Set<PostId> = emptySet(),
+    val newCardCount: Int = 0,
+    val copies: Map<PostId, Set<PostId>> = emptyMap(),
 )
 
 internal data class SaveToCodexDestinationState(

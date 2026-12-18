@@ -17,10 +17,14 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.delay
 import com.theoriacodex.domain.query.SearchTermLimit
 import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
+import kotlin.coroutines.EmptyCoroutineContext
 import com.theoriacodex.domain.testing.FakeSourceAdapter
 import com.theoriacodex.domain.testing.fakeCapabilities
 
-fun TestRegistry(adapters: List<SourceAdapter>) = FakeRegistry(adapters)
+fun TestRegistry(adapters: List<SourceAdapter>) = FakeRegistry(adapters) {
+    UnifiedSearchOrchestrator(it, providerContext = EmptyCoroutineContext, keptByMedia = List<Post>::keptByMedia)
+}
 
 class TestAdapter(
     sourceKey: SourceKey,

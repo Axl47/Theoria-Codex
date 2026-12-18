@@ -243,7 +243,7 @@ private fun CodexDetailContent(
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
-    val newPosts = rememberCollectionNewPostsSeen(shell.data, codexId)
+    val newPosts = rememberCollectionNewPostsSeen(shell.data, codexId, state.copies)
     ProvidePostActions(toggleLike = liveOwner?.let { shell.relatedLikeAction(it.related) }) {
         CodexDetailScreen(
             codexId = codexId,
@@ -269,7 +269,7 @@ private fun CodexDetailContent(
             pixivUgoiraClient = shell.sources.pixivUgoiraClient,
             durations = durationOwner.feedDurations(durationStates, state.resolveUnknownAnimatedDurations),
             resolvePostById = { postId -> shell.viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.CODEX) },
-            onOpenViewer = { posts, index, filters -> shell.openCodexViewer(codexId, posts, index, filters) },
+            onOpenViewer = { posts, index, filters -> shell.openCodexViewer(codexId, posts, index, filters, state.copies) },
             onRemovePosts = { posts -> commands.remove(codexId, state.items, posts) },
             onAddPostsToAnotherCodex = { posts -> shell.pendingSave.request(posts, excludedCodexId = codexId) },
             onSavePostToDevice = { post ->

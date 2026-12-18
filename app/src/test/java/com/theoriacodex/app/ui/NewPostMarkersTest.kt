@@ -25,11 +25,18 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
+import com.theoriacodex.app.codex.SavedMarks
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.search.state.SearchUiState
+import com.theoriacodex.app.search.state.SearchRestorationUiState
+import com.theoriacodex.app.search.state.SearchQueryUiState
+import com.theoriacodex.app.search.state.SearchContentUiState
+import com.theoriacodex.app.search.SearchScreen
+import com.theoriacodex.app.related.testRelatedShelf
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.components.FeedDurations
@@ -45,6 +52,8 @@ import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
@@ -159,6 +168,96 @@ class NewPostMarkersTest {
         compose.waitUntilSettled(10_000) { runBlocking { followedUnread(data).isEmpty() } }
     }
 
+    @Test
+    fun `a folded file is one card, new only while no copy was seen, and scrolling past it clears every copy (ADR 0019, 0248)`() {
+        val data = graph.data
+        val copies = mapOf(posts[0].id to setOf(posts[1].id), posts[2].id to setOf(posts[3].id))
+        val cards = listOf(posts[0], posts[2], posts[4], posts[5])
+        runBlocking {
+            val id = saveSearch()
+            val latest = listOf(posts[1], posts[2], posts[3]).map { it.id.markKey() }
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(listOf(posts[3].id.markKey()), latest, checkedAtEpochMs = 1)))
+            }
+        }
+        compose.setContent {
+            val navigation = rememberNavController()
+            if (show.value) NavHost(navigation, startDestination = "collection") {
+                composable("collection") { Collection(data, cards, copies) }
+            }
+        }
+        awaitText("new: a")
+        awaitLiveNewPosts(data)
+    }
+
+    @Test
+    fun `a Viewer opened from a collection clears every copy folded into the post it shows (ADR 0019)`() {
+        val data = graph.data
+        runBlocking {
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf("search" to NewPostMarks(latestPostIds = posts.map { it.id.markKey() }, checkedAtEpochMs = 1)))
+            }
+            val copies = mapOf(posts[0].id to setOf(posts[1].id, posts[2].id))
+            data.markViewedNewPost(posts[0], ViewerSession(posts, launchedFrom(SAVED_SEARCHES_CODEX_ID), foldedCopies = copies))
+            assertEquals(posts.drop(3).map { it.id.markKey() }, liveNewPosts(data))
+            assertEquals(posts.take(3).mapTo(mutableSetOf()) { it.id.markKey() }, data.viewedNewPosts.value[SAVED_SEARCHES_CODEX_ID])
+        }
+    }
+
+    @Test
+    fun `a card the Viewer showed stays seen when a new copy folds into it later (ADR 0019)`() {
+        val data = graph.data
+        val copies = mutableStateOf(emptyMap<PostId, Set<PostId>>())
+        val cards = listOf(posts[0], posts[2])
+        runBlocking {
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf("search" to NewPostMarks(latestPostIds = posts.take(2).map { it.id.markKey() }, checkedAtEpochMs = 1)))
+            }
+        }
+        compose.setContent {
+            val navigation = rememberNavController()
+            if (show.value) NavHost(navigation, startDestination = "collection") {
+                composable("collection") { Collection(data, cards, copies.value) }
+            }
+        }
+        awaitText("new: a")
+        runBlocking { data.markViewedNewPost(posts[0], ViewerSession(posts, launchedFrom(SAVED_SEARCHES_CODEX_ID))) }
+        awaitText("new: none")
+        copies.value = mapOf(posts[0].id to setOf(posts[1].id))
+        compose.waitForIdle()
+        compose.onNodeWithText("new: none").assertExists()
+    }
+
+    @Test
+    fun `scrolling a Search card clears every copy the search folded into it, wherever it is new (ADR 0019, 0248)`() {
+        val data = graph.data
+        val card = posts[0]
+        val copies = mapOf(card.id to setOf(posts[1].id))
+        runBlocking {
+            val id = saveSearch()
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = listOf(posts[1].id.markKey()), checkedAtEpochMs = 1)))
+            }
+        }
+        val state = SearchUiState(
+            query = SearchQueryUiState(appliedQueryHash = "query"),
+            content = SearchContentUiState(results = listOf(card), hasExecutedSearch = true, copies = copies),
+            restoration = SearchRestorationUiState.Restored(),
+        )
+        compose.setContent {
+            if (show.value) {
+                val seen = rememberNewPostsSeen(data)
+                val newPosts = remember(seen) { seen.forCopies(state.content.copies) }
+                SearchScreen(
+                    state = state, related = testRelatedShelf(), onAction = {}, resolvePostById = { null },
+                    recoverPostMedia = { _, _ -> null },
+                    newPostIds = remember(newPosts) { newPosts.among(state.content.results) }, onNewPostsSeen = newPosts.onSeen,
+                )
+            }
+        }
+        awaitLiveNewPosts(data)
+    }
+
     private suspend fun saveSearch(): String {
         val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
         return graph.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)).id
@@ -168,17 +267,21 @@ class NewPostMarkersTest {
         data.settingsRepository.observeSettings().first().followedCreators.flatMap { it.marks.newPostIds }
 
     @Composable
-    private fun Collection(data: DataDependencies) {
+    private fun Collection(data: DataDependencies, cards: List<Post> = posts, copies: Map<PostId, Set<PostId>> = emptyMap()) {
         val news = remember { data.uiRestoreRepository.observeSavedSearchNewPosts() }.collectAsState(null).value ?: return
-        val markers = rememberNewPostMarkers(data, SAVED_SEARCHES_CODEX_ID, posts) {
-            news.marks.values.flatMapTo(mutableSetOf()) { it.newPostIds }
-        }
-        val feed = rememberFeedView("new-post-markers", posts, SearchVisibilityFilters(), FeedDurations.NONE, RelatedPostsUiState.Idle)
+        val marks = rememberCardMarks(
+            data, SAVED_SEARCHES_CODEX_ID, copies,
+            SavedMarks(
+                mapOf(SAVED_SEARCHES_CODEX_ID to news.marks.values.flatMapTo(mutableSetOf()) { it.newPostIds }),
+                news.marks.values.flatMapTo(mutableSetOf()) { it.seenPostIds },
+            ),
+        )
+        val feed = rememberFeedView("new-post-markers", cards, SearchVisibilityFilters(), FeedDurations.NONE, RelatedPostsUiState.Idle)
         val grid = rememberLazyStaggeredGridState()
-        val newPosts = requireNotNull(rememberCollectionNewPostsSeen(data, SAVED_SEARCHES_CODEX_ID))
-        SeenPostsEffect(grid, remember(newPosts) { newPosts.among(posts) }, newPosts.onSeen)
+        val newPosts = requireNotNull(rememberCollectionNewPostsSeen(data, SAVED_SEARCHES_CODEX_ID, copies))
+        SeenPostsEffect(grid, remember(newPosts) { newPosts.among(cards) }, newPosts.onSeen, SAVED_SEARCHES_CODEX_ID)
         Column {
-            Text("new: " + posts.filter { it.id in markers }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
+            Text("new: " + cards.filter { it.id in marks.newCards(cards.map(Post::id)) }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
             FeedGrid(feed, grid, footerMessage = null, modifier = Modifier.width(400.dp).height(500.dp), shelf = {}) { _, _ ->
                 Box(Modifier.height(400.dp))
             }

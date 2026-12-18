@@ -425,6 +425,75 @@ class SearchRequestReducerTest {
     }
 
     @Test
+    fun `a later page folds a copy of a copy folded earlier into its card and records every copy (ADR 0248)`() {
+        val card = post("card").copy(contentHash = FILE)
+        val copy = post("copy").copy(contentHash = FILE, pictureHash = PICTURE)
+        val request = root(30L, query("folded"))
+        val first = SearchUiState().reduce(SearchStateChange.BeginRequest(request))
+            .reduce(SearchStateChange.RootResult(30L, success(request, listOf(card), more = true).copy(folded = listOf(copy))))
+        val copyOfCopy = post("copy-of-copy").copy(pictureHash = PICTURE xor 0b1)
+        val sameFile = post("same-file").copy(contentHash = FILE)
+        val next = post("next")
+        val more = page(31L, first)
+
+        val paged = first.reduce(SearchStateChange.BeginRequest(more))
+            .reduce(SearchStateChange.PageResult(31L, nextPage(more, listOf(copyOfCopy, next)).copy(folded = listOf(sameFile))))
+
+        assertEquals(listOf(card, next), paged.content.results)
+        assertEquals(mapOf(card.id to setOf(copy.id, copyOfCopy.id, sameFile.id)), paged.content.copies)
+    }
+
+    @Test
+    fun `a new search replaces the record of folded copies (ADR 0248)`() {
+        val card = post("card").copy(contentHash = FILE)
+        val copy = post("copy").copy(contentHash = FILE)
+        val first = root(32L, query("first"))
+        val folded = SearchUiState().reduce(SearchStateChange.BeginRequest(first))
+            .reduce(SearchStateChange.RootResult(32L, success(first, listOf(card)).copy(folded = listOf(copy))))
+        val second = root(33L, query("second"))
+
+        val replaced = folded.reduce(SearchStateChange.BeginRequest(second))
+            .reduce(SearchStateChange.RootResult(33L, success(second, listOf(card))))
+
+        assertEquals(mapOf(card.id to setOf(copy.id)), folded.content.copies)
+        assertEquals(emptyMap<PostId, Set<PostId>>(), replaced.content.copies)
+        assertEquals(emptyList<Post>(), replaced.content.folded)
+    }
+
+    @Test
+    fun `fresh posts replacing a scrolled cached page record their copies under the cards kept in place (ADR 0248)`() {
+        val request = root(34L, query("resumed"), SearchRequestKind.RETRY)
+        val card = post("card").copy(contentHash = FILE)
+        val scrolled = SearchUiState().reduce(SearchStateChange.BeginRequest(request))
+            .reduce(SearchStateChange.ShowCachedFirstPage(34L, listOf(card)))
+            .reduce(SearchStateChange.CachedFirstPageScrolled)
+        val updated = card.copy(title = "Updated")
+        val copy = post("copy").copy(contentHash = FILE)
+        val newest = post("newest")
+
+        val refreshed = scrolled.reduce(SearchStateChange.RootResult(34L, success(request, listOf(newest, updated)).copy(folded = listOf(copy))))
+        val resolved = refreshed.withResolvedPosts(refreshed.query.appliedQueryHash, listOf(updated.copy(title = "Resolved")))
+
+        assertEquals(listOf(updated, newest), refreshed.content.results)
+        assertEquals(mapOf(card.id to setOf(copy.id)), refreshed.content.copies)
+        assertEquals("Resolved", resolved.content.results.first().title)
+        assertEquals(refreshed.content.copies, resolved.content.copies)
+    }
+
+    @Test
+    fun `a cached first page shows one card per file and records its copies (ADR 0248)`() {
+        val request = root(35L, query("cached"), SearchRequestKind.RETRY)
+        val card = post("card").copy(contentHash = FILE)
+        val copy = post("copy").copy(contentHash = FILE)
+
+        val painted = SearchUiState().reduce(SearchStateChange.BeginRequest(request))
+            .reduce(SearchStateChange.ShowCachedFirstPage(35L, listOf(card, copy)))
+
+        assertEquals(listOf(card), painted.content.results)
+        assertEquals(mapOf(card.id to setOf(copy.id)), painted.content.copies)
+    }
+
+    @Test
     fun `paging merges provider statuses by source without losing exhausted providers`() {
         val pixiv = SourceRunStatus(SourceKey.PIXIV, SourceRunState.SUCCESS)
         val exhausted = SourceRunStatus(SourceKey.GELBOORU, SourceRunState.EXCLUDED, errorMessage = "exhausted")
@@ -576,3 +645,4 @@ class SearchRequestReducerTest {
 }
 
 private const val PICTURE = 0x0F0F_3C3C_5A5A_9669L
+private const val FILE = "0123456789abcdef0123456789abcdef"

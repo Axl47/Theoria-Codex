@@ -1,5 +1,6 @@
 package com.theoriacodex.app.di
 
+import com.theoriacodex.app.search.keptByMedia
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.model.Post
@@ -29,7 +30,9 @@ internal class CompositeSourceAdapterRegistry(
     override fun unifiedOrchestrator(): UnifiedSearchOrchestrator {
         val snapshot = custom.value
         cachedOrchestrator?.takeIf { (revision, _) -> revision == snapshot.revision }?.let { return it.second }
-        return UnifiedSearchOrchestrator(builtInAdapters + snapshot.adapters, annotateListing = annotateListing)
+        return UnifiedSearchOrchestrator(
+            builtInAdapters + snapshot.adapters, annotateListing = annotateListing, keptByMedia = List<Post>::keptByMedia,
+        )
             .also { cachedOrchestrator = snapshot.revision to it }
     }
 

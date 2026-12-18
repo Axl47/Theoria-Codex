@@ -18,13 +18,14 @@ import com.theoriacodex.app.codex.rememberCodexPostDurations
 import com.theoriacodex.app.codex.rememberCodexPostUsage
 import com.theoriacodex.app.codex.rememberNewPostsReload
 import com.theoriacodex.app.codex.rememberSortedCodexPosts
-import com.theoriacodex.app.codex.savedNewPosts
+import com.theoriacodex.app.codex.savedMarks
 import com.theoriacodex.app.codex.selectFollowedCreators
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.FeatureDependencies
 import com.theoriacodex.app.di.SourceDependencies
 import com.theoriacodex.app.media.MediaDurationStates
-import com.theoriacodex.app.ui.rememberNewPostMarkers
+import com.theoriacodex.app.ui.rememberCardMarks
+import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.FeedFabRestoreState
@@ -61,7 +62,6 @@ internal fun FollowedCodexBoundary(
         sort = sort,
         durationStates = durationStates,
         followNewMarks = followNewMarks,
-        newOnOpen = { savedNewPosts(settings.followedCreators)[FOLLOWED_CODEX_ID].orEmpty() },
         syncKey = selected,
         synchronize = { available, usage, durations ->
             owner.synchronize(selected, available, sort, usage, durations, settings.activeProfileId)
@@ -104,7 +104,6 @@ internal fun SavedSearchesCodexBoundary(
         sort = sort,
         durationStates = durationStates,
         followNewMarks = followNewMarks,
-        newOnOpen = { savedNewPosts(emptyList(), entries.mapNotNull { news.marks[it.id] })[SAVED_SEARCHES_CODEX_ID].orEmpty() },
         syncKey = selected to settings.runtime,
         synchronize = { available, usage, durations ->
             owner.synchronize(selected, settings, available, sort, usage, durations, settings.activeProfileId)
@@ -129,11 +128,12 @@ private fun LiveCodexBoundary(
     sort: CodexSortMode,
     durationStates: MediaDurationStates,
     followNewMarks: Boolean,
-    newOnOpen: () -> Set<String>,
     syncKey: Any,
     synchronize: (Set<SourceKey>, Map<String, CodexUsage>, Map<PostId, Long>) -> Unit,
     content: @Composable (CodexDetailDestinationState) -> Unit,
 ) {
+    val searches = rememberRetained("saved-searches") { data.savedSearches.observeSavedSearches() }.value ?: return
+    val searchMarks = rememberRetained("saved-search-new-posts") { data.uiRestoreRepository.observeSavedSearchNewPosts() }.value ?: return
     val available = sources.availableSources.collectAsStateWithLifecycle().value
     val usage = rememberCodexPostUsage(data.statisticsRepository, settings.activeProfileId, codex.codexId, sort)
     val feed = owner.state.collectAsStateWithLifecycle().value
@@ -143,11 +143,19 @@ private fun LiveCodexBoundary(
         if (usage != null) synchronize(available, usage, durations)
     }
     val posts = rememberSortedCodexPosts(codex.codexId, feed.posts, sort, usage, durations, settings.activeProfileId).orEmpty()
-    val newPostIds = rememberNewPostMarkers(data, codex.codexId, posts, live = followNewMarks, newOnOpen = newOnOpen)
+    val followMarks = settings.followedCreators.map(FollowedCreator::marks)
+    val saved = remember(followMarks, searches, searchMarks) {
+        savedMarks(settings.followedCreators, searches.mapNotNull { searchMarks.marks[it.id] })
+    }
+    val cards = rememberCardMarks(data, codex.codexId, feed.copies, saved, live = followNewMarks)
+    val ids = remember(posts) { posts.map { it.id } }
+    val newPostIds = remember(ids, cards) { cards.newCards(ids) }
+    val settled = ids.isNotEmpty() || !feed.loading && feed.loadedAtEpochMs != null
+    val newCardCount = remember(ids, cards, settled) { if (settled) cards.newCount(ids) else 0 }
     content(CodexDetailDestinationState(
         codex = codex, items = emptyList(), posts = posts,
         activeProfile = settings.activeRecommendationProfile(), availableSources = available,
         resolveUnknownAnimatedDurations = settings.contentFilters.resolveUnknownAnimatedDurations,
-        loading = feed.loading || reloading, newPostIds = newPostIds,
+        loading = feed.loading || reloading, newPostIds = newPostIds, newCardCount = newCardCount, copies = feed.copies,
     ))
 }
