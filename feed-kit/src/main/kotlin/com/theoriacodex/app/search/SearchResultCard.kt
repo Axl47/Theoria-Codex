@@ -59,7 +59,6 @@ import com.theoriacodex.app.media.fileComesFromDetails
 import com.theoriacodex.app.media.isAuthoritativeDurationMedia
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isHttpNotFound
-import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.media.isPixivUgoiraPost
 import com.theoriacodex.app.media.mergeResolvedPostForPresentation
 import com.theoriacodex.app.media.postMediaItems
@@ -81,7 +80,6 @@ import com.theoriacodex.app.viewer.PixivUgoiraPlayer
 import com.theoriacodex.app.viewer.UgoiraSizeBucket
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.app.viewer.ViewerRendererControls
-import com.theoriacodex.app.viewer.feedPreviewPlayback
 import com.theoriacodex.app.viewer.ViewerRendererEvents
 import com.theoriacodex.app.viewer.ViewerReturnCorners
 import com.theoriacodex.app.viewer.ViewerReturnRequest
@@ -580,9 +578,8 @@ private fun SearchCardMedia(
     autoplayProbe: FeedAutoplayProbe?,
     videoActivation: FeedVideoActivation,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val videoPlayback = remember(videoRef, post.id.source) { videoRef?.feedPreviewPlayback(post.id.source, context.isMediaNetworkMetered()) }
+    val videoPlayback = rememberCardVideoPlayback(videoRef, post.id.source, videoActivation)
     var videoPlaybackFailed by rememberCardVideoFailure(post, videoPlayback, videoActivation, resolution.pending, playbackActive)
     FeedAutoplayVideoEffect(autoplayProbe, videoRef, post, videoPlaybackFailed)
     when {

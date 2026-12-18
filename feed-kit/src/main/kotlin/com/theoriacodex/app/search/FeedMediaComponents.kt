@@ -75,17 +75,13 @@ internal fun SearchVideoPreview(
     onPlaybackError: () -> Unit = {},
     onDurationKnown: (Long) -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val fallbackPlayback = remember(media, sourceKey, resolvedPlayback == null) {
-        if (resolvedPlayback == null) media.feedPreviewPlayback(sourceKey, context.isMediaNetworkMetered()) else null
-    }
-    val playback = resolvedPlayback ?: fallbackPlayback
+    val activation = cardActivation ?: remember(postId, mediaIndex, sourceKey) { FeedVideoActivation() }
+    val playback = resolvedPlayback ?: rememberCardVideoPlayback(media, sourceKey, activation)
     if (playback == null) {
         onPlaybackError()
         return
     }
 
-    val activation = cardActivation ?: remember(playback, sourceKey) { FeedVideoActivation() }
     val gate = rememberFeedCardGate()
     val leaseHandle = remember(playback, sourceKey) { FeedVideoLeaseHandle() }
     val leaseWanted = rememberFeedVideoLeaseWanted(
@@ -235,7 +231,9 @@ private fun rememberFeedPreviewPlayerState(
         bindFeedPreviewPlayer(state, lease, listener) { durationMs -> latestOnDurationKnown(durationMs) }
         if (latestIsActive) syncFeedPreviewPlayback(player, isActive = true)
         autoplayProbe?.leased = true
+        activation.holdPlayback(playback)
         onDispose {
+            activation.holdPlayback(null)
             autoplayProbe?.leased = false
             leaseHandle.shouldLease = false
             if (state.didNotifyError) activation.presentation.onSurfaceAbandoned() else activation.end()
@@ -244,6 +242,13 @@ private fun rememberFeedPreviewPlayerState(
         }
     }
 
+    FeedPreviewPlaybackEffect(state, isActive)
+    return state
+}
+
+@Composable
+private fun FeedPreviewPlaybackEffect(state: FeedPreviewPlayerState, isActive: Boolean) {
+    val context = LocalContext.current
     LaunchedEffect(state.player, isActive, state.retryingError) {
         val player = state.player ?: return@LaunchedEffect
         if (isActive && state.retryingError != null) {
@@ -257,7 +262,6 @@ private fun rememberFeedPreviewPlayerState(
         }
         syncFeedPreviewPlayback(player, isActive)
     }
-    return state
 }
 
 private fun bindFeedPreviewPlayer(

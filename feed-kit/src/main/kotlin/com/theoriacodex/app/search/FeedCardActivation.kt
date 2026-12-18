@@ -9,11 +9,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.mediaNetworkMeteredChanges
 import com.theoriacodex.app.ui.components.FeedMotion
 import com.theoriacodex.app.ui.components.LocalFeedMotion
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.PreviewPresentationTrace
+import com.theoriacodex.app.viewer.VideoPlaybackRequest
+import com.theoriacodex.app.viewer.feedPreviewPlayback
 import com.theoriacodex.app.viewer.ViewerReturnTransition
+import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -56,13 +64,31 @@ internal class FeedCardGate(private val motion: () -> FeedMotion?, private val t
     }
 }
 
+@Composable
+internal fun rememberCardVideoPlayback(video: ImageRef?, source: SourceKey, activation: FeedVideoActivation): VideoPlaybackRequest? {
+    if (video == null) return null
+    val unmetered = remember(video, source) { video.feedPreviewPlayback(source, metered = false) }
+    val dataSaver = remember(video, source) { video.feedPreviewPlayback(source, metered = true) }
+    if (unmetered == dataSaver) return unmetered
+    val context = LocalContext.current
+    val metered by remember(context) { context.mediaNetworkMeteredChanges() }
+        .collectAsStateWithLifecycle(remember(context) { context.isMediaNetworkMetered() })
+    return activation.leasedPlayback?.takeIf { it == unmetered || it == dataSaver } ?: if (metered) dataSaver else unmetered
+}
+
 internal class FeedVideoActivation(private val clock: () -> Long = SystemClock::elapsedRealtime) {
     val presentation = PreviewPresentationTrace()
     var activatedAtMs: Long? = null
         private set
     var resolvedAtMs: Long? = null
         private set
+    var leasedPlayback by mutableStateOf<VideoPlaybackRequest?>(null)
+        private set
     private var frameShown = false
+
+    fun holdPlayback(playback: VideoPlaybackRequest?) {
+        leasedPlayback = playback
+    }
 
     fun begin() {
         if (activatedAtMs != null || frameShown) return
