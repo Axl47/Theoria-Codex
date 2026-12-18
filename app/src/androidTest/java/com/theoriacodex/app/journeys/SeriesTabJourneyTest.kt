@@ -3,6 +3,7 @@ package com.theoriacodex.app.journeys
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
@@ -38,6 +39,21 @@ class SeriesTabJourneyTest : SeriesJourneyFixture() {
         }
         pressSystemBack()
         awaitOnly(FixtureSeries.ANIME_TITLE, without = FixtureSeries.TITLE)
+    }
+
+    @Test
+    fun aGenreOnASeriesPageOpensItsResultsAboveThePageAndBackReturnsThere() {
+        launch()
+        openFixtureSeriesPage()
+        val genre = hasText("Fixture") and hasClickAction()
+        waitFor("the series page offers its genre") { compose.onAllNodes(genre).fetchSemanticsNodes().isNotEmpty() }
+        activate(compose.onAllNodes(genre)[0])
+        waitFor("the genre's results open") {
+            compose.onNodeWithTag("Dedicated source header").isDisplayed() && compose.onNodeWithText(FixtureSeries.TITLE).isDisplayed()
+        }
+
+        pressSystemBack()
+        waitFor("Back returns to the series page") { compose.onNodeWithContentDescription("More options").isDisplayed() }
     }
 
     private fun awaitOnly(title: String, without: String) {
