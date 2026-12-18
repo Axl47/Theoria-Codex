@@ -37,7 +37,7 @@ internal class IncomingUriWorkflow(
                 value = uri,
                 kind = when {
                     isPixivAuthorizationCallback -> IncomingUriKind.PIXIV_AUTH_CALLBACK
-                    uri.substringBefore(':').equals("content", ignoreCase = true) -> IncomingUriKind.UNCLASSIFIED
+                    uri.startsWith("content:", ignoreCase = true) -> IncomingUriKind.UNCLASSIFIED
                     else -> IncomingUriKind.EXTERNAL_CONTENT
                 },
                 arrival = arrival,

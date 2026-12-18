@@ -26,6 +26,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -96,10 +97,14 @@ class DeliveryOrderingTest {
             if (!locked) settle()
         }
 
+        fun openLink(pending: PendingIncomingUri) {
+            scope.launch { shell.openLink(pending, awaitReady = {}) { navigated = it } }
+        }
+
         fun lookUpType(pending: PendingIncomingUri) {
-            appShell.onAction(AppShellAction.ClassifyIncomingUri(pending) {
+            appShell.classifyIncomingUri(pending) {
                 CompletableDeferred<Boolean>().also { typeLookups += pending to it }.await()
-            })
+            }
         }
 
         fun finishTypeLookup(index: Int) {
@@ -122,11 +127,7 @@ class DeliveryOrderingTest {
                 when (pending?.kind) {
                     IncomingUriKind.UNCLASSIFIED -> lookUpType(pending)
                     IncomingUriKind.CODEX_IMPORT -> shell.openFile(pending)
-                    IncomingUriKind.EXTERNAL_CONTENT -> {
-                        shell.beforeLink()
-                        navigated = pending.value
-                        shell.consume(pending)
-                    }
+                    IncomingUriKind.EXTERNAL_CONTENT -> openLink(pending)
                     else -> Unit
                 }
                 IncomingImages.offered.value?.takeIf(IncomingImages::take)?.let { shell.present(it, lookup) }
@@ -237,12 +238,23 @@ class DeliveryOrderingTest {
         stale.shell.openFile(older)
         assertEquals(emptyList<Shown>(), stale.modal())
 
+        val link = App()
+        link.shell.accept("https://example.test/post/1", isPixivAuthorizationCallback = false)
+        val replaced = checkNotNull(link.appShell.state.value.pendingIncomingUri)
+        link.shell.accept("https://example.test/post/2", isPixivAuthorizationCallback = false)
+        link.openLink(replaced)
+        assertEquals(null, link.navigated)
+
         val again = App()
         again.shell.accept(address, isPixivAuthorizationCallback = false)
         again.lookUpType(checkNotNull(again.appShell.state.value.pendingIncomingUri))
         again.shell.accept(address, isPixivAuthorizationCallback = false)
         val second = checkNotNull(again.appShell.state.value.pendingIncomingUri)
+        val first = again.typeLookups.single().first
         again.lookUpType(second)
+        again.lookUpType(second)
+        again.lookUpType(first)
+        assertEquals(listOf(first, second), again.typeLookups.map { it.first })
         again.typeLookups.removeAt(0).second.complete(false)
         assertEquals(second, again.appShell.state.value.pendingIncomingUri)
 

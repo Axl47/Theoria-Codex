@@ -34,16 +34,23 @@ internal class ShellDeliveries(
         consume(pending)
     }
 
+    suspend fun openLink(pending: PendingIncomingUri, awaitReady: suspend () -> Unit, open: suspend (String) -> Unit) {
+        if (!isPending(pending)) return
+        awaitReady()
+        if (isPending(pending)) {
+            open(pending.value)
+            consume(pending)
+        }
+    }
+
     fun openPicked(uri: String) {
         supersedePending()
         imports.start(uri)
     }
 
-    fun isPending(pending: PendingIncomingUri): Boolean = appShell.state.value.pendingIncomingUri == pending
+    private fun isPending(pending: PendingIncomingUri): Boolean = appShell.state.value.pendingIncomingUri == pending
 
-    fun beforeLink() = imports.withdrawPrompt()
-
-    fun consume(pending: PendingIncomingUri) = appShell.onAction(AppShellAction.ConsumeIncomingUri(pending))
+    private fun consume(pending: PendingIncomingUri) = appShell.onAction(AppShellAction.ConsumeIncomingUri(pending))
 
     private fun supersedePending() {
         appShell.state.value.pendingIncomingUri?.takeIf { it.kind != IncomingUriKind.PIXIV_AUTH_CALLBACK }?.let(::consume)

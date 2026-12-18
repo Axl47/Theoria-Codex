@@ -58,8 +58,6 @@ internal sealed interface AppShellAction {
         val isPixivAuthorizationCallback: Boolean,
     ) : AppShellAction
 
-    class ClassifyIncomingUri(val incoming: PendingIncomingUri, val isCodexImport: suspend () -> Boolean) : AppShellAction
-
     data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
     data object ExternalEntry : AppShellAction
 }
@@ -96,7 +94,6 @@ internal class AppShellViewModel @JvmOverloads constructor(
                 mutableState.update { it.copy(pendingIncomingUri = pending) }
                 withdrawOfferForExternalEntry()
             }
-            is AppShellAction.ClassifyIncomingUri -> classify(action)
             is AppShellAction.ConsumeIncomingUri -> {
                 incomingUriWorkflow.consume(action.incoming)
                 mutableState.update { it.copy(
@@ -107,11 +104,12 @@ internal class AppShellViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun classify(action: AppShellAction.ClassifyIncomingUri) {
-        if (lookedUpArrival == action.incoming.arrival) return
-        lookedUpArrival = action.incoming.arrival
+    fun classifyIncomingUri(incoming: PendingIncomingUri, isCodexImport: suspend () -> Boolean) {
+        val waiting = incomingUriWorkflow.pending.value == incoming && incoming.kind == IncomingUriKind.UNCLASSIFIED
+        if (!waiting || lookedUpArrival == incoming.arrival) return
+        lookedUpArrival = incoming.arrival
         typeLookup.launchReplacing {
-            incomingUriWorkflow.classify(action.incoming, action.isCodexImport())
+            incomingUriWorkflow.classify(incoming, isCodexImport())
             mutableState.update { it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value) }
         }
     }
