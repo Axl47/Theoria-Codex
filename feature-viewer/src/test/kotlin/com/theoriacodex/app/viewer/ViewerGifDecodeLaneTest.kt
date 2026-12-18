@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import android.graphics.Color
+import android.graphics.Movie
 import android.os.Looper
 import androidx.compose.ui.graphics.asAndroidBitmap
 import java.util.concurrent.CountDownLatch
@@ -44,6 +45,24 @@ class ViewerGifDecodeLaneTest {
 
         await("the other GIF waited for the stuck draw") { next.frame?.asAndroidBitmap()?.getPixel(0, 0) == Color.GREEN }
         assertNull(seeking.frame)
+    }
+
+    @Test
+    @Config(application = Application::class, shadows = [SolidRedMovie::class])
+    fun `the picture and the preview of one Movie share its lane, and another Movie has its own (ADR 0169)`() {
+        val decoded = movie()
+        decoded.lane.execute { stuck.await() }
+        val picture = ViewerGifFrameRenderer.of(decoded)
+        val preview = ViewerGifFrameRenderer.of(decoded)
+        val next = ViewerGifFrameRenderer.of(movie())
+
+        listOf(picture, preview, next).forEach { it.request(0L) }
+
+        await("another Movie waited for this one's lane") { next.painted }
+        assertNull(picture.frame)
+        assertNull(preview.frame)
+        stuck.countDown()
+        await("the held renderers never drew") { picture.painted && preview.painted }
     }
 
     @Test
@@ -105,6 +124,8 @@ class ViewerGifDecodeLaneTest {
     }
 
     private class Drawn(val renderer: ViewerGifFrameRenderer, val draws: AtomicInteger)
+
+    private fun movie(): ViewerGifDecoded<Movie> = ViewerGifDecoded.local(checkNotNull(Movie.decodeByteArray(ByteArray(0), 0, 0)))
 
     private fun await(failure: String, reached: () -> Boolean) {
         val deadline = System.currentTimeMillis() + TIMEOUT_MS

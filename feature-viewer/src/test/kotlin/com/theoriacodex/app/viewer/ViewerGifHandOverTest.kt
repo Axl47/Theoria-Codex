@@ -66,7 +66,8 @@ class ViewerGifHandOverTest {
 
     @Test
     fun `until the next decoder paints, its canvas shows nothing of the previous decoder's frame, and the closed renderer's render in flight never reaches it (ADR 0238)`() {
-        val streamed = ViewerGifFrameRenderer(4, 4) { bitmap, frame ->
+        val streamedLane = ViewerGifLane()
+        val streamed = ViewerGifFrameRenderer(4, 4, lane = streamedLane) { bitmap, frame ->
             if (frame > 0) {
                 streamedRenderStarted.countDown()
                 streamedRenderGate.await()
@@ -94,15 +95,17 @@ class ViewerGifHandOverTest {
         movieShown = true
         compose.waitForIdle()
         assertTrue(centre() !in listOf(Color.RED, Color.GREEN))
-        streamedRenderGate.countDown()
         assertTrue(movieRenderStarted.await(TIMEOUT_S, TimeUnit.SECONDS))
-        compose.waitForIdle()
-        assertNull(streamed.frame)
-        assertTrue(centre() !in listOf(Color.RED, Color.GREEN))
-
         movieGate.countDown()
         compose.waitUntilSettled(TIMEOUT_MS) { centre() == Color.BLUE }
+
+        streamedRenderGate.countDown()
+        val drained = CountDownLatch(1)
+        streamedLane.execute { drained.countDown() }
+        assertTrue(drained.await(TIMEOUT_S, TimeUnit.SECONDS))
+        compose.waitForIdle()
         assertNull(streamed.frame)
+        assertEquals(Color.BLUE, centre())
     }
 
     @Test

@@ -25,6 +25,6 @@ Replacing `Movie` means replacing seek-anywhere support; ADR 0238's streaming de
 
 ## Guarded by
 
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifDecodeLaneTest.kt`: `a draw that has not finished holds up only its own GIF (ADR 0169)`, `renderers of one GIF never draw at once, in any order of requests, refreshes and closes (ADR 0169)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifDecodeLaneTest.kt`: `a draw that has not finished holds up only its own GIF (ADR 0169)`, `the picture and the preview of one Movie share its lane, and another Movie has its own (ADR 0169)`, `renderers of one GIF never draw at once, in any order of requests, refreshes and closes (ADR 0169)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifFrameRendererTest.kt`: `a frame that cannot be drawn yet is retried on refresh, and positions inside one frame draw it once (ADR 0169, 0238)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/StreamedViewerGifTest.kt`: `at the end of the file playback loops to frame 1 from the spool without a gap, and seeks reach any frame (ADR 0169, 0238)`, `while downloading a seek reaches every arrived frame and stops at the frontier (ADR 0169, 0238)`
