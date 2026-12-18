@@ -19,16 +19,18 @@ small queries, and a failure is reported rather than blocking startup.
 
 The same step gives a default profile that still has its default name the name its Likes Codex records. In use the
 two agree: only the active profile can be renamed, and its Likes Codex is renamed with it. The app shows nothing
-before startup finishes, so making the profile active, which renames its Likes Codex after the profile, can no
-longer replace the recorded name with the default one. A bare "Likes" records no name, since a restored like
-creates its Likes Codex under it.
+before startup finishes, so once this step has run, making the profile active, which renames its Likes Codex after
+the profile, no longer replaces the recorded name with the default one. A bare "Likes" records no name, since a
+restored like creates its Likes Codex under it.
 
 ## Consequences
 
 No Codex, like or statistic is moved or rewritten; the person renames or deletes a recovered profile as any other.
 What only the settings file held (favorite tags, hidden tags, follows, and any name no Likes Codex records) is still
 lost. So is a name its Likes Codex holds with a number after it ("Likes (Art) 2", when another Codex already had
-the name) and a non-default profile named "Main", whose Likes Codex is a bare "Likes".
+the name), the name of any profile but Main that was called "Main" in any case, whose Likes Codex is a bare "Likes",
+and a name this step could not restore because it failed and activation renamed the Likes Codex first. A reset
+on a version before this step lost Main's name at the next start and Alt's when it was next made active.
 
 A default profile under its default name also takes a "Likes (name)" that reached its Likes Codex another way: a
 restore that adds the Likes Codex of a default profile never made active, a name typed into the Likes Codex by
