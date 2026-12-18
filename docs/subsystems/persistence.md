@@ -100,8 +100,8 @@ read back, recovered and carried between installs.
 - A portable post snapshot carries no device paths or stream addresses, and keeps a query in a page address only as
   Gelbooru-style page, s and id keys. `mergeSparsePost` never lets an absent field erase known media or metadata.
   [0023](../adr/0023-post-snapshots.md)
-- A listing's stand-in clip never replaces the media of a stored post that has a full file, and its mark is stored
-  only when set. [0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)
+- A listing's stand-in clip never replaces the media of a stored post that has a full file, a looked-up post with a full
+  file replaces a stored stand-in's media whole, and the mark is stored only when set. [0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)
 
 ### Files and DataStores
 
