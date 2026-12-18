@@ -1,5 +1,9 @@
 package com.theoriacodex.sources.http
 
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+
 data class SourceHttpResponse(
     val statusCode: Int,
     val body: String,
@@ -8,6 +12,21 @@ data class SourceHttpResponse(
 
 fun Map<String, List<String>>.header(name: String): String? =
     entries.firstOrNull { (key, _) -> key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
+
+fun Map<String, List<String>>.retryAfterMs(nowEpochMs: Long): Long? {
+    val value = header("Retry-After")?.trim() ?: return null
+    val seconds = value.removePrefix("+")
+    if (seconds.isNotEmpty() && seconds.all(Char::isDigit)) {
+        return seconds.toLongOrNull()?.takeIf { it <= Long.MAX_VALUE / MILLIS_PER_SECOND }?.times(MILLIS_PER_SECOND) ?: Long.MAX_VALUE
+    }
+    return try {
+        (ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - nowEpochMs).coerceAtLeast(0L)
+    } catch (_: DateTimeParseException) {
+        null
+    }
+}
+
+private const val MILLIS_PER_SECOND = 1_000L
 
 data class SourceByteRange(
     val startInclusive: Long,

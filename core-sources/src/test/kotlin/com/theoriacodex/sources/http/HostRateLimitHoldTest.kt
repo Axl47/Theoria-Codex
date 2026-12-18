@@ -44,6 +44,8 @@ class HostRateLimitHoldTest {
         assertEquals(1_800_000L, holdAfter(httpDate(now.get() + 1_800_000L)))
         assertEquals(HOUR, holdAfter(httpDate(now.get() + 5 * HOUR)))
         assertEquals(FLOOR, holdAfter(httpDate(now.get() - HOUR)))
+        assertEquals(1_800_000L, holdAfter("+1800"))
+        assertEquals(1_800_000L, holdAfter(" 1800 "))
     }
 
     @Test fun `restored holds keep their expiry, merge with live ones by the later, and drop what is expired, too far ahead or not a host (ADR 0315)`() {
@@ -166,8 +168,9 @@ class HostRateLimitHoldTest {
     @Test fun `two requests limited at the same moment both fail once and the longer Retry-After holds (ADR 0315)`() = runBlocking {
         val hits = AtomicInteger()
         val bothArrived = CountDownLatch(2)
+        val pool = Executors.newFixedThreadPool(2)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-            executor = Executors.newFixedThreadPool(2)
+            executor = pool
             createContext("/") { exchange ->
                 hits.incrementAndGet()
                 bothArrived.countDown()
@@ -192,6 +195,7 @@ class HostRateLimitHoldTest {
             assertEquals(2, hits.get())
         } finally {
             server.stop(0)
+            pool.shutdownNow()
         }
     }
 

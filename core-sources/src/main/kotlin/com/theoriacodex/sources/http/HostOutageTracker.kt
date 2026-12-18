@@ -3,9 +3,6 @@ package com.theoriacodex.sources.http
 import java.io.IOException
 import java.net.URI
 import java.net.UnknownHostException
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -82,21 +79,10 @@ class HostOutageTracker(
 
     fun recordResponse(url: String, statusCode: Int, headers: Map<String, List<String>>): HostOutageKind? =
         outageKindOf(statusCode, headers)?.also { kind ->
-            val retryAfterMs = retryAfterMs(headers.header("Retry-After")?.trim())
+            val retryAfterMs = headers.retryAfterMs(clock())?.coerceAtMost(longestRateLimitMs)
             val holdMs = if (kind == HostOutageKind.RATE_LIMITED) maxOf(outageMs, retryAfterMs ?: 0L) else outageMs
             record(url, kind, holdMs = holdMs)
         }
-
-    private fun retryAfterMs(value: String?): Long? = when {
-        value.isNullOrEmpty() -> null
-        value.all(Char::isDigit) -> (value.toLongOrNull() ?: Long.MAX_VALUE).coerceAtMost(longestRateLimitMs / 1_000L) * 1_000L
-        else -> try {
-            (ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - clock())
-                .coerceIn(0L, longestRateLimitMs)
-        } catch (_: DateTimeParseException) {
-            null
-        }
-    }
 
     fun rateLimits(): Map<String, Long> {
         val now = clock()

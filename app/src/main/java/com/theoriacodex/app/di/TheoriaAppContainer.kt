@@ -277,7 +277,6 @@ internal class DefaultTheoriaAppContainer(
     private val hostOutages: HostOutageTracker,
     private val networkOnline: StateFlow<Boolean>,
     private val extensionHost: ExtensionSourceHost? = null,
-    private val rateLimits: PersistedRateLimits? = null,
 ) : TheoriaAppContainer {
     private val appContext = context.applicationContext
     private val storageDirectory = File(appContext.filesDir, "theoria_codex")
@@ -683,7 +682,6 @@ internal class DefaultTheoriaAppContainer(
         val contentReady = async { openProfileLibrary(contentDatabase) }
         val imageKeyReady = async { extensionHost?.warmImageKey() }
         val accountsReady = async { runCatchingPreservingCancellation { refreshAccountAvailability() } }
-        rateLimits?.awaitRestored()
         scheduleStartupFeedPrefetch(settingsReady, uiRestoreReady, imageKeyReady, accountsReady)
         settingsReady.await()
         statisticsReady.await()

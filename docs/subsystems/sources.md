@@ -185,7 +185,7 @@ Adding a custom site:
 - The Pixiv PKCE attempt is stored encrypted until its callback is consumed.
 - A verified built-in site's browser agent is kept per host (`BuiltInAgentStore`); cookies stay in the WebView's store,
   and `SiteCookieBridge.forget` drops a removed site's.
-- Active rate limits (host and expiry) are kept in no-backup storage and restored before any startup request, with
+- Active rate limits (host and expiry) are kept in no-backup storage and restored before any startup source request, with
   their original expiry (`PersistedRateLimits`). [0315](../adr/0315-rate-limits-survive-restart.md)
 - Not saved: other outages, challenge state, latched fork quirks, and Hitomi's page tokens and caches.
 

@@ -14,17 +14,19 @@ requests straight back to the limited host, which providers count against the li
   storage (`PersistedRateLimits`), so a restored backup never carries a hold to another device. Other outages stay in
   memory: they clear on the next answer, and a stale one would hide a working site.
 - The application owns the file, beside the one tracker, so a rebuilt container never starts a second writer. It is
-  read on the IO dispatcher as the container is built, alongside the other durable stores, and merged before the
-  startup feed prefetch is scheduled; the health check and warm-up run later still. A missing, unreadable
+  read on the IO dispatcher while the container is built, and merged before the container's stores are awaited, so
+  before the startup feed prefetch, the health check, the warm-up and every background job. A missing, unreadable
   or corrupt file means no holds (a corrupt one is set aside).
 - A restored hold keeps its original expiry; it never starts a fresh window. It merges with any limit already recorded
   by the later expiry (`restoreRateLimits`), drops expired entries and keys that are not normalized hosts, and is
   clamped to an hour from now, so a clock moved backward cannot hold a site longer than one 429 could.
-- One writer per process starts only after the merge, so an empty start never overwrites stored holds; it writes the
-  file atomically whenever the set of active limits changes, and a failed write is reported and retried on the next
-  change. A start with nothing held writes nothing.
-- `Retry-After` may be seconds or an HTTP date. A number too large to read holds for the full hour; a date in the past,
-  a negative or an unreadable value gets the ordinary hold.
+- One writer per process starts only after the merge, so an empty start never overwrites stored holds. It writes the
+  file atomically when a host is held or released, or a hold moves at least a minute later, so a run of picture 429s
+  during a hold costs no disk writes; a failed write is reported and tried again on the next change. A start with
+  nothing held writes nothing. A corrupt file is set aside, as for every JSON store.
+- `Retry-After` may be seconds (with or without `+`) or an RFC 1123 date, read in one place (`retryAfterMs`) for the
+  hold and for 5xx retries. A number too large to read holds for the full hour; a date in the past, a negative value,
+  an obsolete date form or another time zone name gets the ordinary hold.
 
 ## Consequences
 
@@ -34,12 +36,12 @@ asynchronous; the next 429 records it again. Holding more outage kinds across re
 ## Applies to
 
 - `app/src/main/java/com/theoriacodex/app/di/PersistedRateLimits.kt`: `PersistedRateLimits`
-- `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `rateLimits`
-- `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `awaitDurableStores`
-- `core-sources/src/main/kotlin/com/theoriacodex/sources/http/HostOutageTracker.kt`: `rateLimits`, `restoreRateLimits`, `retryAfterMs`
+- `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `rateLimits`, `readiness`
+- `core-sources/src/main/kotlin/com/theoriacodex/sources/http/SourceHttpClient.kt`: `retryAfterMs`
+- `core-sources/src/main/kotlin/com/theoriacodex/sources/http/HostOutageTracker.kt`: `rateLimits`, `restoreRateLimits`
 
 ## Guarded by
 
-- `app/src/test/java/com/theoriacodex/app/di/PersistedRateLimitsTest.kt`: `a hold outlives the process with its original expiry (ADR 0315)`, `a missing or corrupt file means no holds, and the next hold replaces it (ADR 0315)`, `stored holds are merged with a limit that arrived first and are never overwritten by an empty start (ADR 0315)`, `an ordinary start with nothing held writes nothing (ADR 0315)`
+- `app/src/test/java/com/theoriacodex/app/di/PersistedRateLimitsTest.kt`: `a hold outlives the process with its original expiry (ADR 0315)`, `a missing or corrupt file means no holds, and the next hold replaces it (ADR 0315)`, `stored holds are merged with a limit that arrived first and are never overwritten by an empty start (ADR 0315)`, `more 429s during a hold rewrite the file only when the hold moves a minute or more (ADR 0315)`, `an ordinary start with nothing held writes nothing (ADR 0315)`
 - `core-sources/src/test/kotlin/com/theoriacodex/sources/http/HostRateLimitHoldTest.kt`: `Retry-After is read as seconds or a date, never shorter than the floor or longer than an hour (ADR 0315)`, `restored holds keep their expiry, merge with live ones by the later, and drop what is expired, too far ahead or not a host (ADR 0315)`, `random records, restores, clears and passes leave every host the latest hold any of them asked for (ADR 0315)`, `concurrent records and restores on real threads keep the latest hold for every host (ADR 0315)`, `a hold restored after a restart keeps the next request from reaching the host (ADR 0315)`, `two requests limited at the same moment both fail once and the longer Retry-After holds (ADR 0315)`
-- Left to prose: that the file is read before the startup feed prefetch is ordering inside `awaitDurableStores`, not guarded by a test.
+- Left to prose: the restore being awaited before `awaitDurableStores` is ordering in `TheoriaApplication`'s readiness block, checked on an emulator, not by a host test.

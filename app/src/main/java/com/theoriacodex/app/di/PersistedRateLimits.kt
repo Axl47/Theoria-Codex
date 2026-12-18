@@ -6,9 +6,6 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -19,9 +16,9 @@ internal class PersistedRateLimits(
     private val scope: CoroutineScope,
     private val store: AtomicJsonFileStore = AtomicJsonFileStore(),
 ) {
-    private val restored = scope.async { restoreThenFollow() }
+    private val restored = scope.launch { restoreThenFollow() }
 
-    suspend fun awaitRestored() = restored.await()
+    suspend fun awaitRestored() = restored.join()
 
     private suspend fun restoreThenFollow() {
         val stored = runCatchingExceptionsPreservingCancellation {
@@ -30,8 +27,9 @@ internal class PersistedRateLimits(
         tracker.restoreRateLimits(stored)
         scope.launch {
             var written = stored
-            tracker.outages.map { tracker.rateLimits() }.distinctUntilChanged().collect { holds ->
-                if (holds == written) return@collect
+            tracker.outages.collect {
+                val holds = tracker.rateLimits()
+                if (!holds.worthWritingOver(written)) return@collect
                 runCatchingExceptionsPreservingCancellation { store.write(file, holds, HOLDS) }
                     .onSuccess { written = holds }
                     .onFailure { Diagnostics.report(LOG_AREA, "couldn't save rate limits", it) }
@@ -39,8 +37,12 @@ internal class PersistedRateLimits(
         }
     }
 
+    private fun Map<String, Long>.worthWritingOver(written: Map<String, Long>): Boolean =
+        keys != written.keys || any { (host, until) -> until - written.getValue(host) >= MIN_EXTENSION_MS }
+
     private companion object {
         const val LOG_AREA = "rate-limits"
+        const val MIN_EXTENSION_MS = 60_000L
         val HOLDS = MapSerializer(String.serializer(), Long.serializer())
     }
 }

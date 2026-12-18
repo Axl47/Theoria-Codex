@@ -131,12 +131,12 @@ class TheoriaApplication :
             applicationScope = applicationScope,
             initializationDispatcher = Dispatchers.IO,
         ) {
+            val restoring = rateLimits
             val container = initializingContainer
-                ?: DefaultTheoriaAppContainer(
-                    this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost, rateLimits,
-                ).also { created ->
+                ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost).also { created ->
                     initializingContainer = created
                 }
+            restoring.awaitRestored()
             runCatchingPreservingCancellation { container.awaitDurableStores() }
                 .onFailure { startupFeedPrefetch.stop() }.getOrThrow()
             container

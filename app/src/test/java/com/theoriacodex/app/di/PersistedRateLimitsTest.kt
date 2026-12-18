@@ -73,6 +73,22 @@ class PersistedRateLimitsTest {
         assertEquals(setOf("stored.test", "early.test"), tracker.rateLimits().keys)
     }
 
+    @Test fun `more 429s during a hold rewrite the file only when the hold moves a minute or more (ADR 0315)`() = runBlocking {
+        val tracker = start()
+        val first = now + 600_000L
+        tracker.recordResponse("https://nhentai.net/", 429, emptyMap())
+        awaitFile("$first")
+        now += 30_000L
+        tracker.recordResponse("https://nhentai.net/", 429, emptyMap())
+        tracker.recordResponse("https://nhentai.net/", 429, emptyMap())
+        delay(200L)
+        assertTrue(file.readText().contains("$first"))
+
+        now += 60_000L
+        tracker.recordResponse("https://nhentai.net/", 429, emptyMap())
+        awaitFile("${now + 600_000L}")
+    }
+
     @Test fun `an ordinary start with nothing held writes nothing (ADR 0315)`() = runBlocking {
         start().record("https://down.test/", HostOutageKind.MAINTENANCE)
         delay(200L)
