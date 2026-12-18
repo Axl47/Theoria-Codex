@@ -95,6 +95,24 @@ class ExtensionPackagesTest {
         )
     }
 
+    @Test
+    fun `a package change concerns the extensions unless it is an installed app that is not one of them`() {
+        val manga = Bundle().apply {
+            putString(MihonKind.sourceClassesKey, ".Source")
+            putFloat("tachiyomix.extensionLib", 1.6f)
+        }
+        install("app.listed", MihonKind.feature, "Tachiyomi: Listed", manga)
+        install("app.other", "android.hardware.camera", "Other", Bundle())
+        packages.list()
+        install("app.listed", "android.hardware.camera", "Listed", Bundle())
+        install("app.new", MihonKind.feature, "Tachiyomi: New", manga)
+
+        assertEquals(
+            mapOf("app.listed" to true, "app.new" to true, "app.other" to false, "app.gone" to true),
+            listOf("app.listed", "app.new", "app.other", "app.gone").associateWith(packages::concerns),
+        )
+    }
+
     private fun install(packageName: String, feature: String, label: String, metaData: Bundle, version: String = "1.0", signers: List<String> = emptyList()) {
         shadowOf(context.packageManager).installPackage(
             PackageInfo().apply {

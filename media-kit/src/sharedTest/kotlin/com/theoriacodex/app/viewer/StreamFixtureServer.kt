@@ -30,6 +30,7 @@ sealed interface FixtureRoute {
     ) : FixtureRoute
     class ShortPartial(val bytes: ByteArray, val sliceBytes: Int) : FixtureRoute
     class Trickled(val bytes: ByteArray, val stepBytes: Int) : FixtureRoute
+    class Slow(val bytes: ByteArray, val delayMs: Long) : FixtureRoute
     class UnknownTotalFirstRange(val bytes: ByteArray, val sliceBytes: Int) : FixtureRoute {
         val served = AtomicInteger()
     }
@@ -143,6 +144,10 @@ class StreamFixtureServer(
                 }
             }
             is FixtureRoute.Body -> serveRange(route.bytes, headers["range"], ::respond, route.contentType)
+            is FixtureRoute.Slow -> {
+                Thread.sleep(route.delayMs)
+                serveRange(route.bytes, headers["range"], ::respond)
+            }
             is FixtureRoute.NoRanges -> respond("200 OK", route.contentType?.let { "Content-Type: $it\r\n" }.orEmpty(), route.bytes)
             is FixtureRoute.Tagged -> {
                 val unchanged = headers["if-range"].let { it == null || it == route.etag }

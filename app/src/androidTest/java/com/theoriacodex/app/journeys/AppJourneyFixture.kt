@@ -5,6 +5,7 @@ import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.library.librarySectionTag
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -180,6 +181,12 @@ abstract class AppJourneyFixture {
         }
     }
 
+    protected fun launch(link: Uri) {
+        JourneyTestActivity.fixtureContainer = container
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        scenario = ActivityScenario.launch(Intent(context, JourneyTestActivity::class.java).setData(link))
+    }
+
     protected fun tab(label: String) {
         activate(compose.onNodeWithContentDescription(label))
         compose.waitForIdle()
@@ -232,6 +239,14 @@ abstract class AppJourneyFixture {
         library(LibrarySection.History)
         openRecentsSection("Searches")
         activate(compose.onNodeWithTag("Recent search:$recentSearch"))
+    }
+
+    protected fun openCreatorPage(recentSearch: String) {
+        openRecentSearch(recentSearch)
+        val card = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV).first().id))
+        waitFor("creator search card is displayed") { card.isDisplayed() }
+        longPress(card)
+        activate(compose.onNodeWithContentDescription("Open Journey artist's profile"))
     }
 
     protected fun activate(node: SemanticsNodeInteraction) {

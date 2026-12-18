@@ -1,7 +1,6 @@
 package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.media.admission.AdmissionConsumer
-import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.AdmissionTransfer
 import com.theoriacodex.app.media.admission.MediaAdmission
@@ -83,7 +82,7 @@ internal class MediaSpool(
         block: suspend (SpoolLease) -> T,
     ): T = coroutineScope {
         val (transfer, consumer) = join(request.key, role.value)
-        val reservation = if (role.value.onScreen) null else transfer.reserve()
+        val reservation = if (role.value.onScreen) null else transfer.reserve(coroutineContext[Job])
         val attached = AtomicReference<SpoolLease?>()
         val follow = launch(Dispatchers.Unconfined) {
             try {
@@ -96,13 +95,13 @@ internal class MediaSpool(
             }
         }
         try {
-            attach(request, transfer, consumer, seed, hold, reservation, attached)
-            if (attached.get()?.origin != SpoolOrigin.STARTED) reservation?.cancel()
+            attach(request, transfer, consumer, seed, hold, attached)
+            reservation?.cancel()
             block(checkNotNull(attached.get()))
         } finally {
             follow.cancel()
             consumer.close()
-            if (attached.get()?.origin != SpoolOrigin.STARTED) reservation?.cancel()
+            reservation?.cancel()
             release(attached)
         }
     }
@@ -111,7 +110,7 @@ internal class MediaSpool(
         val (transfer, consumer) = join(request.key, AdmissionRole.DISTANT_PREFETCH)
         val attached = AtomicReference<SpoolLease?>()
         return try {
-            attach(request, transfer, consumer, { false }, {}, null, attached, look = true)
+            attach(request, transfer, consumer, { false }, {}, attached, look = true)
             attached.get()?.let { block(it) }
         } finally {
             consumer.close()
@@ -191,7 +190,6 @@ internal class MediaSpool(
         consumer: AdmissionConsumer,
         seed: (File) -> Boolean,
         hold: suspend () -> Unit,
-        reservation: AdmissionReservation?,
         attached: AtomicReference<SpoolLease?>,
         look: Boolean = false,
     ) = withContext(io) {
@@ -199,7 +197,7 @@ internal class MediaSpool(
         val callerJob = currentCoroutineContext()[Job]
         val asked = System.nanoTime()
         val pending = locked(SpoolLockSite.ATTACH) {
-            enqueueOrAttachLocked(PendingAttach(request, transfer, consumer, seed, hold, reservation, attached, callerJob, look))
+            enqueueOrAttachLocked(PendingAttach(request, transfer, consumer, seed, hold, attached, callerJob, look))
         }
         if (pending != null) {
             try {
@@ -325,8 +323,9 @@ internal class MediaSpool(
         if (!waiter.look) entry.lastUsed = clock()
         entry.updateConnections()
         if (starts) {
-            val reservation = waiter.reservation
+            val reservation = entry.admission.claimReservation()
             entry.transfer = scope.launch(start = CoroutineStart.ATOMIC) { SpoolTransfer(entry, client, reservation, stallMs, ::settle).run() }
+                .also { driver -> reservation?.bind(driver) }
         }
     }
 
@@ -674,7 +673,6 @@ private class PendingAttach(
     val consumer: AdmissionConsumer,
     val seed: (File) -> Boolean,
     val hold: suspend () -> Unit,
-    val reservation: AdmissionReservation?,
     val attached: AtomicReference<SpoolLease?>,
     val callerJob: Job?,
     val look: Boolean,
