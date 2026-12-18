@@ -486,6 +486,8 @@ fun defaultRecommendationProfiles(): List<RecommendationProfile> {
     return DEFAULT_RECOMMENDATION_PROFILES
 }
 
+fun RecommendationProfile.hasItsDefaultName(): Boolean = this in DEFAULT_RECOMMENDATION_PROFILES
+
 enum class CodexLibrarySortKey { MANUAL, NAME, DATE_ADDED, POSTS, WATCH_TIME, OPENS }
 
 enum class CodexLibrarySort(key: CodexLibrarySortKey, direction: SortDirection?) : DirectedSort<CodexLibrarySortKey> {

@@ -21,6 +21,30 @@ import org.junit.Test
 
 class LikesCodexSyncServiceTest {
     @Test
+    fun `activating a default profile under its default name keeps the name its Likes Codex records (ADR 0324)`() = runTest {
+        val transactions = InMemoryCodexLikesTransactions()
+        val service = LikesCodexSyncService(transactions, transactions.codices, transactions.likes)
+        transactions.codices.ensureCodex(likesCodexIdForProfile("profile-main"), "Likes (Me)")
+
+        service.ensureProfileCodex(RecommendationProfile("profile-main", "Main"))
+        service.ensureProfileCodex(RecommendationProfile("profile-alt", "Alt"))
+
+        assertEquals("Likes (Me)", transactions.codices.observeCodex(likesCodexIdForProfile("profile-main")).first()?.name)
+        assertEquals("Likes (Alt)", transactions.codices.observeCodex(likesCodexIdForProfile("profile-alt")).first()?.name)
+    }
+
+    @Test
+    fun `activating a renamed profile brings its Likes Codex in line (ADR 0324)`() = runTest {
+        val transactions = InMemoryCodexLikesTransactions()
+        val service = LikesCodexSyncService(transactions, transactions.codices, transactions.likes)
+        transactions.codices.ensureCodex(likesCodexIdForProfile("profile-main"), "Likes")
+
+        service.ensureProfileCodex(RecommendationProfile("profile-main", "Me"))
+
+        assertEquals("Likes (Me)", transactions.codices.observeCodex(likesCodexIdForProfile("profile-main")).first()?.name)
+    }
+
+    @Test
     fun `toggle keeps likes and system Codex membership aligned`() = runTest {
         val transactions = InMemoryCodexLikesTransactions()
         val likes = transactions.likes
