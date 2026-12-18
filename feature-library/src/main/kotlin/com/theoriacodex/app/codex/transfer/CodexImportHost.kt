@@ -1,6 +1,6 @@
 package com.theoriacodex.app.codex.transfer
 
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -38,12 +38,12 @@ fun CodexImportHost(owner: CodexImportViewModel, snackbar: SnackbarHostState, on
 private fun CodexImportDialog(state: CodexImportState, owner: CodexImportViewModel) {
     when (state) {
         CodexImportState.Idle -> Unit
-        is CodexImportState.Reading -> AlertDialog(
+        is CodexImportState.Reading -> TheoriaAlertDialog(
             onDismissRequest = { owner.dismiss(state.request) },
             title = { Text("Reading Codex file…") },
             confirmButton = { TextButton(onClick = { owner.dismiss(state.request) }) { Text("Cancel") } },
         )
-        is CodexImportState.Confirm -> AlertDialog(
+        is CodexImportState.Confirm -> TheoriaAlertDialog(
             onDismissRequest = { owner.dismiss(state.request) },
             title = { Text("Import “${state.title}”?", maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = { Text(if (state.postCount == 1) "1 post" else "${state.postCount} posts") },
@@ -56,7 +56,7 @@ private fun CodexImportDialog(state: CodexImportState, owner: CodexImportViewMod
 
 @Composable
 private fun ImportingDialog(progress: CodexImportProgress?, cancel: () -> Unit) {
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = cancel,
         title = { Text("Importing Codex") },
         text = { Text(when {

@@ -56,7 +56,7 @@ class ViewerUnitsTest {
     }
 
     @Test
-    fun `a swipe steps over a whole pair and names the page that leads where it lands`() {
+    fun `a swipe steps over a whole pair and selects the near end of where it lands`() {
         fun image(page: Int) = ImageRef(url = null, localPath = "/missing/pairs-$page.jpg", mime = "image/jpeg")
         val post = Post(
             id = PostId(SourceKey.NHENTAI, "pairs"), preview = image(0), full = null, pageUrl = null, width = 800,
@@ -69,7 +69,7 @@ class ViewerUnitsTest {
             swipeTargetFrom(ViewerHorizontalSwipeTarget(0, media), direction, pages, 1, units, ViewerScreenConfig(), null)
 
         assertEquals(ViewerHorizontalSwipeTarget(0, 2), from(1, ViewerHorizontalSwipeDirection.Next))
-        assertEquals(ViewerHorizontalSwipeTarget(0, 0), from(3, ViewerHorizontalSwipeDirection.Previous))
+        assertEquals(ViewerHorizontalSwipeTarget(0, 1), from(3, ViewerHorizontalSwipeDirection.Previous))
         assertNull(from(3, ViewerHorizontalSwipeDirection.Next))
     }
 

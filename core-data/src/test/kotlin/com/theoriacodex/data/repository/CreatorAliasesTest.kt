@@ -109,8 +109,8 @@ class CreatorAliasesTest {
     @Test fun `a group counts each new post once per source`() {
         fun follow(creator: CreatorProfile) = FollowedCreator(creator, creator.followKey(), latestPostIds = listOf("a", "b"))
         val sameSource = pixiv.copy(profileId = "2", uploadsQuery = "q:2")
-        assertEquals(2, listOf(follow(pixiv), follow(sameSource)).distinctNewPostCount())
-        assertEquals(4, listOf(follow(pixiv), follow(gelbooru)).distinctNewPostCount())
+        assertEquals(2, listOf(follow(pixiv), follow(sameSource)).unitNewCount())
+        assertEquals(4, listOf(follow(pixiv), follow(gelbooru)).unitNewCount())
     }
 
     @Test fun `aliases round trip a backup, an alias-free backup keeps its older version, and an older version refuses aliases (ADR 0251)`() {

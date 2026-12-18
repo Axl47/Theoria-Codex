@@ -61,7 +61,6 @@ class SearchUndoScrollTest {
                 SearchScreen(
                     state = state, related = testRelatedShelf(),
                     onAction = owner::onAction, resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
-                    onRequestSaveToCodex = {},
                 )
             }
         }

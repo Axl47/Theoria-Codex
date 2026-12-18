@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -116,6 +117,27 @@ class DataStoreRepositoryContractsTest(
         repository.updateLeftUnfiled { it + "a" + "b" }
         repository.updateLeftUnfiled { it - "a" }
         assertEquals(setOf("b"), repository.observeLeftUnfiled().first())
+    }
+
+    @Test
+    fun `ui restore trims, clamps and bounds what it keeps on either backing (ADR 0035)`() = runTest {
+        val repository = createUiRestoreRepository()
+
+        repository.setLastTab("  ")
+        repository.setSearchScrollState("  padded  ", SearchScrollState(firstVisibleItemIndex = -3, firstVisibleItemOffsetPx = -1))
+        repository.setSearchScrollState("   ", SearchScrollState(firstVisibleItemIndex = 9, firstVisibleItemOffsetPx = 9))
+        repository.setFeedFabRestoreState("   ", FeedFabRestoreState())
+
+        assertNull(repository.getLastTab())
+        assertEquals(SearchScrollState(firstVisibleItemIndex = 0, firstVisibleItemOffsetPx = 0), repository.getSearchScrollState("padded"))
+        assertEquals(emptyMap<String, FeedFabRestoreState>(), repository.getFeedFabRestoreStates())
+
+        repeat(MAX_PERSISTED_SEARCH_SCROLL_STATES) { index ->
+            repository.setSearchScrollState("query-$index", SearchScrollState(firstVisibleItemIndex = index, firstVisibleItemOffsetPx = 0))
+        }
+
+        assertNull(repository.getSearchScrollState("padded"))
+        assertEquals(0, repository.getSearchScrollState("query-0")?.firstVisibleItemIndex)
     }
 
     private fun createSettingsRepository(): SettingsRepository {

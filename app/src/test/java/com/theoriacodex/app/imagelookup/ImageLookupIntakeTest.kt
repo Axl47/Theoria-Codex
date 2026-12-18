@@ -74,7 +74,7 @@ class ImageLookupIntakeTest {
     }
 
     @Test
-    fun `a shared picture, link or file counts as entering from outside as it arrives, a grabbed or picked picture does not (ADR 0236)`() {
+    fun `a shared picture, link or file counts as entering from outside as it arrives, a grabbed or picked picture does not (ADR 0332)`() {
         var entered = 0
         val activity = IncomingDeliveries(signInReturned = {}, enteredFromOutside = { entered++ }, withdrawAccepted = {})
         activity.image(LookupPicture.Grabbed(byteArrayOf(1)))

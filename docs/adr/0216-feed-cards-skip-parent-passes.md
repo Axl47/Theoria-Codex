@@ -49,7 +49,7 @@ A scrolling container of cards that is neither `AdaptivePostGrid` nor `ViewerRet
 
 - `feature-search/src/test/kotlin/com/theoriacodex/app/search/SearchCardRecompositionTest.kt`: `a page request and the page it brings recompose only the cards it adds (ADR 0216)`
 - `feature-search/src/test/kotlin/com/theoriacodex/app/search/SearchCardRecompositionTest.kt`: `a like recomposes only the liked card (ADR 0216)`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouDeckScreenTest.kt`: `a like rebuilds the screen's config but recomposes only the liked grid card (ADR 0216)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouDeckScreenTest.kt`: `a like and the parent pass it brings recompose only the liked grid card (ADR 0216)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/CodexEditModeTest.kt`: `selecting a post recomposes only its own cell (ADR 0216)`
 - `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesHoldMenuTest.kt`: `checkProgressRecomposesNoFollowedCoverOnceTheCheckHasStarted_adr_0216`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/ui/components/FeedGridVisibilityTest.kt`: `cards report visible exactly while their media shows inside the grid (ADR 0216)`

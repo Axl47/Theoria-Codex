@@ -105,9 +105,22 @@ class DistinctByFileTest {
         val groups = listOf(kept, sameFile, samePicture, pictureTwin, far, between).groupedByFile()
 
         assertEquals(listOf(kept, samePicture, far).map { it.id }, groups.kept.map { it.id })
-        assertEquals(setOf(sameFile.id), groups.folded[kept.id])
-        assertTrue(pictureTwin.id in groups.folded.getValue(samePicture.id))
-        assertEquals(1, listOf(samePicture.id, far.id).count { between.id in groups.folded[it].orEmpty() })
+        assertEquals(setOf(sameFile.id), groups.copies[kept.id])
+        assertTrue(pictureTwin.id in groups.copies.getValue(samePicture.id))
+        assertEquals(1, listOf(samePicture.id, far.id).count { between.id in groups.copies[it].orEmpty() })
+    }
+
+    @Test
+    fun `a copy found through another copy's picture folds into the same card (ADR 0006)`() {
+        val card = post(SourceKey.DANBOORU, "1", picture = PICTURE)
+        val near = post(SourceKey.GELBOORU, "2", picture = PICTURE xor 0x0FL)
+        val chained = post(SourceKey.PIXIV, "3", picture = PICTURE xor 0xFFL)
+
+        val groups = listOf(card, near, chained).groupedByFile()
+
+        assertEquals(listOf(card.id), groups.kept.map { it.id })
+        assertEquals(setOf(near.id, chained.id), groups.copies[card.id])
+        assertEquals(listOf(near, chained), groups.folded)
     }
 
     @Test

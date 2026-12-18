@@ -38,24 +38,21 @@ data class FeedCardEnvironment(
 @Composable
 fun rememberFeedCardEnvironment(
     pixivUgoiraClient: PixivUgoiraClient?,
-    likedPostIds: Set<PostId>,
     acquiredDurations: Map<PostId, Long>,
     durations: FeedDurations,
-    onToggleLike: ((Post) -> Unit)?,
     resolvePostById: (suspend (PostId) -> Post?)? = null,
     newPostIds: Set<PostId> = emptySet(),
+    showCardLike: Boolean = true,
 ): FeedCardEnvironment {
-    val liked = rememberStateSetAfterComposition(likedPostIds)
+    val actions = LocalPostMenuActions.current
+    val liked = rememberStateSetAfterComposition(actions.likedPostIds.value)
     val news = rememberStateSetAfterComposition(newPostIds)
     val known = rememberStateSetAfterComposition(acquiredDurations)
     val latestResolve = rememberUpdatedState(resolvePostById)
     val resolver: (suspend (PostId) -> Post?)? = if (resolvePostById == null) null else {
         remember<suspend (PostId) -> Post?> { { postId -> latestResolve.value?.invoke(postId) } }
     }
-    val latestToggleLike = rememberUpdatedState(onToggleLike)
-    val toggleLike: ((Post) -> Unit)? = if (onToggleLike == null) null else {
-        remember { { post -> latestToggleLike.value?.invoke(post) } }
-    }
+    val toggleLike = actions.toggleLike.takeIf { showCardLike }
     val durationStateForPost = durations.stateForPost
     val onViewportChanged = durations.onPostVisibilityChanged
     val onDurationKnown = durations.onAuthoritativeDurationKnown
@@ -184,9 +181,7 @@ fun FeedPostActionSheet(
     post: Post,
     onDismiss: () -> Unit,
     onGoToSearch: (() -> Unit)? = null,
-    onToggleLike: ((Post) -> Unit)? = null,
     onSaveToDevice: ((Post) -> Unit)? = null,
-    onSaveToCodex: ((Post) -> Unit)? = null,
     saveToCodexLabel: String = SAVE_TO_CODEX_LABEL,
     onRemoveFromCodex: (() -> Unit)? = null,
     removeLabel: String = "Remove from Codex",
@@ -197,7 +192,7 @@ fun FeedPostActionSheet(
 ) {
     val searchActions = LocalPostTagSearchActions.current
     PostActionSheet(
-        post, onDismiss, onToggleLike, onSaveToDevice, onSaveToCodex,
+        post, onDismiss, onSaveToDevice,
         saveToCodexLabel = saveToCodexLabel,
         onRemoveFromCodex = onRemoveFromCodex,
         removeLabel = removeLabel,
