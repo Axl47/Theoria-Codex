@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import androidx.compose.runtime.Immutable
 import com.theoriacodex.app.tags.TagChipAction
-import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.sourceTagsMatch
@@ -42,11 +41,4 @@ fun List<ViewerCrumb>.removal(index: Int): TrailRemoval? {
     if (index <= 0 || getOrNull(index)?.tag == null) return null
     val replay = asSequence().drop(index + 1).map { it.tag }.takeWhile { it != null }.filterNotNull().toList()
     return TrailRemoval(index - 1, replay)
-}
-
-fun TrailRequest.trailKey(): String = when (this) {
-    is TrailRequest.Tag -> "tag:${source.id}:$tag"
-    is TrailRequest.Creator -> "creator:${creator.source.id}:${creator.profileId ?: creator.displayName}"
-    is TrailRequest.Similar -> "similar:${from.id.source.id}:${from.id.sourcePostId}"
-    is TrailRequest.LibrarySimilar -> "similar-library:${from.id.source.id}:${from.id.sourcePostId}"
 }

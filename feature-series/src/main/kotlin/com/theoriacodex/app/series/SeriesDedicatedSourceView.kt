@@ -1,15 +1,11 @@
 package com.theoriacodex.app.series
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.ScrollToTopOnTabReselect
-import com.theoriacodex.app.ui.TabBackHandler
 import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.components.CollapsingSearchChrome
 import com.theoriacodex.app.ui.components.SecondaryScreenAppBar
@@ -58,7 +53,6 @@ internal fun DedicatedSourceSearchView(
         grid.animateScrollToItem(0)
         searchBarDismissed = false
     }
-    TabBackHandler(onBack = onBack)
 
     Column(modifier.fillMaxSize()) {
         DedicatedSourceHeader(dedicated.source, onBack = onBack)
@@ -123,15 +117,8 @@ private fun DedicatedSourceGridBody(
         onFilter = onFilter,
         modifier = Modifier.padding(start = 16.dp, end = end),
     )
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(CARD_WIDTH),
-        state = grid,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        browseListing(dedicated.source, dedicated.run, followedIds, onRetry, onMore, onOpenSeries)
+    SeriesGrid(grid) {
+        browseListing(dedicated.source, followedIds, onRetry, onMore, onOpenSeries)
     }
 }
 

@@ -1,7 +1,7 @@
 name: Device Validation
 
-# Runs on every push to main (called by Main), inside a release whose commit has no recorded device
-# result, weekly to catch drift in the Android images, and on request for a risky change:
+# Runs on every push to main (called by Main, unless the same inputs already passed), inside a release
+# whose commit has no recorded device result, weekly to catch drift in the Android images, and on request for a risky change:
 # gh workflow run device-validation.yml --ref <branch>
 # Only the Main and Release callers pass `record`, and only a run on main records the result.
 # To count how often one test fails, probe it instead of running the lane; each API level repeats the class and prints
@@ -12,6 +12,10 @@ on:
     inputs:
       record:
         description: Record the result for the checked-out commit when every test passes on main.
+        type: boolean
+        default: false
+      skip-recorded:
+        description: Run nothing when these exact inputs already have a device result.
         type: boolean
         default: false
     secrets:
@@ -45,11 +49,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  connected-tests:
-    name: Connected tests (API ${{ matrix.api-level }}, part ${{ matrix.shard }}/2)
+  # Looked up here, once this run holds its concurrency group, so an earlier run of the same inputs has recorded.
+  recorded:
+    name: Look up a device result
     if: inputs.test_class == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
+    outputs:
+      device: ${{ steps.lookup.outputs.device }}
+
+    steps:
+      - name: Checkout
+        if: inputs.skip-recorded
+        uses: actions/checkout@v7.0.1
+
+      - name: Look up a device result
+        id: lookup
+        if: inputs.skip-recorded
+        run: |
+          if python3 scripts/release_gate.py has --same-key device; then
+            echo "device=true" >> "$GITHUB_OUTPUT"
+            echo "This exact code already passed the emulator tests, so they were skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  connected-tests:
+    name: Connected tests (API ${{ matrix.api-level }}, part ${{ matrix.shard }}/2)
+    needs: recorded
+    if: inputs.test_class == '' && needs.recorded.outputs.device != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
 
     strategy:
       fail-fast: false
@@ -108,9 +136,12 @@ jobs:
 
       # The wrapper records a verdict only when the emulator outlives the tests. An attempt without one lost
       # its emulator (a corrupt SDK download, a failed boot, or a crash) and runs once more on a fresh one.
+      # The action can also hang after killing its emulator, so each attempt is bounded and the verdict it
+      # wrote, not the step's exit, decides the job (ADR 0286).
       - name: Run connected device tests
         id: device-tests
         continue-on-error: true
+        timeout-minutes: 35
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env: &connected-env
           DEVICE_TEST_SHARD: ${{ matrix.shard }}/2
@@ -140,6 +171,8 @@ jobs:
       - name: Retry connected device tests on a fresh emulator
         id: device-tests-retry
         if: steps.device-tests.outcome == 'failure' && hashFiles('build/reports/ci-emulator/debug/verdict') == ''
+        continue-on-error: true
+        timeout-minutes: 35
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env: *connected-env
         with: *connected-emulator
@@ -151,8 +184,10 @@ jobs:
         run: python3 scripts/device_test_skips.py summarize --api ${{ matrix.api-level }} --part ${{ matrix.shard }}
 
       - name: Fail on connected-test failures
-        if: steps.device-tests.outcome == 'failure' && steps.device-tests-retry.outcome == 'skipped'
-        run: exit 1
+        if: steps.device-tests.outcome == 'failure' && steps.device-tests-retry.outcome != 'success'
+        run: |
+          grep -qx 0 build/reports/ci-emulator/debug/verdict
+          echo "::warning title=Emulator step failed after passing tests::The tests passed, but the emulator step failed or timed out afterwards."
 
       - name: Upload connected-test reports
         if: always()
@@ -176,7 +211,8 @@ jobs:
 
   release-acceptance:
     name: R8 release acceptance (API ${{ matrix.api-level }})
-    if: inputs.test_class == ''
+    needs: recorded
+    if: inputs.test_class == '' && needs.recorded.outputs.device != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 75
 
@@ -233,6 +269,7 @@ jobs:
       - name: Run minified release acceptance
         id: acceptance
         continue-on-error: true
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with: &acceptance-emulator
           api-level: ${{ matrix.api-level }}
@@ -256,12 +293,16 @@ jobs:
       - name: Retry minified release acceptance on a fresh emulator
         id: acceptance-retry
         if: steps.acceptance.outcome == 'failure' && hashFiles('build/reports/ci-emulator/acceptance/verdict') == ''
+        continue-on-error: true
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with: *acceptance-emulator
 
       - name: Fail on release-acceptance failures
-        if: steps.acceptance.outcome == 'failure' && steps.acceptance-retry.outcome == 'skipped'
-        run: exit 1
+        if: steps.acceptance.outcome == 'failure' && steps.acceptance-retry.outcome != 'success'
+        run: |
+          grep -qx 0 build/reports/ci-emulator/acceptance/verdict
+          echo "::warning title=Emulator step failed after passing tests::The checks passed, but the emulator step failed or timed out afterwards."
 
       - name: Upload release-acceptance reports
         if: always()

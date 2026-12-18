@@ -75,7 +75,7 @@ class ForYouSavedSearchConversionTest {
     @Test
     fun `an ordinary search wins a collision with a converted one, whichever comes first (ADR 0020)`() {
         val query = sourceQuery(SourceKey.PIXIV, listOf("forest"))
-        val ordinary = SavedSearchEntry("mine", "My forest", RecentSearchEntry(query, QueryHash.from(query), 5), 7)
+        val ordinary = SavedSearchEntry("mine", "My forest", RecentSearchEntry(query, "stored-earlier", 5), 7)
         val shelf = saved("shelf", "Forest", mapOf(SourceKey.PIXIV to listOf("forest")))
         val sameId = SavedSearchEntry("shelf", "Other", RecentSearchEntry(sourceQuery(SourceKey.PIXIV, listOf("x")), "h", 1), 1)
 

@@ -73,6 +73,7 @@ import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerPanel
+import com.theoriacodex.app.viewer.state.hasPendingGalleryMedia
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first

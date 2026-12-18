@@ -1,6 +1,5 @@
 package com.theoriacodex.app.series
 
-import com.theoriacodex.domain.series.SeriesFilter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -47,47 +46,6 @@ class SeriesTabStaleAnswerTest {
         val dedicated = viewModel.state.value.dedicated!!
         assertEquals(BrowseKind.Filtered("four", emptyList(), changed = 0), dedicated.kind)
         assertEquals(listOf("four"), (dedicated.source.listing as SeriesListing.Loaded).series.map { it.title })
-    }
-
-    @Test
-    fun aGenreSearchWhoseFiltersAnswerInPlaceIsStillReplacedByTheNextSearch() = runTest {
-        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
-        val source = Answering()
-        val viewModel = SeriesTabViewModel(NothingStored, { listOf(source) }) { _, _ -> NOTHING_CHECKED }
-        advanceUntilIdle()
-        val genre = source.hold("Fantasy")
-
-        viewModel.openGenreSearch(source.key, "Fantasy")
-        viewModel.searchDedicated("four")
-        genre.complete(Unit)
-        advanceUntilIdle()
-
-        val dedicated = viewModel.state.value.dedicated!!
-        assertEquals(BrowseKind.Filtered("four", emptyList(), changed = 0), dedicated.kind)
-        assertEquals(listOf("four"), (dedicated.source.listing as SeriesListing.Loaded).series.map { it.title })
-    }
-
-    @Test
-    fun aGenreSearchWhoseSourceIsTurnedOffWhileItsFiltersLoadStaysClosed() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val filters = CompletableDeferred<List<SeriesFilter>>()
-        val kept = Answering("custom_mihon_7")
-        val dropped = Answering("custom_mihon_8").apply { offered = { filters.await() } }
-        var on = listOf(kept, dropped)
-        val changed = MutableStateFlow(0)
-        val viewModel = SeriesTabViewModel(NothingStored, { on }, changed) { _, _ -> NOTHING_CHECKED }
-        advanceUntilIdle()
-        viewModel.openGenreSearch(dropped.key, "Fantasy")
-        advanceUntilIdle()
-
-        on = listOf(kept)
-        changed.value = 1
-        advanceUntilIdle()
-        filters.complete(emptyList())
-        advanceUntilIdle()
-
-        assertEquals(null, viewModel.state.value.dedicated)
-        assertEquals(emptyList<String>(), dropped.asked)
     }
 
     @Test

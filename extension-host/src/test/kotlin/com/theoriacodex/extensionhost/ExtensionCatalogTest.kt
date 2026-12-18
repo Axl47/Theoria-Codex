@@ -5,9 +5,14 @@ import com.theoriacodex.domain.series.ExtensionChoices
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.NewExtensionRepo
 import com.theoriacodex.domain.series.RepoExtension.Status
+import com.sun.net.httpserver.HttpServer
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.test.runTest
 import java.util.concurrent.atomic.AtomicBoolean
@@ -25,6 +30,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
@@ -314,6 +321,41 @@ class ExtensionCatalogTest {
         assertEquals(0L, read)
         assertTrue(problem(gzipped(limit)) != "Too large")
         assertEquals("Too large", problem(gzipped(limit + 1)))
+    }
+
+    @Test
+    fun `a repo that redirects from HTTPS to plain HTTP is refused without the HTTP address being asked (ADR 0063)`() = runBlocking {
+        val asked = AtomicInteger()
+        val plain = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                asked.incrementAndGet()
+                exchange.sendResponseHeaders(200, -1)
+                exchange.close()
+            }
+            start()
+        }
+        val certificate = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
+        val served = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+        val trusted = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        val secure = HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            httpsConfigurator = HttpsConfigurator(served.sslContext())
+            createContext("/") { exchange ->
+                exchange.responseHeaders.add("Location", "http://127.0.0.1:${plain.address.port}${exchange.requestURI.path}")
+                exchange.sendResponseHeaders(302, -1)
+                exchange.close()
+            }
+            start()
+        }
+        try {
+            val repo = "https://127.0.0.1:${secure.address.port}/anime"
+            val redirected = catalog(OkHttpClient.Builder().sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager).build())
+
+            assertEquals("Answered 302", redirected.add(listOf(NewExtensionRepo(repo)))[repo])
+            assertEquals(0, asked.get())
+        } finally {
+            secure.stop(0)
+            plain.stop(0)
+        }
     }
 
     @Test

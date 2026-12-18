@@ -9,6 +9,7 @@ import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.MediaFilter
+import com.theoriacodex.domain.model.NhentaiLanguageFilter
 import com.theoriacodex.domain.model.SortMode
 
 internal class SearchFilterActions(

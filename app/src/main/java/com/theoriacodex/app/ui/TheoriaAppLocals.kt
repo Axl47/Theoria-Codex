@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.app.codex.LocalNewCodexOpener
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,7 +21,6 @@ import com.theoriacodex.app.related.LocalLibraryLikenessReady
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.series.LocalSeriesCovers
 import com.theoriacodex.app.series.LocalSeriesSearch
-import com.theoriacodex.app.series.SeriesSearchRequest
 import com.theoriacodex.app.series.SeriesSearchRequests
 import com.theoriacodex.app.tags.LocalSeriesTitleSearch
 import com.theoriacodex.app.search.LocalFeedCardPress
@@ -116,6 +116,9 @@ private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remembe
         mediaLookup = shell.sources.registry::mediaLookupSources,
         quality = { shell.data.settingsRepository.observeSettings().first().viewer.videoQuality },
         capture = { shell.appContext.videoPlaybackInfrastructureOrNull()?.captureFeedPress() },
+        savedPages = { id ->
+            RecentPostSection.entries.mapNotNull { shell.data.readingPositions.get(id, it)?.mediaNumber?.minus(1) }
+        },
         scope = shell.scope,
     )::onPress
 }
@@ -123,7 +126,7 @@ private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remembe
 private fun TheoriaShell.seriesTitleSearch(requests: SeriesSearchRequests): ((String) -> Unit)? =
     container.series?.let {
         { text ->
-            requests.request(SeriesSearchRequest.Title(text))
+            requests.request(text)
             navigation.goToTab(TopLevelDestination.Series)
         }
     }

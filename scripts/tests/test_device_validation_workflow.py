@@ -1,6 +1,9 @@
 import json
 import pathlib
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 
@@ -38,8 +41,33 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
             self.assertIn(f"id: {step}\n        continue-on-error: true", self.workflow)
             self.assertIn(f"if: steps.{step}.outcome == 'failure' && "
                           f"hashFiles('build/reports/ci-emulator/{owner}/verdict') == ''", self.workflow)
-            self.assertIn(f"if: steps.{step}.outcome == 'failure' && steps.{step}-retry.outcome == 'skipped'\n"
-                          "        run: exit 1", self.workflow)
+
+    def test_a_hung_emulator_step_is_bounded_and_its_written_verdict_decides_adr_0286(self) -> None:
+        for owner, step in (("debug", "device-tests"), ("acceptance", "acceptance")):
+            for attempt in (step, f"{step}-retry"):
+                header = self.workflow.split(f"id: {attempt}\n", 1)[1].split("uses:", 1)[0]
+                self.assertIn("continue-on-error: true\n", header)
+                self.assertRegex(header, r"\n        timeout-minutes: \d+\n")
+            condition = f"if: steps.{step}.outcome == 'failure' && steps.{step}-retry.outcome != 'success'\n"
+            run = self.workflow.split(condition, 1)[1].split("\n\n", 1)[0]
+            script = textwrap.dedent(run.removeprefix("        run: |\n"))
+            for verdict, passes in (("0\n", True), ("1\n", False), (None, False)):
+                with tempfile.TemporaryDirectory() as directory:
+                    evidence = pathlib.Path(directory, "build", "reports", "ci-emulator", owner)
+                    evidence.mkdir(parents=True)
+                    if verdict is not None:
+                        (evidence / "verdict").write_text(verdict, encoding="utf-8")
+                    status = subprocess.run(["bash", "-e", "-c", script], cwd=directory, capture_output=True).returncode
+                    self.assertEqual(passes, status == 0, f"{owner} verdict {verdict!r}")
+
+    def test_each_lane_times_out_inside_its_emulator_step_adr_0286(self) -> None:
+        wrapper = (REPOSITORY_ROOT / "scripts/verify_ci_emulator.sh").read_text(encoding="utf-8")
+        for owner, step in (("debug", "device-tests"), ("acceptance", "acceptance")):
+            lane = int(re.search(rf"readonly {owner}_timeout=(\d+)", wrapper).group(1))
+            header = self.workflow.split(f"id: {step}\n", 1)[1].split("uses:", 1)[0]
+            bound = int(re.search(r"timeout-minutes: (\d+)", header).group(1)) * 60
+            # Boot and the wrapper's readiness checks come out of the same step.
+            self.assertLessEqual(lane + 240, bound)
 
     def test_skips_are_reported_per_job_and_audited_before_recording_adr_0286(self) -> None:
         connected = self.workflow.split("  connected-tests:", 1)[1].split("  release-acceptance:", 1)[0]
@@ -78,7 +106,7 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
         acceptance, rest = rest.split("  skip-audit:", 1)
         probe = self.workflow.split("\n  probe:\n", 1)[1]
         for job in (connected, acceptance):
-            self.assertIn("    if: inputs.test_class == ''\n", job)
+            self.assertIn("    if: inputs.test_class == '' && needs.recorded.outputs.device != 'true'\n", job)
         self.assertIn("    if: inputs.test_class != ''\n", probe)
         self.assertEqual(re.search(r"api-level: (\[.*\])", connected).group(1), re.search(r"api-level: (\[.*\])", probe).group(1))
         self.assertIn("emulator-options: &connected-emulator-options >-", connected)
@@ -140,6 +168,21 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
         self.assertIn("release: ${{ needs.gate.outputs.release != 'true' }}", verify)
         self.assertIn("uses: ./.github/workflows/device-validation.yml", device)
         self.assertIn("if: ${{ needs.gate.outputs.device != 'true' }}", device)
+
+    def test_only_main_skips_recorded_runs_and_only_for_the_same_inputs(self) -> None:
+        github = REPOSITORY_ROOT / ".github" / "workflows"
+        main = (github / "main.yml").read_text(encoding="utf-8")
+        release = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        verify = (github / "verify.yml").read_text(encoding="utf-8")
+        for flag in ("skip-recorded-release: true", "skip-recorded: true"):
+            self.assertIn(flag, main)
+            self.assertNotIn(flag, release)
+        self.assertIn('[[ "$SKIP_RECORDED_RELEASE" == true ]] && python3 scripts/release_gate.py has --same-key release', verify)
+        self.assertIn("python3 scripts/release_gate.py has --same-key device", self.workflow)
+        for job in ("connected-tests:", "release-acceptance:"):
+            header = self.workflow.split(f"\n  {job}\n", 1)[1].split("runs-on:", 1)[0]
+            self.assertIn("needs: recorded\n", header)
+            self.assertIn("needs.recorded.outputs.device != 'true'", header)
 
     def test_device_lane_never_blocks_ordinary_changes(self) -> None:
         trigger = self.workflow.split("on:", 1)[1].split("permissions:", 1)[0]

@@ -82,6 +82,9 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 - One pending link survives recreation and process death in `IncomingUriWorkflow`'s saved state, and the payload
   leaves the intent so it is never delivered twice. [0194](../adr/0194-shell-activity-owned-state.md)
+- A delivery is recorded at once, in arrival order; what a content-address one is gets looked up off the main thread and
+  only fills in the pending value it was asked for.
+  [0243](../adr/0243-custom-site-links-carry-only-an-address-and-codex-imports-confirm.md)
 - The latest delivery wins across links, Codex files and pictures, and nothing is queued.
   [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
 - A shared or grabbed picture never reaches saved state or the network: it is read from a content address or its
@@ -149,6 +152,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   [0187](../adr/0187-app-lock.md)
 - The lock choice lives outside the settings store, so a backup restore never switches it, and while it is on,
   notifications name no post, series, chapter or episode. [0187](../adr/0187-app-lock.md)
+- A notification that hands content to another app, such as sharing a saved clip, asks for the device owner first
+  while the lock is on. [0187](../adr/0187-app-lock.md)
 
 ### Tests, benchmarks and docs
 
@@ -158,6 +163,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   only on an explicit opt-in. [0185](../adr/0185-device-and-live-test-rules.md)
 - Device checks run on an emulator of a supported Android version, never on a phone. A skipped device test fails its CI
   job unless `INTENDED_SKIPS` or `API_SKIPS` names it with a reason, and a decode failure is never a reason.
+  Every CI emulator attempt is time-bounded, and a written passing verdict outlives a hung step.
   Preparing an emulator cuts apps off from live providers until it reboots, unless it is asked not to.
   [0286](../adr/0286-emulator-lane-reports-what-it-ran.md)
 - Benchmark journeys drive the real UI; the five-feed journeys judge playback from sampled pixels, while the

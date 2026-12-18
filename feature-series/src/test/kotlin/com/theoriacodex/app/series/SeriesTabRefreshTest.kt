@@ -90,6 +90,7 @@ class SeriesTabRefreshTest {
         advanceUntilIdle()
 
         viewModel.dismissFailures()
+        runCurrent()
         assertNull(viewModel.state.value.failedCheck)
 
         viewModel.refresh()

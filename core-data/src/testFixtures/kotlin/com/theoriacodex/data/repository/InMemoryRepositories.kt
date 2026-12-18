@@ -514,6 +514,14 @@ class InMemoryUiRestoreRepository : UiRestoreRepository {
         mutex.withLock { inProgressHidden.value = transform(inProgressHidden.value) }
     }
 
+    private val leftUnfiled = MutableStateFlow<Set<String>>(emptySet())
+
+    override fun observeLeftUnfiled(): Flow<Set<String>> = leftUnfiled
+
+    override suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>) {
+        mutex.withLock { leftUnfiled.value = transform(leftUnfiled.value) }
+    }
+
     override suspend fun setLastTab(route: String) {
         mutex.withLock {
             lastTab.value = route
