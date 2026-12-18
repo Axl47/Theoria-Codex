@@ -9,7 +9,7 @@ class PlatformFreeImportRuleTest {
     private fun findings(imports: String): Int = PlatformFreeImportRule(Config.empty).lint("$imports\n\nval unused = 0\n").size
 
     @Test
-    fun `an Android, Compose, lifecycle, Room, Media3, Coil or source adapter import is reported`() {
+    fun `an Android, Compose, lifecycle, Room, Media3, Coil or source adapter import is reported (ADR 0340)`() {
         val reported = listOf(
             "import android.os.Bundle",
             "import android.*",
@@ -18,6 +18,7 @@ class PlatformFreeImportRuleTest {
             "import androidx.room.Dao",
             "import androidx.media3.common.MediaItem",
             "import coil.ImageLoader",
+            "import coil3.ImageLoader",
             "import com.theoriacodex.sources.pixiv.PixivSourceAdapter as Pixiv",
         )
 
@@ -25,7 +26,7 @@ class PlatformFreeImportRuleTest {
     }
 
     @Test
-    fun `domain, data, coroutine and other AndroidX imports are not reported`() {
+    fun `domain, data, coroutine and other AndroidX imports are not reported (ADR 0340)`() {
         val silent = listOf(
             "import com.theoriacodex.domain.model.Post",
             "import com.theoriacodex.data.storage.DurableJson",
