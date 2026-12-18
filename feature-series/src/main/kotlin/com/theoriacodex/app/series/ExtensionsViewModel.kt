@@ -37,7 +37,7 @@ data class ExtensionsState(
     val addRepo: AddRepo? = null,
     val sourcesOff: Map<SourceKey, SourceOff> = emptyMap(),
     val repoAlreadyAdded: Boolean = false,
-    val readingLanguages: Set<String> = emptySet(),
+    val readingLanguages: Set<String>? = null,
 ) {
     val updates: List<RepoExtension> get() = listing?.extensions.orEmpty().filter { it.status == RepoExtension.Status.UPDATE }
 }
@@ -56,10 +56,10 @@ class ExtensionsViewModel(
     init {
         initialRepoUrl?.trim()?.takeIf(String::isNotEmpty)?.let(::offerLinkedRepo)
         var linkedExtension = entryExtension
+        viewModelScope.launch { extensions.revision.collect { showReadingLanguages() } }
         viewModelScope.launch {
             extensions.revision.collect {
                 val installed = extensions.installed()
-                showReadingLanguages()
                 show(installed)
                 linkedExtension?.let { id -> if (installed.any { it.id == id }) open(id) }
                 linkedExtension = null

@@ -184,11 +184,11 @@ class ExtensionRegistry(
             loadEverything()
             choices.update { current ->
                 val before = current.reading()
-                val kept = loaded.entries.mapNotNull { (extension, code) ->
-                    val offered = code.sources.map { it.language }.distinct()
-                    if (offered.isEmpty() || extension.packageName in current.languages) return@mapNotNull null
-                    extension.packageName to defaultLanguages(offered, before)
-                }
+                val kept = offer?.packages.orEmpty()
+                    .filter { current.trusts(it.identity, it.signer) && it.packageName !in current.languages }
+                    .groupBy({ it.packageName }) { extension -> loaded[extension]?.sources.orEmpty().map { it.language }.distinct() }
+                    .mapValues { (_, copies) -> copies.filter { it.isNotEmpty() }.flatMapTo(LinkedHashSet()) { defaultLanguages(it, before) } }
+                    .filterValues { it.isNotEmpty() }
                 current.copy(languages = current.languages + kept, readingLanguages = languages)
             }
             refresh(all = true)

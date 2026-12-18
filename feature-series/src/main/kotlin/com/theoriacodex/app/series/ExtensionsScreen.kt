@@ -128,16 +128,19 @@ private fun ExtensionsList(state: ExtensionsState, missing: List<Series>, viewMo
                 SettingsRowDivider()
             }
             SettingsRow(REPOS_TITLE, summary = state.repos?.map { it.name }?.distinct()?.joinToString(), onClick = { viewModel.openSubpage(ExtensionsSubpage.REPOS) })
-            SettingsRowDivider()
-            ReadingLanguagesRow(state, viewModel::chooseReadingLanguages)
+            state.readingLanguages?.let { saved ->
+                SettingsRowDivider()
+                ReadingLanguagesRow(saved, state, viewModel::chooseReadingLanguages)
+            }
         }
     }
 }
 
 @Composable
-private fun ReadingLanguagesRow(state: ExtensionsState, onChoose: (Set<String>) -> Unit) {
-    val chosen = yourLanguages(state.readingLanguages, deviceLanguages())
-    val offered = offeredLanguages(state.listing?.extensions.orEmpty().flatMap { it.languages } + state.extensions.orEmpty().flatMap { extension -> extension.languages.map { it.code } } + chosen)
+private fun ReadingLanguagesRow(saved: Set<String>, state: ExtensionsState, onChoose: (Set<String>) -> Unit) {
+    val device = deviceLanguages()
+    val chosen = yourLanguages(saved, device)
+    val offered = offeredLanguages(state.listing?.extensions.orEmpty().flatMap { it.languages } + state.extensions.orEmpty().flatMap { extension -> extension.languages.map { it.code } } + chosen + device)
     val setting = ExtensionSetting.MultiChoice(
         key = "reading-languages",
         title = READING_LANGUAGES,

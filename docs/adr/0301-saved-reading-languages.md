@@ -9,7 +9,8 @@ An extension whose languages the reader never touched had no stored choice: whic
 ## Decision
 
 - `ExtensionChoices.readingLanguages` holds language parts (`es`, not `es-419`). Empty means unset: the device's locales, read each time, as before.
-- `setReadingLanguages` first stores, for every extension loaded at that moment with no language choice of its own, the languages it has on. Those stay; only extensions turned on afterwards start from the new set.
+- `setReadingLanguages` first stores, for every extension that is on at that moment with no language choice of its own, the languages it has on. Those stay; only extensions turned on afterwards start from the new set.
+- Copies of one package (installed and from a file) share one stored choice, so it holds every language any of them had on.
 - An extension whose code did not load offers no language list, so nothing is stored for it: an empty choice would leave it with no source once it loads.
 - An extension that is off when the set changes has nothing stored either, so turning it on starts from the new set.
 
@@ -25,5 +26,6 @@ Turning a language on for an installed extension stays a per-extension choice on
 
 ## Guarded by
 
-- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryTest.kt`: `saved reading languages decide what a newly turned on extension offers and leave the installed ones alone (ADR 0301)`, `saving reading languages keeps no empty choice for an extension that failed to load (ADR 0301)`
+- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryTest.kt`: `saved reading languages decide what a newly turned on extension offers and leave the installed ones alone (ADR 0301)`, `saving reading languages keeps no empty choice for an extension that failed to load (ADR 0301)`, `saving reading languages keeps what every copy that is on offers and nothing for one that is off (ADR 0301)`
+- `feature-series/src/test/kotlin/com/theoriacodex/app/series/ExtensionsScreenTest.kt`: `saved languages show while extensions are still loading, beside the device's (ADR 0301)`, `a language ticked in the dialog stays ticked when a slow repo listing adds another (ADR 0301)`
 - `app/src/test/java/com/theoriacodex/app/di/DeviceExtensionChoicesTest.kt`: `a file written before reading languages were saved keeps every choice and reads none (ADR 0301)`

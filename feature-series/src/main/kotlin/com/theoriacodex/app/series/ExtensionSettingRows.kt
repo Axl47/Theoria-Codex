@@ -67,7 +67,7 @@ private fun SettingDialog(setting: ExtensionSetting, onDismiss: () -> Unit, onCh
             }
         }
         is ExtensionSetting.MultiChoice -> {
-            var values by remember(setting) { mutableStateOf(setting.values) }
+            var values by remember(setting.key, setting.values) { mutableStateOf(setting.values) }
             ChoiceDialog(setting.title, onDismiss, onSave = { onChange(setting.copy(values = values)) }) {
                 setting.options.forEach { option ->
                     val checked = option.value in values

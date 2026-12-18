@@ -150,7 +150,7 @@ internal fun BrowsePage(state: ExtensionsState, viewModel: ExtensionsViewModel, 
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf<SeriesKind?>(null) }
     var language by rememberSaveable(stateSaver = LanguageFilter.Saver) { mutableStateOf<LanguageFilter>(LanguageFilter.Yours) }
-    val yours = yourLanguages(state.readingLanguages, deviceLanguages()).toList()
+    val yours = yourLanguages(state.readingLanguages.orEmpty(), deviceLanguages()).toList()
     val listing = state.listing
     val bothKinds = listing?.extensions.orEmpty().map { it.kind }.distinct().size > 1
     val shownKind = kind.takeIf { bothKinds }
