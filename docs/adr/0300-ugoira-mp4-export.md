@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-Saving an ugoira as MP4 feeds a constant 30 fps encoder, so a frame held for 100 ms is queued three times. Each repeat redid the colour conversion, and after every queued frame the export waited up to 10 ms for encoder output that was not ready yet. `EXPORT` decodes at full resolution under a 192 MiB limit, so the usual export is Pixiv's 600x600 "medium" archive with around a hundred frames.
+Saving an ugoira as MP4 feeds a constant 30 fps encoder, so a frame held for 100 ms is queued three times. Each repeat redid the colour conversion, and after every queued frame the export waited up to 10 ms for encoder output that was not ready yet. When this was measured, export decoded every frame at full resolution under a 192 MiB limit, so the usual export is Pixiv's 600x600 "medium" archive with around a hundred frames.
 
 Measured on the API 36 emulator (Android's software encoder, ahead-of-time compiled debuggable test APK, synthetic frames held 100 ms, five alternating runs of each after a warm-up, medians):
 

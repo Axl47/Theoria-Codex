@@ -330,11 +330,15 @@ class PixivUgoiraClient constructor(
         offlineArchive(postId)?.let { (file, frames) ->
             return@withContext ZipFileUgoiraFrames(file, verify = false).use { source -> decode(source, frames, sizeBucket, publish) }
         }
-        try {
-            withArchive(postId, role) { lease, frames -> decodeArchive(lease, frames, sizeBucket, publish) }
-        } catch (_: CachedArchiveInvalid) {
+        retryingDamagedCache {
             withArchive(postId, role) { lease, frames -> decodeArchive(lease, frames, sizeBucket, publish) }
         }
+    }
+
+    private suspend fun <T> retryingDamagedCache(block: suspend () -> T): T = try {
+        block()
+    } catch (_: CachedArchiveInvalid) {
+        block()
     }
 
     private suspend fun decodeArchive(
@@ -363,7 +367,10 @@ class PixivUgoiraClient constructor(
     }
 
     private suspend fun SpoolLease.discardProven(source: StreamedUgoiraFrames, damaged: UgoiraArchiveDamaged) {
-        if (!source.readsComplete) return
+        if (source.readsComplete) discardDamaged(damaged)
+    }
+
+    private suspend fun SpoolLease.discardDamaged(damaged: UgoiraArchiveDamaged): Nothing {
         discardArchive()
         throw if (origin == SpoolOrigin.COMPLETE) CachedArchiveInvalid(damaged) else damaged
     }
@@ -378,8 +385,7 @@ class PixivUgoiraClient constructor(
         return try {
             block(file)
         } catch (damaged: UgoiraArchiveDamaged) {
-            discardArchive()
-            throw damaged
+            discardDamaged(damaged)
         }
     }
 
@@ -495,16 +501,15 @@ class PixivUgoiraClient constructor(
         val destination = AnimationExportDestination(context)
         marker?.let { destination.findCompleted(it)?.let { uri -> return@withContext uri } }
         val fileName = ugoiraMp4FileName(postId = postId, title = title)
-        suspend fun save(archive: File, frames: List<UgoiraFrameSpec>) =
-            saveUgoiraMp4(destination, fileName, marker, archive, frames, encode)
-        offlineArchive(postId)?.let { (file, frames) -> return@withContext save(file, frames) }
-        suspend fun saveStreamed() = withArchive(postId, MutableStateFlow(AdmissionRole.ACTIVE)) { lease, frames ->
-            save(lease.discardingDamage { file -> file.also { checkContents(it, frames) } }, frames)
+        suspend fun save(archive: File, frames: List<UgoiraFrameSpec>): Uri {
+            checkContents(archive, frames)
+            return saveUgoiraMp4(destination, fileName, marker, archive, frames, encode)
         }
-        try {
-            saveStreamed()
-        } catch (_: UgoiraArchiveDamaged) {
-            saveStreamed()
+        offlineArchive(postId)?.let { (file, frames) -> return@withContext save(file, frames) }
+        retryingDamagedCache {
+            withArchive(postId, MutableStateFlow(AdmissionRole.ACTIVE)) { lease, frames ->
+                lease.discardingDamage { save(it, frames) }
+            }
         }
     }
 

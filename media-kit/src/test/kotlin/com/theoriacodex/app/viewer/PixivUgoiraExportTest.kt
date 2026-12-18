@@ -46,7 +46,7 @@ class PixivUgoiraExportTest {
         ShadowContentResolver.registerProviderInternal("media", provider)
     }
 
-    private enum class Moment { NONE, CANCEL, FAIL_ONCE, FAIL, CLEAR, DAMAGED_CACHE }
+    private enum class Moment { NONE, CANCEL, FAIL_ONCE, FAIL, CLEAR, DAMAGED_CACHE, DAMAGED_DOWNLOAD }
 
     @Test
     fun `an export cancelled, failed or cleared at any frame publishes all of it or nothing and keeps a good archive (ADR 0300)`() = runIo {
@@ -54,7 +54,7 @@ class PixivUgoiraExportTest {
         val plans = Moment.entries.map { it to 0 } + List(RANDOM_PLANS) { Moment.entries.random(random) to random.nextInt(FRAMES) }
         plans.forEachIndexed { round, (moment, at) ->
             val label = "round $round: $moment at frame $at"
-            val host = ScriptedMediaHost(zip)
+            val host = ScriptedMediaHost(if (moment == Moment.DAMAGED_DOWNLOAD) damaged else zip)
             val directory = temp.newFolder()
             val seen = mutableListOf<Int>()
             var attempts = 0
@@ -77,7 +77,7 @@ class PixivUgoiraExportTest {
                         }
                         Moment.FAIL -> throw IOException("encoder failed")
                         Moment.CLEAR -> runBlocking { checkNotNull(client).clearDisposableCache() }
-                        Moment.NONE, Moment.DAMAGED_CACHE -> Unit
+                        Moment.NONE, Moment.DAMAGED_CACHE, Moment.DAMAGED_DOWNLOAD -> Unit
                     }
                     checkActive()
                     seen += frame.bitmap.getPixel(0, 0)
@@ -104,18 +104,29 @@ class PixivUgoiraExportTest {
             when (moment) {
                 Moment.CANCEL -> assertTrue(label, export.isCancelled)
                 Moment.FAIL -> assertEquals(label, "encoder failed", export.await().exceptionOrNull()?.message)
+                Moment.DAMAGED_DOWNLOAD -> assertTrue(label, export.await().exceptionOrNull() is UgoiraArchiveDamaged)
                 else -> {
                     val uri = export.await().getOrThrow()
                     assertEquals(label, colors, seen)
                     assertEquals(label, FRAMES, context.contentResolver.openInputStream(uri)?.use { it.read() })
                 }
             }
-            val published = moment != Moment.CANCEL && moment != Moment.FAIL
+            val published = moment !in listOf(Moment.CANCEL, Moment.FAIL, Moment.DAMAGED_DOWNLOAD)
             assertEquals(label, if (published && moment != Moment.FAIL_ONCE) 1 else 0, provider.rowCount)
             assertEquals(label, if (moment == Moment.FAIL_ONCE) 1 else 0, privateExports().size)
-            assertEquals(label, if (moment == Moment.FAIL_ONCE || moment == Moment.FAIL) 2 else 1, attempts)
+            val encodes = when (moment) {
+                Moment.DAMAGED_DOWNLOAD -> 0
+                Moment.FAIL_ONCE, Moment.FAIL -> 2
+                else -> 1
+            }
+            assertEquals(label, encodes, attempts)
             assertEquals(label, if (moment == Moment.DAMAGED_CACHE) 2 else 1, host.wholeRequests)
-            assertTrue(label, zip.contentEquals(directory.spoolFiles().single().readBytes()))
+            val kept = directory.spoolFiles().map { it.readBytes() }
+            if (moment == Moment.DAMAGED_DOWNLOAD) {
+                assertEquals(label, 0, kept.size)
+            } else {
+                assertTrue(label, zip.contentEquals(kept.single()))
+            }
 
             provider.clear()
             privateExports().forEach(File::delete)

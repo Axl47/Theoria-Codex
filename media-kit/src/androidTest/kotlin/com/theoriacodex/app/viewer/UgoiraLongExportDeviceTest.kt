@@ -45,7 +45,10 @@ class UgoiraLongExportDeviceTest {
 
         MediaMetadataRetriever().use { retriever ->
             retriever.setDataSource(context, uri)
-            assertEquals(FRAMES, retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toInt())
+            fun metadata(key: Int) = retriever.extractMetadata(key)?.toInt()
+            assertEquals(FRAMES, metadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT))
+            assertEquals(SIDE_PX, metadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH))
+            assertEquals(SIDE_PX, metadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT))
         }
     }
 
