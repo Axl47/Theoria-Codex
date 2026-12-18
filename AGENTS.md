@@ -28,6 +28,8 @@ On a sandboxed workstation, a Gradle daemon in another sandbox can hold `~/.grad
 
 Close any T3 `agent-device` session before `am instrument`: its accessibility helper holds UiAutomation, so Compose journey tests fail with "UiAutomationService already registered" or "UiAutomation not connected".
 
+A module whose device tests use Compose or Espresso must declare `androidTestImplementation(libs.androidx.espresso.core)` itself; without it an older transitive Espresso is used, and every such test fails on Android 17 only with `NoSuchMethodException: android.hardware.input.InputManager.getInstance`.
+
 *Smallest sufficient implementation:* Prefer the simplest design that satisfies the stated requirements. Do not expand architecture or scope without a concrete requirement.
 
 *First-pass convergence:* Before the initial patch, identify the required data flow, UI states, error paths, acceptance checks, and validation plan. Prefer one coherent implementation pass over speculative partial patches.
