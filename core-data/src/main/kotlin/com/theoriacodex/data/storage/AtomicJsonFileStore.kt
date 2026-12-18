@@ -12,6 +12,7 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
@@ -146,6 +147,9 @@ internal interface AtomicFileOperations {
             output.write(bytes)
             output.fd.sync()
         }
+    }
+    fun syncFile(file: File) {
+        FileChannel.open(file.toPath(), WRITE).use { it.force(true) }
     }
     fun syncDirectory(directory: File) {
         FileChannel.open(directory.toPath(), READ).use { it.force(true) }

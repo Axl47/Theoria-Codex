@@ -2,12 +2,14 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.data.storage.deleteOrphanedTempFilesOnce
 import com.theoriacodex.data.storage.deleteRegularFiles
 import java.io.File
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
-import com.theoriacodex.domain.series.ExtensionRepos
+import com.theoriacodex.domain.series.ExtensionRepoList
 import com.theoriacodex.domain.series.SourceAvailability
 import com.theoriacodex.domain.source.SiteProfile
 import kotlinx.coroutines.Dispatchers
@@ -38,8 +40,9 @@ class ProfileBackupService(
     private val codec: ProfileBackupCodec = ProfileBackupCodec(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val siteProfiles: SiteProfileRepository = InMemorySiteProfileRepository(),
-    private val extensionRepos: ExtensionRepos? = null,
+    private val extensionRepos: ExtensionRepoList? = null,
     private val extensionSources: suspend () -> SourceAvailability = { SourceAvailability() },
+    private val learnSourceNames: suspend (Map<SourceKey, String>) -> Unit = {},
     private val flushPendingWrites: suspend () -> Unit = {},
 ) {
     private val mutex = Mutex()
@@ -63,10 +66,8 @@ class ProfileBackupService(
                     allStatistics == statisticsFor(includeRecents) &&
                     (!includeRecents || positions == readingPositions.snapshot())
                 ) {
-                    val profileIds = initialSettings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId }
-                    val profileStatistics = allStatistics?.filterKeys(profileIds::contains)?.takeIf { it.isNotEmpty() }
                     return@withLock codec.encode(
-                        ProfileBackup(clock(), initialSettings, library, pins, positions, null, sites, repos, profileStatistics),
+                        profileBackupOf(clock(), initialSettings, library, pins, positions, sites, repos, allStatistics),
                     )
                 }
             }
@@ -97,6 +98,8 @@ class ProfileBackupService(
                 store.merge(BackupLibrary(emptyList(), emptyList(), emptyList(), emptyList(), series = it.series, shelves = it.shelves))
             }
         }
+        runCatchingPreservingCancellation { learnSourceNames(backup.sourceNames) }
+            .onFailure { Diagnostics.report("series", "Source names from an imported backup could not be kept", it) }
         val imported = backup.importPreview()
         val repos = extensionRepos?.takeIf { backup.repos.isNotEmpty() } ?: return@withContext SeriesImportResult(imported)
         val added = runCatchingPreservingCancellation { repos.restoreFromBackup(backup.repos) }
@@ -217,6 +220,22 @@ class ProfileBackupService(
     }
 }
 
+internal fun profileBackupOf(
+    createdAtEpochMs: Long,
+    settings: AppSettings,
+    library: BackupLibrary,
+    savedSearches: List<SavedSearchEntry>,
+    readingPositions: List<ReadingPosition>,
+    customSources: List<SiteProfile>,
+    extensionRepos: List<ExtensionRepo>,
+    statistics: Map<String, ProfileStatisticsSnapshot>?,
+): ProfileBackup {
+    val profileIds = settings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId }
+    return ProfileBackup(createdAtEpochMs, settings, library, savedSearches, readingPositions,
+        customSources = customSources, extensionRepos = extensionRepos,
+        profileStatistics = statistics?.filterKeys(profileIds::contains)?.takeIf { it.isNotEmpty() })
+}
+
 private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPreferences: Boolean): AppSettings {
     val existingProfileIds = recommendationProfiles.mapTo(mutableSetOf()) { it.profileId }
     val follows = (followedCreators + imported.followedCreators).distinctBy { it.creator.followKey() }
@@ -226,6 +245,7 @@ private fun AppSettings.mergeRestoredSettings(imported: AppSettings, applyPrefer
         oldSearchBar = preferences.oldSearchBar,
         seriesUpdateInterval = preferences.seriesUpdateInterval,
         checkUpdatesOnWifiOnly = preferences.checkUpdatesOnWifiOnly,
+        seriesDeleteAfterReading = preferences.seriesDeleteAfterReading,
         codexLibrarySort = preferences.codexLibrarySort,
         runtime = preferences.runtime,
         cache = preferences.cache,

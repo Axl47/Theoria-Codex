@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 const val DATASTORE_STATISTICS_FILE_NAME = "statistics_store_v1.json"
 private const val MAX_CODEX_NAME_LENGTH = 160
@@ -413,12 +414,19 @@ internal object StatisticsPolicies {
 internal val STATISTICS_WRITE_DELAY = 10.seconds
 
 class DataStoreStatisticsRepository private constructor(
-    store: JsonDataStore<Map<String, ProfileStatisticsSnapshot>>,
+    private val store: JsonDataStore<Map<String, ProfileStatisticsSnapshot>>,
+    private val cell: StateCell<Map<String, ProfileStatisticsSnapshot>>,
     clock: Clock,
-    writeBehind: WriteBehind?,
     writeGuard: ProfileLibraryWriteGuard?,
-) : StatisticsRepository by CellStatisticsRepository(store.writeBehind(writeBehind, STATISTICS_WRITE_DELAY), clock, writeGuard),
+) : StatisticsRepository by CellStatisticsRepository(cell, clock, writeGuard),
     AsynchronousStore by store {
+    private constructor(
+        store: JsonDataStore<Map<String, ProfileStatisticsSnapshot>>,
+        clock: Clock,
+        writeBehind: WriteBehind?,
+        writeGuard: ProfileLibraryWriteGuard?,
+    ) : this(store, store.writeBehind(writeBehind, STATISTICS_WRITE_DELAY), clock, writeGuard)
+
     constructor(
         baseDirectory: File,
         scope: CoroutineScope,
@@ -427,6 +435,14 @@ class DataStoreStatisticsRepository private constructor(
         writeBehind: WriteBehind? = null,
         writeGuard: ProfileLibraryWriteGuard? = null,
     ) : this(openStatisticsDataStore(baseDirectory, scope, recoveryRegistry), clock, writeBehind, writeGuard)
+
+    override suspend fun close() {
+        try {
+            cell.flush()
+        } finally {
+            store.close()
+        }
+    }
 }
 
 internal fun openStatisticsDataStore(
@@ -439,7 +455,7 @@ internal fun openStatisticsDataStore(
     schemaVersion = STATISTICS_DATASTORE_SCHEMA_VERSION,
     oldestSchemaVersion = OLDEST_STATISTICS_DATASTORE_SCHEMA_VERSION,
     defaultValue = StatisticsDataStoreFile(),
-    serializer = StatisticsDataStoreFile.serializer(),
+    serializer = serializer<StatisticsDataStoreFile>(),
     scope = scope,
     validate = StatisticsDataStoreFile::validate,
     recoveries = recoveries,

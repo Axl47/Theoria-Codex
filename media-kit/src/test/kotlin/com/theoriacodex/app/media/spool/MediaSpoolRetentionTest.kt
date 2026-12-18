@@ -4,11 +4,15 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -83,6 +87,28 @@ class MediaSpoolRetentionTest {
     }
 
     @Test
+    fun `a download stopped by its last reader runs no retention when it ends after the spool went quiet (ADR 0236, 0308)`() = spoolTest {
+        val host = ScriptedMediaHost(gif(SMALL)).apply {
+            holdWholeAfter = 1
+            ignoresCancel = true
+        }
+        val passes = AtomicInteger()
+        val spool = spool(host, budget = SpoolBudget(), observer = { site, _, _ -> if (site == SpoolLockSite.RETAIN) passes.incrementAndGet() })
+        val driver = CompletableDeferred<Job>()
+        spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            until { host.heldBodies.get() == 1 }
+            driver.complete(checkNotNull(lease.entry.transfer))
+        }
+        spool.awaitQuiescent()
+        val quiet = passes.get()
+        assertFalse("the stopped download ended before the spool went quiet", driver.await().isCompleted)
+        host.release()
+        driver.await().join()
+        spool.awaitQuiescent()
+        assertEquals("the stopped download ran retention after the spool went quiet", quiet, passes.get())
+    }
+
+    @Test
     fun `a last close that drops its entry still runs retention for other keys (ADR 0236)`() = spoolTest {
         val host = ScriptedMediaHost(gif(SMALL))
         val spool = spool(host, budget = SpoolBudget(maxFiles = 1))
@@ -132,6 +158,26 @@ class MediaSpoolRetentionTest {
         } finally {
             resume.countDown()
         }
+    }
+
+    @Test
+    fun `a finished download lists the directory for its stale parts before it publishes, so none of its listings follow a reader seeing it complete (ADR 0233, 0236)`() = spoolTest {
+        val leased = CountDownLatch(1)
+        val entry = AtomicReference<SpoolEntry?>()
+        val publishedWhenListed = Collections.synchronizedList(mutableListOf<Boolean>())
+        val directory = object : File(temporary.newFolder().path) {
+            override fun listFiles(): Array<File>? = super.listFiles().also {
+                entry.get()?.takeIf(Thread::holdsLock)?.let { held -> publishedWhenListed += held.finalFile.value != null }
+            }
+        }
+        val host = ScriptedMediaHost(gif(SMALL)).apply { onRequest = { _, _ -> leased.await(TIMEOUT_MS, TimeUnit.MILLISECONDS) } }
+        spool(host, budget = SpoolBudget(), directory = directory).open(request, AdmissionRole.ACTIVE) { lease ->
+            entry.set(lease.entry)
+            leased.countDown()
+            lease.awaitComplete()
+        }
+
+        assertEquals(listOf(false), publishedWhenListed.toList())
     }
 
     @Test

@@ -8,10 +8,9 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
-import java.nio.channels.FileChannel
-import java.nio.file.StandardOpenOption.WRITE
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 internal class OfflinePartials(private val directory: File, private val fileOperations: AtomicFileOperations) {
     fun owns(folder: File): Boolean = folder.name.startsWith(PREFIX)
@@ -31,7 +30,7 @@ internal class OfflinePartials(private val directory: File, private val fileOper
         folder.mkdirs()
         val record = PartialRecord(VERSION, owner, id.source.id, id.sourcePostId, identity)
         val pending = File(folder, "$RECORD_NAME.pending")
-        fileOperations.writeAndSync(pending, DurableJson.encodeToString(PartialRecord.serializer(), record).toByteArray())
+        fileOperations.writeAndSync(pending, DurableJson.encodeToString(serializer<PartialRecord>(), record).toByteArray())
         fileOperations.moveAtomically(pending, File(folder, RECORD_NAME))
     }
 
@@ -67,8 +66,6 @@ internal class OfflinePartials(private val directory: File, private val fileOper
         }
         return finished
     }
-
-    fun sync(file: File) = FileChannel.open(file.toPath(), WRITE).use { it.force(true) }
 
     fun keepOnly(folder: File, names: Set<String>) = folder.listFiles().orEmpty().filter { it.name !in names }.forEach(File::delete)
 

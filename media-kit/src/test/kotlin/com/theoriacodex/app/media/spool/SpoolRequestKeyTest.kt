@@ -25,14 +25,6 @@ class SpoolRequestKeyTest {
         )
     }
 
-    @Test fun `an unkeyed header is left out whatever its case`() {
-        val bare = SpoolRequest(URL, mapOf("Referer" to REFERER)).key
-        val lower = mapOf("Referer" to REFERER, "authorization" to "Bearer a")
-        val upper = mapOf("Referer" to REFERER, "AUTHORIZATION" to "Bearer b")
-        assertEquals(bare, SpoolRequest(URL, lower, unkeyedHeaders = setOf("Authorization")).key)
-        assertEquals(bare, SpoolRequest(URL, upper, unkeyedHeaders = setOf("authorization")).key)
-    }
-
     @Test fun `a different query is a different key`() {
         val headers = mapOf("Referer" to REFERER)
         assertNotEquals(SpoolRequest("$URL?page=1", headers).key, SpoolRequest("$URL?page=2", headers).key)

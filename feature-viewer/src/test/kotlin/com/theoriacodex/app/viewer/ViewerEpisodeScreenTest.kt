@@ -28,6 +28,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -49,6 +50,7 @@ class ViewerEpisodeScreenTest {
         val episodes = listOf(episode("one", seconds = 2), episode("two", seconds = 3))
         val owner = testViewerOwner()
         val progress = mutableListOf<Pair<String, ViewerPlaybackProgress>>()
+        val first = PlayerHistory(idleViewerPlayer())
         owner.replaceSession(session("watching", episodes).copy(series = ViewerSeries.Watching()))
         compose.setContent {
             val uiState by owner.state.collectAsState()
@@ -57,14 +59,14 @@ class ViewerEpisodeScreenTest {
             }
         }
 
-        compose.waitUntilSettled(10_000) { player()?.isPlaying == true }
-        val first = requireNotNull(player())
-        compose.waitUntilSettled(5_000) { first.mediaItemCount == 2 }
-        compose.waitUntilSettled(10_000) { owner.state.value.currentPageIndex == 1 && player()?.isPlaying == true }
+        compose.waitUntilSettled(10_000) { owner.state.value.currentPageIndex == 1 && "two.wav" in first.played }
 
-        assertSame(first, player())
-        assertEquals(1, first.mediaItemCount)
-        assertTrue(first.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav"))
+        assertEquals(listOf("one.wav", "two.wav"), first.played.distinct())
+        assertEquals(2, first.mostItems)
+        assertFalse("the next page started the player over instead of taking it on", first.startedOver)
+        assertSame(first.player, player())
+        assertEquals(1, first.player.mediaItemCount)
+        assertTrue(first.player.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav"))
         assertTrue(progress.toString(), ("one" to ViewerPlaybackProgress(2_000, 2_000)) in progress)
         assertTrue(progress.toString(), progress.filter { it.first == "one" }.all { it.second.durationMs == 2_000L })
     }
@@ -107,23 +109,49 @@ class ViewerEpisodeScreenTest {
     @Test fun `a next episode watched partway is not buffered from its start, and opens where it was left (ADR 0228)`() {
         val episodes = listOf(episode("one", seconds = 2), episode("two", seconds = 10))
         val owner = testViewerOwner()
+        val first = PlayerHistory(idleViewerPlayer())
         owner.replaceSession(session("resumed", episodes).copy(series = ViewerSeries.Watching(startPositionsMs = mapOf(episodes[1].id to 2_000L))))
         compose.setContent {
             val uiState by owner.state.collectAsState()
             MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
         }
-        compose.waitUntilSettled(10_000) { player()?.isPlaying == true }
-        val first = requireNotNull(player())
-        var mostItems = first.mediaItemCount
-        first.addListener(object : Player.Listener {
-            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                mostItems = maxOf(mostItems, timeline.windowCount)
-            }
-        })
-        compose.waitUntilSettled(10_000) { owner.state.value.currentPageIndex == 1 && player()?.isPlaying == true }
+        compose.waitUntilSettled(10_000) {
+            owner.state.value.currentPageIndex == 1 && player()?.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav")
+        }
 
-        assertEquals(1, mostItems)
+        assertEquals("one.wav", first.played.firstOrNull())
+        assertEquals(1, first.mostItems)
         assertTrue(requireNotNull(player()).currentPosition >= 2_000L)
+    }
+
+    private fun idleViewerPlayer(): Player {
+        val pool = (compose.activity.application as PlayerApplication).videoPlaybackInfrastructure.viewerVideoPlayerPool
+        val lease = pool.acquire(VideoPlaybackRequest(wav("idle", seconds = 1).absolutePath, emptyMap()))
+        pool.recycle(lease)
+        return lease.player
+    }
+
+    private class PlayerHistory(val player: Player) : Player.Listener {
+        var mostItems = player.mediaItemCount
+        val played = mutableListOf<String>()
+        var startedOver = false
+
+        init {
+            player.addListener(this)
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            mostItems = maxOf(mostItems, timeline.windowCount)
+            if (timeline.isEmpty && played.isNotEmpty()) startedOver = true
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_IDLE && played.isNotEmpty()) startedOver = true
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) played += player.currentMediaItem?.localConfiguration?.uri?.lastPathSegment.orEmpty()
+        }
     }
 
     private fun player(): Player? = compose.activity.window.decorView.playerViews().firstOrNull { it.player?.isPlaying == true }?.player

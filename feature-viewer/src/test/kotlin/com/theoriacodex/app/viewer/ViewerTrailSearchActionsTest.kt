@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 class ViewerTrailSearchActionsTest {
     @get:Rule val compose = createComposeRule()
 
-    private val query = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("aurora"), emptyList(), SortMode.NEWEST, null, null)
+    private val query = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("aurora"), emptyList(), SortMode.NEWEST, null)
     private val root = ViewerCrumb("landscape")
     private val tagged = ViewerCrumb("aurora", "tag:DANBOORU:aurora", CrumbTag("aurora", SourceKey.DANBOORU))
     private val saved = mutableListOf<Query>()

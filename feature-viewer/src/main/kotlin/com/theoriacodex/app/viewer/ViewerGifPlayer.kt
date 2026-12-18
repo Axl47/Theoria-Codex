@@ -4,6 +4,8 @@ package com.theoriacodex.app.viewer
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import android.content.Context
+import android.graphics.drawable.Animatable
 import android.graphics.Movie
 import android.util.Log
 import androidx.compose.foundation.Canvas
@@ -39,6 +41,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import coil.request.onAnimationEnd
 import coil.request.repeatCount
 import com.theoriacodex.app.diagnostics.MediaContainer
@@ -51,7 +54,6 @@ import com.theoriacodex.app.diagnostics.mediaDebugRef
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.domain.model.SourceKey
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
@@ -77,20 +79,22 @@ internal fun ViewerGifPlayer(
 private fun ViewerGifContent(
     state: ViewerGifState, sourceKey: SourceKey, mediaModifier: Modifier, controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
-    val movie = state.movie
-    val streamed = state.streamed
-    when {
-        movie != null -> ViewerGifMovie(
-            movie, state.display, Modifier.fillMaxSize(), mediaModifier, controls,
-            events.copy(onReady = { if (state.movie === movie) state.readyBy = movie.owner }),
-        ) { if (state.movie === movie) state.paintedBy = movie.owner }
-        streamed != null -> key(streamed) {
+    when (val load = state.load) {
+        is ViewerGifLoad.Decoded -> ViewerGifMovie(
+            load.movie, state.display, Modifier.fillMaxSize(), mediaModifier, controls,
+            events.copy(onReady = { if (state.load === load) state.readyBy = load.movie.owner }),
+        ) { if (state.load === load) state.paintedBy = load.movie.owner }
+        is ViewerGifLoad.Streaming -> key(load.gif) {
             ViewerGifStreamed(
-                streamed, state.start, state.display, Modifier.fillMaxSize(), mediaModifier, controls,
-                events.copy(onReady = { if (state.streamed === streamed) state.readyBy = streamed.owner }),
-            ) { if (state.streamed === streamed) state.paintedBy = streamed.owner }
+                load.gif, state.start, state.display, Modifier.fillMaxSize(), mediaModifier, controls,
+                events.copy(onReady = { if (state.load === load) state.readyBy = load.gif.owner }),
+            ) { if (state.load === load) state.paintedBy = load.gif.owner }
         }
-        else -> ViewerGifFallback(state, sourceKey, Modifier.fillMaxSize(), mediaModifier, controls, events)
+        ViewerGifLoad.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+            ViewerPendingTimeline(controls, events, Modifier.align(Alignment.BottomCenter))
+        }
+        ViewerGifLoad.Undecoded -> ViewerGifFallback(state, sourceKey, Modifier.fillMaxSize(), mediaModifier, controls, events)
     }
 }
 
@@ -119,9 +123,7 @@ private fun ViewerGifReadinessEffect(state: ViewerGifState, restartRequest: Long
 }
 
 private class ViewerGifState(locations: List<String>) {
-    var movie by mutableStateOf<ViewerGifDecoded<Movie>?>(null)
-    var streamed by mutableStateOf<StreamedViewerGif?>(null)
-    var loading by mutableStateOf(true)
+    var load by mutableStateOf<ViewerGifLoad>(ViewerGifLoad.Loading)
     val fallbackLocations = locations
     var fallbackIndex by mutableIntStateOf(0)
     var failed by mutableStateOf(false)
@@ -130,8 +132,12 @@ private class ViewerGifState(locations: List<String>) {
     var start: MediaStart? = null
     var display: ViewerGifRecord? = null
 
-    fun activeOwner(restartRequest: Long): ViewerGifOwner? = movie?.owner ?: streamed?.owner
-        ?: fallbackLocations.getOrNull(fallbackIndex)?.takeIf { !loading && !failed }?.let { ViewerGifOwner.Fallback(it, restartRequest) }
+    fun activeOwner(restartRequest: Long): ViewerGifOwner? = when (val current = load) {
+        ViewerGifLoad.Loading -> null
+        is ViewerGifLoad.Streaming -> current.gif.owner
+        is ViewerGifLoad.Decoded -> current.movie.owner
+        ViewerGifLoad.Undecoded -> fallbackLocations.getOrNull(fallbackIndex)?.takeIf { !failed }?.let { ViewerGifOwner.Fallback(it, restartRequest) }
+    }
 }
 
 @Composable
@@ -146,17 +152,7 @@ private fun ViewerGifLoadEffect(state: ViewerGifState, source: SourceKey, locati
         state.start = start
         val display = ViewerGifRecord(start)
         state.display = display
-        var loaded: GifMovieLoadResult? = null
-        val rejected = mutableSetOf<String>()
-        for (attempt in 1..GIF_MOVIE_LOAD_ATTEMPTS) {
-            loaded = loadFirstGifMovie(context, source, locations, attempt, snapshotFlow { isCurrent }, start, display, rejected) { state.streamed = it }
-            if (loaded != null || rejected.containsAll(locations)) break
-            if (attempt < GIF_MOVIE_LOAD_ATTEMPTS) delay(GIF_MOVIE_RETRY_DELAY_MS)
-        }
-        if (loaded != null) start.loaded()
-        state.movie = loaded?.movie
-        state.streamed = null
-        state.loading = false
+        loadViewerGif(context, source, locations, snapshotFlow { isCurrent }, start, display) { state.load = it }
     }
 }
 
@@ -167,13 +163,10 @@ private fun ViewerGifFallback(
 ) {
     val location = state.fallbackLocations.getOrNull(state.fallbackIndex)
     Box(modifier, contentAlignment = Alignment.Center) {
-        when {
-            state.loading -> {
-                CircularProgressIndicator()
-                ViewerPendingTimeline(controls, events, Modifier.align(Alignment.BottomCenter))
-            }
-            !state.failed && location != null -> ViewerGifFallbackImage(state, source, location, mediaModifier, controls, events)
-            else -> Text("Could not play GIF", color = MaterialTheme.colorScheme.onBackground)
+        if (!state.failed && location != null) {
+            ViewerGifFallbackImage(state, source, location, mediaModifier, controls, events)
+        } else {
+            Text("Could not play GIF", color = MaterialTheme.colorScheme.onBackground)
         }
     }
 }
@@ -183,41 +176,65 @@ private fun ViewerGifFallbackImage(
     state: ViewerGifState, source: SourceKey, location: String, modifier: Modifier,
     controls: ViewerRendererControls, events: ViewerRendererEvents,
 ) {
-    val context = LocalContext.current
     val owner = ViewerGifOwner.Fallback(location, controls.restartRequest)
-    var drawable by remember(location, controls.restartRequest) { mutableStateOf<android.graphics.drawable.Animatable?>(null) }
-    var settled by remember(location, controls.restartRequest) { mutableStateOf(false) }
-    val shown = drawable
-    ViewerPlayWhileStarted(shown, controls.isActive && controls.isPlaying, { shown?.start() }, { shown?.stop() })
+    val fallback = rememberViewerGifFallback(source, location, controls, events)
+    val shown = fallback.drawable
+    ViewerPlayWhileStarted(
+        shown, controls.isActive && controls.isPlaying,
+        play = { fallback.endsByItself = true; shown?.start() },
+        pause = { fallback.endsByItself = false; shown?.stop() },
+    )
     AsyncImage(
-        model = MediaRequestFactory.imageRequest(context, location, source, crossfade = false, progressiveGif = ProgressiveGif.VIEWER_FALLBACK).newBuilder(context)
-            .repeatCount(if (controls.loopPlayback) -1 else 0)
-            .onAnimationEnd { if (!controls.loopPlayback) events.onPlaybackCompleted() }
-            .setParameter("viewerRestart", controls.restartRequest).build(),
+        model = fallback.request,
         contentDescription = null,
         modifier = Modifier.fillMaxSize().then(modifier), contentScale = ContentScale.Fit,
         onSuccess = {
-            settled = true
-            drawable = it.result.drawable as? android.graphics.drawable.Animatable
+            fallback.settled = true
+            fallback.drawable = it.result.drawable as? Animatable
             state.display?.fallbackShown(it.result.dataSource)
             if (!state.failed && state.fallbackLocations.getOrNull(state.fallbackIndex) == location) {
                 state.paintedBy = owner
                 state.readyBy = owner
-                if (drawable == null) events.onDecodedStill()
+                if (fallback.drawable == null) events.onDecodedStill()
             }
         },
         onError = {
-            settled = true
+            fallback.settled = true
             Log.w(GIF_LOG_TAG, "Coil GIF fallback failed for source=$source candidate=${state.fallbackIndex + 1}/${state.fallbackLocations.size} at ${gifLocationLabel(location)}", it.result.throwable)
             if (state.fallbackIndex < state.fallbackLocations.lastIndex) state.fallbackIndex += 1
             else { state.failed = true; state.start?.finish(MediaFailure.OTHER); events.onError("Could not play GIF") }
         },
     )
-    if (!settled) CircularProgressIndicator()
+    if (!fallback.settled) CircularProgressIndicator()
+}
+
+private class ViewerGifFallbackPlayer(source: SourceKey, location: String, context: Context, loop: Boolean, restartRequest: Long, completed: () -> Unit) {
+    var drawable by mutableStateOf<Animatable?>(null)
+    var settled by mutableStateOf(false)
+    var endsByItself = true
+    val request: ImageRequest = MediaRequestFactory.imageRequest(context, location, source, crossfade = false, progressiveGif = ProgressiveGif.VIEWER_FALLBACK)
+        .newBuilder(context)
+        .repeatCount(if (loop) -1 else 0)
+        .onAnimationEnd { if (!loop && endsByItself && drawable?.isRunning != true) completed() }
+        .setParameter("viewerRestart", restartRequest).build()
 }
 
 @Composable
-private fun ViewerGifMovie(
+private fun rememberViewerGifFallback(
+    source: SourceKey, location: String, controls: ViewerRendererControls, events: ViewerRendererEvents,
+): ViewerGifFallbackPlayer {
+    val context = LocalContext.current
+    val completed by rememberUpdatedState(events.onPlaybackCompleted)
+    val loop = controls.loopPlayback
+    val fallback = remember(context, source, location, loop, controls.restartRequest) {
+        ViewerGifFallbackPlayer(source, location, context, loop, controls.restartRequest) { completed() }
+    }
+    DisposableEffect(fallback) { onDispose { fallback.endsByItself = false } }
+    return fallback
+}
+
+@Composable
+internal fun ViewerGifMovie(
     decoded: ViewerGifDecoded<Movie>, display: ViewerGifRecord?, modifier: Modifier, mediaModifier: Modifier,
     controls: ViewerRendererControls, events: ViewerRendererEvents, onPainted: () -> Unit,
 ) {
@@ -239,7 +256,11 @@ internal fun ViewerGifCompletePlayer(
 ) {
     val painted = renderer.painted
     SideEffect { if (painted) onPainted() }
-    val frames = rememberAnimatedFrames(renderer, durationMs = durationMs, controls = controls, events = events)
+    val endDrawn by remember(renderer, durationMs) { derivedStateOf { renderer.drawnRequest >= viewerGifRestMs(durationMs) } }
+    val frames = rememberAnimatedFrames(
+        renderer, durationMs = durationMs, controls = controls, events = events,
+        availableUntilMs = viewerGifEndHeldUntilMs(durationMs, durationMs, wraps = controls.loopPlayback, endDrawn),
+    )
     AnimatedFramesPlayer(frames, controls, events, aspectRatio, modifier, preview = preview) {
         ViewerGifMainCanvas(renderer, { frames.positionMs }, Modifier.fillMaxSize().then(mediaModifier))
     }
@@ -287,10 +308,13 @@ private fun viewerGifFinalDrawn(renderer: ViewerGifFrameRenderer, timeline: View
     return finalDrawn || endDrawn
 }
 
-private fun viewerGifPlayableUntilMs(timeline: ViewerGifTimeline, loop: Boolean, endDrawn: Boolean, finalDrawn: Boolean): Long {
-    val wraps = loop && (finalDrawn || !timeline.settled)
-    return if (wraps || endDrawn) timeline.playableUntilMs else minOf(timeline.playableUntilMs, timeline.durationMs - 1)
-}
+private fun viewerGifPlayableUntilMs(timeline: ViewerGifTimeline, loop: Boolean, endDrawn: Boolean, finalDrawn: Boolean): Long =
+    viewerGifEndHeldUntilMs(timeline.playableUntilMs, timeline.durationMs, wraps = loop && (finalDrawn || !timeline.settled), endDrawn)
+
+private fun viewerGifEndHeldUntilMs(playableUntilMs: Long, durationMs: Long, wraps: Boolean, endDrawn: Boolean): Long =
+    if (wraps || endDrawn) playableUntilMs else minOf(playableUntilMs, viewerGifRestMs(durationMs) + 1)
+
+private fun viewerGifRestMs(durationMs: Long): Long = durationMs - 2
 
 @Composable
 private fun ViewerGifMoviePreview(decoded: ViewerGifDecoded<Movie>, positionMs: Long) =

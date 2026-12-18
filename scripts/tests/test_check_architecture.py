@@ -41,6 +41,7 @@ class BareComposeWaitTest(unittest.TestCase):
             "app/src/testDebug/java/com/theoriacodex/app/DebugScreenTest.kt": "compose.waitUntil { ready }\n",
             "feed-kit/src/testFixtures/kotlin/com/theoriacodex/app/FeedFixture.kt": "compose.waitUntil { ready }\n",
             "media-kit/src/testFixtures/kotlin/com/theoriacodex/app/Parked.kt": "compose.waitUntilWithoutIdling(5_000) { parked }\n",
+            "core-data-android/src/sharedTest/kotlin/com/theoriacodex/data/SharedScreenTest.kt": "compose.waitUntil { ready }\n",
             check_architecture.WAIT_HELPERS: "fun ComposeTestRule.waitUntilSettled() {\n    waitUntil(timeoutMillis = 1) { true }\n}\n",
             "app/src/androidTest/java/com/theoriacodex/app/DeviceTest.kt": "compose.waitUntil { ready }\n",
         }):
@@ -49,8 +50,13 @@ class BareComposeWaitTest(unittest.TestCase):
                     "app/src/testDebug/java/com/theoriacodex/app/DebugScreenTest.kt:1",
                     "feed-kit/src/testFixtures/kotlin/com/theoriacodex/app/FeedFixture.kt:1",
                     "media-kit/src/testFixtures/kotlin/com/theoriacodex/app/Parked.kt:1",
+                    "core-data-android/src/sharedTest/kotlin/com/theoriacodex/data/SharedScreenTest.kt:1",
                 ],
                 [failure.split(" ", 1)[0] for failure in check_architecture.host_tests_wait_settled()],
+            )
+            self.assertIn(
+                "SharedScreenTest.kt:1 uses a bare waitUntil; move the wait into the host or device test",
+                check_architecture.host_tests_wait_settled()[-1],
             )
 
     def test_a_bare_wait_in_a_device_test_is_reported_adr_0286(self) -> None:
@@ -504,6 +510,9 @@ class KeepScreenOnRuleTest(unittest.TestCase):
             "app/src/main/java/com/theoriacodex/app/Shell.java": "view.setKeepScreenOn(true);\n",
             "media-kit/src/main/res/layout/player_view_texture.xml": '<PlayerView android:keepScreenOn="true" />\n',
             "media-kit/src/main/res/layout/player_view_surface.xml": "<!-- android:keepScreenOn stays off --><PlayerView />\n",
+            "app/src/main/res/values/themes.xml": '<style name="Shell"><item name="android:keepScreenOn">true</item></style>\n',
+            "app/src/main/res/values/strings.xml": '<string name="keepScreenOn_hint">Screen</string>\n',
+            "media-kit/src/main/res/layout/player_preview.xml": '<PlayerView tools:keepScreenOn="true" />\n',
             "feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerKeepScreenOnTest.kt": "assertTrue(view.keepScreenOn)\n",
         }):
             self.assertEqual(
@@ -511,6 +520,7 @@ class KeepScreenOnRuleTest(unittest.TestCase):
                     "app/src/main/java/com/theoriacodex/app/Shell.java",
                     "feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/FeedCard.kt",
                     "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PlayerViews.kt",
+                    "app/src/main/res/values/themes.xml",
                     "media-kit/src/main/res/layout/player_view_texture.xml",
                 ],
                 flagged(check_architecture.viewer_owns_keep_screen_on()),
@@ -708,9 +718,20 @@ class BuildSettingsRuleTest(unittest.TestCase):
             "media-kit/src/test/resources/robolectric.properties": "sdk=37\n",
             "feed-kit/src/test/resources/robolectric.properties": "sdk=36, 35\n",
             "vision-kit/src/test/resources/robolectric.properties": "graphicsMode=NATIVE\n",
+            "ui-kit/src/test/resources/robolectric.properties": "sdk: 37\n",
+            "core-data-android/src/test/resources/robolectric.properties": "sdk 35\n",
+            "extension-host/src/test/resources/robolectric.properties": "sdk : 36\n",
+            "feature-viewer/src/test/resources/robolectric.properties": "# sdk=35\nsdk\ngraphicsMode=NATIVE\n",
+            "feature-series/src/test/resources/robolectric.properties": "  sdk=\\\n    35\n",
         }):
             self.assertEqual(
-                ["feed-kit/src/test/resources/robolectric.properties", "media-kit/src/test/resources/robolectric.properties"],
+                [
+                    "core-data-android/src/test/resources/robolectric.properties",
+                    "feature-series/src/test/resources/robolectric.properties",
+                    "feed-kit/src/test/resources/robolectric.properties",
+                    "media-kit/src/test/resources/robolectric.properties",
+                    "ui-kit/src/test/resources/robolectric.properties",
+                ],
                 flagged(check_architecture.robolectric_runtime_matches_its_sdk()),
             )
             (check_architecture.ROOT / "gradle/libs.versions.toml").write_text('robolectric = "4.17"\n', encoding="utf-8")
@@ -722,13 +743,14 @@ class BuildSettingsRuleTest(unittest.TestCase):
 
 class SuppressionRuleTest(unittest.TestCase):
     DETEKT = check_architecture.DETEKT_CONFIG
-    ACTIVE = "complexity:\n  active: true\n  LargeClass:\n    active: true\n    allowedLines: 600\n  TooManyFunctions:\n    active: false\n"
+    ACTIVE = "potential-bugs:\n  active: true\n  ImplicitDefaultLocale:\n    active: true\n    excludes: []\n  TooManyFunctions:\n    active: false\n"
 
     def test_names_each_suppressed_id_missing_from_the_allowed_list(self) -> None:
         self.assertIn(check_architecture.suppressions_name_active_rules, check_architecture.RULES)
         with main_sources({
             self.DETEKT: self.ACTIVE,
-            "app/src/main/java/Allowed.kt": '@file:Suppress("DEPRECATION", "unused")\n\n@Suppress("LargeClass")\nclass Allowed\n',
+            "app/src/main/java/Allowed.kt": '@file:Suppress("DEPRECATION", "unused")\n\n@Suppress("ImplicitDefaultLocale")\nclass Allowed\n',
+            "app/src/main/java/Large.kt": '@Suppress("LargeClass")\nclass Large\n\n@SuppressWarnings("LargeClass")\nclass Larger\n',
             "app/src/benchmarkRelease/java/Split.kt": 'package app\n\n@Suppress(\n    "UNCHECKED_CAST",\n    "MagicNumber",\n)\nclass Split\n',
             "app/src/releaseAcceptance/java/Constant.kt": "@Suppress(HIDDEN_ID)\nclass Constant\n",
             "extension-host/src/main/kotlin/Shim.kt": '@file:Suppress("PropertyName", "VariableNaming")\n',
@@ -740,6 +762,8 @@ class SuppressionRuleTest(unittest.TestCase):
                     "add it to the list if its rule is active, or remove it"
                     for place, name in (
                         ("app/src/benchmarkRelease/java/Split.kt:3", "MagicNumber"),
+                        ("app/src/main/java/Large.kt:1", "LargeClass"),
+                        ("app/src/main/java/Large.kt:4", "LargeClass"),
                         ("app/src/releaseAcceptance/java/Constant.kt:1", "HIDDEN_ID"),
                         ("extension-host/src/main/kotlin/Shim.kt:1", "VariableNaming"),
                     )
@@ -750,9 +774,9 @@ class SuppressionRuleTest(unittest.TestCase):
     def test_reports_an_allowed_id_that_detekt_switches_off(self) -> None:
         with main_sources({self.DETEKT: self.ACTIVE}):
             self.assertEqual([], check_architecture.suppressions_name_active_rules())
-            rewrite(self.DETEKT, "complexity:\n  active: true\n  LargeClass:\n    allowedLines: 600\n\n    active: false\n")
+            rewrite(self.DETEKT, "potential-bugs:\n  active: true\n  ImplicitDefaultLocale:\n    excludes: []\n\n    active: false\n")
             self.assertEqual(
-                ["config/detekt/detekt.yml switches LargeClass off, so remove it from ALLOWED_SUPPRESSIONS in "
+                ["config/detekt/detekt.yml switches ImplicitDefaultLocale off, so remove it from ALLOWED_SUPPRESSIONS in "
                  "scripts/check_architecture.py and from every @Suppress"],
                 check_architecture.suppressions_name_active_rules(),
             )

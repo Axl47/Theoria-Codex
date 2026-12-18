@@ -114,7 +114,7 @@ class CreatorProfileViewModel(
         addCloseable("related-posts-diagnostics", java.io.Closeable {
             relatedDiagnostics.record("owner cleared", mutableState.value.relatedPosts)
         })
-        restoredCreator()?.let { creator -> onAction(CreatorAction.OpenCreator(creator)) }
+        restoredCreator()?.let { creator -> onAction(CreatorAction.OpenCreator(creator, selected = restoredFeed())) }
         ownerScope.launch { reconnections.collect { retryAfterReconnect() } }
     }
 
@@ -174,6 +174,7 @@ class CreatorProfileViewModel(
         }
         mutableState.value = transition.state.copy(relatedPosts = mutableState.value.relatedPosts)
         transition.state.creator?.let(::persistCreator)
+        savedStateHandle[KEY_FEED] = transition.state.selectedFeed.name
         transition.effect?.let(::handleEffect)
     }
 
@@ -221,13 +222,13 @@ class CreatorProfileViewModel(
             try {
                 val merged = effect.members.size > 1
                 val loaded = if (merged) {
-                    loadMergedCreatorPage(effect.members, effect.pageToken, engine::supports) { member, token ->
+                    loadMergedCreatorPage(effect.members, effect.pageToken, engine::supports, effect.resting) { member, token ->
                         engine.load(member, AccountFeed.UPLOADS, token)
                     }
                 } else MergedCreatorPage(engine.load(effect.creator, effect.feed, effect.pageToken), emptySet())
                 ensureActive()
                 if (mutableState.value.activeRequest != effect.request) return@launch
-                onAction(CreatorAction.PageLoaded(effect.request, loaded.page, loaded.failedMembers))
+                onAction(CreatorAction.PageLoaded(effect.request, loaded.page, loaded.failedMembers, loaded.suppliers))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -276,6 +277,9 @@ class CreatorProfileViewModel(
         )
     }
 
+    private fun restoredFeed(): AccountFeed? =
+        savedStateHandle.get<String>(KEY_FEED)?.let { name -> AccountFeed.entries.firstOrNull { it.name == name } }
+
     companion object {
         fun factory(
             coordinator: CreatorProfileCoordinator,
@@ -298,6 +302,7 @@ class CreatorProfileViewModel(
         const val KEY_PROFILE_ID = "creator_profile_id"
         const val KEY_PROFILE_URL = "creator_profile_url"
         const val KEY_UPLOADS_QUERY = "creator_uploads_query"
+        const val KEY_FEED = "creator_feed"
     }
 }
 

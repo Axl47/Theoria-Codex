@@ -13,7 +13,7 @@ Undo has to survive a configuration change, must not let an unrelated notificati
 - `undo` puts back a waiting removal or dismisses a failed one. A running commit cannot be undone.
 - `UndoSlot` holds at most one `UndoOffer` for the whole app (one per Activity). Nothing queues: a newer offer expires the one it replaces, so `UndoOffer.onExpire` must not do real work. Deletions that wait for their Undo to pass belong in `DeferredRemovals`.
 - An offer's timer, `act` and `onExpire` run in the scope the owner passed to `offer`. If that scope is cancelled while the offer is live, the offer disappears and neither runs. An offer from an already-cancelled scope is dropped and leaves the live offer alone. Composables use the slot's own scope, which the app takes from its Activity-retained owner, so an offer survives a configuration change.
-- Timed lifetimes are stretched to what accessibility services recommend (`UndoTimeouts.stretch`, applied through `UndoSlot.timeout`, switched on by `ProvideUndoSlot`).
+- Timed lifetimes are stretched to what accessibility services recommend (`UndoTimeouts.stretch`, applied by `UndoSlot.offer` and `DeferredRemovals`, switched on by `ProvideUndoSlot`).
 - `SurfaceLeaveEffect` fires when its surface is left (navigation, closed sheet, finished Activity) but not when the Activity is only recreated for a configuration change.
 
 ## Consequences

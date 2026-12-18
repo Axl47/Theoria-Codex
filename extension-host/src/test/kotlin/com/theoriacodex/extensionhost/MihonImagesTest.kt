@@ -1,5 +1,7 @@
 package com.theoriacodex.extensionhost
 
+import com.theoriacodex.sources.http.HostUnavailableException
+import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
@@ -48,6 +50,22 @@ class MihonImagesTest {
         } finally {
             source.release.countDown()
             fetching.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `a page whose picture answered 429 or was refused for a held host keeps its image address, so the next try asks the source nothing (ADR 0050)`() {
+        for (refused in listOf(false, true)) {
+            val source = LimitedPictureSource(refused)
+            val pages = MihonImages(source, MihonKind.sourceKey(source.id), HostServices(ExtensionImages()))
+            val page = Page(0, "${source.baseUrl}/p/1")
+            val address = checkNotNull(pages.pageAddress(SChapter.create().apply { url = "/c/1" }, page)).also { pages.remember(it, page) }
+            val url = address.toHttpUrl().newBuilder().fragment(null).build()
+            val data = address.toHttpUrl().fragment!!.substringAfter('/')
+            fun fetch() = runCatching { pages.fetch(address, url, data, OkHttpClient().newCall(Request.Builder().url(url).build())).use { it.code } }.getOrDefault(-1)
+
+            assertEquals(listOf(if (refused) -1 else 429, 200), listOf(fetch(), fetch()))
+            assertEquals(1, source.lookups.get())
         }
     }
 
@@ -124,6 +142,32 @@ class MihonImagesTest {
 
         companion object {
             const val PAGE_HEADER = "X-Page"
+        }
+    }
+
+    private class LimitedPictureSource(private val refused: Boolean) : HttpSource() {
+        override val id = 11L
+        override val name = "Limited"
+        override val lang = "en"
+        override val baseUrl = "https://reader.test"
+        override val supportsLatest = false
+        private val answers = AtomicInteger()
+        override val client: OkHttpClient = OkHttpClient.Builder()
+            .addInterceptor(
+                answering {
+                    val first = answers.getAndIncrement() == 0
+                    if (first && refused) throw HostUnavailableException("img.test", HostOutageKind.RATE_LIMITED)
+                    cannedResponse(it, code = if (first) 429 else 200)
+                },
+            )
+            .build()
+        val lookups = AtomicInteger()
+
+        override fun headersBuilder() = Headers.Builder()
+
+        override suspend fun getImageUrl(page: Page): String {
+            lookups.incrementAndGet()
+            return "https://img.test/1.jpg"
         }
     }
 

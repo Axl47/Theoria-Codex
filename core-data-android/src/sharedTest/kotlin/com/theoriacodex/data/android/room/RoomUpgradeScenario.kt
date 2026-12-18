@@ -115,7 +115,7 @@ object RoomUpgradeScenario {
                 assertEquals(listOf("Weekly"), RoomSeriesShelves(database).run { observeMembers().first().getValue(seriesId).map { id -> observeShelves().first().single { it.id == id }.name } })
 
                 assertFalse(collections.toggleLikeAndSyncSystemCodex("a", "likes-a", "Likes A", shared, emptyList()).nowLiked)
-                collections.deleteCodexForUndo("saved")
+                collections.deleteCodex("saved")
             }
 
             withDatabase(context, name) { database ->
@@ -229,7 +229,7 @@ object RoomUpgradeScenario {
     )
 
     private fun query() = Query(QueryMode.Source(SourceKey.PIXIV), includeTags = listOf("sky"),
-        excludeTags = listOf("comic"), sort = SortMode.NEWEST, dateRange = null, minScore = null)
+        excludeTags = listOf("comic"), sort = SortMode.NEWEST, dateRange = null)
 
     private const val LEGACY_QUERY = """{"schemaVersion":1,"modeType":"source","modeSource":"PIXIV","includeTags":["sky"],"excludeTags":["comic"],"sort":"NEWEST"}"""
 }

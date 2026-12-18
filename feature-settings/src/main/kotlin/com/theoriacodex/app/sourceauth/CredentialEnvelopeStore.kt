@@ -21,6 +21,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.serializer
 
 class AndroidCredentialEnvelopeStore(
     context: Context,
@@ -112,7 +113,7 @@ class AndroidCredentialEnvelopeStore(
         snapshot: SourceCredentialSnapshot,
     ): CredentialStoreWriteResult {
         return runCatchingExceptionsPreservingCancellation {
-            val plaintext = DurableJson.encodeToString(CredentialPayloadRecord.serializer(), CredentialPayloadRecord(snapshot))
+            val plaintext = DurableJson.encodeToString(serializer<CredentialPayloadRecord>(), CredentialPayloadRecord(snapshot))
                 .toByteArray(Charsets.UTF_8)
             val encrypted = crypto.encrypt(plaintext)
             val envelope = CredentialEnvelopeRecord(
@@ -121,7 +122,7 @@ class AndroidCredentialEnvelopeStore(
                 iv = encrypted.iv.encodeBase64(),
                 ciphertext = encrypted.ciphertext.encodeBase64(),
             )
-            val encoded = DurableJson.encodeToString(CredentialEnvelopeRecord.serializer(), envelope).toByteArray(Charsets.UTF_8)
+            val encoded = DurableJson.encodeToString(serializer<CredentialEnvelopeRecord>(), envelope).toByteArray(Charsets.UTF_8)
             if (encoded.size > MAX_CREDENTIAL_ENVELOPE_BYTES) {
                 return CredentialStoreWriteResult.TemporarilyUnavailable
             }

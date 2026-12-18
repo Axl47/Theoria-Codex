@@ -87,11 +87,13 @@ read back, recovered and carried between installs.
   [0038](../adr/0038-stored-record-compatibility.md)
 - A newer optional field is written only when set, so records without it keep their exact bytes.
   [0038](../adr/0038-stored-record-compatibility.md)
-- Persisted ids and hashes never change form: a source's id, the v3 query hash, and retired fields stored data still
-  carries, such as `Query.minScore`. [0009](../adr/0009-stored-data-compatibility.md)
+- Persisted ids and hashes never change form: a source's id and the v3 query hash, whose slot for the retired score is
+  always written as none. [0009](../adr/0009-stored-data-compatibility.md)
 - Every file, Room payload and export uses `DurableJson` (its record names the exceptions), which accepts only strict
   JSON, and one malformed list entry is dropped (`decodeEachOrSkip`) while its neighbours still load.
   [0033](../adr/0033-durable-json-configuration.md)
+- A store gets its record's serializer with serializer\<Foo\>(), never Foo.serializer(), which typed Detekt
+  cannot resolve. [0316](../adr/0316-reified-serializers-for-typed-detekt.md)
 - Golden files are bytes a real build wrote. Never regenerate one to make a change pass: add a new golden, since
   `assertStoredFormat` fails for any declared property no golden holds.
   [0034](../adr/0034-golden-files-pin-stored-formats.md)
@@ -113,8 +115,8 @@ read back, recovered and carried between installs.
 - `AtomicJsonFileStore` syncs each temporary file before the rename replaces the live one, then syncs the directory
   where the filesystem allows; only an intent (`AtomicJsonFileStore.writeIntent`) requires that directory sync, so
   only an intent's rename is promised to survive a power loss. [0032](../adr/0032-datastore-open-and-recovery.md)
-- A DataStore opens and closes only through `withDataStoreScope` or `newDataStoreScope`, and closing waits until
-  DataStore has released the file. [0032](../adr/0032-datastore-open-and-recovery.md)
+- `AsynchronousStore.close` returns once DataStore released the file, and a store opened on a file still releasing
+  waits up to `DATASTORE_CLOSE_TIMEOUT`. [0335](../adr/0335-datastores-own-their-lifetime.md)
 - Reading positions and gallery reading modes refuse any version but 1 and skip one unreadable entry; a cached first
   page is disposable and dropped whole when its file or shape does not match. [0021](../adr/0021-local-state-files.md)
 - Repositories keep their rules over a `StateCell`, so in-memory fakes and durable stores run one code path, and
@@ -137,6 +139,8 @@ read back, recovered and carried between installs.
 - `ProfileLibraryWriteGuard` blocks a removed profile until the process exits or a restore brings it back
   (`ProfileLibraryWriteGuard.reinstate`). [0026](../adr/0026-profile-deletion-journal.md)
   [0025](../adr/0025-profile-backup-restore.md)
+- A profile that stored Codices or likes still name is recreated at startup, after pending restores and deletions.
+  [0324](../adr/0324-profiles-with-stored-content-come-back.md)
 
 ### Backup and restore
 
@@ -145,7 +149,7 @@ read back, recovered and carried between installs.
   [0024](../adr/0024-profile-backup-format.md)
 - Credentials and extension trust never enter a backup, and the previous release reads every backup this build
   writes at a version that release knows. [0024](../adr/0024-profile-backup-format.md)
-- Restore only adds: it merges by the backup's own identities and deletes nothing on the device. Existing settings
+- Restore only adds: it merges by the backup's own identities and itself deletes nothing on the device. Existing settings
   win, but a newer Recents entry or reading position, an imported pin with the same id, and imported preferences
   (when asked) replace the device's. [0025](../adr/0025-profile-backup-restore.md)
 - The restore journal is written only after the checks recovery would also pass, and startup finishes a pending one
@@ -154,7 +158,8 @@ read back, recovered and carried between installs.
   never the one just written even after the clock was set back, and a run's result is dropped if the folder changed.
   [0155](../adr/0155-settings-backup.md)
 - Developer copy reads production through a read-only connection, never Room's writable helper, and fails if
-  production commits mid-read. [0184](../adr/0184-developer-copy-pipeline.md)
+  production commits mid-read. It carries everything a backup does; a new store is added to both its ends.
+  [0184](../adr/0184-developer-copy-pipeline.md)
 
 ### Statistics
 
@@ -173,8 +178,7 @@ read back, recovered and carried between installs.
 - `ApplicationDataReadiness` lives for the process: it does no work until started, every caller shares one attempt,
   and a failed attempt runs again only on Retry.
 - DataStore transforms run on the IO dispatcher (`updateDataInBackground`) and still obey the caller's cancellation.
-- The application scope hosts the app's stores and is never closed. Any other container gives its stores a
-  `newDataStoreScope` and closes it after its other work stops, waiting at most `DATASTORE_CLOSE_TIMEOUT`.
+- The application scope parents the app's stores and is never closed; any other owner closes the stores it opens.
 - Each write-behind cell runs its reads, updates and flushes on its own single-threaded queue off the main thread,
   and its updates cannot be cancelled.
 - The Viewer records a visible post under one lock without cancellation, and the activity-stop flush waits for that
@@ -193,7 +197,7 @@ read back, recovered and carried between installs.
 - Atomic JSON files: reading positions, gallery reading modes, pinned searches, the query store, tag suggestions,
   For You lane dials, the offline and download queues, and the restore and profile-removal journals.
 - Disposable: the search first page ([feed.md](feed.md)) and the For You deck in the cache directory. Statistics
-  thumbnails are private files outside it.
+  thumbnails are private files outside it, and saved rate limits are in no-backup storage ([sources.md](sources.md)).
 - An unreadable file is kept beside the original under a name holding its size and SHA-256.
 - Backups are documents in a folder the person picks; the daily backup's schedule stays in device-local preferences.
 - Never in a backup: credentials, extension trust, verdicts, picture signatures, series pages, downloads and offline
@@ -219,9 +223,10 @@ read back, recovered and carried between installs.
 - `core-data-android/src/sharedTest/kotlin/com/theoriacodex/data/android/room/`: `RoomUpgradeScenario`
 - `core-data/src/main/kotlin/com/theoriacodex/data/storage/`: `ApplicationDataReadiness`, `JsonDataStore.awaitReady`,
   `whenOpened`, `UnsupportedStoreSchemaException`, `FileStoreRecoveryRegistry`, `setAsideCorruptFile`,
-  `AtomicJsonFileStore.writeIntent`, `updateDataInBackground`, `withDataStoreScope`, `newDataStoreScope`,
-  `DATASTORE_CLOSE_TIMEOUT`, `DurableJson`, `decodeEachOrSkip`, `PostStorageRecord`, `QueryStorageRecord`,
-  `RecentSearchPayloadRecord`, `StateCell.updateReturning`, `FileStateCell`, `WriteBehind.flushAll`, `writeBehind`
+  `AtomicJsonFileStore.writeIntent`, `updateDataInBackground`, `withDataStoreScope`, `FileLeases`,
+  `AsynchronousStore.close`, `DATASTORE_CLOSE_TIMEOUT`, `DurableJson`, `decodeEachOrSkip`, `PostStorageRecord`,
+  `QueryStorageRecord`, `RecentSearchPayloadRecord`, `StateCell.updateReturning`, `FileStateCell`,
+  `WriteBehind.flushAll`, `writeBehind`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `ProfileBackupService.recoverPendingRestore`,
   `ProfileBackupCodec`, `ProfileBackupStore.merge`, `validateBackupSeries`, `ReadOnlyProfileBackupFiles`,
   `ProfileDeletionService.recoverPendingDeletion`, `ProfileLibraryWriteGuard.reinstate`, `statisticsOwner`,
@@ -229,7 +234,7 @@ read back, recovered and carried between installs.
   `StatisticsThumbnailStore`, `FileBackedReadingPositionRepository`, `decodeGalleryReadingModes`, `FirstPageStore`,
   `requireSettingsCapacity`, `SourceWeightSettings`, `portablePostSnapshot`, `mergeSparsePost`
 - `core-data/src/testFixtures/kotlin/com/theoriacodex/data/`: `assertStoredFormat`, `LibraryRepositoryContract`
-- `core-domain/src/main/kotlin/com/theoriacodex/domain/model/Query.kt`: `Query.minScore`
+- `core-domain/src/main/kotlin/com/theoriacodex/domain/query/QueryHash.kt`: `RETIRED_SCORE`
 - `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `awaitDurableStores`,
   `DataDependencies.flushPendingWrites`
 - `app/src/main/java/com/theoriacodex/app/statistics/AppBackgroundObserver.kt`: `AppBackgroundObserver`

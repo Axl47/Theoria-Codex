@@ -6,16 +6,19 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.lifecycleScope
-import com.theoriacodex.app.imagelookup.IncomingImages
-import com.theoriacodex.app.imagelookup.LookupPicture
-import com.theoriacodex.app.imagelookup.isImageShare
-import com.theoriacodex.app.imagelookup.sharedImageUri
-import kotlinx.coroutines.launch
+import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
+import androidx.lifecycle.lifecycleScope
+import com.theoriacodex.app.appshell.AppShellAction
+import com.theoriacodex.app.appshell.AppShellViewModel
+import com.theoriacodex.app.imagelookup.IncomingImages
+import com.theoriacodex.app.imagelookup.LookupPicture
+import com.theoriacodex.app.imagelookup.isImageShare
+import com.theoriacodex.app.imagelookup.sharedImageUri
+import com.theoriacodex.app.sourceauth.isPixivAuthorizationCallback
 import com.theoriacodex.app.ui.TheoriaApp
 import com.theoriacodex.app.viewer.ViewerAutoPictureInPicture
 import com.theoriacodex.app.viewer.ViewerHostActivity
@@ -23,6 +26,7 @@ import com.theoriacodex.app.viewer.ViewerRotationState
 import com.theoriacodex.domain.links.THEORIA_SHARE_LINK_SCHEME
 import com.theoriacodex.domain.links.TheoriaShareLinkParse
 import com.theoriacodex.domain.links.TheoriaShareLinks
+import kotlinx.coroutines.launch
 
 class MainActivity : ViewerHostActivity() {
     override var viewerPictureInPictureActive by mutableStateOf(false)
@@ -46,7 +50,8 @@ class MainActivity : ViewerHostActivity() {
         enteringViewerPictureInPicture = false
     }
 
-    private val deliveries = IncomingDeliveries()
+    private val appShell: AppShellViewModel by viewModels()
+    private val deliveries = incomingDeliveries { appShell }
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { deliveries.image(LookupPicture.Shared(it)) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,23 +87,46 @@ class MainActivity : ViewerHostActivity() {
     }
 }
 
-internal class IncomingDeliveries {
+internal fun incomingDeliveries(appShell: () -> AppShellViewModel) = IncomingDeliveries(
+    signInReturned = { appShell().onAction(AppShellAction.AcceptSignInCallback(it)) },
+    enteredFromOutside = { appShell().onAction(AppShellAction.ExternalEntry) },
+    withdrawAccepted = { appShell().withdrawIncomingUri() },
+)
+
+internal class IncomingDeliveries(
+    private val signInReturned: (String) -> Unit,
+    private val enteredFromOutside: () -> Unit,
+    private val withdrawAccepted: () -> Unit,
+) {
     var uri by mutableStateOf<Uri?>(null)
         private set
 
     fun receive(intent: Intent) {
         if (intent.isImageShare()) {
-            intent.sharedImageUri()?.let { image(LookupPicture.Shared(it)) }
+            val picture = intent.sharedImageUri()
             intent.retireIncomingPayload()
+            picture?.let {
+                image(LookupPicture.Shared(it))
+                enteredFromOutside()
+            }
             return
         }
-        uri = intent.incomingPayloadUri() ?: return intent.retireIncomingPayload()
+        val payload = intent.incomingPayloadUri() ?: return intent.retireIncomingPayload()
+        if (isPixivAuthorizationCallback(payload)) {
+            intent.retireIncomingPayload()
+            signInReturned(payload.toString())
+            return
+        }
+        uri = payload
         IncomingImages.supersede()
+        withdrawAccepted()
+        enteredFromOutside()
     }
 
     fun image(picture: LookupPicture) {
         uri = null
         IncomingImages.offer(picture)
+        withdrawAccepted()
     }
 
     fun consumed(handled: Uri, intent: Intent?) {

@@ -2,7 +2,15 @@ package com.theoriacodex.app.media
 
 import android.app.Application
 import android.app.DownloadManager
+import android.content.ContentProvider
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.testing.testPost
@@ -18,6 +26,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -45,7 +54,7 @@ class PostDownloadsTest {
         }
     }
 
-    @Test fun `enqueuing a post download hides the title and page address when app lock is on`() = runBlocking {
+    @Test fun `with app lock on, a download hides the title and page address and asks for no completion notice (ADR 0187)`() = runBlocking {
         val prefs = context.getSharedPreferences("app_lock", Context.MODE_PRIVATE)
         val post = testPost(title = "Private Title").copy(pageUrl = "https://example.test/posts/private")
         val backend = AndroidPostDownloadBackend(context, { CacheSettings() }, { MediaLookupSources.None }, { it }, { _, _ -> Result.success(Unit) })
@@ -58,6 +67,7 @@ class PostDownloadsTest {
         val openRequest = shadowOf(shadowOf(manager).getRequest(requireNotNull(openId)))
         assertTrue(openRequest.title.toString().contains("Private_Title"))
         assertEquals("https://example.test/posts/private", openRequest.description.toString())
+        assertEquals(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED, openRequest.notificationVisibility)
 
         prefs.edit(commit = true) { putBoolean("enabled", true) }
         val lockedTransfer = backend.prepare(PostDownloadRequest(post)) as PreparedPostDownload.Transfer
@@ -66,5 +76,75 @@ class PostDownloadsTest {
         val lockedRequest = shadowOf(shadowOf(manager).getRequest(requireNotNull(lockedId)))
         assertEquals("Download", lockedRequest.title.toString())
         assertEquals("Saved from Theoria Codex", lockedRequest.description.toString())
+        assertEquals(DownloadManager.Request.VISIBILITY_VISIBLE, lockedRequest.notificationVisibility)
+    }
+
+    class Downloads : ContentProvider() {
+        val visibilities = linkedMapOf<Long, Int>()
+        val updates = mutableMapOf<Long, ContentValues>()
+        var refused: Long? = null
+        val deletedAfter = mutableListOf<Pair<Long, Set<Long>>>()
+        override fun onCreate() = true
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor =
+            MatrixCursor(arrayOf("_id", "visibility")).apply { visibilities.forEach { (id, visibility) -> addRow(arrayOf<Any>(id, visibility)) } }
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?): Int {
+            val id = ContentUris.parseId(uri)
+            require(id != refused) { "refused" }
+            updates[id] = ContentValues(values)
+            return 1
+        }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<out String>?): Int {
+            deletedAfter += ContentUris.parseId(uri) to updates.keys.toSet()
+            return 0
+        }
+    }
+
+    private fun downloads() = Robolectric.buildContentProvider(Downloads::class.java).create("downloads").get()
+
+    @Test fun `every download still asking for a completion notice loses it and its title, and one refusal stops no other (ADR 0187)`() = runBlocking {
+        val provider = downloads()
+        provider.visibilities[1] = DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+        provider.visibilities[2] = DownloadManager.Request.VISIBILITY_VISIBLE
+        provider.visibilities[3] = DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+        provider.visibilities[4] = DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+        provider.refused = 3
+
+        hidePostDownloadNotices(context)
+
+        assertEquals(setOf(1L, 4L), provider.updates.keys)
+        assertEquals(listOf(Long.MAX_VALUE to setOf(1L, 4L)), provider.deletedAfter)
+        provider.updates.values.forEach {
+            assertEquals(DownloadManager.Request.VISIBILITY_VISIBLE, it.getAsInteger("visibility"))
+            assertEquals("Download", it.getAsString("title"))
+            assertEquals("Saved from Theoria Codex", it.getAsString("description"))
+        }
+    }
+
+    @Test fun `a download handed over as the lock was switching on is rewritten and the notices redrawn (ADR 0187)`() = runBlocking {
+        val provider = downloads()
+        var reads = 0
+        val switching = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+                object : SharedPreferences by super.getSharedPreferences(name, mode) {
+                    override fun getBoolean(key: String, defValue: Boolean) = reads++ > 0
+                }
+        }
+        val backend = AndroidPostDownloadBackend(switching, { CacheSettings() }, { MediaLookupSources.None }, { it }, { _, _ -> Result.success(Unit) })
+        val transfer = backend.prepare(PostDownloadRequest(testPost())) as PreparedPostDownload.Transfer
+
+        val id = requireNotNull(transfer.enqueue())
+
+        assertEquals(listOf(Long.MAX_VALUE to setOf(id)), provider.deletedAfter)
+    }
+
+    @Test fun `a refused rewrite of a late hand-off redraws nothing (ADR 0187)`() {
+        val provider = downloads()
+        provider.refused = 9
+
+        hidePostDownloadNotice(context, 9)
+
+        assertEquals(emptyList<Pair<Long, Set<Long>>>(), provider.deletedAfter)
     }
 }

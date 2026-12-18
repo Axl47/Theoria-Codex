@@ -1,13 +1,9 @@
 package com.theoriacodex.app.recents
 
 import androidx.lifecycle.ViewModelStore
-import com.theoriacodex.app.codex.resetSavedSearchNewPosts
 import com.theoriacodex.data.repository.InMemorySavedSearchRepository
-import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
-import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.SavedSearchEntry
-import com.theoriacodex.data.repository.SavedSearchNewPosts
 import com.theoriacodex.data.repository.SavedSearchRepository
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
@@ -36,7 +32,6 @@ class SavedSearchViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val store = ViewModelStore()
     private val repository = InMemorySavedSearchRepository()
-    private val newPosts = InMemoryUiRestoreRepository()
 
     @Before
     fun setUp() { Dispatchers.setMain(dispatcher) }
@@ -85,24 +80,17 @@ class SavedSearchViewModelTest {
     }
 
     @Test
-    fun `updating a saved search's query starts its new posts over, and an unchanged update keeps them (ADR 0218)`() = runTest {
+    fun `updating a saved search changes its query, and an unchanged update says nothing (ADR 0218)`() = runTest {
         val edited = repository.save("Edited", search())
-        val other = repository.save("Other", search().copy(queryHash = "other", query = search().query.copy(sort = SortMode.POPULAR)))
-        val marks = NewPostMarks(seenPostIds = listOf("PIXIV:1"), latestPostIds = listOf("PIXIV:2", "PIXIV:1"), checkedAtEpochMs = 5)
-        val state = SavedSearchNewPosts(attempts = mapOf(edited.id to 5, other.id to 5), marks = mapOf(edited.id to marks, other.id to marks))
-        newPosts.updateSavedSearchNewPosts { state }
         val owner = owner()
 
         owner.update(edited.id, search().copy(searchedAtEpochMs = 900))
         advanceUntilIdle()
-        assertEquals(state, newPosts.observeSavedSearchNewPosts().first())
-
         val night = search().copy(queryHash = "day", query = search().query.withIncludeTermsAsRequired(listOf(SearchTerm("day"))))
         owner.update(edited.id, night)
         advanceUntilIdle()
 
-        assertEquals(edited.copy(search = night), repository.observeSavedSearches().first().first { it.id == edited.id })
-        assertEquals(SavedSearchNewPosts(mapOf(other.id to 5L), mapOf(other.id to marks)), newPosts.observeSavedSearchNewPosts().first())
+        assertEquals(edited.copy(search = night), repository.observeSavedSearches().first().single())
         assertEquals("Saved search updated.", owner.effects.first())
     }
 
@@ -178,7 +166,7 @@ class SavedSearchViewModelTest {
         assertEquals(null, owner.justSavedId.value)
     }
 
-    private fun owner(source: SavedSearchRepository = repository) = SavedSearchViewModel(source, newPosts::resetSavedSearchNewPosts).also {
+    private fun owner(source: SavedSearchRepository = repository) = SavedSearchViewModel(source).also {
         store.put("saved-searches", it)
     }
 
@@ -189,7 +177,6 @@ class SavedSearchViewModelTest {
             excludeTags = listOf("comic"),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         ),
         queryHash = "exact-search",
         searchedAtEpochMs = 100,

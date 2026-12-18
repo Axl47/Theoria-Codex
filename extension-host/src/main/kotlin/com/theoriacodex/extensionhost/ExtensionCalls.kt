@@ -11,6 +11,7 @@ import com.theoriacodex.domain.series.extensionSeriesStatus
 import com.theoriacodex.domain.series.hasUrlScheme
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostUnavailableException
+import com.theoriacodex.sources.http.isRateLimitHold
 import eu.kanade.tachiyomi.network.HttpException
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -57,7 +58,7 @@ internal class ExtensionCalls(
                 else -> SourceFailureReason.NETWORK
             }
             error.isBrowserCheck() -> SourceFailureReason.BLOCKED
-            error is HostUnavailableException && error.kind == HostOutageKind.RATE_LIMITED -> SourceFailureReason.RATE_LIMITED
+            error.isRateLimitHold -> SourceFailureReason.RATE_LIMITED
             error is SocketTimeoutException || error is TimeoutCancellationException ||
                 error is InterruptedIOException && error.message == OKHTTP_CALL_TIMEOUT -> SourceFailureReason.TIMED_OUT
             error is IOException -> SourceFailureReason.NETWORK
@@ -95,10 +96,12 @@ internal suspend fun extensionFailure(error: Throwable): Throwable {
     return error
 }
 
-internal fun List<Throwable>.mostUseful(): Throwable? = firstOrNull { it.isBrowserCheck() } ?: firstOrNull()
+internal fun List<Throwable>.mostUseful(): Throwable? = firstOrNull { it.isBrowserCheck() } ?: firstOrNull { it.isRateLimitHold } ?: firstOrNull()
 
-internal fun Throwable.isBrowserCheck(): Boolean =
-    generateSequence(this) { it.cause }.any { it is HostUnavailableException && it.kind == HostOutageKind.CHALLENGE }
+internal fun Throwable.isBrowserCheck(): Boolean = isHostUnavailable(HostOutageKind.CHALLENGE)
+
+private fun Throwable.isHostUnavailable(kind: HostOutageKind): Boolean =
+    generateSequence(this) { it.cause }.any { it is HostUnavailableException && it.kind == kind }
 
 internal fun <T> recentlyListed(): MutableMap<String, T> = Collections.synchronizedMap(
     object : LinkedHashMap<String, T>() {

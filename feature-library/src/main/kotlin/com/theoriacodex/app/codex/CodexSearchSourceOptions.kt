@@ -101,10 +101,10 @@ internal fun codexSearchTerms(posts: List<Post>, source: SourceKey): CodexSearch
 
 internal fun drawCodexTerms(posts: List<CodexDrawPost>, amount: Int, random: Random = Random): CodexDraw? {
     val post = posts.randomOrNull(random) ?: return null
-    return CodexDraw(post.sourcePostId, post.terms.shuffled(random).take(amount))
+    return CodexDraw(post.terms.shuffled(random).take(amount))
 }
 
-internal data class CodexDraw(val sourcePostId: String, val terms: List<SearchTerm>)
+internal data class CodexDraw(val terms: List<SearchTerm>)
 
 private data class CodexTagFrequency(
     val tag: String,

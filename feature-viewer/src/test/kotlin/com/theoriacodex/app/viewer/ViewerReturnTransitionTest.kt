@@ -289,7 +289,7 @@ class ViewerReturnTransitionTest {
                         .toMutableList<RelatedFeedEntry>()
                     if (projected) {
                         entries.add(5, RelatedFeedEntry.ShelfEntry(
-                            RelatedPostsUiState.Loading(RelatedPostsRequest(posts[4], 4, 1)), 4,
+                            RelatedPostsUiState.Loading(RelatedPostsRequest(posts[4], 4, 1)),
                         ))
                     }
                     TwoColumnProjectedPostStaggeredGrid(
@@ -451,7 +451,7 @@ class ViewerReturnTransitionTest {
         val loaded = RelatedPostsUiState.Loaded(RelatedPostsRequest(seed, 29, 1), related)
         val regular = listOf(target) + (1..60).map { post("regular-$it") }
         val entries = regular.mapIndexed { index, post -> RelatedFeedEntry.PostEntry(post, index, index) }.toMutableList<RelatedFeedEntry>()
-        entries.add(30, RelatedFeedEntry.ShelfEntry(loaded, 29))
+        entries.add(30, RelatedFeedEntry.ShelfEntry(loaded))
         val projection = RelatedFeedProjection(entries)
         var origin: String? = null
         var viewport = Rect.Zero

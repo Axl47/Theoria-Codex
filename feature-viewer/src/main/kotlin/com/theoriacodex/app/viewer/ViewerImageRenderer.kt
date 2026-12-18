@@ -68,7 +68,7 @@ internal fun ViewerImageRenderer(
     events: ViewerRendererEvents,
     imageSession: ViewerImageSession,
     onImageRecovery: ((Post, ImageRef) -> Unit)?,
-    onPainted: ((Size) -> Unit)? = null,
+    onPainted: ((Size, SuccessResult) -> Unit)? = null,
     onDecodedMotion: (Boolean?) -> Unit = {},
     spinnerModifier: Modifier = Modifier,
     fillWidth: Boolean = false,
@@ -89,7 +89,7 @@ internal fun ViewerImageRenderer(
         }
     }
     ViewerImageUpgrade(candidates, state, post.id.source, imageSession, pageWidthPx)
-    val onReady = { state.ready(location, imageSession, events) }
+    val onReady = { state.ready(location, imageSession, events, previewFallback = candidate?.previewFallback == true) }
     val onError = { error: Throwable -> state.failed(error, post, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!state.visible) ViewerLoadingPreview(post, media, mediaModifier)
@@ -116,7 +116,7 @@ internal fun ViewerImageRenderer(
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
                             decoded(it.result.drawable)
-                            onPainted?.invoke(it.painter.intrinsicSize)
+                            onPainted?.invoke(it.painter.intrinsicSize, it.result)
                             onReady()
                         },
                         onError = { onError(it.result.throwable) },
@@ -158,11 +158,11 @@ private class ViewerImageState {
     var loading by mutableStateOf(false)
     var visible by mutableStateOf(false)
 
-    fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents) {
+    fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents, previewFallback: Boolean) {
         loading = false
         visible = true
         location?.let { session.loadedLocations += it }
-        events.onReady()
+        if (previewFallback) events.onPreviewFallbackReady() else events.onReady()
     }
 
     fun failed(

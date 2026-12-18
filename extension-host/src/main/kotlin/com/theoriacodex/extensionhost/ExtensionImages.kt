@@ -20,6 +20,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.standsDown
 
 internal inline fun <T> failingAsIo(fatal: (Throwable) -> Unit, block: () -> T): T = try {
     block()
@@ -37,10 +38,19 @@ fun interface SourceImages {
     fun fetch(address: String, url: HttpUrl, data: String?, caller: Call): Response
 }
 
-internal fun Call.executeFor(caller: Call): Response {
+internal fun Call.fetchPictureFor(caller: Call): Response {
     caller.onCanceled(::cancel)
-    return execute()
+    if (!caller.request().standsDown) pictureCalls += this
+    return try {
+        execute()
+    } finally {
+        pictureCalls -= this
+    }
 }
+
+private val pictureCalls = ConcurrentHashMap.newKeySet<Call>()
+
+internal fun Call.fetchesPicture(): Boolean = this in pictureCalls
 
 internal fun <T> blockingFor(caller: Call, block: suspend () -> T): T = runBlocking {
     caller.onCanceled(coroutineContext.job::cancel)

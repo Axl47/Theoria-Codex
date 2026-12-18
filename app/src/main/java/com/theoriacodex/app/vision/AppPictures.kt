@@ -11,7 +11,7 @@ import com.theoriacodex.app.media.loadLocalStill
 import com.theoriacodex.app.media.loadPreviewStill
 import com.theoriacodex.app.media.offlineStillFile
 import com.theoriacodex.app.media.postMotion
-import com.theoriacodex.app.media.postPreviewImageCandidate
+import com.theoriacodex.app.media.postStillImageCandidate
 import com.theoriacodex.app.viewer.FrameSample
 import com.theoriacodex.app.viewer.NetworkBudget
 import com.theoriacodex.app.viewer.PixivUgoiraClient
@@ -54,6 +54,7 @@ class AppPictures(
     val descriptions: DescriptionIndex,
     val descriptionProgress: Flow<DescriptionProgress>,
     val descriptionSearch: LibraryDescriptionSearch,
+    private val resting: suspend (Long) -> Long?,
 ) {
     suspend fun indexLibrary(): Boolean {
         val held = hashes.drain()
@@ -72,6 +73,8 @@ class AppPictures(
 
     suspend fun readFrames(): Boolean = tags.drainFrames()
 
+    suspend fun previewRetryWait(restingAtEpochMs: Long): Long? = resting(restingAtEpochMs)
+
     suspend fun releaseModels() {
         tagger.release()
         descriptions.release()
@@ -89,6 +92,7 @@ fun <S> appPictures(
     offlineCopy: suspend (PostId) -> Post?,
     resolvePost: suspend (PostId) -> Post?,
     reachable: (Post) -> Boolean,
+    motionReachable: (Post) -> Boolean,
     libraryScope: suspend () -> LibraryScope,
     scope: CoroutineScope,
 ): AppPictures where S : VisualSignatureRepository, S : LibrarySignatures {
@@ -101,7 +105,7 @@ fun <S> appPictures(
     tagger = PictureTagger(model, signatures, pictures, scope)
     val power = app.getSystemService(PowerManager::class.java)
     val hot = { power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE }
-    val tags = LibraryVisionBackfill(tagger, signatures, hot)
+    val tags = LibraryVisionBackfill(tagger, signatures, hot, motionReachable)
     val revision = signatureRevision(signatures.observeVisionChanges(), scope)
     val likeness = LibraryLikeness(signatures, tagger.ready, revision, { tagger.modelId }, tagger::remembered, { tagger.analyze(it) }, libraryScope)
     lateinit var descriptions: DescriptionIndex
@@ -122,6 +126,7 @@ fun <S> appPictures(
     return AppPictures(
         model, tagger, hashes, StillDrain(hot, reachable), tags, likeness, signatures.observeVisionProgress(model.id), signatures.observeLibraryChanges(),
         descriptionModel, descriptions, vectors.observeDescriptionProgress(descriptionModel.id), descriptionSearch,
+        signatures::previewRetryWait,
     )
 }
 
@@ -137,10 +142,10 @@ private class AppPictureSource(
     private val offlineCopy: suspend (PostId) -> Post?,
     private val resolvePost: suspend (PostId) -> Post?,
 ) : PictureSource {
-    override fun hasStill(post: Post): Boolean = postPreviewImageCandidate(post) != null
+    override fun hasStill(post: Post): Boolean = postStillImageCandidate(post) != null
 
     override suspend fun still(post: Post): Bitmap? =
-        offlineStill(post) ?: postPreviewImageCandidate(post)?.let { loadPreviewStill(context, it, PICTURE_INPUT_PX) }
+        offlineStill(post) ?: postStillImageCandidate(post)?.let { loadPreviewStill(context, it, PICTURE_INPUT_PX) }
 
     private suspend fun offlineStill(post: Post): Bitmap? = runCatchingPreservingCancellation {
         offlineCopy(post.id)?.let(::offlineStillFile)?.let { loadLocalStill(context, it, PICTURE_INPUT_PX) }
