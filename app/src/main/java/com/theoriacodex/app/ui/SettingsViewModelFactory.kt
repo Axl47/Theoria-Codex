@@ -15,7 +15,6 @@ internal fun settingsViewModelFactory(container: TheoriaAppContainer): ViewModel
             dependencies = SettingsOwnerDependencies(
                 settingsRepository = container.data.settingsRepository,
                 cacheRepository = container.data.cacheRepository,
-                uiRestoreRepository = container.data.uiRestoreRepository,
                 likesRepository = container.data.likesRepository,
                 codexRepository = container.data.codexRepository,
                 statisticsRepository = container.data.statisticsRepository,
