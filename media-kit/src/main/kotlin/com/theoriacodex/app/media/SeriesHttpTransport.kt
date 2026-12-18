@@ -37,6 +37,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.standingDownWhileHeld
+import com.theoriacodex.sources.http.isRateLimitHold
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -203,11 +205,12 @@ class SeriesHttpTransport(private val client: OkHttpClient, private val storage:
     } catch (large: BodyTooLarge) {
         throw large
     } catch (failure: IOException) {
+        if (failure.isRateLimitHold) throw HttpStatusException(HTTP_TOO_MANY_REQUESTS, request.url.toString())
         throw TransitFailed(failure)
     }
 
     private fun request(url: String, headers: Map<String, String>): Request = try {
-        mediaRequest(url, headers.filterKeys { !it.equals("Range", ignoreCase = true) })
+        mediaRequest(url, headers.filterKeys { !it.equals("Range", ignoreCase = true) }).newBuilder().standingDownWhileHeld().build()
     } catch (_: IllegalArgumentException) {
         throw UnsupportedAddress(url)
     }
@@ -330,3 +333,5 @@ private fun HlsMediaPlaylist.toModel(unsupportedKeys: Boolean): HlsMedia {
         gaps = segments.any { it.hasGapTag },
     )
 }
+
+private const val HTTP_TOO_MANY_REQUESTS = 429

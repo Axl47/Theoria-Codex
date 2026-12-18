@@ -1,5 +1,7 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.MediaTrack
@@ -156,6 +158,21 @@ class EpisodeDownloadsTest {
         assertEquals(2, harness.mediaCalls)
         assertEquals(ChapterDownload.Queued(null), harness.downloads.states(id).first()["/e1"])
         assertNull(harness.downloads.chapter(id, "/e1"))
+    }
+
+    @Test fun `an episode file answered 429, or a source that is rate limited, is asked once and the episode waits in the queue (ADR 0255)`() = runTest {
+        val limited = Harness(this)
+        limited.transport.answer = { url -> throw HttpStatusException(429, url) }
+        limited.streams = { listOf(fileStream("$HOST/1.mp4")) }
+        val held = Harness(this)
+        held.streams = { throw SourceAdapterException(SourceFailureReason.RATE_LIMITED, "held") }
+
+        assertEquals(DrainResult(downloaded = 0, retry = true), limited.drain())
+        assertEquals(DrainResult(downloaded = 0, retry = true), held.drain())
+
+        assertEquals(listOf("$HOST/1.mp4"), limited.transport.requests)
+        assertEquals(1, held.mediaCalls)
+        assertEquals(ChapterDownload.Queued(null), limited.downloads.states(id).first()["/e1"])
     }
 
     @Test fun `a mirror refused for good, still refused after re-resolving, or failing in transit gives way to the next stream that is saved, where the base held the episode (ADR 0255)`() = runTest {
