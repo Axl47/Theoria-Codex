@@ -20,6 +20,7 @@ import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
@@ -293,6 +294,52 @@ class SavedSearchesCodexViewModelTest {
 
             assertEquals(4, published.last().size)
             assertTrue(published.toString(), published.zipWithNext().all { (before, after) -> after.take(before.size) == before })
+        }
+    }
+
+    @Test fun `every copy of one file stays recorded under the card that shows it, from any source, page or search (ADR 0248)`() = runTest {
+        val file = { source: SourceKey, id: String -> testPost(source, id).copy(contentHash = "0123456789abcdef0123456789abcdef") }
+        val sources = listOf(SourceKey.PIXIV, SourceKey.AIBOORU).map { source -> adapter(source) { query, token ->
+            when {
+                query.includeTags.single() == "other" -> Page(listOf(file(source, "other")), null)
+                token == null -> Page(listOf(file(source, "first")), "2")
+                else -> Page(listOf(file(source, "later")), null)
+            }
+        } }
+        val multi = entry("multi", "tag").let { it.copy(search = it.search.copy(
+            query = query("tag", QueryMode.Unified), kind = RecentSearchKind.MULTI_SEARCH,
+            sources = listOf(SourceKey.AIBOORU, SourceKey.PIXIV),
+        )) }
+        withOwner(sources) { owner ->
+            owner.synchronize(listOf(multi, entry("other", "other")), AppSettings(), sources.map { it.sourceKey }.toSet())
+            advanceUntilIdle()
+            owner.loadMore()
+            advanceUntilIdle()
+
+            val state = owner.state.value
+            val card = state.posts.single().id
+            val loaded = listOf("first", "later").flatMap { id -> sources.map { PostId(it.sourceKey, id) } } + PostId(SourceKey.PIXIV, "other")
+            assertEquals(loaded.toSet() - card, state.copies[card])
+        }
+    }
+
+    @Test fun `an Animated Multi-Search keeps the animated copy of a file whose still copy it hides (ADR 0248)`() = runTest {
+        val file = "0123456789abcdef0123456789abcdef"
+        val sources = listOf(SourceKey.PIXIV, SourceKey.AIBOORU).map { source -> adapter(source) { _, _ ->
+            if (source == SourceKey.AIBOORU) Page(emptyList(), null) else Page(listOf(
+                testPost(source, "still").copy(contentHash = file),
+                testPost(source, "moving").copy(contentHash = file, canonicalTags = listOf("animated")),
+            ), null)
+        } }
+        val multi = entry("multi", "tag").let { it.copy(search = it.search.copy(
+            query = query("tag", QueryMode.Unified).copy(media = MediaFilter.ANIMATED), kind = RecentSearchKind.MULTI_SEARCH,
+            sources = listOf(SourceKey.AIBOORU, SourceKey.PIXIV),
+        )) }
+        withOwner(sources) { owner ->
+            owner.synchronize(listOf(multi), AppSettings(), sources.map { it.sourceKey }.toSet())
+            advanceUntilIdle()
+
+            assertEquals(listOf("moving"), owner.state.value.posts.map { it.id.sourcePostId })
         }
     }
 

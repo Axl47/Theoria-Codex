@@ -339,14 +339,16 @@ private fun ViewerNavigationEffects(
     val windowWidth = LocalWindowInfo.current.containerSize.width
     val episode = uiState.controls.episode
     val metered by rememberMediaNetworkMetered()
-    LaunchedEffect(posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, episode.streamLabel, episode.episodeStreams, metered) {
+    val currentUnits = uiState.currentPage?.let { viewerUnits(it, config.shownPageLayout(it, uiState.series, frame.isLandscape)) }
+    LaunchedEffect(currentUnits, posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, frame.isLandscape, episode.streamLabel, episode.episodeStreams, metered) {
         val targetKey = swipeLoadTarget?.let { target ->
             pages.getOrNull(target.postIndex)?.media?.getOrNull(target.mediaIndex)?.key
         }
         onAction(
-            viewerPrefetchAction(pages, uiState.currentMedia?.key, targetKey, episode, metered) { page ->
-                windowWidth.takeIf { config.readingModeOf(page, uiState.series) == GalleryReadingMode.VERTICAL }
-            },
+            viewerPrefetchAction(
+                pages, uiState.currentMedia?.key, targetKey, episode, metered,
+                pageLayout = { page -> config.shownPageLayout(page, uiState.series, frame.isLandscape) },
+            ) { page -> windowWidth.takeIf { config.readingModeOf(page, uiState.series) == GalleryReadingMode.VERTICAL } },
         )
     }
     LaunchedEffect(navigation.originalPosts.size, navigation.stripAnchorIndex, canLoadMoreFromSource, loadingMoreFromSource) {

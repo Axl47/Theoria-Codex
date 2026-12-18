@@ -504,7 +504,7 @@ class SeriesTabViewModelTest {
         var opened: Pair<SourceKey, String>? = null
         viewModel.openSource(first.key) { key, query -> opened = key to query }
         assertEquals(first.key to "reincarnation", opened)
-        val results = SeriesGenreViewModel(first.key, null, NothingStored, { listOf(first, second) }, query = "reincarnation", handover = handover)
+        val results = SeriesSourceResultsViewModel(first.key, null, NothingStored, { listOf(first, second) }, query = "reincarnation", handover = handover)
         advanceUntilIdle()
 
         val shown = results.state.value.results!!
@@ -529,12 +529,12 @@ class SeriesTabViewModelTest {
         advanceUntilIdle()
         viewModel.openSource(source.key) { _, _ -> }
 
-        val rebuilt = SeriesGenreViewModel(source.key, null, NothingStored, { listOf(source) }, query = "reincarnation", handover = SourceResultsHandover())
+        val rebuilt = SeriesSourceResultsViewModel(source.key, null, NothingStored, { listOf(source) }, query = "reincarnation", handover = SourceResultsHandover())
         advanceUntilIdle()
         assertEquals(2, source.searchedWith.size)
         assertTrue(rebuilt.state.value.results!!.source.listing is SeriesListing.Loaded)
 
-        SeriesGenreViewModel(source.key, null, NothingStored, { listOf(source) }, query = "other", handover = handover)
+        SeriesSourceResultsViewModel(source.key, null, NothingStored, { listOf(source) }, query = "other", handover = handover)
         advanceUntilIdle()
         assertEquals(3, source.searchedWith.size)
         assertEquals(null, handover.take(source.key, "reincarnation"))

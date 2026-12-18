@@ -391,8 +391,8 @@ class RoomCodexLikesRepository(
             val nowLiked = toggleLikeInside(normalized, post.id, tags)
             var automaticMembershipsAdded = 0
             val membershipChanged = if (nowLiked) {
-                val codex = ensureCodexInside(systemCodexId, systemCodexName)
-                val systemMembershipChanged = saveItem(codex.codexId, post, clock())
+                if (dao.codex(systemCodexId) == null) ensureCodexInside(systemCodexId, systemCodexName)
+                val systemMembershipChanged = saveItem(systemCodexId, post, clock())
                 val candidateIds = (eligibleAutomaticCodexIds - systemCodexId).sorted()
                 if (candidateIds.isNotEmpty()) {
                     dao.automaticTagsForCodices(candidateIds)
