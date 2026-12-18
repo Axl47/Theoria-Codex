@@ -124,7 +124,7 @@ class RoomCodexLikesRepository(
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
-    suspend fun likedProfileIds(): List<String> = database.withTransaction { dao.likedProfileIds() }
+    suspend fun likedProfileIds(): List<String> = withContext(Dispatchers.IO) { dao.likedProfileIds() }
 
     override suspend fun ensureCodex(codexId: String, name: String): Codex {
         return database.withTransaction { ensureCodexInside(codexId, name) }

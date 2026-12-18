@@ -2,12 +2,12 @@ package com.theoriacodex.app.codex
 
 import com.theoriacodex.app.post.FileMirrorIndex
 import com.theoriacodex.app.related.LikeToggleOutcome
-import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.ClearedLikesSnapshot
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexLikesTransactions
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -96,12 +96,12 @@ class LikesCodexSyncService constructor(
 }
 
 fun likesCodexIdForProfile(profileId: String): String {
-    return com.theoriacodex.data.repository.ProfileLibraryIds.likes(profileId)
+    return ProfileLibraryIds.likes(profileId)
 }
 
 fun profileScopedCodexId(
     profileId: String,
     uniqueId: String = UUID.randomUUID().toString(),
-): String = com.theoriacodex.data.repository.ProfileLibraryIds.codex(profileId, uniqueId)
+): String = ProfileLibraryIds.codex(profileId, uniqueId)
 
-internal const val LIKES_CODEX_ID_PREFIX = com.theoriacodex.data.repository.ProfileLibraryIds.LIKES_PREFIX
+internal const val LIKES_CODEX_ID_PREFIX = ProfileLibraryIds.LIKES_PREFIX

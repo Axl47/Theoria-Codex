@@ -10,6 +10,7 @@ import com.theoriacodex.data.repository.BackupLibrary
 import com.theoriacodex.data.repository.DATASTORE_SETTINGS_FILE_NAME
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.data.storage.closeDataStores
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -62,14 +63,17 @@ class StrandedProfileStartupTest {
                 context, cookies, AppHttpClients(cookies.cookieJar), HostOutageTracker(), MutableStateFlow(false),
             )
 
-            withTimeout(30_000) { container.awaitDurableStores() }
+            try {
+                withTimeout(30_000) { container.awaitDurableStores() }
 
-            val profiles = container.data.settingsRepository.observeSettings().first().recommendationProfiles
-            assertEquals(listOf("profile-main", "profile-alt", "second", "third"), profiles.map { it.profileId })
-            assertEquals(listOf("Art", "Recovered profile"), profiles.drop(2).map { it.name })
-            assertEquals("Kept", container.data.codexRepository.observeCodices().first()
-                .single { it.codexId == ProfileLibraryIds.codex("second", "a") }.name)
-            container.workflows.profileBackup.export(includeRecents = true)
-            Unit
+                val profiles = container.data.settingsRepository.observeSettings().first().recommendationProfiles
+                assertEquals(listOf("profile-main", "profile-alt", "second", "third"), profiles.map { it.profileId })
+                assertEquals(listOf("Art", "Recovered profile"), profiles.drop(2).map { it.name })
+                assertEquals("Kept", container.data.codexRepository.observeCodices().first()
+                    .single { it.codexId == ProfileLibraryIds.codex("second", "a") }.name)
+                container.workflows.profileBackup.export(includeRecents = true)
+            } finally {
+                container.applicationScope.closeDataStores()
+            }
         }
 }
