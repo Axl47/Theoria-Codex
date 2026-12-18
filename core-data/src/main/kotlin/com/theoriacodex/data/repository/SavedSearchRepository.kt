@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.serializer
 
 const val MAX_SAVED_SEARCHES = 200
 const val MAX_SAVED_SEARCH_NAME_LENGTH = 80
@@ -35,7 +36,7 @@ data class SavedSearchEntry(
 fun RecentSearchEntry.replaysAs(other: RecentSearchEntry): Boolean = replayIdentity() == other.replayIdentity()
 
 fun RecentSearchEntry.replayKey(): String = replayIdentity().let { identity ->
-    val query = DurableJson.encodeToString(QueryStorageRecord.serializer(), QueryStorageCodec.encode(identity.query))
+    val query = DurableJson.encodeToString(serializer<QueryStorageRecord>(), QueryStorageCodec.encode(identity.query))
     "${identity.kind.name}|${identity.sources.joinToString(",", transform = SourceKey::id)}|$query".toByteArray().sha256()
 }
 

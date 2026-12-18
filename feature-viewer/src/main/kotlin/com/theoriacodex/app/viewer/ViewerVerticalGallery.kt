@@ -373,19 +373,10 @@ private fun VerticalGalleryPage(
     val media = pageState.media[index]
     val key = ViewerMediaKey(post.id, index)
     val generation = media.loadGeneration
-    var painted by remember(key, generation, media.ref) { mutableStateOf(false) }
-    var failed by remember(key, generation, media.ref) { mutableStateOf<String?>(null) }
-    var attempt by remember(key, generation, media.ref) { mutableIntStateOf(0) }
-    var sharpSource by remember(key, generation, media.ref, attempt) { mutableStateOf<ViewerSharpSource?>(null) }
-    val events = remember(key, generation, media.ref) {
-        viewerRendererEvents(
-            session = null, key = key, generation = generation, onAction = {}, onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
-        ).copy(onReady = { painted = true; failed = null }, onError = { failed = it })
-    }
-    LaunchedEffect(active, painted, failed, generation) {
-        if (!active) return@LaunchedEffect
-        val selected = selectedEvents(key, generation)
-        if (painted) selected.onReady() else failed?.let(selected.onError)
+    val load = remember(key, generation, media.ref) { VerticalPageLoad(key, generation) }
+    var sharpSource by remember(load, load.attempt) { mutableStateOf<ViewerSharpSource?>(null) }
+    LaunchedEffect(load, active, load.painted, load.failed) {
+        if (active) load.report(selectedEvents(key, generation))
     }
     Box(
         Modifier.fillMaxWidth()
@@ -400,12 +391,12 @@ private fun VerticalGalleryPage(
             },
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(shape), contentAlignment = Alignment.Center) {
-            key(attempt) {
+            key(load.attempt) {
                 ViewerImageRenderer(
                     post = post, media = media.ref, key = key, animated = false,
                     modifier = Modifier.fillMaxSize(), mediaModifier = Modifier,
                     controls = VERTICAL_PAGE_CONTROLS.copy(loadGeneration = generation),
-                    events = events, imageSession = imageSession,
+                    events = load.events, imageSession = imageSession,
                     onImageRecovery = onRequestMediaRecovery?.let { recovery -> recovery::ask },
                     onPainted = { size, result ->
                         sharpSource = viewerSharpSource(result)
@@ -416,9 +407,9 @@ private fun VerticalGalleryPage(
                 )
             }
             sharpSource?.takeIf { current }?.let { ViewerSharpLayer(it, gallery.list, index, Modifier.fillMaxSize()) }
-            (sharedError ?: failed?.let { ViewerMediaError.Recoverable(key, it) })?.let { error ->
+            (sharedError ?: load.failed?.let { ViewerMediaError.Recoverable(key, it) })?.let { error ->
                 Box(Modifier.onVisiblePart(gallery.list, index)) {
-                    ViewerMediaErrorOverlay(error) { if (sharedError != null) onRetry() else { failed = null; attempt += 1 } }
+                    ViewerMediaErrorOverlay(error) { if (sharedError != null) onRetry() else load.retry() }
                 }
             }
         }
@@ -527,3 +518,34 @@ private const val MAX_ZOOM = 4f
 private const val DOUBLE_TAP_ZOOM = 2f
 
 private val STATUS_EDGE_MARGIN = 24.dp
+
+private enum class ViewerPaint { OWN_MEDIA, PREVIEW_FALLBACK }
+
+private class VerticalPageLoad(key: ViewerMediaKey, generation: Long) {
+    var painted by mutableStateOf<ViewerPaint?>(null)
+        private set
+    var failed by mutableStateOf<String?>(null)
+        private set
+    var attempt by mutableIntStateOf(0)
+        private set
+    val events = viewerRendererEvents(
+        session = null, key = key, generation = generation, onAction = {}, onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
+    ).copy(
+        onReady = { painted = ViewerPaint.OWN_MEDIA; failed = null },
+        onPreviewFallbackReady = { painted = ViewerPaint.PREVIEW_FALLBACK; failed = null },
+        onError = { failed = it },
+    )
+
+    fun report(selected: ViewerRendererEvents) {
+        when (painted) {
+            ViewerPaint.OWN_MEDIA -> selected.onReady()
+            ViewerPaint.PREVIEW_FALLBACK -> selected.onPreviewFallbackReady()
+            null -> failed?.let(selected.onError)
+        }
+    }
+
+    fun retry() {
+        failed = null
+        attempt += 1
+    }
+}
