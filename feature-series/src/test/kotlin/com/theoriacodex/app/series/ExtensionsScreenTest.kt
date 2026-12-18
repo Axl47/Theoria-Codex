@@ -167,7 +167,7 @@ class ExtensionsScreenTest {
         compose.onNodeWithText("Spanish one").assertExists()
     }
 
-    @Test fun `saved languages show while extensions are still loading, beside the device's (ADR 0301)`() {
+    @Test fun `saved languages show while extensions are still loading, beside the device's (ADR 0310)`() {
         val device = Device(loading = CompletableDeferred()).apply { saved = setOf("es") }
         show(FakeRepos(), device)
 
@@ -177,7 +177,7 @@ class ExtensionsScreenTest {
         compose.onNode(hasText("Spanish") and isToggleable()).assertIsOn()
     }
 
-    @Test fun `a language ticked in the dialog stays ticked when a slow repo listing adds another (ADR 0301)`() {
+    @Test fun `a language ticked in the dialog stays ticked when a slow repo listing adds another (ADR 0310)`() {
         val english = RepoExtension("https://repo.example", "en.pkg", "English one", listOf("en"), "1.0", SeriesKind.MANGA, RepoExtension.Status.AVAILABLE)
         val offered = mutableListOf(english, english.copy(packageName = "es.pkg", languages = listOf("es")))
         val device = Device()

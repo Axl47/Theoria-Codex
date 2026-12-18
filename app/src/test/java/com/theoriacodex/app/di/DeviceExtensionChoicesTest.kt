@@ -32,7 +32,7 @@ class DeviceExtensionChoicesTest {
         assertEquals(ExtensionChoices(mapOf("extension.b" to "cd34"), mapOf("extension.b" to setOf("en"))), reopened.choices())
     }
 
-    @Test fun `a file written before reading languages were saved keeps every choice and reads none (ADR 0301)`() = runTest {
+    @Test fun `a file written before reading languages were saved keeps every choice and reads none (ADR 0310)`() = runTest {
         val file = File(folder.root, "extension_choices.json")
         file.writeText(
             """{"trusted":{"extension.b":"cd34"},"languages":{"extension.b":["en"]},"owners":{"custom_mihon_1":"extension.b"},""" +

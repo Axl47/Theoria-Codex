@@ -29,7 +29,7 @@ class ExtensionRegistryLanguagesTest {
     )
 
     @Test
-    fun `saved reading languages decide what a newly turned on extension offers and leave the installed ones alone (ADR 0301)`() = runBlocking {
+    fun `saved reading languages decide what a newly turned on extension offers and leave the installed ones alone (ADR 0310)`() = runBlocking {
         onDevice = listOf(extension("a", signer = "key-1"), extension("b", signer = "key-1"))
         sourcesOf = {
             val first = if (it.packageName == "a") 1L else 4L
@@ -50,7 +50,7 @@ class ExtensionRegistryLanguagesTest {
     }
 
     @Test
-    fun `every copy of an extension that is on keeps its languages, and one turned off starts from the new set (ADR 0301)`() = runBlocking {
+    fun `every copy of an extension that is on keeps its languages, and one turned off starts from the new set (ADR 0310)`() = runBlocking {
         val installed = extension("a", signer = "key-1")
         val file = extension("a", signer = "key-1", apk = "/debug/a.apk", origin = ExtensionOrigin.FILE)
         onDevice = listOf(installed, file, extension("b", signer = "key-1"))
@@ -73,7 +73,7 @@ class ExtensionRegistryLanguagesTest {
     }
 
     @Test
-    fun `an extension that fails to load while the languages are saved keeps the ones it had (ADR 0301)`() = runBlocking {
+    fun `an extension that fails to load while the languages are saved keeps the ones it had (ADR 0310)`() = runBlocking {
         onDevice = listOf(extension("a", signer = "key-1"))
         sourcesOf = { error("Broken") }
         registry.setOn("/a.apk", "key-1", true)
