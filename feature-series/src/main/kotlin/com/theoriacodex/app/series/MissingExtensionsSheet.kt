@@ -172,9 +172,9 @@ private fun MissingGroups(
 
 @Composable
 private fun UnlistedGroup(unlisted: List<Series>, sourceNames: Map<SourceKey, String>, title: String, actions: TitleActions) {
-    val sites = unlisted.groupBy { unlistedGroupName(it, sourceNames) }
-    val named = sites.mapNotNull { (name, series) -> name?.let { it to series } }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.first })
-    val unnamed = sites[null].orEmpty()
+    val groups = unlisted.groupBy { unlistedGroupName(it, sourceNames)?.lowercase() }
+    val named = groups.mapNotNull { (key, series) -> key?.let { unlistedGroupName(series.first(), sourceNames).orEmpty() to series } }.sortedBy { it.first.lowercase() }
+    val unnamed = groups[null].orEmpty()
     if (named.isEmpty()) {
         SettingsGroup(title) { unnamed.forEach { FollowedTitleRow(it, nested = false, actions) } }
         return

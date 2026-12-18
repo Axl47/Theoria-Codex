@@ -263,7 +263,7 @@ class ExtensionRegistry(
                 } else {
                     return@map listing
                 }
-                code.sources.forEach { named[it.key.id] = it.name.trim() }
+                code.sources.forEach { source -> source.name.trim().takeIf { it.isNotEmpty() }?.let { named.putIfAbsent(source.key.id, it) } }
                 val languages = code.sources.map { it.language }.distinct()
                 val chosen = choices.languagesFor(extension.packageName, languages, device)
                 val activeSources = code.sources.filter { it.language in chosen && taken.add(it.key) }

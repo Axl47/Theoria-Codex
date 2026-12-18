@@ -2,6 +2,7 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.data.storage.deleteOrphanedTempFilesOnce
 import com.theoriacodex.data.storage.deleteRegularFiles
@@ -98,6 +99,7 @@ class ProfileBackupService(
             }
         }
         runCatchingPreservingCancellation { learnSourceNames(backup.sourceNames) }
+            .onFailure { Diagnostics.report("series", "Source names from an imported backup could not be kept", it) }
         val imported = backup.importPreview()
         val repos = extensionRepos?.takeIf { backup.repos.isNotEmpty() } ?: return@withContext SeriesImportResult(imported)
         val added = runCatchingPreservingCancellation { repos.restoreFromBackup(backup.repos) }
