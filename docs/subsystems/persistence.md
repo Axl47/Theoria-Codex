@@ -66,6 +66,7 @@ read back, recovered and carried between installs.
   [0012](../adr/0012-room-explicit-migrations.md)
 - A post is stored once; a like commits together with its system-Codex membership, and an unlike leaves no stale
   item. [0016](../adr/0016-shared-post-storage.md)
+- A Like's row holds every tag its post's stored copy teaches. [0349](../adr/0349-like-rows-hold-their-posts-tags.md)
 - A removal that offers Undo never deletes the post row, which carries its picture analysis. What such a removal
   leaves unreferenced goes at a later launch, after the first frame. [0016](../adr/0016-shared-post-storage.md)
 - `SharedPosts` is the only writer of post rows and writes sparsely: an absent field never erases stored data, and a

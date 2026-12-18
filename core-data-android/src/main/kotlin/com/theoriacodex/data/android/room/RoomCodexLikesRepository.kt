@@ -87,7 +87,7 @@ class RoomCodexLikesRepository(
             restoreItems(snapshot.items, snapshot.posts)
             snapshot.likes.forEach { like ->
                 check(request.targetId == ProfileLibraryIds.likes(request.profileId) && like.profileId == request.profileId)
-                dao.insertLike(like.toEntity())
+                sharedPosts.insertLike(like.toEntity())
             }
         }
     }
@@ -462,7 +462,7 @@ class RoomCodexLikesRepository(
             val postsById = snapshot.posts.associateBy(Post::id)
             snapshot.likes.forEach { like ->
                 postsById[like.postId]?.let(sharedPosts::restore)
-                dao.insertLike(like.toEntity())
+                sharedPosts.insertLike(like.toEntity())
             }
         }
     }
@@ -533,7 +533,7 @@ class RoomCodexLikesRepository(
             dao.deleteLike(normalizedProfileId, postId.source.id, postId.sourcePostId)
             return false
         }
-        dao.insertLike(
+        sharedPosts.insertLike(
             LikedPostEntity(
                 normalizedProfileId,
                 postId.source.id,

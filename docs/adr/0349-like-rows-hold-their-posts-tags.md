@@ -1,0 +1,28 @@
+# 0349. A Like's row holds every tag its post's stored copy teaches
+
+Status: Accepted
+
+## Context
+
+Likes saved before full training tags ([0088](0088-training-tags.md)) kept only 20 tags. So that For You still learns from every tag, `keptTagEvidence` merges each Like with its post's stored Library copy on every rebuild, and `shareTagAffinityInputs` observes the Likes collection to do it. Every Like or Save then decodes the liked posts' stored payloads again (#331).
+
+## Decision
+
+- Every write that can leave a Like short of its post's stored tags adds them to the row (`liked_posts.tags_json`), in the same transaction: making a Like, restoring Likes (a Likes clear's Undo, a Codex cleaning's Undo, a backup merge), and each change to a liked post's stored copy. All of these go through `SharedPosts`, the only writer of post rows (`insertLike`, `teachLikes`).
+- The row learns `tasteTags`, which is what `trainingTagsFor` returns, so the row holds the same tags the read-time merge computes. It keeps its own tags first and drops only case repeats (`normalizeLikedTags`), so `blue_hair` and `blue hair` both stay.
+- Rows written before this change stay short until a one-time backfill rewrites them. Until that backfill has finished, For You keeps merging stored copies when it reads.
+
+## Consequences
+
+A Like row only gains tags: a stored copy that later loses a tag leaves it in the row, and the read-time merge already counted it as well. A post write checks the post's Like rows through their `(source, source_post_id)` index and rewrites only rows that gain a tag. A Like that comes back through a restore gets the stored copy's tags even if its snapshot was short.
+
+## Applies to
+
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/SharedPosts.kt`: `insertLike`, `teachLikes`, `insertIfMissing`, `merge`
+- `core-data-android/src/main/java/com/theoriacodex/data/android/room/CodexLikesDao.java`: `likesOfPost`, `updateLikeTags`
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomCodexLikesRepository.kt`: `toggleLikeInside`, `restoreClearedLikes`, `restoreCleanedCodex`
+- `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomProfileBackupStore.kt`: `merge`
+
+## Guarded by
+
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLikeTagsTest.kt`: `a Like keeps every tag of the post's stored copy, each spelling kept (ADR 0349)`, `a liked post's stored copy gaining tags teaches its Like (ADR 0349)`, `undoing a Likes clear brings a short legacy Like back with its stored copy's tags (ADR 0349)`

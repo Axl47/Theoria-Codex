@@ -220,6 +220,13 @@ public interface CodexLikesDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     long insertLike(LikedPostEntity entity);
 
+    @Query("SELECT * FROM liked_posts WHERE source = :source AND source_post_id = :sourcePostId")
+    List<LikedPostEntity> likesOfPost(String source, String sourcePostId);
+
+    @Query("UPDATE liked_posts SET tags_json = :tagsJson WHERE profile_id = :profileId "
+            + "AND source = :source AND source_post_id = :sourcePostId")
+    int updateLikeTags(String profileId, String source, String sourcePostId, String tagsJson);
+
     @Query("DELETE FROM liked_posts WHERE profile_id = :profileId "
             + "AND source = :source AND source_post_id = :sourcePostId")
     int deleteLike(String profileId, String source, String sourcePostId);

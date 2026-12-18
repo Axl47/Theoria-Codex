@@ -1,8 +1,10 @@
 package com.theoriacodex.data.android.room
 
+import com.theoriacodex.data.repository.CodexLikesPolicy
 import com.theoriacodex.data.repository.mergeSparsePost
 import com.theoriacodex.data.storage.PostStorageCodec
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.tags.tasteTags
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
@@ -19,7 +21,14 @@ internal class SharedPosts(database: TheoriaRoomDatabase) {
 
     fun insertIfMissing(post: Post): Boolean {
         journal.record(post.id.source.id, post.id.sourcePostId)
-        return dao.insertPost(PostEntity(post.id.source.id, post.id.sourcePostId, LocalPostPayloadCodec.encode(post))) != -1L
+        val inserted = dao.insertPost(PostEntity(post.id.source.id, post.id.sourcePostId, LocalPostPayloadCodec.encode(post))) != -1L
+        if (inserted) teachLikes(post)
+        return inserted
+    }
+
+    fun insertLike(like: LikedPostEntity) {
+        dao.insertLike(like)
+        dao.post(like.source, like.sourcePostId)?.let { teachLikes(LocalPostPayloadCodec.decode(it)) }
     }
 
     fun keepForUndo(postIds: List<Pair<String, String>>) {
@@ -44,13 +53,25 @@ internal class SharedPosts(database: TheoriaRoomDatabase) {
         }
         val existing = LocalPostPayloadCodec.decode(current)
         val merged = PostStorageCodec.encode(combine(existing))
-        if (PostStorageCodec.decode(merged) != existing) {
+        val stored = PostStorageCodec.decode(merged)
+        if (stored != existing) {
             journal.record(source, sourcePostId)
             check(dao.updatePostPayload(source, sourcePostId, LocalPostPayloadCodec.encode(merged)) == 1) {
                 "Shared Post disappeared while updating $source:$sourcePostId"
             }
+            stored?.let(::teachLikes)
         }
         return false
+    }
+
+    private fun teachLikes(post: Post) {
+        val tags = tasteTags(post)
+        if (tags.isEmpty()) return
+        dao.likesOfPost(post.id.source.id, post.id.sourcePostId).forEach { like ->
+            val kept = LikedTagsCodec.decode(like.tagsJson)
+            val learned = CodexLikesPolicy.normalizeLikedTags(kept + tags)
+            if (learned != kept) dao.updateLikeTags(like.profileId, like.source, like.sourcePostId, LikedTagsCodec.encode(learned))
+        }
     }
 
     private companion object {

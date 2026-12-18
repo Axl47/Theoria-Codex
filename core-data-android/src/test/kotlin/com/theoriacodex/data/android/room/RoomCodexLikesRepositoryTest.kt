@@ -175,7 +175,7 @@ class RoomCodexLikesRepositoryTest {
                 tags = listOf(" Tag ", "tag", "Other"),
             ).nowLiked
         )
-        assertEquals(listOf("Tag", "Other"), repository.observeLikes("profile-main").first().single().tags)
+        assertEquals(listOf("Tag", "Other", "landscape"), repository.observeLikes("profile-main").first().single().tags)
         assertEquals(listOf(post), repository.observeCodexPosts("system_likes_codex", CodexSortMode.NEWEST_SAVED).first())
 
         assertFalse(

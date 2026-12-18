@@ -98,7 +98,7 @@ class RoomProfileBackupStore(
                 }
                 dao.insertCodexItem(CodexItemEntity(systemCodexId, like.postId.source.id,
                     like.postId.sourcePostId, like.likedAtEpochMs))
-                dao.insertLike(like.toEntity())
+                sharedPosts.insertLike(like.toEntity())
             }
             mergeRecents(library)
             library.shelves.forEach(::shelfId)
