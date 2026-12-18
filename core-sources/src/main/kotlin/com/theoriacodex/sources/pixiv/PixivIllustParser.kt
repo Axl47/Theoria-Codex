@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.pixiv
 
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -17,6 +16,7 @@ import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.media.inferMimeFromUrl
 import com.theoriacodex.sources.common.objects
 import java.time.Instant
+import kotlinx.serialization.json.JsonObject
 
 internal fun JsonObject.pixivIllusts(): List<Post> =
     objects("illusts").mapNotNull(::parsePixivIllust)

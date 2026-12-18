@@ -98,3 +98,12 @@ dependencies {
     testFixturesImplementation(platform(libs.androidx.compose.bom))
     testFixturesImplementation(libs.androidx.compose.ui)
 }
+
+tasks.withType<Test>().configureEach {
+    // DurationRouteAcquisitionTest reads this from :app.
+    inputs.file(rootProject.layout.projectDirectory.file("app/src/benchmarkRelease/res/raw/benchmark_loop.mp4"))
+        .withPropertyName("benchmarkLoop")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    // Host tests also read the device tests' clips.
+    inputs.dir("src/androidTest/assets").withPropertyName("deviceTestAssets").withPathSensitivity(PathSensitivity.RELATIVE)
+}

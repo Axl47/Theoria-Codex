@@ -2,6 +2,7 @@ package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
+import com.theoriacodex.app.media.tinyDelayGif
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
 import java.io.File
 import java.lang.management.ManagementFactory
@@ -111,6 +112,31 @@ class MediaSpoolDiscardTest {
         assertSame(replacement, spool.audit().entries[request.key])
         assertArrayEquals(repaired, requireNotNull(spool.audit().entries[request.key]?.finalFile?.value).readBytes())
         assertEquals(3, host.wholeRequests)
+    }
+
+    @Test
+    fun `a download that fails after the last byte of its GIF stays readable for its open reader while the next open replaces it (ADR 0237)`() = spoolTest {
+        val trailed = tinyDelayGif().bytes
+        val host = ScriptedMediaHost(trailed + ByteArray(SMALL), acceptsRanges = false).apply { truncateAt = trailed.size }
+        val directory = temporary.newFolder()
+        val spool = spool(host, directory)
+
+        val (part, replacement) = spool.open(request, AdmissionRole.ACTIVE) { lease ->
+            assertTrue(runCatching { lease.awaitComplete() }.exceptionOrNull() is SpoolFailure)
+            assertEquals(trailed.size.toLong(), lease.view.contiguousPrefix)
+            host.bytes = repaired
+            host.truncateAt = null
+            val next = spool.open(request, AdmissionRole.ACTIVE) { next ->
+                assertEquals(SpoolOrigin.STARTED, next.origin)
+                next.awaitComplete()
+            }
+            assertArrayEquals(repaired, next.readBytes())
+            assertArrayEquals(trailed, ByteArray(trailed.size).also { lease.read(lease.view, 0, it) })
+            lease.entry.part(lease.view.transferId) to next
+        }
+
+        until { !part.exists() }
+        assertEquals(listOf(replacement.name), directory.list().orEmpty().toList())
     }
 
     @Test

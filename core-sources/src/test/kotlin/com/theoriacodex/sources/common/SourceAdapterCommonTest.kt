@@ -1,12 +1,12 @@
 package com.theoriacodex.sources.common
 
-import com.google.gson.Gson
-import com.google.gson.JsonArray
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.sources.http.SourceHttpResponse
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -16,7 +16,7 @@ import org.junit.Test
 class SourceAdapterCommonTest {
     @Test
     fun `flexible duration parser supports seconds milliseconds and clock strings`() {
-        val obj = Gson().fromJson(
+        val obj = Json.parseToJsonElement(
             """
             {
               "seconds": "10",
@@ -27,8 +27,7 @@ class SourceAdapterCommonTest {
               "ambiguousClock": "0:10"
             }
             """.trimIndent(),
-            JsonObject::class.java,
-        )
+        ).jsonObject
 
         assertEquals(10_000L, obj.durationFieldMs("seconds", multiplier = 1_000L))
         assertEquals(65_000L, obj.durationFieldMs("clock", multiplier = 1_000L))
@@ -42,7 +41,7 @@ class SourceAdapterCommonTest {
     @Test
     fun `json helpers turn malformed payloads into typed parse failures`() {
         val failure = runCatching {
-            parseJsonObject("not-json", Gson(), "Example")
+            parseJsonObject("not-json", "Example")
         }.exceptionOrNull()
 
         assertTrue(failure is SourceAdapterException)
@@ -74,7 +73,7 @@ class SourceAdapterCommonTest {
 
     @Test
     fun `safe json accessors tolerate nulls wrong shapes and numeric strings`() {
-        val root = Gson().fromJson(
+        val root = Json.parseToJsonElement(
             """
             {
               "id": "42",
@@ -87,8 +86,7 @@ class SourceAdapterCommonTest {
               "wrong": []
             }
             """.trimIndent(),
-            JsonObject::class.java,
-        )
+        ).jsonObject
 
         assertEquals("42", root.get("id").asStringOrNull())
         assertEquals(42L, root.get("id").asLongOrNull())
@@ -97,15 +95,15 @@ class SourceAdapterCommonTest {
         assertEquals(false, root.get("disabled").asBooleanOrNull())
         assertNull(root.get("unknown").asBooleanOrNull())
         assertEquals("example", root.optionalJsonObject("nested")?.get("name").asStringOrNull())
-        assertEquals(1, root.optionalJsonArray("items")?.size())
+        assertEquals(1, root.optionalJsonArray("items")?.size)
         assertNull(root.optionalJsonObject("wrong"))
         assertNull(root.get("items").asLongOrNull())
-        assertEquals(emptyList<JsonElement>(), (null as JsonArray?).elementsOrEmpty())
+        assertEquals(emptyList<JsonObject>(), (null as JsonArray?).objects())
     }
 
     @Test
     fun `duration helpers reject non-finite and overflowed values`() {
-        val root = Gson().fromJson(
+        val root = Json.parseToJsonElement(
             """
             {
               "infiniteNumber": 1e309,
@@ -114,8 +112,7 @@ class SourceAdapterCommonTest {
               "overflowedSeconds": "1e309"
             }
             """.trimIndent(),
-            JsonObject::class.java,
-        )
+        ).jsonObject
 
         assertNull(root.durationFieldMs("infiniteNumber", multiplier = 1_000L))
         assertNull(root.durationFieldMs("infiniteString", multiplier = 1_000L))
@@ -127,12 +124,11 @@ class SourceAdapterCommonTest {
 
     @Test
     fun `object list accepts direct arrays and named envelopes`() {
-        val gson = Gson()
-        val direct = gson.fromJson("""[{"id":1},null,"skip"]""", JsonElement::class.java)
-        val enveloped = gson.fromJson("""{"post":{"id":2}}""", JsonElement::class.java)
+        val direct = Json.parseToJsonElement("""[{"id":1},null,"skip"]""")
+        val enveloped = Json.parseToJsonElement("""{"post":{"id":2}}""")
 
-        assertEquals(listOf(1), direct.objectList("post").mapNotNull { it.get("id").asIntOrNull() })
-        assertEquals(listOf(2), enveloped.objectList("post").mapNotNull { it.get("id").asIntOrNull() })
+        assertEquals(listOf(1), direct.objectList("post").mapNotNull { it["id"].asIntOrNull() })
+        assertEquals(listOf(2), enveloped.objectList("post").mapNotNull { it["id"].asIntOrNull() })
     }
 
     @Test

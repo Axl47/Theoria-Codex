@@ -172,7 +172,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   the archive's 429 and 5xx. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
 - A cached ugoira archive is discarded only on proof its bytes are bad, offline archives are never touched, and display
   frames decode to hardware bitmaps. [0112](../adr/0112-pixiv-ugoira-playback.md)
-- An MP4 export converts each ugoira frame once and holds it by repeats. [0300](../adr/0300-ugoira-mp4-export.md)
+- Ugoira exports decode and convert one frame at a time and publish only after MP4 finalization. [0300](../adr/0300-ugoira-mp4-export.md)
 - Viewer images decode to hardware bitmaps, and a tall page is bounded by the GPU's largest texture edge and 64 MiB.
   [0120](../adr/0120-viewer-image-decoding.md)
 
@@ -198,14 +198,14 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Lock order: the spool's state lock, then its admission-transfer map, then admission's own lock. An entry's own lock
   never nests with the state lock. A lease follows its role on the unconfined dispatcher, so a role change reaches
   admission inside the batch that made it.
-- The GIF frame index runs on the IO dispatcher and the decoder only on the Viewer's GIF render thread; the diagnostics
+- The GIF frame index runs on the IO dispatcher and each GIF's decoder only on that GIF's own decode lane; the diagnostics
   log writes, reads and clears on one thread.
 - Speculative video transfers run in the infrastructure's scope and end with the demand for them; the newest grid on
   screen decides what they fetch. `ViewerLoadControl` state lives on its player's playback thread.
 
 ## Saved data
 
-- Disposable and never backed up: Coil's image cache (512 MB), the shared video cache, the GIF spool (128 MiB, 64
+- Disposable and never backed up: Coil's image cache (512 MB), the shared video cache, the GIF spool (512 MiB, 256
   files, reused for a day) and the ugoira spool (512 MiB, 128 files) with its frame lists. A clear loses only downloads.
 - Spool part files are named by key, entry generation and transfer; a doomed file's modification time is set to 0 so no
   later run adopts it.
