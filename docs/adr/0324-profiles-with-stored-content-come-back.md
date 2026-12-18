@@ -1,4 +1,4 @@
-# 0324. A profile that still owns Codices or likes is recreated at startup
+# 0324. A profile that still owns Codices or likes is recreated at startup, under the name its Likes Codex records
 
 Status: Accepted
 
@@ -17,6 +17,12 @@ else "Recovered profile". Its statistics, keyed by that id, show again. The step
 after a recovery, so an install that lost its settings on an earlier version is repaired too. It costs two
 small queries, and a failure is reported rather than blocking startup.
 
+The same step gives a default profile that still has its default name the name its Likes Codex records. Only a
+reset leaves the two apart: only the active profile can be renamed, and its Likes Codex is renamed with it. The
+app shows nothing before startup finishes, so making the profile active, which renames its Likes Codex after the
+profile, can no longer replace the recorded name with the default one. A bare "Likes" records no name, since a
+restored like creates its Likes Codex under it.
+
 ## Consequences
 
 Nothing is moved or rewritten; the person renames or deletes the recovered profile as any other. What only the
@@ -24,10 +30,17 @@ settings file held (favorite tags, hidden tags, follows, and any name no Likes C
 profile whose deletion left a Codex behind would return instead of staying hidden. Restoring an older backup
 keeps the recovered name, as a restore never renames a profile that exists.
 
+A profile that kept only statistics stays hidden. Statistics are recorded for the active profile, and making a
+profile active creates its Likes Codex, which cannot be deleted, so only a failure to create it leaves statistics
+alone. Statistics alone are also not proof of a profile: those under `profile-main` with no Main profile are
+legacy statistics that startup gives to the first profile (`claimOrphanedMainLegacyStatistics`).
+
 ## Guarded by
 
 - `app/src/test/java/com/theoriacodex/app/di/StrandedProfileStartupTest.kt`: `profiles lost with a corrupt settings file come back with their Codices and likes (ADR 0324)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/StrandedProfilesTest.kt`: `recovered names never repeat and ignore a suffixed Likes name (ADR 0324)`
+- `app/src/test/java/com/theoriacodex/app/di/StrandedProfileStartupTest.kt`: `renamed default profiles come back under the names their Likes Codices record (ADR 0324)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/StrandedProfilesTest.kt`: `a default profile under its default name takes the name its Likes Codex records (ADR 0324)`, `a name the settings hold is kept over a Likes Codex that disagrees (ADR 0324)`
 
 ## Applies to
 

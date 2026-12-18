@@ -8,6 +8,7 @@ import com.theoriacodex.data.android.room.RoomProfileBackupStore
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.repository.BackupLibrary
 import com.theoriacodex.data.repository.DATASTORE_SETTINGS_FILE_NAME
+import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.storage.closeDataStores
@@ -72,6 +73,43 @@ class StrandedProfileStartupTest {
                 assertEquals("Kept", container.data.codexRepository.observeCodices().first()
                     .single { it.codexId == ProfileLibraryIds.codex("second", "a") }.name)
                 container.workflows.profileBackup.export(includeRecents = true)
+            } finally {
+                container.applicationScope.closeDataStores()
+            }
+        }
+
+    @Test
+    fun `renamed default profiles come back under the names their Likes Codices record (ADR 0324)`(): Unit =
+        runBlocking(Dispatchers.IO) {
+            val context = RuntimeEnvironment.getApplication()
+            File(context.filesDir, "theoria_codex/$DATASTORE_SETTINGS_FILE_NAME").apply {
+                parentFile!!.mkdirs()
+                writeText("{not json")
+            }
+            val database = TheoriaRoomDatabase.create(context)
+            try {
+                RoomProfileBackupStore(database).merge(BackupLibrary(
+                    listOf(
+                        Codex(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID), "Likes (Me)", 0),
+                        Codex(ProfileLibraryIds.likes("profile-alt"), "Likes (Art)", 0),
+                    ), emptyList(), emptyList(), emptyList(),
+                ))
+            } finally {
+                database.close()
+            }
+            val cookies = SiteCookieBridge(AndroidBrowserCookieStore)
+            val container = DefaultTheoriaAppContainer(
+                context, cookies, AppHttpClients(cookies.cookieJar), HostOutageTracker(), MutableStateFlow(false),
+            )
+
+            try {
+                withTimeout(30_000) { container.awaitDurableStores() }
+                val profiles = container.data.settingsRepository.observeSettings().first().recommendationProfiles
+                profiles.forEach { container.workflows.likesCodexSync.ensureProfileCodex(it) }
+
+                assertEquals(listOf("Me", "Art"), profiles.map { it.name })
+                assertEquals(listOf("Likes (Me)", "Likes (Art)"), container.data.codexRepository.observeCodices().first()
+                    .filter { it.codexId.startsWith(ProfileLibraryIds.LIKES_PREFIX) }.map { it.name })
             } finally {
                 container.applicationScope.closeDataStores()
             }
