@@ -203,9 +203,9 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Home tab gestures, bar sizing and the Codex open transition: [0190](../adr/0190-home-pager-and-tab-navigation.md)
 - Library sections, shell overlays, usage categories and links opened in the browser:
   [0195](../adr/0195-shell-overlays-and-library-surfaces.md)
-- Settings navigation, the Series and Check for updates rows, and post tag chips:
-  [0212](../adr/0212-settings-and-tag-term-behaviour.md) [0193](../adr/0193-settings-and-search-entry-points.md)
-- The Extensions row under Sources and its alerts: [0221](../adr/0221-series-settings-entry.md)
+- Settings navigation, the Series, Extensions and Check for updates rows and their alerts, and post tag chips:
+  [0212](../adr/0212-settings-and-tag-term-behaviour.md) [0193](../adr/0193-settings-and-search-entry-points.md) [0221](../adr/0221-series-settings-entry.md)
+- Imports kept out of app-logic, core-domain and core-data: [0340](../adr/0340-platform-free-modules.md)
 - Compose test fixtures that step background work: [0099](../adr/0099-ui-test-fixtures.md)
 
 ## Code map

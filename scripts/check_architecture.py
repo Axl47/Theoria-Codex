@@ -300,7 +300,7 @@ def test_lines(pattern: str, helpers: str):
 @rule
 def host_tests_wait_settled() -> list[str]:
     failures = []
-    for source, number, line in test_lines("*/src/test*/**/*.kt", WAIT_HELPERS):
+    for source, number, line in [*test_lines("*/src/test*/**/*.kt", WAIT_HELPERS), *test_lines("*/src/sharedTest/**/*.kt", WAIT_HELPERS)]:
         if is_bare_compose_wait(line):
             failures.append(f"{source}:{number} uses a bare waitUntil; use waitUntilSettled (docs/adr/0210-host-test-compose-waits.md)")
         if NON_IDLING_WAIT.search(line) and source not in NON_IDLING_WAIT_FILES:
@@ -533,7 +533,7 @@ def viewer_owns_keep_screen_on() -> list[str]:
         KEEP_SCREEN_ON, KEEP_SCREEN_ON_OWNERS, f"keeps the screen on; only the Viewer decides that {KEEP_SCREEN_ON_ADR}",
     ) + [
         f"{path.relative_to(ROOT).as_posix()} sets keepScreenOn; only the Viewer decides that {KEEP_SCREEN_ON_ADR}"
-        for path in shipped_files("*/src/*/res/layout*/*.xml")
+        for path in shipped_files("*/src/*/res/layout*/*.xml", "*/src/*/res/values*/*.xml")
         if "keepScreenOn" in XML_COMMENT.sub("", path.read_text(encoding="utf-8"))
     ]
 
@@ -683,7 +683,7 @@ def kotlin_backend_threads_stay_unset() -> list[str]:
 
 
 ROBOLECTRIC_RUNTIME = re.compile(r'^robolectricAndroidAll\s*=\s*"(\d+)-', re.MULTILINE)
-ROBOLECTRIC_SDK = re.compile(r"^\s*sdk\s*=\s*(.+)$", re.MULTILINE)
+ROBOLECTRIC_SDK = re.compile(r"^\s*sdk(?:\s*[=:]\s*|\s+)(.+)$", re.MULTILINE)
 # An API level is its Android release plus 20 from Android 13 (API 33) on, which covers the support window.
 ANDROID_RELEASE_TO_API = 20
 
