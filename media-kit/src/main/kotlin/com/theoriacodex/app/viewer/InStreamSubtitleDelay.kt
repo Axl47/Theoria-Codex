@@ -37,7 +37,7 @@ internal class InStreamSubtitleDelaySource(
                         .map { (_, after) -> after.relativeStartTimeUs },
                 )
             }
-            is DashManifest -> manifest.takeUnless { it.dynamic }?.let { VodSegments(it.firstVideoSegmentUs(), emptyList()) }
+            is DashManifest -> manifest.takeUnless { it.dynamic }?.let { VodSegments(0L, emptyList()) }
             else -> null
         }
         super.onChildSourceInfoRefreshed(newTimeline)
@@ -54,11 +54,6 @@ internal class InStreamSubtitleDelaySource(
 }
 
 internal class VodSegments(val segmentUs: Long, val discontinuityStartsUs: List<Long>)
-
-private fun DashManifest.firstVideoSegmentUs(): Long {
-    val index = getPeriod(0).adaptationSets.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }?.representations?.firstOrNull()?.index ?: return 0L
-    return index.getDurationUs(index.firstSegmentNum, getPeriodDurationUs(0)).coerceAtLeast(0L)
-}
 
 internal fun subtitleStartUs(positionUs: Long, delayUs: Long, playlist: VodSegments?): Long {
     if (playlist == null) return positionUs

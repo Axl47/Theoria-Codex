@@ -90,7 +90,7 @@
 
 ### Fixed
 
-- Subtitle delay now also works for subtitles inside DASH streams: after a seek, the lines that began within the delay show instead of being skipped.
+- DASH subtitles no longer skip the lines that began within the subtitle delay after a seek.
 - Locking the app, or a theme or window change, while a Pixiv sign-in is finishing no longer breaks it.
 - Settings no longer offers to connect Pixiv again while a sign-in is still finishing.
 - A failed Pixiv sign-in stays visible in Settings instead of turning into "Not connected" after you unlock.
