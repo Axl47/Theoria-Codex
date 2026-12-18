@@ -108,7 +108,8 @@ Adding a custom site:
   become IO failures. [0051](../adr/0051-source-http-transport.md)
 - A 429 is never retried: it becomes a rate limit on the host and its subdomains, lifted only by time, during which
   every source call to it fails at once, extensions' included, and no check or hidden browser runs; pictures the user
-  opens whose address is known still load. Every client records a 429 it meets (`RateLimitInterceptor`). [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
+  opens whose address is known still load. Source clients record a 429 as they settle it; media, warm-up and extension
+  clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
 - One outage tracker and one set of challenge browsers serve the whole process, extensions and the app's own clients
   included, so every source shows and clears the same record. [0050](../adr/0050-source-host-outages-and-challenges.md)
 

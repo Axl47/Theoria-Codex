@@ -9,9 +9,9 @@ class RateLimitInterceptor(
     private val outages: HostOutageTracker,
     private val standsDown: (Call) -> Boolean = { false },
 ) : Interceptor {
-    val beforeConnecting = BeforeConnecting()
+    val beforeConnecting: Interceptor = BeforeConnecting()
 
-    inner class BeforeConnecting : Interceptor {
+    private inner class BeforeConnecting : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
             if (standsDown(chain.call())) outages.ensureNotRateLimited(chain.request().url.toString())
             return chain.proceed(chain.request())
@@ -19,12 +19,12 @@ class RateLimitInterceptor(
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        val url = request.url.toString()
         val standing = standsDown(chain.call())
-        if (standing) outages.ensureNotRateLimited(url)
-        val response = chain.proceed(request)
-        if (response.code != HTTP_TOO_MANY_REQUESTS || request.tag(NotRecorded::class.java) != null) return response
+        if (standing) outages.ensureNotRateLimited(chain.request().url.toString())
+        val response = chain.proceed(chain.request())
+        val answered = response.request
+        if (response.code != HTTP_TOO_MANY_REQUESTS || answered.tag(NotRecorded::class.java) != null) return response
+        val url = answered.url.toString()
         outages.recordResponse(url, response.code, response.headers.toMultimap())
         if (!standing) return response
         response.close()

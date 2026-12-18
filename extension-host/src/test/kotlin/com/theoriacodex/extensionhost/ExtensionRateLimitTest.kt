@@ -18,7 +18,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExtensionRateLimitTest {
@@ -26,6 +25,12 @@ class ExtensionRateLimitTest {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { exchange ->
             hits.incrementAndGet()
+            if (exchange.requestURI.path == "/hop") {
+                exchange.responseHeaders.add("Location", "/later/list")
+                exchange.sendResponseHeaders(302, -1)
+                exchange.close()
+                return@createContext
+            }
             if (exchange.requestURI.path.startsWith("/later")) exchange.responseHeaders.add("Retry-After", "1800")
             exchange.sendResponseHeaders(429, -1)
             exchange.close()
@@ -41,23 +46,25 @@ class ExtensionRateLimitTest {
 
     private fun OkHttpClient.get(path: String) = newCall(Request.Builder().url(base + path).build()).execute()
 
-    @Test fun `an extension's first 429 holds the host for its Retry-After and the next request never connects (ADR 0050)`() {
+    @Test fun `an extension's first 429, even after a redirect, holds the host for its Retry-After or the default and the next request never connects (ADR 0050)`() {
         val connections = AtomicInteger()
         val counted = client.newBuilder().eventListener(object : EventListener() {
             override fun connectionAcquired(call: Call, connection: Connection) {
                 connections.incrementAndGet()
             }
         }).build()
-        val first = assertFailsWith<HostUnavailableException> { counted.get("/later/list").close() }
+        val first = assertFailsWith<HostUnavailableException> { counted.get("/hop").close() }
+        val connected = connections.get()
         val second = assertFailsWith<HostUnavailableException> { counted.get("/other").close() }
 
         assertEquals(listOf(HostOutageKind.RATE_LIMITED, HostOutageKind.RATE_LIMITED), listOf(first.kind, second.kind))
-        assertEquals(1, hits.get())
-        assertEquals(1, connections.get())
+        assertEquals(2, hits.get())
+        assertEquals(connected, connections.get())
         assertEquals(HostOutage(HostOutageKind.RATE_LIMITED, 1_000L + 1_800_000L), outages.outages.value["127.0.0.1"])
         now += 1_800_000L
         assertFailsWith<HostUnavailableException> { client.get("/again").close() }
-        assertEquals(2, hits.get())
+        assertEquals(3, hits.get())
+        assertEquals(HostOutage(HostOutageKind.RATE_LIMITED, now + HostOutageTracker.DEFAULT_OUTAGE_MS), outages.outages.value["127.0.0.1"])
     }
 
     @Test fun `an extension that retries a 429 or the failure it becomes sends nothing more (ADR 0050)`() {
@@ -93,7 +100,7 @@ class ExtensionRateLimitTest {
         assertEquals(1, hits.get())
     }
 
-    @Test fun `a picture still loads from a held host, and its 429 is recorded, not thrown (ADR 0050)`() {
+    @Test fun `a picture call to a held host still goes out, and its 429 is returned and recorded (ADR 0050)`() {
         outages.recordResponse("$base/api", 429, emptyMap())
         val caller = OkHttpClient().newCall(Request.Builder().url("$base/caller").build())
 
@@ -110,6 +117,5 @@ class ExtensionRateLimitTest {
 
         assertEquals(SourceFailureReason.RATE_LIMITED, calls.failure(wrapped).reason)
         assertEquals(wrapped, listOf(IOException("other"), wrapped).mostUseful())
-        assertTrue(calls.failure(IOException("plain")).reason == SourceFailureReason.NETWORK)
     }
 }

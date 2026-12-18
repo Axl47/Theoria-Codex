@@ -50,14 +50,18 @@ class HostOutageTracker(
 
     fun ensureAvailable(url: String) {
         val host = hostKey(url) ?: return
-        ensureNotRateLimited(url)
+        refuseIfRateLimited(host)
         val outage = state.value[host] ?: return
         if (outage.untilEpochMs > clock()) throw HostUnavailableException(host, outage.kind)
         clear(host)
     }
 
     fun ensureNotRateLimited(url: String) {
-        hostKey(url)?.let(::rateLimitingSite)?.let { throw HostUnavailableException(it, HostOutageKind.RATE_LIMITED) }
+        hostKey(url)?.let(::refuseIfRateLimited)
+    }
+
+    private fun refuseIfRateLimited(host: String) {
+        rateLimitingSite(host)?.let { throw HostUnavailableException(it, HostOutageKind.RATE_LIMITED) }
     }
 
     fun isRateLimited(url: String): Boolean = hostKey(url)?.let(::rateLimitingSite) != null
