@@ -55,8 +55,7 @@ Grabbed pictures add no holder: they ride the activity's `IncomingDeliveries` an
 pending link, the Codex import prompt, and Pixiv sign-in), with known limits, all shared with earlier releases or
 not competing for the screen. A newer link or Codex file replaces an accepted one when the shell takes it over, and that
 cancels a link still opening. A link or file that arrives while the app is locked waits in the activity until
-unlocking, so a link restored in the first frame after unlocking can finish opening before a file that arrived
-meanwhile shows its confirmation on top, as with two links before. A file arriving
+unlocking, so the older link can open first and the newer delivery then shows over it (#805). A file arriving
 while an import is running is dropped. A Pixiv sign-in waiting for credential recovery is never withdrawn, because it
 shows nothing. Locking closes an open lookup.
 Holding the shared picture in code that has a network client or image loader would need this
