@@ -16,8 +16,12 @@ private const val LITERAL_RUN = 250
 private const val MAX_SUB_BLOCK = 255
 private const val VIEWER_SAMPLE_X_FRACTION = 0.3f
 
-internal fun twoFrameWebp(): ByteArray = InstrumentationRegistry.getInstrumentation().context.assets
-    .open("animated/two-frame.webp.b64").bufferedReader().use { it.readText() }.trim().let { Base64.decode(it, Base64.DEFAULT) }
+internal fun twoFrameWebp(): ByteArray = webpAsset("two-frame")
+
+internal fun sevenFrameWebp(): ByteArray = webpAsset("seven-frame")
+
+private fun webpAsset(name: String): ByteArray = InstrumentationRegistry.getInstrumentation().context.assets
+    .open("animated/$name.webp.b64").bufferedReader().use { it.readText() }.trim().let { Base64.decode(it, Base64.DEFAULT) }
 
 internal fun twoFrameGif(): ByteArray {
     val size = 32
