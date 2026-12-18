@@ -446,6 +446,7 @@ internal fun openStatisticsDataStore(
     decode = StatisticsDataStoreFile::toDomain,
     encode = StatisticsDataStoreFile::fromDomain,
     canonical = { statistics -> statistics },
+    versionOf = StatisticsDataStoreFile::schemaVersion,
 )
 
 internal class CellStatisticsRepository(

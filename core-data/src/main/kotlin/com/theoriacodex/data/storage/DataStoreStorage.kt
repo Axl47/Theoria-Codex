@@ -68,6 +68,7 @@ internal class JsonDataStoreSerializer<T : Any>(
     private val serializer: KSerializer<T>,
     private val validate: (T) -> Unit = {},
     private val oldestSchemaVersion: Int = schemaVersion,
+    private val versionOf: ((T) -> Int)? = null,
 ) : Serializer<T> {
     override suspend fun readFrom(input: InputStream): T {
         val json = try {
@@ -78,6 +79,7 @@ internal class JsonDataStoreSerializer<T : Any>(
         if (json.isBlank()) {
             throw CorruptionException("$storeName is empty")
         }
+        versionOf?.let { decodeWithoutTree(json, it) }?.let { return it }
         try {
             val tree = DurableJson.parseToJsonElement(json)
             val stored = tree.storedVersion("schemaVersion") ?: schemaVersion
@@ -93,6 +95,16 @@ internal class JsonDataStoreSerializer<T : Any>(
         } catch (invalid: IllegalStateException) {
             throw CorruptionException("$storeName failed schema validation", invalid)
         }
+    }
+
+    private fun decodeWithoutTree(json: String, versionOf: (T) -> Int): T? = try {
+        DurableJson.decodeFromString(serializer, json)
+            .takeIf { versionOf(it) in oldestSchemaVersion..schemaVersion }
+            ?.also(validate)
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: IllegalStateException) {
+        null
     }
 
     override suspend fun writeTo(t: T, output: OutputStream) {
@@ -168,8 +180,9 @@ internal fun <S : Any, T : Any> openDecodedJsonDataStore(
     encode: (T) -> S,
     oldestSchemaVersion: Int = schemaVersion,
     canonical: (T) -> T = { value -> decode(encode(value)) },
+    versionOf: ((S) -> Int)? = null,
 ): JsonDataStore<T> {
-    val fileSerializer = JsonDataStoreSerializer(file.name, schemaVersion, defaultValue, serializer, validate, oldestSchemaVersion)
+    val fileSerializer = JsonDataStoreSerializer(file.name, schemaVersion, defaultValue, serializer, validate, oldestSchemaVersion, versionOf)
     val decodedDefault = decode(defaultValue)
     return JsonDataStore(
         DataStoreFactory.create(
