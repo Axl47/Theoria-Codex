@@ -493,6 +493,7 @@ internal class DefaultTheoriaAppContainer(
         siteProfiles = siteProfiles,
         extensionRepos = series?.repos,
         extensionSources = { extensionHost?.availability() ?: SourceAvailability() },
+        learnSourceNames = { names -> extensionHost?.learnSourceNames(names) },
         flushPendingWrites = writeBehind::flushAll,
     )
     private val autoBackup = AutoBackupWorkflow(
