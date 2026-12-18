@@ -15,8 +15,8 @@ whole, walked and copied before its first frame.
 within the limits as before). `loadStreamedViewerGif` then plays it exactly as a remote GIF, so it gets the streamed
 player, its timeline and its first-frame and readiness reports. `Movie` plays a local GIF only when the streaming
 decoder rejects it, from bytes walked under `GifLimits` through the same handle (a copy, for `content://`). A file
-over `MAX_VIEWER_GIF_BYTES` or past the limits is rejected before either decoder opens it and goes to Coil, as
-before.
+over `MAX_VIEWER_GIF_BYTES` is rejected before either decoder opens it, and one past the other `GifLimits` is
+rejected by the streaming decoder's frame index before `Movie` sees it; both go to Coil, as before.
 
 ## Consequences
 

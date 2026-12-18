@@ -25,23 +25,25 @@ internal suspend fun <T> openLocalViewerGif(context: Context, location: String, 
             },
         )
     }
-    return withContext(Dispatchers.IO) { RandomAccessFile(location, "r") }.use { file ->
-        val channel = file.channel
-        val length = channel.size()
-        if (length > MAX_VIEWER_GIF_BYTES) throw gifTooLarge(length)
-        val complete = CompleteViewerGif {
-            try {
-                readViewerGifWithinLimits(Channels.newInputStream(channel.position(0L)), length)
-            } catch (_: GifDecodeException) {
-                null
-            }
+    return withContext(Dispatchers.IO) { RandomAccessFile(location, "r").use { file -> playFile(file, block) } }
+}
+
+private suspend fun <T> playFile(file: RandomAccessFile, block: suspend (ViewerGifStream) -> T): T {
+    val channel = file.channel
+    val length = channel.size()
+    if (length > MAX_VIEWER_GIF_BYTES) throw gifTooLarge(length)
+    val complete = CompleteViewerGif {
+        try {
+            readViewerGifWithinLimits(Channels.newInputStream(channel.position(0L)), length)
+        } catch (_: GifDecodeException) {
+            null
         }
-        block(
-            completeGifStream(length, complete) { position, buffer, offset, count ->
-                channel.read(ByteBuffer.wrap(buffer, offset, count), position)
-            },
-        )
     }
+    return block(
+        completeGifStream(length, complete) { position, buffer, offset, count ->
+            channel.read(ByteBuffer.wrap(buffer, offset, count), position)
+        },
+    )
 }
 
 private fun readContentGif(context: Context, location: String): ByteArray =
