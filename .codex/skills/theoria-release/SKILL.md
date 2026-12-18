@@ -110,3 +110,9 @@ Creating the key is the owner's call; never make one or change the ruleset unask
 ssh-keygen -t ed25519 -N '' -C theoria-release -f ~/.ssh/theoria-release && cat ~/.ssh/theoria-release.pub
 ```
 
+Then, in this order, so a release is never left without a way to push:
+
+1. The owner adds the public key at Settings → Deploy keys with write access.
+2. The owner adds "Deploy keys" to the bypass list of "Require Verify on main".
+3. One release says "Pushed with the release deploy key." Any other line, or none, does not count.
+4. The owner removes the "Repository admin" bypass.

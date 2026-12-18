@@ -129,25 +129,49 @@ def prepare(version: str, notes_file: str) -> Release:
 
 def deploy_url(origin: str) -> str | None:
     """The SSH address of a GitHub origin, or None for any other remote."""
-    repository = re.search(r"github\.com[:/]+(.+?)(?:\.git)?/?$", origin)
+    repository = re.fullmatch(r"(?:https://github\.com/|(?:ssh://)?git@github\.com[:/])(.+?)(?:\.git)?/?", origin)
     return f"git@github.com:{repository.group(1)}.git" if repository else None
+
+
+def is_on_main() -> bool:
+    git("fetch", "--quiet", "origin", "main")
+    return git("rev-parse", "FETCH_HEAD") == git("rev-parse", "HEAD")
+
+
+def require_release_commit() -> None:
+    """The deploy key passes the ruleset, so it may only carry one release commit on top of main."""
+    parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+    if parents == [git("rev-parse", "FETCH_HEAD")]:
+        changed = git("diff", "--name-only", "--no-renames", "HEAD^", "HEAD").splitlines()
+        if is_release_only(changed, git("diff", "--unified=0", "HEAD^", "HEAD", "--", APP_BUILD)):
+            return
+    raise ReleaseError("HEAD is not a release commit on top of main, so it was not pushed.")
 
 
 def push_release(key: pathlib.Path) -> int:
     """Push HEAD to main as the release deploy key. The checkout's own credentials remain the fallback, which
     main's ruleset refuses once the owner's bypass is gone."""
+    # Git calls a push that changes nothing a success, whichever credential it used.
+    if is_on_main():
+        print("The release commit was already on main, so what pushed it is unknown.")
+        return 0
+    require_release_commit()
     refspec = "HEAD:refs/heads/main"
     url = deploy_url(git("config", "--get", "remote.origin.url"))
     if key.is_file() and url is not None:
-        # No ssh config or agent identity, which would let the owner's own key answer as this one.
+        # No ssh config or agent identity, which would let the owner's own key answer as this one, and no other
+        # transport, which a url.insteadOf rewrite would use with the owner's credentials.
         ssh = (f"ssh -F /dev/null -i {shlex.quote(str(key))} -o IdentitiesOnly=yes -o IdentityAgent=none "
                "-o BatchMode=yes -o StrictHostKeyChecking=accept-new")
         pushed = subprocess.run(["git", "push", "--quiet", url, refspec], capture_output=True, text=True,
-                                env={**os.environ, "GIT_SSH_COMMAND": ssh})
+                                env={**os.environ, "GIT_SSH_COMMAND": ssh, "GIT_ALLOW_PROTOCOL": "ssh"})
         if pushed.returncode == 0:
             print("Pushed with the release deploy key.")
             return 0
         print(f"The release deploy key could not push:\n{pushed.stderr.strip()}", file=sys.stderr)
+        if is_on_main():
+            print("The release commit reached main, but what pushed it is unknown.")
+            return 0
     pushed = subprocess.run(["git", "push", "--quiet", "origin", refspec], capture_output=True, text=True)
     if pushed.returncode != 0:
         print(pushed.stderr.strip(), file=sys.stderr)
@@ -270,7 +294,11 @@ def main() -> int:
             print(f"::error::{error}", file=sys.stderr)
             return 1
     if arguments.command == "push":
-        return push_release(pathlib.Path(os.environ.get("THEORIA_RELEASE_KEY", RELEASE_KEY)).expanduser())
+        try:
+            return push_release(pathlib.Path(os.environ.get("THEORIA_RELEASE_KEY", RELEASE_KEY)).expanduser())
+        except ReleaseError as error:
+            print(f"::error::{error}", file=sys.stderr)
+            return 1
     if arguments.command is not None:
         return run_result_command(arguments)
     try:
