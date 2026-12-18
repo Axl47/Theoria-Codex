@@ -27,7 +27,7 @@ A page that paints from a file the device already has no longer moves the column
 
 ## Guarded by
 
-- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerImageSizeTest.kt`: `a local page's size is read from its file in every form the app names it`, `a downloaded page's size is read from the disk cache, and a page not downloaded has none`, `a rotated, unreadable or missing file has no size`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerImageSizeTest.kt`: `a local page's size is read from its file in every form the app names it (ADR 0345)`, `a downloaded page's size is read from the disk cache, and a page not downloaded has none (ADR 0345)`, `a rotated, unreadable or missing file has no size (ADR 0345)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/VerticalPageShapesTest.kt`: `a painted shape always wins, a file's size counts only before it, and unknown pages borrow the latest painted one (ADR 0345)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `pages lay out at their files' sizes before painting, so painting moves nothing (ADR 0345)`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerPageSizeJourneyTest.kt`: `aPageKeepsItsPlaceWhilePagesAboveItPaint_adr_0345`

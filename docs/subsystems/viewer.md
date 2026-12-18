@@ -66,11 +66,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   direction-lock rules. [0168](../adr/0168-viewer-gesture-recognizer.md)
 - A release at 400 dp/s or more goes where it moves, a slower one commits past the commit fraction, and selection
   commits when the settle ends or a press catches it. [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md)
-- A vertical gallery selects only on scrolls the reader makes; the Viewer's own moves are instant.
-  [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md)
-- A vertical page lays out at its file's size once the file is local or on disk, read off the main thread; a page with
-  no size borrows the latest painted shape, and a painted picture's shape always wins.
-  [0345](../adr/0345-vertical-pages-lay-out-at-their-files-size.md)
+- A vertical gallery selects only on scrolls the reader makes; the Viewer's own moves are instant; a page lays out at its file's
+  size once on the device. [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md) [0345](../adr/0345-vertical-pages-lay-out-at-their-files-size.md)
 - An edge tap turns only a still page of a series chapter or multi-page gallery read horizontally, along the swipe's
   path (`ViewerSwipeController.turn`); still means the last decoded rendition does not animate. [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
 - A paged chapter ends on one transition page the selection never enters; it records and prefetches nothing.
@@ -245,8 +242,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
   `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,
   `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`, `ViewerChannelEffects`, `ViewerQueue`,
-  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerCoveredLifecycle`, `ViewerSharpLayer`, `ViewerSharpWindows`, `VerticalPageShapes`,
-  `VerticalPageSizes`
+  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerCoveredLifecycle`, `ViewerSharpLayer`, `ViewerSharpWindows`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`, `trails/`, `TheoriaViewerLaunch.kt`: `ViewerRoute`,
   `ViewerRouteLiveSourceState`, `handleViewerEffect`, `isCurrentFor`, `openTrail`, `stillOver`, `ViewerLevel`,
   `launchViewer`

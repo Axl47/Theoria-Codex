@@ -48,6 +48,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import kotlin.math.abs
+import com.theoriacodex.app.testing.waitUntilSettled
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.rules.TemporaryFolder
 import org.junit.After
@@ -532,13 +533,13 @@ class ViewerVerticalGalleryTest {
             val (width, height) = sizes[number - 1]
             abs(size.height - size.width * height / width) <= 1
         }
-        compose.waitUntil(timeoutMillis = 5_000) { fits() }
+        compose.waitUntilSettled(5_000) { fits() }
         compose.runOnIdle { state.onAction(ViewerAction.SelectMedia(3)) }
-        compose.waitUntil(timeoutMillis = 5_000) { shown().any { it.first == 4 } && fits() }
+        compose.waitUntilSettled(5_000) { shown().any { it.first == 4 } && fits() }
         val before = shown()
         assertTrue("pages above the selected one are on screen: $before", before.any { it.first < 4 })
         compose.runOnIdle { gate.complete(Unit) }
-        compose.waitUntil(timeoutMillis = 5_000) { state.value.currentPage?.media?.get(3)?.ready == true }
+        compose.waitUntilSettled(5_000) { state.value.currentPage?.media?.get(3)?.ready == true }
         compose.waitForIdle()
         assertEquals(before, shown())
     }
