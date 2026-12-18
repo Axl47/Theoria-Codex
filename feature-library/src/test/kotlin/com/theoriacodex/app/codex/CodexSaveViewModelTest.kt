@@ -26,6 +26,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -55,9 +56,11 @@ class CodexSaveViewModelTest {
         val repository = gatedRepository(commit)
         val owner = owner(repository)
 
-        owner.save("target", posts, cacheFullImage = false, fromForYou = true, newCollectionName = "Saved")
+        var remembered = false
+        owner.save("target", posts, cacheFullImage = false, fromForYou = true, newCollectionName = "Saved", onSaved = { remembered = true })
         runCurrent()
 
+        assertFalse(remembered)
         assertTrue(codices.observeCodexItems("target").first().isEmpty())
         assertEquals(0L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
         commit.complete(Unit)
@@ -65,6 +68,7 @@ class CodexSaveViewModelTest {
 
         assertEquals(posts.map(Post::id).toSet(), savedIds())
         assertEquals(1L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)
+        assertTrue(remembered)
         assertEquals("2 posts saved to Saved.", owner.effects.first())
     }
 
@@ -80,9 +84,11 @@ class CodexSaveViewModelTest {
         }
         val owner = owner(repository, cache)
 
-        owner.save("target", posts, cacheFullImage = true, fromForYou = true)
+        var remembered = false
+        owner.save("target", posts, cacheFullImage = true, fromForYou = true, onSaved = { remembered = true })
         advanceUntilIdle()
 
+        assertFalse(remembered)
         assertTrue(savedIds().isEmpty())
         assertEquals(0, cacheCalls)
         assertEquals(0L, statistics.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first().forYouSaveCount)

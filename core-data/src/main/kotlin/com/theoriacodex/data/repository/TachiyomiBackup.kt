@@ -36,21 +36,23 @@ internal fun decodeTachiyomiBackup(bytes: ByteArray, now: Long): TachiyomiImport
     val backup = rejectMalformedBackup { ProtoBuf.decodeFromByteArray<TachiyomiBackup>(gunzip(bytes)) }
     val mangaCategories = backup.categories.named()
     val animeCategories = backup.animeCategories.named()
-    val legacyAnimeCategories = backup.aniyomiAnimeCategories.named()
+    val legacyAnimeCategories = backup.legacyAnimeCategories.named()
     val series = (
         backup.manga.mapNotNull { it.toBackup(SeriesKind.MANGA, now, mangaCategories) } +
             backup.anime.mapNotNull { it.toBackup(SeriesKind.ANIME, now, animeCategories) } +
-            backup.aniyomiAnime.mapNotNull { it.toBackup(SeriesKind.ANIME, now, legacyAnimeCategories) }
+            backup.legacyAnime.mapNotNull { it.toBackup(SeriesKind.ANIME, now, legacyAnimeCategories) }
         )
         .distinctBy { it.series.series.id }
         .writable()
     val shelves = (mangaCategories.values + animeCategories.values + legacyAnimeCategories.values).distinct()
     require(series.isNotEmpty()) { "This backup has no series to import." }
     validateBackupSeries(series)
-    val listed = (backup.repos + backup.animeRepos).filter { it.url.trim().startsWith("https://") && it.signingKey.isNotBlank() }
+    val listed = (backup.repos + backup.animeRepos + backup.legacyRepos + backup.legacyAnimeRepos)
+        .filter { it.url.trim().startsWith("https://") && it.signingKey.isNotBlank() }
         .distinctBy { storedRepoAddress(it.url) }
     val repos = listed.map { ExtensionRepo(it.url.trim(), it.name.trim().ifBlank { it.url.trim() }, it.signingKey.trim()) }
-    val names = backup.sources.named(SeriesKind.MANGA) + backup.animeSources.named(SeriesKind.ANIME)
+    val names = backup.sources.named(SeriesKind.MANGA) +
+        (backup.animeSources + backup.legacyAnimeSources).named(SeriesKind.ANIME)
     return TachiyomiImport(series, repos, names, shelves)
 }
 
@@ -152,10 +154,13 @@ private fun storedMemo(bytes: ByteArray): String? = bytes.takeIf(ByteArray::isNo
 private class TachiyomiBackup(
     @ProtoNumber(1) val manga: List<TachiyomiSeries> = emptyList(),
     @ProtoNumber(2) val categories: List<TachiyomiCategory> = emptyList(),
-    @ProtoNumber(3) val aniyomiAnime: List<TachiyomiSeries> = emptyList(),
-    @ProtoNumber(4) val aniyomiAnimeCategories: List<TachiyomiCategory> = emptyList(),
+    @ProtoNumber(3) val legacyAnime: List<TachiyomiSeries> = emptyList(),
+    @ProtoNumber(4) val legacyAnimeCategories: List<TachiyomiCategory> = emptyList(),
     @ProtoNumber(101) val sources: List<TachiyomiSource> = emptyList(),
+    @ProtoNumber(103) val legacyAnimeSources: List<TachiyomiSource> = emptyList(),
     @ProtoNumber(106) val repos: List<TachiyomiRepo> = emptyList(),
+    @ProtoNumber(107) val legacyAnimeRepos: List<TachiyomiRepo> = emptyList(),
+    @ProtoNumber(108) val legacyRepos: List<TachiyomiRepo> = emptyList(),
     @ProtoNumber(501) val anime: List<TachiyomiSeries> = emptyList(),
     @ProtoNumber(502) val animeCategories: List<TachiyomiCategory> = emptyList(),
     @ProtoNumber(503) val animeSources: List<TachiyomiSource> = emptyList(),

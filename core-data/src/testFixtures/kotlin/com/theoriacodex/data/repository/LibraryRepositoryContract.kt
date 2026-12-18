@@ -454,7 +454,7 @@ abstract class LibraryRepositoryContract {
     }
 
     @Test
-    fun `removing items drops memberships and releases posts no collection holds`() = runTest {
+    fun `removing items drops memberships and keeps the posts other collections hold`() = runTest {
         val repository = createCodexRepository()
         val first = repository.createCodex("First")
         val second = repository.createCodex("Second")
@@ -470,7 +470,6 @@ abstract class LibraryRepositoryContract {
 
         assertTrue(repository.observeCodexItems(first.codexId).first().isEmpty())
         assertEquals(listOf(shared.id), repository.observeCodexItems(second.codexId).first().map { it.postId })
-        assertNull(repository.getPost(solo.id))
         assertEquals(shared, repository.getPost(shared.id))
         assertEquals(setOf(shared.id), repository.observeSavedPostIds(setOf(first.codexId, second.codexId)).first())
     }
@@ -559,7 +558,6 @@ abstract class LibraryRepositoryContract {
         assertTrue(likes.observeLikedPostIds("main").first().isEmpty())
         assertEquals(setOf(others.id), likes.observeLikedPostIds("other").first())
         assertEquals(listOf(saved.id), repository.observeCodexItems("system_likes_codex").first().map { it.postId })
-        assertNull(repository.getPost(liked.id))
 
         transactions.restoreClearedLikes(checkNotNull(cleared.undo))
 

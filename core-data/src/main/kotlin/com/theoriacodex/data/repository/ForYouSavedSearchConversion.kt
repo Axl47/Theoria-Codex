@@ -1,6 +1,5 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.data.storage.RecentSearchPayloadCodec
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
@@ -13,10 +12,10 @@ internal fun List<SavedSearchEntry>.withForYouSearchesConverted(
     if (none { it.search.isRetiredForYouSearch }) return this
     val ordinary = filterNot { it.search.isRetiredForYouSearch }
     val ids = ordinary.mapTo(mutableSetOf(), SavedSearchEntry::id)
-    val searches = ordinary.mapTo(mutableSetOf()) { it.search.identity() }
+    val searches = ordinary.mapTo(mutableSetOf()) { it.search.replayIdentity() }
     val generated = map { entry ->
         if (!entry.search.isRetiredForYouSearch) return@map null
-        entry.asSourceSearches(sourceName).filter { ids.add(it.id) && searches.add(it.search.identity()) }
+        entry.asSourceSearches(sourceName).filter { ids.add(it.id) && searches.add(it.search.replayIdentity()) }
     }
     var freeSlots = MAX_SAVED_SEARCHES - ordinary.size - indices.count { index -> generated[index]?.any { it.id == this[index].id } == true }
     return flatMapIndexed { index, entry ->
@@ -26,8 +25,6 @@ internal fun List<SavedSearchEntry>.withForYouSearchesConverted(
         own + extra
     }
 }
-
-private fun RecentSearchEntry.identity() = queryHash to RecentSearchPayloadCodec.encodeJson(this)
 
 private fun SavedSearchEntry.asSourceSearches(sourceName: (SourceKey) -> String): List<SavedSearchEntry> {
     val bySource = search.sources.mapNotNull { source ->

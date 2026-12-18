@@ -74,9 +74,15 @@ object SettingToggles {
         read = { it.seriesDeleteAfterReading }, write = { settings, on -> settings.copy(seriesDeleteAfterReading = on) },
     )
 
+    val CheckUpdatesOnWifiOnly = SettingToggle(
+        "check-on-wifi", "Check on Wi-Fi only", listOf("series", "updates", "wifi", "unmetered", "mobile data", "background"),
+        read = { it.checkUpdatesOnWifiOnly }, write = { settings, on -> settings.copy(checkUpdatesOnWifiOnly = on) },
+    )
+
     val all: List<SettingToggle> = listOf(
         OldSearchBar, InstantSeek, InvertScrollDirection,
         DownloadsOverMetered, DownloadsOverRoaming, KeepMediaOffline, FindAnimationDurations, SeriesDeleteAfterReading,
+        CheckUpdatesOnWifiOnly,
     )
 }
 
