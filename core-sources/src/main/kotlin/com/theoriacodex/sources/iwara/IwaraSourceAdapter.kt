@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.iwara
 
-import com.google.gson.Gson
 import com.theoriacodex.domain.adapter.AccountProfileSourceAdapter
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.Page
@@ -46,7 +45,6 @@ import kotlinx.serialization.json.JsonObject
 
 class IwaraSourceAdapter(
     private val httpClient: SourceHttpClient,
-    private val gson: Gson = Gson(),
 ) : SourceAdapter, CreatorPostsSourceAdapter, AccountProfileSourceAdapter {
     override val sourceKey: SourceKey = SourceKey.IWARA
 
@@ -151,14 +149,14 @@ class IwaraSourceAdapter(
         creator.source == SourceKey.IWARA && (!creator.uploadsQuery.isNullOrBlank() || !creator.profileId.isNullOrBlank())
 
     override suspend fun creatorFromLink(linkedId: String): CreatorProfile? = sourceCall {
-        val profile = requestProfile(linkedId.percentEncode())?.let { parseJsonObject(it, "Iwara") }
+        val profile = requestProfile(linkedId.percentEncode())
         parseCreator(profile?.optionalJsonObject("user"))
     }
 
-    private suspend fun requestProfile(username: String): String? =
+    private suspend fun requestProfile(username: String): JsonObject? =
         request(url = "$IWARA_API_BASE/profile/$username", query = emptyMap())
             .takeUnless { it.statusCode == 404 }
-            ?.body
+            ?.let { parseJsonObject(it.body, "Iwara") }
 
     override suspend fun searchCreatorPosts(
         creator: CreatorProfile,
@@ -178,9 +176,9 @@ class IwaraSourceAdapter(
     override suspend fun accountDetails(creator: CreatorProfile): AccountDetails? = sourceCall {
         val userId = creator.profileId?.trim()?.takeIf { it.isNotBlank() && creator.source == SourceKey.IWARA } ?: return@sourceCall null
         val username = iwaraUsername(creator) ?: return@sourceCall null
-        val profile = requestProfile(username)?.let { parseJsonObject(it, gson, "Iwara") } ?: return@sourceCall null
+        val profile = requestProfile(username) ?: return@sourceCall null
         val followers = request(url = "$IWARA_API_BASE/user/$userId/followers", query = mapOf("limit" to "1"))
-        parseIwaraAccountDetails(profile, parseJsonObject(followers.body, gson, "Iwara").intValue("count"))
+        parseIwaraAccountDetails(profile, parseJsonObject(followers.body, "Iwara").intValue("count"))
     }
 
     override suspend fun accountPosts(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> = sourceCall {

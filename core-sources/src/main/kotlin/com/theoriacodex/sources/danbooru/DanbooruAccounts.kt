@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.danbooru
 
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CreatorProfile
@@ -8,6 +7,7 @@ import com.theoriacodex.sources.common.intValue
 import com.theoriacodex.sources.common.optionalJsonObject
 import com.theoriacodex.sources.common.parseOffsetDateTimeMs
 import com.theoriacodex.sources.common.stringValue
+import kotlinx.serialization.json.JsonObject
 
 private const val USER_QUERY_PREFIX = "user:"
 
