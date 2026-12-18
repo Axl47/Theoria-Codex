@@ -35,9 +35,11 @@ class SeriesTabJourneyTest : SeriesJourneyFixture() {
             compose.onNodeWithText(FixtureSeries.TITLE).isDisplayed() && compose.onNodeWithText(FixtureSeries.ANIME_TITLE).isDisplayed()
         }
 
+        val asked = FixtureSeries.searches.get()
         activate(compose.onNode(hasText("Fixture Manga") and hasClickAction()))
         awaitOnly(FixtureSeries.TITLE, without = FixtureSeries.ANIME_TITLE)
         waitFor("the manga source opens on its own") { compose.onNodeWithTag("Dedicated source header").isDisplayed() }
+        assertEquals("the source's results were handed over, not asked for again", asked, FixtureSeries.searches.get())
 
         pressSystemBack()
         waitFor("Back returns to both sources' results") {
