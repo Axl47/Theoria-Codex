@@ -48,8 +48,9 @@ class LibraryLikeness(
             SeedLook.None -> LikenessSearch.Found(emptyList())
             is SeedLook.Found -> rankLibrary(found.vector, model, scope, exclude + post.id)
                 ?.let { ranked ->
-                    val seedHash = (stored?.hash ?: post.pictureHash)?.takeUnless { post.isGallery }
-                    LikenessSearch.Found(distinctPictures(ranked, seedHash, limit, Galleries(signatures)))
+                    val galleries = Galleries(signatures)
+                    val seedHash = if (post.isGallery || galleries.has(post.id)) null else stored?.hash ?: post.pictureHash
+                    LikenessSearch.Found(distinctPictures(ranked, seedHash, limit, galleries))
                 } ?: LikenessSearch.Failed
         }
     }
@@ -198,21 +199,23 @@ class LibraryLikeness(
     private class Candidate(val postId: PostId, val hash: Long, embedding: ByteArray?) {
         val vector: PictureVector? by lazy { PictureVector.of(embedding) }
 
+        private suspend fun isPictureCopy(other: Candidate, galleries: Galleries) = !galleries.has(postId) && !galleries.has(other.postId)
+
         suspend fun hasCopyAmong(comparisons: List<Candidate>, useVectors: Boolean, galleries: Galleries): Boolean {
             val own = vector.takeIf { useVectors }
             val close = ArrayList<Pair<Int, Candidate>>()
             for (other in comparisons) {
                 if (other.postId == postId) continue
                 val distance = pictureDistance(hash, other.hash)
-                if (distance > (if (own != null) NEAR_COPY_MAX_DISTANCE else SAME_PICTURE_MAX_DISTANCE)) continue
-                if (galleries.has(postId)) return false
-                if (galleries.has(other.postId)) continue
-                if (distance <= SAME_PICTURE_MAX_DISTANCE) return true
+                if (distance <= SAME_PICTURE_MAX_DISTANCE) {
+                    if (isPictureCopy(other, galleries)) return true
+                    continue
+                }
                 if (own != null && distance <= NEAR_COPY_MAX_DISTANCE && other.vector != null) close += distance to other
             }
             own ?: return false
             return close.sortedWith(compareBy<Pair<Int, Candidate>> { it.first }.thenBy { it.second.postId.key }).take(MAX_LIKENESS_CHECKS)
-                .any { (distance, other) -> isNearCopy(other.vector?.let(own::likeness), distance) }
+                .any { (distance, other) -> isNearCopy(other.vector?.let(own::likeness), distance) && isPictureCopy(other, galleries) }
         }
     }
 

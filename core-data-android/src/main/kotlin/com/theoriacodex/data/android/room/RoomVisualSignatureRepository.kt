@@ -165,7 +165,7 @@ class RoomVisualSignatureRepository(
     }
 
     override suspend fun isGallery(postId: PostId): Boolean = withContext(Dispatchers.IO) {
-        database.codexLikesDao().post(postId.source.id, postId.sourcePostId)?.let { listOf(it).decoded() }?.firstOrNull()?.isGallery == true
+        database.codexLikesDao().post(postId.source.id, postId.sourcePostId)?.decoded()?.isGallery == true
     }
 
     private companion object {
@@ -178,5 +178,6 @@ private val LIBRARY_TABLES = arrayOf("codex_items", "liked_posts")
 internal fun <R, T : Any> List<R>.page(limit: Int, rowId: (R) -> Long, decode: (R) -> T?): SignaturePage<T> =
     SignaturePage(mapNotNull(decode), lastOrNull()?.takeIf { size == limit }?.let(rowId))
 
-internal fun List<PostEntity>.decoded(): List<Post> =
-    mapNotNull { entity -> runCatching { LocalPostPayloadCodec.decode(entity) }.getOrNull() }
+internal fun List<PostEntity>.decoded(): List<Post> = mapNotNull(PostEntity::decoded)
+
+private fun PostEntity.decoded(): Post? = runCatching { LocalPostPayloadCodec.decode(this) }.getOrNull()
