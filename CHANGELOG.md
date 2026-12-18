@@ -91,6 +91,7 @@
 - A Custom Site whose address contains an underscore can no longer redirect the app, with your API key, to a different site.
 - An extension that took too long to load is tried again when you open Settings › Extensions, instead of staying broken until the app restarts.
 - Shared series links now open for sources that identify series by a number or code.
+- Reading a series, a chapter whose cover fails to load is no longer looked up a second time while its pages are still on the way.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - New Hitomi searches no longer show newly uploaded galleries that have an excluded tag, or miss new ones with a second tag, after the app has been open for a while.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
