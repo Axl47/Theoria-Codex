@@ -34,11 +34,10 @@ internal class SpoolRequest(
     val url: String,
     val headers: Map<String, String>,
     val usage: NetworkUsage.Stack = NetworkUsage.Stack.DOWNLOAD,
-    unkeyedHeaders: Set<String> = emptySet(),
 ) {
     val key: String = MessageDigest.getInstance("SHA-256")
         .digest(
-            (listOf(url) + headers.filterKeys { name -> unkeyedHeaders.none { it.equals(name, ignoreCase = true) } }
+            (listOf(url) + headers
                 .map { (name, value) -> "${name.lowercase(Locale.ROOT)}: $value" }.sorted()).joinToString("\n").toByteArray(),
         )
         .toHexString()
@@ -55,22 +54,24 @@ internal enum class SpoolOrigin { STARTED, JOINED, COMPLETE }
 
 internal class SpoolLease internal constructor(
     internal val entry: SpoolEntry,
-    private val consumer: AdmissionConsumer,
+    private val consumer: AdmissionConsumer?,
     internal val hold: suspend () -> Unit,
     val origin: SpoolOrigin,
     internal val look: Boolean,
     private val discarder: suspend (SpoolEntry, Long) -> Unit,
 ) {
     init {
-        consumer.counts = { entry.state.value.outcome == null }
+        consumer?.counts = { entry.state.value.outcome == null }
     }
 
     var role: AdmissionRole
-        get() = consumer.role
+        get() = checkNotNull(consumer).role
         set(value) {
-            consumer.role = value
+            checkNotNull(consumer).role = value
             entry.updateConnections()
         }
+
+    internal val admissionRole: AdmissionRole? get() = consumer?.role
 
     val view: SpoolView get() = entry.state.value.view
 
@@ -87,7 +88,9 @@ internal class SpoolLease internal constructor(
         }
     }
 
-    internal fun close() = consumer.close()
+    internal fun close() {
+        consumer?.close()
+    }
 
     suspend fun discard(view: SpoolView) = discarder(entry, view.transferId)
 
@@ -164,7 +167,7 @@ internal class SpoolEntry(
         file.name.startsWith(partPrefix) || finalFile.value != null && file == final
 
     fun updateConnections() = synchronized(connections) {
-        val roles = leases.value.map(SpoolLease::role)
+        val roles = leases.value.mapNotNull(SpoolLease::admissionRole)
         connections.value = if (AdmissionRole.ACTIVE in roles) maxConnections else 1
         onScreen.value = roles.any(AdmissionRole::onScreen)
     }

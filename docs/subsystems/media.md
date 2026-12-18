@@ -68,7 +68,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 ### Spool
 
-- A file downloads once to disk, keyed by its URL and headers less unkeyed ones (a rotating token), and every reader
+- A file downloads once to disk, keyed by its URL and headers, and every reader
   joins that one download. [0233](../adr/0233-media-spool.md)
 - Readers see only the contiguous prefix of one transfer through one `SpoolView`; a new transfer id means what they
   read belongs to a dead version, and they start again from byte 0. [0232](../adr/0232-growing-spool-state.md)
