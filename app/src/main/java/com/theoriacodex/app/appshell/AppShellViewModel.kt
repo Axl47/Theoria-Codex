@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 
 internal data class AppShellUiState(
     val pendingIncomingUri: PendingIncomingUri? = null,
+    val pendingSignIn: String? = null,
     val updateSheet: UpdateSheet? = null,
     val updateHistory: List<ReleaseChangelogEntry> = emptyList(),
     val updateTarget: UpdateState = UpdateState.Unloaded,
@@ -56,12 +57,10 @@ internal data class AppShellUiState(
 }
 
 internal sealed interface AppShellAction {
-    data class AcceptIncomingUri(
-        val uri: String,
-        val isPixivAuthorizationCallback: Boolean,
-    ) : AppShellAction
-
+    data class AcceptIncomingUri(val uri: String) : AppShellAction
     data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
+    data class AcceptSignInCallback(val uri: String) : AppShellAction
+    data class ConsumeSignInCallback(val uri: String) : AppShellAction
     data object ExternalEntry : AppShellAction
 }
 
@@ -81,8 +80,10 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private val typeLookup = SoleJob(workScope)
     private var lookedUpArrival: Long? = null
     private var openingLink: Job? = null
-    private var externalEntry = incomingUriWorkflow.pending.value != null
-    private val mutableState = MutableStateFlow(AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value))
+    private var externalEntry = incomingUriWorkflow.pending.value != null || incomingUriWorkflow.signIn.value != null
+    private val mutableState = MutableStateFlow(
+        AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value, pendingSignIn = incomingUriWorkflow.signIn.value),
+    )
     private val effectChannel = Channel<AppShellEffect>(capacity = Channel.BUFFERED)
 
     override val state: StateFlow<AppShellUiState> = mutableState.asStateFlow()
@@ -92,18 +93,22 @@ internal class AppShellViewModel @JvmOverloads constructor(
         when (action) {
             is AppShellAction.AcceptIncomingUri -> {
                 openingLink?.cancel()
-                val pending = incomingUriWorkflow.accept(
-                    uri = action.uri,
-                    isPixivAuthorizationCallback = action.isPixivAuthorizationCallback,
-                )
-                mutableState.update { it.copy(pendingIncomingUri = pending) }
+                incomingUriWorkflow.accept(action.uri)
+                publishIncoming()
                 withdrawOfferForExternalEntry()
+            }
+            is AppShellAction.AcceptSignInCallback -> {
+                incomingUriWorkflow.acceptSignIn(action.uri)
+                publishIncoming()
+                withdrawOfferForExternalEntry()
+            }
+            is AppShellAction.ConsumeSignInCallback -> {
+                incomingUriWorkflow.consumeSignIn(action.uri)
+                publishIncoming()
             }
             is AppShellAction.ConsumeIncomingUri -> {
                 incomingUriWorkflow.consume(action.incoming)
-                mutableState.update { it.copy(
-                    pendingIncomingUri = incomingUriWorkflow.pending.value,
-                ) }
+                publishIncoming()
             }
             AppShellAction.ExternalEntry -> withdrawOfferForExternalEntry()
         }
@@ -126,10 +131,15 @@ internal class AppShellViewModel @JvmOverloads constructor(
     }
 
     fun withdrawIncomingUri() {
-        val pending = incomingUriWorkflow.pending.value
-        if (pending == null || pending.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK) return
+        val pending = incomingUriWorkflow.pending.value ?: return
         openingLink?.cancel()
         onAction(AppShellAction.ConsumeIncomingUri(pending))
+    }
+
+    private fun publishIncoming() {
+        mutableState.update {
+            it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value, pendingSignIn = incomingUriWorkflow.signIn.value)
+        }
     }
 
     fun classifyIncomingUri(incoming: PendingIncomingUri, isCodexImport: suspend () -> Boolean) {
@@ -138,7 +148,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
         lookedUpArrival = incoming.arrival
         typeLookup.launchReplacing {
             incomingUriWorkflow.classify(incoming, isCodexImport())
-            mutableState.update { it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value) }
+            publishIncoming()
         }
     }
 

@@ -27,9 +27,9 @@ member; each runs inside one settings update that also resolves the group, so a 
 it. One Undo restores the removed members together or not at all, and its anchor names the group, whichever member
 was tapped. A group counts as followed only when every member is. Link and unlink offer no Undo.
 
-A group opens one Creator page whose feed fetches one page from every supported member and interleaves them
-round-robin by member order, merging by post id only: a mirror of the same file on two sources stays visible in both,
-so each member's own New count can clear. The cursor is a length-prefixed list of member keys and
+A group opens one Creator page whose feed fetches one page from every supported member and orders them by date
+([0327](0327-linked-creator-feed-in-date-order.md)), merging by post id only: a mirror of the same file on two
+sources stays visible in both, so each member's own New count can clear. The cursor is a length-prefixed list of member keys and
 tokens, so a member without a next page drops out of it. A member that fails while others succeed stays listed
 as failed until the next refresh; if every attempted member fails the request fails as a single profile's would,
 carrying every member as failed. A page that loaded nothing while a member failed shows a retry tile, not an empty

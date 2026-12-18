@@ -27,10 +27,12 @@ data class SeriesGenreState(
 
 class SeriesGenreViewModel(
     private val key: SourceKey,
-    private val genre: String,
+    private val genre: String?,
     private val repository: SeriesRepository,
     loadSources: suspend () -> List<SeriesSource>,
     sourcesChanged: Flow<*> = flowOf(Unit),
+    private val query: String = "",
+    private val handover: SourceResultsHandover? = null,
 ) : ViewModel() {
     private val listing = PagedListing(viewModelScope)
     private val filters = SeriesFilters(viewModelScope)
@@ -94,7 +96,8 @@ class SeriesGenreViewModel(
         if (source != null && listing.state.value?.source === source) return
         filters.close()
         if (source == null) return listing.close()
-        val kind = chosen ?: return listing.start(source) { source.genreKind(genre) }
-        listing.start(source, kind)
+        chosen?.let { return listing.start(source, it) }
+        if (genre != null) return listing.start(source) { source.genreKind(genre) }
+        listing.start(source, BrowseKind.Popular.searching(query), handover?.take(key, query))
     }
 }

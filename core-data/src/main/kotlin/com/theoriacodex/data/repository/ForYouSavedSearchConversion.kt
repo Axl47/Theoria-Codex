@@ -32,7 +32,7 @@ private fun SavedSearchEntry.asSourceSearches(sourceName: (SourceKey) -> String)
     }
     return bySource.mapIndexed { index, (source, tags) ->
         val query = Query(QueryMode.Source(source), includeTags = tags, excludeTags = emptyList(),
-            sort = search.query.sort, dateRange = null, minScore = null).copy(media = search.query.media)
+            sort = search.query.sort, dateRange = null).copy(media = search.query.media)
         SavedSearchEntry(
             id = if (index == 0) id else UUID.nameUUIDFromBytes("$id:${source.id}".toByteArray()).toString(),
             name = if (bySource.size == 1) name else splitName(name, sourceName(source)),

@@ -273,7 +273,6 @@ internal fun sourceQuery(
     excludeTerms = emptyList(),
     sort = sort,
     dateRange = null,
-    minScore = null,
 )
 
 internal const val ANIMATED_GALLERY_ID = "4042375"
