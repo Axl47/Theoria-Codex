@@ -163,6 +163,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 
 - A copy's manifest is its commit point, a failed or cancelled download never replaces a completed copy, and owners
   are salvaged from an undecodable manifest, which is kept. [0022](../adr/0022-offline-media-store.md)
+- The catalog loads from an index that each copy's manifest size and time confirm; anything else on disk is read
+  again and wins, and pages are checked when a copy is used. [0310](../adr/0310-offline-catalog-index.md)
 - Offline jobs are admitted only through `OfflineMediaCoordinator.enqueueOffline`, which admits nothing while an
   owner's removal or a clear runs. [0110](../adr/0110-offline-media-jobs.md)
 - Only a complete, recognized file counts as available; an HTML or error body never becomes an image.
@@ -192,8 +194,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - Follows and their marks are saved with settings; saved-search marks (device-local, disposable) and the Library's
   section (by enum name) live in the UI-restore store.
 - Saved searches are one file-backed snapshot, edited in place under one lock (`SavedSearchRepository`).
-- Offline copies are one folder per post, committed by a version 3 manifest; the pending job queue is device-only
-  intent, and an unreadable queue fails rather than empties.
+- Offline copies are one folder per post, committed by a version 3 manifest, with a disposable catalog index beside
+  them; the pending job queue is device-only intent, and an unreadable queue fails rather than empties.
 - The post download job file holds operational identities only (versions 1 to 3): no media URLs, credentials or paths.
 - Exported share files sit in per-share folders, removed after 24 h or past a count limit.
 - Not saved: Undo payloads, per-search save memory (`SearchSaveMemory`), and a Codex screen's chosen tags.

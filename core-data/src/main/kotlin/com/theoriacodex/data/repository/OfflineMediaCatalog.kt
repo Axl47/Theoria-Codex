@@ -2,10 +2,18 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 
 internal class OfflineMediaCatalog {
-    private data class Entry(val id: PostId?, val owners: Set<String>, val media: Int, val bytes: Long, val leadPages: List<ImageRef>)
+    private data class Entry(
+        val id: PostId?,
+        val owners: Set<String>,
+        val media: Int,
+        val bytes: Long,
+        val leadPages: List<ImageRef>,
+        val manifest: ManifestStamp?,
+    )
     private val entries = mutableMapOf<File, Entry>()
     private val partials = mutableMapOf<File, OfflinePartials.Partial>()
     private val ids = mutableMapOf<PostId, Int>()
@@ -13,19 +21,52 @@ internal class OfflineMediaCatalog {
     private val ownerPosts = mutableMapOf<String, MutableSet<PostId>>()
     private var mediaCount = 0
     private var bytes = 0L
+    private var changed = false
 
-    fun update(folder: File, id: PostId?, ownerIds: Set<String>, media: Int, size: Long, leadPages: List<ImageRef> = emptyList()) {
-        entries.remove(folder)?.let { adjust(it, -1) }
-        if (id != null || size > 0L) {
-            val entry = Entry(id, ownerIds, media, size, leadPages)
-            entries[folder] = entry
-            adjust(entry, 1)
-        }
+    fun update(
+        folder: File,
+        id: PostId?,
+        ownerIds: Set<String>,
+        media: Int,
+        size: Long,
+        leadPages: List<ImageRef> = emptyList(),
+        manifest: ManifestStamp? = null,
+    ) {
+        val old = entries.remove(folder)?.also { adjust(it, -1) }
+        val entry = Entry(id, ownerIds, media, size, leadPages, manifest).takeIf { id != null || size > 0L }
+        entry?.let { entries[folder] = it; adjust(it, 1) }
+        if (entry != old) changed = true
     }
+
+    fun takeChanged(): Boolean = changed.also { changed = false }
 
     fun updatePartial(folder: File, partial: OfflinePartials.Partial?) {
         if (partial == null) partials.remove(folder) else partials[folder] = partial
     }
+
+    fun restore(folder: File, copy: IndexedCopy, belongs: (PostId) -> Boolean): Boolean {
+        val id = PostId(SourceKey.parse(copy.source) ?: return false, copy.post)
+        if (!belongs(id) || copy.media < 1 || copy.bytes < 1L || copy.owners.isEmpty()) return false
+        val root = folder.absoluteFile.toPath().normalize()
+        val leadPages = copy.leadPages.map { page ->
+            val path = root.resolve(page.path).normalize().takeIf { it.startsWith(root) && it != root } ?: return false
+            ImageRef(url = null, localPath = path.toFile().absolutePath, mime = page.mime)
+        }
+        update(folder, id, copy.owners.toSet(), copy.media, copy.bytes, leadPages, copy.manifest)
+        return true
+    }
+
+    fun indexed(): List<IndexedCopy> = entries.mapNotNull { (folder, entry) ->
+        val id = entry.id ?: return@mapNotNull null
+        val manifest = entry.manifest ?: return@mapNotNull null
+        val root = folder.absoluteFile.toPath().normalize()
+        val leadPages = entry.leadPages.map { page ->
+            val path = page.localPath?.let { File(it).absoluteFile.toPath().normalize() }?.takeIf { it.startsWith(root) && it != root }
+                ?: return@mapNotNull null
+            IndexedPage(root.relativize(path).toString(), page.mime)
+        }
+        IndexedCopy(folder.name, id.source.id, id.sourcePostId, entry.owners.sorted(), entry.media, entry.bytes, manifest, leadPages)
+    }.sortedBy(IndexedCopy::folder)
 
     fun foldersOwnedBy(owner: String): List<File> = entries.filterValues { owner in it.owners }.keys.toList()
 
@@ -36,6 +77,7 @@ internal class OfflineMediaCatalog {
     )
 
     fun clear() {
+        changed = changed || entries.isNotEmpty()
         entries.clear()
         partials.clear()
         ids.clear()

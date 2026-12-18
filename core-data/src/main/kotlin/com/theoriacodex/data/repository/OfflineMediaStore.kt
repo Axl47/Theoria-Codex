@@ -64,6 +64,7 @@ class OfflineMediaStore internal constructor(
     private val activeStaging = java.util.concurrent.ConcurrentHashMap.newKeySet<File>()
     private val catalog = OfflineMediaCatalog()
     private val partials = OfflinePartials(directory, fileOperations)
+    private val index = OfflineCatalogIndex(directory, fileOperations)
     private val mutableSnapshot = MutableStateFlow<OfflineMediaSnapshot?>(null)
 
     val snapshot: StateFlow<OfflineMediaSnapshot?> = mutableSnapshot
@@ -128,6 +129,7 @@ class OfflineMediaStore internal constructor(
             val folder = postDirectory(id)
             val record = readRecord(folder)?.takeIf { it.post.id == id }
             if (record == null) updateCatalog(folder, null)
+            persistIndex()
             record?.also(::rememberSourceMedia)?.post
         }
     }
@@ -141,8 +143,13 @@ class OfflineMediaStore internal constructor(
             ensureCatalogLoaded()
             admission?.let { validateAdmission(owner, it) }
             val folder = postDirectory(id)
-            val record = readRecord(folder)?.takeIf { it.post.id == id } ?: return@withLock null
-            if (owner !in record.owners) {
+            val record = readRecord(folder)?.takeIf { it.post.id == id }
+            if (record == null) {
+                updateCatalog(folder, null)
+                persistIndex()
+                return@withLock null
+            }
+            if (owner !in record.owners) changingCopies {
                 val retained = record.copy(owners = record.owners + owner)
                 writeManifest(folder, retained.post, retained.sourcePost, retained.owners)
                 updateCatalog(folder, retained)
@@ -285,6 +292,10 @@ class OfflineMediaStore internal constructor(
     ): Post {
         validateAdmission(owner, admission)
         ensureCatalogLoaded()
+        return changingCopies { commitCopy(post, stagedMedia, owner, staged) }
+    }
+
+    private fun commitCopy(post: Post, stagedMedia: List<Pair<ImageRef, String>>, owner: String, staged: File): Post {
         val folder = postDirectory(post.id).apply { mkdirs() }
         val old = readRecord(folder)
         val priorOwners = if (old == null) salvageOwners(folder) else emptySet()
@@ -333,14 +344,14 @@ class OfflineMediaStore internal constructor(
         mutex.withLock {
             ownerRevisions[owner] = (ownerRevisions[owner] ?: 0L) + 1L
             ensureCatalogLoaded()
-            catalog.foldersOwnedBy(owner).forEach { release(it, owner) }
+            changingCopies { catalog.foldersOwnedBy(owner).forEach { release(it, owner) } }
         }
     }
 
     suspend fun removeOwner(owner: String, id: PostId) = withContext(ioDispatcher) {
         mutex.withLock {
             ensureCatalogLoaded()
-            release(postDirectory(id), owner)
+            changingCopies { release(postDirectory(id), owner) }
         }
     }
 
@@ -360,8 +371,10 @@ class OfflineMediaStore internal constructor(
     suspend fun clear() = withContext(ioDispatcher) {
         mutex.withLock {
             revision++
-            directory.listFiles().orEmpty().filterNot { it.name.startsWith(".pending-") || it in activeStaging }.forEach(::deleteCopy)
-            rebuildCatalog()
+            changingCopies {
+                directory.listFiles().orEmpty().filterNot { it.name.startsWith(".pending-") || it in activeStaging }.forEach(::deleteCopy)
+                rebuildCatalog()
+            }
         }
     }
 
@@ -443,23 +456,50 @@ class OfflineMediaStore internal constructor(
         }
     }
 
-    private fun ensureCatalogLoaded() { if (mutableSnapshot.value == null) rebuildCatalog() }
+    private fun ensureCatalogLoaded() { if (mutableSnapshot.value == null) loadCatalog() }
+
+    private fun loadCatalog() {
+        val indexed = index.read() ?: return rebuildCatalog()
+        catalog.clear()
+        directory.listFiles().orEmpty().forEach { folder ->
+            if (folder !in activeStaging && indexed[folder.name]?.let { restore(folder, it) } == true) return@forEach
+            scanFolder(folder)
+        }
+        mutableSnapshot.value = catalog.snapshot()
+        persistIndex()
+    }
 
     private fun rebuildCatalog() {
         catalog.clear()
-        directory.listFiles().orEmpty().forEach { folder ->
-            when {
-                folder in activeStaging -> Unit
-                folder.name.startsWith(".pending-") -> folder.deleteRecursively()
-                partials.owns(folder) -> partials.read(folder)?.let { catalog.updatePartial(folder, it) } ?: folder.deleteRecursively()
-                folder.isDirectory && !File(folder, MANIFEST_NAME).exists() -> folder.deleteRecursively()
-                else -> {
-                    File(folder, PENDING_MANIFEST_NAME).delete()
-                    indexFolder(folder, readRecord(folder))
-                }
+        directory.listFiles().orEmpty().forEach(::scanFolder)
+        mutableSnapshot.value = catalog.snapshot()
+        persistIndex()
+    }
+
+    private fun restore(folder: File, copy: IndexedCopy): Boolean {
+        if (ManifestStamp.of(File(folder, MANIFEST_NAME)) != copy.manifest) return false
+        if (!catalog.restore(folder, copy) { postDirectory(it).name == folder.name }) return false
+        File(folder, PENDING_MANIFEST_NAME).delete()
+        return true
+    }
+
+    private fun scanFolder(folder: File) {
+        when {
+            folder in activeStaging || index.owns(folder) -> Unit
+            folder.name.startsWith(".pending-") -> folder.deleteRecursively()
+            partials.owns(folder) -> partials.read(folder)?.let { catalog.updatePartial(folder, it) } ?: folder.deleteRecursively()
+            folder.isDirectory && !File(folder, MANIFEST_NAME).exists() -> folder.deleteRecursively()
+            else -> {
+                File(folder, PENDING_MANIFEST_NAME).delete()
+                indexFolder(folder, readRecord(folder))
             }
         }
-        mutableSnapshot.value = catalog.snapshot()
+    }
+
+    private inline fun <T> changingCopies(change: () -> T): T = change().also { persistIndex() }
+
+    private fun persistIndex() {
+        if (catalog.takeChanged()) index.write(catalog.indexed())
     }
 
     private fun updateCatalog(folder: File, record: OfflineRecord?) {
@@ -470,10 +510,11 @@ class OfflineMediaStore internal constructor(
     private fun publishCatalog() { if (mutableSnapshot.value != null) mutableSnapshot.value = catalog.snapshot() }
 
     private fun indexFolder(folder: File, record: OfflineRecord?) {
-        val bytes = record?.let { it.mediaBytes + File(folder, MANIFEST_NAME).length() }
+        val manifest = record?.let { ManifestStamp.of(File(folder, MANIFEST_NAME)) }
+        val bytes = record?.let { it.mediaBytes + (manifest?.bytes ?: File(folder, MANIFEST_NAME).length()) }
             ?: folder.walkTopDown().filter(File::isFile).sumOf(File::length)
         val leadPages = record?.post?.media.orEmpty().take(OFFLINE_LEAD_PAGES).map { ImageRef(url = null, localPath = it.localPath, mime = it.mime) }
-        catalog.update(folder, record?.post?.id, record?.owners ?: salvageOwners(folder), record?.post?.media?.size ?: 0, bytes, leadPages)
+        catalog.update(folder, record?.post?.id, record?.owners ?: salvageOwners(folder), record?.post?.media?.size ?: 0, bytes, leadPages, manifest)
     }
 
     private fun postDirectory(id: PostId) = File(directory, digest("${id.source.id}:${id.sourcePostId}"))
