@@ -83,10 +83,8 @@ read back, recovered and carried between installs.
 ### Stored formats
 
 - Stores serialize storage records (`PostStorageRecord`, `QueryStorageRecord`, `RecentSearchPayloadRecord`), never
-  domain models. A missing version means the original shape; an unknown explicit version fails closed.
-  [0038](../adr/0038-stored-record-compatibility.md)
-- A newer optional field is written only when set, so records without it keep their exact bytes.
-  [0038](../adr/0038-stored-record-compatibility.md)
+  domain models. A missing version means the original shape; an unknown explicit version fails closed, and a newer
+  optional field is written only when set. [0038](../adr/0038-stored-record-compatibility.md)
 - Persisted ids and hashes never change form: a source's id, the v3 query hash, and retired fields stored data still
   carries, such as `Query.minScore`. [0009](../adr/0009-stored-data-compatibility.md)
 - Every file, Room payload and export uses `DurableJson` (its record names the exceptions), which accepts only strict
@@ -100,10 +98,9 @@ read back, recovered and carried between installs.
 - The minified acceptance APK writes every stored format, restarts, reads it back, and loads literal files that Gson
   builds wrote. [0200](../adr/0200-release-data-acceptance.md)
 - A portable post snapshot carries no device paths or stream addresses, and keeps a query in a page address only as
-  Gelbooru-style page, s and id keys. `mergeSparsePost` never lets an absent field erase known media or metadata.
-  [0023](../adr/0023-post-snapshots.md)
-- A listing's stand-in clip never replaces the media of a stored post that has a full file, a looked-up post with a full
-  file replaces a stored stand-in's media whole, and the mark is stored only when set. [0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)
+  Gelbooru-style page, s and id keys. `mergeSparsePost` never lets an absent field erase known media or metadata, and
+  never mixes a stand-in clip with a full file. [0023](../adr/0023-post-snapshots.md)
+  [0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)
 
 ### Files and DataStores
 
