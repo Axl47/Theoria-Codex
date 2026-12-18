@@ -179,8 +179,8 @@ class IwaraSourceAdapter(
         val userId = creator.profileId?.trim()?.takeIf { it.isNotBlank() && creator.source == SourceKey.IWARA } ?: return@sourceCall null
         val username = iwaraUsername(creator) ?: return@sourceCall null
         val profile = requestProfile(username)?.let { parseJsonObject(it, gson, "Iwara") } ?: return@sourceCall null
-        val followers = requestJsonObject(url = "$IWARA_API_BASE/user/$userId/followers", query = mapOf("limit" to "1"))
-        parseIwaraAccountDetails(profile, followers.intValue("count"))
+        val followers = request(url = "$IWARA_API_BASE/user/$userId/followers", query = mapOf("limit" to "1"))
+        parseIwaraAccountDetails(profile, parseJsonObject(followers.body, gson, "Iwara").intValue("count"))
     }
 
     override suspend fun accountPosts(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> = sourceCall {
