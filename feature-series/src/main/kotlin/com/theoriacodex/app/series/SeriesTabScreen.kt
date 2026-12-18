@@ -84,6 +84,7 @@ fun SeriesTabScreen(
     onOpenExtensions: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSource: (SourceKey, String) -> Unit = { _, _ -> },
     extensionAlerts: ExtensionAlerts = ExtensionAlerts(),
     oldSearchBar: Boolean = false,
     snackbar: SnackbarHostState? = null,
@@ -95,44 +96,26 @@ fun SeriesTabScreen(
     var query by rememberSaveable { mutableStateOf(content.searchQuery) }
     LaunchedEffect(content.searchQuery) { query = content.searchQuery }
     val grids = SeriesGrids(rememberLazyGridState(), rememberLazyGridState(), rememberLazyListState())
-    val dedicated = state.dedicated
 
-    if (dedicated != null) {
-        TabBackHandler(onBack = viewModel::closeDedicatedSearch)
-        DedicatedSourceSearchView(
-            dedicated = dedicated,
-            followedIds = content.followedIds,
-            supportsLatest = state.sources?.firstOrNull { it.key == dedicated.source.key }?.supportsLatest == true,
-            oldSearchBar = oldSearchBar,
-            onBack = viewModel::closeDedicatedSearch,
-            onSearch = viewModel::searchDedicated,
-            onChoose = viewModel::chooseDedicated,
-            onFilter = viewModel::openFilters,
-            onRetry = viewModel::retryDedicated,
-            onMore = viewModel::dedicatedMore,
-            onOpenSeries = open,
-            modifier = modifier,
-        )
-    } else {
-        SeriesTabHomeContent(
-            state = state,
-            content = content,
-            query = query,
-            onQueryChange = { query = it },
-            grids = grids,
-            viewModel = viewModel,
-            oldSearchBar = oldSearchBar,
-            onOpenSeries = open,
-            onOpenExtensions = onOpenExtensions,
-            settingsButton = { SettingsButton(extensionAlerts, onOpenSettings) },
-            hold = rememberSeriesHold(state.sources, checking = state.checking != null, viewModel, canSwitchSource = switchSource != null),
-            failureTools = CheckFailureTools(snackbar, switchSource, onOpenSeries),
-            modifier = modifier,
-        )
-    }
+    SeriesTabHomeContent(
+        state = state,
+        content = content,
+        query = query,
+        onQueryChange = { query = it },
+        grids = grids,
+        viewModel = viewModel,
+        oldSearchBar = oldSearchBar,
+        onOpenSeries = open,
+        onOpenSource = { key -> viewModel.openSource(key, onOpenSource) },
+        onOpenExtensions = onOpenExtensions,
+        settingsButton = { SettingsButton(extensionAlerts, onOpenSettings) },
+        hold = rememberSeriesHold(state.sources, checking = state.checking != null, viewModel, canSwitchSource = switchSource != null),
+        failureTools = CheckFailureTools(snackbar, switchSource, onOpenSeries),
+        modifier = modifier,
+    )
 
     val sheet = state.filterSheet
-    val sheetSourceName = state.dedicated?.source?.name ?: state.browse?.name
+    val sheetSourceName = state.browse?.name
     if (sheet != null && sheetSourceName != null) {
         SeriesFilterSheet(sheetSourceName, sheet, viewModel::editFilters, onDismiss = viewModel::closeFilters, onSearch = viewModel::searchSource)
     }
@@ -150,6 +133,7 @@ private fun SeriesTabHomeContent(
     viewModel: SeriesTabViewModel,
     oldSearchBar: Boolean,
     onOpenSeries: (Series) -> Unit,
+    onOpenSource: (SourceKey) -> Unit,
     onOpenExtensions: () -> Unit,
     settingsButton: @Composable () -> Unit,
     hold: SeriesHold,
@@ -192,7 +176,7 @@ private fun SeriesTabHomeContent(
             ScrollToTopOnTabReselect(TopLevelDestination.Series, scrollable) { searchBarDismissed = false }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SeriesViewSwitch(content.view, besideCollapsedSearch = searchBarDismissed && !oldSearchBar, onChoose = viewModel::chooseView)
-                SeriesTabViewBody(state, content, grids, viewModel, onOpenSeries, onOpenExtensions, hold, failureTools)
+                SeriesTabViewBody(state, content, grids, viewModel, onOpenSeries, onOpenSource, onOpenExtensions, hold, failureTools)
             }
         }
     }
@@ -253,6 +237,7 @@ private fun SeriesTabViewBody(
     grids: SeriesGrids,
     viewModel: SeriesTabViewModel,
     onOpenSeries: (Series) -> Unit,
+    onOpenSource: (SourceKey) -> Unit,
     onOpenExtensions: () -> Unit,
     hold: SeriesHold,
     failureTools: CheckFailureTools,
@@ -286,7 +271,7 @@ private fun SeriesTabViewBody(
             onChooseKind = viewModel::chooseKind,
             listState = grids.search,
             onOpenSeries = onOpenSeries,
-            onOpenSource = viewModel::openDedicatedSearch,
+            onOpenSource = onOpenSource,
             onRetry = viewModel::retrySearch,
             onMore = viewModel::searchMore,
         )

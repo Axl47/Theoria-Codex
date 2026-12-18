@@ -78,14 +78,6 @@ class SeriesLaunchContentTest {
 
         compose.runOnIdle { found.complete(Unit) }
         assertDrawn("search results", viewModel, true)
-
-        val dedicated = source.hold("sea")
-        compose.runOnIdle { viewModel.openDedicatedSearch(source.key) }
-        compose.runOnIdle { viewModel.searchDedicated("sea") }
-        assertDrawn("one source waiting", viewModel, false)
-
-        compose.runOnIdle { dedicated.complete(Unit) }
-        assertDrawn("one source results", viewModel, true)
     }
 
     @Test
