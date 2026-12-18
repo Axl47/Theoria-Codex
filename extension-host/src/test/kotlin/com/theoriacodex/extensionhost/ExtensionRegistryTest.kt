@@ -14,7 +14,6 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.MangasPage
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -684,9 +683,4 @@ class ExtensionRegistryTest {
 
     private fun hosted(extension: ExtensionPackage, host: HostServices): List<HostedSource> =
         sourcesOf(extension).flatMap { checkNotNull(extension.kind.adapt(it, host)) }
-
-    private fun extension(name: String, signer: String?, apk: String = "/$name.apk", origin: ExtensionOrigin = ExtensionOrigin.PACKAGE) = ExtensionPackage(
-        packageName = name, name = name, versionName = "1.0", versionCode = 1, signer = signer, apk = File(apk), origin = origin,
-        kind = MihonKind, sourceClasses = listOf(".Source"),
-    )
 }

@@ -60,6 +60,10 @@ internal class SpoolLease internal constructor(
     internal val look: Boolean,
     private val discarder: suspend (SpoolEntry, Long) -> Unit,
 ) {
+    init {
+        consumer.counts = { entry.state.value.outcome == null }
+    }
+
     var role: AdmissionRole
         get() = consumer.role
         set(value) {

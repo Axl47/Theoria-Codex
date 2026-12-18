@@ -2,6 +2,7 @@ package com.theoriacodex.sources.custom
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import com.theoriacodex.domain.source.ProbeFailure
 import com.theoriacodex.sources.gelbooru.looksLikeGelbooruAuthFailure
@@ -66,7 +67,7 @@ internal fun probeFailureOf(error: IOException): ProbeFailure = when (error) {
 }
 
 private fun SourceHttpResponse.jsonBody(): JsonElement? = body.takeIf(String::isNotBlank)?.let {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     runCatching { JsonParser.parseString(it) }.getOrNull()
 }
 

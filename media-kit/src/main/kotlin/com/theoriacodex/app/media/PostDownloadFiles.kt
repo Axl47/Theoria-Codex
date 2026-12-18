@@ -91,7 +91,7 @@ fun openDownloadedPostFile(context: Context, file: DownloadedPostFile): Boolean 
     })
 }.isSuccess
 
-fun shareDownloadedPostFileIntent(file: DownloadedPostFile): Intent = Intent.createChooser(
+private fun shareDownloadedPostFileIntent(file: DownloadedPostFile): Intent = Intent.createChooser(
     Intent(Intent.ACTION_SEND).apply {
         type = file.mime ?: "application/octet-stream"
         putExtra(Intent.EXTRA_STREAM, file.uri)
