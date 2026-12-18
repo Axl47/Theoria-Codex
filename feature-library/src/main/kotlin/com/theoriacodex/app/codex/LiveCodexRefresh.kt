@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.theoriacodex.app.search.state.CachedFirstPage
 import com.theoriacodex.app.ui.components.PullRefreshBox
 import com.theoriacodex.app.ui.components.RefreshProgressPill
 import kotlinx.coroutines.flow.first
@@ -44,7 +45,7 @@ fun ShowNewestAfterRefresh(owner: LiveCodexFeedOwner, scrollToStart: suspend () 
 
 @Composable
 fun KeepScrolledKeptPage(owner: LiveCodexFeedOwner, scrolledPastStart: () -> Boolean) {
-    if (owner.state.collectAsStateWithLifecycle().value.kept != KeptPage.SHOWN) return
+    if (owner.state.collectAsStateWithLifecycle().value.kept != CachedFirstPage.SHOWN) return
     LaunchedEffect(owner) {
         snapshotFlow(scrolledPastStart).first { it }
         owner.keptScrolled()

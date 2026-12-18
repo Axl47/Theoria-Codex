@@ -219,7 +219,7 @@ private fun SavedCodexSection(
     LaunchedEffect(liveOwner) { liveOwner?.let(actions.registerLive) }
     if (liveOwner != null) {
         ShowNewestAfterRefresh(liveOwner) { row.scrollToItem(0) }
-        KeepScrolledKeptPage(liveOwner) { row.firstVisibleItemIndex > 0 }
+        KeepScrolledKeptPage(liveOwner) { row.firstVisibleItemIndex > 0 || row.firstVisibleItemScrollOffset > 0 || row.isScrollInProgress }
     }
     ReportLaunchContent(TopLevelDestination.Library, drawn = posts.isNotEmpty() ||
         if (liveOwner == null) !state.loading else feed?.errors?.isNotEmpty() == true)
@@ -250,7 +250,10 @@ private fun SavedCodexSection(
                 itemsIndexed(posts, key = { _, post -> "${post.id.source.id}:${post.id.sourcePostId}" }) { index, post ->
                     Box(Modifier.width(cardWidth)) {
                         FeedPostCard(post = post, environment = cards,
-                            onClick = { actions.openViewer(posts, index, filters.visibility()) }, onLongPress = { menuPost = post },
+                            onClick = {
+                                liveOwner?.keptScrolled()
+                                actions.openViewer(posts, index, filters.visibility())
+                            }, onLongPress = { menuPost = post },
                             showSourceBadge = true, showTitle = false,
                             mediaAspectRatio = POST_SHELF_MEDIA_ASPECT_RATIO)
                     }

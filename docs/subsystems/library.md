@@ -224,7 +224,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   `smartCodexMembers`, `CodexDetailScreen`, `CodexTagIndex`, `CodexSearchChip`, `rememberLibraryPosts`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/`: `CodexSaver`, `CodexSaveViewModel`,
   `QuickSaveViewModel`, `SaveSuggestionSource`, `LiveCodexFeedController`, `SavedCodexSession`,
-  `SavedSearchFeedLoader`, `SavedSearchNewPostsChecker`, `LiveCodexRefreshBox`, `StoredShelfPage`
+  `SavedSearchFeedLoader`, `SavedSearchNewPostsChecker`, `LiveCodexRefreshBox`, `StoredShelfPage`, `KeptShelf`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/transfer/`: `CodexTransferService`, `CodexImportViewModel`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/library/`: `LibrarySection`, `LibrarySectionStore`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/recents/`: `RecentsEntryRemoval`, `SwipeToRemove`,

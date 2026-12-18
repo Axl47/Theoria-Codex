@@ -303,11 +303,6 @@ object SearchStateReducer {
         return shown.map { post -> freshById[post.id]?.withPictureHashOf(post) ?: post }.plusDistinctFiles(fresh)
     }
 
-    private fun Post.withPictureHashOf(cached: Post): Post =
-        if (pictureHash == null && preview == cached.preview && cached.pictureHash != null) {
-            copy(pictureHash = cached.pictureHash)
-        } else this
-
     private fun SearchUiState.withPublishedResults(
         applied: AppliedSearch,
         results: List<Post>,
@@ -426,3 +421,8 @@ private fun SearchUiState.withRequest(request: SearchRequest): SearchUiState =
 
 private fun SearchExecutionUiState.completed(requestId: Long): SearchExecutionUiState =
     copy(request = null, lastCompletedRequestId = requestId)
+
+fun Post.withPictureHashOf(cached: Post): Post =
+    if (pictureHash == null && preview == cached.preview && cached.pictureHash != null) {
+        copy(pictureHash = cached.pictureHash)
+    } else this

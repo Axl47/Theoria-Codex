@@ -3,7 +3,6 @@ package com.theoriacodex.app.fixtures
 import android.content.Context
 import com.theoriacodex.app.codex.KeptShelfPages
 import com.theoriacodex.app.codex.LikesCodexSyncService
-import com.theoriacodex.app.codex.StoredShelfPage
 import com.theoriacodex.app.codex.transfer.CodexTransferService
 import com.theoriacodex.app.creator.CreatorProfileCoordinator
 import com.theoriacodex.app.di.DataDependencies
@@ -21,7 +20,6 @@ import com.theoriacodex.app.di.CustomSourceRuntime
 import com.theoriacodex.app.di.TheoriaAppContainer
 import com.theoriacodex.app.sourceauth.InMemorySiteCredentialsStore
 import com.theoriacodex.data.repository.FileBackedForYouLaneDialsRepository
-import com.theoriacodex.data.repository.FirstPageStore
 import com.theoriacodex.data.repository.InMemorySiteProfileRepository
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
@@ -165,10 +163,7 @@ class JourneyAppContainer(
         visualSignatures = RoomVisualSignatureRepository(database),
         writeBehind = writeBehind,
         fileMirrors = fileMirrors,
-        keptShelves = KeptShelfPages(
-            StoredShelfPage(FirstPageStore(storageDirectory.resolve(FirstPageStore.FOLLOWED_SHELF_FILE_NAME))) { true },
-            StoredShelfPage(FirstPageStore(storageDirectory.resolve(FirstPageStore.SAVED_SEARCHES_SHELF_FILE_NAME))) { true },
-        ),
+        keptShelves = KeptShelfPages.stored(storageDirectory) { !profileWriteGuard.isRetired(it) },
     )
     override val sources = SourceDependencies(
         accounts, auth, PixivPkceController(auth, accounts, InMemoryPixivPkceSessionStore()),

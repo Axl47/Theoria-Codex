@@ -54,7 +54,7 @@ class SavedSearchesCodexViewModel(
         this.profileId = profileId
         if (!changed) return
         val enabled = settings.runtime.enabledSources.intersect(sources)
-        val key = profileId?.let { KeptShelfKey(it, selected.map { entry -> "${entry.id}\t${entry.search.replayKey()}" }.sorted().joinToString("\n")) }
+        val key = profileId?.let { KeptShelfKey.of(it, selected.map { entry -> "${entry.id}\t${entry.search.replayKey()}" }) }
         feed.reset(entries.map(::SavedSearchBranch), key) { it.id.source in enabled }
     }
 

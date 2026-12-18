@@ -59,7 +59,7 @@ class FollowedCodexViewModel(
         follows = selected
         availableSources = available
         this.profileId = profileId
-        val key = profileId?.let { KeptShelfKey(it, selected.map { follow -> "${follow.membershipId}\t${follow.creator.followKey()}" }.sorted().joinToString("\n")) }
+        val key = profileId?.let { KeptShelfKey.of(it, selected.map { follow -> "${follow.membershipId}\t${follow.creator.followKey()}" }) }
         feed.reset(follows.map(::CreatorBranch), key) { it.id.source in available }
     }
 

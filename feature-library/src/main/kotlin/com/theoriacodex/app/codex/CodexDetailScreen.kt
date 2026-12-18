@@ -325,7 +325,10 @@ private fun CodexDetailBody(
         val grid = @Composable {
             CodexDetailGrid(
                 feed, cards, posts.isEmpty(), loading, editSelection, gridState, resolvePostById,
-                { index -> onOpenViewer(currentVisiblePosts, index, currentFilters) },
+                { index ->
+                    liveOwner?.keptScrolled()
+                    onOpenViewer(currentVisiblePosts, index, currentFilters)
+                },
                 { postId -> onEditSelectionChange(currentSelection.toggle(postId)) },
                 onEditSelectionChange, onOpenPostActions, emptyMessage, related,
             )
@@ -335,7 +338,9 @@ private fun CodexDetailBody(
             grid()
         } else {
             ShowNewestAfterRefresh(liveOwner) { gridState.scrollToItem(0) }
-            KeepScrolledKeptPage(liveOwner) { gridState.firstVisibleItemIndex > 0 }
+            KeepScrolledKeptPage(liveOwner) {
+                gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 || gridState.isScrollInProgress
+            }
             LiveCodexRefreshBox(listOf(liveOwner), Modifier.fillMaxSize(), grid)
         }
     }

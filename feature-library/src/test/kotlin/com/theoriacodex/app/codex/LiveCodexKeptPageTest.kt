@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.app.search.state.CachedFirstPage
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FirstPageStore
 import com.theoriacodex.domain.model.Post
@@ -30,13 +31,13 @@ class LiveCodexKeptPageTest {
         feed.reset(branches("a", "b"), main)
         runCurrent()
         assertEquals(listOf("k1", "k2"), feed.ids())
-        assertEquals(KeptPage.SHOWN, feed.state.value.kept)
+        assertEquals(CachedFirstPage.SHOWN, feed.state.value.kept)
         assertTrue(feed.state.value.loading)
         advanceTimeBy(150)
         assertEquals(listOf("k1", "k2"), feed.ids())
         advanceUntilIdle()
         assertEquals(listOf("f-a", "f-b"), feed.ids())
-        assertEquals(KeptPage.NONE, feed.state.value.kept)
+        assertEquals(CachedFirstPage.NONE, feed.state.value.kept)
         assertEquals(1, feed.state.value.refreshes)
         assertEquals(main to listOf("f-a", "f-b"), kept.writes.last().let { (key, posts) -> key to posts.map { it.id.sourcePostId } })
     }
@@ -50,7 +51,7 @@ class LiveCodexKeptPageTest {
         feed.reset(branches("a", "b"), main)
         runCurrent()
         feed.keptScrolled()
-        assertEquals(KeptPage.SCROLLED, feed.state.value.kept)
+        assertEquals(CachedFirstPage.SCROLLED, feed.state.value.kept)
         advanceUntilIdle()
         assertEquals(listOf("k1", "k2", "f-a", "f-b"), feed.ids())
         assertEquals("fresh", feed.state.value.posts.first().title)
@@ -73,7 +74,7 @@ class LiveCodexKeptPageTest {
         feed.retry(branches("a", "b"))
         advanceUntilIdle()
         assertEquals(setOf("f-a", "f-b"), feed.ids().toSet())
-        assertEquals(KeptPage.NONE, feed.state.value.kept)
+        assertEquals(CachedFirstPage.NONE, feed.state.value.kept)
         assertEquals(2, kept.writes.single().second.size)
     }
 
@@ -83,7 +84,7 @@ class LiveCodexKeptPageTest {
         feed.reset(branches("a", "b"), main)
         runCurrent()
         assertEquals(emptyList<String>(), feed.ids())
-        assertEquals(KeptPage.NONE, feed.state.value.kept)
+        assertEquals(CachedFirstPage.NONE, feed.state.value.kept)
     }
 
     @Test fun `a reset under the same key keeps the kept page and one under another key drops it (ADR 0337)`() = runTest {
@@ -152,6 +153,24 @@ class LiveCodexKeptPageTest {
         assertEquals(listOf("k1", "f-a", "f-b"), scrolled.ids())
     }
 
+    @Test fun `a reload during the wait keeps the kept page until the reload ends (ADR 0337)`() = runTest {
+        val kept = FakeKeptPage(main to listOf(post("k1", 50)))
+        var reloaded = false
+        val feed = controller(kept) { id, _ ->
+            delay(if (!reloaded) 60_000 else if (id == "a") 1_000 else 7_000)
+            listOf(post("f-$id", 100))
+        }
+        feed.reset(branches("a", "b"), main)
+        advanceTimeBy(1_000)
+        reloaded = true
+        feed.reload(branches("a", "b"))
+        advanceTimeBy(6_000)
+        assertEquals(listOf("k1"), feed.ids())
+        advanceUntilIdle()
+        assertEquals(setOf("f-a", "f-b"), feed.ids().toSet())
+        assertEquals(CachedFirstPage.NONE, feed.state.value.kept)
+    }
+
     @Test fun `a retry after more pages loaded does not overwrite the kept first page (ADR 0337)`() = runTest {
         val kept = FakeKeptPage()
         var failNext = false
@@ -179,7 +198,7 @@ class LiveCodexKeptPageTest {
         assertEquals(listOf("f-a"), feed.ids())
         feed.reset(branches("a", "b"), main)
         runCurrent()
-        assertEquals(KeptPage.NONE, feed.state.value.kept)
+        assertEquals(CachedFirstPage.NONE, feed.state.value.kept)
         assertFalse("g1" in feed.ids())
     }
 
@@ -226,13 +245,13 @@ class LiveCodexKeptPageTest {
         var resetAfterSettle = false
         val trace = mutableListOf("read=${kept.readDelayMs} failing=$failing scrollAt=$scrollAt resetAt=$resetAt")
         for (time in 0L..600L step 10) {
-            if (scrollAt != null && time >= scrollAt && !scrolledWhileKept && feed.state.value.kept == KeptPage.SHOWN) {
+            if (scrollAt != null && time >= scrollAt && !scrolledWhileKept && feed.state.value.kept == CachedFirstPage.SHOWN) {
                 feed.keptScrolled()
                 scrolledWhileKept = true
                 trace += "$time scrolled"
             }
             if (resetAt != null && time == resetAt / 10 * 10) {
-                resetAfterSettle = everKept && feed.state.value.kept == KeptPage.NONE
+                resetAfterSettle = everKept && feed.state.value.kept == CachedFirstPage.NONE
                 feed.reset(branches("a", "b"), main)
                 trace += "$time reset"
             }
@@ -241,7 +260,7 @@ class LiveCodexKeptPageTest {
             val state = feed.state.value
             val ids = feed.ids()
             trace += "$time ${state.kept} ${state.loading} $ids"
-            if (state.kept != KeptPage.NONE) {
+            if (state.kept != CachedFirstPage.NONE) {
                 everKept = true
                 assertTrue("seed $seed: kept page mixed with fresh $ids\n${trace.distinctBy { it.substringAfter(' ') }.joinToString("\n")}", ids.all { it in keptIds })
             } else if (everKept && !scrolledWhileKept) {
@@ -252,7 +271,7 @@ class LiveCodexKeptPageTest {
         val ids = feed.ids()
         val answered = failing >= 2 || failing == 1
         if (answered) {
-            assertEquals("seed $seed", KeptPage.NONE, feed.state.value.kept)
+            assertEquals("seed $seed", CachedFirstPage.NONE, feed.state.value.kept)
             assertTrue("seed $seed: no fresh posts in $ids", "f-a" in ids)
             if (everKept && scrolledWhileKept && !resetAfterSettle) assertEquals("seed $seed", keptIds, ids.take(3))
             assertTrue("seed $seed: a kept leftover was written", kept.writes.all { (_, posts) -> posts.none { it.id.sourcePostId in setOf("k1", "k3") } })

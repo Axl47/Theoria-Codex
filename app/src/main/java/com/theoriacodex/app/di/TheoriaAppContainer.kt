@@ -29,7 +29,6 @@ import com.theoriacodex.app.media.holdsMotion
 import com.theoriacodex.app.media.pictureHashAt
 import com.theoriacodex.app.media.postPreviewImageCandidate
 import com.theoriacodex.app.series.ChapterPictures
-import com.theoriacodex.app.codex.StoredShelfPage
 import com.theoriacodex.app.codex.KeptShelfPages
 import com.theoriacodex.app.codex.LikesCodexSyncService
 import com.theoriacodex.app.codex.followSavedSearchQueries
@@ -416,12 +415,7 @@ internal class DefaultTheoriaAppContainer(
     private val forYouDeck = FirstPageStore(
         File(appContext.cacheDir, FirstPageStore.FOR_YOU_FILE_NAME), maxAgeMs = FirstPageStore.FOR_YOU_MAX_AGE_MS,
     )
-    private val followedShelf = FirstPageStore(
-        File(appContext.cacheDir, FirstPageStore.FOLLOWED_SHELF_FILE_NAME), maxAgeMs = FirstPageStore.SHELF_MAX_AGE_MS,
-    )
-    private val savedSearchesShelf = FirstPageStore(
-        File(appContext.cacheDir, FirstPageStore.SAVED_SEARCHES_SHELF_FILE_NAME), maxAgeMs = FirstPageStore.SHELF_MAX_AGE_MS,
-    )
+    private val keptShelves = KeptShelfPages.stored(appContext.cacheDir) { !profileWriteGuard.isRetired(it) }
     private val forYouLaneDials = FileBackedForYouLaneDialsRepository(
         storageDirectory, profileWriteGuard::isRetired, recoveryRegistry = fileStoreRecoveryRegistry,
     )
@@ -429,8 +423,7 @@ internal class DefaultTheoriaAppContainer(
         File(storageDirectory, "pending_profile_deletion.json"), profileWriteGuard,
         removeProfileCaches = {
             forYouDeck.clear()
-            followedShelf.clear()
-            savedSearchesShelf.clear()
+            keptShelves.clear()
         },
         removeProfileStatistics = {
             statisticsRepository.deleteProfileStatistics(it)
@@ -565,10 +558,7 @@ internal class DefaultTheoriaAppContainer(
         forYouLaneDials = forYouLaneDials,
         visualSignatures = visualSignatures,
         writeBehind = writeBehind,
-        keptShelves = KeptShelfPages(
-            StoredShelfPage(followedShelf) { !profileWriteGuard.isRetired(it) },
-            StoredShelfPage(savedSearchesShelf) { !profileWriteGuard.isRetired(it) },
-        ),
+        keptShelves = keptShelves,
     )
 
     private val postResolutions = PostResolutionFlights()
