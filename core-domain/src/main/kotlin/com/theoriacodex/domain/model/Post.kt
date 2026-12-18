@@ -53,6 +53,7 @@ data class ImageRef(
     val fallbackUrls: List<String> = emptyList(),
     val streams: List<MediaStream> = emptyList(),
     val label: String? = null,
+    val isStandIn: Boolean = false,
 )
 
 fun List<MediaStream>.playable(): List<MediaStream> {
@@ -119,6 +120,9 @@ data class Post(
 
 fun contentHashOrNull(raw: String?): String? =
     raw?.trim()?.lowercase()?.takeIf { hash -> hash.length == MD5_HEX_LENGTH && hash.all { it in '0'..'9' || it in 'a'..'f' } }
+
+val Post.listsStandIn: Boolean
+    get() = media.any(ImageRef::isStandIn)
 
 val Post.fileHash: String?
     get() = contentHash ?: fileUrls().firstNotNullOfOrNull(::md5InUrlPath)

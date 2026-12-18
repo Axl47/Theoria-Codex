@@ -33,3 +33,27 @@ class OnDeviceImageImportRule(config: Config) : ForbiddenImportRule(
     listOf("okhttp3", "java.net", "javax.net", "android.net.http", "io.ktor", "retrofit2", "coil", "coil3", "com.theoriacodex.app.network", "com.theoriacodex.app.di", "com.theoriacodex.sources"),
     "code that holds a shared picture",
 )
+
+class WindowClipboardImportRule(config: Config) : Rule(
+    config,
+    "Dialogs and bottom sheets open through ui-kit's windows, which pass App Lock's clipboard into the new window.",
+) {
+    override fun visitImportDirective(importDirective: KtImportDirective) {
+        super.visitImportDirective(importDirective)
+        val imported = importDirective.importedFqName?.asString() ?: return
+        val raw = if (importDirective.isAllUnder) imported in WINDOW_PACKAGES else imported in RAW_WINDOWS
+        if (raw) report(Finding(Entity.from(importDirective), "Open dialogs and sheets through ui-kit's Theoria windows, not $imported."))
+    }
+
+    private companion object {
+        val RAW_WINDOWS = setOf(
+            "androidx.compose.ui.window.Dialog",
+            "androidx.compose.material3.AlertDialog",
+            "androidx.compose.material3.BasicAlertDialog",
+            "androidx.compose.material3.DatePickerDialog",
+            "androidx.compose.material3.TimePickerDialog",
+            "androidx.compose.material3.ModalBottomSheet",
+        )
+        val WINDOW_PACKAGES = setOf("androidx.compose.ui.window", "androidx.compose.material3")
+    }
+}

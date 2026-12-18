@@ -60,7 +60,6 @@ class AccountCreatorScreenTest {
                     state = state,
                     related = testRelatedShelf(),
                     marks = marks,
-                    onToggleLike = {},
                     onAction = { actions += it },
                     onOpenUrl = {},
                     fabRestoreState = filters,
@@ -131,7 +130,7 @@ class AccountCreatorScreenTest {
         var state by mutableStateOf(accountState(details).copy(results = posts))
         compose.setContent {
             MaterialTheme {
-                CreatorProfileScreen(state = state, related = testRelatedShelf(), marks = FeedMarks.NONE, onToggleLike = {}, onAction = {}, onOpenUrl = {})
+                CreatorProfileScreen(state = state, related = testRelatedShelf(), marks = FeedMarks.NONE, onAction = {}, onOpenUrl = {})
             }
         }
 
@@ -151,7 +150,7 @@ class AccountCreatorScreenTest {
                 CompositionLocalProvider(LocalTrailOpener provides TrailOpener { TrailOutcome.Empty }) {
                     CreatorProfileScreen(
                         state = accountState(AccountDetails(uploadCount = 40)).copy(results = posts),
-                        related = testRelatedShelf(), marks = FeedMarks.NONE, onToggleLike = {}, onAction = {}, onOpenUrl = {},
+                        related = testRelatedShelf(), marks = FeedMarks.NONE, onAction = {}, onOpenUrl = {},
                     )
                 }
             }

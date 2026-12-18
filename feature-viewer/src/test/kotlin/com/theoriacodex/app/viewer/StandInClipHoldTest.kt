@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 class StandInClipHoldTest {
     @get:Rule val compose = createComposeRule()
 
-    private val clip = ImageRef("https://cdn.test/preview.mp4", null, "video/mp4")
+    private val clip = ImageRef("https://cdn.test/preview.mp4", null, "video/mp4", isStandIn = true)
     private val full = ImageRef("https://cdn.test/full.mp4", null, "video/mp4")
     private val listing = testPost(SourceKey.RULE34VIDEO, "kvs").copy(full = null, media = listOf(clip))
     private val resolved = listing.copy(full = full, media = listOf(full))
@@ -80,6 +80,16 @@ class StandInClipHoldTest {
         assertEquals(false, hold(mutableStateOf(resolved))())
     }
 
+    @Test fun `a clip its listing marks as a stand-in is held whatever its source declares (ADR 0320)`() {
+        val pixiv = testPost(SourceKey.PIXIV, "clip").copy(full = null, media = listOf(clip))
+
+        assertEquals(true, hold(mutableStateOf(pixiv))())
+    }
+
+    @Test fun `a lone video with no full file is not a stand-in unless its listing says so (ADR 0320)`() {
+        assertEquals(false, hold(mutableStateOf(listing.copy(media = listOf(clip.copy(isStandIn = false)))))())
+    }
+
     private fun hold(
         post: MutableState<Post>,
         pending: MutableState<Boolean> = mutableStateOf(true),
@@ -87,7 +97,7 @@ class StandInClipHoldTest {
     ): () -> Boolean {
         var held: Boolean? = null
         compose.mainClock.autoAdvance = false
-        compose.setContent { held = rememberStandInClipHold(post.value, ViewerOwnerTestData.mediaLookup, pending.value, active.value) }
+        compose.setContent { held = rememberStandInClipHold(post.value, post.value.media.first(), pending.value, active.value) }
         return {
             Snapshot.sendApplyNotifications()
             compose.mainClock.advanceTimeByFrame()

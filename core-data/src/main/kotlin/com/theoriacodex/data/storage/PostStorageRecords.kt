@@ -156,6 +156,8 @@ data class ImageRefStorageRecord(
     val thumbnailUrl: String? = null,
     @SerialName("label")
     val label: String? = null,
+    @SerialName("isStandIn")
+    val isStandIn: Boolean? = null,
 )
 
 object PostStorageCodec {
@@ -276,6 +278,7 @@ object PostStorageCodec {
             videoVariants = ref.videoVariants.encodeVideoVariants(),
             thumbnailUrl = ref.thumbnailUrl,
             label = ref.label,
+            isStandIn = ref.isStandIn.takeIf { it },
         )
     }
 
@@ -312,6 +315,7 @@ private fun ImageRefStorageRecord.toDomain(source: SourceKey): ImageRef {
         thumbnailUrl = thumbnailUrl,
         fallbackUrls = fallbackUrls.orEmpty(),
         label = label,
+        isStandIn = isStandIn == true,
     ).legacyCopiesIf(fallbackUrls == null, source)
 }
 
