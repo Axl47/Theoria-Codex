@@ -96,6 +96,7 @@
 - Restoring a backup with "Also apply global preferences" now also restores "Delete finished downloads". When the backup has it on, chapters and episodes finished on this phone or in the backup are deleted the next time the app starts or you close the reader, keeping the last one opened in each series.
 - Subtitle delay now works for subtitles that come inside an episode's stream, downloaded episodes included: after a seek, a delay change or a subtitle track switch, the lines that began within the delay are no longer skipped, and a delay that shows subtitles earlier no longer shows them late or drops them right after a seek.
 - If the settings file is damaged and reset, profiles that still hold Codices or likes come back, instead of disappearing and making backups fail.
+- A feed card whose post turns out to be a video while it is on screen, or a saved video that lists its type but no address, now looks up its video and plays like it does in the Viewer.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
 - Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
