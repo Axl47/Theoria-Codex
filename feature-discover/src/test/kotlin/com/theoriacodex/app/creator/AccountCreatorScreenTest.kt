@@ -6,6 +6,13 @@ import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.runtime.CompositionLocalProvider
+import com.theoriacodex.app.ui.navigation.LocalTrailOpener
+import com.theoriacodex.app.ui.navigation.TrailOpener
+import com.theoriacodex.app.ui.navigation.TrailOutcome
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -133,6 +140,30 @@ class AccountCreatorScreenTest {
         state = state.copy(results = emptyList())
 
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a tag chip that found no posts stays marked after the header scrolls away and back (ADR 0323)`() {
+        val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalTrailOpener provides TrailOpener { TrailOutcome.Empty }) {
+                    CreatorProfileScreen(
+                        state = accountState(AccountDetails(uploadCount = 40)).copy(results = posts),
+                        related = testRelatedShelf(), marks = FeedMarks.NONE, onToggleLike = {}, onAction = {}, onOpenUrl = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("landscape").performClick()
+        compose.onNodeWithText("landscape").assertIsNotEnabled()
+        val grid = compose.onNode(hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+
+        grid.performScrollToIndex(30)
+        compose.onNodeWithText("landscape").assertDoesNotExist()
+        grid.performScrollToIndex(0)
+
+        compose.onNodeWithText("landscape").assertIsNotEnabled()
     }
 
     @Test

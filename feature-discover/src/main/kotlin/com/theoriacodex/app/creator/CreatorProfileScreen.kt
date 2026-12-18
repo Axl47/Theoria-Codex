@@ -478,15 +478,6 @@ private fun CreatorFeedBody(
     onAction: (CreatorAction) -> Unit,
     onLongPress: (Post) -> Unit,
 ) = Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    state.errorMessage?.takeIf { state.canLoadMore }?.let { message ->
-        DismissibleFailure(message) { dismiss ->
-            FeedFailureTile(
-                message, onRetry = { onAction(CreatorAction.RetryPage) },
-                accountProblem = state.failureReason == CreatorFailureReason.ACCOUNT, onDismiss = dismiss,
-            )
-        }
-    }
-    FeedContinueLoading(pageDemand)
     val tile: (@Composable () -> Unit)? = when {
         state.isRefreshing && feed.visiblePosts.isEmpty() -> { { FeedLoadingState() } }
 
@@ -510,14 +501,28 @@ private fun CreatorFeedBody(
 
         else -> null
     }
+    if (tile != null) header()
+    CreatorPagingStatus(state, pageDemand, onAction)
     if (tile != null) {
-        header()
         tile()
     } else {
         PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = { onAction(CreatorAction.Refresh) }) {
             CreatorGrid(state, related, feed, cards, gridState, newSince, header, onAction, onLongPress)
         }
     }
+}
+
+@Composable
+private fun CreatorPagingStatus(state: CreatorUiState, pageDemand: FeedPageDemandControl, onAction: (CreatorAction) -> Unit) {
+    state.errorMessage?.takeIf { state.canLoadMore }?.let { message ->
+        DismissibleFailure(message) { dismiss ->
+            FeedFailureTile(
+                message, onRetry = { onAction(CreatorAction.RetryPage) },
+                accountProblem = state.failureReason == CreatorFailureReason.ACCOUNT, onDismiss = dismiss,
+            )
+        }
+    }
+    FeedContinueLoading(pageDemand)
 }
 
 private fun failedMembersMessage(state: CreatorUiState): String =
