@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -28,11 +29,14 @@ class ViewerVideoResumeJourneyTest : AppJourneyFixture() {
     fun aSwipedToVideoShowsItsFrameAtItsResumePointAndKeepsItThroughTheSettle_adr_0181() {
         openSearchPost(FIRST_VIDEO, RECENT_SEARCH)
         waitFor("the first video plays past its resume threshold") { (timelineFraction(FIRST_VIDEO) ?: 0f) > RESUMED_FRACTION }
+        pauseBeforeLeaving(FIRST_VIDEO)
 
         holdDrag(-HELD_DRAG)
         assertNeighbourShowsFrame(SECOND_VIDEO) { fraction -> fraction < FRESH_FRACTION }
         releaseDrag(-HELD_DRAG)
         waitFor("the second video is selected") { selectedPost() == "journey-$SECOND_VIDEO" }
+        waitFor("the second video is past its start") { (timelineFraction(SECOND_VIDEO) ?: 0f) > 0f }
+        pauseBeforeLeaving(SECOND_VIDEO)
 
         holdDrag(HELD_DRAG)
         assertNeighbourShowsFrame(FIRST_VIDEO, resumed = true) { fraction -> fraction > RESUMED_FRACTION }
@@ -44,6 +48,14 @@ class ViewerVideoResumeJourneyTest : AppJourneyFixture() {
         peekSecondVideoAndCancel("a short drag")
         peekSecondVideoAndCancel("a second short drag")
     }
+
+    private fun pauseBeforeLeaving(index: Int) {
+        activate(dockButton(index, "Pause"))
+        waitFor("video $index is paused") { dockButton(index, "Play").isDisplayed() }
+    }
+
+    private fun dockButton(index: Int, description: String) =
+        compose.onNode(hasContentDescription(description) and hasAnyAncestor(hasTestTag(videoTag(index))))
 
     private fun peekSecondVideoAndCancel(drag: String) {
         media().performTouchInput {
