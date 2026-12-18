@@ -120,12 +120,10 @@ class MediaSpoolDiscardTest {
         val host = ScriptedMediaHost(trailed + ByteArray(SMALL), acceptsRanges = false).apply { truncateAt = trailed.size }
         val directory = temporary.newFolder()
         val spool = spool(host, directory)
-        var part: File? = null
 
-        val replacement = spool.open(request, AdmissionRole.ACTIVE) { lease ->
+        val (part, replacement) = spool.open(request, AdmissionRole.ACTIVE) { lease ->
             assertTrue(runCatching { lease.awaitComplete() }.exceptionOrNull() is SpoolFailure)
             assertEquals(trailed.size.toLong(), lease.view.contiguousPrefix)
-            part = lease.entry.part(lease.view.transferId)
             host.bytes = repaired
             host.truncateAt = null
             val next = spool.open(request, AdmissionRole.ACTIVE) { next ->
@@ -134,10 +132,10 @@ class MediaSpoolDiscardTest {
             }
             assertArrayEquals(repaired, next.readBytes())
             assertArrayEquals(trailed, ByteArray(trailed.size).also { lease.read(lease.view, 0, it) })
-            next
+            lease.entry.part(lease.view.transferId) to next
         }
 
-        until { !requireNotNull(part).exists() }
+        until { !part.exists() }
         assertEquals(listOf(replacement.name), directory.list().orEmpty().toList())
     }
 
