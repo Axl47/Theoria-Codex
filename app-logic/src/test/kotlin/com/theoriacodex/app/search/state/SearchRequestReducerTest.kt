@@ -317,7 +317,7 @@ class SearchRequestReducerTest {
     }
 
     @Test
-    fun `fresh posts leave a startup restore that has not reached its place alone (ADR 0082)`() {
+    fun `fresh posts leave a restore that is moving or has moved the grid alone (ADR 0082)`() {
         val request = root(9L, query("resumed"), SearchRequestKind.RETRY)
         val saved = SearchScrollState(30, 12)
         val painted = SearchUiState(restoration = SearchRestorationUiState.Restored(scrollState = saved, scrollRequestId = 1L))
@@ -329,6 +329,11 @@ class SearchRequestReducerTest {
 
         assertEquals(saved, answered.scrollState)
         assertEquals(1L, answered.scrollRequestId)
+
+        val arrived = painted.reduce(SearchStateChange.ScrollRestorationApplied(1L))
+            .reduce(SearchStateChange.RootResult(9L, success(request, listOf(post("newest"), post("cached")))))
+        assertNull((arrived.restoration as SearchRestorationUiState.Restored).scrollState)
+        assertEquals(listOf("cached", "newest"), arrived.content.results.map { it.id.sourcePostId })
     }
 
     @Test

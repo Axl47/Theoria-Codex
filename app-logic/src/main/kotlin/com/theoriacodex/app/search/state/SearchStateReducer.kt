@@ -172,7 +172,9 @@ object SearchStateReducer {
         val restored = state.restoration as? SearchRestorationUiState.Restored
             ?: return SearchReduction(state)
         if (restored.scrollRequestId != change.requestId) return SearchReduction(state)
-        return SearchReduction(state.withScrollRequestClosed())
+        val closed = state.withScrollRequestClosed()
+        val movedGrid = !restored.resetToTop && restored.scrollState.let { it != null && it != SearchScrollState(0, 0) }
+        return if (movedGrid) cachedFirstPageScrolled(closed) else SearchReduction(closed)
     }
 
     private fun SearchUiState.withScrollRequestClosed(): SearchUiState {
