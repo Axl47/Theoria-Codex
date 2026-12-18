@@ -18,7 +18,7 @@ Search statistics record a search under the exact spelling that ran, on every so
 
 ## Consequences
 
-Search suggestions ([0083](0083-search-suggestions-and-omnibox.md)) and For You's repeated searches ([0085](0085-shared-tag-affinity-inputs.md)) agree on what one searched tag is. Each read costs a grouping pass over the searched tags. The Statistics screen still lists searched tags per spelling. Rekeying the stored counts by identity would turn the helper into a lookup, at the cost of a statistics format change and a one-time merge of existing records.
+Search suggestions ([0083](0083-search-suggestions-and-omnibox.md)) and For You's repeated searches ([0085](0085-shared-tag-affinity-inputs.md)) agree on what one searched tag is. Each read costs a grouping pass over the searched tags. Rekeying the stored counts by identity would turn the helper into a lookup, at the cost of a statistics format change and a one-time merge of existing records.
 
 ## Applies to
 

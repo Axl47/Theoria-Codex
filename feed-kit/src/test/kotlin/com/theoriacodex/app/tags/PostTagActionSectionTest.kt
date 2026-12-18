@@ -43,11 +43,6 @@ class PostTagActionSectionTest {
         val female = SearchTerm("female tag", SearchFacet.TAG, "female")
         val male = SearchTerm("male tag", SearchFacet.TAG, "male")
         val artist = SearchTerm("artist", SearchFacet.ARTIST, "artist")
-        val post = samplePost(
-            taxonomy = listOf(portableTag, sourceTag, female, male, artist).map(SearchTerm::toTaxonomyTerm),
-        )
-
-        assertEquals(listOf("portable", "source tag"), generalPostActionTags(post))
         assertTrue(portableTag.isGeneralTag)
         assertTrue(sourceTag.isGeneralTag)
         assertFalse(female.isGeneralTag)

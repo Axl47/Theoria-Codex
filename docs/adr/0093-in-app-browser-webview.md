@@ -8,7 +8,7 @@ The in-app browser exists to pass site challenges and hand back the clearance co
 
 ## Decision
 
-- `rememberBrowserState` keeps one browser alive for as long as its `url` and `userAgent` do, so recomposition never reloads it. `BrowserState.userAgent` is exposed because a clearance cookie the browser earns is bound to that agent.
+- `rememberBrowserState` keeps one browser alive for as long as its `url` and `userAgent` do, so recomposition never reloads it. `onPageLoaded` receives the browser's user agent because a clearance cookie the browser earns is bound to that agent.
 - The WebView reads neither files nor content providers and loads only web addresses. The challenge browser's WebView is locked down the same way; no WebView exposes a JavaScript bridge, and only debug builds enable WebView debugging. Another app's scheme is ignored, never handed to that app. It paints the theme background until the page does, avoiding a white flash in dark theme.
 - Only main-frame loads are reported. `onPageLoaded` fires after a page that loaded, and `loadFailed` only when a page could not load at all. An HTTP error such as a challenge's 403 is a page that loaded, reported with success false. The error flag is set by the error and read when the page finishes, whichever order the page's start and the error arrive in.
 - A WebView created after its renderer died replaces the old one, which is released and destroyed.

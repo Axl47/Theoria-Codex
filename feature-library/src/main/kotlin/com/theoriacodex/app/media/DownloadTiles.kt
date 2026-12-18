@@ -134,7 +134,7 @@ private fun DownloadItemMenu(
 @Composable
 private fun DownloadItemPreview(item: PostDownloadItem, localFile: suspend (PostDownloadItem) -> DownloadedPostFile?) {
     val context = LocalContext.current
-    val preview = item.request.post.preview
+    val preview = item.request.post.stillPreview
     val local by produceState<Any?>(null, item.id, item.status) {
         if (preview.url == null && preview.localPath == null &&
             item.status in setOf(PostDownloadStatus.SAVED, PostDownloadStatus.ALREADY_EXISTS)) {

@@ -15,7 +15,7 @@ data class ViewerGifSource(val attempt: Long, val transferId: Long) {
 
         internal fun local(): ViewerGifSource = ViewerGifSource(nextAttempt(), LOCAL_TRANSFER)
 
-        private const val LOCAL_TRANSFER = 0L
+        internal const val LOCAL_TRANSFER = 0L
     }
 }
 

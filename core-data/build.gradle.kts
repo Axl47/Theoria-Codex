@@ -21,6 +21,7 @@ dependencies {
     testFixturesApi(libs.kotlinx.serialization.json)
     testFixturesImplementation(libs.junit)
     testFixturesImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(testFixtures(project(":core-domain")))
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.junit)
 }

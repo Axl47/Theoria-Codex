@@ -13,11 +13,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 class SourceRetryTest {
     @Test
     fun `another source's unknown error is not reported as Pixiv's`() = runTest {
-        val registry = TestRegistry(listOf(TestAdapter(SourceKey.GELBOORU)))
+        val registry = FakeRegistry(listOf(TestAdapter(SourceKey.GELBOORU)))
         val failing = object : SourceAdapterRegistry by registry {
             override fun unifiedOrchestrator(): UnifiedSearchOrchestrator =
                 throw SourceAdapterException(SourceFailureReason.UNKNOWN, "Gelbooru broke")
@@ -37,7 +38,7 @@ class SourceRetryTest {
         val reports = mutableListOf<String>()
         Diagnostics.install { area, message, _ -> reports += "$area: $message" }
         try {
-            val owner = testSearchCoordinator(TestRegistry(listOf(pixiv)))
+            val owner = testSearchCoordinator(FakeRegistry(listOf(pixiv)))
             owner.executeInitial(query(SourceKey.PIXIV, "tag"), SearchSourceScope.Single(SourceKey.PIXIV))
         } finally {
             Diagnostics.install { _, _, _ -> }
@@ -50,7 +51,7 @@ class SourceRetryTest {
     fun `a failed next page stops automatic demand and Retry asks for exactly that page`() = runTest {
         val pixiv = TestAdapter(SourceKey.PIXIV)
         val gelbooru = TestAdapter(SourceKey.GELBOORU)
-        val owner = testSearchCoordinator(TestRegistry(listOf(pixiv, gelbooru)))
+        val owner = testSearchCoordinator(FakeRegistry(listOf(pixiv, gelbooru)))
         owner.initializeRoute()
         val query = unifiedQuery("retry")
         val initial = owner.executeInitial(query, SearchSourceScope.GlobalUnified) as SearchExecutionResult.Success
@@ -76,7 +77,7 @@ class SourceRetryTest {
     @Test
     fun `single source retry preserves native facets and excludes other providers`() = runTest {
         val adapter = TestAdapter(SourceKey.NHENTAI)
-        val owner = testSearchCoordinator(TestRegistry(listOf(adapter)))
+        val owner = testSearchCoordinator(FakeRegistry(listOf(adapter)))
         owner.initializeRoute()
         val query = query(SourceKey.NHENTAI, "").withIncludeTermsAsRequired(listOf(SearchTerm("japanese", SearchFacet.LANGUAGE)))
         val result = owner.retrySource(query, SearchSourceScope.Single(SourceKey.NHENTAI), null,

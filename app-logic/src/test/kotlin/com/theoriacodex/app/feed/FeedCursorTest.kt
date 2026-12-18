@@ -1,11 +1,6 @@
 package com.theoriacodex.app.feed
 
 import com.theoriacodex.domain.adapter.Page
-import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceCapabilities
-import com.theoriacodex.domain.adapter.TagSuggestion
-import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
@@ -17,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import kotlin.coroutines.EmptyCoroutineContext
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class FeedCursorTest {
     private val cursor = FeedCursor(query = Query.newest(SourceKey.GELBOORU))
@@ -68,27 +64,10 @@ class FeedCursorTest {
     @Test
     fun `a next page asks a source with a null token for its first page beside one with a saved continuation (ADR 0069)`() {
         val requested = linkedMapOf<SourceKey, String?>()
-        fun adapter(source: SourceKey) = object : SourceAdapter {
-            override val sourceKey = source
-            override val capabilities = SourceCapabilities(
-                supportsSortNewest = true,
-                supportsSortPopular = true,
-                supportsSortTop = true,
-                supportsSortRandom = true,
-                supportsExcludeTagsServerSide = true,
-                mediaLinksExpire = false,
-                listingOmitsPages = false,
-            )
-
-            override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-                requested[source] = pageToken
-                return Page(emptyList(), null)
-            }
-
-            override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-            override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-            override suspend fun resolvePost(id: PostId): Post? = null
-        }
+        fun adapter(source: SourceKey) = FakeSourceAdapter(source, onSearch = { _, pageToken ->
+            requested[source] = pageToken
+            Page(emptyList(), null)
+        })
         val orchestrator = UnifiedSearchOrchestrator(
             adaptersBySource = listOf(SourceKey.PIXIV, SourceKey.GELBOORU).associateWith(::adapter),
             providerContext = EmptyCoroutineContext,

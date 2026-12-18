@@ -41,6 +41,7 @@ class BareComposeWaitTest(unittest.TestCase):
             "app/src/testDebug/java/com/theoriacodex/app/DebugScreenTest.kt": "compose.waitUntil { ready }\n",
             "feed-kit/src/testFixtures/kotlin/com/theoriacodex/app/FeedFixture.kt": "compose.waitUntil { ready }\n",
             "media-kit/src/testFixtures/kotlin/com/theoriacodex/app/Parked.kt": "compose.waitUntilWithoutIdling(5_000) { parked }\n",
+            "core-data-android/src/sharedTest/kotlin/com/theoriacodex/data/SharedScreenTest.kt": "compose.waitUntil { ready }\n",
             check_architecture.WAIT_HELPERS: "fun ComposeTestRule.waitUntilSettled() {\n    waitUntil(timeoutMillis = 1) { true }\n}\n",
             "app/src/androidTest/java/com/theoriacodex/app/DeviceTest.kt": "compose.waitUntil { ready }\n",
         }):
@@ -49,8 +50,13 @@ class BareComposeWaitTest(unittest.TestCase):
                     "app/src/testDebug/java/com/theoriacodex/app/DebugScreenTest.kt:1",
                     "feed-kit/src/testFixtures/kotlin/com/theoriacodex/app/FeedFixture.kt:1",
                     "media-kit/src/testFixtures/kotlin/com/theoriacodex/app/Parked.kt:1",
+                    "core-data-android/src/sharedTest/kotlin/com/theoriacodex/data/SharedScreenTest.kt:1",
                 ],
                 [failure.split(" ", 1)[0] for failure in check_architecture.host_tests_wait_settled()],
+            )
+            self.assertIn(
+                "SharedScreenTest.kt:1 uses a bare waitUntil; move the wait into the host or device test",
+                check_architecture.host_tests_wait_settled()[-1],
             )
 
     def test_a_bare_wait_in_a_device_test_is_reported_adr_0286(self) -> None:
@@ -504,6 +510,9 @@ class KeepScreenOnRuleTest(unittest.TestCase):
             "app/src/main/java/com/theoriacodex/app/Shell.java": "view.setKeepScreenOn(true);\n",
             "media-kit/src/main/res/layout/player_view_texture.xml": '<PlayerView android:keepScreenOn="true" />\n',
             "media-kit/src/main/res/layout/player_view_surface.xml": "<!-- android:keepScreenOn stays off --><PlayerView />\n",
+            "app/src/main/res/values/themes.xml": '<style name="Shell"><item name="android:keepScreenOn">true</item></style>\n',
+            "app/src/main/res/values/strings.xml": '<string name="keepScreenOn_hint">Screen</string>\n',
+            "media-kit/src/main/res/layout/player_preview.xml": '<PlayerView tools:keepScreenOn="true" />\n',
             "feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerKeepScreenOnTest.kt": "assertTrue(view.keepScreenOn)\n",
         }):
             self.assertEqual(
@@ -511,6 +520,7 @@ class KeepScreenOnRuleTest(unittest.TestCase):
                     "app/src/main/java/com/theoriacodex/app/Shell.java",
                     "feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/FeedCard.kt",
                     "media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PlayerViews.kt",
+                    "app/src/main/res/values/themes.xml",
                     "media-kit/src/main/res/layout/player_view_texture.xml",
                 ],
                 flagged(check_architecture.viewer_owns_keep_screen_on()),
@@ -708,9 +718,20 @@ class BuildSettingsRuleTest(unittest.TestCase):
             "media-kit/src/test/resources/robolectric.properties": "sdk=37\n",
             "feed-kit/src/test/resources/robolectric.properties": "sdk=36, 35\n",
             "vision-kit/src/test/resources/robolectric.properties": "graphicsMode=NATIVE\n",
+            "ui-kit/src/test/resources/robolectric.properties": "sdk: 37\n",
+            "core-data-android/src/test/resources/robolectric.properties": "sdk 35\n",
+            "extension-host/src/test/resources/robolectric.properties": "sdk : 36\n",
+            "feature-viewer/src/test/resources/robolectric.properties": "# sdk=35\nsdk\ngraphicsMode=NATIVE\n",
+            "feature-series/src/test/resources/robolectric.properties": "  sdk=\\\n    35\n",
         }):
             self.assertEqual(
-                ["feed-kit/src/test/resources/robolectric.properties", "media-kit/src/test/resources/robolectric.properties"],
+                [
+                    "core-data-android/src/test/resources/robolectric.properties",
+                    "feature-series/src/test/resources/robolectric.properties",
+                    "feed-kit/src/test/resources/robolectric.properties",
+                    "media-kit/src/test/resources/robolectric.properties",
+                    "ui-kit/src/test/resources/robolectric.properties",
+                ],
                 flagged(check_architecture.robolectric_runtime_matches_its_sdk()),
             )
             (check_architecture.ROOT / "gradle/libs.versions.toml").write_text('robolectric = "4.17"\n', encoding="utf-8")

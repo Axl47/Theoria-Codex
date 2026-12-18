@@ -56,12 +56,15 @@ class HttpStatusException(val code: Int, url: String) : IOException("HTTP $code 
 
     val permanent: Boolean get() = code in CLIENT_ERRORS && code !in TRANSIENT_CLIENT_ERRORS
 
+    val rateLimited: Boolean get() = code == TOO_MANY_REQUESTS
+
     private companion object {
         const val NOT_FOUND = 404
         const val GONE = 410
+        const val TOO_MANY_REQUESTS = 429
         val EXPIRED_STATUSES = setOf(401, 403, NOT_FOUND, GONE)
         val CLIENT_ERRORS = 400..499
-        val TRANSIENT_CLIENT_ERRORS = setOf(408, 429)
+        val TRANSIENT_CLIENT_ERRORS = setOf(408, TOO_MANY_REQUESTS)
     }
 }
 

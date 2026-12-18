@@ -8,7 +8,6 @@ import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -24,6 +23,7 @@ import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CreatorChecksTest {
@@ -205,12 +205,9 @@ class CreatorChecksTest {
         override fun adapterFor(sourceKey: SourceKey) = adapters[sourceKey]
         override fun unifiedOrchestrator() = error("unused")
 
-        private inner class Adapter(override val sourceKey: SourceKey, private val supportsCreators: Boolean) : SourceAdapter, CreatorPostsSourceAdapter {
-            override val capabilities get() = error("unused")
-            override suspend fun search(query: Query, pageToken: String?) = error("unused")
-            override suspend fun trendingTags(limit: Int) = error("unused")
-            override suspend fun autocompleteTags(prefix: String, limit: Int) = error("unused")
-            override suspend fun resolvePost(id: PostId) = error("unused")
+        private inner class Adapter(source: SourceKey, private val supportsCreators: Boolean) :
+            SourceAdapter by FakeSourceAdapter(source),
+            CreatorPostsSourceAdapter {
             override fun supportsCreator(creator: CreatorProfile) = supportsCreators
 
             override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?): Page<Post> {
