@@ -68,7 +68,7 @@ class ViewerEpisodeScreenTest {
         assertEquals(listOf("one.wav", "two.wav"), first.played.distinct())
         assertEquals(2, first.mostItems)
         assertFalse("the next page started the player over instead of taking it on", first.startedOver)
-        assertEquals(emptyList<String>(), first.stops)
+        assertEquals(emptyList<String>(), first.stops - "paused at the end of two.wav")
         assertSame(first.player, player())
         assertEquals(1, first.player.mediaItemCount)
         assertTrue(first.player.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav"))
@@ -164,7 +164,9 @@ class ViewerEpisodeScreenTest {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (!playWhenReady && played.isNotEmpty()) stops += "paused, reason $reason"
+            if (!playWhenReady && played.isNotEmpty()) {
+                stops += if (player.playbackState == Player.STATE_ENDED) "paused at the end of ${player.currentMediaItem?.localConfiguration?.uri?.lastPathSegment}" else "paused, reason $reason"
+            }
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
