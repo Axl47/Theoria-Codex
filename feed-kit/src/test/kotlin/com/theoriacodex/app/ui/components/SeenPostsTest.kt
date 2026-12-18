@@ -43,7 +43,7 @@ class SeenPostsTest {
         compose.runOnIdle { assertEquals(listOf("p1", "p2"), written.map { it.sourcePostId }.sorted()) }
     }
 
-    @Test fun `only posts that were new when their card was seen are written (ADR 0152)`() {
+    @Test fun `only posts that are new while the visit shows their card are written (ADR 0152)`() {
         compose.setContent { Grid(eligible = setOf(posts[2].id)) { written += it } }
 
         compose.runOnIdle { assertEquals(listOf(posts[2].id), written.toList()) }
@@ -84,6 +84,45 @@ class SeenPostsTest {
         compose.runOnIdle { runBlocking { grid.scrollToItem(4) } }
         compose.waitForIdle()
         compose.runOnIdle { eligible = setOf(posts[1].id, posts[2].id) }
+
+        compose.runOnIdle { assertEquals(listOf(posts[2].id, posts[1].id), written.toList()) }
+    }
+
+    @Test fun `a card shown while nothing was new is written once it turns new (ADR 0152)`() {
+        var eligible by mutableStateOf(emptySet<PostId>())
+        lateinit var grid: LazyStaggeredGridState
+        compose.setContent { grid = Grid(eligible) { written += it } }
+        compose.waitForIdle()
+
+        compose.runOnIdle { runBlocking { grid.scrollToItem(4) } }
+        compose.waitForIdle()
+        compose.runOnIdle { eligible = setOf(posts[1].id) }
+
+        compose.runOnIdle { assertEquals(listOf(posts[1].id), written.toList()) }
+    }
+
+    @Test fun `a card the visit showed stays shown while the grid is away, as on a trip to the Viewer (ADR 0152)`() {
+        var eligible by mutableStateOf(setOf(posts[2].id))
+        var visiting by mutableStateOf(true)
+        lateinit var grid: LazyStaggeredGridState
+        compose.setContent {
+            grid = rememberLazyStaggeredGridState(initialFirstVisibleItemScrollOffset = with(LocalDensity.current) { 70.dp.roundToPx() })
+            if (visiting) {
+                SeenPostsEffect(grid, eligible, { written += it })
+                LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.height(260.dp), state = grid) {
+                    items(posts, key = { feedPostItemKey(it.id) }) { Box(Modifier.height(100.dp)) }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.runOnIdle { runBlocking { grid.scrollToItem(4) } }
+        compose.runOnIdle { visiting = false }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            eligible = setOf(posts[1].id)
+            visiting = true
+        }
 
         compose.runOnIdle { assertEquals(listOf(posts[2].id, posts[1].id), written.toList()) }
     }

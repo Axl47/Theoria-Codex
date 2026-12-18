@@ -210,7 +210,8 @@ private fun CreatorSeenPosts(
     covered: () -> Boolean,
 ) {
     onNewPostsSeen?.let { seen ->
-        key(creatorGroupKey(state.members)) { SeenPostsEffect(gridState, newPostIds, seen, covered = covered) }
+        val group = creatorGroupKey(state.members)
+        key(group) { SeenPostsEffect(gridState, newPostIds, seen, covered = covered, visit = group) }
     }
 }
 

@@ -11,7 +11,7 @@ internal fun buildEmptySearchMessage(
     loadingMore: Boolean,
     canLoadMore: Boolean,
 ): String? {
-    if (sourceResults.isEmpty() && !visibilityFilters.animatedOnly) return if (loadingMore) "Loading more pages..." else null
+    if (sourceResults.isEmpty()) return nothingShownMessage(visibilityFilters.animatedOnly, loadingMore, canLoadMore)
     if (!visibilityFilters.animatedDurationRange.isFullRange) {
         if (loadingMore) {
             return "No animated media in the selected duration range yet. Loading more pages..."
@@ -23,6 +23,13 @@ internal fun buildEmptySearchMessage(
     }
     val message = visibilityFilterMessage(visibilityFilters)
     return if (canLoadMore && message != null) "$message More pages are available." else message
+}
+
+private fun nothingShownMessage(animatedOnly: Boolean, loadingMore: Boolean, canLoadMore: Boolean): String? = when {
+    !animatedOnly -> if (loadingMore) "Loading more pages..." else null
+    loadingMore -> "No animated media yet. Loading more pages..."
+    canLoadMore -> "$NO_ANIMATED_MEDIA More pages are available."
+    else -> NO_ANIMATED_MEDIA
 }
 
 internal fun searchFooterMessage(state: SearchUiState, resolvingDurations: Boolean, hasVisibleResults: Boolean): String? =
@@ -41,7 +48,7 @@ private fun visibilityFilterMessage(filters: SearchVisibilityFilters): String? {
         "saved".takeIf { filters.hideSaved },
         "watched".takeIf { filters.hideWatched },
     )
-    if (hidden.isEmpty()) return if (filters.animatedOnly) "No animated media found for the current results." else null
+    if (hidden.isEmpty()) return if (filters.animatedOnly) NO_ANIMATED_MEDIA else null
     val kinds = when (hidden.size) {
         1 -> hidden.single()
         2 -> hidden.joinToString(" and ")
@@ -49,3 +56,5 @@ private fun visibilityFilterMessage(filters: SearchVisibilityFilters): String? {
     }
     return "No results remain after hiding $kinds posts."
 }
+
+private const val NO_ANIMATED_MEDIA = "No animated media found for the current results."

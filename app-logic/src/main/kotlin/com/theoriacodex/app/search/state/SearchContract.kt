@@ -182,6 +182,8 @@ data class SearchContentUiState(
     fun showing(files: FileGroups): SearchContentUiState = copy(results = files.kept, folded = files.folded, copies = files.copies)
 
     fun cleared(): SearchContentUiState = copy(results = emptyList(), folded = emptyList(), copies = emptyMap())
+
+    val holdsPages: Boolean get() = results.isNotEmpty() || canLoadMore
 }
 
 data class SearchSuggestionsUiState(
