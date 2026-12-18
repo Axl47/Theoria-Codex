@@ -9,6 +9,9 @@ import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.platform.app.InstrumentationRegistry
 import coil.imageLoader
 import coil.request.CachePolicy
@@ -60,6 +63,9 @@ class ViewerPageSizeJourneyTest : AppJourneyFixture() {
             activate(compose.onNodeWithContentDescription("Close media overview"))
         }
         waitFor("Page $TARGET is on screen") { compose.onNodeWithContentDescription("Page $TARGET").isDisplayed() }
+        compose.waitForIdle()
+        compose.onRoot().performTouchInput { swipeDown(startY = centerY, endY = centerY + height / 6f, durationMillis = 800) }
+        waitFor("Page ${TARGET - 1} comes in above") { compose.onNodeWithContentDescription("Page ${TARGET - 1}").isDisplayed() }
         compose.waitForIdle()
 
         val above = compose.onNodeWithContentDescription("Page ${TARGET - 1}").fetchSemanticsNode()
@@ -125,7 +131,7 @@ class ViewerPageSizeJourneyTest : AppJourneyFixture() {
         const val GALLERY = 3
         const val RECENT_SEARCH = "journey:page-size"
         const val PAGE_COUNT = 8
-        const val TARGET = 7
+        const val TARGET = 5
         const val SAMPLES = 30
         const val SAMPLE_MS = 100L
         val SIZES = listOf(800 to 400, 800 to 640)
