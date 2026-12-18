@@ -171,7 +171,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   again on a transfer restart, and pass the central-directory check before playback completes.
   [0230](../adr/0230-animated-media-start-from-disk.md) [0239](../adr/0239-ugoira-streams-from-the-spool.md)
 - A ugoira archive request carries no token, so a cached archive depends on no account; only the spool retries its 429,
-  5xx and transport failures, and a refused archive refetches its frame list once, retrying if it moved. [0239](../adr/0239-ugoira-streams-from-the-spool.md)
+  5xx and transport failures, a refused archive refetches its frame list once, retrying if it moved, and a held frame list keeps its card still. [0239](../adr/0239-ugoira-streams-from-the-spool.md) [0112](../adr/0112-pixiv-ugoira-playback.md)
 - A cached ugoira archive is discarded only on proof its bytes are bad, offline archives are never touched, and display
   frames decode to hardware bitmaps. [0112](../adr/0112-pixiv-ugoira-playback.md)
 - Ugoira exports read the archive once, convert a frame at a time, and publish after MP4 finalization. [0300](../adr/0300-ugoira-mp4-export.md)
