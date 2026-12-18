@@ -34,6 +34,17 @@ class SpoolRetentionTest {
         assertEquals(64L, abandoned.diskBytes)
     }
 
+    @Test
+    fun `the default budget keeps 256 small files, and 512 MiB, before it evicts (ADR 0233)`() {
+        val budget = SpoolBudget()
+        fun held(files: Int, bytes: Long) = List(files) { SpoolUsage(it, bytes, retained = false, lastUsed = it.toLong()) }
+        fun evicted(entries: List<SpoolUsage<Int>>) = spoolEvictions(entries, budget.maxBytes, budget.maxFiles)
+
+        assertEquals(emptyList<Int>(), evicted(held(files = 256, bytes = 2 * MIB)))
+        assertEquals(listOf(0), evicted(held(files = 257, bytes = 1)))
+        assertEquals(listOf(0), evicted(held(files = 9, bytes = 64 * MIB)))
+    }
+
     private fun complete(length: Long): SpoolState = SpoolState.complete(length, policy)
 
     private fun transferring(length: Long): SpoolState {
@@ -43,6 +54,7 @@ class SpoolRetentionTest {
     }
 
     private companion object {
+        const val MIB = 1024L * 1024L
         val policy = SpoolPolicy(maxBytes = 1_000, firstChunk = 100, maxChunk = 400)
     }
 }
