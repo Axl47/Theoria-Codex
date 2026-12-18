@@ -111,7 +111,7 @@ class DistinctByFileTest {
     }
 
     @Test
-    fun `a copy found through another copy's picture folds into the same card (ADR 0248)`() {
+    fun `a copy found through another copy's picture folds into the same card (ADR 0006)`() {
         val card = post(SourceKey.DANBOORU, "1", picture = PICTURE)
         val near = post(SourceKey.GELBOORU, "2", picture = PICTURE xor 0x0FL)
         val chained = post(SourceKey.PIXIV, "3", picture = PICTURE xor 0xFFL)
