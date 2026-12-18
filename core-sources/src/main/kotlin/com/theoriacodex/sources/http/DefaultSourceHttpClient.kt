@@ -26,7 +26,7 @@ class DefaultSourceHttpClient(
     okHttpClient: OkHttpClient = defaultSourceOkHttpClient,
 ) : SourceHttpClient {
     private val retryPolicy = SourceRetryPolicy(maxRetries, retryBaseDelayMs)
-    private val transport = httpTransport(okHttpClient, connectTimeoutMs, readTimeoutMs, followRedirects = true)
+    private val transport = httpTransport(okHttpClient, connectTimeoutMs, readTimeoutMs, followRedirects = true, outages)
 
     override suspend fun get(
         url: String,
@@ -158,12 +158,14 @@ internal fun httpTransport(
     connectTimeoutMs: Int,
     readTimeoutMs: Int,
     followRedirects: Boolean,
+    outages: HostOutageTracker? = null,
 ): suspend (HttpRequestSpec) -> SourceByteResponse {
     val client = okHttpClient.newBuilder()
         .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
         .followRedirects(followRedirects)
         .followSslRedirects(false)
+        .apply { outages?.let { RateLimitInterceptor(it) { true } }?.let { addInterceptor(it.beforeConnecting).addNetworkInterceptor(it) } }
         .build()
     return { spec -> client.newCall(spec.toRequest()).await { response -> response.toSourceResponse(spec.maxBodyBytes) } }
 }
