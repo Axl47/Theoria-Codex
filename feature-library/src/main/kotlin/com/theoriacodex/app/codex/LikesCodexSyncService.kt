@@ -90,7 +90,8 @@ class LikesCodexSyncService constructor(
 
     suspend fun ensureProfileCodex(profile: RecommendationProfile): String {
         val codexId = likesCodexIdForProfile(profile.profileId)
-        if (profile.hasItsDefaultName() && codexRepository.observeCodex(codexId).first() != null) return codexId
+        val recorded = codexRepository.observeCodex(codexId).first()?.name?.let(ProfileLibraryIds::profileNameFromLikes)
+        if (profile.hasItsDefaultName() && recorded != null) return codexId
         return codexRepository.ensureCodex(codexId, ProfileLibraryIds.likesName(profile.name)).codexId
     }
 }

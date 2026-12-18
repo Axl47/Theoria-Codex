@@ -279,7 +279,9 @@ class SettingsViewModel(
             }
             is SettingsAction.AddProfile -> addProfile(action.name)
             is SettingsAction.RenameProfile -> launchMutation {
-                dependencies.settingsRepository.renameProfileAndLikes(dependencies.codexRepository, action.profileId, action.name)
+                profileMutationMutex.withLock {
+                    dependencies.settingsRepository.renameProfileAndLikes(dependencies.codexRepository, action.profileId, action.name)
+                }
             }
             is SettingsAction.RequestRemoveProfile -> updateState { copy(profileDeleteTargetId = action.profileId) }
             SettingsAction.DismissRemoveProfile -> updateState { copy(profileDeleteTargetId = null) }

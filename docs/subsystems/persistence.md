@@ -141,7 +141,7 @@ read back, recovered and carried between installs.
   [0025](../adr/0025-profile-backup-restore.md)
 - After pending restores and deletions, startup recreates a missing profile still named by stored Codices or likes,
   and a profile still under its default name takes its Likes Codex's name, which a profile rename sets first and
-  nothing else overwrites. [0324](../adr/0324-profiles-with-stored-content-come-back.md)
+  only activating a renamed profile changes. [0324](../adr/0324-profiles-with-stored-content-come-back.md)
 
 ### Backup and restore
 

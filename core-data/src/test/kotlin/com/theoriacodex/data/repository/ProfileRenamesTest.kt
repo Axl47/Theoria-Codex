@@ -1,7 +1,11 @@
 package com.theoriacodex.data.repository
 
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -12,40 +16,73 @@ class ProfileRenamesTest {
     @Test fun `a rename that stops before settings are written finishes at the next start (ADR 0324)`() = runTest {
         val settings = InMemorySettingsRepository()
         val codices = InMemoryCodexRepository()
-        codices.ensureCodex(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID), "Likes")
+        codices.ensureCodex(MAIN_LIKES, "Likes")
 
-        assertTrue(runCatching { settings.failingRename().renameProfileAndLikes(codices, DEFAULT_MAIN_PROFILE_ID, "Me") }.isFailure)
-        settings.reclaimStrandedProfiles(codices.observeCodices().first(), emptyList())
+        whileStoppedBeforeSettings(settings, codices, "Me") {
+            settings.reclaimStrandedProfiles(codices.observeCodices().first(), emptyList())
 
-        assertEquals("Me", settings.observeSettings().first().recommendationProfiles.first().name)
+            assertEquals("Me", settings.observeSettings().first().recommendationProfiles.first().name)
+        }
     }
 
     @Test fun `a rename back to the default name that stops halfway keeps the old name (ADR 0324)`() = runTest {
         val settings = InMemorySettingsRepository()
         val codices = InMemoryCodexRepository()
-        codices.ensureCodex(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID), "Likes")
+        codices.ensureCodex(MAIN_LIKES, "Likes")
         settings.renameProfileAndLikes(codices, DEFAULT_MAIN_PROFILE_ID, "Me")
 
-        assertTrue(runCatching { settings.failingRename().renameProfileAndLikes(codices, DEFAULT_MAIN_PROFILE_ID, "Main") }.isFailure)
-        settings.reclaimStrandedProfiles(codices.observeCodices().first(), emptyList())
+        whileStoppedBeforeSettings(settings, codices, "Main") {
+            settings.reclaimStrandedProfiles(codices.observeCodices().first(), emptyList())
 
-        assertEquals("Me", settings.observeSettings().first().recommendationProfiles.first().name)
+            assertEquals("Me", settings.observeSettings().first().recommendationProfiles.first().name)
+        }
+    }
+
+    @Test fun `a settings write that fails puts the Likes Codex name back (ADR 0324)`() = runTest {
+        val settings = InMemorySettingsRepository()
+        val codices = InMemoryCodexRepository()
+        codices.ensureCodex(MAIN_LIKES, "Likes")
+        val failing = object : SettingsRepository by settings {
+            override suspend fun renameRecommendationProfile(profileId: String, name: String): Boolean = throw IOException("disk full")
+        }
+
+        assertTrue(runCatching { failing.renameProfileAndLikes(codices, DEFAULT_MAIN_PROFILE_ID, "Me") }.isFailure)
+
+        assertEquals("Likes", codices.observeCodex(MAIN_LIKES).first()?.name)
+        assertEquals("Main", settings.observeSettings().first().recommendationProfiles.first().name)
     }
 
     @Test fun `renaming a profile renames its Likes Codex and creates none (ADR 0324)`() = runTest {
         val settings = InMemorySettingsRepository()
         val codices = InMemoryCodexRepository()
-        codices.ensureCodex(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID), "Likes")
+        codices.ensureCodex(MAIN_LIKES, "Likes")
 
         settings.renameProfileAndLikes(codices, DEFAULT_MAIN_PROFILE_ID, " Me ")
         settings.renameProfileAndLikes(codices, "profile-alt", "Art")
 
         assertEquals(listOf("Me", "Art"), settings.observeSettings().first().recommendationProfiles.map { it.name })
-        assertEquals("Likes (Me)", codices.observeCodex(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID)).first()?.name)
+        assertEquals("Likes (Me)", codices.observeCodex(MAIN_LIKES).first()?.name)
         assertNull(codices.observeCodex(ProfileLibraryIds.likes("profile-alt")).first())
     }
 
-    private fun SettingsRepository.failingRename(): SettingsRepository = object : SettingsRepository by this {
-        override suspend fun renameRecommendationProfile(profileId: String, name: String): Boolean = throw IOException("disk full")
+    private suspend fun TestScope.whileStoppedBeforeSettings(
+        settings: SettingsRepository,
+        codices: CodexRepository,
+        name: String,
+        check: suspend () -> Unit,
+    ) {
+        val settingsWrite = CompletableDeferred<Boolean>()
+        val stalled = object : SettingsRepository by settings {
+            override suspend fun renameRecommendationProfile(profileId: String, name: String): Boolean = settingsWrite.await()
+        }
+        val rename = launch { stalled.renameProfileAndLikes(codices, DEFAULT_MAIN_PROFILE_ID, name) }
+        runCurrent()
+        assertTrue(rename.isActive)
+        assertEquals(ProfileLibraryIds.likesName(name), codices.observeCodex(MAIN_LIKES).first()?.name)
+        check()
+        settingsWrite.complete(false)
+        rename.join()
     }
 }
+
+private val MAIN_LIKES = ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID)

@@ -25,6 +25,7 @@ class LikesCodexSyncServiceTest {
         val transactions = InMemoryCodexLikesTransactions()
         val service = LikesCodexSyncService(transactions, transactions.codices, transactions.likes)
         transactions.codices.ensureCodex(likesCodexIdForProfile("profile-main"), "Likes (Me)")
+        transactions.codices.ensureCodex(likesCodexIdForProfile("profile-alt"), "Likes 2")
 
         service.ensureProfileCodex(RecommendationProfile("profile-main", "Main"))
         service.ensureProfileCodex(RecommendationProfile("profile-alt", "Alt"))

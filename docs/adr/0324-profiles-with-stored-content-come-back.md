@@ -21,9 +21,10 @@ The same step gives a default profile that still has its default name the name i
 "Likes" records no name, since a restored like creates its Likes Codex under it. For the record to stay true,
 renaming a profile renames its existing Likes Codex first and the settings second (`renameProfileAndLikes`): a
 crash between them leaves a recorded name this step finishes at the next start, or, for a rename back to the
-default name, the old name in both. Nothing else overwrites a record: a like only creates a missing Likes Codex,
-and making a default profile under its default name active leaves its existing Likes Codex as it is, even when
-this step failed. Making any other profile active still renames its Likes Codex after it.
+default name, the old name in both. Both writes finish even when the screen that asked goes away, and a settings
+write that fails puts the Likes Codex name back. Nothing else overwrites a record: a like only creates a missing
+Likes Codex, and making a default profile under its default name active leaves a Likes Codex that records a name
+as it is, even when this step failed. Making any other profile active still renames its Likes Codex after it.
 
 ## Consequences
 
@@ -52,8 +53,7 @@ legacy statistics that startup gives to the first profile (`claimOrphanedMainLeg
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/StrandedProfilesTest.kt`: `recovered names never repeat and ignore a suffixed Likes name (ADR 0324)`
 - `app/src/test/java/com/theoriacodex/app/di/StrandedProfileStartupTest.kt`: `renamed default profiles come back under the names their Likes Codices record (ADR 0324)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/StrandedProfilesTest.kt`: `a default profile under its default name takes the name its Likes Codex records (ADR 0324)`, `a name the settings hold is kept over a Likes Codex that disagrees (ADR 0324)`, `a generated name never repeats a recorded one, padded or later in order (ADR 0324)`
-
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/ProfileRenamesTest.kt`: `a rename that stops before settings are written finishes at the next start (ADR 0324)`, `a rename back to the default name that stops halfway keeps the old name (ADR 0324)`, `renaming a profile renames its Likes Codex and creates none (ADR 0324)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/ProfileRenamesTest.kt`: `a rename that stops before settings are written finishes at the next start (ADR 0324)`, `a rename back to the default name that stops halfway keeps the old name (ADR 0324)`, `a settings write that fails puts the Likes Codex name back (ADR 0324)`, `renaming a profile renames its Likes Codex and creates none (ADR 0324)`
 - `feature-library/src/test/kotlin/com/theoriacodex/app/codex/LikesCodexSyncServiceTest.kt`: `activating a default profile under its default name keeps the name its Likes Codex records (ADR 0324)`, `activating a renamed profile brings its Likes Codex in line (ADR 0324)`
 - `core-data/src/testFixtures/kotlin/com/theoriacodex/data/repository/LibraryRepositoryContract.kt`: `liking never renames an existing Likes Codex (ADR 0324)`
 
