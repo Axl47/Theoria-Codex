@@ -73,6 +73,8 @@
 
 ### Fixed
 
+- Closing the app just as you save an edited saved search no longer leaves the old search's new-post count on it.
+- Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
 - Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.

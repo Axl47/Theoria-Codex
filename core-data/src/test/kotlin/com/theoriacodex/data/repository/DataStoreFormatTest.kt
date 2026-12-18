@@ -98,6 +98,9 @@ class DataStoreFormatTest {
             golden("ui-restore-search-baseline.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(savedSearchNewPosts = SavedSearchNewPosts(marks = mapOf("saved" to NewPostMarks(latestPostIds = listOf("PIXIV:1"), baselineAtEpochMs = 9L)))),
             ),
+            golden("ui-restore-search-queries.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(savedSearchNewPosts = SavedSearchNewPosts(queries = mapOf("saved" to "SEARCH||query"))),
+            ),
             retiredKeys = setOf("state.feedFabRestoreStates{}.searchAnimationByScope{}.animatedOnly"),
         )
     }

@@ -29,6 +29,7 @@ import com.theoriacodex.app.media.pictureHashAt
 import com.theoriacodex.app.media.postPreviewImageCandidate
 import com.theoriacodex.app.series.ChapterPictures
 import com.theoriacodex.app.codex.LikesCodexSyncService
+import com.theoriacodex.app.codex.followSavedSearchQueries
 import com.theoriacodex.app.codex.transfer.CodexTransferService
 import com.theoriacodex.app.recommend.ForYouCoordinator
 import com.theoriacodex.app.recommend.PictureEvidence
@@ -83,6 +84,7 @@ import com.theoriacodex.data.repository.InMemoryReadingPositionRepository
 import com.theoriacodex.data.repository.FileBackedSavedSearchRepository
 import com.theoriacodex.data.repository.InMemorySavedSearchRepository
 import com.theoriacodex.data.repository.SavedSearchRepository
+import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.OfflinePendingJobStore
 import com.theoriacodex.data.repository.ProfileBackupService
@@ -643,6 +645,7 @@ internal class DefaultTheoriaAppContainer(
 
     private var seriesScheduling: Job? = null
     private var checksScheduling: Job? = null
+    private var savedSearchMarks: Job? = null
     private var activeProfileUsage: Job? = null
 
     override val customSites: CustomSitesController = CustomSitesControllerImpl(
@@ -695,6 +698,7 @@ internal class DefaultTheoriaAppContainer(
         data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
+        keepSavedSearchMarksCurrent()
         claimOrphanedMainStatistics()
         offlineMedia.recoverPendingJobs()
         sourceReadiness.open()
@@ -714,6 +718,16 @@ internal class DefaultTheoriaAppContainer(
             runCatchingPreservingCancellation { pictures.tags.writeThrough() }
                 .onFailure { Diagnostics.report("vision", "This session's picture tags could not be stored", it) }
         }
+    }
+
+    private suspend fun keepSavedSearchMarksCurrent() {
+        if (savedSearchMarks != null) return
+        suspend fun follow(entries: List<SavedSearchEntry>) {
+            runCatchingPreservingCancellation { uiRestoreRepository.followSavedSearchQueries(entries) }
+                .onFailure { Diagnostics.report("checks", "Saved search marks could not follow an edit", it) }
+        }
+        follow(savedSearches.observeSavedSearches().first())
+        savedSearchMarks = durableStoreScope.launch { savedSearches.observeSavedSearches().collect(::follow) }
     }
 
     private fun startSeriesScheduling() {

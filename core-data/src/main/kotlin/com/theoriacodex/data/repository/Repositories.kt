@@ -651,6 +651,7 @@ interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHid
 
     fun observeSavedSearchNewPosts(): Flow<SavedSearchNewPosts>
     suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts)
+    suspend fun followSavedSearches(queries: Map<String, String>)
     suspend fun setSearchScrollState(queryHash: String, state: SearchScrollState)
     suspend fun getSearchScrollState(queryHash: String): SearchScrollState?
     suspend fun setFeedFabRestoreState(contextKey: String, state: FeedFabRestoreState)
