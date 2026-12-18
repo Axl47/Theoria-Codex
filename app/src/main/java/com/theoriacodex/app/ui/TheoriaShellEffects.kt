@@ -126,7 +126,7 @@ internal fun ShellIncomingUriEffects(
         val pending = unclassified ?: return@LaunchedEffect
         appShellOwner.classifyIncomingUri(pending) { isCodexImportUri(appContext, pending.value.toUri()) }
     }
-    LaunchedEffect(appShellOwner, shell.sources) {
+    LaunchedEffect(appShellOwner) {
         val sources = shell.sources
         appShellOwner.completeSignIns(sources.accounts.recoveryState) { callback ->
             sources.pixivAuthController.handleAuthorizationCallback(callback.toUri())

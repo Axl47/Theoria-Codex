@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -82,7 +83,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private val typeLookup = SoleJob(workScope)
     private var lookedUpArrival: Long? = null
     private var openingLink: Job? = null
-    private var signInExchanges: Job? = null
+    private val signInExchanges = SoleJob(workScope)
     private var externalEntry = incomingUriWorkflow.pending.value != null || incomingUriWorkflow.signIn.value != null
     private val mutableState = MutableStateFlow(
         AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value),
@@ -151,14 +152,12 @@ internal class AppShellViewModel @JvmOverloads constructor(
     }
 
     fun completeSignIns(recovery: Flow<CredentialStoreRecoveryState>, exchange: suspend (String) -> Result<Unit>) {
-        if (signInExchanges != null) return
-        signInExchanges = workScope.launch {
-            incomingUriWorkflow.signIn.collectLatest { callback ->
-                if (callback == null) return@collectLatest
+        signInExchanges.launchIfIdle {
+            incomingUriWorkflow.signIn.filterNotNull().collectLatest { callback ->
                 recovery.first { it == CredentialStoreRecoveryState.Ready }
                 val failure = exchange(callback).exceptionOrNull()
-                effectChannel.send(AppShellEffect.SignInFinished(failure?.let { it.message ?: "Unknown error" }))
                 incomingUriWorkflow.consumeSignIn(callback)
+                effectChannel.send(AppShellEffect.SignInFinished(failure?.let { it.message ?: "Unknown error" }))
             }
         }
     }

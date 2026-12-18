@@ -577,7 +577,6 @@ class SettingsViewModel(
 
     private fun applyRecoveryState(recovery: CredentialStoreRecoveryState) {
         if (recovery == CredentialStoreRecoveryState.Ready) return
-        pixivSignInFailure = null
         val message = recoveryMessage(recovery)
         val clearUserIds = recovery == CredentialStoreRecoveryState.ReconnectRequired ||
             recovery is CredentialStoreRecoveryState.UnsupportedVersion
@@ -627,7 +626,9 @@ class SettingsViewModel(
         } else {
             val recovery = dependencies.accounts.recoveryState.value
             if (recovery == CredentialStoreRecoveryState.Ready) {
-                pixivSignInFailure = "Connection failed: $errorMessage"
+                val failure = "Connection failed: $errorMessage"
+                pixivSignInFailure = failure
+                updateAccounts { copy(pixivStatusLabel = failure) }
                 refreshAccounts()
             } else {
                 applyRecoveryState(recovery)

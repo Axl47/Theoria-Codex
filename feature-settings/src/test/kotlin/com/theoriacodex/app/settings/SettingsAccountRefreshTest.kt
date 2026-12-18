@@ -31,7 +31,7 @@ class SettingsAccountRefreshTest {
         assertEquals("Connected", owner.state.value.accounts.pixivStatusLabel)
     }
 
-    @Test fun `a failed Pixiv sign-in stays on screen through a refresh, until a disconnect or a connected account`() = runTest {
+    @Test fun `a failed Pixiv sign-in stays on screen through a refresh, until a new connect, a disconnect or a connected account`() = runTest {
         val accounts = FakeSettingsAccountGateway()
         val owner = settingsOwner(accounts = accounts)
         runCurrent()
@@ -41,6 +41,13 @@ class SettingsAccountRefreshTest {
         runCurrent()
         assertEquals("Connection failed: session not started", owner.state.value.accounts.pixivStatusLabel)
 
+        owner.onAction(SettingsAction.ConnectPixiv)
+        owner.onAction(SettingsAction.SettingsEntered)
+        runCurrent()
+        assertEquals("Not connected", owner.state.value.accounts.pixivStatusLabel)
+
+        owner.onAction(SettingsAction.PixivCallbackCompleted("session not started"))
+        runCurrent()
         owner.onAction(SettingsAction.DisconnectPixiv)
         runCurrent()
         assertEquals("Not connected", owner.state.value.accounts.pixivStatusLabel)
