@@ -178,7 +178,7 @@ compare and describe saved pictures.
 - Lane planning runs on a computation dispatcher; a like's similar posts are fetched off the main thread.
 - `SharedTagAffinity` lives in a scope started by its first reader and follows profile switches.
 - `PictureTagger`, `VisualModelStore` and `LibraryLikeness` belong to the application container and outlive every
-  screen. `ModelHolder` closes a model after an idle minute or on `release`; a model removal, once started, finishes
+  screen. `ModelHolder` closes a model after 10 idle seconds or on `release`; a model removal, once started, finishes
   even if its caller is cancelled.
 - A shared look outlives the vetting loop that began it. `LibraryJobService` runs each job on a background scope
   and reads pictures on its own; `onStopJob` cancels the run, and the next run resumes where it stopped.
