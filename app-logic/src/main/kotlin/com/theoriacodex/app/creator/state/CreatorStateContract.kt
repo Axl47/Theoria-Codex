@@ -4,6 +4,7 @@ import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.related.requestOrNull
 import com.theoriacodex.app.creator.mergeGroupPosts
+import com.theoriacodex.app.creator.DatedRelease
 import com.theoriacodex.app.creator.releaseByDate
 import com.theoriacodex.app.creator.withSuppliers
 import com.theoriacodex.app.feed.mergeFeedPosts
@@ -200,11 +201,7 @@ private fun CreatorUiState.pageLoaded(action: CreatorAction.PageLoaded): Creator
     if (activeRequest != action.request) return unchanged()
     val refresh = action.request.kind == CreatorRequestKind.REFRESH
     val base = if (refresh) emptyList() else results
-    val release = if (merged) {
-        val paging = action.page.nextPageToken?.takeIf(String::isNotBlank)?.let(::decodeMemberCursors).orEmpty()
-            .mapTo(mutableSetOf(), MemberCursor::key)
-        releaseByDate(if (refresh) emptyList() else heldPosts, action.page.items, action.suppliers, paging)
-    } else null
+    val release = if (merged) datedRelease(action, refresh) else null
     val posts = if (release != null) mergeGroupPosts(base, release.shown) else mergeFeedPosts(base, action.page.items)
     return CreatorTransition(copy(
         results = posts,
@@ -219,6 +216,12 @@ private fun CreatorUiState.pageLoaded(action: CreatorAction.PageLoaded): Creator
         emptyReason = if (posts.isEmpty()) CreatorEmptyReason.NO_RESULTS else null,
         activeRequest = null,
     ))
+}
+
+private fun CreatorUiState.datedRelease(action: CreatorAction.PageLoaded, refresh: Boolean): DatedRelease {
+    val paging = action.page.nextPageToken?.takeIf(String::isNotBlank)?.let(::decodeMemberCursors).orEmpty()
+        .mapTo(mutableSetOf(), MemberCursor::key)
+    return releaseByDate(if (refresh) emptyList() else heldPosts, action.page.items, action.suppliers, paging)
 }
 
 private fun CreatorUiState.pagedMembers(): Set<String> =
