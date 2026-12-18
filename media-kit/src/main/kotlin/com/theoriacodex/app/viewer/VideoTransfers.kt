@@ -234,14 +234,7 @@ internal class VideoTransfers(
         val entry = entries.getOrPut(key, ::Entry)
         if (entry.readers > 0 || entry.idle != null) return null
         val existing = entry.work
-        val download = !reason.warmOnly && request.usesSharedCache()
-        if (existing != null && !(existing.reason == VideoDemand.NEXT_ROW_WARM && download)) {
-            if (reason != VideoDemand.VISIBLE) return null
-            if (existing.reason == VideoDemand.LOOKAHEAD || existing.reason == VideoDemand.NEXT_ROW_WARM) {
-                existing.reason = VideoDemand.VISIBLE
-            }
-            if (existing.reason != VideoDemand.PRESS || !request.usesSharedCache()) return null
-        }
+        if (existing != null && !existing.makesWayFor(reason, request)) return null
         val work = Transfer(key, request, reason, bytes, wait, generation)
         entry.work = work
         var outcome: ViewerPrefetchResult? = null
@@ -252,6 +245,14 @@ internal class VideoTransfers(
         existing?.cancel()
         work.job.start()
         return work
+    }
+
+    private fun Transfer.makesWayFor(demand: VideoDemand, incoming: VideoPlaybackRequest): Boolean {
+        val download = !demand.warmOnly && incoming.usesSharedCache()
+        if (reason == VideoDemand.NEXT_ROW_WARM && download) return true
+        if (demand != VideoDemand.VISIBLE) return false
+        if (reason == VideoDemand.LOOKAHEAD || reason == VideoDemand.NEXT_ROW_WARM) reason = VideoDemand.VISIBLE
+        return reason == VideoDemand.PRESS && incoming.usesSharedCache()
     }
 
     private fun finish(entry: Entry, work: Transfer, outcome: ViewerPrefetchResult?) {
