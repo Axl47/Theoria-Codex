@@ -24,7 +24,7 @@ import org.junit.Test
 internal class BranchSearchRestorationViewModelTest : SearchViewModelTestFixture() {
     private val pixiv = QueryMode.Source(SourceKey.PIXIV)
     private val opening = SearchAction.ApplyHistoricalQuery(
-        Query(pixiv, listOf("opening"), emptyList(), SortMode.NEWEST, null, null),
+        Query(pixiv, listOf("opening"), emptyList(), SortMode.NEWEST, null),
     )
 
     @Test fun `a recreated branch restores its temporary scope, edited draft and scroll`() =

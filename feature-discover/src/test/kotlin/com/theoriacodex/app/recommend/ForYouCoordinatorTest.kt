@@ -98,7 +98,7 @@ class ForYouCoordinatorTest {
 
     @Test fun `a profile with nothing but the device's saved searches starts from trending lanes (ADR 0297)`() = runTest {
         val adapter = FakeAdapter(SourceKey.GELBOORU).apply { trendingCandidates = listOf(TagSuggestion("sky", "tag", null)) }
-        val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null, null)
+        val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null)
         val inputs = tagAffinityInputs(
             likes = emptyList(), libraryPosts = emptyList(), savedTags = emptyList(),
             savedSearches = listOf(SavedSearchEntry("s", "Rivers", RecentSearchEntry(rivers, "h", 0L), 0L)),

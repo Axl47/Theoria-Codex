@@ -70,7 +70,7 @@ class SearchCoordinatorTest {
         val coordinator = coordinator(danbooru)
         coordinator.initializeRoute()
         val query = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("cat", "sky", "cloud"), emptyList(),
-            SortMode.NEWEST, null, null)
+            SortMode.NEWEST, null)
 
         val result = coordinator.executeInitial(query, SearchSourceScope.Single(SourceKey.DANBOORU))
             as SearchExecutionResult.Failure
