@@ -1,4 +1,4 @@
-# 0181. Viewer video pages keep their stream while playing, preload only cache-backed streams, and render subtitles outside the video frame
+# 0181. Viewer video pages keep their stream while current, preload only cache-backed streams, and render subtitles outside the video frame
 
 Status: Accepted
 
@@ -6,7 +6,7 @@ Status: Accepted
 Viewer video pages sit on a pooled ExoPlayer, an Android PlayerView and Picture-in-Picture, each with constraints that only show on device: system calls on every recomposition, a stream switching networks mid-play, preloading streams nothing would keep, subtitle clipping in zoomed video, and a letterboxed PiP transition.
 
 ## Decision
-- `rememberViewerPlayback` picks the stream from media, source, quality, quality height, stream label and the metered state, which `rememberMediaNetworkMetered` watches (ADR 0102, [0322](0322-renditions-follow-the-network-until-played.md)) instead of a system call on every recomposition. A page that is not playing follows network changes; a playing page keeps the network it started on, so its stream never switches mid-play.
+- `rememberViewerPlayback` picks the stream from media, source, quality, quality height, stream label and the metered state, which `rememberMediaNetworkMetered` watches (ADR 0102, [0322](0322-renditions-follow-the-network-until-played.md)) instead of a system call on every recomposition. A page that is not current follows network changes; the current page keeps the network it had when it became current, so a network change never switches its stream, while a quality change still re-picks it. The next episode a page queues reads the metered state once, when it is queued.
 - Two quality values apply: the quality preference (`rememberViewerVideoQuality`) starts from the saved default and a quality picked in the playback menu becomes the new default; the picked rendition height (`qualityHeight`) belongs to the current media only and resets when the selected media changes.
 - A page that is not active renders only its loading preview unless it is preloading and `playback.readsAheadFreely()`. A stream the shared cache does not keep (an episode, any HLS or DASH rendition) does not load ahead of a swipe, because nothing would keep what it read for the page to play and an episode's links expire.
 - A video page's loading preview, the post's poster and usually the provider's first-frame thumbnail, stands in only for a page that starts at 0, and only until its player renders a frame, active or not. A page that resumes partway (`ViewerVideoPositions.position` above 0, even an episode that will start over, which then shows black until its first frame) or whose video is already under way (`ViewerVideoStart.underWay`, a stream switch or retry) shows black until its frame renders, because a poster there reads as a frame-0 flash followed by a jump. `ViewerVideoPositions` holds snapshot state so a page redraws once its position is saved. A swipe destination stays preloaded (`ViewerSwipeController.loadTarget`) until the settle finishes, even when the swipe is cancelled, so the recoiling neighbour keeps its frame. Only the current media, and the next episode it queues, get the picked rendition height, so a destination preloads the rendition it will play. Its timeline starts at the start position: `ViewerVideoState` is seeded with it, `ViewerPendingTimeline` takes the position, and the binding and player listener refresh position together with duration (`ViewerVideoState.updateProgress`).
@@ -17,7 +17,7 @@ Viewer video pages sit on a pooled ExoPlayer, an Android PlayerView and Picture-
 - `bindViewerSubtitleOverlay`/`attachViewerSubtitleView` hide the PlayerView's built-in subtitle view and attach a Viewer-owned `SubtitleView` outside `exo_content_frame`, so `RESIZE_MODE_ZOOM` never clips cues off-screen. Cues go through `sanitizeViewerSubtitleCue`, which strips embedded colours and background boxes but keeps placement, emphasis and bitmap cues.
 
 ## Consequences
-Metered checks and cache decisions are cheap, and a stream stays stable while its page plays; episodes and adaptive streams start loading only when selected. Any new preloading must go through `readsAheadFreely` rather than a list of sources.
+Metered checks and cache decisions are cheap, and a stream stays stable while its page is current; episodes and adaptive streams start loading only when selected. Any new preloading must go through `readsAheadFreely` rather than a list of sources.
 
 ## Applies to
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVideoPlayer.kt`: `ViewerVideoPlayer`, `rememberViewerPlayback`, `ViewerVideoContent`, `ViewerVideoSystemBindings`, `captureResumeFrame`
