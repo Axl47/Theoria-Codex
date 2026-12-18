@@ -3,6 +3,7 @@ package com.theoriacodex.app.appshell
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
 import com.theoriacodex.app.ui.state.RouteStateOwner
 import com.theoriacodex.app.update.ApkInstaller
 import com.theoriacodex.app.update.AppUpdater
@@ -29,8 +30,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -60,12 +63,12 @@ internal sealed interface AppShellAction {
     data class AcceptIncomingUri(val uri: String) : AppShellAction
     data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
     data class AcceptSignInCallback(val uri: String) : AppShellAction
-    data class ConsumeSignInCallback(val uri: String) : AppShellAction
     data object ExternalEntry : AppShellAction
 }
 
 internal sealed interface AppShellEffect {
     data class UpdateFailed(val message: String) : AppShellEffect
+    data class SignInFinished(val errorMessage: String?) : AppShellEffect
 }
 
 internal class AppShellViewModel @JvmOverloads constructor(
@@ -80,6 +83,7 @@ internal class AppShellViewModel @JvmOverloads constructor(
     private val typeLookup = SoleJob(workScope)
     private var lookedUpArrival: Long? = null
     private var openingLink: Job? = null
+    private var signInExchanges: Job? = null
     private var externalEntry = incomingUriWorkflow.pending.value != null || incomingUriWorkflow.signIn.value != null
     private val mutableState = MutableStateFlow(
         AppShellUiState(pendingIncomingUri = incomingUriWorkflow.pending.value, pendingSignIn = incomingUriWorkflow.signIn.value),
@@ -101,10 +105,6 @@ internal class AppShellViewModel @JvmOverloads constructor(
                 incomingUriWorkflow.acceptSignIn(action.uri)
                 publishIncoming()
                 withdrawOfferForExternalEntry()
-            }
-            is AppShellAction.ConsumeSignInCallback -> {
-                incomingUriWorkflow.consumeSignIn(action.uri)
-                publishIncoming()
             }
             is AppShellAction.ConsumeIncomingUri -> {
                 incomingUriWorkflow.consume(action.incoming)
@@ -149,6 +149,20 @@ internal class AppShellViewModel @JvmOverloads constructor(
         typeLookup.launchReplacing {
             incomingUriWorkflow.classify(incoming, isCodexImport())
             publishIncoming()
+        }
+    }
+
+    fun completeSignIns(recovery: Flow<CredentialStoreRecoveryState>, exchange: suspend (String) -> Result<Unit>) {
+        if (signInExchanges != null) return
+        signInExchanges = workScope.launch {
+            incomingUriWorkflow.signIn.collectLatest { callback ->
+                if (callback == null) return@collectLatest
+                recovery.first { it == CredentialStoreRecoveryState.Ready }
+                val failure = exchange(callback).exceptionOrNull()
+                effectChannel.send(AppShellEffect.SignInFinished(failure?.let { it.message ?: "Unknown error" }))
+                incomingUriWorkflow.consumeSignIn(callback)
+                publishIncoming()
+            }
         }
     }
 

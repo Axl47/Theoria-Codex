@@ -17,6 +17,7 @@ import com.theoriacodex.app.imagelookup.ImageLookupState
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
 import com.theoriacodex.app.imagelookup.IncomingImages
 import com.theoriacodex.app.imagelookup.LookupPicture
+import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
 import com.theoriacodex.app.sourceauth.isPixivAuthorizationCallback
 import com.theoriacodex.app.vision.PictureResult
 import com.theoriacodex.data.repository.InMemoryCacheRepository
@@ -28,6 +29,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -359,7 +361,7 @@ class DeliveryOrderingTest {
         assertEquals(callback, signingIn.appShell.state.value.pendingSignIn)
         val restored = AppShellViewModel(signingIn.saved, scope)
         assertEquals(callback, restored.state.value.pendingSignIn)
-        restored.onAction(AppShellAction.ConsumeSignInCallback(callback))
+        restored.completeSignIns(MutableStateFlow(CredentialStoreRecoveryState.Ready)) { Result.success(Unit) }
         assertEquals(null, AppShellViewModel(signingIn.saved, scope).state.value.pendingSignIn)
 
         val accepted = App()
