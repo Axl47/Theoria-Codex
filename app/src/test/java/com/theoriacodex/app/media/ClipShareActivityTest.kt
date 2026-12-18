@@ -5,6 +5,8 @@ import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.CancellationSignal
@@ -67,6 +69,7 @@ class ClipShareActivityTest {
         val activity = tap(locked = true)
         val answer = awaitAsked()
         assertNull(shadowOf(app).nextStartedActivity)
+        assertEquals(Color.BLACK, (activity.get().window.decorView.background as ColorDrawable).color)
 
         answer.onAuthenticationSucceeded(confirmed())
 
@@ -94,6 +97,17 @@ class ClipShareActivityTest {
 
         assertNull(shadowOf(app).nextStartedActivity)
         assertTrue(activity.get().isFinishing)
+    }
+
+    @Test
+    fun `an answer to a prompt that a recreation replaced shares nothing`() {
+        val activity = tap(locked = true)
+        val replaced = awaitAsked()
+
+        activity.recreate()
+        replaced.onAuthenticationSucceeded(confirmed())
+
+        assertNull(shadowOf(app).nextStartedActivity)
     }
 
     @Test
@@ -149,7 +163,6 @@ class ClipShareActivityTest {
 
         companion object {
             var answer: BiometricPrompt.AuthenticationCallback? = null
-
         }
     }
 

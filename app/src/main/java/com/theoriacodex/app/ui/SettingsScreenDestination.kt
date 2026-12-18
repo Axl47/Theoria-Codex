@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.theoriacodex.app.di.extensionAlertsOrNone
 import com.theoriacodex.app.series.openExtensions
 import com.theoriacodex.app.settings.AppLockRow
 import com.theoriacodex.app.settings.SettingsAction
@@ -26,8 +25,6 @@ internal fun SettingsScreenDestination(shell: TheoriaShell) {
     val owner = shell.owners.settings
     val entryPage = rememberSaveable { owner.state.value.page }
     LaunchedEffect(owner) { owner.onAction(SettingsAction.SettingsEntered) }
-    val seriesDependencies = shell.container.series
-    val alerts by seriesDependencies.extensionAlertsOrNone.collectAsStateWithLifecycle()
     SettingsDestinationStateBoundary(
         owner,
         SettingsHost(
@@ -36,7 +33,10 @@ internal fun SettingsScreenDestination(shell: TheoriaShell) {
             backup = rememberSettingsBackupEntry(shell.transfers),
             pictures = shell.container.pictures?.let { rememberPictureTagsEntry(it, shell.container.applicationScope) },
             diagnostics = shell.diagnosticsEntry,
-            series = seriesDependencies?.let { SettingsSeriesEntry({ shell.openExtensions() }, alerts) },
+            series = shell.container.series?.let { series ->
+                val alerts by series.extensionAlerts.collectAsStateWithLifecycle()
+                SettingsSeriesEntry({ shell.openExtensions() }, alerts)
+            },
             statsActions = remember(shell) {
                 StatsActions(
                     openPost = shell::openStatisticsPost,

@@ -18,12 +18,17 @@ class ClipShareActivity : ComponentActivity() {
         lifecycleScope.launch {
             val locked = appLockEnabled(this@ClipShareActivity)
             lifecycle.withResumed {
-                if (!locked) return@withResumed share(file)
-                window.decorView.setBackgroundColor(Color.BLACK)
-                confirmDeviceOwner { check ->
-                    if (check == DeviceOwnerCheck.CANCELLED) finish() else share(file)
-                }
+                if (isFinishing) return@withResumed
+                if (locked) shareAfterDeviceOwner(file) else share(file)
             }
+        }
+    }
+
+    private fun shareAfterDeviceOwner(file: DownloadedPostFile) {
+        window.decorView.setBackgroundColor(Color.BLACK)
+        confirmDeviceOwner { check ->
+            if (isDestroyed) return@confirmDeviceOwner
+            if (check == DeviceOwnerCheck.CANCELLED) finish() else share(file)
         }
     }
 
@@ -34,7 +39,7 @@ class ClipShareActivity : ComponentActivity() {
 
     private fun share(file: DownloadedPostFile) {
         if (isFinishing) return
-        startActivity(shareDownloadedPostFileIntent(file))
+        shareDownloadedPostFile(this, file)
         finish()
     }
 
