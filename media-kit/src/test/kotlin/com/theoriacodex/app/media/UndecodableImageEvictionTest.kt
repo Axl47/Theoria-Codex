@@ -124,6 +124,8 @@ class UndecodableImageEvictionTest {
         val discarded = mutableListOf<Any>()
         val animated = uriRequest("https://media.example/malformed.gif")
         val still = request("https://media.example/still.png")
+        cache.openEditor(animated.data.toString())!!.commitAndOpenSnapshot()!!.close()
+        cache.openEditor(still.data.toString())!!.commitAndOpenSnapshot()!!.close()
 
         listOf(
             animated to decodeFailure(ImageDecoder.DecodeException.SOURCE_MALFORMED_DATA),
@@ -132,6 +134,79 @@ class UndecodableImageEvictionTest {
 
         assertEquals(listOf("https://media.example/malformed.gif", "https://media.example/still.png"), removals)
         assertEquals(listOf(animated.data), discarded)
+    }
+
+    @Test
+    fun `a decode error removes only the cached body its own load read, however the entry changed since (ADR 0108)`() {
+        val url = "https://media.example/changing.jpg"
+        repeat(SEQUENCES) { seed ->
+            val random = Random(seed)
+            val cache = DiskCache.Builder().directory(folder.newFolder().toOkioPath()).maxSizeBytes(1_000_000L).build()
+            val loads = mutableListOf<Pair<EventListener, Int?>>()
+            val readers = mutableListOf<DiskCache.Snapshot>()
+            var writer: Pair<DiskCache.Editor, Int>? = null
+            var doomed = false
+            var stored: Int? = null
+            var writes = 0
+            val steps = mutableListOf<String>()
+            repeat(STEPS) {
+                when (random.nextInt(8)) {
+                    0 -> if (writer == null) {
+                        cache.openEditor(url)?.let { editor ->
+                            writes++
+                            editor.metadata.toFile().writeText("m".repeat(writes))
+                            editor.data.toFile().writeText("body")
+                            writer = editor to writes
+                            doomed = false
+                            steps += "write $writes begins"
+                        }
+                    }
+                    1 -> writer?.let { (editor, version) ->
+                        editor.commit()
+                        if (!doomed) stored = version
+                        writer = null
+                        steps += "write $version commits"
+                    }
+                    2 -> writer?.let { (editor, version) ->
+                        editor.abort()
+                        writer = null
+                        steps += "write $version aborts"
+                    }
+                    3 -> {
+                        cache.remove(url)
+                        stored = null
+                        doomed = true
+                        steps += "removed"
+                    }
+                    4 -> {
+                        val listener = UndecodableImageEviction.factory(cache).create(request(url))
+                        listener.fetched(request(url), Fetcher { null }, served())
+                        loads += listener to stored.takeIf { writer == null }
+                        steps += "load reads ${loads.last().second}"
+                    }
+                    5 -> cache.openSnapshot(url)?.let { reader ->
+                        readers += reader
+                        reader.data.toFile().writeText("BODY")
+                        steps += "reader holds and patches the body"
+                    }
+                    6 -> readers.removeLastOrNull()?.let { reader ->
+                        reader.close()
+                        steps += "reader closes"
+                    }
+                    else -> if (loads.isNotEmpty()) {
+                        val (listener, version) = loads.removeAt(random.nextInt(loads.size))
+                        listener.onError(request(url), ErrorResult(null, request(url), IllegalStateException("not an image")))
+                        if (writer == null && version == stored) stored = null
+                        steps += "load of $version fails"
+                    }
+                }
+                if (writer == null) {
+                    val actual = cache.openSnapshot(url)?.use { it.metadata.toFile().length().toInt() }
+                    assertEquals("seed $seed: $steps", stored, actual)
+                }
+            }
+            readers.forEach { it.close() }
+        }
     }
 
     @Test
@@ -268,6 +343,8 @@ class UndecodableImageEvictionTest {
 
 private const val TWO_FRAME_WEBP =
     "UklGRoQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAD/////AABBTk1GKAAAAAAAAAAAAAEAAAEAAHgAAAJWUDhMDwAAAC8BQAAABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAEAAAEAAHgAAABWUDhMDwAAAC8BQAAABxDR//4HIqL/AQA="
+private const val SEQUENCES = 300
+private const val STEPS = 40
 private const val LOAD_TIMEOUT_NS = 20_000_000_000L
 
 internal fun decodeFailure(error: Int): Throwable =
