@@ -25,6 +25,8 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.app.media.MediaNetworkOwner
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -43,8 +45,11 @@ import org.robolectric.annotation.Config
 class ViewerEpisodeScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    class PlayerApplication : Application(), VideoPlaybackInfrastructureOwner {
+    class PlayerApplication : Application(), VideoPlaybackInfrastructureOwner, MediaNetworkOwner {
         override val videoPlaybackInfrastructure by lazy { VideoPlaybackInfrastructure(this) }
+        val metered = MutableStateFlow(false)
+        override val mediaNetworkMetered get() = metered.value
+        override val mediaNetworkMeteredChanges: Flow<Boolean> get() = metered
     }
 
     @Test fun `an episode rolls on into the next in the same player, which buffered it, without pausing or seeking, and each keeps its own progress (ADR 0228)`() {
@@ -74,6 +79,27 @@ class ViewerEpisodeScreenTest {
         assertTrue(first.player.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav"))
         assertTrue(progress.toString(), ("one" to ViewerPlaybackProgress(2_000, 2_000)) in progress)
         assertTrue(progress.toString(), progress.filter { it.first == "one" }.all { it.second.durationMs == 2_000L })
+    }
+
+    @Test fun `a switch to a metered network while an episode plays still hands the next one over in the same player (ADR 0228)`() {
+        val episodes = listOf(episode("one", seconds = 3), episode("two", seconds = 2))
+        val owner = testViewerOwner()
+        val first = PlayerHistory(idleViewerPlayer())
+        owner.replaceSession(session("roaming", episodes).copy(series = ViewerSeries.Watching()))
+        compose.setContent {
+            val uiState by owner.state.collectAsState()
+            MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
+        }
+        compose.waitUntilSettled(10_000) { "one.wav" in first.played && first.mostItems == 2 }
+
+        compose.runOnUiThread { (compose.activity.application as PlayerApplication).metered.value = true }
+        compose.waitUntilSettled(10_000) {
+            owner.state.value.currentPageIndex == 1 && player()?.currentMediaItem?.localConfiguration?.uri.toString().endsWith("two.wav")
+        }
+
+        assertEquals(listOf("one.wav", "two.wav"), first.played.distinct())
+        assertFalse("the next page started the player over instead of taking it on", first.startedOver)
+        assertSame(first.player, player())
     }
 
     @Test fun `a server that joins while an episode plays never rebuilds its player (ADR 0228)`() {
