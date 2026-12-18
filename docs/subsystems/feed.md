@@ -125,8 +125,7 @@ A Triage deck:
 
 - Date, length and animated filters run on the device, with one animated rule for every source; an unknown length
   stays hidden. [0084](../adr/0084-search-visibility-filters.md)
-- Visibility filters follow the applied search, not the draft.
-  [0140](../adr/0140-search-results-notices-and-recovery.md)
+- Visibility filters follow the applied search, not the draft. [0140](../adr/0140-search-results-notices-and-recovery.md)
 - A length filter reveals append-only: a post decided late joins below what is showing.
   [0068](../adr/0068-duration-filter.md)
 - Refiltering keeps the previous list on screen; each filter keeps or drops a post on its own and compares by
@@ -146,6 +145,7 @@ A Triage deck:
   [0090](../adr/0090-viewer-and-feed-playback.md)
 - Detail requests and whole-file upgrades run only for cards whose playback is active, decided from what the post
   offers, never from a list of sources. [0090](../adr/0090-viewer-and-feed-playback.md)
+- A card keeps its video rendition while it holds a player, else follows the network. [0302](../adr/0302-feed-card-rendition.md)
 - Cells receive identity-stable values and cards share state after composition, so a parent pass recomposes no
   card. [0216](../adr/0216-feed-cards-skip-parent-passes.md)
 - Hot state reaches cards through stable holders, and cards read the current feed at tap time.

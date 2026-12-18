@@ -44,6 +44,10 @@ class AnimatedWebPDecoder(
         val webPDrawable = WebPDrawable(animatedWebPByteBufferLoader(mapped))
         val intrinsicWidth = webPDrawable.intrinsicWidth
         val intrinsicHeight = webPDrawable.intrinsicHeight
+        if (webPDrawable.frameSeqDecoder.frameCount == 0) {
+            webPDrawable.stop()
+            throw UndecodableImageException("Animated WebP did not parse into any frame")
+        }
         if (intrinsicWidth != header.width || intrinsicHeight != header.height) {
             webPDrawable.stop()
             throw IOException(

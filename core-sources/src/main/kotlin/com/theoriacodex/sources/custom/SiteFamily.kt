@@ -10,6 +10,7 @@ import com.theoriacodex.domain.source.SiteCredentials
 import com.theoriacodex.domain.source.SiteHeaders
 import com.theoriacodex.domain.source.SiteProfile
 import com.theoriacodex.sources.credentials.UserApiKey
+import com.theoriacodex.sources.http.SourceHttpBodyTooLargeException
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.http.THEORIA_SOURCE_USER_AGENT
@@ -26,8 +27,11 @@ data class SiteRequestContext(
             headers.referer?.let { put("Referer", it) }
         }
 
-    suspend fun get(address: SiteAddress, path: String, query: Map<String, String> = emptyMap()): SourceHttpResponse =
+    suspend fun get(address: SiteAddress, path: String, query: Map<String, String> = emptyMap()): SourceHttpResponse = try {
         http.get(url = address.baseUrl + path, query = query, headers = requestHeaders)
+    } catch (_: SourceHttpBodyTooLargeException) {
+        SourceHttpResponse(statusCode = HTTP_CONTENT_TOO_LARGE, body = "")
+    }
 }
 
 interface SiteFamily {
@@ -77,3 +81,5 @@ internal suspend fun probing(block: suspend () -> FamilyProbe): FamilyProbe = tr
 } catch (error: IOException) {
     FamilyProbe.Failed(probeFailureOf(error))
 }
+
+private const val HTTP_CONTENT_TOO_LARGE = 413

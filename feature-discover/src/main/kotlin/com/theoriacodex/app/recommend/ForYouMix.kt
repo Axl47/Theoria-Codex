@@ -115,7 +115,7 @@ internal class ForYouMix(
 
     fun freshFirst(): List<Post> = released.drop(leadCount) + released.take(leadCount)
 
-    val ready: Boolean get() = lanes.any { it.opened }
+    val ready: Boolean get() = lanes.any { it.opened } && (released.isNotEmpty() || lanes.none { it.lane.codexId != null && !it.opened })
 
     val opening: Boolean get() = lanes.any { !it.opened }
 

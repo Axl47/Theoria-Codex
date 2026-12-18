@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.test.swipeLeft
 import android.graphics.Color
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -105,6 +106,38 @@ class ContinueSwipeSortJourneyTest : AppJourneyFixture() {
         }
         waitFor("one like is saved to the suggested codex") { io { container.content.observeCodexItems(filed.codexId).first().size == 2 } }
         assertEquals(2, io { container.content.observeCodexItems(filed.codexId).first().size })
+    }
+
+    @Test
+    fun aLikeSwipedLeftStaysUnfiledUntilOnlySuchLikesAreLeft() {
+        val liked = posts.getValue(SourceKey.PIXIV).take(2)
+        io {
+            val profile = container.settings.observeSettings().first().activeRecommendationProfile()
+            liked.forEach { post -> container.workflows.likesCodexSync.toggle(profile, post, post.canonicalTags) }
+        }
+        launch()
+        openLikes()
+        sortUnfiled("1 / 2")
+        compose.onNodeWithTag("triage-deck").performTouchInput { swipeLeft() }
+        waitFor("the first like is left unfiled") { io { container.data.uiRestoreRepository.observeLeftUnfiled().first().size == 1 } }
+        coldGraphRelaunch()
+        openLikes()
+        sortUnfiled("1 / 1")
+        compose.onNodeWithTag("triage-deck").performTouchInput { swipeLeft() }
+        waitFor("both likes are left unfiled") { io { container.data.uiRestoreRepository.observeLeftUnfiled().first().size == 2 } }
+        pressSystemBack()
+        sortUnfiled("1 / 2")
+    }
+
+    private fun openLikes() {
+        library(LibrarySection.Saved)
+        activate(compose.onNodeWithText("Likes"))
+    }
+
+    private fun sortUnfiled(position: String) {
+        waitFor("the Sort unfiled chip is displayed") { compose.onNodeWithText("Sort unfiled").isDisplayed() }
+        activate(compose.onNodeWithText("Sort unfiled"))
+        waitFor("the deck shows $position") { compose.onNodeWithText(position).isDisplayed() }
     }
 
     private companion object {

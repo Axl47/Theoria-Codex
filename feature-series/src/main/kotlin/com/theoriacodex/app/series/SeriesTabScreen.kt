@@ -22,7 +22,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
@@ -366,7 +368,6 @@ internal fun KindFilter(chosen: SeriesKind?, onChoose: (SeriesKind?) -> Unit, mo
 
 internal fun LazyGridScope.browseListing(
     browse: SeriesSourceListing,
-    run: Int,
     followedIds: Set<SeriesId>,
     onRetry: () -> Unit,
     onMore: () -> Unit,
@@ -394,7 +395,7 @@ internal fun LazyGridScope.browseListing(
                     SourceLoadFailure(LOAD_FAILED, browse.key, browse.name, onMore, compact = true)
                 }
                 listing.nextPage != null -> fullWidth("browse-more") {
-                    LaunchedEffect(run, listing.nextPage) { onMore() }
+                    LaunchedEffect(browse.generation, listing.nextPage) { onMore() }
                     LoadingState()
                 }
             }
@@ -536,6 +537,19 @@ internal fun FailureRow(
         Text(message, Modifier.weight(1f, fill = false), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (onRetry != null) TextButton(onClick = onRetry) { Text(actionLabel) }
     }
+}
+
+@Composable
+internal fun SeriesGrid(state: LazyGridState, topPadding: Dp = 4.dp, content: LazyGridScope.() -> Unit) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(CARD_WIDTH),
+        state = state,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
 }
 
 internal fun LazyGridScope.fullWidth(key: String, content: @Composable () -> Unit) {

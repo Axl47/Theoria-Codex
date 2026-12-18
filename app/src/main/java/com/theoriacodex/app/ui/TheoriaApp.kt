@@ -359,6 +359,12 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
 }
 
 @Composable
+private fun PendingCodexSave.rankedScores(relevance: Map<String, Double>): Map<String, Double> {
+    val counts by remember(query) { searchSaves.observeSaves(query) }.collectAsStateWithLifecycle(emptyMap())
+    return remember(relevance, query, counts) { searchSaves.boost(query, relevance) }
+}
+
+@Composable
 private fun SaveToCodexOverlay(shell: TheoriaShell) {
     val pendingSave = shell.pendingSave
     val posts = pendingSave.posts
@@ -370,9 +376,7 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
             codicesByProfile = state.codicesByProfile.mapValues { (_, codices) -> codices.filterNot { it.codexId in deleting } },
             codexItemCounts = state.itemCounts,
             codexCoverCandidates = state.coverCandidates,
-            relevanceScores = remember(state.relevanceScores, pendingSave.query) {
-                pendingSave.searchSaves.boost(pendingSave.query, state.relevanceScores)
-            },
+            relevanceScores = pendingSave.rankedScores(state.relevanceScores),
             librarySort = state.settings.codexLibrarySort,
             libraryUsage = state.libraryUsage,
             lastSavedAt = state.lastSavedAt,
@@ -384,6 +388,7 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
                     pick(ChosenCodex.New(name, profileId))
                 } else {
                     val codexId = profileScopedCodexId(profileId)
+                    val query = pendingSave.query
                     shell.owners.codexSaves.save(
                         codexId = codexId,
                         posts = posts,
@@ -391,8 +396,8 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
                         fromForYou = pendingSave.fromForYou,
                         newCollectionName = name,
                         profileId = shell.owners.settings.state.value.activeProfile.profileId,
+                        onSaved = { pendingSave.searchSaves.record(query, codexId) },
                     )
-                    pendingSave.searchSaves.record(pendingSave.query, codexId)
                 }
                 pendingSave.clear()
             },
@@ -402,14 +407,15 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
                 if (pick != null && name != null) {
                     pick(ChosenCodex.Existing(codexId, name))
                 } else {
+                    val query = pendingSave.query
                     shell.owners.codexSaves.save(
                         codexId = codexId,
                         posts = posts,
                         cacheFullImage = state.settings.cache.cacheFullImageOnSave,
                         fromForYou = pendingSave.fromForYou,
                         profileId = shell.owners.settings.state.value.activeProfile.profileId,
+                        onSaved = { pendingSave.searchSaves.record(query, codexId) },
                     )
-                    pendingSave.searchSaves.record(pendingSave.query, codexId)
                 }
                 pendingSave.clear()
             },
