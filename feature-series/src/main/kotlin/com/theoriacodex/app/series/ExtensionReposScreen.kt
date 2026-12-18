@@ -168,7 +168,7 @@ internal fun BrowsePage(state: ExtensionsState, viewModel: ExtensionsViewModel, 
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "header") { SettingsHeader(BROWSE_TITLE, onBack, parents = listOf(EXTENSIONS_TITLE)) }
-            item(key = "search") { BrowseSearchField(query) { query = it } }
+            item(key = "search") { SeriesSearchField(query, { query = it.replace("\n", "") }, placeholder = "Search") }
             if (listing != null) {
                 item(key = "filters") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -206,19 +206,6 @@ private fun LazyListScope.browseRowItems(
             Card(Modifier.fillMaxWidth()) { RepoExtensionRow(extension, state, repoExtensionSummary(extension, showKind), onInstall) { ExtensionIcon(extension.iconUrl) } }
         }
     }
-}
-
-@Composable
-private fun BrowseSearchField(query: String, onQueryChange: (String) -> Unit) {
-    OutlinedTextField(
-        modifier = Modifier.fillMaxWidth(),
-        value = query,
-        onValueChange = { onQueryChange(it.replace("\n", "")) },
-        placeholder = { Text("Search") },
-        leadingIcon = { Icon(Icons.Default.Search, null) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-    )
 }
 
 internal sealed interface LanguageFilter {
