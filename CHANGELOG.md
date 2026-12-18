@@ -86,7 +86,7 @@
 
 ### Fixed
 
-- With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch it on while the download runs or after it has finished. On some Android 17 versions, a download that had already finished keeps a notice titled Download, which still opens the file.
+- With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch it on while the download runs or after it has finished. On some Android 17 versions, Android keeps the notices of earlier downloads: the finished one says only Download but still opens the file, and the ongoing download notice can keep the last file name.
 - With App Lock on, text you copy, such as tags and links, is hidden in Android's clipboard preview.
 - With App Lock on, text you select and copy in a search box or any other text field is hidden in Android's clipboard preview too.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.

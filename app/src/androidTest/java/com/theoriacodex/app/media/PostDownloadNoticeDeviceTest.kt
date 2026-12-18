@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PostDownloadNoticeDeviceTest {
     @Test
-    fun hidingNoticesTakesAFinishedDownloadsNameOffTheShade_adr_0187() {
+    fun hidingNoticesTakesAFinishedDownloadsNameOffItsCompletionNotice_adr_0187() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         check(context.packageName == "com.theoriacodex.debug")
@@ -37,16 +37,16 @@ class PostDownloadNoticeDeviceTest {
                         .setDestinationUri(Uri.fromFile(file)),
                 )
                 manager.awaitSuccess(requireNotNull(id))
-                instrumentation.awaitNotices("the completion notice to show") { title in it }
             }
+            val download = requireNotNull(id)
+            instrumentation.awaitNotices("the completion notice to show") { it.completionNotice(download)?.contains(title) == true }
             SystemClock.sleep(2_000L)
-            val posted = instrumentation.notices()
-            check(title in posted) { "The completion notice went away by itself" }
+            check(instrumentation.notices().completionNotice(download)?.contains(title) == true) { "The completion notice went away by itself" }
             runBlocking { hidePostDownloadNotices(context) }
-            assertEquals(DownloadManager.Request.VISIBILITY_VISIBLE, context.downloadVisibility(requireNotNull(id)))
-            instrumentation.awaitNotices("the file name to leave the shade") { title !in it }
+            assertEquals(DownloadManager.Request.VISIBILITY_VISIBLE, context.downloadVisibility(download))
+            instrumentation.awaitNotices("the completion notice to drop the file name") { it.completionNotice(download)?.contains(title) != true }
             if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.BAKLAVA) {
-                instrumentation.awaitNotices("the completion notice to leave the shade") { it.downloadNotices() < posted.downloadNotices() }
+                instrumentation.awaitNotices("the completion notice to leave the shade") { it.completionNotice(download) == null }
             }
         } finally {
             id?.let { manager.remove(it) }
@@ -86,7 +86,8 @@ class PostDownloadNoticeDeviceTest {
         })
     }
 
-    private fun String.downloadNotices(): Int = lines().count { "NotificationRecord(" in it && "pkg=com.android.providers.downloads" in it }
+    private fun String.completionNotice(download: Long): String? =
+        split("NotificationRecord(").firstOrNull { "pkg=com.android.providers.downloads" in it && Regex("""tag=3:$download\b""").containsMatchIn(it) }
 
     private fun Instrumentation.notices(): String =
         ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand("dumpsys notification --noredact"))
