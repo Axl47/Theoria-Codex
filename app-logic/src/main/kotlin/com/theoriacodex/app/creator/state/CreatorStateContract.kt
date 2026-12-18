@@ -95,6 +95,7 @@ sealed interface CreatorAction {
         val creator: CreatorProfile,
         val feeds: List<AccountFeed> = emptyList(),
         val members: List<CreatorProfile> = listOf(creator),
+        val selected: AccountFeed? = null,
     ) : CreatorAction
     data class SelectFeed(val feed: AccountFeed) : CreatorAction
     data class DetailsLoaded(val creator: CreatorProfile, val details: AccountDetails) : CreatorAction
@@ -262,7 +263,7 @@ private fun CreatorUiState.beginRequest(kind: CreatorRequestKind): CreatorTransi
 }
 
 private fun CreatorUiState.openCreator(action: CreatorAction.OpenCreator): CreatorTransition {
-    val first = action.feeds.firstOrNull() ?: AccountFeed.UPLOADS
+    val first = action.selected?.takeIf { it in action.feeds } ?: action.feeds.firstOrNull() ?: AccountFeed.UPLOADS
     return copy(
         creator = action.creator,
         members = action.members.ifEmpty { listOf(action.creator) },
