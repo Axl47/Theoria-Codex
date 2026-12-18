@@ -1,8 +1,8 @@
 package com.theoriacodex.app.media.spool
 
 import com.theoriacodex.app.media.admission.AdmissionRole
-import com.theoriacodex.app.network.recordingRateLimits
 import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimitInterceptor
 import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -104,7 +104,7 @@ internal class ScriptedMediaHost(
     val outages = HostOutageTracker()
 
     val client: OkHttpClient = OkHttpClient.Builder()
-        .addInterceptor(recordingRateLimits(outages))
+        .addInterceptor(RateLimitInterceptor(outages))
         .addInterceptor { chain -> serve(chain.request(), chain.call(), chain.readTimeoutMillis().toLong()) }
         .build()
 

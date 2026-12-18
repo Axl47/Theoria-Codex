@@ -227,7 +227,7 @@ class CreatorProfileViewModel(
                 } else MergedCreatorPage(engine.load(effect.creator, effect.feed, effect.pageToken), emptySet())
                 ensureActive()
                 if (mutableState.value.activeRequest != effect.request) return@launch
-                onAction(CreatorAction.PageLoaded(effect.request, loaded.page, loaded.failedMembers))
+                onAction(CreatorAction.PageLoaded(effect.request, loaded.page, loaded.failedMembers, loaded.suppliers))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {

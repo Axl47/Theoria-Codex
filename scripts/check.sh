@@ -394,14 +394,15 @@ run_check() {
 benchmark_relevant() {
   [[ "$(git merge-base origin/main HEAD)" != "$commit" ]] || return 0
   grep -Eq \
-    '^(macrobenchmark/|baseline-profile/|app/src/(benchmarkRelease|fixtures|release/generated/baselineProfiles)/|gradle/|gradle\.properties$|gradlew|(.*/)?[^/]*\.gradle\.kts$|scripts/verify_(benchmark_fixture|macrobenchmark_runner)_apk\.py$)' \
+    '^(macrobenchmark/|baseline-profile/|benchmark-journeys/|app/src/(benchmarkRelease|fixtures|release/generated/baselineProfiles)/|gradle/|gradle\.properties$|gradlew|(.*/)?[^/]*\.gradle\.kts$|scripts/verify_(benchmark_fixture|macrobenchmark_runner)_apk\.py$)' \
     <<< "$(git diff --name-only "$base" --)"
 }
 
 run_release() {
   local tasks=(:app:assembleRelease :app:assembleReleaseAcceptance)
   if benchmark_relevant; then
-    tasks+=(:app:verifyBenchmarkFixtureArtifact :macrobenchmark:verifyMacrobenchmarkRunnerArtifact)
+    tasks+=(:app:verifyBenchmarkFixtureArtifact :macrobenchmark:verifyMacrobenchmarkRunnerArtifact
+      :baseline-profile:verifyNonMinifiedReleaseTestApplicationId)
   else
     echo 'Skipping benchmark builds: nothing they depend on changed since main.'
   fi

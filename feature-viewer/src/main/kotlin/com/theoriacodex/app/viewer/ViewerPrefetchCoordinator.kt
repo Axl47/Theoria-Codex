@@ -181,9 +181,9 @@ internal class ViewerPrefetchCoordinator(
     }
 }
 
-private data class ViewerPrefetchTarget(val key: ViewerMediaKey, val streamLabel: String?)
+private data class ViewerPrefetchTarget(val key: ViewerMediaKey, val streamLabel: String?, val metered: Boolean)
 
-private val ViewerPrefetchRequest.target get() = ViewerPrefetchTarget(key, streamLabel)
+private val ViewerPrefetchRequest.target get() = ViewerPrefetchTarget(key, streamLabel, metered)
 
 private val ViewerPrefetchRequest.role: AdmissionRole get() = when {
     distance <= 0 -> AdmissionRole.ACTIVE

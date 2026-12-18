@@ -15,8 +15,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Undo and deferred removals (`UndoSlot`, `DeferredRemovals`), and the route-owner contract (`RouteStateOwner`).
 - The updater: release discovery, the one update target, the APK files and the installer handoff (`AppUpdater`).
 - The app lock and its redacted notifications (`AppLockGate`).
-- The shared UI kit (`ui-kit/`) and its test fixtures, the device and benchmark lanes, the `baseline-profile/` and
-  `macrobenchmark/` modules, the project's Detekt rules (`TheoriaRuleSetProvider`) and the subsystem docs check.
+- The shared UI kit (`ui-kit/`) and its test fixtures, the device and benchmark lanes, the `baseline-profile/`, `macrobenchmark/` and
+  `benchmark-journeys/` modules, the project's Detekt rules (`TheoriaRuleSetProvider`) and the subsystem docs check.
 - Not owned: source adapters ([sources.md](sources.md)); the settings store, backups and statistics storage
   ([persistence.md](persistence.md)); the offline catalog and Codices ([library.md](library.md)); extensions
   ([series.md](series.md)); HTTP clients and players ([media.md](media.md)); picture matching
@@ -86,8 +86,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - A delivery is recorded at once, in arrival order; what a content-address one is gets looked up off the main thread and
   only fills in the pending value it was asked for.
   [0243](../adr/0243-custom-site-links-carry-only-an-address-and-codex-imports-confirm.md)
-- The latest delivery wins across links, Codex files and pictures, and nothing is queued.
-  [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
+- The latest delivery wins across links, Codex files and pictures, nothing is queued, and a picture withdraws the
+  shell's pending link or file as it arrives. [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
 - A shared or grabbed picture never reaches saved state or the network: it is read from a content address or its
   own bytes and hashed by the Library's own still decode. [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
 
@@ -105,7 +105,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Every Viewer launch goes through `launchViewer`, a Viewer opened from no card leaves in one frame, and a return
   belongs to the entry that began it; the card return itself is [viewer.md](viewer.md)'s.
   [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
-- A tab header hides by shifting its content inside `ScrollChromeBox`, so each list's viewport always equals what
+- A tab header, or the Creator page's bar, hides by shifting its content inside `ScrollChromeBox`, so each list's viewport always equals what
   is visible. It stays shown while its tab is not shown, its screen is stopped, touch exploration is on or a
   header control holds focus. [0218](../adr/0218-tab-headers-hide-on-scroll.md)
 
@@ -244,7 +244,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - `app/src/fixtures/java/com/theoriacodex/app/fixtures/`,
   `app/src/benchmarkRelease/java/com/theoriacodex/app/benchmark/`: `JourneyAppContainer`, `BenchmarkFixtureActivity`
 - `macrobenchmark/src/main/java/com/theoriacodex/macrobenchmark/`: `requireChangingMedia`
-- `baseline-profile/src/main/java/com/theoriacodex/baselineprofile/`: `BaselineProfileGenerator`
+- `baseline-profile/src/main/java/com/theoriacodex/baselineprofile/`, `benchmark-journeys/`: `BaselineProfileGenerator`, `seriesReaderAndDeck`
 - `detekt-rules/src/main/kotlin/com/theoriacodex/detekt/`: `TheoriaRuleSetProvider`
 - `scripts/device_test_skips.py`: `INTENDED_SKIPS`, `API_SKIPS`
 - `scripts/check_subsystems.py`: `HEADINGS`, `MAX_LINES`

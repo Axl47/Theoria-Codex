@@ -20,6 +20,11 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import com.theoriacodex.journeys.MIXED_JOURNEY
+import com.theoriacodex.journeys.SERIES_JOURNEY
+import com.theoriacodex.journeys.awaitSeriesJourney
+import com.theoriacodex.journeys.fixtureJourneyIntent
+import com.theoriacodex.journeys.seriesReaderAndDeck
 import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
@@ -27,13 +32,10 @@ import org.junit.runner.RunWith
 import java.util.regex.Pattern
 
 private const val TARGET_PACKAGE = "com.theoriacodex.benchmark"
-private const val FIXTURE_ACTIVITY = "com.theoriacodex.app.benchmark.BenchmarkFixtureActivity"
-private const val ACTION_BENCHMARK_FIXTURE = "com.theoriacodex.action.BENCHMARK_FIXTURE"
 private const val ACTION_BENCHMARK_DURATION_START =
     "com.theoriacodex.action.BENCHMARK_DURATION_START"
 private const val DURATION_START_RECEIVER =
     "com.theoriacodex.app.benchmark.BenchmarkDurationStartReceiver"
-private const val EXTRA_SCENARIO = "benchmark_scenario"
 private const val FIXTURE_PROCESS_SUFFIX = ":benchmarkFixture"
 private const val SCENARIO_SEARCH = "search"
 private const val SCENARIO_SEARCH_DURATION = "search_duration"
@@ -293,7 +295,7 @@ class TheoriaMacrobenchmark {
         iterations = INTERACTION_ITERATIONS,
         setupBlock = {
             pressHome()
-            startActivityAndWait(fixtureIntent(if (durationEnabled) "journey_duration" else "journey_mixed"))
+            startActivityAndWait(fixtureIntent(if (durationEnabled) "journey_duration" else MIXED_JOURNEY))
             device.requireMovingFeedPreviews("Search setup")
         },
     ) {
@@ -302,12 +304,24 @@ class TheoriaMacrobenchmark {
         if (durationEnabled) device.requireIntegratedDurationSettled()
     }
 
-    private fun fixtureIntent(scenario: String): Intent {
-        return Intent(ACTION_BENCHMARK_FIXTURE)
-            .setComponent(ComponentName(TARGET_PACKAGE, FIXTURE_ACTIVITY))
-            .putExtra(EXTRA_SCENARIO, scenario)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    @Test
+    fun seriesReaderAndDeck() = benchmarkRule.measureRepeated(
+        packageName = TARGET_PACKAGE,
+        metrics = listOf(fixtureFrameTimingMetric()),
+        compilationMode = COMPILATION_MODE,
+        startupMode = null,
+        iterations = INTERACTION_ITERATIONS,
+        setupBlock = {
+            pressHome()
+            killProcess()
+            startActivityAndWait(fixtureIntent(SERIES_JOURNEY))
+            device.awaitSeriesJourney()
+        },
+    ) {
+        device.seriesReaderAndDeck()
     }
+
+    private fun fixtureIntent(scenario: String) = fixtureJourneyIntent(TARGET_PACKAGE, scenario)
 
     private fun countMetric(section: String, label: String): TraceSectionMetric {
         return TraceSectionMetric(
