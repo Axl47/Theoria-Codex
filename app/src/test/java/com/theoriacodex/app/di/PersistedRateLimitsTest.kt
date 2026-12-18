@@ -38,7 +38,7 @@ class PersistedRateLimitsTest {
         while (!file.exists() || !file.readText().contains(expected)) delay(10L)
     }
 
-    @Test fun `a hold outlives the process with its original expiry`() = runBlocking {
+    @Test fun `a hold outlives the process with its original expiry (ADR 0301)`() = runBlocking {
         start().recordResponse("https://nhentai.net/api", 429, mapOf("Retry-After" to listOf("1800")))
         awaitFile("nhentai.net")
         scopes.forEach { it.cancel() }
@@ -50,7 +50,7 @@ class PersistedRateLimitsTest {
         assertEquals(mapOf("nhentai.net" to 1_700_000_000_000L + 1_800_000L), restarted.rateLimits())
     }
 
-    @Test fun `a missing or corrupt file means no holds, and the next hold replaces it`() = runBlocking {
+    @Test fun `a missing or corrupt file means no holds, and the next hold replaces it (ADR 0301)`() = runBlocking {
         file.writeText("{not json")
         val tracker = start()
         assertTrue(tracker.rateLimits().isEmpty())
@@ -61,7 +61,7 @@ class PersistedRateLimitsTest {
         assertTrue(start(HostOutageTracker(clock = { now })).rateLimits().isEmpty())
     }
 
-    @Test fun `stored holds are merged with a limit that arrived first and are never overwritten by an empty start`() = runBlocking {
+    @Test fun `stored holds are merged with a limit that arrived first and are never overwritten by an empty start (ADR 0301)`() = runBlocking {
         file.writeText("""{"stored.test":${now + 1_200_000L}}""")
         val tracker = HostOutageTracker(clock = { now })
         tracker.recordResponse("https://early.test/", 429, emptyMap())
@@ -73,7 +73,7 @@ class PersistedRateLimitsTest {
         assertEquals(setOf("stored.test", "early.test"), tracker.rateLimits().keys)
     }
 
-    @Test fun `an ordinary start with nothing held writes nothing`() = runBlocking {
+    @Test fun `an ordinary start with nothing held writes nothing (ADR 0301)`() = runBlocking {
         start().record("https://down.test/", HostOutageKind.MAINTENANCE)
         delay(200L)
         assertFalse(file.exists())

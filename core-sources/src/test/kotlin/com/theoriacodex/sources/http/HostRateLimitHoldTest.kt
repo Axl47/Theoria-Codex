@@ -33,7 +33,7 @@ class HostRateLimitHoldTest {
 
     private fun httpDate(epochMs: Long) = DateTimeFormatter.RFC_1123_DATE_TIME.format(Instant.ofEpochMilli(epochMs).atOffset(ZoneOffset.UTC))
 
-    @Test fun `Retry-After is read as seconds or a date, never shorter than the floor or longer than an hour`() {
+    @Test fun `Retry-After is read as seconds or a date, never shorter than the floor or longer than an hour (ADR 0301)`() {
         assertEquals(FLOOR, holdAfter(null))
         assertEquals(FLOOR, holdAfter("soon"))
         assertEquals(FLOOR, holdAfter("-30"))
@@ -46,7 +46,7 @@ class HostRateLimitHoldTest {
         assertEquals(FLOOR, holdAfter(httpDate(now.get() - HOUR)))
     }
 
-    @Test fun `restored holds keep their expiry, merge with live ones by the later, and drop what is expired, too far ahead or not a host`() {
+    @Test fun `restored holds keep their expiry, merge with live ones by the later, and drop what is expired, too far ahead or not a host (ADR 0301)`() {
         tracker.recordResponse("https://live.test/", 429, mapOf("Retry-After" to listOf("1800")))
         tracker.recordChallenge("https://challenged.test/", RefusedRequest("https://challenged.test/", "agent"))
         tracker.restoreRateLimits(
@@ -75,7 +75,7 @@ class HostRateLimitHoldTest {
         assertEquals(setOf("live.test", "ahead.test"), tracker.rateLimits().keys)
     }
 
-    @Test fun `random records, restores, clears and passes leave every host the latest hold any of them asked for`() {
+    @Test fun `random records, restores, clears and passes leave every host the latest hold any of them asked for (ADR 0301)`() {
         val random = Random(SEED)
         val model = HashMap<String, Long>()
         repeat(2_000) { step ->
@@ -101,7 +101,7 @@ class HostRateLimitHoldTest {
         }
     }
 
-    @Test fun `concurrent records and restores on real threads keep the latest hold for every host`() {
+    @Test fun `concurrent records and restores on real threads keep the latest hold for every host (ADR 0301)`() {
         val random = Random(SEED)
         repeat(200) { round ->
             val expected = HashMap(tracker.rateLimits())
@@ -133,7 +133,7 @@ class HostRateLimitHoldTest {
         }
     }
 
-    @Test fun `a hold restored after a restart keeps the next request from reaching the host`() = runBlocking {
+    @Test fun `a hold restored after a restart keeps the next request from reaching the host (ADR 0301)`() = runBlocking {
         val hits = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange ->
@@ -163,7 +163,7 @@ class HostRateLimitHoldTest {
         }
     }
 
-    @Test fun `two requests limited at the same moment both fail once and the longer Retry-After holds`() = runBlocking {
+    @Test fun `two requests limited at the same moment both fail once and the longer Retry-After holds (ADR 0301)`() = runBlocking {
         val hits = AtomicInteger()
         val bothArrived = CountDownLatch(2)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {

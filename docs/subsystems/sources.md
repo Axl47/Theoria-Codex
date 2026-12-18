@@ -230,8 +230,8 @@ Adding a custom site:
 - `extension-host/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor.kt`:
   `CloudflareInterceptor`
 - `app/src/main/java/com/theoriacodex/app/di/CustomSourceRuntime.kt`, `CompositeSourceAdapterRegistry.kt`,
-  `CustomSitesControllerImpl.kt`: `CustomSourceRuntime.awaitFirstBuild`, `CompositeSourceAdapterRegistry`,
-  `CustomSitesControllerImpl`
+  `CustomSitesControllerImpl.kt`, `PersistedRateLimits.kt`: `CustomSourceRuntime.awaitFirstBuild`,
+  `CompositeSourceAdapterRegistry`, `CustomSitesControllerImpl`, `PersistedRateLimits`
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`, `ui/SiteCheckTargets.kt`, `ui/TheoriaApp.kt`:
   `TheoriaApplication`, `siteCheckTarget`, `rememberSourceHealth`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/customsites/`, `diagnostics/`: `CustomSitesController`,

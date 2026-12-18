@@ -13,8 +13,9 @@ requests straight back to the limited host, which providers count against the li
 - Active rate limits, and only those, are saved as a map of host to expiry in `rate_limit_holds.json` in no-backup
   storage (`PersistedRateLimits`), so a restored backup never carries a hold to another device. Other outages stay in
   memory: they clear on the next answer, and a stale one would hide a working site.
-- The file is read on the IO dispatcher when the container is built, alongside the other durable stores, and merged
-  before the startup feed prefetch is scheduled; the health check and warm-up run later still. A missing, unreadable
+- The application owns the file, beside the one tracker, so a rebuilt container never starts a second writer. It is
+  read on the IO dispatcher as the container is built, alongside the other durable stores, and merged before the
+  startup feed prefetch is scheduled; the health check and warm-up run later still. A missing, unreadable
   or corrupt file means no holds (a corrupt one is set aside).
 - A restored hold keeps its original expiry; it never starts a fresh window. It merges with any limit already recorded
   by the later expiry (`restoreRateLimits`), drops expired entries and keys that are not normalized hosts, and is
@@ -33,11 +34,12 @@ asynchronous; the next 429 records it again. Holding more outage kinds across re
 ## Applies to
 
 - `app/src/main/java/com/theoriacodex/app/di/PersistedRateLimits.kt`: `PersistedRateLimits`
-- `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `rateLimits`, `awaitDurableStores`
+- `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`: `rateLimits`
+- `app/src/main/java/com/theoriacodex/app/di/TheoriaAppContainer.kt`: `awaitDurableStores`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/http/HostOutageTracker.kt`: `rateLimits`, `restoreRateLimits`, `retryAfterMs`
 
 ## Guarded by
 
-- `app/src/test/java/com/theoriacodex/app/di/PersistedRateLimitsTest.kt`: `a hold outlives the process with its original expiry`, `a missing or corrupt file means no holds, and the next hold replaces it`, `stored holds are merged with a limit that arrived first and are never overwritten by an empty start`, `an ordinary start with nothing held writes nothing`
-- `core-sources/src/test/kotlin/com/theoriacodex/sources/http/HostRateLimitHoldTest.kt`: `Retry-After is read as seconds or a date, never shorter than the floor or longer than an hour`, `restored holds keep their expiry, merge with live ones by the later, and drop what is expired, too far ahead or not a host`, `random records, restores, clears and passes leave every host the latest hold any of them asked for`, `concurrent records and restores on real threads keep the latest hold for every host`, `a hold restored after a restart keeps the next request from reaching the host`, `two requests limited at the same moment both fail once and the longer Retry-After holds`
+- `app/src/test/java/com/theoriacodex/app/di/PersistedRateLimitsTest.kt`: `a hold outlives the process with its original expiry (ADR 0301)`, `a missing or corrupt file means no holds, and the next hold replaces it (ADR 0301)`, `stored holds are merged with a limit that arrived first and are never overwritten by an empty start (ADR 0301)`, `an ordinary start with nothing held writes nothing (ADR 0301)`
+- `core-sources/src/test/kotlin/com/theoriacodex/sources/http/HostRateLimitHoldTest.kt`: `Retry-After is read as seconds or a date, never shorter than the floor or longer than an hour (ADR 0301)`, `restored holds keep their expiry, merge with live ones by the later, and drop what is expired, too far ahead or not a host (ADR 0301)`, `random records, restores, clears and passes leave every host the latest hold any of them asked for (ADR 0301)`, `concurrent records and restores on real threads keep the latest hold for every host (ADR 0301)`, `a hold restored after a restart keeps the next request from reaching the host (ADR 0301)`, `two requests limited at the same moment both fail once and the longer Retry-After holds (ADR 0301)`
 - Left to prose: that the file is read before the startup feed prefetch is ordering inside `awaitDurableStores`, not guarded by a test.
