@@ -134,6 +134,8 @@ class ForYouDeckViewModel(
 
     private val top: ForYouLevel get() = stack.value.last()
 
+    private val focused: Boolean get() = stack.value.size > 1
+
     private val dealSize: Int get() = if (grid) GRID_DEAL else DECK_DEAL
 
     override val streamSource = ViewerStreamSource.FOR_YOU
@@ -272,8 +274,7 @@ class ForYouDeckViewModel(
         refill(built)
         opening = false
         if (built.wanted) makeUp(built)
-        heldAsks.values.forEach { post -> askForMore(built, post) }
-        heldAsks.clear()
+        releaseAsks()
         vetting.vet(built)
     }
 
@@ -375,6 +376,7 @@ class ForYouDeckViewModel(
         relatedPosts.clear("level left")
         resume(levels[depth])
         stack.value = levels.take(depth + 1)
+        releaseAsks()
     }
 
     private fun resume(level: ForYouLevel) {
@@ -592,20 +594,24 @@ class ForYouDeckViewModel(
     private fun isKnown(id: PostId): Boolean = id in seen || id in verdictLog || id in kept
 
     private fun steer(event: TriageDecisionEvent) {
-        val mix = mix ?: return holdAsk(event)
+        val mix = mix
         val post = event.decision.post
         when (event) {
             is TriageDecisionEvent.Decided -> {
                 val signal = event.decision.verdictKind() ?: return
-                mix.origins[post.id]?.let { origin ->
+                mix?.origins?.get(post.id)?.let { origin ->
                     val before = mix.steering
                     mix.steering = before.after(signal, origin)
                     steeredFrom[post.id] = before.signals() to mix.steering.signals()
                     publish()
                 }
-                if (signal == ForYouVerdictKind.LIKED || signal == ForYouVerdictKind.SAVED) askForMore(mix, post)
+                if (signal == ForYouVerdictKind.LIKED || signal == ForYouVerdictKind.SAVED) {
+                    if (mix == null || focused) holdAsk(post) else askForMore(mix, post)
+                }
             }
             is TriageDecisionEvent.Reverted -> {
+                heldAsks.remove(post.id)
+                if (mix == null) return
                 asking.remove(post.id)?.cancel()
                 val before = steeredFrom.remove(post.id)?.takeIf { (_, after) -> after == mix.steering.signals() }?.first
                 mix.steering = mix.steering.undone(before ?: mix.steering, post.id)
@@ -614,15 +620,18 @@ class ForYouDeckViewModel(
         }
     }
 
-    private fun holdAsk(event: TriageDecisionEvent) {
-        val post = event.decision.post
-        when (event) {
-            is TriageDecisionEvent.Decided -> when (event.decision.verdictKind()) {
-                ForYouVerdictKind.LIKED, ForYouVerdictKind.SAVED -> heldAsks[post.id] = post
-                else -> Unit
-            }
-            is TriageDecisionEvent.Reverted -> heldAsks.remove(post.id)
-        }
+    private fun holdAsk(post: Post) {
+        heldAsks.remove(post.id)
+        heldAsks[post.id] = post
+        if (focused) while (heldAsks.size > FOCUSED_ASKS) heldAsks.remove(heldAsks.keys.first())
+    }
+
+    private fun releaseAsks() {
+        val mix = mix ?: return
+        if (focused) return
+        val held = heldAsks.values.toList()
+        heldAsks.clear()
+        held.forEach { askForMore(mix, it) }
     }
 
     private fun askForMore(mix: ForYouMix, post: Post) {
@@ -654,6 +663,8 @@ class ForYouDeckViewModel(
         const val GRID_DEAL = 12
 
         const val DECK_PAGE_AHEAD = 2
+
+        const val FOCUSED_ASKS = 3
 
         const val KEPT_DECK_SIZE = 12
 
