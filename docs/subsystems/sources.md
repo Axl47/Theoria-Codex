@@ -115,8 +115,8 @@ Adding a custom site:
 ### Challenges and browser checks
 
 - For the app's own requests a hidden `ChallengePass` runs only for hosts that keep browser cookies
-  (`SiteCookieBridge.keepsCookies`) and loads only the site root; none runs on the main thread or for a site whose
-  check is on screen. [0050](../adr/0050-source-host-outages-and-challenges.md)
+  (`SiteCookieBridge.keepsCookies`) and loads only the site root, while the extension host's loads the challenged
+  address; none runs on the main thread or for a site whose check is on screen. [0050](../adr/0050-source-host-outages-and-challenges.md)
   [0157](../adr/0157-site-cookie-bridge.md)
 - `SiteChecks` is the one visible check page for every kind of source and for a site being added: after each load it
   tests the target's own client, it taps or solves nothing, and closing it by hand completes nothing.

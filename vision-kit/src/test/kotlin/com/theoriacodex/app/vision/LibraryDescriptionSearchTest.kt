@@ -95,6 +95,16 @@ class LibraryDescriptionSearchTest {
     }
 
     @Test
+    fun `tags that cannot be read fail the search`() = runBlocking {
+        val search = LibraryDescriptionSearch(
+            store(installed = true), Vectors(emptyList(), undescribed = 0), { error("tags unreadable") }, scope,
+            openModel = { _, _ -> Phrases(floatArrayOf(1f)) },
+        )
+
+        assertEquals(PhraseRank.Failed, search.rank("anything", library))
+    }
+
+    @Test
     fun `without the model nothing is opened or read`() = runBlocking {
         val vectors = Vectors(emptyList(), undescribed = 0)
         val phrases = Phrases(floatArrayOf(1f))
