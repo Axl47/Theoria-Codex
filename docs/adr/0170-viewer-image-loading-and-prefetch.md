@@ -47,5 +47,6 @@ Changing the page's request builder changes what prefetch warms. Raising the mem
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerViewModelTest.kt`: `a series chapter's neighbours wait for its own pages, not its cover (ADR 0170)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerViewModelTest.kt`: `a series chapter whose first page never shows frees its neighbours after the chapter wait (ADR 0170)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerViewModelTest.kt`: `only a chapter's pages take a fresh load generation over its cover (ADR 0170)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerMediaRecoveryTest.kt`: `a chapter whose pages are still pending asks no recovery, its lookup owns it (ADR 0170)`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerNeighbourPrefetchJourneyTest.kt`: `aNeighboursFirstRequestComesAfterTheOpenedGifShowsItsFirstFrame_adr_0170`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerNeighbourPrefetchJourneyTest.kt`: `aNeighbourStillLoadsOnceTheWaitRunsOutWhenTheFirstFrameNeverShows_adr_0170`
