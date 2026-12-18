@@ -46,8 +46,10 @@ internal class CreatorTrailStarts(scope: CoroutineScope) {
     val empty = mutableStateListOf<String>()
     private val job = SoleJob(scope)
 
+    fun canStart(tag: String): Boolean = busy == null && tag !in empty
+
     fun start(opener: TrailOpener, request: TrailRequest.Tag) {
-        if (busy != null || request.tag in empty) return
+        if (!canStart(request.tag)) return
         busy = request.tag
         job.launchIfIdle {
             try {
@@ -85,7 +87,7 @@ internal fun CreatorTagChips(creator: CreatorProfile, posts: List<Post>, starts:
                 count = null,
                 compact = true,
                 tapLabel = "Start a trail from ${tag.tag}",
-                enabled = starts.busy == null && tag.tag !in starts.empty,
+                enabled = starts.canStart(tag.tag),
                 stateSuffix = "no posts".takeIf { tag.tag in starts.empty },
                 onTap = { starts.start(opener, TrailRequest.Tag(tag.tag, creator.source, context = null, from = tag.from)) },
             )
