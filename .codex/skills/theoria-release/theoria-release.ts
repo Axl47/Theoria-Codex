@@ -25,7 +25,7 @@ const Payload = Schema.Struct({
 // failing step would pause the run and retry instead.
 const Problem = Schema.NullOr(Schema.String);
 const Checked = Schema.Struct({ problem: Problem, base: Schema.String, prepared: Schema.Boolean });
-const Prepared = Schema.Struct({ problem: Problem, commit: Schema.String, diff: Schema.String });
+const Prepared = Schema.Struct({ problem: Problem, commit: Schema.String, diff: Schema.String, pushedAs: Schema.String });
 const Dispatched = Schema.Struct({ problem: Problem, runId: Schema.Number, url: Schema.String });
 const RunState = Schema.Struct({ status: Schema.String, conclusion: Schema.String, attempt: Schema.Number });
 const Verdict = Schema.Struct({ kind: Schema.Literals(["infra", "real"]), summary: Schema.String });
@@ -94,14 +94,14 @@ async function check(repo: string, base: string, version: string) {
 async function prepare(repo: string, base: string, version: string, notes: string, runId: string, dryRun: boolean) {
   const tag = `v${version}`;
   const subject = `chore(release): prepare ${tag}`;
-  const blocked = (problem: string) => ({ problem, commit: "", diff: "" });
+  const blocked = (problem: string) => ({ problem, commit: "", diff: "", pushedAs: "" });
 
   await must(repo, "git", "fetch", "--quiet", "origin", "main");
   const main = await must(repo, "git", "rev-parse", "origin/main");
   if (main !== base) {
     const parent = await exec(repo, "git", "rev-parse", `${main}^`);
     const landed = await must(repo, "git", "log", "-1", "--format=%s", main);
-    if (parent.out === base && landed === subject) return { problem: null, commit: main, diff: "" };
+    if (parent.out === base && landed === subject) return { problem: null, commit: main, diff: "", pushedAs: "" };
     return blocked(moved(main));
   }
 
@@ -120,11 +120,11 @@ async function prepare(repo: string, base: string, version: string, notes: strin
   await must(dir, "git", "commit", "--quiet", "-m", subject);
   const commit = await must(dir, "git", "rev-parse", "HEAD");
   const diff = await must(dir, "git", "show", "--stat", "--format=%s", "HEAD");
-  if (dryRun) return { problem: null, commit, diff };
+  if (dryRun) return { problem: null, commit, diff, pushedAs: "" };
 
-  const push = await exec(dir, "git", "push", "--quiet", "origin", "HEAD:refs/heads/main");
+  const push = await exec(dir, "python3", "scripts/release_gate.py", "push");
   if (!push.ok) return blocked(`Pushing the release commit failed:\n${push.out}`);
-  return { problem: null, commit, diff };
+  return { problem: null, commit, diff, pushedAs: push.out };
 }
 
 type Run = { databaseId: number; url: string; status: string; conclusion: string; headSha: string; createdAt: string };
@@ -195,7 +195,7 @@ async function verify(repo: string, version: string, commit: string) {
 workflow(
   "theoria-release",
   {
-    version: 1,
+    version: 2,
     payload: Payload,
     onEnd: ({ repo }, end) =>
       task(async () => {
@@ -211,11 +211,13 @@ workflow(
     if (checked.problem) return yield* stop(checked.problem);
 
     let commit = checked.base;
+    let pushedAs = "";
     if (!checked.prepared) {
       const prepared = yield* step("prepare", { returns: Prepared }, task(() => prepare(repo, checked.base, version, notes, run.id, dryRun)));
       if (prepared.problem) return yield* stop(prepared.problem);
       if (dryRun) return { dryRun: true, commit: prepared.commit, diff: prepared.diff };
       commit = prepared.commit;
+      pushedAs = prepared.pushedAs;
     } else if (dryRun) {
       return { dryRun: true, commit, diff: "Already on main; nothing to prepare." };
     }
@@ -273,6 +275,6 @@ workflow(
     if (verified.problems.length > 0) {
       return yield* stop(`v${version} was published, but ${verified.problems.join("; ")}: ${verified.url}`);
     }
-    return { version, commit, url: verified.url };
+    return { version, commit, url: verified.url, pushedAs };
   }),
 );

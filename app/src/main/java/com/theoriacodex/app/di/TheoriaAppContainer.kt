@@ -47,7 +47,6 @@ import com.theoriacodex.app.sourceauth.AndroidSecureSourceCredentialsStore
 import com.theoriacodex.app.sourceauth.AndroidPixivPkceSessionStore
 import com.theoriacodex.app.sourceauth.ObservableSourceAccountStore
 import com.theoriacodex.app.sourceauth.PixivPkceController
-import com.theoriacodex.extensionhost.ExtensionHost
 import com.theoriacodex.app.sourceauth.SourceAccountStore
 import com.theoriacodex.app.update.ApkDownloadManager
 import com.theoriacodex.app.update.ApkUpdateValidator
@@ -698,12 +697,6 @@ internal class DefaultTheoriaAppContainer(
         claimOrphanedMainStatistics()
         offlineMedia.recoverPendingJobs()
         sourceReadiness.open()
-        if (series != null) {
-            durableStoreScope.launch {
-                runCatchingPreservingCancellation { ExtensionHost.deleteLegacyPreferences(appContext) }
-                    .onFailure { Diagnostics.report("extensions", "Old extension data could not be removed", it) }
-            }
-        }
         startSeriesScheduling()
         startBackgroundChecks()
         durableStoreScope.launch {
