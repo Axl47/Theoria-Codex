@@ -68,7 +68,7 @@ internal object AppRoute {
 
     const val Series = "series?source={source}&address={address}&entry={entry}"
 
-    const val SeriesGenre = "series-genre?source={source}&genre={genre}&query={query}"
+    const val SeriesSourceResults = "series-genre?source={source}&genre={genre}&query={query}"
 
     fun seriesGenre(source: SourceKey, genre: String): String = "series-genre" + query("source" to source.id, "genre" to genre)
 
