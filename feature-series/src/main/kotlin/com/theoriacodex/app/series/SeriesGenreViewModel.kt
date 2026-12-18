@@ -7,8 +7,6 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesSource
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -48,8 +46,8 @@ class SeriesGenreViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SeriesGenreState())
 
-    val followedIds: StateFlow<Set<SeriesId>> = repository.observeFollowed()
-        .map { followed -> followed.mapTo(HashSet<SeriesId>()) { it.series.id } }
+    val followedIds: StateFlow<Set<SeriesId>> = repository.observeFollowedIds()
+        .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     init {
@@ -96,13 +94,7 @@ class SeriesGenreViewModel(
         if (source != null && listing.state.value?.source === source) return
         filters.close()
         if (source == null) return listing.close()
-        val kind = chosen
-        if (kind != null) return listing.start(source, kind)
-        listing.start(source) {
-            source.genreKind(genre).also {
-                currentCoroutineContext().ensureActive()
-                chosen = it
-            }
-        }
+        val kind = chosen ?: return listing.start(source) { source.genreKind(genre) }
+        listing.start(source, kind)
     }
 }

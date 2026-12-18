@@ -1,7 +1,6 @@
 package com.theoriacodex.app.series
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,7 +16,6 @@ fun SeriesGenreScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val followedIds by viewModel.followedIds.collectAsStateWithLifecycle()
-    LaunchedEffect(state.sourceGone) { if (state.sourceGone) onBack() }
     val results = state.results ?: return
     DedicatedSourceSearchView(
         dedicated = results,

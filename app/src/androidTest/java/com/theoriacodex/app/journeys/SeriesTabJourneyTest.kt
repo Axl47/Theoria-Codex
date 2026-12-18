@@ -3,7 +3,7 @@ package com.theoriacodex.app.journeys
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
@@ -45,15 +45,20 @@ class SeriesTabJourneyTest : SeriesJourneyFixture() {
     fun aGenreOnASeriesPageOpensItsResultsAboveThePageAndBackReturnsThere() {
         launch()
         openFixtureSeriesPage()
-        val genre = hasText("Fixture") and hasClickAction()
-        waitFor("the series page offers its genre") { compose.onAllNodes(genre).fetchSemanticsNodes().isNotEmpty() }
-        activate(compose.onAllNodes(genre)[0])
+        val about = compose.onNodeWithText("About this series")
+        waitFor("the series page describes the series") { about.isDisplayed() }
+        activate(about)
+        val genre = compose.onNode(hasText("Fixture") and hasClickAction())
+        waitFor("the expanded section offers the genre") { genre.isDisplayed() }
+        activate(genre)
         waitFor("the genre's results open") {
             compose.onNodeWithTag("Dedicated source header").isDisplayed() && compose.onNodeWithText(FixtureSeries.TITLE).isDisplayed()
         }
 
         pressSystemBack()
-        waitFor("Back returns to the series page") { compose.onNodeWithContentDescription("More options").isDisplayed() }
+        waitFor("Back returns to the series page as it was left") {
+            genre.isDisplayed() && compose.onAllNodesWithTag("Dedicated source header").fetchSemanticsNodes().isEmpty()
+        }
     }
 
     private fun awaitOnly(title: String, without: String) {

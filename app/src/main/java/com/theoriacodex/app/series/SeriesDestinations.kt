@@ -1,6 +1,7 @@
 package com.theoriacodex.app.series
 
 import android.os.Bundle
+import com.theoriacodex.app.ui.LeaveWhenOnTop
 import com.theoriacodex.app.ui.LocalTabShown
 import com.theoriacodex.domain.series.SeriesEntry
 import androidx.compose.runtime.Composable
@@ -231,7 +232,7 @@ internal fun SeriesPageDestination(shell: TheoriaShell, entry: NavBackStackEntry
         },
         onOpenEntry = openEntry,
         onFindArt = shell::findArt,
-        onSearchGenre = { genre -> shell.navController.navigate(AppRoute.seriesGenre(id.source, genre)) },
+        onSearchGenre = { genre -> if (onPage()) shell.navController.navigate(AppRoute.seriesGenre(id.source, genre)) },
         sharedFocus = sharedFocus,
         onConsumeSharedFocus = {
             opener.dismissShared()
@@ -251,10 +252,12 @@ internal fun SeriesGenreDestination(shell: TheoriaShell, entry: NavBackStackEntr
     val genre = entry.arguments?.getString("genre") ?: return
     val viewModel = viewModel { SeriesGenreViewModel(source, genre, series.repository, series.sources, series.extensions.revision) }
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    if (state.sourceGone) LeaveWhenOnTop(shell, entry)
     SeriesGenreScreen(
         viewModel,
         onBack = { shell.navController.popBackStack() },
-        onOpenSeries = { opened -> shell.navController.navigate(AppRoute.series(opened)) },
+        onOpenSeries = { opened -> if (shell.navController.currentBackStackEntry?.id == entry.id) shell.navController.navigate(AppRoute.series(opened)) },
         oldSearchBar = settings?.oldSearchBar == true,
     )
 }

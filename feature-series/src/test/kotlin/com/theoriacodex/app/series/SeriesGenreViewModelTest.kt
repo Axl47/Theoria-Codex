@@ -83,6 +83,24 @@ class SeriesGenreViewModelTest {
     }
 
     @Test
+    fun anExtensionReplacedBeforeTheReaderChoseMatchesTheGenreAgainstItsOwnFilters() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val source = Answering().apply { offered = { genres } }
+        val updated = Answering().apply { offered = { listOf(SeriesFilter.Group("Tags", listOf(SeriesFilter.Check("Action", checked = false)))) } }
+        var on = listOf(source)
+        val changed = MutableStateFlow(0)
+        val viewModel = open("Action", source, { on }, changed)
+
+        on = listOf(updated)
+        changed.value = 1
+        advanceUntilIdle()
+
+        val group = (viewModel.kind() as BrowseKind.Filtered).filters.single() as SeriesFilter.Group
+        assertEquals("Tags", group.name)
+        assertTrue((group.filters.single() as SeriesFilter.Check).checked)
+    }
+
+    @Test
     fun anExtensionReloadedKeepsWhatTheReaderChose() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val source = Answering().apply { offered = { genres } }
