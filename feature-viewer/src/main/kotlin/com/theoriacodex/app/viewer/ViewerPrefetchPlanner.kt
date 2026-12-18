@@ -44,6 +44,7 @@ fun viewerPrefetchAction(
     current: ViewerMediaKey?,
     swipeTarget: ViewerMediaKey?,
     episode: ViewerEpisodeChoice = ViewerEpisodeChoice(),
+    metered: Boolean = false,
     verticalPageWidthPx: (ViewerPageState) -> Int? = { null },
 ): ViewerAction.QueuePrefetch {
     val flattened = pages.flatMap(ViewerPageState::media)
@@ -62,6 +63,7 @@ fun viewerPrefetchAction(
                 decode = media?.kind == ViewerMediaKind.IMAGE && distance <= VIEWER_MEMORY_PREFETCH_DISTANCE,
                 pageWidthPx = pageWidthPx(key),
                 streamLabel = media?.let { episode.streamFor(key, it.ref)?.label },
+                metered = metered,
             )
         },
     )

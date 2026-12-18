@@ -549,6 +549,33 @@ class ViewerViewModelPrefetchTest {
     }
 
     @Test
+    fun `a network change warms the next video again for the rendition its page will play (ADR 0322)`() = runTest {
+        val started = mutableListOf<Pair<com.theoriacodex.app.viewer.state.ViewerMediaKey, Boolean>>()
+        val owner = testViewerOwner(
+            savedStateHandle = SavedStateHandle(),
+            mediaPrefetcher = ViewerMediaPrefetcher { _, media, request, _, _ ->
+                started += media.key to request.metered
+                ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED)
+            },
+            scopeOverride = this,
+        )
+        owner.replaceSession(session("network-flip", listOf(post("clips", media = (0..1).map { index -> video("$index.mp4") }))))
+        val keys = owner.state.value.currentPage?.media.orEmpty().map { item -> item.key }
+        owner.onAction(ViewerAction.MediaReady(requireNotNull(owner.state.value.session), keys[0], 0L))
+        fun queue(metered: Boolean) {
+            owner.onAction(viewerPrefetchAction(owner.state.value.pages, current = keys[0], swipeTarget = null, metered = metered))
+            runCurrent()
+        }
+
+        queue(metered = true)
+        queue(metered = true)
+        queue(metered = false)
+        queue(metered = false)
+
+        assertEquals(listOf(keys[1] to true, keys[1] to false), started)
+    }
+
+    @Test
     fun `a swipe that cancels a neighbour hands its turn to the new next-swipe neighbour, even when cancellation resumes at once (ADR 0234)`() = runTest {
         val started = mutableListOf<com.theoriacodex.app.viewer.state.ViewerMediaKey>()
         val owner = testViewerOwner(
