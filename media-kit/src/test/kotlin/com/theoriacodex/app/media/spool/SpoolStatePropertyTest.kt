@@ -82,7 +82,7 @@ private class SpoolSimulation(private val seed: Int) {
                 versionChanges++
             }
             4 -> workers.randomOrNull(random)?.takeIf { random.nextInt(DROP_ODDS) == 0 }?.let { worker ->
-                finish(worker) { it.attemptFailed(worker.claimId, SpoolFailure.Transport(IOException("seed $seed dropped"))) }
+                finish(worker) { it.attemptFailed(worker.claimId, SpoolFailure.Transport(IOException("seed $seed dropped")), now) }
             }
             5 -> if (state.outcome == null && random.nextInt(LOST_ODDS) == 0) {
                 state = state.lost(SpoolFailure.Transport(IOException("seed $seed lost its file")))
@@ -136,12 +136,12 @@ private class SpoolSimulation(private val seed: Int) {
             listOf<(SpoolState) -> SpoolState>(
                 { it.head(id, head) },
                 { it.commit(id) },
-                { it.endOfStream(id) },
+                { it.endOfStream(id, now) },
                 { it.rangeRefused(id) },
                 { it.rangeThrottled(id, now) },
                 { it.refuseRanges(id) },
                 { it.fallBack(id) },
-                { it.attemptFailed(id, cause, throttledAt = now) },
+                { it.attemptFailed(id, cause, now, throttled = true) },
                 { it.fail(id, cause) },
                 { it.release(id) },
             ).forEach { event ->
@@ -186,8 +186,8 @@ private class SpoolSimulation(private val seed: Int) {
             return
         }
         when (reply) {
-            Reply.Throttled -> return finish(worker) { it.attemptFailed(id, SpoolFailure.Http(HTTP_THROTTLED), throttledAt = now) }
-            Reply.Unavailable -> return finish(worker) { it.attemptFailed(id, SpoolFailure.Http(HTTP_UNAVAILABLE)) }
+            Reply.Throttled -> return finish(worker) { it.attemptFailed(id, SpoolFailure.Http(HTTP_THROTTLED), now, throttled = true) }
+            Reply.Unavailable -> return finish(worker) { it.attemptFailed(id, SpoolFailure.Http(HTTP_UNAVAILABLE), now) }
             else -> Unit
         }
         val validator = if (kind == NO_VALIDATOR) null else "\"v$serverVersion\""
@@ -206,7 +206,7 @@ private class SpoolSimulation(private val seed: Int) {
             return
         }
         if (worker.sequential && claim.reserved >= length) {
-            state = state.endOfStream(worker.claimId)
+            state = state.endOfStream(worker.claimId, now)
             workers -= worker
             return
         }

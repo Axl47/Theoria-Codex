@@ -204,11 +204,17 @@ class MediaSpoolRefusalTest {
     }
 
     @Test
-    fun `a host that ends every response after a few new bytes fails the entry after four tries, and one whose every response brings the progress bound finishes (ADR 0233, 0321)`() = spoolTest {
-        val dropping = ScriptedMediaHost(gif(MIB)).apply { truncateAt = FEW_BYTES }
+    fun `a host that ends every response after a few new bytes fails the entry after four tries, the last two after pauses of 500 ms and 1 s, and one whose every response brings the progress bound finishes (ADR 0233, 0321)`() = spoolTest {
+        val sent = Collections.synchronizedList(mutableListOf<Long>())
+        val dropping = ScriptedMediaHost(gif(MIB)).apply {
+            truncateAt = FEW_BYTES
+            onRequest = { _, _ -> sent += System.nanoTime() }
+        }
         val failure = spool(dropping).open(request, AdmissionRole.NEXT_SWIPE) { lease -> runCatching { lease.awaitComplete() }.exceptionOrNull() }
         assertTrue("$failure", failure is SpoolFailure.Transport)
         assertEquals(SpoolPolicy().maxFailures + 1, dropping.requests.size)
+        val gaps = sent.zipWithNext { before, after -> TimeUnit.NANOSECONDS.toMillis(after - before) }
+        assertTrue("$gaps", gaps[1] >= SpoolPolicy().retryBackoffMs && gaps[2] >= 2 * SpoolPolicy().retryBackoffMs)
 
         val honest = ScriptedMediaHost(gif(MIB)).apply { truncateAt = SpoolPolicy().progressBytes.toInt() }
         val bytes = spool(honest).open(request, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete().readBytes() }
