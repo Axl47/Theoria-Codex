@@ -124,7 +124,7 @@ private fun CreatorRouteContent(
     }
     val undo = LocalUndoSlot.current
     val seen by owner.seenAtOpen.collectAsStateWithLifecycle()
-    val newPosts = remember(config.newPosts, state.members) { config.newPosts?.forMembers(state.members) }
+    val newPosts = remember(config.newPosts, state.members, state.suppliers) { config.newPosts?.forMembers(state.members, state.suppliers) }
     val newPostIds = remember(state.results, state.selectedFeed, newPosts) {
         newPosts?.among(state.results, withFollowed = state.selectedFeed == AccountFeed.UPLOADS).orEmpty()
     }

@@ -81,6 +81,7 @@
 
 ### Fixed
 
+- Linked creators on the same site: browsing their shared page no longer records one profile's posts as seen for the other, which could later bring that profile's older posts back as new.
 - Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.
 - With a large Library, the Save button in the Viewer suggests a Codex for the first post you open about twice as fast, once the app has been running for a few seconds.

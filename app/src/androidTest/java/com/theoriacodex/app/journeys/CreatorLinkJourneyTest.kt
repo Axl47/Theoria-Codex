@@ -1,6 +1,7 @@
 package com.theoriacodex.app.journeys
 
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -11,6 +12,9 @@ import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CreatorFollowsRepository
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
@@ -21,6 +25,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CreatorLinkJourneyTest : AppJourneyFixture() {
+    override fun customizePost(index: Int, post: Post): Post =
+        if (post.id.source == SourceKey.PIXIV && index % 2 == 1) post.copy(creatorProfile = PARTNER) else post
+
+    @Test
+    fun aLinkedGroupOnOneSiteRecordsEachShownPostOnlyForTheProfileThatPostedIt() {
+        val pixiv = posts.getValue(SourceKey.PIXIV).first().creatorProfile!!
+        val follows = CreatorFollowsRepository(container.data.settingsRepository)
+        io {
+            follows.follow(pixiv, emptyList())
+            follows.follow(PARTNER, emptyList())
+            container.data.settingsRepository.updateSettings { it.copy(creatorAliases = listOf(listOf(pixiv, PARTNER))) }
+        }
+        openCreatorPage()
+        waitFor("one page shows both profiles") { compose.onNodeWithContentDescription("Pixiv, Pixiv").isDisplayed() }
+        waitFor("both profiles' posts are on screen") {
+            PARTNER_POST.let { compose.onAllNodesWithTag(searchCardTestTag(it)).fetchSemanticsNodes().isNotEmpty() }
+        }
+        Thread.sleep(SETTLE_MS)
+        compose.waitForIdle()
+        val owners = posts.getValue(SourceKey.PIXIV).associate { it.id.sourcePostId to it.creatorProfile }
+        settings().followedCreators.forEach { follow ->
+            val foreign = follow.seenPostIds.filter { owners[it] != follow.creator }
+            assertTrue("${follow.creator.displayName} recorded $foreign", foreign.isEmpty())
+        }
+    }
+
     @Test
     fun linkingMergesTheFeedFollowsAsOneAndUnlinkingLeavesEveryFollowIntact() {
         val gelbooru = posts.getValue(SourceKey.GELBOORU).first().creatorProfile!!
@@ -76,5 +106,8 @@ class CreatorLinkJourneyTest : AppJourneyFixture() {
 
     private companion object {
         const val RECENT_SEARCH = "journey:creator-link"
+        const val SETTLE_MS = 3_000L
+        val PARTNER_POST = PostId(SourceKey.PIXIV, "journey-1")
+        val PARTNER = CreatorProfile(SourceKey.PIXIV, "Journey partner", "journey-partner", uploadsQuery = "journey-partner")
     }
 }
