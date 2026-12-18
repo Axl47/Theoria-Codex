@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import androidx.datastore.core.CorruptionException
+import com.theoriacodex.data.storage.CanonicalJson
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.JsonDataStoreSerializer
 import com.theoriacodex.data.storage.UnsupportedStoreSchemaException
@@ -25,7 +26,8 @@ class StatisticsDecodeTest {
 
         val direct = read(text, versionOf = StatisticsDataStoreFile::schemaVersion)
 
-        assertEquals(DurableJson.decodeFromString(StatisticsDataStoreFile.serializer(), text), direct)
+        val written = DurableJson.encodeToString(StatisticsDataStoreFile.serializer(), direct)
+        assertEquals(CanonicalJson.decodeFromString(StatisticsDataStoreFile.serializer(), written), direct)
         assertEquals(read(text, versionOf = null), direct)
         assertNotEquals(StatisticsDataStoreFile(), direct)
     }
@@ -38,6 +40,17 @@ class StatisticsDecodeTest {
             """{"schemaVersion":3,"profiles":{"main":{}},"gone":{"since":1}}""",
         ).forEach { text ->
             assertEquals(read(text, versionOf = null), read(text, versionOf = StatisticsDataStoreFile::schemaVersion))
+        }
+    }
+
+    @Test
+    fun `what the writer never writes is read through the JSON tree, as before (ADR 0032)`() = runTest {
+        val repeated = """{"statistics":{"appOpenCount":7,"appOpenCount":null}}"""
+        assertEquals(read(repeated, versionOf = null), read(repeated, versionOf = StatisticsDataStoreFile::schemaVersion))
+        assertThrows(CorruptionException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                read("""{"schemaVersion":4,"ignored":[1,]}""", versionOf = StatisticsDataStoreFile::schemaVersion)
+            }
         }
     }
 

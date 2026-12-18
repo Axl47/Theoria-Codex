@@ -24,6 +24,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 
 interface AsynchronousStore {
     val storageStatus: StateFlow<DurableStoreStatus>
@@ -60,6 +61,11 @@ class UnsupportedStoreSchemaException(
     actual: Int,
     supported: Int,
 ) : IOException("$storeName schema $actual is newer than supported schema $supported")
+
+internal val CanonicalJson = Json(DurableJson) {
+    ignoreUnknownKeys = false
+    coerceInputValues = false
+}
 
 internal class JsonDataStoreSerializer<T : Any>(
     private val storeName: String,
@@ -98,7 +104,7 @@ internal class JsonDataStoreSerializer<T : Any>(
     }
 
     private fun decodeWithoutTree(json: String, versionOf: (T) -> Int): T? = try {
-        DurableJson.decodeFromString(serializer, json)
+        CanonicalJson.decodeFromString(serializer, json)
             .takeIf { versionOf(it) in oldestSchemaVersion..schemaVersion }
             ?.also(validate)
     } catch (_: IllegalArgumentException) {
