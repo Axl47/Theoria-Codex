@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.media.admission.AdmissionConsumer
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
+import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaState
@@ -40,6 +41,7 @@ internal class ViewerPrefetchCoordinator(
     private val state: () -> ViewerUiState,
     private val awaitFirstMediaShown: suspend () -> Unit,
     private val awaitCurrentSettled: suspend () -> Unit,
+    private val onShape: (ViewerAction.DecodedShape) -> Unit,
 ) {
     private val prefetchJobs = mutableMapOf<ViewerPrefetchTarget, Job>()
     private val prefetchConsumers = mutableMapOf<ViewerPrefetchTarget, AdmissionConsumer>()
@@ -178,6 +180,7 @@ internal class ViewerPrefetchCoordinator(
         synchronized(lock) {
             if (state().session == session) prefetchLedger.record(request.target, result)
         }
+        result.shape?.let { onShape(ViewerAction.DecodedShape(session, media.key, media.loadGeneration, it)) }
     }
 }
 

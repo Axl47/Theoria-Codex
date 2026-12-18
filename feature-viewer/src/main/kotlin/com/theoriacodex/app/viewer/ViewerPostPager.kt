@@ -35,6 +35,8 @@ import com.theoriacodex.app.viewer.state.ViewerEpisodeChoice
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerPageState
+import com.theoriacodex.app.viewer.state.ViewerReadSpread
+import com.theoriacodex.app.viewer.state.readThroughIndex
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerResolutionState
 import com.theoriacodex.app.viewer.state.loadingChapterPages
@@ -218,7 +220,7 @@ private fun ViewerPostPage(
         return ViewerVerticalPostPage(postPage, pageState, frame, screen, controls, swipe, dismissDrag, readReturnProgress, host, config)
     }
     val knownDurationMs by remember(post, host.durations) { host.durations.observe(post) }.collectAsStateWithLifecycle(null)
-    val units = rememberViewerUnits(pageState, config.shownPageLayout(post.id, frame), swipe.settling || swipe.dragging)
+    val units = rememberViewerUnits(pageState, config.shownPageLayout(post.id, frame.isLandscape), swipe.settling || swipe.dragging)
     val plan = config.mediaPagerPlan(pageState, units, postPage, frame, screen)
     val mediaPagerState = rememberMediaPager(screen, post.id, units, plan, swiping = swipe.settling || swipe.dragging)
     ViewerPostPageEffects(postPage, post, pageState, units, plan.restingPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
@@ -286,9 +288,6 @@ private fun ViewerScreenHost.rememberSpread(
     val shown = ViewerSpreadPartner(media.ref, media.key, events, media.loadGeneration)
     return ViewerSpread(shown, spreadRatios(pageState, partner - 1, partner), rightToLeft)
 }
-
-private fun ViewerScreenConfig.shownPageLayout(postId: PostId, frame: ViewerFrame): PageLayout =
-    pageLayouts[postId]?.takeIf { frame.isLandscape } ?: PageLayout.SINGLE
 
 @Composable
 private fun rememberMediaPager(screen: ViewerScreenState, postId: PostId, units: ViewerUnits, plan: ViewerMediaPagerPlan, swiping: Boolean): PagerState {
@@ -476,11 +475,19 @@ private fun ViewerPostPageEffects(
             screen.pendingMediaJumpByPost.remove(post.id)
         }
     }
+    val paintedEnd = units.paintedEnd(pageState, selectedMediaIndex)
     LaunchedEffect(
         mediaPagerState.settledPage, currentPostIndex, selectedMediaIndex.takeIf { isCurrentPost }, pageState.pendingMediaIndex, swipe.dragging, swipe.settling, units,
+        paintedEnd, pageState.readThroughIndex,
     ) {
         if (swipeActive || pageState.pendingMediaIndex != null || mediaPagerState.settledPage >= units.count) return@LaunchedEffect
-        if (isCurrentPost) reportSettledUnit(mediaPagerState.settledPage, units, selectedMediaIndex, post, onVisibleMediaChanged)
+        if (!isCurrentPost || mediaPagerState.settledPage != units.unitOf(selectedMediaIndex)) return@LaunchedEffect
+        val session = frame.uiState.session
+        if (session != null && paintedEnd > pageState.readThroughIndex) {
+            onAction(ViewerAction.SpreadRead(session, post.id, ViewerReadSpread(selectedMediaIndex, paintedEnd)))
+        } else {
+            onVisibleMediaChanged?.invoke(post, pageState.readThroughIndex + 1, null)
+        }
         if (postPage == postPagerState.currentPage) controls.markPassiveInteraction()
     }
 }
@@ -498,16 +505,6 @@ private suspend fun jumpToPendingMedia(
     val target = pendingMediaJump.coerceIn(0, if (hasCard) mediaCount else mediaCount - 1)
     mediaPagerState.scrollToPage(units.unitOf(target))
     if (isCurrentPost && target < mediaCount && selectedMediaIndex != target) onAction(ViewerAction.SelectMedia(target))
-}
-
-private fun reportSettledUnit(
-    settledUnit: Int,
-    units: ViewerUnits,
-    selectedMediaIndex: Int,
-    post: Post,
-    onVisibleMediaChanged: ((Post, Int, Float?) -> Unit)?,
-) {
-    if (settledUnit == units.unitOf(selectedMediaIndex)) onVisibleMediaChanged?.invoke(post, selectedMediaIndex + 1, null)
 }
 
 private val restingReturnProgress = { 0f }

@@ -33,6 +33,7 @@ class ViewerStaleSessionTest {
         { session -> ViewerAction.ResolutionCancelled(session, gallery.id) },
         { session -> ViewerAction.ResolutionStarted(session, gallery.id) },
         { session -> ViewerAction.ResolutionCompleted(session, gallery) },
+        { session -> ViewerAction.SpreadRead(session, gallery.id, ViewerReadSpread(0, 1)) },
         { session -> ViewerAction.ResolutionFailed(session, gallery.id, "gone", recoverable = false) },
     ) + mediaActions.map { action -> { session -> action(session, LOADED_GENERATION) } }
 

@@ -130,6 +130,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         ViewerAction.ToggleChrome -> ViewerReduction(if (chromeVisible) state.closingChromePanel() else state)
         is ViewerAction.SetChromeVisible -> ViewerReduction(if (chromeVisible && !action.visible) state.closingChromePanel() else state)
         ViewerAction.ToggleOverview -> state.reduceToggleOverview()
+        is ViewerAction.SpreadRead -> state.ifCurrentSession(action.session) { readSpread(action) }
         is ViewerAction.ShowPanel -> ViewerReduction(state.showPanel(action.panel))
         is ViewerAction.HidePanel -> ViewerReduction(state.hidePanel(action.panel))
         is ViewerAction.SetPlaybackMode -> state.withControls(state.controls.copy(playbackMode = action.mode))
@@ -574,6 +575,13 @@ internal fun ViewerUiState.requestResolution(session: ViewerSessionIdentity, pos
         effects = listOf(ViewerEffect.ResolvePost(session, page.post.id)),
     )
 }
+
+private fun ViewerUiState.readSpread(action: ViewerAction.SpreadRead): ViewerUiState = copy(
+    pages = pages.map { page ->
+        val further = action.read.selected == page.selectedMediaIndex && action.read.last > page.readThroughIndex
+        if (page.post.id == action.postId && further) page.copy(readSpread = action.read) else page
+    },
+)
 
 private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, recovered: Boolean): ViewerUiState {
     val pageIndex = pages.indexOfFirst { page -> page.post.id == post.id }

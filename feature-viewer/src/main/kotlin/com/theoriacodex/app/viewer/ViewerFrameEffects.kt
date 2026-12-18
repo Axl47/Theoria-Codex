@@ -37,6 +37,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.media.rememberMediaNetworkMetered
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
+import com.theoriacodex.app.viewer.state.readThroughIndex
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerAction
@@ -339,14 +340,18 @@ private fun ViewerNavigationEffects(
     val windowWidth = LocalWindowInfo.current.containerSize.width
     val episode = uiState.controls.episode
     val metered by rememberMediaNetworkMetered()
-    LaunchedEffect(posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, episode.streamLabel, episode.episodeStreams, metered) {
+    LaunchedEffect(posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, frame.isLandscape, episode.streamLabel, episode.episodeStreams, metered) {
         val targetKey = swipeLoadTarget?.let { target ->
             pages.getOrNull(target.postIndex)?.media?.getOrNull(target.mediaIndex)?.key
         }
         onAction(
-            viewerPrefetchAction(pages, uiState.currentMedia?.key, targetKey, episode, metered) { page ->
-                windowWidth.takeIf { config.readingModeOf(page, uiState.series) == GalleryReadingMode.VERTICAL }
-            },
+            viewerPrefetchAction(
+                pages, uiState.currentMedia?.key, targetKey, episode, metered,
+                pageLayout = { page ->
+                    val paged = config.readingModeOf(page, uiState.series) != GalleryReadingMode.VERTICAL
+                    config.shownPageLayout(page.post.id, frame.isLandscape && paged)
+                },
+            ) { page -> windowWidth.takeIf { config.readingModeOf(page, uiState.series) == GalleryReadingMode.VERTICAL } },
         )
     }
     LaunchedEffect(navigation.originalPosts.size, navigation.stripAnchorIndex, canLoadMoreFromSource, loadingMoreFromSource) {
@@ -368,7 +373,8 @@ private fun ViewerNavigationEffects(
     val onChapterCard = controls.showsChapterCard(frame)
     LaunchedEffect(frame.selection.post.id, currentPostIndex, uiState.currentPage?.pendingMediaIndex, onChapterCard) {
         if (!onChapterCard && uiState.currentPage?.pendingMediaIndex == null) {
-            onVisiblePostChanged?.invoke(frame.selection.post, frame.selection.mediaIndex + 1)
+            val read = frame.uiState.currentPage?.readThroughIndex ?: frame.selection.mediaIndex
+            onVisiblePostChanged?.invoke(frame.selection.post, read + 1)
         }
     }
 }

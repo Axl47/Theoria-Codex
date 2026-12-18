@@ -16,6 +16,7 @@ import com.theoriacodex.app.viewer.state.ViewerMediaError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.viewer.state.ViewerUiState
+import com.theoriacodex.app.viewer.state.readThroughIndex
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
@@ -42,6 +43,7 @@ class ViewerSpreadTest {
     @get:Rule val compose = createComposeRule()
 
     private lateinit var state: ViewerTestState
+    private val read = mutableListOf<Int>()
     private val id = PostId(SourceKey.NHENTAI, "spreads")
 
     @Test
@@ -139,6 +141,36 @@ class ViewerSpreadTest {
         assertTrue(!state.value.currentPage!!.media[0].everFailed)
     }
 
+    @Test
+    fun `a pair counts as read once both pages have painted, and never reads shorter once split (ADR 0342)`() {
+        show(widths = listOf(40, 40), layout = PageLayout.SPREAD)
+        assertShown(selected = 0, label = "1–2 / 2")
+        compose.waitUntilSettled(5_000) { read.lastOrNull() == 2 }
+        fail(page = 1)
+        assertShown(selected = 0, label = "1 / 2")
+        assertEquals(2, read.last())
+    }
+
+    @Test
+    fun `a chapter left on a pair holding its last page restarts from the beginning (ADR 0342)`() {
+        show(widths = listOf(40, 40), layout = PageLayout.SPREAD)
+        compose.waitUntilSettled(5_000) { read.lastOrNull() == 2 }
+        val page = state.value.currentPage!!
+        val series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT)
+        assertEquals(0, ViewerScreenConfig().entryMediaIndex(page.copy(selectedMediaIndex = 0), series))
+        assertEquals(1, page.readThroughIndex)
+    }
+
+    @Test
+    fun `the next spread is fetched and decoded whole (ADR 0342)`() {
+        show(widths = listOf(40, 40, 40, 40, 40, 40), layout = PageLayout.SPREAD)
+        val requests = viewerPrefetchAction(
+            state.value.pages, state.value.currentMedia?.key, swipeTarget = null, pageLayout = { PageLayout.SPREAD },
+        ).requests
+        assertEquals(listOf(2, 3, 4, 5), requests.map { it.key.mediaIndex })
+        assertEquals(listOf(true, true, false, false), requests.map { it.decode })
+    }
+
     private fun fail(page: Int) {
         compose.runOnIdle {
             val key = ViewerMediaKey(id, page)
@@ -185,7 +217,7 @@ class ViewerSpreadTest {
                 ViewerScreen(
                     uiState = state.value,
                     chrome = state.chrome,
-                    host = ViewerScreenHost(onAction = state::onAction),
+                    host = ViewerScreenHost(onAction = state::onAction, onVisibleMediaChanged = { _, viewed, _ -> read += viewed }),
                     config = ViewerScreenConfig(
                         galleryReadingModes = mapOf(id to mode), pageLayouts = mapOf(id to layout),
                     ),
