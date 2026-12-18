@@ -15,7 +15,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.core.net.toUri
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -437,25 +436,6 @@ internal fun CredentialRecoveryOverlay(
         settingsState.value.accounts.showRecoveryDialog &&
             recovery.value == CredentialStoreRecoveryState.ReconnectRequired,
     )
-}
-
-@Composable
-internal fun PixivAuthorizationCallbackEffect(
-    pending: String?,
-    sources: SourceDependencies,
-    onConsumed: (String) -> Unit,
-    onCompleted: (String?) -> Unit,
-) {
-    val recovery = sources.accounts.recoveryState.collectAsStateWithLifecycle()
-    LaunchedEffect(recovery.value, pending) {
-        val callback = pending ?: return@LaunchedEffect
-        if (recovery.value != CredentialStoreRecoveryState.Ready) return@LaunchedEffect
-        val result = sources.pixivAuthController.handleAuthorizationCallback(callback.toUri())
-        onConsumed(callback)
-        onCompleted(
-            if (result.isSuccess) null else result.exceptionOrNull()?.message ?: "Unknown error",
-        )
-    }
 }
 
 @Composable
