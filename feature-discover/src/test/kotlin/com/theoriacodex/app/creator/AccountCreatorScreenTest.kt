@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.runtime.getValue
@@ -164,6 +165,27 @@ class AccountCreatorScreenTest {
         grid.performScrollToIndex(0)
 
         compose.onNodeWithText("landscape").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a page that failed to load more says so at the end of the grid, not above the profile`() {
+        val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
+        show(accountState(AccountDetails(uploadCount = 80, bio = "Hello there")).copy(results = posts, errorMessage = "Page failed", nextPageToken = "2"))
+        compose.onNodeWithText("Hello there").assertIsDisplayed()
+        compose.onNodeWithText("Page failed", substring = true).assertDoesNotExist()
+
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(posts.size + 1)
+
+        compose.onNodeWithText("Page failed", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an empty page under a long expanded bio scrolls to its message`() {
+        val bio = (1..80).joinToString("\n") { "Bio line $it" }
+        show(accountState(AccountDetails(uploadCount = 1, bio = bio)), marks = FeedMarks(watched = setOf(accountState(null).results.single().id)), filters = FeedFabRestoreState(hideWatched = true))
+        compose.onNodeWithText("More").performClick()
+
+        compose.onNodeWithText("No uploads match the current filters.").performScrollTo().assertIsDisplayed()
     }
 
     @Test

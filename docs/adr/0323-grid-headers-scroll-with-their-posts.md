@@ -23,8 +23,9 @@ header taller than the screen could not be scrolled past, and a drag on the head
   bar, so the grid's viewport always equals what is visible and every card on screen autoplays (ADR 0218). The bar
   binds to the grid's top only while the grid is shown; a tile state releases it and the bar returns.
 - The account header, bio, tabs (portrait), the bio (landscape, where the old Bio toggle went once the bio stopped
-  costing pinned space) and the tag chips are the grid's header. Loading, failure and empty states show the same
-  header above their tile.
+  costing pinned space) and the tag chips are the grid's header; Continue loading and the paging failure row are its
+  footer (`FeedGrid(footer = ...)`), where paging stopped. Failure and empty states show the same header, status and
+  tile in one scrolling column bound to the bar; the loading state stays unscrolled so its spinner stays centred.
 
 ## Consequences
 

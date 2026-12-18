@@ -39,6 +39,7 @@ fun FeedGrid(
     showPagingTile: Boolean = false,
     divider: FeedGridDivider? = null,
     header: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
     shelf: @Composable LazyStaggeredGridItemScope.(RelatedFeedEntry.ShelfEntry) -> Unit,
     post: @Composable (visibleIndex: Int, post: Post) -> Unit,
 ) {
@@ -52,6 +53,7 @@ fun FeedGrid(
         header = header,
         postContent = { visibleIndex, entry -> post(visibleIndex, entry) },
         shelfContent = shelf,
+        footerContent = footer,
     )
 }
 

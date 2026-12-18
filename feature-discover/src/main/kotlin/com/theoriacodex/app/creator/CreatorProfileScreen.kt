@@ -21,6 +21,8 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -477,9 +479,10 @@ private fun CreatorFeedBody(
     header: @Composable () -> Unit,
     onAction: (CreatorAction) -> Unit,
     onLongPress: (Post) -> Unit,
-) = Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+) {
+    val loading = state.isRefreshing && feed.visiblePosts.isEmpty()
     val tile: (@Composable () -> Unit)? = when {
-        state.isRefreshing && feed.visiblePosts.isEmpty() -> { { FeedLoadingState() } }
+        loading -> { { FeedLoadingState() } }
 
         state.errorMessage != null && !state.canLoadMore && feed.visiblePosts.isEmpty() -> {
             {
@@ -501,29 +504,39 @@ private fun CreatorFeedBody(
 
         else -> null
     }
-    if (tile != null) header()
-    CreatorPagingStatus(state, pageDemand, onAction)
-    if (tile != null) {
-        tile()
-    } else {
+    val status = @Composable { CreatorPagingStatus(state, pageDemand, onAction) }
+    if (tile == null) {
+        val statusShown = (state.errorMessage != null && state.canLoadMore) || pageDemand.showContinue
         PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = { onAction(CreatorAction.Refresh) }) {
-            CreatorGrid(state, related, feed, cards, gridState, newSince, header, onAction, onLongPress)
+            CreatorGrid(state, related, feed, cards, gridState, newSince, header, status.takeIf { statusShown }, onAction, onLongPress)
         }
+        return
+    }
+    val scroll = rememberScrollState()
+    if (!loading) ScrollChromeTopEffect(scroll)
+    Column(
+        modifier = Modifier.fillMaxSize().then(if (loading) Modifier else Modifier.verticalScroll(scroll)),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        header()
+        status()
+        tile()
     }
 }
 
 @Composable
-private fun CreatorPagingStatus(state: CreatorUiState, pageDemand: FeedPageDemandControl, onAction: (CreatorAction) -> Unit) {
-    state.errorMessage?.takeIf { state.canLoadMore }?.let { message ->
-        DismissibleFailure(message) { dismiss ->
-            FeedFailureTile(
-                message, onRetry = { onAction(CreatorAction.RetryPage) },
-                accountProblem = state.failureReason == CreatorFailureReason.ACCOUNT, onDismiss = dismiss,
-            )
+private fun CreatorPagingStatus(state: CreatorUiState, pageDemand: FeedPageDemandControl, onAction: (CreatorAction) -> Unit) =
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        state.errorMessage?.takeIf { state.canLoadMore }?.let { message ->
+            DismissibleFailure(message) { dismiss ->
+                FeedFailureTile(
+                    message, onRetry = { onAction(CreatorAction.RetryPage) },
+                    accountProblem = state.failureReason == CreatorFailureReason.ACCOUNT, onDismiss = dismiss,
+                )
+            }
         }
+        FeedContinueLoading(pageDemand)
     }
-    FeedContinueLoading(pageDemand)
-}
 
 private fun failedMembersMessage(state: CreatorUiState): String =
     state.members.filter { it.followKey() in state.failedMembers }
@@ -539,6 +552,7 @@ private fun CreatorGrid(
     gridState: LazyStaggeredGridState,
     newSince: PostId?,
     header: @Composable () -> Unit,
+    footer: (@Composable () -> Unit)?,
     onAction: (CreatorAction) -> Unit,
     onLongPress: (Post) -> Unit,
 ) {
@@ -549,6 +563,7 @@ private fun CreatorGrid(
         state = gridState,
         divider = newSince?.let { FeedGridDivider(it) { NewSinceVisitDivider() } },
         header = header,
+        footer = footer,
         footerMessage = pagedFeedFooterMessage(
             resolvingDurations = feed.durations.readiness.isResolving,
             hasVisibleResults = feed.visiblePosts.isNotEmpty(),
