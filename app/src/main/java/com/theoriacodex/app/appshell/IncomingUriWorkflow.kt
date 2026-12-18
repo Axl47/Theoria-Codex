@@ -10,6 +10,7 @@ internal enum class IncomingUriKind {
     PIXIV_AUTH_CALLBACK,
     CODEX_IMPORT,
     EXTERNAL_CONTENT,
+    UNCLASSIFIED,
 }
 
 internal data class PendingIncomingUri(
@@ -27,16 +28,23 @@ internal class IncomingUriWorkflow(
     fun accept(
         uri: String,
         isPixivAuthorizationCallback: Boolean,
-        isCodexImport: Boolean,
-    ): PendingIncomingUri {
-        val incoming = PendingIncomingUri(
+    ): PendingIncomingUri = publish(
+        PendingIncomingUri(
             value = uri,
             kind = when {
                 isPixivAuthorizationCallback -> IncomingUriKind.PIXIV_AUTH_CALLBACK
-                isCodexImport -> IncomingUriKind.CODEX_IMPORT
+                uri.substringBefore(':').equals("content", ignoreCase = true) -> IncomingUriKind.UNCLASSIFIED
                 else -> IncomingUriKind.EXTERNAL_CONTENT
             },
-        )
+        ),
+    )
+
+    fun classify(expected: PendingIncomingUri, isCodexImport: Boolean) {
+        if (mutablePending.value != expected || expected.kind != IncomingUriKind.UNCLASSIFIED) return
+        publish(expected.copy(kind = if (isCodexImport) IncomingUriKind.CODEX_IMPORT else IncomingUriKind.EXTERNAL_CONTENT))
+    }
+
+    private fun publish(incoming: PendingIncomingUri): PendingIncomingUri {
         savedStateHandle[AppRouteSavedStateKeys.PENDING_INCOMING_URI] = incoming.value
         savedStateHandle[KIND_KEY] = incoming.kind.name
         mutablePending.value = incoming

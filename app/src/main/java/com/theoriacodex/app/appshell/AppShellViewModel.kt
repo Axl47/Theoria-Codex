@@ -56,8 +56,9 @@ internal sealed interface AppShellAction {
     data class AcceptIncomingUri(
         val uri: String,
         val isPixivAuthorizationCallback: Boolean,
-        val isCodexImport: Boolean,
     ) : AppShellAction
+
+    data class ClassifyIncomingUri(val incoming: PendingIncomingUri, val isCodexImport: Boolean) : AppShellAction
 
     data class ConsumeIncomingUri(val incoming: PendingIncomingUri) : AppShellAction
     data object ExternalEntry : AppShellAction
@@ -89,10 +90,13 @@ internal class AppShellViewModel @JvmOverloads constructor(
                 val pending = incomingUriWorkflow.accept(
                     uri = action.uri,
                     isPixivAuthorizationCallback = action.isPixivAuthorizationCallback,
-                    isCodexImport = action.isCodexImport,
                 )
                 mutableState.update { it.copy(pendingIncomingUri = pending) }
                 withdrawOfferForExternalEntry()
+            }
+            is AppShellAction.ClassifyIncomingUri -> {
+                incomingUriWorkflow.classify(action.incoming, action.isCodexImport)
+                mutableState.update { it.copy(pendingIncomingUri = incomingUriWorkflow.pending.value) }
             }
             is AppShellAction.ConsumeIncomingUri -> {
                 incomingUriWorkflow.consume(action.incoming)

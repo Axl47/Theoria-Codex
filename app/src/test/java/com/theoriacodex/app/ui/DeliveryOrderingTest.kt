@@ -8,6 +8,7 @@ import com.theoriacodex.app.IncomingDeliveries
 import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.IncomingUriKind
+import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.transfer.CodexImportState
 import com.theoriacodex.app.codex.transfer.CodexImportViewModel
 import com.theoriacodex.app.codex.transfer.CodexTransferService
@@ -71,9 +72,12 @@ class DeliveryOrderingTest {
         val shell = ShellDeliveries(appShell, imports)
         var locked = false
         var navigated: String? = null
+        val typeLookups = mutableListOf<PendingIncomingUri>()
+        val awaitingType get() = appShell.state.value.pendingIncomingUri?.kind == IncomingUriKind.UNCLASSIFIED
 
         fun lock() {
             locked = true
+            typeLookups.clear()
             lookup.dismiss()
         }
 
@@ -92,14 +96,25 @@ class DeliveryOrderingTest {
             if (!locked) settle()
         }
 
+        fun finishTypeLookup(index: Int) {
+            val done = typeLookups.removeAt(index)
+            appShell.onAction(AppShellAction.ClassifyIncomingUri(done, done.value.endsWith(".json")))
+            settle()
+        }
+
+        fun finishTypeLookups() {
+            while (typeLookups.isNotEmpty()) finishTypeLookup(0)
+        }
+
         private fun settle() {
             activity.uri?.let { uri ->
-                appShell.onAction(AppShellAction.AcceptIncomingUri(uri.toString(), false, isCodexImport = uri.scheme == "content"))
+                shell.accept(uri.toString(), isPixivAuthorizationCallback = false)
                 activity.consumed(uri, null)
             }
             repeat(3) {
                 val pending = appShell.state.value.pendingIncomingUri
                 when (pending?.kind) {
+                    IncomingUriKind.UNCLASSIFIED -> if (pending !in typeLookups) typeLookups += pending
                     IncomingUriKind.CODEX_IMPORT -> shell.openFile(pending)
                     IncomingUriKind.EXTERNAL_CONTENT -> {
                         shell.beforeLink()
@@ -127,7 +142,7 @@ class DeliveryOrderingTest {
             var latest: Shown = Shown.Nothing
             val trace = StringBuilder("seed $seed:")
             repeat(random.nextInt(1, 12)) { step ->
-                when (random.nextInt(6)) {
+                when (random.nextInt(8)) {
                     0 -> "content://com.example.chat/shared/$step".toUri().let { picture ->
                         trace.append(" image")
                         app.deliver(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture))
@@ -153,18 +168,27 @@ class DeliveryOrderingTest {
                         app.grab(picture)
                         latest = Shown.Image(picture)
                     }
+                    5, 6 -> if (app.typeLookups.isNotEmpty()) {
+                        trace.append(" type")
+                        app.finishTypeLookup(random.nextInt(app.typeLookups.size))
+                    }
                     else -> {
                         trace.append(" launcher")
                         app.deliver(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))
                     }
                 }
-                if (!app.locked) app.assertShows(latest, trace.toString())
+                when {
+                    app.locked -> Unit
+                    app.awaitingType -> assertEquals(trace.toString(), emptyList<Shown>(), app.modal())
+                    else -> app.assertShows(latest, trace.toString())
+                }
             }
             if (app.locked) {
                 trace.append(" unlock")
                 app.unlock()
-                app.assertShows(latest, trace.toString())
             }
+            app.finishTypeLookups()
+            app.assertShows(latest, trace.toString())
         }
     }
 
@@ -190,6 +214,7 @@ class DeliveryOrderingTest {
             if (locked) app.lock()
             intents.forEach { app.deliver(Intent(it)) }
             if (locked) app.unlock()
+            app.finishTypeLookups()
             app.assertShows(latest, name)
         }
     }
