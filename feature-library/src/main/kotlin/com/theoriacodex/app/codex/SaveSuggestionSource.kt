@@ -53,11 +53,11 @@ class SaveSuggestionSource(
         relevance.warm()
     }
 
-    fun observe(post: Post, query: Query?, limit: Int): Flow<SaveSuggestions> =
+    fun observe(post: Post, query: Query?, limit: Int, hidden: Set<String> = emptySet()): Flow<SaveSuggestions> =
         combine(library, activeProfile, relevance.observe(listOf(post), query), searchSaves.observeSaves(query)) { library, profileId, scores, _ ->
             if (library.profileId != profileId) return@combine null
             val ranked = rankSaveTargets(
-                library.codices, library.profileId, library.saved.codicesHolding(post.id), scores, searchSaves, query,
+                library.codices.filterNot { it.codexId in hidden }, library.profileId, library.saved.codicesHolding(post.id), scores, searchSaves, query,
                 library.saved.lastSavedAtByCodex,
             )
             val suggestion = { codex: Codex -> SaveSuggestion(codex.codexId, codex.name, library.covers[codex.codexId].orEmpty()) }

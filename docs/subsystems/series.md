@@ -170,6 +170,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   [0219](../adr/0219-followed-check-progress-pill.md)
 - Extension updates are counted from stored health (`ExtensionHealth`), never by reading a repo; the check job and the
   Extensions page refresh it. [0292](../adr/0292-extension-health-stored.md)
+- With Wi-Fi only chosen the check job waits for an unmetered network. [0015](../adr/0015-series-entry-storage.md)
 - `NEW_CHAPTERS_CHANNEL` and the update job's names never change: Android keys the user's channel choices and the
   persisted job to them. [0207](../adr/0207-series-notifications.md) [0250](../adr/0250-unified-background-checks.md)
 - A notification opens a series only through the unexported `SeriesNotificationActivity`.

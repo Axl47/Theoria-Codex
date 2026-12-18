@@ -1,4 +1,4 @@
-# 0301. Save suggestions are read ahead of the first open
+# 0309. Save suggestions are read ahead of the first open
 
 Status: Accepted
 
@@ -31,7 +31,7 @@ The first post opened after a start waited seconds for its Save suggestion. On a
 
 ## Guarded by
 
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SaveSuggestionSourceTest.kt`: `a warmed source answers the first open from memory, with no Library read left to wait for (ADR 0301)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SaveSuggestionSourceTest.kt`: `opens settle on a scan of the Library however warm-ups, edits and idle time interleave (ADR 0301)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SaveSuggestionSourceTest.kt`: `a warmed source never suggests the Codices of a profile that is no longer active (ADR 0301)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SaveSuggestionSourceTest.kt`: `a warmed source answers the first open from memory, with no Library read left to wait for (ADR 0309)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SaveSuggestionSourceTest.kt`: `opens settle on a scan of the Library however warm-ups, edits and idle time interleave (ADR 0309)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/codex/SaveSuggestionSourceTest.kt`: `a warmed source never suggests the Codices of a profile that is no longer active (ADR 0309)`
 - Left to prose: the delay, and the time saved, need a device.

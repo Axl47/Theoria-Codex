@@ -29,6 +29,10 @@ extensions.configure<LibraryExtension> {
         unitTests.isIncludeAndroidResources = true
     }
 
+    sourceSets {
+        getByName("test").assets.directories.add(rootProject.file("media-kit/src/sharedTest/assets").path)
+    }
+
     // Shared test helpers (search coordinator doubles, mirror posts, tag chips, Viewer return feed) that
     // tests in :app and the feature modules reuse.
     testFixtures {

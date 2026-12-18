@@ -37,11 +37,18 @@ import com.theoriacodex.app.ui.components.FeedGrid
 import com.theoriacodex.app.ui.components.SeenPostsEffect
 import com.theoriacodex.app.ui.components.rememberFeedView
 import com.theoriacodex.app.viewer.ViewerSession
+import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
+import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.SavedSearchNewPosts
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.data.repository.markKey
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.QueryMode
+import com.theoriacodex.domain.model.SortMode
+import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,8 +83,9 @@ class NewPostMarkersTest {
     fun `a visit clears only the new posts it showed mostly on screen, keeps every marker until it ends, and the Viewer clears what it opens wherever it was opened (ADR 0019, 0152)`() {
         val data = graph.data
         runBlocking {
+            val id = saveSearch()
             data.uiRestoreRepository.updateSavedSearchNewPosts {
-                SavedSearchNewPosts(marks = mapOf("search" to NewPostMarks(latestPostIds = posts.map { it.id.markKey() }, checkedAtEpochMs = 1)))
+                SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = posts.map { it.id.markKey() }, checkedAtEpochMs = 1)))
             }
         }
         lateinit var navigation: NavHostController
@@ -125,6 +133,40 @@ class NewPostMarkersTest {
         }
     }
 
+    @Test
+    fun `scrolling a card into view clears it in Followed and in saved searches, badged here or not (ADR 0019)`() {
+        val data = graph.data
+        val followed = CreatorProfile(SourceKey.PIXIV, "Artist", "1", uploadsQuery = "user:1")
+        runBlocking {
+            val id = saveSearch()
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = listOf(posts[0].id.markKey()), checkedAtEpochMs = 1)))
+            }
+            data.settingsRepository.updateSettings { current ->
+                current.copy(followedCreators = listOf(FollowedCreator(followed, "a", latestPostIds = listOf("a", "b", "c"), checkedAtEpochMs = 1)))
+            }
+        }
+        compose.setContent {
+            val navigation = rememberNavController()
+            if (show.value) NavHost(navigation, startDestination = "collection") {
+                composable("collection") { Collection(data) }
+            }
+        }
+        awaitText("new: a")
+
+        compose.waitUntilSettled(10_000) { runBlocking { liveNewPosts(data).isEmpty() && followedUnread(data) == listOf("c") } }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        compose.waitUntilSettled(10_000) { runBlocking { followedUnread(data).isEmpty() } }
+    }
+
+    private suspend fun saveSearch(): String {
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        return graph.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)).id
+    }
+
+    private suspend fun followedUnread(data: DataDependencies) =
+        data.settingsRepository.observeSettings().first().followedCreators.flatMap { it.marks.newPostIds }
+
     @Composable
     private fun Collection(data: DataDependencies) {
         val news = remember { data.uiRestoreRepository.observeSavedSearchNewPosts() }.collectAsState(null).value ?: return
@@ -133,7 +175,8 @@ class NewPostMarkersTest {
         }
         val feed = rememberFeedView("new-post-markers", posts, SearchVisibilityFilters(), FeedDurations.NONE, RelatedPostsUiState.Idle)
         val grid = rememberLazyStaggeredGridState()
-        SeenPostsEffect(grid, markers, requireNotNull(newPostsSeenHandler(data, SAVED_SEARCHES_CODEX_ID)))
+        val newPosts = requireNotNull(rememberCollectionNewPostsSeen(data, SAVED_SEARCHES_CODEX_ID))
+        SeenPostsEffect(grid, remember(newPosts) { newPosts.among(posts) }, newPosts.onSeen)
         Column {
             Text("new: " + posts.filter { it.id in markers }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
             FeedGrid(feed, grid, footerMessage = null, modifier = Modifier.width(400.dp).height(500.dp), shelf = {}) { _, _ ->

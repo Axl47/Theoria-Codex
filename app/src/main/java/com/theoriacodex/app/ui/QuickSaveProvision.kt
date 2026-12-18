@@ -34,6 +34,7 @@ internal fun rememberQuickSave(shell: TheoriaShell, loader: CodexSaveRelevanceLo
             CodexSaver(shell.workflows.codexTransfer, data.codexRepository, data.statisticsRepository),
             data.codexRepository,
             cacheFullImage = { data.settingsRepository.observeSettings().first().cache.cacheFullImageOnSave },
+            isBeingDeleted = shell.owners.codexCommands.pendingDeletes.let { pending -> { codexId -> codexId in pending.value } },
         )
     }
     val suggestions = remember(shell, loader) {
@@ -55,18 +56,18 @@ internal fun rememberQuickSave(shell: TheoriaShell, loader: CodexSaveRelevanceLo
         object : QuickSave {
             override val lastQuickSave: StateFlow<QuickSaveRecord?> = owner.lastQuickSave
             override suspend fun quickSave(post: Post, codexId: String, query: Query?, fromForYou: Boolean) =
-                owner.quickSave(post, codexId, fromForYou, shell.owners.settings.state.value.activeProfile.profileId)?.also { searchSaves.record(query, codexId) }
+                owner.quickSave(post, codexId, fromForYou, shell.owners.settings.state.value.activeProfile.profileId) {
+                    searchSaves.record(query, it)
+                }
             override suspend fun saveToNew(post: Post, name: String, profileId: String, query: Query?, fromForYou: Boolean) =
                 owner.saveToNew(
                     post, name, profileId, fromForYou,
                     statisticsProfileId = shell.owners.settings.state.value.activeProfile.profileId,
-                )?.also { searchSaves.record(query, it.codexId) }
+                ) { searchSaves.record(query, it) }
             override suspend fun undoQuickSave(record: QuickSaveRecord) = owner.undoQuickSave(record)
             override fun suggestions(post: Post, query: Query?, limit: Int): Flow<SaveSuggestions> =
                 deleting.flatMapLatest { hidden ->
-                    suggestions.observe(post, query, limit + hidden.size).map { found ->
-                        found.copy(targets = found.targets.filterNot { it.codexId in hidden }.take(limit))
-                    }
+                    suggestions.observe(post, query, limit, hidden)
                 }
         }
     }

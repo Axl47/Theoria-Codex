@@ -35,6 +35,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -91,6 +92,21 @@ class SaveSuggestionSourceTest {
         assertEquals(listOf("Dogs"), suggestions.targets.map { it.name })
     }
 
+    @Test fun `a Codex being deleted is neither offered nor named as holding the post`() = runTest {
+        val codices = InMemoryCodexRepository()
+        val held = testPost(sourcePostId = "held")
+        listOf("cats", "dogs", "owls").forEach { codices.ensureCodex(it, it) }
+        codices.addItem("cats", held)
+        val shown = Channel<SaveSuggestions>(Channel.UNLIMITED)
+        val source = suggestions(codices)
+
+        backgroundScope.launch { source.observe(held, null, 2, hidden = setOf("cats", "dogs")).collect(shown::send) }
+
+        val suggestions = shown.receive()
+        assertNull(suggestions.savedIn)
+        assertEquals(listOf("owls"), suggestions.targets.map { it.name })
+    }
+
     @Test fun `saved-in and last-saved match a scan of every Codex's items under random saves and removals (ADR 0296)`() = runTest {
         val codices = InMemoryCodexRepository()
         val ids = (1..4).map { "codex-$it" }.onEach { codices.ensureCodex(it, it) } + ProfileLibraryIds.codex("other", "theirs")
@@ -121,7 +137,7 @@ class SaveSuggestionSourceTest {
         }
     }
 
-    @Test fun `a warmed source answers the first open from memory, with no Library read left to wait for (ADR 0301)`() = runTest {
+    @Test fun `a warmed source answers the first open from memory, with no Library read left to wait for (ADR 0309)`() = runTest {
         val stored = InMemoryCodexRepository()
         var closed = false
         val reading = MutableStateFlow(0)
@@ -154,7 +170,7 @@ class SaveSuggestionSourceTest {
         assertEquals(listOf("Cats"), first?.targets?.map { it.name })
     }
 
-    @Test fun `a warmed source never suggests the Codices of a profile that is no longer active (ADR 0301)`() = runTest {
+    @Test fun `a warmed source never suggests the Codices of a profile that is no longer active (ADR 0309)`() = runTest {
         val stored = InMemoryCodexRepository()
         val settings = InMemorySettingsRepository()
         val first = settings.observeSettings().first().activeProfileId
@@ -200,7 +216,7 @@ class SaveSuggestionSourceTest {
         assertEquals(listOf("Theirs"), withContext(Dispatchers.Default) { withTimeoutOrNull(5_000) { shown.receive() } })
     }
 
-    @Test fun `opens settle on a scan of the Library however warm-ups, edits and idle time interleave (ADR 0301)`() = runTest {
+    @Test fun `opens settle on a scan of the Library however warm-ups, edits and idle time interleave (ADR 0309)`() = runTest {
         val codices = InMemoryCodexRepository()
         val ids = (1..3).map { "codex-$it" }.onEach { codices.ensureCodex(it, it) }
         val profileId = InMemorySettingsRepository().observeSettings().first().activeProfileId
