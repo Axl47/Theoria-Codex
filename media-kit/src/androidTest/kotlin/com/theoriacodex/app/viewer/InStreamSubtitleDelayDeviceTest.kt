@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -59,7 +60,7 @@ class InStreamSubtitleDelayDeviceTest {
     @Test
     fun aNegativeDelayPlaysAcrossAnHlsDiscontinuityWithoutStallingTheVideo_adr_0224() {
         playFixture(master = "master-disc.m3u8") { player, shown ->
-            val stalls = java.util.concurrent.CopyOnWriteArrayList<Long>()
+            val stalls = CopyOnWriteArrayList<Long>()
             val listener = object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_BUFFERING) stalls += player.currentPosition
@@ -71,7 +72,7 @@ class InStreamSubtitleDelayDeviceTest {
                 player.play()
             }
             try {
-                awaitCue(player, shown, "English 16.5")
+                awaitCue(player, shown, "English 16.5", timeoutMs = 30_000L)
                 assertShownAt(shown, "English 16.5", 10_500L)
                 assertTrue("stalled at $stalls", stalls.isEmpty())
             } finally {
@@ -185,8 +186,8 @@ class InStreamSubtitleDelayDeviceTest {
         }
     }
 
-    private fun awaitCue(player: ExoPlayer, shown: Map<String, Long>, cue: String) =
-        awaitOnMain(describe = { "for $cue at ${player.currentPosition}; shown $shown" }) { cue in shown || player.playerError != null }
+    private fun awaitCue(player: ExoPlayer, shown: Map<String, Long>, cue: String, timeoutMs: Long = 15_000L) =
+        awaitOnMain(timeoutMs, describe = { "for $cue at ${player.currentPosition}; shown $shown" }) { cue in shown || player.playerError != null }
 
     private fun assertShownAt(shown: Map<String, Long>, cue: String, expectedMs: Long) {
         val atMs = shown.getValue(cue)

@@ -7,8 +7,6 @@ import androidx.media3.common.StreamKey
 import androidx.media3.common.Timeline
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.FormatHolder
-import androidx.media3.exoplayer.LoadingInfo
-import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.source.CompositeSequenceableLoader
 import androidx.media3.exoplayer.source.CompositeSequenceableLoaderFactory
@@ -17,14 +15,9 @@ import androidx.media3.exoplayer.source.MediaPeriod
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.SampleStream
 import androidx.media3.exoplayer.source.SequenceableLoader
-import androidx.media3.exoplayer.source.TrackGroupArray
 import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.Allocator
-
-internal class SubtitleDelayClock {
-    var delayUs = 0L
-}
 
 internal class InStreamSubtitleDelaySource(
     source: MediaSource,
@@ -61,7 +54,7 @@ internal fun subtitleStartUs(positionUs: Long, delayUs: Long, discontinuityStart
 internal class InStreamSubtitleDelayPeriod(
     val inner: MediaPeriod,
     private val subtitleStartUs: (Long) -> Long,
-) : MediaPeriod, MediaPeriod.Callback {
+) : MediaPeriod by inner, MediaPeriod.Callback {
     private var callback: MediaPeriod.Callback? = null
     private var selections: Array<ExoTrackSelection?> = emptyArray()
     private var innerStreams: Array<SampleStream?> = emptyArray()
@@ -75,16 +68,16 @@ internal class InStreamSubtitleDelayPeriod(
         positionUs: Long,
     ): Long {
         val chosen = Array(selections.size) { selections[it] }
-        val unwrapped = Array(streams.size) { (streams[it] as? TextStream)?.delegate ?: streams[it] }
+        val incoming = Array(streams.size) { streams[it] as? TextStream }
+        val unwrapped = Array(streams.size) { incoming[it]?.delegate ?: streams[it] }
         val selectedUs = inner.selectTracks(chosen, mayRetainStreamFlags, unwrapped, streamResetFlags, positionUs)
-        val previous = textStreams.takeIf { it.size == chosen.size } ?: arrayOfNulls(chosen.size)
-        val kept = BooleanArray(chosen.size) { i -> previous[i]?.delegate?.let { it === unwrapped[i] } == true }
+        val kept = BooleanArray(chosen.size) { i -> incoming[i]?.let { it.delegate === unwrapped[i] } == true }
         this.selections = chosen
         innerStreams = unwrapped
         textSlot()?.takeIf { streamResetFlags[it] }?.let { restartText(it, selectedUs) }
         textStreams = Array(chosen.size) { i ->
             innerStreams[i]?.takeIf { chosen[i]?.loadsApartFromVideo() == true }?.let { stream ->
-                if (kept[i]) checkNotNull(previous[i]).also { it.delegate = stream } else TextStream(stream)
+                if (kept[i]) checkNotNull(incoming[i]).also { it.delegate = stream } else TextStream(stream)
             }
         }
         innerStreams.indices.forEach { i -> streams[i] = textStreams[i] ?: innerStreams[i] }
@@ -124,19 +117,8 @@ internal class InStreamSubtitleDelayPeriod(
         callback?.onContinueLoadingRequested(this)
     }
 
-    override fun maybeThrowPrepareError() = inner.maybeThrowPrepareError()
-    override fun getTrackGroups(): TrackGroupArray = inner.trackGroups
     override fun getStreamKeys(trackSelections: List<ExoTrackSelection>): List<StreamKey> = inner.getStreamKeys(trackSelections)
-    override fun discardBuffer(positionUs: Long, toKeyframe: Boolean) = inner.discardBuffer(positionUs, toKeyframe)
     override fun setUsesStreamPrerollFlags() = inner.setUsesStreamPrerollFlags()
-    override fun readDiscontinuity(): Long = inner.readDiscontinuity()
-    override fun getAdjustedSeekPositionUs(positionUs: Long, seekParameters: SeekParameters): Long =
-        inner.getAdjustedSeekPositionUs(positionUs, seekParameters)
-    override fun getBufferedPositionUs(): Long = inner.bufferedPositionUs
-    override fun getNextLoadPositionUs(): Long = inner.nextLoadPositionUs
-    override fun continueLoading(loadingInfo: LoadingInfo): Boolean = inner.continueLoading(loadingInfo)
-    override fun isLoading(): Boolean = inner.isLoading
-    override fun reevaluateBuffer(positionUs: Long) = inner.reevaluateBuffer(positionUs)
     override fun setEndPositionUs(endPositionUs: Long): Long = inner.setEndPositionUs(endPositionUs)
 }
 
@@ -170,9 +152,8 @@ internal class SubtitleTimeLoaders(private val clock: SubtitleDelayClock) : Comp
 private class SubtitleTimeLoader(private val loader: SequenceableLoader, private val clock: SubtitleDelayClock) : SequenceableLoader by loader {
     override fun getNextLoadPositionUs(): Long {
         val subtitleUs = loader.nextLoadPositionUs
-        if (subtitleUs == C.TIME_END_OF_SOURCE) return subtitleUs
-        val playbackUs = subtitleUs + clock.delayUs
-        return if (loader.isLoading) maxOf(subtitleUs, playbackUs) else playbackUs
+        if (subtitleUs == C.TIME_END_OF_SOURCE || loader.isLoading) return subtitleUs
+        return minOf(subtitleUs, clock.playbackUs(subtitleUs))
     }
 }
 

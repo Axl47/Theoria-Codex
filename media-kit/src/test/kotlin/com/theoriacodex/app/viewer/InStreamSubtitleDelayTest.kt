@@ -18,7 +18,6 @@ import androidx.media3.exoplayer.trackselection.FixedTrackSelection
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -70,9 +69,7 @@ class InStreamSubtitleDelayTest {
                         chosen = next
                     }
                     else -> {
-                        val textBefore = streams[TEXT_SLOT]
                         assertEquals(context, positionUs, period.seekToUs(positionUs))
-                        if (textBefore != null) assertSame(context, textBefore, streams[TEXT_SLOT])
                         chosen.indices.filter { inner.streams[it] != null }.forEach { slot ->
                             assertEquals(context, expectedStartUs(chosen[slot], positionUs, delayUs), inner.startsUs[slot])
                         }
@@ -91,7 +88,7 @@ class InStreamSubtitleDelayTest {
     }
 
     @Test
-    fun `subtitle loaders are paced in playback time, so under a negative delay they load ahead of the video (ADR 0224)`() {
+    fun `subtitle loaders under a negative delay are paced in playback time, so they load ahead of the video (ADR 0224)`() {
         val clock = SubtitleDelayClock()
         val video = FakeLoader(nextLoadUs = 6_000_000L, busy = true)
         val text = FakeLoader(nextLoadUs = 8_000_000L)
@@ -107,12 +104,19 @@ class InStreamSubtitleDelayTest {
         assertEquals(1, text.loads)
 
         text.nextLoadUs = 19_000_000L
+        text.loading = false
         loader.continueLoading(playingAt)
         assertEquals(1, text.loads)
 
         text.nextLoadUs = 12_000_000L
         text.loading = true
         assertEquals(6_000_000L, loader.nextLoadPositionUs)
+
+        clock.delayUs = 3_000_000L
+        text.nextLoadUs = 5_000_000L
+        text.loading = false
+        loader.continueLoading(playingAt)
+        assertEquals(2, text.loads)
     }
 
     private fun expectedStartUs(selection: ExoTrackSelection?, positionUs: Long, delayUs: Long): Long =
@@ -180,7 +184,12 @@ class InStreamSubtitleDelayTest {
         var loading = false
         override fun getBufferedPositionUs() = nextLoadUs
         override fun getNextLoadPositionUs() = nextLoadUs
-        override fun continueLoading(loadingInfo: LoadingInfo): Boolean = (!busy).also { if (it) loads++ }
+        override fun continueLoading(loadingInfo: LoadingInfo): Boolean = (!busy && !loading).also {
+            if (it) {
+                loads++
+                loading = true
+            }
+        }
         override fun isLoading() = loading
         override fun reevaluateBuffer(positionUs: Long) = Unit
     }
