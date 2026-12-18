@@ -12,7 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 
 @Stable
-internal class LaunchContent {
+class LaunchContent {
     var drawn by mutableStateOf(emptySet<TopLevelDestination>())
         private set
 
@@ -21,17 +21,22 @@ internal class LaunchContent {
     }
 }
 
-private val LocalLaunchContent = staticCompositionLocalOf<LaunchContent?> { null }
+val LocalLaunchContent = staticCompositionLocalOf<LaunchContent?> { null }
 
 @Composable
-internal fun ReportsLaunchContent(launchTab: () -> TopLevelDestination?, content: @Composable () -> Unit) {
+fun ReportsLaunchContent(
+    homeTab: () -> TopLevelDestination,
+    settledTab: () -> TopLevelDestination,
+    content: @Composable () -> Unit,
+) {
     val launch = remember { LaunchContent() }
-    ReportDrawnWhen { launchTab()?.let { it in launch.drawn } == true }
+    val restored = remember { homeTab() }
+    ReportDrawnWhen { settledTab() == restored && restored in launch.drawn }
     CompositionLocalProvider(LocalLaunchContent provides launch, content = content)
 }
 
 @Composable
-internal fun ReportLaunchContent(destination: TopLevelDestination, drawn: Boolean = true) {
+fun ReportLaunchContent(destination: TopLevelDestination, drawn: Boolean = true) {
     val launch = LocalLaunchContent.current ?: return
     if (drawn) SideEffect { launch.markDrawn(destination) }
 }

@@ -1,7 +1,5 @@
 package com.theoriacodex.app.series
 
-import com.theoriacodex.app.ui.components.ScrollChromeBox
-import com.theoriacodex.app.ui.components.hidesOnScroll
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableState
@@ -58,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.theoriacodex.app.ui.ReportLaunchContent
 import com.theoriacodex.app.ui.ScrollToTopOnTabReselect
 import com.theoriacodex.app.ui.TabBackHandler
 import com.theoriacodex.app.ui.TopLevelDestination
@@ -65,8 +64,10 @@ import com.theoriacodex.app.ui.components.CollapsingSearchChrome
 import com.theoriacodex.app.ui.components.EmptyState
 import com.theoriacodex.app.ui.components.FilterChoiceChip
 import com.theoriacodex.app.ui.components.LoadingState
+import com.theoriacodex.app.ui.components.ScrollChromeBox
 import com.theoriacodex.app.ui.components.SearchBarMinHeight
 import com.theoriacodex.app.ui.components.SettingsButton
+import com.theoriacodex.app.ui.components.hidesOnScroll
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionAlerts
 import com.theoriacodex.domain.series.Series
@@ -353,6 +354,9 @@ private fun GlobalSearchBody(
 }
 
 @Composable
+internal fun ReportSeriesDrawn() = ReportLaunchContent(TopLevelDestination.Series)
+
+@Composable
 internal fun KindFilter(chosen: SeriesKind?, onChoose: (SeriesKind?) -> Unit, modifier: Modifier = Modifier, spacing: Dp = 8.dp) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(spacing)) {
         FilterChoiceChip("All", selected = chosen == null) { onChoose(null) }
@@ -371,11 +375,18 @@ internal fun LazyGridScope.browseListing(
     when (val listing = browse.listing) {
         SeriesListing.Loading -> fullWidth("browse-loading") { LoadingState() }
         is SeriesListing.Failed -> fullWidth("browse-failed") {
+            ReportSeriesDrawn()
             SourceLoadFailure(listing.message, browse.key, browse.name, onRetry = onRetry)
         }
         is SeriesListing.Loaded -> {
-            if (listing.series.isEmpty()) fullWidth("browse-empty") { EmptyState("No series") }
+            if (listing.series.isEmpty()) {
+                fullWidth("browse-empty") {
+                    ReportSeriesDrawn()
+                    EmptyState("No series")
+                }
+            }
             items(listing.series, key = { it.id.toString() }) { series ->
+                ReportSeriesDrawn()
                 SeriesCard(series, { open(series) }, followed = series.id in followedIds)
             }
             when {
@@ -399,7 +410,12 @@ private fun LazyListScope.searchResults(
     retry: (SourceKey) -> Unit,
     more: (SourceKey) -> Unit,
 ) {
-    if (results.isEmpty()) item(key = "search-no-sources") { EmptyState(noExtensionsOn(content.filter)) }
+    if (results.isEmpty()) {
+        item(key = "search-no-sources") {
+            ReportSeriesDrawn()
+            EmptyState(noExtensionsOn(content.filter))
+        }
+    }
     val languages = results.distinctBy { it.language }.size > 1
     results.forEach { result ->
         val listing = result.listing
@@ -412,6 +428,7 @@ private fun LazyListScope.searchResults(
         }
         item(key = "search-${result.key.id}") {
             Box(Modifier.padding(bottom = 8.dp)) {
+                if (listing != SeriesListing.Loading) ReportSeriesDrawn()
                 when (listing) {
                     SeriesListing.Loading -> LoadingState()
                     is SeriesListing.Failed -> SourceLoadFailure(
