@@ -236,6 +236,7 @@ class ProfileBackupServiceTest {
         assertEquals(existing.activeProfileId, settings.activeProfileId)
         assertEquals(existing.cache, settings.cache)
         assertEquals(existing.codexLibrarySort, settings.codexLibrarySort)
+        assertEquals(existing.seriesDeleteAfterReading, settings.seriesDeleteAfterReading)
         assertEquals(existing.recommendationProfiles, settings.recommendationProfiles)
         val imported = harness.store.library
         assertEquals("legacy-codex", imported.codices.single().codexId)
@@ -310,6 +311,7 @@ class ProfileBackupServiceTest {
         assertTrue(settings.oldSearchBar)
         assertEquals(SeriesUpdateInterval.HOURS_6, settings.seriesUpdateInterval)
         assertTrue(settings.checkUpdatesOnWifiOnly)
+        assertTrue(settings.seriesDeleteAfterReading)
         assertEquals(CodexLibrarySort.NEWEST, settings.codexLibrarySort)
         assertEquals("profile-main", settings.activeProfileId)
     }
@@ -658,6 +660,7 @@ internal fun backup(): ProfileBackup {
         oldSearchBar = true,
         seriesUpdateInterval = SeriesUpdateInterval.HOURS_6,
         checkUpdatesOnWifiOnly = true,
+        seriesDeleteAfterReading = true,
         codexLibrarySort = CodexLibrarySort.NEWEST,
         cache = CacheSettings(cacheFullImageOnSave = true),
         favoriteTagsByProfile = mapOf("profile-main" to listOf(FavoriteTagEntry(SourceKey.PIXIV, "cat"))),

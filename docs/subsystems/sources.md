@@ -107,8 +107,9 @@ Adding a custom site:
   requests ask for identity encoding, cancellation disconnects off the caller's thread, and stray runtime exceptions
   become IO failures. [0051](../adr/0051-source-http-transport.md)
 - A 429 is never retried: it becomes a rate limit on the host and its subdomains, lifted only by time, during which
-  every source call to it fails at once and no check or hidden browser runs; pictures the user opens still load.
-  [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
+  every source call to it fails at once, extensions' included, and no check or hidden browser runs; pictures the user
+  opens whose address is known still load. Source clients record a 429 as they settle it; media, warm-up and extension
+  clients through `RateLimitInterceptor`. [0050](../adr/0050-source-host-outages-and-challenges.md) [0051](../adr/0051-source-http-transport.md)
 - One outage tracker and one set of challenge browsers serve the whole process, extensions and the app's own clients
   included, so every source shows and clears the same record. [0050](../adr/0050-source-host-outages-and-challenges.md)
 
@@ -213,7 +214,7 @@ Adding a custom site:
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/common/`: `sourceCall`, `canonicalPostPage`, `httpsMediaUrl`,
   `sitePageLink`, `htmlFragmentToText`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/http/`: `SourceHttpClient`, `DefaultSourceHttpClient`,
-  `HostOutageTracker.ensureAvailable`, `ChallengePass`, `ChallengeBrowsers`, `SiteHealthCheck`, `RequestPacer`
+  `HostOutageTracker.ensureAvailable`, `RateLimitInterceptor`, `ChallengePass`, `ChallengeBrowsers`, `SiteHealthCheck`, `RequestPacer`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/custom/`: `SiteProber`, `SiteFamilyRegistry`,
   `verifyWithAdapter`, `CustomSiteHttpClient`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/credentials/`, `pixiv/`: `SessionBoundSourceCredentials`,

@@ -55,7 +55,11 @@ import com.theoriacodex.domain.series.InstalledExtension
 import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.extensionSourceKey
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import com.theoriacodex.data.repository.SeriesShelf
+import com.theoriacodex.data.repository.SeriesShelfRepository
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -179,6 +183,31 @@ class SeriesTabScreenTest {
         compose.onNodeWithContentDescription("Last watched")
             .assert(hasText("Watched"))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Descending"))
+    }
+
+    @Test
+    fun aListingAndItsQueryOrKindComeFromOneSnapshot() {
+        val shelves = MutableSharedFlow<List<SeriesShelf>>(replay = 1)
+        val sources = listOf(FakeSeriesSource("custom_mihon_1", "Ink Harbor", "en", count = 1))
+        val viewModel = SeriesTabViewModel(
+            EmptySeriesRepository,
+            { sources },
+            saved = SavedStateHandle(mapOf("view" to SeriesView.BROWSE.name)),
+            shelves = object : SeriesShelfRepository by NoSeriesShelves {
+                override fun observeShelves() = shelves
+            },
+        ) { _, _ -> NOTHING_CHECKED }
+        compose.setContent { MaterialTheme { SeriesTabScreen(viewModel, onOpenSeries = {}, onOpenExtensions = {}, onOpenSettings = {}) } }
+        compose.runOnIdle { viewModel.search("alpha") }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("alpha").assertDoesNotExist()
+
+        compose.runOnIdle { shelves.tryEmit(emptyList()) }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(SERIES_SEARCH_INPUT_TAG).assert(hasText("alpha"))
+        compose.onNodeWithText("alpha 1").assertIsDisplayed()
     }
 
     @Test

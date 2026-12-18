@@ -21,6 +21,7 @@ data class ViewerPrefetchResult(
     val outcome: ViewerPrefetchOutcome,
     val bytesCached: Long = 0L,
     val decoded: Boolean = false,
+    val complete: Boolean = true,
 ) {
     init {
         require(bytesCached >= 0L) { "Viewer prefetch cached bytes must not be negative" }

@@ -83,5 +83,5 @@ fun rememberDurationFilterMetadata(
     }
     if (!active) return DurationFilterMetadata.EMPTY
     val current = frame?.takeIf { it.active && it.covers(posts) } ?: return DurationFilterMetadata.RESOLVING
-    return if (current.posts === posts) current.metadata else current.metadata.stillPreparing()
+    return if (current.posts == posts) current.metadata else current.metadata.stillPreparing()
 }

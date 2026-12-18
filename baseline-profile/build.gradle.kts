@@ -34,6 +34,7 @@ dependencies {
     implementation(libs.androidx.junit)
     implementation(libs.androidx.espresso.core)
     implementation(libs.androidx.test.uiautomator)
+    implementation(project(":benchmark-journeys"))
 }
 
 tasks.matching { task -> task.name == "connectedNonMinifiedReleaseAndroidTest" }.configureEach {
