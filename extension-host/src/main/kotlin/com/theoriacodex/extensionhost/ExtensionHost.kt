@@ -18,8 +18,6 @@ import com.theoriacodex.sources.http.HostUnavailableException
 import com.theoriacodex.sources.http.isCloudflareChallenge
 import java.io.File
 import java.net.URLEncoder
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -114,11 +112,7 @@ object ExtensionHost {
         val file = File(context.noBackupFilesDir, "extension_image_key")
         runCatching { file.readBytes() }.getOrNull()?.takeIf { it.size == ExtensionImages.KEY_BYTES }?.let { return it }
         val key = ByteArray(ExtensionImages.KEY_BYTES).also(SecureRandom()::nextBytes)
-        runCatching {
-            val pending = File(file.path + ".new")
-            pending.writeBytes(key)
-            Files.move(pending.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        }
+        runCatching { file.replaceDurably(key) }
         return key
     }
 
