@@ -56,7 +56,7 @@ class TagCountCoordinatorTest {
         val store = RecordingTagStore().apply {
             put(SourceKey.GELBOORU, listOf(TagSuggestion("touhou", "tag_count_lookup", 800000), TagSuggestion("sky", "tag_count_lookup", 39)))
         }
-        val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), store, { _, tag -> tag }, dispatcher = StandardTestDispatcher(testScheduler))
+        val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), store, { _, tag -> tag }, dispatcher = StandardTestDispatcher(testScheduler))
         val tags = listOf("touhou", "sky")
 
         assertEquals(mapOf("touhou" to 800000, "sky" to 39), owner.fetch(SourceKey.GELBOORU, tags))
@@ -75,7 +75,7 @@ class TagCountCoordinatorTest {
             override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = mapOf("sky" to ++calls)
         }
         val store = RecordingTagStore().apply { put(SourceKey.NHENTAI, listOf(TagSuggestion("sky", "tag_count_lookup", 39))) }
-        val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), store, { _, tag -> tag }, dispatcher = StandardTestDispatcher(testScheduler))
+        val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), store, { _, tag -> tag }, dispatcher = StandardTestDispatcher(testScheduler))
 
         assertEquals(mapOf("sky" to 39), owner.fetch(SourceKey.NHENTAI, listOf("sky"), withSeriesTypes = true))
         assertEquals(0, calls)
