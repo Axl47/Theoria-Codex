@@ -83,10 +83,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   A request silent for 5 s fails and the transfer resumes from the prefix; four failures in a row fail the entry.
   [0233](../adr/0233-media-spool.md)
 - The state lock guards only the map, per-key ops and retention, never suspends, and is never held during seeds,
-  drains, fences or deletions; slow per-key work runs as spool-owned ops a caller's cancellation cannot half-finish.
-  [0236](../adr/0236-spool-lock-scope.md)
-- The last reader leaving cancels its download without waiting for it, so a reopen resumes or restarts at once; the
-  cancelled driver can change nothing the next one reads. [0301](../adr/0301-spool-last-reader-stops-without-waiting.md)
+  drains, fences or deletions; slow per-key work runs as spool-owned ops a caller's cancellation cannot half-finish,
+  and a last reader's download is cancelled without waiting for it. [0236](../adr/0236-spool-lock-scope.md)
+  [0301](../adr/0301-spool-last-reader-stops-without-waiting.md)
 - A file that fails to decode is discarded: deleted when no reader holds it, otherwise doomed until its last reader
   closes while the next open downloads beside it. A file from an earlier run is adopted at most once.
   [0237](../adr/0237-spool-discard.md)
@@ -100,11 +99,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 
 - Downloads take a turn per step (a spool chunk of at most 2 MiB, or one whole prefetch), ordered by each consumer's
   live role, decided again at every chunk. On-screen roles never wait and never count, speculative roles share two
-  turns with bounded overtaking, and Media3 playback never goes through admission. A spool reader whose entry is
-  finished or failed lends no priority to a later download of that key.
-  [0234](../adr/0234-media-download-priority-admission.md)
-- Cancelling a step frees its turn, and a worker stuck past its drain limit, or left by its entry's last reader, has its turn released as abandoned.
-  [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md)
+  turns with bounded overtaking, and Media3 playback never goes through admission. [0234](../adr/0234-media-download-priority-admission.md)
+- Cancelling a step frees its turn, a stuck or abandoned worker's is released, and a finished or failed spool entry's
+  readers lend no priority. [0234](../adr/0234-media-download-priority-admission.md) [0236](../adr/0236-spool-lock-scope.md)
 - A neighbour GIF's download pauses between chunks while the current page is neither ready nor failed, for at most a
   capped time per visit, and is never cancelled for it. [0226](../adr/0226-viewer-gif-bandwidth.md)
 
@@ -199,9 +196,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   application and outlive any screen. The spool's slow work runs in its own scope, and every entry point that takes its
   state lock runs on the IO dispatcher, so the main thread never waits behind a directory listing.
 - Lock order: the spool's state lock, then its admission-transfer map, then admission's own lock. An entry's own lock
-  never nests with the state lock; ending a download withdraws its readers from admission, so admission's lock may
-  be taken under an entry's lock, never the reverse. A lease follows its role on the unconfined dispatcher, so a role change reaches
-  admission inside the batch that made it.
+  never nests with the state lock and may be held over admission's. A lease follows its role on the unconfined
+  dispatcher, so a role change reaches admission inside the batch that made it.
 - The GIF frame index runs on the IO dispatcher and the decoder only on the Viewer's GIF render thread; the diagnostics
   log writes, reads and clears on one thread.
 - Speculative video transfers run in the infrastructure's scope and end with the demand for them; the newest grid on

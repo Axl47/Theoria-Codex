@@ -146,7 +146,7 @@ class MediaSpoolLockScopeTest {
     }
 
     @Test
-    fun `a reopen right after the last reader left resumes the partial without waiting for a driver stuck in its body (ADR 0301)`() = spoolTest {
+    fun `a reopen right after the last reader left resumes the partial without waiting for a driver stuck in its body (ADR 0233, 0301)`() = spoolTest {
         val host = ScriptedMediaHost(gif(MIB), acceptsRanges = false).apply {
             holdWholeAfter = HELD
             ignoresCancel = true
@@ -207,7 +207,7 @@ class MediaSpoolLockScopeTest {
     }
 
     @Test
-    fun `the last close gives back at once the turns of ranges that ignore cancellation (ADR 0234, 0301)`() = spoolTest {
+    fun `the last close gives back at once the turns of ranges that ignore cancellation (ADR 0234, 0236, 0301)`() = spoolTest {
         val admission = MediaAdmission(turns = 1, maxSpeculativeInFlight = 1, stepLeaseMs = LONG_DRAIN_MS)
         val host = ScriptedMediaHost(gif(MIB), bytesPerSecond = PACED_BYTES_PER_S).apply {
             holdRanges = true
@@ -236,7 +236,7 @@ class MediaSpoolLockScopeTest {
     }
 
     @Test
-    fun `retiring an entry waits for its writer outside the spool lock, and neither another key nor a reopen of that key waits for it (ADR 0236, 0301)`() = spoolTest {
+    fun `retiring an entry waits for its writer outside the spool lock, and neither another key nor a reopen of that key waits for it (ADR 0233, 0236, 0301)`() = spoolTest {
         val bytes = gif(SMALL)
         val host = ScriptedMediaHost(bytes).apply { status = HTTP_NOT_FOUND }
         val spool = spool(host)
