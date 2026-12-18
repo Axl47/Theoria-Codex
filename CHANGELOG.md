@@ -81,6 +81,7 @@
 
 ### Fixed
 
+- A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
 - A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
 - Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.

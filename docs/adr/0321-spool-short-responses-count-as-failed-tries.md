@@ -11,7 +11,7 @@ A slow but honest host looks different. One that keeps its connection open fails
 ## Decision
 
 - A response that ends before its claim is done counts as a failed try (`SpoolState.endOfStream` → `attemptFailed`). This applies to a range, and to a sequential response whose length is known. A sequential response of unknown length that ends still sets the length or restarts, as before.
-- A failed try counts toward the bound only if it did not make real progress: its own response wrote `SpoolPolicy.progressBytes` (16 KiB) of new bytes, or the transfer as a whole committed that much since the last failed try, which covers ranges running in parallel. A failed try with real progress starts the count again at one. Bytes a resume reads again are not new and never count. A committed byte alone no longer resets the count.
+- A failed try that made real progress counts as the first of a new run instead of adding to the old one. Real progress means its own response wrote `SpoolPolicy.progressBytes` (16 KiB) of new bytes, or the transfer as a whole committed that much since the last failed try, which covers ranges running in parallel. Bytes a resume reads again are not new and never count. A committed byte alone no longer resets the count.
 - The last reader leaving clears the count, so a reopen of a kept partial starts fresh, as any commit used to make it.
 - 16 KiB is the trickle floor over a 30 s connection: every case above keeps going, while a host that brings a few hundred bytes per connection fails as `Transport` after four tries in a row.
 
