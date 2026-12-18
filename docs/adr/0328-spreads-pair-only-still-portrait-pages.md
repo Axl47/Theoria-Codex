@@ -16,7 +16,8 @@ Parity depends on which shapes are known, so a chapter resumed in the middle can
 
 ## Applies to
 
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerUnits.kt`: `ViewerUnits`, `viewerUnits`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerUnits.kt`: `ViewerUnits`, `viewerUnits`, `spreadsApply`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreen.kt`: `pageLayoutChoice`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerSpreadPage.kt`: `ViewerPageImages`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/state/ViewerStateReducer.kt`: `withPageFacts`
 

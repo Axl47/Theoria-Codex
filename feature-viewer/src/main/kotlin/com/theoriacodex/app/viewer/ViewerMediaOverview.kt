@@ -22,6 +22,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import com.theoriacodex.app.ui.components.rememberQuickReturn
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -123,7 +124,7 @@ private fun <T> ViewerSegmentedChoice(
                 enabled = enabled,
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
                 icon = {},
-                label = { Text(label(option), maxLines = 1) },
+                label = { Text(label(option), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
     }
