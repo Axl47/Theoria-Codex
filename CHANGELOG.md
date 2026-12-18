@@ -49,6 +49,7 @@
 ### Changed
 
 - With many downloaded chapters or posts, opening the Viewer right after launch no longer waits for the app to re-check every download, and the Offline total, Codex offline rings and Series download states show at once.
+- A feed standing still while its videos play now refreshes the screen 60 times a second instead of 120, so it does about half the drawing; touching the screen brings back the full rate at once, and videos play as before.
 - Tapping a genre on a series page opens the results on top of it, so Back returns to the page where you left it.
 - On a slower connection, feed videos that scroll into view start a little sooner while the ones already on screen are still loading.
 - For You: after liking or saving many cards inside a focus, the Mix adds similar posts for the last three only, once you return to it, instead of for every one.
