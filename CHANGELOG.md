@@ -48,6 +48,7 @@
 
 ### Changed
 
+- A long creator bio shows three lines with More, and Less once opened, as series descriptions do; a short one is no longer tappable.
 - Tapping a genre on a series page opens the results on top of it, so Back returns to the page where you left it.
 - On a slower connection, feed videos that scroll into view start a little sooner while the ones already on screen are still loading.
 - For You: after liking or saving many cards inside a focus, the Mix adds similar posts for the last three only, once you return to it, instead of for every one.
