@@ -25,7 +25,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 ## Flow
 
 1. `TheoriaApplication` builds the HTTP clients, then a readiness owner that builds `DefaultTheoriaAppContainer`
-   on the IO dispatcher and waits for `DefaultTheoriaAppContainer.awaitDurableStores`, which also restores the
+   on the IO dispatcher, restores saved rate limits while it builds ([sources.md](sources.md)), and waits for
+   `DefaultTheoriaAppContainer.awaitDurableStores`, which also restores the
    last tab (`HomeTabStore.restore`) but never waits for the offline catalog scan.
 2. `MainActivity` hands each intent to `IncomingDeliveries`, then composes `TheoriaApp`: `AppLockGate` wraps
    everything, and the startup surface shows until the container is ready.
