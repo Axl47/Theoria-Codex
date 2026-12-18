@@ -8,13 +8,20 @@ import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.vision.LibraryJob
+import com.theoriacodex.app.vision.LibraryPictureJobService
+import com.theoriacodex.app.vision.indexPictures
+import com.theoriacodex.data.repository.PREVIEW_RETRY_MS
 import com.theoriacodex.data.repository.CacheSettings
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implements
@@ -55,6 +62,48 @@ class AppJobTest {
             assertEquals(listOf(true, true, JobInfo.NETWORK_TYPE_UNMETERED), listOf(job.isRequireCharging, job.isRequireBatteryNotLow, job.networkType))
         }
         assertEquals(false to true, pictures.isRequireDeviceIdle to frames.isRequireDeviceIdle)
+    }
+
+    @Test
+    fun `a failed Library preview wakes the picture pass when it may be tried again, under the same conditions, and the wakeup only asks for the pass (ADR 0094)`() {
+        LibraryJob.retryPictures(context, 6.hours.inWholeMilliseconds)
+        val retry = scheduler.getPendingJob(AppJob.LIBRARY_PICTURE_RETRY.id)!!
+        assertEquals(6.hours.inWholeMilliseconds, retry.minLatencyMillis)
+        assertEquals(listOf(true, true, JobInfo.NETWORK_TYPE_UNMETERED, true),
+            listOf(retry.isRequireCharging, retry.isRequireBatteryNotLow, retry.networkType, retry.isPersisted))
+
+        val service = Robolectric.buildService(LibraryPictureJobService::class.java).create().get()
+        assertFalse(service.onStartJob(jobParameters(AppJob.LIBRARY_PICTURE_RETRY.id)))
+        assertEquals(0L, scheduler.getPendingJob(AppJob.LIBRARY_PICTURES.id)!!.minLatencyMillis)
+
+        LibraryJob.retryPictures(context, -1L)
+        assertEquals(15.minutes.inWholeMilliseconds, scheduler.getPendingJob(AppJob.LIBRARY_PICTURE_RETRY.id)!!.minLatencyMillis)
+
+        LibraryJob.retryPictures(context, null)
+        assertEquals(null, scheduler.getPendingJob(AppJob.LIBRARY_PICTURE_RETRY.id))
+    }
+
+    @Test
+    fun `a picture run counts previews resting when it began, and one that failed or could not read them is woken again within a day (ADR 0094)`() = runTest {
+        val day = PREVIEW_RETRY_MS
+        val hours = 5.hours.inWholeMilliseconds
+        var clock = 100L
+        val asked = ArrayList<Long>()
+        val retries = ArrayList<Long?>()
+        suspend fun run(index: suspend () -> Boolean, resting: (Long) -> Long?) = runCatching {
+            indexPictures({ clock }, index, { asked += it; resting(it) }, { retries += it })
+        }
+
+        assertEquals(true, run({ clock += 1_000; true }) { null }.getOrNull())
+        assertEquals(listOf(100L), asked)
+        assertTrue(run({ false }) { hours }.isSuccess)
+        assertTrue(run({ error("indexing failed") }) { null }.exceptionOrNull() is IllegalStateException)
+        assertTrue(run({ error("indexing failed") }) { hours }.isFailure)
+        assertEquals(false, run({ false }) { error("lookup failed") }.getOrNull())
+        assertEquals(listOf(null, hours, day, hours, day), retries)
+
+        assertTrue(run({ throw CancellationException("stopped") }) { null }.exceptionOrNull() is CancellationException)
+        assertEquals(5, retries.size)
     }
 
     @Test

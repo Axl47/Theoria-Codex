@@ -25,7 +25,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 ## Flow
 
 1. `TheoriaApplication` builds the HTTP clients, then a readiness owner that builds `DefaultTheoriaAppContainer`
-   on the IO dispatcher and waits for `DefaultTheoriaAppContainer.awaitDurableStores`, which also restores the
+   on the IO dispatcher, restores saved rate limits while it builds ([sources.md](sources.md)), and waits for
+   `DefaultTheoriaAppContainer.awaitDurableStores`, which also restores the
    last tab (`HomeTabStore.restore`) but never waits for the offline catalog scan.
 2. `MainActivity` hands each intent to `IncomingDeliveries`, then composes `TheoriaApp`: `AppLockGate` wraps
    everything, and the startup surface shows until the container is ready.
@@ -51,7 +52,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - The first frame shows the saved tab, and saved instance state still wins on recreation.
   [0236](../adr/0236-app-entry-never-waits-on-the-updater.md)
 - Full display is reported once, from `HomePager`, when the restored tab renders what it really shows; every home tab
-  calls `ReportLaunchContent`. [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
+  calls `ReportLaunchContent` from the branch that draws its content, never from a loader. [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 - The first Activity of a process may fetch the start of the restored Search cards' videos (`StartupFeedPrefetch`).
   Nothing waits for it, and the app lock, an incoming link, another saved tab or a metered network skips it.
   [0269](../adr/0269-cold-start-first-screen-video-prefetch-and-head-adoption.md)
@@ -222,8 +223,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`, `TheoriaNavDestinations.kt`: `TheoriaScreenHost`,
   `opaqueScreen`, `tabTap`, `theoriaDestinations`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAdaptiveScaffold.kt`, `TheoriaHomeDestinations.kt`,
-  `LaunchContent.kt`, `TheoriaViewerLaunch.kt`: `TheoriaNavigationChrome`, `screenBottomInsets`, `HomePager`,
-  `ReportsLaunchContent`, `ReportLaunchContent`, `launchViewer`
+  `TheoriaViewerLaunch.kt`: `TheoriaNavigationChrome`, `screenBottomInsets`, `HomePager`, `launchViewer`
+- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/LaunchContent.kt`: `ReportsLaunchContent`, `ReportLaunchContent`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`: `RouteOwnerSlot`, `RetainedFlowsViewModel`,
   `BrowsingMetadataViewModel`, `CodexCollectionViewModel`
 - `app/src/main/java/com/theoriacodex/app/ui/SettingsScreenDestination.kt`: `openSettings`

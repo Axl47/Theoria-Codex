@@ -4,6 +4,7 @@ import com.theoriacodex.domain.source.ProbeFailure
 import com.theoriacodex.sources.http.SourceHttpResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,6 +53,36 @@ class ProbeEvidenceTest {
         assertFalse(SourceHttpResponse(200, "<!doctype html><noscript>JavaScript is disabled. Please enable it.</noscript></html>").isVerificationChallenge())
         assertEquals(FamilyProbe.NoMatch, SourceHttpResponse(200, "<!doctype html><p>we accept the challenge and a powerful counter</p></html>").unclaimed())
     }
+
+    @Test
+    fun `JSON evidence is judged by the type and presence of each field`() {
+        assertTrue(ok("""{"counts":{"posts":null}}""").isDanbooruCounts())
+        assertTrue(ok("\uFEFF{\"counts\":{\"posts\":1}}").isDanbooruCounts())
+        listOf("""{"counts":{}}""", """{"counts":[]}""", "[]", "", "Unauthorized").forEach { body ->
+            assertFalse(body, ok(body).isDanbooruCounts())
+        }
+
+        assertTrue(SourceHttpResponse(401, """{"success":false,"error":0}""").isDanbooruAuthRefusal())
+        listOf(
+            """{"success":"false","error":"x"}""",
+            """{"success":false,"error":null}""",
+            """{"success":false,"error":{}}""",
+            """{"success":true,"error":"x"}""",
+            """{"error":"x"}""",
+        ).forEach { body -> assertFalse(body, SourceHttpResponse(401, body).isDanbooruAuthRefusal()) }
+
+        assertEquals(6, ok("""{"tag_query_limit":6}""").danbooruTagQueryLimit())
+        listOf("""{"tag_query_limit":"6"}""", """{"tag_query_limit":0}""", """{"tag_query_limit":null}""", "[6]").forEach { body ->
+            assertNull(body, ok(body).danbooruTagQueryLimit())
+        }
+
+        assertTrue(ok("""[{"md5":null,"file_url":1}]""").isMoebooruPostList())
+        listOf("""[{"md5":"a"}]""", "[1]", "[]", """{"md5":"a","file_url":"b"}""").forEach { body ->
+            assertFalse(body, ok(body).isMoebooruPostList())
+        }
+    }
+
+    private fun ok(body: String) = SourceHttpResponse(200, body)
 
     private fun fixture(path: String) = FixtureSiteTransport.resource(path).decodeToString()
 }
