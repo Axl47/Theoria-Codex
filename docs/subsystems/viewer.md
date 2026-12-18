@@ -238,7 +238,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
   `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,
   `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`, `ViewerChannelEffects`, `ViewerQueue`,
-  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerCoveredLifecycle`
+  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerCoveredLifecycle`, `ViewerSharpLayer`, `ViewerSharpWindows`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`, `trails/`, `TheoriaViewerLaunch.kt`: `ViewerRoute`,
   `ViewerRouteLiveSourceState`, `handleViewerEffect`, `isCurrentFor`, `openTrail`, `stillOver`, `ViewerLevel`,
   `launchViewer`
