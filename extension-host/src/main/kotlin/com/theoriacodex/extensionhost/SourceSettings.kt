@@ -29,10 +29,11 @@ class SourceSettings(private val context: Context, private val hook: SettingsHoo
             is ExtensionSetting.Choice -> setting.value?.takeIf { preference is ListPreference }?.also { editor.putString(key, it) }
             is ExtensionSetting.MultiChoice -> setting.values.takeIf { preference is MultiSelectListPreference }?.also { editor.putStringSet(key, it) }
         } ?: return false
-        val before = store.all[key]
+        val before = store.all.toMap()
         val accepted = preference.onPreferenceChangeListener?.onPreferenceChange(preference, value) != false
         if (!(if (accepted) editor else store.edit()).commit()) {
-            store.edit().restore(key, before).commit()
+            val now = store.all
+            store.edit().apply { (before.keys + now.keys).filter { before[it] != now[it] }.forEach { restore(it, before[it]) } }.commit()
             throw IOException("$key was not saved")
         }
         return accepted

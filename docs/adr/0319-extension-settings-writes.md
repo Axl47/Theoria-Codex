@@ -20,11 +20,12 @@ coroutine or, for a source setting, was discarded while the setting kept its new
 - A write that throws `IOException` sets `notSaved`, and `ExtensionAnswers`, which both the Extensions page and the
   series page's missing-extension sheet show, says "Change not saved" once. Other failures and cancellation are not
   caught there.
-- "Not saved" means nothing changed. `SourceSettings.change` notes the stored value before the extension's change
-  listener runs, commits whether the listener accepted or refused (a listener often saves the value itself), and on a
-  failed commit puts the noted value back in memory before it throws `IOException`; `ExtensionRegistry.change` passes that one failure to its caller;
-  an `IOException` from the extension's own change listener is passed on the same way, since that change was not
-  saved either, and anything else an extension throws stays a skipped setting
+- "Not saved" means nothing changed. `SourceSettings.change` notes the stored values before the extension's
+  change listener runs, commits whether the listener accepted or refused (a listener often saves the value itself),
+  and on a failed commit puts every value that moved back in memory before it throws `IOException`.
+  `ExtensionRegistry.change` passes that one failure to its caller; an `IOException` from the extension's own change
+  listener is passed on the same way, since that change was not saved either, and anything else an extension throws
+  stays a skipped setting
   ([0060](0060-extension-isolation-and-failures.md)). `ExtensionCatalog.uninstall` removes the trust before
   deleting the file, so a failed write leaves the extension installed and on; a file it cannot delete leaves it
   installed and off, and says so.
