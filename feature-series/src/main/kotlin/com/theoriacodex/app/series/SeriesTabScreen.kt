@@ -279,7 +279,7 @@ private fun SeriesTabViewBody(
             failureTools = failureTools,
         )
         search != null -> GlobalSearchBody(
-            sourcesLoaded = state.sources != null,
+            sourcesLoaded = content.sources != null,
             results = search,
             content = content,
             onChooseKind = viewModel::chooseKind,
@@ -292,7 +292,7 @@ private fun SeriesTabViewBody(
         else -> BrowseBody(
             content = content,
             grid = grids.browse,
-            supportsLatest = state.sources?.firstOrNull { it.key == content.browse?.key }?.supportsLatest == true,
+            supportsLatest = content.sources?.firstOrNull { it.key == content.browse?.key }?.supportsLatest == true,
             onBrowse = viewModel::browse,
             onChoose = viewModel::choose,
             onFilter = viewModel::openFilters,

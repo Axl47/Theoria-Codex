@@ -156,7 +156,7 @@ private fun MissingExtensionOverlay(state: SeriesPageState, host: MissingExtensi
 @Composable
 private fun rememberLoadedListState(loaded: Boolean): LazyListState {
     val listState = rememberLazyListState()
-    val restore = remember { mutableStateOf((listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset).takeUnless { loaded }) }
+    val restore = remember { mutableStateOf((listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset).takeUnless { (index, offset) -> loaded || index == 0 && offset == 0 }) }
     if (loaded) {
         SideEffect {
             restore.value?.let { (index, offset) -> listState.requestScrollToItem(index, offset) }
