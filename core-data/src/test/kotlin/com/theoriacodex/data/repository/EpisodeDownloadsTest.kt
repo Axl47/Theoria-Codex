@@ -173,6 +173,7 @@ class EpisodeDownloadsTest {
         assertEquals(listOf("$HOST/1.mp4"), limited.transport.requests)
         assertEquals(1, held.mediaCalls)
         assertEquals(ChapterDownload.Queued(null), limited.downloads.states(id).first()["/e1"])
+        assertEquals(ChapterDownload.Queued(null), held.downloads.states(id).first()["/e1"])
     }
 
     @Test fun `a mirror refused for good, still refused after re-resolving, or failing in transit gives way to the next stream that is saved, where the base held the episode (ADR 0255)`() = runTest {
