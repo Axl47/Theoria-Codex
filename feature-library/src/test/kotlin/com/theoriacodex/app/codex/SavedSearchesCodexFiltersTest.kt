@@ -75,6 +75,6 @@ class SavedSearchesCodexFiltersTest {
     }
 
     private fun entry(id: String, name: String) = SavedSearchEntry(id, name, RecentSearchEntry(
-        Query(QueryMode.Unified, listOf("tag"), emptyList(), SortMode.NEWEST, null, null), id, 1,
+        Query(QueryMode.Unified, listOf("tag"), emptyList(), SortMode.NEWEST, null), id, 1,
     ), 1)
 }

@@ -492,7 +492,6 @@ class SearchDraftReducerTest {
         excludeTerms = emptyList(),
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
     )
 
     private fun post(source: SourceKey): Post = Post(

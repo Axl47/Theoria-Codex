@@ -38,7 +38,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
 
     @Test
     fun libraryReturnsToTheChosenSectionEvenWithNewPostsAfterRestart() {
-        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
         val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
         launch()
         waitFor("saved search has been checked") { io { saved.id in newPosts().marks } }
@@ -58,7 +58,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
 
     @Test
     fun reopeningSavedSearchesAfterACheckFoundNewPostsShowsThemFirstAndClearsTheCount() {
-        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
         val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
         launch()
         waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }

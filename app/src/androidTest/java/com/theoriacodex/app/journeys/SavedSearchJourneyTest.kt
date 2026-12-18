@@ -36,7 +36,7 @@ class SavedSearchJourneyTest : AppJourneyFixture() {
     @Test
     fun namedGroupedMultiSearchSurvivesClearingHistoryAndColdGraphThenFeedsExactSources() {
         val participating = listOf(SourceKey.GELBOORU, SourceKey.PIXIV)
-        val query = Query(QueryMode.Unified, emptyList<String>(), listOf("red"), SortMode.POPULAR, null, null)
+        val query = Query(QueryMode.Unified, emptyList<String>(), listOf("red"), SortMode.POPULAR, null)
             .withIncludeTermGroups(listOf(
                 SearchTermGroup.single(SearchTerm("landscape")),
                 SearchTermGroup(listOf(SearchTerm("blue"), SearchTerm("green"))),

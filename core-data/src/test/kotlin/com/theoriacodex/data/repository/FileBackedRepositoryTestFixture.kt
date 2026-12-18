@@ -43,7 +43,6 @@ internal abstract class FileBackedRepositoryTestFixture {
             excludeTags = emptyList(),
             sort = SortMode.TOP,
             dateRange = DateRange.Between(fromEpochMs = 100L, toEpochMs = 200L),
-            minScore = 20,
         )
     }
 

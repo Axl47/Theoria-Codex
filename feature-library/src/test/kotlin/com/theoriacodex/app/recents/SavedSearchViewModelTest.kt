@@ -189,7 +189,6 @@ class SavedSearchViewModelTest {
             excludeTags = listOf("comic"),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         ),
         queryHash = "exact-search",
         searchedAtEpochMs = 100,

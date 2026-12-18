@@ -20,7 +20,6 @@ class SourceCapabilityGateTest {
             excludeTerms = listOf(SearchTerm("comic")),
             sort = SortMode.TOP,
             dateRange = DateRange.Between(fromEpochMs = 1L, toEpochMs = 2L),
-            minScore = 100,
         )
         val capabilities = mapOf(
             SourceKey.PIXIV to SourceCapabilities(

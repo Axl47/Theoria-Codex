@@ -27,7 +27,6 @@ class GelbooruCustomProfileTest {
             excludeTags = emptyList(),
             sort = SortMode.POPULAR,
             dateRange = null,
-            minScore = null,
         ).withIncludeTermGroups(listOf(SearchTermGroup(listOf(SearchTerm("cat"), SearchTerm("dog")))))
 
         val post = adapter.search(query, pageToken = null).items.single()
@@ -84,7 +83,6 @@ private fun newestQuery() = Query(
     excludeTags = emptyList(),
     sort = SortMode.NEWEST,
     dateRange = null,
-    minScore = null,
 )
 
 private val SAMPLED_POSTS = """

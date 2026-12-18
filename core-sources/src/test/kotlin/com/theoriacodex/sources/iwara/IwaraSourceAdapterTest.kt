@@ -36,7 +36,6 @@ class IwaraSourceAdapterTest {
                 excludeTags = listOf("ignored"),
                 sort = SortMode.POPULAR,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = "4",
         )
@@ -67,7 +66,6 @@ class IwaraSourceAdapterTest {
                 excludeTags = emptyList(),
                 sort = SortMode.POPULAR,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = null,
         )
@@ -636,7 +634,6 @@ class IwaraSourceAdapterTest {
             excludeTags = emptyList(),
             sort = sort,
             dateRange = null,
-            minScore = null,
         )
     }
 }

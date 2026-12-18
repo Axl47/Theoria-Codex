@@ -178,7 +178,7 @@ class RelatedViewerReturnTest {
                 mapOf(source to posts), scope).also {
                 it.awaitReady()
                 it.data.recentsRepository.recordSearch(
-                    Query(QueryMode.Source(source), listOf("seed"), emptyList(), SortMode.NEWEST, null, null),
+                    Query(QueryMode.Source(source), listOf("seed"), emptyList(), SortMode.NEWEST, null),
                     "return-query",
                 )
             }
