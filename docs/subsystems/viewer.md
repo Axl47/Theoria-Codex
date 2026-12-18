@@ -103,6 +103,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - Lookups go current page first, then adjacent posts; while a series is watched, only the episode on screen and,
   near its end, the next (`viewerNextEpisodeLeadMs`). [0170](../adr/0170-viewer-image-loading-and-prefetch.md)
   [0228](../adr/0228-episode-fast-start.md)
+- A chapter whose pages are pending is looked up by the resolver alone: its failed cover asks no media recovery.
+  [0170](../adr/0170-viewer-image-loading-and-prefetch.md)
 - A stream the shared cache does not keep (an episode, HLS, DASH) never loads ahead of a swipe; the media decides
   (`readsAheadFreely`), not the source. [0181](../adr/0181-viewer-video-surface-rules.md)
 - Readiness belongs to one media key and load generation, so a gallery's cover swaps for page one in place.

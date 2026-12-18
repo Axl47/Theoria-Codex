@@ -9,6 +9,7 @@ import com.theoriacodex.domain.source.SiteAddressParse
 import com.theoriacodex.domain.source.SiteCredentials
 import com.theoriacodex.domain.source.SiteProbeResult
 import com.theoriacodex.domain.source.SiteProfile
+import com.theoriacodex.sources.http.SourceHttpBodyTooLargeException
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.http.SourceHttpResponse
 import java.io.IOException
@@ -46,6 +47,20 @@ class SiteProberTest {
 
         assertEquals(supported("https://safebooru.org", ProtocolFamily.GELBOORU_02, "safebooru.org", termLimit = null), result)
         assertEquals(5, transport.requested.size)
+    }
+
+    @Test
+    fun `an answer too large to read rules out that family only (ADR 0040)`() = runTest {
+        val oversizedCounts = object : SourceHttpClient by NoWrites {
+            override suspend fun get(url: String, query: Map<String, String>, headers: Map<String, String>): SourceHttpResponse {
+                if (url.endsWith("/counts/posts.json")) throw SourceHttpBodyTooLargeException(1)
+                return http.get(url, query, headers)
+            }
+        }
+
+        val result = SiteProber(SiteFamilyRegistry.default(), oversizedCounts, builtInHosts = emptyMap()).probe("safebooru.org")
+
+        assertEquals(supported("https://safebooru.org", ProtocolFamily.GELBOORU_02, "safebooru.org", termLimit = null), result)
     }
 
     @Test

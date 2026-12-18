@@ -77,12 +77,12 @@ def default_contract() -> dict[str, Any]:
         "searchDurationEnrichmentConcurrentAutoplayScroll": (5, frames + memory + legacy_preview + [metric("durationBatchSumMs")]),
         "viewerRepeatedSwipes": (5, frames + memory + [metric("viewerPrepareCount"), metric("mediaLoadCount")]),
         "viewerChromeToggle": (5, frames),
-        "agedStatisticsViewerSwipes": (5, frames + memory + [metric("viewerPrepareCount"), metric("mediaLoadCount")]),
+        "agedStatisticsViewerSwipes": (5, frames + memory + [metric("viewerPrepareCount"), metric("mediaLoadCount"), metric("statisticsWriteCount")]),
         "mixedMediaFiveFeedJourney": (5, frames + memory + churn + [metric("mediaLoadCount")]),
         "durationAcquisitionFiveFeedJourney": (5, frames + memory + churn + [metric("mediaLoadCount"), metric("fixtureByteRangeCount"), metric("journeyDurationBatchSumMs")]),
     }
     return {
-        "version": "production-five-feed-v3",
+        "version": "production-five-feed-v4",
         "class_name": BENCHMARK_CLASS,
         "scenarios": {name: {"iterations": count, "metrics": metrics} for name, (count, metrics) in specs.items()},
     }

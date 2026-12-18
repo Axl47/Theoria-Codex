@@ -1,5 +1,8 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.search.state.emptySearchQuery
+import com.theoriacodex.domain.model.SearchTerm
+import com.theoriacodex.data.repository.RecentSearchKind
 import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
@@ -261,6 +264,28 @@ class ViewerRestorationWorkflowTest {
                 ViewerSessionIdentity("related", "related", ViewerStreamSource.RELATED.name),
                 post.id, listOf(post.id), 0, null,
             )))
+        }
+    }
+
+    @Test
+    fun `a rebuilt search Viewer takes back the search its saves are ranked by (ADR 0178)`() = runTest {
+        val post = testPost(SourceKey.PIXIV, "1")
+        val query = emptySearchQuery().withIncludeTermsAsRequired(listOf(SearchTerm("sky")))
+        withGraph(listOf(post)) { graph, workflow ->
+            graph.content.ensureCodex("collection", "Collection")
+            graph.content.addItems("collection", listOf(post))
+            graph.data.recentsRepository.recordSearch(query, "searched", RecentSearchKind.UNIFIED, listOf(SourceKey.PIXIV))
+
+            suspend fun rebuilt(queryHash: String): ViewerSession? {
+                val saved = SavedStateHandle()
+                testViewerOwner(saved, scopeOverride = this@runTest)
+                    .replaceSession(ViewerSession(listOf(post), context(ViewerStreamSource.SEARCH, queryHash)))
+                val cold = testViewerOwner(SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) }), scopeOverride = this@runTest)
+                return workflow.restoreSession(requireNotNull(cold.restorationRequest))
+            }
+
+            assertEquals(query, requireNotNull(rebuilt("searched")).saveQuery)
+            assertNull(requireNotNull(rebuilt("never-recorded")).saveQuery)
         }
     }
 

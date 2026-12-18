@@ -26,8 +26,8 @@ internal interface CompleteUgoiraFrames : UgoiraFrameSource {
     fun holds(entry: UgoiraZipEntry): Boolean
 }
 
-internal class ZipFileUgoiraFrames(archive: File, private val verify: Boolean) : CompleteUgoiraFrames {
-    private val zip = ZipFile(archive)
+internal class ZipFileUgoiraFrames(private val zip: ZipFile, private val verify: Boolean) : CompleteUgoiraFrames {
+    constructor(archive: File, verify: Boolean) : this(ZipFile(archive), verify)
 
     override suspend fun frame(spec: UgoiraFrameSpec): ByteArray {
         val context = currentCoroutineContext()
@@ -128,7 +128,7 @@ internal suspend fun sampleUgoiraFrames(archive: File, specs: List<UgoiraFrameSp
     if (specs.isEmpty() || count <= 0) return emptyList()
     val picked = ugoiraSampleIndices(specs, count)
     val context = currentCoroutineContext()
-    return ZipFile(archive).use { zip ->
+    return openCheckedUgoiraZip(archive, specs).use { zip ->
         val decoded = picked.distinct().associateWith { index ->
             val entry = zip.getEntry(specs[index].fileName) ?: return@associateWith null
             val bytes = readUgoiraFrame(zip, entry, verify) { context.ensureActive() }
