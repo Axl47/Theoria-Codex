@@ -10,11 +10,13 @@ import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -173,6 +175,28 @@ class DataStoreLeaseTest {
         val second = open(file)
         assertEquals("kept", second.value().text)
         second.close()
+    }
+
+    @Test fun `a caller cancelled before it reaches a closed store gets its own cancellation, not "is closed" (ADR 0335)`() = runBlocking {
+        val store = open(temporary.root.resolve("note.json"))
+        store.update { it.copy(text = "kept") }
+        store.close()
+        val caller = parent()
+        val outcome = CompletableDeferred<Throwable?>()
+        val reached = CompletableDeferred<Unit>()
+        caller.launch {
+            try {
+                reached.complete(Unit)
+                awaitCancellation()
+            } finally {
+                outcome.complete(runCatching { store.value() }.exceptionOrNull())
+            }
+        }
+        reached.await()
+        caller.cancel()
+
+        val failure = withTimeout(2.seconds) { outcome.await() }
+        assertTrue("$failure", failure is CancellationException)
     }
 
     @Test fun `a store closed while its open waits fails to open with a clear error instead of its caller's cancellation (ADR 0335)`() = runBlocking {
