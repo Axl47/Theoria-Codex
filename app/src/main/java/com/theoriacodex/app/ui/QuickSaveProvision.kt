@@ -3,6 +3,8 @@ package com.theoriacodex.app.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withStarted
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.codex.CodexCollectionSource
 import com.theoriacodex.app.codex.CodexSaveRelevanceLoader
@@ -41,8 +43,10 @@ internal fun rememberQuickSave(shell: TheoriaShell, loader: CodexSaveRelevanceLo
             loader, shell.pendingSave.searchSaves, shell.scope,
         )
     }
-    LaunchedEffect(suggestions) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(suggestions, lifecycle) {
         delay(SUGGESTION_WARM_DELAY_MS)
+        lifecycle.withStarted {}
         suggestions.warm()
     }
     return remember(owner, shell, suggestions) {

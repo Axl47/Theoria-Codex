@@ -13,6 +13,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.vision.LibraryScope
 import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -143,6 +144,44 @@ class SaveSuggestionSourceTest {
         }
 
         assertEquals(listOf("Cats"), first?.targets?.map { it.name })
+    }
+
+    @Test fun `a warmed source never suggests the Codices of a profile that is no longer active (ADR 0301)`() = runTest {
+        val stored = InMemoryCodexRepository()
+        val settings = InMemorySettingsRepository()
+        val first = settings.observeSettings().first().activeProfileId
+        val second = settings.addRecommendationProfile("Second").profileId
+        settings.setActiveProfile(first)
+        val released = CompletableDeferred<Unit>()
+        var holding = false
+        val codices = object : CodexRepository by stored {
+            override fun observeLibrarySnapshot(scope: LibraryScope): Flow<LibrarySnapshot> = flow {
+                if (holding) released.await()
+                emitAll(stored.observeLibrarySnapshot(scope))
+            }
+        }
+        val mine = ProfileLibraryIds.codex(first, "mine")
+        val theirs = ProfileLibraryIds.codex(second, "theirs")
+        stored.ensureCodex(mine, "Mine")
+        stored.ensureCodex(theirs, "Theirs")
+        val collection = CodexCollectionSource(codices, folder.root, InMemoryCacheRepository())
+        val activeProfile = settings.observeSettings().map { it.activeProfileId }
+        val relevance = CodexSaveRelevanceLoader(codices, backgroundScope, observeLibrary = { collection.observeSavedLibrary(activeProfile, it) })
+        val source = SaveSuggestionSource(codices, settings, collection, relevance, SearchSaveMemory(), backgroundScope)
+
+        source.warm()
+        advanceTimeBy(10_000)
+        runCurrent()
+        holding = true
+        settings.setActiveProfile(second)
+        val shown = Channel<List<String>>(Channel.UNLIMITED)
+        backgroundScope.launch {
+            source.observe(testPost(sourcePostId = "incoming"), null, 2).collect { found -> shown.send(found.targets.map { it.name }) }
+        }
+
+        assertEquals(null, withContext(Dispatchers.Default) { withTimeoutOrNull(1_000) { shown.receive() } })
+        released.complete(Unit)
+        assertEquals(listOf("Theirs"), withContext(Dispatchers.Default) { withTimeoutOrNull(5_000) { shown.receive() } })
     }
 
     @Test fun `opens settle on a scan of the Library however warm-ups, edits and idle time interleave (ADR 0301)`() = runTest {
