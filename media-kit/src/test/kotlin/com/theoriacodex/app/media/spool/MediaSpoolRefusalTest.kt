@@ -210,10 +210,10 @@ class MediaSpoolRefusalTest {
         assertTrue("$failure", failure is SpoolFailure.Transport)
         assertEquals(SpoolPolicy().maxFailures + 1, dropping.requests.size)
 
-        val honest = ScriptedMediaHost(gif(MIB)).apply { truncateAt = SpoolPolicy().progressBytes.toInt() }
+        val honest = ScriptedMediaHost(gif(MIB)).apply { truncateAt = SpoolPolicy().trickleBytes.toInt() }
         val bytes = spool(honest).open(request, AdmissionRole.NEXT_SWIPE) { lease -> lease.awaitComplete().readBytes() }
         assertArrayEquals(honest.bytes, bytes)
-        assertEquals(MIB / SpoolPolicy().progressBytes.toInt(), honest.requests.size)
+        assertEquals(MIB / SpoolPolicy().trickleBytes.toInt(), honest.requests.size)
     }
 
     private fun awaitStreamEnded(entry: SpoolEntry) {

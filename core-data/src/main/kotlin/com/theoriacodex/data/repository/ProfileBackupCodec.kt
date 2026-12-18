@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.serializer
 
 const val PROFILE_BACKUP_MAX_BYTES = 32 * 1024 * 1024
 
@@ -28,7 +29,7 @@ private const val SMART_CODICES_VERSION = 9
 
 private const val PROFILE_BACKUP_VERSION = 9
 
-private val PROFILE_STATISTICS_SERIALIZER = MapSerializer(String.serializer(), ProfileStatisticsStoreRecord.serializer())
+private val PROFILE_STATISTICS_SERIALIZER = MapSerializer(String.serializer(), serializer<ProfileStatisticsStoreRecord>())
 
 private fun ProfileBackup.version(statistics: StatisticsStoreRecord?) = when {
     library.codices.any { it.smartRule != null } -> SMART_CODICES_VERSION
@@ -60,7 +61,7 @@ class ProfileBackupCodec {
             put("version", backup.version(statistics))
             put("createdAt", backup.createdAtEpochMs)
             put("settings", DurableJson.encodeToJsonElement(
-                SettingsStoreRecord.serializer(), SettingsStoreRecord.fromDomain(portableSettings(backup.settings)),
+                serializer<SettingsStoreRecord>(), SettingsStoreRecord.fromDomain(portableSettings(backup.settings)),
             ))
             put("library", encodeLibrary(backup.library))
             put("savedSearches", backupArray(backup.savedSearches) { entry -> buildJsonObject {
@@ -75,14 +76,14 @@ class ProfileBackupCodec {
                 put("mediaNumber", entry.mediaNumber)
                 put("lastViewedAt", entry.lastViewedAt)
             } })
-            statistics?.let { put("statistics", DurableJson.encodeToJsonElement(StatisticsStoreRecord.serializer(), it)) }
+            statistics?.let { put("statistics", DurableJson.encodeToJsonElement(serializer<StatisticsStoreRecord>(), it)) }
             backup.profileStatistics?.let { profiles ->
                 put("profileStatistics", DurableJson.encodeToJsonElement(PROFILE_STATISTICS_SERIALIZER,
                     profiles.toSortedMap().mapValues { (_, snapshot) -> ProfileStatisticsStoreRecord.fromDomain(snapshot) }))
             }
             if (backup.customSources.isNotEmpty()) {
                 put("customSources", backupArray(backup.customSources) {
-                    DurableJson.encodeToJsonElement(SiteProfileRecord.serializer(), SiteProfileRecord.fromDomain(it))
+                    DurableJson.encodeToJsonElement(serializer<SiteProfileRecord>(), SiteProfileRecord.fromDomain(it))
                 })
             }
             if (backup.extensionRepos.isNotEmpty()) {
@@ -119,7 +120,7 @@ class ProfileBackupCodec {
                     entry.backupInt("mediaNumber"), entry.backupLong("lastViewedAt"))
             },
             statistics = if ("statistics" !in root) null else DurableJson.decodeFromJsonElement(
-                StatisticsStoreRecord.serializer(), root.backupObject("statistics"),
+                serializer<StatisticsStoreRecord>(), root.backupObject("statistics"),
             ).also(StatisticsStoreRecord::validate).toDomain(),
             customSources = decodeCustomSources(root),
             extensionRepos = if ("extensionRepos" !in root) emptyList() else root.backupObjects("extensionRepos", MAX_BACKUP_EXTENSION_REPOS).map { repo ->
@@ -140,7 +141,7 @@ class ProfileBackupCodec {
     private fun decodeCustomSources(root: JsonObject): List<SiteProfile> {
         if (!root.containsKey("customSources")) return emptyList()
         return root.backupObjects("customSources", MAX_BACKUP_SITE_PROFILES).map { record ->
-            requireNotNull(DurableJson.decodeFromJsonElement(SiteProfileRecord.serializer(), record).toDomainOrNull()) {
+            requireNotNull(DurableJson.decodeFromJsonElement(serializer<SiteProfileRecord>(), record).toDomainOrNull()) {
                 "Backup contains an invalid site"
             }
         }
@@ -182,7 +183,7 @@ class ProfileBackupCodec {
         if (library.shelves.isNotEmpty()) put("shelves", backupArray(library.shelves) { JsonPrimitive(it) })
         if (library.series.isNotEmpty()) {
             put("series", backupArray(library.series) {
-                DurableJson.encodeToJsonElement(BackupSeriesRecord.serializer(), BackupSeriesRecord.fromDomain(it))
+                DurableJson.encodeToJsonElement(serializer<BackupSeriesRecord>(), BackupSeriesRecord.fromDomain(it))
             })
         }
     }
@@ -225,7 +226,7 @@ class ProfileBackupCodec {
             },
             searches = root.backupObjects("searches", 2_000).map { it.readBackupSearch() }
                 .filterNot(RecentSearchEntry::isRetiredForYouSearch),
-            series = seriesObjects.map { DurableJson.decodeFromJsonElement(BackupSeriesRecord.serializer(), it).toDomain() },
+            series = seriesObjects.map { DurableJson.decodeFromJsonElement(serializer<BackupSeriesRecord>(), it).toDomain() },
             shelves = if ("shelves" !in root) emptyList() else root.backupStrings("shelves"),
         )
     }
@@ -235,7 +236,7 @@ class ProfileBackupCodec {
         require(profiles.isNotEmpty()) { "Backup has no profiles" }
         profiles.forEach { it.backupString("profileId"); it.backupString("name") }
         validateBackupSettings(root, profiles.map { it.backupString("profileId") }.toSet())
-        val record = DurableJson.decodeFromJsonElement(SettingsStoreRecord.serializer(), root)
+        val record = DurableJson.decodeFromJsonElement(serializer<SettingsStoreRecord>(), root)
         if ("creatorAliases" in root) {
             require(version >= CREATOR_ALIASES_VERSION) { "Invalid backup field: creatorAliases" }
             require(record.creatorAliases.isStrictAliasList()) { "Backup contains invalid or duplicate linked creators" }

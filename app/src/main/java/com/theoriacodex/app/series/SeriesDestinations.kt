@@ -125,9 +125,7 @@ internal fun SeriesTabDestination(shell: TheoriaShell) {
         }
     }
     val settings by shell.data.settingsRepository.observeSettings().collectAsStateWithLifecycle(initialValue = null)
-    val content by viewModel.content.collectAsStateWithLifecycle()
     val alerts by series.extensionAlerts.collectAsStateWithLifecycle()
-    ReportLaunchContent(TopLevelDestination.Series, drawn = content.firstContentDrawn)
     SeriesTabScreen(
         viewModel,
         onOpenSeries = { id -> shell.navController.navigate(AppRoute.series(id)) },
@@ -324,15 +322,3 @@ private suspend fun TheoriaShell.openSharedEntry(
     if (peek) toast(OPENED_FROM_LINK)
     return if (peek) SharedEntryOpened.PEEK else SharedEntryOpened.TRACKED
 }
-
-private val SeriesTabContent.firstContentDrawn: Boolean
-    get() {
-        val sources = sources
-        val search = search
-        return when {
-            view == SeriesView.FOLLOWING -> following != null
-            sources == null -> false
-            search != null -> search.firstOrNull()?.listing !is SeriesListing.Loading
-            else -> browse?.let { it.listing !is SeriesListing.Loading } ?: sources.isEmpty()
-        }
-    }
