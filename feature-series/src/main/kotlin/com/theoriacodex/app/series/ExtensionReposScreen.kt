@@ -58,6 +58,7 @@ import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.languageName
 import com.theoriacodex.domain.series.languagePart
+import com.theoriacodex.domain.series.readingLanguagesOr
 import com.theoriacodex.domain.series.storedRepoAddress
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -150,7 +151,7 @@ internal fun BrowsePage(state: ExtensionsState, viewModel: ExtensionsViewModel, 
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf<SeriesKind?>(null) }
     var language by rememberSaveable(stateSaver = LanguageFilter.Saver) { mutableStateOf<LanguageFilter>(LanguageFilter.Yours) }
-    val yours = yourLanguages(state.readingLanguages.orEmpty(), deviceLanguages()).toList()
+    val yours = readingLanguagesOr(state.readingLanguages.orEmpty(), deviceLanguages())
     val listing = state.listing
     val bothKinds = listing?.extensions.orEmpty().map { it.kind }.distinct().size > 1
     val shownKind = kind.takeIf { bothKinds }
@@ -222,7 +223,7 @@ internal sealed interface LanguageFilter {
 internal fun browseRows(
     extensions: List<RepoExtension>,
     query: String,
-    yourLanguages: List<String>,
+    yourLanguages: Collection<String>,
     language: LanguageFilter = LanguageFilter.Yours,
     kind: SeriesKind? = null,
 ): List<RepoExtension> {
@@ -246,7 +247,7 @@ internal fun otherLanguageMatches(
     extensions: List<RepoExtension>,
     rows: List<RepoExtension>?,
     query: String,
-    yourLanguages: List<String>,
+    yourLanguages: Collection<String>,
     language: LanguageFilter,
     kind: SeriesKind?,
 ): Int {

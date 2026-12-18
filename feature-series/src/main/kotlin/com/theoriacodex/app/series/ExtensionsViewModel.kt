@@ -56,7 +56,7 @@ class ExtensionsViewModel(
     init {
         initialRepoUrl?.trim()?.takeIf(String::isNotEmpty)?.let(::offerLinkedRepo)
         var linkedExtension = entryExtension
-        viewModelScope.launch { extensions.revision.collect { showReadingLanguages() } }
+        viewModelScope.launch { showReadingLanguages() }
         viewModelScope.launch {
             extensions.revision.collect {
                 val installed = extensions.installed()
@@ -115,7 +115,6 @@ class ExtensionsViewModel(
         viewModelScope.launch {
             extensions.setReadingLanguages(languages)
             showReadingLanguages()
-            show(extensions.installed())
         }
     }
 

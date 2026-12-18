@@ -23,7 +23,7 @@ internal class DeviceExtensionChoices(private val file: File) : ExtensionChoiceS
 
     override suspend fun update(transform: (ExtensionChoices) -> ExtensionChoices) = change { record ->
         val changed = transform(record.choices())
-        Record(changed.trusted, changed.languages.mapValues { (_, languages) -> languages.sorted() }, changed.owners, changed.repos.map(::RepoRecord), changed.readingLanguages.sorted())
+        Record(changed.trusted, changed.languages.mapValues { (_, languages) -> languages.sorted() }, changed.owners, changed.repos.map(::RepoRecord), changed.readingLanguages.sorted(), changed.defaultsFrom.mapValues { (_, languages) -> languages.sorted() })
     }
 
     private suspend fun change(transform: (Record) -> Record) = lock.withLock {
@@ -48,8 +48,9 @@ internal class DeviceExtensionChoices(private val file: File) : ExtensionChoiceS
         val owners: Map<String, String> = emptyMap(),
         val repos: List<RepoRecord> = emptyList(),
         val readingLanguages: List<String> = emptyList(),
+        val defaultsFrom: Map<String, List<String>> = emptyMap(),
     ) {
-        fun choices() = ExtensionChoices(trusted, languages.mapValues { (_, languages) -> languages.toSet() }, owners, repos.map(RepoRecord::repo), readingLanguages.toSet())
+        fun choices() = ExtensionChoices(trusted, languages.mapValues { (_, languages) -> languages.toSet() }, owners, repos.map(RepoRecord::repo), readingLanguages.toSet(), defaultsFrom.mapValues { (_, languages) -> languages.toSet() })
     }
 
     @Serializable

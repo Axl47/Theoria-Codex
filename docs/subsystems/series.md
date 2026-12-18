@@ -65,7 +65,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Extension choices and settings, installed APKs, the image key and the download queue are never backed up or
   transferred; of these, a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md)
   [0061](../adr/0061-extension-preferences-storage.md)
-- Saved reading languages apply to extensions turned on afterwards, never to installed ones. [0301](../adr/0301-saved-reading-languages.md)
+- Saved reading languages set the defaults of extensions turned on afterwards; ones already on keep theirs, without being loaded. [0301](../adr/0301-saved-reading-languages.md)
 - Nothing loads at startup. A lookup loads only the source's recorded owner; only an unknown source, or one its
   owner no longer offers, loads every extension that is on, an image lookup never does, and the offer changes only
   when a listing completes. [0062](../adr/0062-extension-registry-loading.md)

@@ -630,7 +630,7 @@ class ExtensionRegistryTest {
     }
 
     @Test
-    fun `saving reading languages keeps what every copy that is on offers and nothing for one that is off (ADR 0301)`() = runBlocking {
+    fun `every copy of an extension that is on keeps its languages, and one turned off starts from the new set (ADR 0301)`() = runBlocking {
         val installed = extension("a", signer = "key-1")
         val file = extension("a", signer = "key-1", apk = "/debug/a.apk", origin = ExtensionOrigin.FILE)
         onDevice = listOf(installed, file, extension("b", signer = "key-1"))
@@ -653,12 +653,16 @@ class ExtensionRegistryTest {
     }
 
     @Test
-    fun `saving reading languages keeps no empty choice for an extension that failed to load (ADR 0301)`() = runBlocking {
-        store.choices = store.choices.copy(trusted = mapOf("a" to "key-1"))
+    fun `an extension that fails to load while the languages are saved keeps the ones it had (ADR 0301)`() = runBlocking {
+        onDevice = listOf(extension("a", signer = "key-1"))
         sourcesOf = { error("Broken") }
+        registry.setOn("/a.apk", "key-1", true)
 
         registry.setReadingLanguages(setOf("es"))
+        sourcesOf = { listOf(StubSource(1, "en"), StubSource(2, "es")) }
+        registry.setOn("/a.apk", "key-1", true)
 
+        assertEquals(listOf("custom_mihon_1"), registry.sources().map { it.key.id })
         assertTrue(store.choices.languages.isEmpty())
     }
 

@@ -37,13 +37,13 @@ import com.theoriacodex.app.ui.components.SettingsRowDivider
 import com.theoriacodex.app.ui.components.SwitchRow
 import com.theoriacodex.domain.series.ExtensionLanguage
 import com.theoriacodex.domain.series.ExtensionRepo
-import com.theoriacodex.domain.series.ExtensionSetting
 import com.theoriacodex.domain.series.ExtensionSettingOption
 import com.theoriacodex.domain.series.ExtensionSourceSettings
 import com.theoriacodex.domain.series.InstalledExtension
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.languageName
+import com.theoriacodex.domain.series.readingLanguagesOr
 import com.theoriacodex.domain.series.languagePart
 import com.theoriacodex.domain.series.seriesKind
 
@@ -139,23 +139,20 @@ private fun ExtensionsList(state: ExtensionsState, missing: List<Series>, viewMo
 @Composable
 private fun ReadingLanguagesRow(saved: Set<String>, state: ExtensionsState, onChoose: (Set<String>) -> Unit) {
     val device = deviceLanguages()
-    val chosen = yourLanguages(saved, device)
+    val chosen = readingLanguagesOr(saved, device)
     val offered = offeredLanguages(state.listing?.extensions.orEmpty().flatMap { it.languages } + state.extensions.orEmpty().flatMap { extension -> extension.languages.map { it.code } } + chosen + device)
-    val setting = ExtensionSetting.MultiChoice(
-        key = "reading-languages",
-        title = READING_LANGUAGES,
-        summary = offered.filter { it in chosen }.joinToString { languageName(it) },
-        enabled = true,
-        values = chosen,
-        options = offered.map { ExtensionSettingOption(it, languageName(it)) },
-    )
-    ExtensionSettingRows(listOf(setting)) { changed -> if (changed is ExtensionSetting.MultiChoice) onChoose(changed.values) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    SettingsRow(READING_LANGUAGES, summary = offered.filter { it in chosen }.joinToString { languageName(it) }, onClick = { editing = true })
+    if (editing) {
+        MultiChoiceDialog(READING_LANGUAGES, offered.map { ExtensionSettingOption(it, languageName(it)) }, chosen, onDismiss = { editing = false }) { picked ->
+            editing = false
+            if (picked != chosen) onChoose(picked)
+        }
+    }
 }
 
 @Composable
 internal fun deviceLanguages(): List<String> = LocalConfiguration.current.locales.toLanguageTags().split(',')
-
-internal fun yourLanguages(saved: Set<String>, device: List<String>): Set<String> = saved.ifEmpty { device.mapTo(LinkedHashSet(), ::languagePart) }
 
 internal const val READING_LANGUAGES = "Languages"
 

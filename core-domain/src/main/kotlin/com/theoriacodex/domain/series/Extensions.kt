@@ -10,6 +10,7 @@ data class ExtensionChoices(
     val owners: Map<String, String> = emptyMap(),
     val repos: List<ExtensionRepo> = emptyList(),
     val readingLanguages: Set<String> = emptySet(),
+    val defaultsFrom: Map<String, Set<String>> = emptyMap(),
 )
 
 interface ExtensionChoiceStore {
@@ -103,7 +104,12 @@ interface SeriesExtensions {
 
 fun ExtensionChoices.trusts(extension: String, signer: String?): Boolean = !signer.isNullOrBlank() && trusted[extension] == signer
 
-fun defaultLanguages(offered: List<String>, deviceLanguages: List<String>): Set<String> {
+fun readingLanguagesOr(saved: Set<String>, device: List<String>): Set<String> = saved.ifEmpty { device.mapTo(LinkedHashSet(), ::languagePart) }
+
+fun ExtensionChoices.languagesFor(packageName: String, offered: List<String>, device: List<String>): Set<String> =
+    languages[packageName] ?: defaultLanguages(offered, defaultsFrom[packageName] ?: readingLanguagesOr(readingLanguages, device))
+
+fun defaultLanguages(offered: List<String>, deviceLanguages: Collection<String>): Set<String> {
     val device = deviceLanguages.mapTo(HashSet(), ::languagePart)
     val matching = offered.filterTo(LinkedHashSet()) { languagePart(it) in device }
     return matching.ifEmpty { setOfNotNull(offered.firstOrNull { languagePart(it) == "en" } ?: offered.firstOrNull()) }

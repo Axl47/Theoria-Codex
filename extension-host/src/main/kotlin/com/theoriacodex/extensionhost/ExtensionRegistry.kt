@@ -14,7 +14,8 @@ import com.theoriacodex.domain.series.SeriesExtensions
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.SourceAvailability
 import com.theoriacodex.domain.series.SourceOff
-import com.theoriacodex.domain.series.defaultLanguages
+import com.theoriacodex.domain.series.languagesFor
+import com.theoriacodex.domain.series.readingLanguagesOr
 import com.theoriacodex.domain.series.trusts
 import com.theoriacodex.sources.http.HostOutageTracker
 import java.util.concurrent.TimeUnit
@@ -171,7 +172,7 @@ class ExtensionRegistry(
         val extension = onDevice.firstOrNull { it.id == id }
         val languages = extension?.let { loaded[it] }?.sources?.map { it.language }
         if (extension != null && languages != null) {
-            val current = choices.choices().let { it.languages[extension.packageName] ?: defaultLanguages(languages.distinct(), it.reading()) }
+            val current = choices.choices().languagesFor(extension.packageName, languages.distinct(), deviceLanguages())
             choices.update { it.copy(languages = it.languages + (extension.packageName to if (on) current + language else current - language)) }
         }
         refresh(onDevice, all = true)
@@ -179,23 +180,15 @@ class ExtensionRegistry(
 
     override suspend fun readingLanguages(): Set<String> = choices.choices().readingLanguages
 
-    override suspend fun setReadingLanguages(languages: Set<String>) {
-        locked {
-            loadEverything()
-            choices.update { current ->
-                val before = current.reading()
-                val kept = offer?.packages.orEmpty()
-                    .filter { current.trusts(it.identity, it.signer) && it.packageName !in current.languages }
-                    .groupBy({ it.packageName }) { extension -> loaded[extension]?.sources.orEmpty().map { it.language }.distinct() }
-                    .mapValues { (_, copies) -> copies.filter { it.isNotEmpty() }.flatMapTo(LinkedHashSet()) { defaultLanguages(it, before) } }
-                    .filterValues { it.isNotEmpty() }
-                current.copy(languages = current.languages + kept, readingLanguages = languages)
-            }
-            refresh(all = true)
+    override suspend fun setReadingLanguages(languages: Set<String>) = withContext(Dispatchers.IO) {
+        val onDevice = packages()
+        choices.update { current ->
+            val before = readingLanguagesOr(current.readingLanguages, deviceLanguages())
+            val on = onDevice.filter { current.trusts(it.identity, it.signer) }.map { it.packageName }
+            val kept = (on - current.defaultsFrom.keys).associateWith { before }
+            current.copy(readingLanguages = languages, defaultsFrom = current.defaultsFrom + kept)
         }
     }
-
-    private fun ExtensionChoices.reading(): List<String> = readingLanguages.toList().ifEmpty { deviceLanguages() }
 
     override suspend fun settings(id: String): List<ExtensionSourceSettings> {
         val sources = locked {
@@ -235,7 +228,7 @@ class ExtensionRegistry(
         if (all) everything = true
         val onDevice = found ?: packages()
         val choices = choices.choices()
-        val reading = choices.reading()
+        val device = deviceLanguages()
         val taken = HashSet<SourceKey>()
         val on = LinkedHashMap<String, List<HostedSource>>()
         val learned = HashMap<String, String>()
@@ -262,7 +255,7 @@ class ExtensionRegistry(
                     return@map listing
                 }
                 val languages = code.sources.map { it.language }.distinct()
-                val chosen = choices.languages[extension.packageName] ?: defaultLanguages(languages, reading)
+                val chosen = choices.languagesFor(extension.packageName, languages, device)
                 val activeSources = code.sources.filter { it.language in chosen && taken.add(it.key) }
                 activeSources.forEach { learned.putIfAbsent(it.key.id, extension.identity) }
                 code.sources.filter { it.language !in chosen }.forEach { disabledLearned.putIfAbsent(it.key.id, extension.identity) }

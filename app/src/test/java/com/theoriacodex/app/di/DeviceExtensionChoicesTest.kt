@@ -48,8 +48,8 @@ class DeviceExtensionChoicesTest {
             listOf(ExtensionRepo("https://repo.example", "Repo", "key")),
         )
         assertEquals(old, choices.choices())
-        choices.update { it.copy(readingLanguages = setOf("es", "en")) }
-        assertEquals(old.copy(readingLanguages = setOf("en", "es")), DeviceExtensionChoices(file).choices())
+        choices.update { it.copy(readingLanguages = setOf("es", "en"), defaultsFrom = mapOf("a" to setOf("ko", "en"))) }
+        assertEquals(old.copy(readingLanguages = setOf("en", "es"), defaultsFrom = mapOf("a" to setOf("en", "ko"))), DeviceExtensionChoices(file).choices())
     }
 
     @Test fun `extension choices live where Android neither backs them up nor transfers them (ADR 0007)`() = runTest {
