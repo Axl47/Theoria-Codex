@@ -54,6 +54,10 @@ class BareComposeWaitTest(unittest.TestCase):
                 ],
                 [failure.split(" ", 1)[0] for failure in check_architecture.host_tests_wait_settled()],
             )
+            self.assertIn(
+                "SharedScreenTest.kt:1 uses a bare waitUntil; move the wait into the host or device test",
+                check_architecture.host_tests_wait_settled()[-1],
+            )
 
     def test_a_bare_wait_in_a_device_test_is_reported_adr_0286(self) -> None:
         device_tests = "app/src/androidTest/java/com/theoriacodex/app"
@@ -507,6 +511,8 @@ class KeepScreenOnRuleTest(unittest.TestCase):
             "media-kit/src/main/res/layout/player_view_texture.xml": '<PlayerView android:keepScreenOn="true" />\n',
             "media-kit/src/main/res/layout/player_view_surface.xml": "<!-- android:keepScreenOn stays off --><PlayerView />\n",
             "app/src/main/res/values/themes.xml": '<style name="Shell"><item name="android:keepScreenOn">true</item></style>\n',
+            "app/src/main/res/values/strings.xml": '<string name="keepScreenOn_hint">Screen</string>\n',
+            "media-kit/src/main/res/layout/player_preview.xml": '<PlayerView tools:keepScreenOn="true" />\n',
             "feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerKeepScreenOnTest.kt": "assertTrue(view.keepScreenOn)\n",
         }):
             self.assertEqual(
@@ -715,10 +721,13 @@ class BuildSettingsRuleTest(unittest.TestCase):
             "ui-kit/src/test/resources/robolectric.properties": "sdk: 37\n",
             "core-data-android/src/test/resources/robolectric.properties": "sdk 35\n",
             "extension-host/src/test/resources/robolectric.properties": "sdk : 36\n",
+            "feature-viewer/src/test/resources/robolectric.properties": "# sdk=35\nsdk\ngraphicsMode=NATIVE\n",
+            "feature-series/src/test/resources/robolectric.properties": "  sdk=\\\n    35\n",
         }):
             self.assertEqual(
                 [
                     "core-data-android/src/test/resources/robolectric.properties",
+                    "feature-series/src/test/resources/robolectric.properties",
                     "feed-kit/src/test/resources/robolectric.properties",
                     "media-kit/src/test/resources/robolectric.properties",
                     "ui-kit/src/test/resources/robolectric.properties",

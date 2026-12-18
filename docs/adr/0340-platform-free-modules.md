@@ -5,16 +5,16 @@ Status: Accepted
 ## Context
 
 `app-logic`, `core-domain` and `core-data` are plain JVM modules: their state reducers, contracts and stored formats
-run in fast host tests and are shared by every screen and source. Gradle alone does not keep them that way. Compose,
-lifecycle, Room and Coil all publish JVM artifacts, so one added dependency would compile, and a shared module that
+run in fast host tests and are shared by every screen and source. Gradle alone does not keep them that way. Lifecycle
+and Room publish JVM artifacts, as does Coil 3, so one added dependency would compile, and a shared module that
 imports a built-in adapter (`com.theoriacodex.sources`) would serve that source instead of what every source offers.
 
 ## Decision
 
 - Main code in `app-logic`, `core-domain` and `core-data` imports nothing from `android`, `androidx.compose`,
-  `androidx.lifecycle`, `androidx.room`, `androidx.media3`, `coil` or `com.theoriacodex.sources`.
+  `androidx.lifecycle`, `androidx.room`, `androidx.media3`, `coil`, `coil3` or `com.theoriacodex.sources`.
 - `PlatformFreeImportRule` reports such an import in Detekt; `config/detekt/detekt.yml` scopes it to the three
-  modules' `src/main`. Other AndroidX packages, such as annotations, stay allowed.
+  modules' `src/main`. Other AndroidX packages, such as annotations and DataStore, stay allowed.
 - Android-backed storage lives in `core-data-android`, and screens and players in the kits and features.
 
 ## Consequences

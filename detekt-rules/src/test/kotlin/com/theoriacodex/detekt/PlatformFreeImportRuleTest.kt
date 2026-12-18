@@ -18,6 +18,7 @@ class PlatformFreeImportRuleTest {
             "import androidx.room.Dao",
             "import androidx.media3.common.MediaItem",
             "import coil.ImageLoader",
+            "import coil3.ImageLoader",
             "import com.theoriacodex.sources.pixiv.PixivSourceAdapter as Pixiv",
         )
 
