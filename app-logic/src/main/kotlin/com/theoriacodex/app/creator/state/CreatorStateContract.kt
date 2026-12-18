@@ -200,13 +200,11 @@ private fun CreatorUiState.reconnected(): CreatorTransition {
 private fun CreatorUiState.pageLoaded(action: CreatorAction.PageLoaded): CreatorTransition {
     if (activeRequest != action.request) return unchanged()
     val refresh = action.request.kind == CreatorRequestKind.REFRESH
-    val base = if (refresh) emptyList() else results
     val known = if (refresh) action.suppliers else suppliers.withSuppliers(action.suppliers)
-    val release = if (merged) datedRelease(action.page, base, if (refresh) emptyList() else heldPosts, known) else null
-    val posts = if (release != null) mergeGroupPosts(base, release.shown) else mergeFeedPosts(base, action.page.items)
+    val loaded = loadedPosts(action.page, refresh, known)
     return CreatorTransition(copy(
-        results = posts,
-        heldPosts = release?.held.orEmpty(),
+        results = loaded.shown,
+        heldPosts = loaded.held,
         suppliers = known,
         failedMembers = if (refresh) action.failedMembers else (failedMembers - pagedMembers()) + action.failedMembers,
         nextPageToken = action.page.nextPageToken?.takeIf(String::isNotBlank),
@@ -214,15 +212,18 @@ private fun CreatorUiState.pageLoaded(action: CreatorAction.PageLoaded): Creator
         isPaging = false,
         errorMessage = null,
         failureReason = null,
-        emptyReason = if (posts.isEmpty() && release?.held.isNullOrEmpty()) CreatorEmptyReason.NO_RESULTS else null,
+        emptyReason = if (loaded.shown.isEmpty() && loaded.held.isEmpty()) CreatorEmptyReason.NO_RESULTS else null,
         activeRequest = null,
     ))
 }
 
-private fun datedRelease(page: Page<Post>, shown: List<Post>, held: List<Post>, known: Map<PostId, Set<String>>): DatedRelease {
+private fun CreatorUiState.loadedPosts(page: Page<Post>, refresh: Boolean, known: Map<PostId, Set<String>>): DatedRelease {
+    val base = if (refresh) emptyList() else results
+    if (!merged) return DatedRelease(mergeFeedPosts(base, page.items), emptyList())
     val paging = page.nextPageToken?.takeIf(String::isNotBlank)?.let(::decodeMemberCursors).orEmpty()
         .mapTo(mutableSetOf(), MemberCursor::key)
-    return releaseByDate(shown, held, page.items, known, paging)
+    val release = releaseByDate(base, if (refresh) emptyList() else heldPosts, page.items, known, paging)
+    return DatedRelease(mergeGroupPosts(base, release.shown), release.held)
 }
 
 private fun CreatorUiState.pagedMembers(): Set<String> =
