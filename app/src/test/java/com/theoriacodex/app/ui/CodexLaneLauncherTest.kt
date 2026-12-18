@@ -85,6 +85,19 @@ class CodexLaneLauncherTest {
     }
 
     @Test
+    fun `a read that fails after the profile switched says nothing`() {
+        failStoredRead = true
+        gates["codex"] = CompletableDeferred()
+        launcher.launch(request("codex"))
+        scope.runCurrent()
+        profile = "other"
+        gates.getValue("codex").complete(Unit)
+        scope.runCurrent()
+
+        assertEquals(emptyList<String>(), toasts)
+    }
+
+    @Test
     fun `a Codex whose sources For You leaves out says so instead of blaming its tags`() {
         launcher.launch(request("codex", displayed = listOf(post("off", "tag", SourceKey.PIXIV))))
         scope.runCurrent()

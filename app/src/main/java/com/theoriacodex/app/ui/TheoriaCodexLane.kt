@@ -37,17 +37,19 @@ internal class CodexLaneLauncher(
 
     fun launch(request: CodexLaneRequest) = job.launchReplacing {
         var excluded = false
-        val posts = request.displayed ?: runCatchingPreservingCancellation { storedPosts(request.codexId) }
-            .getOrElse { return@launchReplacing toast(CODEX_READ_FAILED) }
-        val seed = runCatchingPreservingCancellation {
-            val enabled = enabledSources()
-            fun seed(sources: Collection<SourceKey>, selected: Set<SourceKey>) =
-                codexLaneSeed(request.profileId, request.codexId, request.name, posts, sources, selected)
-            seed(enabled, enabled.filterTo(mutableSetOf()) { it.id in request.selectedSourceIds })
-                .also { excluded = it == null && seed(posts.map { post -> post.id.source }.distinct(), emptySet()) != null }
-        }.getOrNull()
+        val posts = request.displayed ?: runCatchingPreservingCancellation { storedPosts(request.codexId) }.getOrNull()
+        val seed = posts?.let {
+            runCatchingPreservingCancellation {
+                val enabled = enabledSources()
+                fun seed(sources: Collection<SourceKey>, selected: Set<SourceKey>) =
+                    codexLaneSeed(request.profileId, request.codexId, request.name, posts, sources, selected)
+                seed(enabled, enabled.filterTo(mutableSetOf()) { it.id in request.selectedSourceIds })
+                    .also { excluded = it == null && seed(posts.map { post -> post.id.source }.distinct(), emptySet()) != null }
+            }.getOrNull()
+        }
         ensureActive()
         if (activeProfileId() != request.profileId) return@launchReplacing
+        if (posts == null) return@launchReplacing toast(CODEX_READ_FAILED)
         if (seed == null) {
             return@launchReplacing toast(if (excluded) "This Codex's sources are off in For You" else "Not enough tags to match")
         }

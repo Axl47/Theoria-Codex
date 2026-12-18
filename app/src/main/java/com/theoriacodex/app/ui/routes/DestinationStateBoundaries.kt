@@ -365,7 +365,7 @@ internal fun SaveToCodexDestinationStateBoundary(
     content: @Composable (SaveToCodexDestinationState) -> Unit,
 ) {
     val settings = browsingMetadataOwner(data).state.collectAsStateWithLifecycle().value?.settings ?: return
-    val stored = rememberRetained("save-codices") { data.codexRepository.observeCodices() }.value ?: return
+    val stored = rememberRetained("save-codices") { data.codexRepository.observeCodices().retryingLibraryRead() }.value ?: return
     val codices = remember(stored) { stored.filter { ProfileLibraryIds.holdsItems(it.codexId) } }
     val collectionIds = remember(codices) { codices.mapTo(linkedSetOf(), Codex::codexId) }
     val collection = rememberCodexCollection(data)
