@@ -32,7 +32,7 @@ A chapter from a series that breaks its pace is announced late: by up to a twent
 ## Applies to
 
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepository.kt`: `NOT_LISTED`, `storeEntries`, `datedAfterFollowing`, `keeping`, `recordProgress`, `moveSeries`
-- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesEntryMoves.kt`: `movedEntries`, `release`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesEntryMoves.kt`: `movedEntries`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/SeriesRepository.kt`: `Release`, `release`
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/SeriesDao.java`: `upsertSeries`, `allEntries`, newest-entry subquery
 - `core-data-android/src/main/java/com/theoriacodex/data/android/room/SeriesEntryEntity.java`: `lastPage`
