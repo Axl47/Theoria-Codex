@@ -2,6 +2,7 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.SavedSearchSnapshotSerializer
+import com.theoriacodex.domain.series.ExtensionRepo
 import java.io.File
 
 class ReadOnlyProfileBackupFiles private constructor(
@@ -24,8 +25,26 @@ class ReadOnlyProfileBackupFiles private constructor(
         decodeReadingPositions(DurableJson.decodeFromString(ReadingPositionsFile.serializer(), decodeDocumentUtf8(bytes)))
     }.orEmpty()
 
+    private val customSources = documents[SITE_PROFILES_FILE_NAME]?.let { bytes ->
+        DurableJson.decodeFromString(SiteProfileStoreFile.serializer(), decodeDocumentUtf8(bytes)).also { record ->
+            require(record.schemaVersion == SITE_PROFILES_SCHEMA_VERSION)
+        }.profiles()
+    }.orEmpty()
+    private val statistics = documents[DATASTORE_STATISTICS_FILE_NAME]?.let { bytes ->
+        DurableJson.decodeFromString(StatisticsDataStoreFile.serializer(), decodeDocumentUtf8(bytes)).also { record ->
+            require(record.schemaVersion in OLDEST_STATISTICS_DATASTORE_SCHEMA_VERSION..STATISTICS_DATASTORE_SCHEMA_VERSION)
+            record.validate()
+        }.toDomain()
+    }.orEmpty()
+
     init {
         requireNoPendingOperations()
+    }
+
+    fun backup(library: BackupLibrary, extensionRepos: List<ExtensionRepo>): ByteArray {
+        val profileIds = settings.recommendationProfiles.mapTo(hashSetOf()) { it.profileId }
+        return ProfileBackupCodec().encode(ProfileBackup(0, settings, library, savedSearches, readingPositions, null,
+            customSources, extensionRepos, statistics.filterKeys(profileIds::contains).takeIf { it.isNotEmpty() }))
     }
 
     suspend fun requireUnchanged() {
@@ -44,7 +63,8 @@ class ReadOnlyProfileBackupFiles private constructor(
     }
 
     companion object {
-        private val names = listOf(DATASTORE_SETTINGS_FILE_NAME, "pinned_searches.json", READING_POSITIONS_FILE_NAME)
+        private val names = listOf(DATASTORE_SETTINGS_FILE_NAME, "pinned_searches.json", READING_POSITIONS_FILE_NAME,
+            SITE_PROFILES_FILE_NAME, DATASTORE_STATISTICS_FILE_NAME)
 
         suspend fun capture(directory: File): ReadOnlyProfileBackupFiles = ReadOnlyProfileBackupFiles(
             directory, names.associateWith { name -> read(directory, name) },
