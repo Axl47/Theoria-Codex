@@ -59,11 +59,11 @@ class AniyomiSeriesSource internal constructor(
         val anime = listedAnime[series.id.address]?.takeIf { it.initialized } ?: opened(series).first
         if (anime.fetch_type != FetchType.Seasons) return SeriesEntries(calls.calling { episodes(series, anime, season = null) }.listed())
         val seasons = calls.calling { source.getSeasonList(anime) }
-        if (seasons.any { it.fetch_type == FetchType.Seasons }) throw UnsupportedEntriesException(SEASONS_UNSUPPORTED)
         val labels = uniqueLabels(seasons.map { runCatching { it.title }.getOrDefault("") }) { "Season $it" }
         val failures = mutableListOf<Throwable>()
         val entries = seasons.zip(labels).sortedByDescending { it.first.season_number }.flatMap { (season, label) ->
             runCatchingExceptionsPreservingCancellation {
+                if (season.fetch_type == FetchType.Seasons) throw UnsupportedEntriesException(SEASONS_UNSUPPORTED)
                 calls.calling {
                     check(season.url.isNotBlank()) { "A season has no address" }
                     episodes(series, season, label)
