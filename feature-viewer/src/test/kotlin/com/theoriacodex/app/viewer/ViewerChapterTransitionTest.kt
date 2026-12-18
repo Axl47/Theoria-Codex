@@ -2,13 +2,17 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -93,7 +97,6 @@ class ViewerChapterTransitionTest {
     @Test
     fun `turning back onto an unread chapter's transition page records no progress there (ADR 0312)`() {
         show(startChapter = 1, mode = GalleryReadingMode.LEFT_TO_RIGHT)
-        reported.clear()
         compose.mainClock.autoAdvance = false
         compose.onRoot().performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.8f) }
         compose.mainClock.advanceTimeBy(64)
@@ -102,10 +105,13 @@ class ViewerChapterTransitionTest {
         assertCard("Chapter 1", "Chapter 2")
         compose.runOnIdle {
             assertEquals(0, state.value.currentPage?.selectedMediaIndex)
-            assertTrue("$reported", reported.all { it == chapters[0].id to 1 })
+            assertTrue("$reported", reported.none { it.first == chapters[0].id })
         }
         turn(forward = false)
-        compose.runOnIdle { assertEquals(PAGES - 1, state.value.currentPage?.selectedMediaIndex) }
+        compose.runOnIdle {
+            assertEquals(PAGES - 1, state.value.currentPage?.selectedMediaIndex)
+            assertTrue("$reported", chapters[0].id to PAGES in reported)
+        }
     }
 
     @Test
@@ -120,6 +126,23 @@ class ViewerChapterTransitionTest {
     }
 
     @Test
+    fun `a drag back into a chapter left partway shows its transition page from the first pixel (ADR 0312)`() {
+        show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT)
+        compose.runOnIdle { state.onAction(ViewerAction.SetChromeVisible(true)) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Open Series · Chapter 2").performClick()
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(1, state.value.currentPageIndex) }
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().performTouchInput { down(Offset(width * 0.02f, centerY)) }
+        repeat(19) {
+            compose.onRoot().performTouchInput { moveBy(Offset(width * 0.05f, 0f)) }
+            compose.mainClock.advanceTimeBy(16)
+        }
+        compose.onNodeWithText("Finished").assertIsDisplayed()
+    }
+
+    @Test
     fun `a scrubber jump to the page under the transition page shows the page again (ADR 0312)`() {
         show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT)
         turn(forward = true)
@@ -127,7 +150,7 @@ class ViewerChapterTransitionTest {
         compose.runOnIdle { state.onAction(ViewerAction.SetChromeVisible(true)) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Page $PAGES of $PAGES")
-            .performSemanticsAction(SemanticsActions.SetProgress) { it((PAGES - 1).toFloat()) }
+            .performTouchInput { click(Offset(width * 0.9f, centerY)) }
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText("Finished").fetchSemanticsNodes().size)
     }
@@ -192,6 +215,7 @@ class ViewerChapterTransitionTest {
                     host = ViewerScreenHost(
                         onAction = { actions += it; state.onAction(it) },
                         onVisibleMediaChanged = { post, number, _ -> reported += post.id to number },
+                        onVisiblePostChanged = { post, number -> reported += post.id to number },
                     ),
                     config = ViewerScreenConfig(galleryReadingModes = chapters.associate { it.id to mode }),
                 )

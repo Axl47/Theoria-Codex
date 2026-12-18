@@ -216,9 +216,11 @@ internal class SeriesReader(private val series: SeriesDependencies) {
 }
 
 private fun viewerChapters(source: SourceKey, chapters: List<StoredSeriesEntry>, listed: List<StoredSeriesEntry>): Map<PostId, ViewerChapter> {
-    val numbers = listed.filter { it.sourceOrder >= 0 }.mapNotNull { it.entry.number }
-    return chapters.mapIndexed { index, chapter ->
-        val missing = missingChapters(chapters.getOrNull(index - 1)?.entry?.number, chapter.entry.number, numbers)
+    val numbers = listed.mapNotNull { it.entry.number }
+    var previous: Float? = null
+    return chapters.map { chapter ->
+        val missing = missingChapters(previous, chapter.entry.number, numbers)
+        previous = chapter.entry.number?.takeIf { it >= 0f } ?: previous
         PostId(source, chapter.entry.address) to ViewerChapter(chapter.entry.title, missing)
     }.toMap()
 }

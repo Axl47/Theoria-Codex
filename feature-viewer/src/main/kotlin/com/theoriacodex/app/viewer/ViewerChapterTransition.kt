@@ -28,19 +28,21 @@ internal fun ViewerScreenConfig.hasChapterCard(page: ViewerPageState?, series: V
     series is ViewerSeries.Reading && page != null && page.media.isNotEmpty() && !page.hasPendingGalleryMedia() &&
         readingModeOf(page, series) != GalleryReadingMode.VERTICAL
 
+internal fun ViewerScreenState.showsChapterCard(frame: ViewerFrame): Boolean =
+    chapterCard == ViewerChapterCardSpot(frame.selection.post.id, frame.selection.mediaIndex)
+
 internal class ViewerMediaPagerPlan(val restingPage: Int, val pageCount: Int)
 
 internal fun ViewerScreenConfig.mediaPagerPlan(
     page: ViewerPageState,
     postPage: Int,
     frame: ViewerFrame,
-    spot: ViewerChapterCardSpot?,
+    screen: ViewerScreenState,
 ): ViewerMediaPagerPlan {
     val selected = page.selectedMediaIndex.coerceIn(0, page.media.lastIndex)
     if (!hasChapterCard(page, frame.uiState.series)) return ViewerMediaPagerPlan(selected, page.media.size)
     val current = frame.navigation.currentIndex
-    val onCard = spot == ViewerChapterCardSpot(frame.posts[postPage].id, frame.selection.mediaIndex)
-    val resting = if (postPage < current || (postPage == current && onCard)) page.media.size else selected
+    val resting = if (postPage < current || (postPage == current && screen.showsChapterCard(frame))) page.media.size else selected
     return ViewerMediaPagerPlan(resting, page.media.size + 1)
 }
 

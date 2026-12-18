@@ -64,7 +64,7 @@ internal fun rememberViewerSwipe(
     val posts = frame.posts
     val series = frame.uiState.series
     fun cardPage(index: Int): Int? = pages.getOrNull(index)?.takeIf { config.hasChapterCard(it, series) }?.media?.size
-    val onCard = screen.chapterCard == ViewerChapterCardSpot(frame.selection.post.id, frame.selection.mediaIndex)
+    val onCard = screen.showsChapterCard(frame)
     val swipeContext = ViewerSwipeContext(
         postPager = postPagerState,
         selection = ViewerHorizontalSwipeTarget(
@@ -387,8 +387,9 @@ private fun ViewerNavigationEffects(
     LaunchedEffect(uiState.currentPageIndex, posts.size, postPagerState) {
         controls.markPassiveInteraction()
     }
-    LaunchedEffect(frame.selection.post.id, currentPostIndex, uiState.currentPage?.pendingMediaIndex) {
-        if (uiState.currentPage?.pendingMediaIndex == null) {
+    val onChapterCard = controls.showsChapterCard(frame)
+    LaunchedEffect(frame.selection.post.id, currentPostIndex, uiState.currentPage?.pendingMediaIndex, onChapterCard) {
+        if (!onChapterCard && uiState.currentPage?.pendingMediaIndex == null) {
             onVisiblePostChanged?.invoke(frame.selection.post, frame.selection.mediaIndex + 1)
         }
     }

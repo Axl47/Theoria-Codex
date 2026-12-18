@@ -139,6 +139,8 @@ internal class ViewerControls(
         screen.activityClock.tick()
     }
 
+    fun showsChapterCard(frame: ViewerFrame): Boolean = screen.showsChapterCard(frame)
+
     fun jumpToMedia(postId: PostId, mediaIndex: Int) {
         onAction(ViewerAction.SelectMedia(mediaIndex))
         screen.chapterCard = null

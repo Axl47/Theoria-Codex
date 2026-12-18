@@ -216,7 +216,7 @@ private fun ViewerPostPage(
     }
     val postMedia = pageState.media
     val knownDurationMs by remember(post, host.durations) { host.durations.observe(post) }.collectAsStateWithLifecycle(null)
-    val plan = config.mediaPagerPlan(pageState, postPage, frame, screen.chapterCard)
+    val plan = config.mediaPagerPlan(pageState, postPage, frame, screen)
     val initialMediaPage = plan.restingPage
     val mediaPagerState = rememberMediaPager(screen, post.id, plan)
     ViewerPostPageEffects(postPage, post, pageState, postMedia.size, initialMediaPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
@@ -269,7 +269,7 @@ private fun ViewerPostPage(
 
 @Composable
 private fun rememberMediaPager(screen: ViewerScreenState, postId: PostId, plan: ViewerMediaPagerPlan): PagerState {
-    val state = rememberPagerState(initialPage = plan.restingPage, pageCount = { plan.pageCount })
+    val state = rememberPagerState(initialPage = screen.pendingMediaJumpByPost[postId] ?: plan.restingPage, pageCount = { plan.pageCount })
     DisposableEffect(postId, state) {
         screen.mediaPagers[postId] = state
         onDispose { if (screen.mediaPagers[postId] === state) screen.mediaPagers.remove(postId) }
@@ -423,8 +423,9 @@ private fun ViewerPostPageEffects(
     val selectedMediaIndex = frame.selection.mediaIndex
     val isCurrentPost = postPage == currentPostIndex
     val swipeActive = swipe.settling || swipe.dragging
-    LaunchedEffect(initialMediaPage, mediaCount, mediaPagerState.pageCount, swipeActive) {
-        if (!swipeActive && mediaPagerState.currentPage != initialMediaPage) {
+    val draggedToward = !isCurrentPost && swipe.dragging && mediaPagerState.pageCount > mediaCount
+    LaunchedEffect(initialMediaPage, mediaCount, mediaPagerState.pageCount, swipeActive, draggedToward) {
+        if ((!swipeActive || draggedToward) && mediaPagerState.currentPage != initialMediaPage) {
             mediaPagerState.scrollToPage(initialMediaPage)
         }
     }
