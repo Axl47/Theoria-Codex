@@ -16,6 +16,9 @@ internal fun parseJsonArray(body: String, errorLabel: String): JsonArray =
 internal fun parseJsonObject(body: String, errorLabel: String): JsonObject =
     parseJsonOrNull(body) as? JsonObject ?: malformedJson("$errorLabel returned malformed JSON object")
 
+internal fun parseJsonElement(body: String, errorLabel: String): JsonElement =
+    parseJsonOrNull(body) ?: malformedJson("$errorLabel returned malformed JSON")
+
 private fun parseJsonOrNull(body: String): JsonElement? {
     OffMainWork.note(OffMainWork.SOURCE_PARSE)
     return runCatching { Json.parseToJsonElement(body.removePrefix(BYTE_ORDER_MARK)) }.getOrNull()
@@ -42,6 +45,16 @@ internal fun JsonObject.longValue(name: String): Long? = get(name).asLongOrNull(
 internal fun JsonObject.optionalJsonArray(name: String): JsonArray? = get(name) as? JsonArray
 
 internal fun JsonObject.optionalJsonObject(name: String): JsonObject? = get(name) as? JsonObject
+
+internal fun JsonObject.durationFieldMs(name: String, multiplier: Long): Long? {
+    val primitive = (get(name) as? JsonPrimitive)?.takeUnless { it is JsonNull } ?: return null
+    val parsed = if (primitive.isString) {
+        parseFlexibleDurationMs(primitive.content, multiplier)
+    } else {
+        primitive.content.toDoubleOrNull()?.let { scaleDurationMs(it, multiplier) }
+    }
+    return parsed?.takeIf { it > 0L }
+}
 
 internal fun JsonObject.objects(name: String): List<JsonObject> = optionalJsonArray(name).objects()
 

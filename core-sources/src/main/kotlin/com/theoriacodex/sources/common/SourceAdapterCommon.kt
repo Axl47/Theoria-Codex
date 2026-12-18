@@ -285,7 +285,7 @@ internal fun parseFlexibleDurationMs(raw: String, numericMultiplier: Long = 1_00
         ?.takeIf { it > 0L }
 }
 
-private fun scaleDurationMs(value: Double, multiplier: Long): Long? {
+internal fun scaleDurationMs(value: Double, multiplier: Long): Long? {
     if (!value.isFinite() || value <= 0.0 || multiplier <= 0L) return null
     val scaled = value * multiplier.toDouble()
     if (!scaled.isFinite() || scaled <= 0.0 || scaled >= Long.MAX_VALUE.toDouble()) return null
