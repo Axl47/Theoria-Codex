@@ -2,6 +2,7 @@ package com.theoriacodex.sources.http
 
 import okhttp3.Call
 import okhttp3.Interceptor
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
@@ -44,4 +45,9 @@ class RateLimitInterceptor(
 
         val Request.standsDown: Boolean get() = tag(StandsDown::class.java) != null
     }
+}
+
+fun OkHttpClient.holdingRateLimits(outages: HostOutageTracker): OkHttpClient {
+    val rateLimits = RateLimitInterceptor(outages) { true }
+    return newBuilder().addInterceptor(rateLimits.beforeConnecting).addNetworkInterceptor(rateLimits).build()
 }

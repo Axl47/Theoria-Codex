@@ -116,3 +116,5 @@ theoria:
   OnDeviceImageImportRule:
     active: true
     includes: ['**/app/src/main/java/com/theoriacodex/app/imagelookup/**']
+  ResolvedForDetektRule:
+    active: true
