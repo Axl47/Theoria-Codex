@@ -5,6 +5,7 @@ import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import java.io.File
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.serializer
 
 class FileBackedUpdateStateStore(
     private val file: File,
@@ -25,7 +26,7 @@ class FileBackedUpdateStateStore(
     override suspend fun update(transform: (UpdateStateSnapshot) -> UpdateStateSnapshot) {
         mutex.withLock {
             val replacement = transform(readLocked())
-            fileStore.write(file, replacement, UpdateStateSnapshot.serializer())
+            fileStore.write(file, replacement, serializer<UpdateStateSnapshot>())
             cachedSnapshot = replacement
         }
     }
@@ -35,7 +36,7 @@ class FileBackedUpdateStateStore(
         return fileStore.read(
             file = file,
             fallback = UpdateStateSnapshot(),
-            serializer = UpdateStateSnapshot.serializer(),
+            serializer = serializer<UpdateStateSnapshot>(),
             logicalStore = "Updater state",
             onRecovery = recoveryRegistry::record,
         ).also { snapshot ->

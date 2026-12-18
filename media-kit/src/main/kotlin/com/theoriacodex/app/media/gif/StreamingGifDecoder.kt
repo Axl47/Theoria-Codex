@@ -50,29 +50,6 @@ internal fun gifFrameDelayMs(centiseconds: Int): Int {
     return if (delayMs <= MIN_HONOURED_DELAY_MS) CLAMPED_DELAY_MS else delayMs
 }
 
-internal fun GifBlockWalker.requireEndAt(available: Long, frames: Int) {
-    if (frames == 0 || !atBlockBoundary(available)) {
-        throw GifDecodeException(Reason.TRUNCATED, "GIF ends at byte $available inside a block")
-    }
-}
-
-internal fun GifBlockWalker.requireCanvas(limits: GifLimits): Long {
-    if (canvasWidth == 0 || canvasHeight == 0) throw GifDecodeException(Reason.CORRUPT, "Empty ${canvasWidth}x$canvasHeight canvas")
-    val pixels = canvasWidth.toLong() * canvasHeight
-    if (pixels > limits.maxCanvasPixels) {
-        throw GifDecodeException(Reason.LIMIT_EXCEEDED, "Canvas ${canvasWidth}x$canvasHeight exceeds ${limits.maxCanvasPixels} pixels")
-    }
-    return pixels
-}
-
-internal fun GifBlockWalker.requireFrame(index: Int, isNew: Boolean, limits: GifLimits) {
-    if (isNew && index >= limits.maxFrames) throw GifDecodeException(Reason.LIMIT_EXCEEDED, "More than ${limits.maxFrames} frames")
-    if (imageWidth.toLong() * imageHeight > limits.maxCanvasPixels) {
-        throw GifDecodeException(Reason.LIMIT_EXCEEDED, "Frame ${imageWidth}x$imageHeight exceeds ${limits.maxCanvasPixels} pixels")
-    }
-    if (!hasLocalPalette && !hasGlobalPalette) throw GifDecodeException(Reason.CORRUPT, "Frame $index has no colour table")
-}
-
 internal fun requireGifFrames(frames: Int) {
     if (frames == 0) throw GifDecodeException(Reason.NO_FRAMES, "GIF has no frames")
 }

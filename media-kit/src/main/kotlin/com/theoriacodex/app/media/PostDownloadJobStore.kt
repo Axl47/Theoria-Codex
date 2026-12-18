@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 interface PostDownloadJobStore {
     suspend fun load(): List<PostDownloadBatch>
@@ -23,7 +24,7 @@ class FileBackedPostDownloadJobStore(private val file: File,
     override suspend fun load(): List<PostDownloadBatch> = withContext(Dispatchers.IO) {
         if (!file.exists()) return@withContext emptyList()
         require(file.length() <= 8L * 1024 * 1024) { "Download queue is too large" }
-        val root = DurableJson.decodeFromString(DownloadQueueFile.serializer(), file.readText(Charsets.UTF_8))
+        val root = DurableJson.decodeFromString(serializer<DownloadQueueFile>(), file.readText(Charsets.UTF_8))
         require(root.version in 1..3) { "Unsupported download queue version" }
         require(root.batches.size <= 200) { "Too many download batches" }
         require(root.batches.sumOf { it.items.size } <= 20_000) { "Too many queued downloads" }
@@ -40,7 +41,7 @@ class FileBackedPostDownloadJobStore(private val file: File,
         val root = DownloadQueueFile(3, batches.map { batch ->
             DownloadBatchRecord(batch.id, batch.title.take(200), batch.items.map(DownloadItemRecord::of))
         })
-        store.writeIntent(file, root, DownloadQueueFile.serializer(), maxBytes = 8 * 1024 * 1024)
+        store.writeIntent(file, root, serializer<DownloadQueueFile>(), maxBytes = 8 * 1024 * 1024)
     }
 }
 

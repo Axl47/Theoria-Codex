@@ -5,13 +5,18 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import coil.Coil
+import coil.EventListener
 import coil.ImageLoader
 import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
@@ -44,6 +49,8 @@ class ViewerGifFallbackStillTest {
     private val stills = AtomicInteger()
     private val completions = AtomicInteger()
     private val readies = AtomicInteger()
+    private val loads = AtomicInteger()
+    private var playing by mutableStateOf(true)
     private val poster by lazy {
         ByteArrayOutputStream().also { out ->
             Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888).apply { eraseColor(POSTER_COLOR) }.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -77,7 +84,10 @@ class ViewerGifFallbackStillTest {
     fun loadImagesWithThePlatformDecoder() {
         RefusingMovie.reset()
         poster
-        Coil.setImageLoader(ImageLoader.Builder(context).components { add(ImageDecoderDecoder.Factory()) }.build())
+        val counting = object : EventListener {
+            override fun onStart(request: ImageRequest) { loads.incrementAndGet() }
+        }
+        Coil.setImageLoader(ImageLoader.Builder(context).components { add(ImageDecoderDecoder.Factory()) }.eventListener(counting).build())
     }
 
     @After
@@ -104,6 +114,21 @@ class ViewerGifFallbackStillTest {
         assertEquals("an animated fallback was reported as a still", 0, stills.get())
     }
 
+    @Test
+    fun `pausing and resuming the last-resort GIF player does not load it again (ADR 0238)`() {
+        play(listOf(url("gif")))
+        stepUntil("the animated fallback was never shown") { readies.get() > 0 }
+        repeat(QUIET_FRAMES) { frame() }
+        val loadsWhilePlaying = loads.get()
+
+        playing = false
+        repeat(QUIET_FRAMES) { frame() }
+        playing = true
+        repeat(QUIET_FRAMES) { frame() }
+
+        assertEquals(loadsWhilePlaying, loads.get())
+    }
+
     private fun play(locations: List<String>) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -111,7 +136,7 @@ class ViewerGifFallbackStillTest {
                 ViewerGifPlayer(
                     SourceKey.PIXIV, locations, Modifier.fillMaxSize(),
                     controls = ViewerRendererControls(
-                        isActive = true, isPlaying = true, showControls = false, loopPlayback = false,
+                        isActive = true, isPlaying = playing, showControls = false, loopPlayback = false,
                         playbackRate = 1f, restartRequest = 0L, loadGeneration = 0L,
                     ),
                     events = ViewerRendererEvents.feedCard(onDurationKnown = {}).copy(

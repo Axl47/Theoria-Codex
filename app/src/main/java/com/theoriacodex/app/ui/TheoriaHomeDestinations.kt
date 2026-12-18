@@ -51,9 +51,7 @@ import kotlinx.coroutines.launch
 internal fun HomePager(shell: TheoriaShell) {
     val pagerState = shell.navigation.pagerState
     val forYouGrid = shell.feedFabRestoreRegistry.state(FOR_YOU_FEED_FAB_CONTEXT)?.grid == true
-    ReportsLaunchContent(launchTab = {
-        TopLevelDestination.entries[pagerState.settledPage].takeIf { it.route == shell.navigation.homeTabRoute }
-    }) {
+    ReportsLaunchContent(settledTab = { TopLevelDestination.entries[pagerState.settledPage] }) {
         ProvideFeedMotion(pagerState) {
             HorizontalPager(
                 state = pagerState,

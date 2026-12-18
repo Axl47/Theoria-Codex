@@ -1,9 +1,13 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.AtomicJsonFileStore
+import com.theoriacodex.data.storage.DurableJson
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
+import com.theoriacodex.data.storage.QueryStorageCodec
+import com.theoriacodex.data.storage.QueryStorageRecord
 import com.theoriacodex.data.storage.SavedSearchSnapshot
 import com.theoriacodex.data.storage.SavedSearchSnapshotSerializer
+import com.theoriacodex.data.storage.sha256
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.normalizedForMode
@@ -29,6 +33,11 @@ data class SavedSearchEntry(
 )
 
 fun RecentSearchEntry.replaysAs(other: RecentSearchEntry): Boolean = replayIdentity() == other.replayIdentity()
+
+fun RecentSearchEntry.replayKey(): String = replayIdentity().let { identity ->
+    val query = DurableJson.encodeToString(QueryStorageRecord.serializer(), QueryStorageCodec.encode(identity.query))
+    "${identity.kind.name}|${identity.sources.joinToString(",", transform = SourceKey::id)}|$query".toByteArray().sha256()
+}
 
 fun List<SavedSearchEntry>.replaying(search: RecentSearchEntry): List<SavedSearchEntry> = filter { it.search.replaysAs(search) }
 

@@ -25,6 +25,7 @@ import com.theoriacodex.app.triage.TriageChoice
 import com.theoriacodex.app.triage.TriageDeckCallbacks
 import com.theoriacodex.app.triage.TriageDeckScreen
 import com.theoriacodex.app.triage.TriageFeedSnapshot
+import com.theoriacodex.app.ui.ReportLaunchContent
 import com.theoriacodex.app.ui.ScrollToTopOnTabReselect
 import com.theoriacodex.app.ui.TopLevelDestination
 import com.theoriacodex.app.ui.components.DurationRouteEnvironmentEffect
@@ -53,16 +54,21 @@ internal fun ForYouBody(
 ) {
     val feed by level.feed.collectAsStateWithLifecycle()
     val end: @Composable () -> Unit = {
+        ReportForYouDrawn()
         ForYouEnd(state.mix.takeIf { level.fork == null }, feed.posts.isEmpty(), owner::startOver, callbacks.onGoToSearch, callbacks.onOpenSourceAccounts)
     }
     when {
         feed.posts.isEmpty() && feed.pageFailed && !feed.loadingMore -> Column(Modifier.padding(16.dp)) {
+            ReportForYouDrawn()
             FeedFailureTile(state.failure?.takeIf { level.fork == null } ?: LOAD_FAILED, onRetry = level::retryPage)
         }
         config.grid -> ForYouGrid(level, feed, config, related, callbacks, onLongPress, end, mixFailed = state.mix == ForYouMixState.Failed)
         else -> ForYouDeck(owner, level, feed, state.lanes, config, callbacks, end)
     }
 }
+
+@Composable
+private fun ReportForYouDrawn() = ReportLaunchContent(TopLevelDestination.ForYou)
 
 @Composable
 private fun ForYouDeck(
@@ -95,6 +101,7 @@ private fun ForYouDeck(
         showTopBar = false,
         cardFooter = { post -> ForYouCardFooter(owner, level, post, feedShare, lanes, creatorBrowsing) },
         endContent = end,
+        settledEffect = { ReportForYouDrawn() },
     )
 }
 
@@ -133,6 +140,7 @@ private fun ForYouGrid(
     )
     when {
         view.related.projection.entries.isNotEmpty() -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            ReportForYouDrawn()
             ScrollToTopOnTabReselect(TopLevelDestination.ForYou, gridState)
             if (feed.pageFailed && (level.fork != null || mixFailed)) {
                 Box(Modifier.padding(bottom = 8.dp)) { FeedFailureTile(LOAD_FAILED, onRetry = level::retryPage) }
