@@ -39,6 +39,7 @@ import com.theoriacodex.app.viewer.state.ViewerResolutionState
 import com.theoriacodex.app.viewer.state.loadingChapterPages
 import com.theoriacodex.domain.model.SubtitleTuning
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -215,13 +216,12 @@ private fun ViewerPostPage(
     if (config.readingModeOf(pageState, frame.uiState.series) == GalleryReadingMode.VERTICAL) {
         return ViewerVerticalPostPage(postPage, pageState, frame, screen, controls, swipe, dismissDrag, readReturnProgress, host, config)
     }
-    val postMedia = pageState.media
     val knownDurationMs by remember(post, host.durations) { host.durations.observe(post) }.collectAsStateWithLifecycle(null)
-    val units = remember(pageState.media.size) { unitsOf(pageState) }
+    val units = rememberViewerUnits(pageState, config.shownPageLayout(post.id, frame), screen.imageSession, swipe.settling || swipe.dragging)
     val plan = config.mediaPagerPlan(pageState, units, postPage, frame, screen)
     val mediaPagerState = rememberMediaPager(screen, post.id, units, plan)
     ViewerPostPageEffects(postPage, post, pageState, units, plan.restingPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
-    val pageTurn = rememberViewerPageTurn(config.readingModeOf(pageState, frame.uiState.series), postMedia.size, frame, swipe)
+    val pageTurn = rememberViewerPageTurn(config.readingModeOf(pageState, frame.uiState.series), pageState.media.size, frame, swipe)
     HorizontalPager(
         state = mediaPagerState,
         userScrollEnabled = false,
@@ -229,17 +229,18 @@ private fun ViewerPostPage(
         modifier = Modifier.fillMaxSize(),
     ) { unit ->
         val mediaPage = units.leadOf(unit)
-        if (mediaPage >= postMedia.size) return@HorizontalPager ViewerChapterCardPage(
+        if (mediaPage >= pageState.media.size) return@HorizontalPager ViewerChapterCardPage(
             postPage, mediaPage, frame, controls, dismissDrag, readReturnProgress, levelControls, host.onAction, pageTurn,
         )
-        val media = postMedia[mediaPage].ref
-        val loadGeneration = pageState.media.getOrNull(mediaPage)?.loadGeneration ?: 0L
+        val media = pageState.media[mediaPage].ref
+        val loadGeneration = pageState.media[mediaPage].loadGeneration
         val key = ViewerMediaKey(post.id, mediaPage)
         val active = postPage == frame.navigation.currentIndex && unit == units.unitOf(frame.selection.mediaIndex) &&
             !controls.showsChapterCard(frame)
         ViewerMediaPage(
             post = post,
             media = media,
+            partner = host.rememberSpreadPartner(frame, post, pageState, units.partnerOf(unit), controls),
             returnProgress = if (active) readReturnProgress else restingReturnProgress,
             dismissDrag = dismissDrag.takeIf { active },
             mediaIndex = mediaPage,
@@ -257,7 +258,7 @@ private fun ViewerPostPage(
             ),
             videoPositions = videoPositions,
             levelControls = levelControls,
-            mediaError = frame.uiState.mediaError.takeIf { active }?.takeIf { it.mediaKey == key },
+            mediaError = frame.uiState.mediaError.takeIf { active }?.takeIf { it.mediaKey?.let { failed -> failed.postId == post.id && units.unitOf(failed.mediaIndex) == unit } == true },
             pixivUgoiraClient = config.pixivUgoiraClient,
             onAction = host.onAction,
             onInteraction = { controls.markInteraction() },
@@ -269,6 +270,24 @@ private fun ViewerPostPage(
         )
     }
 }
+
+@Composable
+private fun ViewerScreenHost.rememberSpreadPartner(
+    frame: ViewerFrame,
+    post: Post,
+    pageState: ViewerPageState,
+    index: Int?,
+    controls: ViewerControls,
+): ViewerSpreadPartner? {
+    if (index == null) return null
+    val media = pageState.media[index]
+    val key = ViewerMediaKey(post.id, index)
+    val events = rememberPageEvents(frame, key, media.loadGeneration, controls, post, media.ref)
+    return ViewerSpreadPartner(media.ref, key, events, media.loadGeneration)
+}
+
+private fun ViewerScreenConfig.shownPageLayout(postId: PostId, frame: ViewerFrame): PageLayout =
+    pageLayouts[postId]?.takeIf { frame.isLandscape } ?: PageLayout.SINGLE
 
 @Composable
 private fun rememberMediaPager(screen: ViewerScreenState, postId: PostId, units: ViewerUnits, plan: ViewerMediaPagerPlan): PagerState {

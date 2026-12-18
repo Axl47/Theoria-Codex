@@ -241,7 +241,7 @@ private fun BoxScope.ViewerTopBarOverlay(
     val selection = frame.selection
     ViewerChromeVisibility(frame.chromeStage.value >= VIEWER_CHROME_STAGE_TOP_BAR, Modifier.align(Alignment.TopCenter).then(fadesWhileScrubbing)) {
         val (title, subtitle) = frame.uiState.series.topBarTitles(selection.post)
-        val indexLabel = if (selection.mediaItems.size > 1) "${selection.mediaIndex + 1} / ${selection.mediaItems.size}" else null
+        val indexLabel = viewerIndexLabel(selection.mediaIndex, selection.mediaItems.size, screen.mediaPagers[selection.post.id]?.units)
         val shownTrail = trail.takeUnless { frame.mediaOverviewVisible }
         ViewerChrome(
             source = title,
@@ -465,4 +465,12 @@ private fun Modifier.viewerStripRowPadding(landscape: Boolean): Modifier =
 internal fun rememberViewerScrubFade(screen: ViewerScreenState): Modifier {
     val scrubFade by animateFloatAsState(if (screen.timelineInteractionActive) 0f else 1f, tween(TheoriaMotion.SHORT_MS), label = "Viewer scrub fade")
     return Modifier.graphicsLayer { alpha = if (screen.chromeShownForScrub) 0f else scrubFade }
+}
+
+internal fun viewerIndexLabel(mediaIndex: Int, mediaCount: Int, units: ViewerUnits?): String? {
+    if (mediaCount <= 1) return null
+    val unit = units?.takeIf { it.mediaCount == mediaCount }?.unitOf(mediaIndex)
+    val lead = unit?.let(units::leadOf) ?: mediaIndex
+    val pages = if (unit != null && units.sizeOf(unit) == 2) "${lead + 1}–${lead + 2}" else "${mediaIndex + 1}"
+    return "$pages / $mediaCount"
 }

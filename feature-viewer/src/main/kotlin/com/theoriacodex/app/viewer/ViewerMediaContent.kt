@@ -35,6 +35,7 @@ internal fun ViewerMediaContent(
     modifier: Modifier,
     onRequestMediaRecovery: ViewerMediaRecoveryRequest?,
     onDecodedMotion: (Boolean?) -> Unit = {},
+    spread: ViewerSpread? = null,
 ) {
     when (kind) {
         ViewerMediaKind.UGOIRA -> if (pixivUgoiraClient != null) PixivUgoiraPlayer(
@@ -75,12 +76,8 @@ internal fun ViewerMediaContent(
                 loadingPreview = { ViewerLoadingPreview(post, media, modifier) },
             )
         }
-        else -> ViewerImageRenderer(
-            post = post, media = media, key = key, animated = kind.animated,
-            modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
-            controls = controls, events = events, imageSession = imageSession,
-            onImageRecovery = onRequestMediaRecovery?.let { recovery -> recovery::ask },
-            onDecodedMotion = onDecodedMotion,
+        else -> ViewerPageImages(
+            post, media, key, kind.animated, spread, controls, events, imageSession, modifier, onRequestMediaRecovery, onDecodedMotion,
         )
     }
 }

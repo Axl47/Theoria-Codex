@@ -36,7 +36,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 6. Dismiss pops without suspending; the media returns to its card while both destinations stay alive, and a Back
    pressed meanwhile is held and replayed once the Viewer is gone.
 7. A settled media pager never selects; swipes commit through `ViewerSwipeController`. A pager page is a unit
-   (`ViewerUnits`), so code that holds a media index converts it.
+   (`ViewerUnits`), so code that holds a media index converts it. [0328](../adr/0328-spreads-pair-only-still-portrait-pages.md)
 
 ## Invariants
 
