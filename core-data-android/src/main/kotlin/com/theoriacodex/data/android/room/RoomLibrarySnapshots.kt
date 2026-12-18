@@ -117,8 +117,8 @@ internal class LibraryHolder(
     }
 
     fun request(): Long {
-        val ticket = requests.incrementAndGet()
         membershipMoved.set(true)
+        val ticket = requests.incrementAndGet()
         wake.trySend(Unit)
         return ticket
     }
