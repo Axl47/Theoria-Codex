@@ -37,6 +37,7 @@ data class ViewerRendererEvents(
     val onPlaybackCompleted: () -> Unit,
     val onError: (String) -> Unit,
     val onReady: () -> Unit,
+    val onPreviewFallbackReady: () -> Unit,
     val onLoading: () -> Unit = {},
     val onDurationKnown: (Long) -> Unit,
     val onTogglePlayback: () -> Unit,
@@ -51,7 +52,7 @@ data class ViewerRendererEvents(
 ) {
     companion object {
         fun feedCard(onDurationKnown: (Long) -> Unit) = ViewerRendererEvents(
-            onPlaybackCompleted = {}, onError = {}, onReady = {}, onDurationKnown = onDurationKnown,
+            onPlaybackCompleted = {}, onError = {}, onReady = {}, onPreviewFallbackReady = {}, onDurationKnown = onDurationKnown,
             onTogglePlayback = {}, onRestartPlayback = {}, onPlaybackIntentChanged = {}, onTimelineInteractionActiveChanged = {},
         )
     }

@@ -14,6 +14,7 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.serializer
 
 internal data class SavedSearchSnapshot(val entries: List<SavedSearchEntry>) {
     companion object {
@@ -50,7 +51,7 @@ private data class SavedSearchRecord(
 )
 
 internal object SavedSearchSnapshotSerializer : KSerializer<SavedSearchSnapshot> {
-    override val descriptor: SerialDescriptor = SavedSearchFileRecord.serializer().descriptor
+    override val descriptor: SerialDescriptor = serializer<SavedSearchFileRecord>().descriptor
 
     override fun serialize(encoder: Encoder, value: SavedSearchSnapshot) {
         val searches = value.entries.map { entry ->
@@ -63,7 +64,7 @@ internal object SavedSearchSnapshotSerializer : KSerializer<SavedSearchSnapshot>
                 execution = RecentSearchPayloadCodec.encode(entry.search),
             )
         }
-        encoder.encodeSerializableValue(SavedSearchFileRecord.serializer(), SavedSearchFileRecord(SAVED_SEARCH_SCHEMA_VERSION, searches))
+        encoder.encodeSerializableValue(serializer<SavedSearchFileRecord>(), SavedSearchFileRecord(SAVED_SEARCH_SCHEMA_VERSION, searches))
     }
 
     override fun deserialize(decoder: Decoder): SavedSearchSnapshot {

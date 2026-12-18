@@ -39,7 +39,7 @@ class TrailingDateRangeTest {
 
     private fun lastWeek(mode: QueryMode) = Query(
         mode = mode, includeTerms = listOf(SearchTerm("landscape")), excludeTerms = emptyList(),
-        sort = SortMode.NEWEST, dateRange = DateRange.LastDays(7), minScore = null,
+        sort = SortMode.NEWEST, dateRange = DateRange.LastDays(7),
     )
 
     private fun post(id: String, createdAtEpochMs: Long) = Post(

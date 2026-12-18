@@ -90,7 +90,7 @@ abstract class LibraryRepositoryContract {
         holding(second)
         repository.restoreItems(removed, listOf(post))
         holding(first, second)
-        repository.deleteCodexForUndo(second)
+        repository.deleteCodex(second)
         holding(first)
     }
 
@@ -172,7 +172,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         repository.recordWatchedPost(watchedPost, ViewerStreamSource.SEARCH, "search:restore")
         repository.recordWatchedPost(codexPost, ViewerStreamSource.CODEX, "codex:restore")
@@ -217,7 +216,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         repository.recordWatchedPost(post, ViewerStreamSource.SEARCH, "q", RecentPostSection.WATCHED)
         repository.recordWatchedPost(post, ViewerStreamSource.CODEX, "c", RecentPostSection.CODEX)
@@ -475,7 +473,7 @@ abstract class LibraryRepositoryContract {
     }
 
     @Test
-    fun `a deleted codex restores in place with its tags, items and posts, and restoring again changes nothing`() = runTest {
+    fun `deleting a codex removes it and its otherwise orphaned posts, and deleting it again finds nothing`() = runTest {
         val repository = createCodexRepository()
         val first = repository.createCodex("First")
         val middle = repository.createCodex("Middle")
@@ -484,35 +482,10 @@ abstract class LibraryRepositoryContract {
         val post = repositoryTestPost("kept")
         repository.addItem(middle.codexId, post)
 
-        val snapshot = checkNotNull(repository.deleteCodexForUndo(middle.codexId))
+        assertTrue(repository.deleteCodex(middle.codexId))
         assertEquals(listOf(first.codexId, last.codexId), repository.observeCodices().first().map { it.codexId })
         assertNull(repository.getPost(post.id))
-        assertNull(repository.deleteCodexForUndo(middle.codexId))
-
-        repository.restoreDeletedCodex(snapshot)
-        repository.restoreDeletedCodex(snapshot)
-
-        assertEquals(
-            listOf(first.codexId, middle.codexId, last.codexId),
-            repository.observeCodices().first().map { it.codexId },
-        )
-        assertEquals(snapshot.codex, repository.observeCodex(middle.codexId).first())
-        assertEquals(snapshot.items, repository.observeCodexItems(middle.codexId).first())
-        assertEquals(listOf(post), repository.observeCodexPosts(middle.codexId, CodexSortMode.NEWEST_SAVED).first())
-    }
-
-    @Test
-    fun `a deleted codex restores under a free name when another took its name meanwhile`() = runTest {
-        val repository = createCodexRepository()
-        val original = repository.createCodex("Trips")
-        val snapshot = checkNotNull(repository.deleteCodexForUndo(original.codexId))
-        val replacement = repository.createCodex("Trips")
-
-        repository.restoreDeletedCodex(snapshot)
-
-        val names = repository.observeCodices().first().associate { codex -> codex.codexId to codex.name }
-        assertEquals("Trips", names[replacement.codexId])
-        assertEquals("Trips 2", names[original.codexId])
+        assertFalse(repository.deleteCodex(middle.codexId))
     }
 
     @Test
@@ -645,22 +618,6 @@ abstract class LibraryRepositoryContract {
     }
 
     @Test
-    fun `a deleted Smart Codex returns with its rule`() = runTest {
-        val repository = createCodexRepository()
-        repository.createCodex("First")
-        val smart = repository.createSmartCodex("profile-main", "Smart", SmartCodexRule(tags = listOf("cat")))
-        repository.createCodex("Last")
-
-        val snapshot = checkNotNull(repository.deleteCodexForUndo(smart.codexId))
-        assertNull(repository.observeCodex(smart.codexId).first())
-        repository.restoreDeletedCodex(snapshot)
-
-        val restored = repository.observeCodices().first()
-        assertEquals(listOf("First", "Smart", "Last"), restored.map { it.name })
-        assertEquals(SmartRule.Readable(SmartCodexRule(tags = listOf("cat"))), restored[1].smartRule)
-    }
-
-    @Test
     fun `Smart Codices stay out of the Library scope`() = runTest {
         val repository = createCodexRepository()
         val plain = repository.createCodex("Plain")
@@ -681,7 +638,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.TOP,
             dateRange = DateRange.Between(fromEpochMs = 100L, toEpochMs = 200L),
-            minScore = 20,
         )
     }
 }

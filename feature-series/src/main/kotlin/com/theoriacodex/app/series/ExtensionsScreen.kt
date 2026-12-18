@@ -1,5 +1,6 @@
 package com.theoriacodex.app.series
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -13,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +51,7 @@ import com.theoriacodex.domain.series.languagePart
 import com.theoriacodex.domain.series.seriesKind
 
 internal const val EXTENSIONS_TITLE = "Extensions"
+internal const val NOT_SAVED = "Change not saved"
 
 @Composable
 fun ExtensionsScreen(viewModel: ExtensionsViewModel, onBack: () -> Unit, missing: MissingExtensionsActions? = null, onShareRepo: ((ExtensionRepo) -> Unit)? = null) {
@@ -87,7 +91,23 @@ fun ExtensionsScreen(viewModel: ExtensionsViewModel, onBack: () -> Unit, missing
         )
         MissingExtensionsOverlay(request, missingSeries, viewModel, missing)
     }
+    ExtensionAnswers(state, viewModel)
+}
+
+@Composable
+internal fun ExtensionAnswers(state: ExtensionsState, viewModel: ExtensionsViewModel) {
     state.asking?.let { extension -> TurnOnDialog(extension, onDismiss = { viewModel.ask(null) }) { viewModel.setOn(extension, true) } }
+    ToastOnce(state.notSaved, NOT_SAVED, viewModel::notSavedShown)
+}
+
+@Composable
+internal fun ToastOnce(show: Boolean, text: String, onShown: () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(show) {
+        if (!show) return@LaunchedEffect
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        onShown()
+    }
 }
 
 @Composable

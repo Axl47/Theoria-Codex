@@ -1,6 +1,7 @@
 package com.theoriacodex.app.journeys
 
 import android.graphics.Color
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,6 +24,7 @@ import java.io.File
 import java.io.IOException
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 @OptIn(UnstableApi::class)
@@ -31,7 +33,7 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
     private val root = File(instrumentation.targetContext.cacheDir, "journey-autoplay").apply {
         mkdirs()
         resolve(Card.GIF.file).writeBytes(literalGif(GIF_SIZE, GIF_SIZE, GIF_FRAMES))
-        resolve(Card.ANIMATED_WEBP.file).writeBytes(twoFrameWebp())
+        resolve(Card.ANIMATED_WEBP.file).writeBytes(sevenFrameWebp())
         val clip = instrumentation.context.assets.open("colour-clip.mp4").use { it.readBytes() }
         listOf(Card.FIRST_VIDEO, Card.SECOND_VIDEO).forEach { resolve(it.file).writeBytes(clip) }
     }
@@ -52,6 +54,12 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
     @Test
     fun everyAnimatedCardExceptUgoiraOnScreenAdvancesInTheSameWindow() {
         showEveryCardPlaying()
+        assertEveryCardAdvances()
+    }
+
+    @Test
+    fun everyAnimatedCardUnderTheCreatorPageHeaderAdvancesInTheSameWindow_adr_0323() {
+        showEveryCardPlaying { openCreatorPage(RECENT_SEARCH) }
         assertEveryCardAdvances()
     }
 
@@ -86,8 +94,8 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
         PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
     )
 
-    private fun showEveryCardPlaying() {
-        openRecentSearch(RECENT_SEARCH)
+    private fun showEveryCardPlaying(open: () -> Unit = { openRecentSearch(RECENT_SEARCH) }) {
+        open()
         waitFor("the animated cards and the still card are on screen") {
             (0..STILL_CARD).all { compose.onNodeWithTag(cardTag(it)).isDisplayed() }
         }
@@ -102,15 +110,18 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
 
     private fun assertEveryCardAdvances() {
         val frames = FrameStepper(compose)
+        val startedAt = SystemClock.uptimeMillis()
         val window = List(SHOTS) { shot ->
             frames.run(SHOT_GAP_MS + shot * SHOT_GAP_DRIFT_MS)
-            colours()
+            colours().let { SystemClock.uptimeMillis() - startedAt to it }
         }
 
-        val motionless = Card.entries.filter { card -> window.map { it[card.ordinal] }.distinct().size < 2 }
-        val readings = window.joinToString("\n", transform = ::describe)
+        val motionless = Card.entries.filter { card -> window.map { it.second[card.ordinal] }.distinct().size < 2 }
+        val readings = window.joinToString("\n") { (atMs, colours) -> "+$atMs ms ${describe(colours)}" }
+        assertNotEquals("no animated card changed between screenshots: the app or the capture stood still\n$readings", Card.entries, motionless)
         assertEquals("cards that stayed still while the others played\n$readings", emptyList<Card>(), motionless)
-        assertEquals("the still card's readings\n$readings", listOf(List(SAMPLE_POINTS.size) { Color.CYAN }), window.map { it[STILL_CARD] }.distinct())
+        val stillCard = window.map { it.second[STILL_CARD] }.distinct()
+        assertEquals("the still card's readings\n$readings", listOf(List(SAMPLE_POINTS.size) { Color.CYAN }), stillCard)
     }
 
     private fun cardsOnTheirPoster(): List<Card> = colours().let { colours ->
@@ -145,7 +156,7 @@ class FeedSimultaneousAutoplayJourneyTest : AppJourneyFixture() {
         const val UNTHROTTLED = 1L shl 40
         const val SHOTS = 8
         const val SHOT_GAP_MS = 300L
-        const val SHOT_GAP_DRIFT_MS = 20L
+        const val SHOT_GAP_DRIFT_MS = 30L
         val STILL_CARD = Card.entries.size
         val SAMPLE_POINTS = listOf(0.3f to 0.5f, 0.5f to 0.4f, 0.5f to 0.6f, 0.7f to 0.5f)
     }

@@ -45,7 +45,7 @@ class PostDownloadsTest {
         }
     }
 
-    @Test fun `enqueuing a post download hides the title and page address when app lock is on`() = runBlocking {
+    @Test fun `with app lock on, a download hides the title and page address and asks for no completion notice (ADR 0187)`() = runBlocking {
         val prefs = context.getSharedPreferences("app_lock", Context.MODE_PRIVATE)
         val post = testPost(title = "Private Title").copy(pageUrl = "https://example.test/posts/private")
         val backend = AndroidPostDownloadBackend(context, { CacheSettings() }, { MediaLookupSources.None }, { it }, { _, _ -> Result.success(Unit) })
@@ -58,6 +58,7 @@ class PostDownloadsTest {
         val openRequest = shadowOf(shadowOf(manager).getRequest(requireNotNull(openId)))
         assertTrue(openRequest.title.toString().contains("Private_Title"))
         assertEquals("https://example.test/posts/private", openRequest.description.toString())
+        assertEquals(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED, openRequest.notificationVisibility)
 
         prefs.edit(commit = true) { putBoolean("enabled", true) }
         val lockedTransfer = backend.prepare(PostDownloadRequest(post)) as PreparedPostDownload.Transfer
@@ -66,5 +67,6 @@ class PostDownloadsTest {
         val lockedRequest = shadowOf(shadowOf(manager).getRequest(requireNotNull(lockedId)))
         assertEquals("Download", lockedRequest.title.toString())
         assertEquals("Saved from Theoria Codex", lockedRequest.description.toString())
+        assertEquals(DownloadManager.Request.VISIBILITY_VISIBLE, lockedRequest.notificationVisibility)
     }
 }

@@ -86,7 +86,7 @@ internal class PixivUgoiraTransport(
     }
 
     private fun isRetryableUgoiraStatus(statusCode: Int): Boolean {
-        return statusCode == 429 || statusCode in 500..599
+        return statusCode in 500..599
     }
 
     private fun copyArchiveResponse(body: InputStream, temporary: File) {

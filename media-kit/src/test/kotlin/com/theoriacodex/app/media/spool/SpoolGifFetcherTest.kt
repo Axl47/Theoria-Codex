@@ -226,6 +226,19 @@ class SpoolGifFetcherTest {
     }
 
     @Test
+    fun `a download given up as a trickle fails the load for a feed card and the Viewer's fallback image, and Coil never fetches it itself (ADR 0233, 0235)`() = fetchTest {
+        for (kind in listOf(ProgressiveGif.FEED_CARD, ProgressiveGif.VIEWER_FALLBACK)) {
+            val host = ScriptedMediaHost(tinyDelayGif().bytes).apply { stalls = Int.MAX_VALUE; stallAfter = 1 }
+            val spool = MediaSpool(temporary.newFolder(), host.client, SpoolPolicy(trickleMs = 250), scope = scope, stallMs = STALL_MS)
+
+            val failure = runCatching { fetch(spool, kind = kind) }.exceptionOrNull()
+
+            assertTrue("$kind: $failure", failure?.isTrickledDownload() == true || failure?.cause?.isTrickledDownload() == true)
+        }
+        assertEquals(0, fallbacks.get())
+    }
+
+    @Test
     fun `a GIF that fails to decode is discarded through the eviction hook, so each load fetches it once and nothing fetches it again by itself (ADR 0237)`() = fetchTest {
         val host = ScriptedMediaHost(tinyDelayGif().bytes)
         val spool = spool(host)

@@ -44,7 +44,7 @@ compare and describe saved pictures.
 ### Library pictures
 
 1. `keepLibraryPicturesScheduled` schedules both `LibraryJob` kinds at start, when a model becomes ready or absent,
-   and when the Library gains or loses a post.
+   and when the Library gains or loses a post; a `PICTURES` run also wakes itself when a failed preview may retry.
 2. The `PICTURES` job (`AppPictures.indexLibrary`) hashes, then `StillDrain.drain` runs the tagger over stills, then
    the description model over the same stills, releasing each model when its pass ends.
 3. The `FRAMES` job replaces a playing post's still analysis with one that read its frames
@@ -116,8 +116,8 @@ compare and describe saved pictures.
 - A creator's role is derived from stored fields, never stored. [0241](../adr/0241-creator-role-is-derived.md)
 - Linked creators are a local alias list that only `normalizeCreatorAliases` repairs; linking or unlinking never
   adds, removes or changes a follow. [0251](../adr/0251-linked-creators-are-local-aliases.md)
-- A group counts as followed only when every member is, and one Undo restores a group's unfollow whole.
-  [0251](../adr/0251-linked-creators-are-local-aliases.md)
+- A group counts as followed only when every member is, one Undo restores its unfollow whole, and its page lists
+  every member's posts newest first. [0251](../adr/0251-linked-creators-are-local-aliases.md) [0327](../adr/0327-linked-creator-feed-in-date-order.md)
 - New posts are marked against a seen snapshot taken as the page opens; opening or refreshing records nothing, and
   the page never waits on account details. [0132](../adr/0132-creator-page-seen-marks-and-account-header.md)
 - Follow records the uploads list whichever feed is selected, under the key it always had (`creatorQueryHash`).
@@ -151,7 +151,7 @@ compare and describe saved pictures.
 - Indexing works at most half the time, stops when the device runs hot, and fetches a broken preview at most once a
   day. [0094](../adr/0094-library-vision-backfill.md)
 - One post's frame sampling shares one byte budget, and `frameSample` alone decides whether a failure is worth a
-  retry. [0107](../adr/0107-frame-sampling-for-tagger.md)
+  retry; a post whose hosts are rate limited is not sampled at all. [0107](../adr/0107-frame-sampling-for-tagger.md) [0094](../adr/0094-library-vision-backfill.md)
 - A failure preparing the input marks that picture unreadable; a throw inside the model is model-wide and retried
   on a later run. [0261](../adr/0261-search-by-description.md)
 
