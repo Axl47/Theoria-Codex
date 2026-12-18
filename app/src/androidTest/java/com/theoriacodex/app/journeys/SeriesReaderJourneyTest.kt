@@ -64,21 +64,31 @@ class SeriesReaderJourneyTest : SeriesJourneyFixture() {
     fun twoPagesPickedInLandscapePairTheChapterAndCountTheSecondPage() {
         launch()
         openFixtureChapter(number = 1)
-        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-        compose.waitForIdle()
-        if (!controlsShown()) tapAt(CENTRE)
-        waitFor("the controls show") { controlsShown() }
+        showControlsInLandscape()
         activate(compose.onNodeWithContentDescription("Open media overview"))
         val spread = compose.onNodeWithText("Two pages")
         waitFor("landscape offers two pages") { spread.isDisplayed() }
         activate(spread)
         scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitFor("the second page of the pair counts as read") { position(1) == 2L }
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        openListedChapter(number = 1)
+        showControlsInLandscape()
+        waitFor("the reopened chapter is still paired") {
+            compose.onNodeWithText("1–2 / 4", substring = true, useUnmergedTree = true).isDisplayed()
+        }
         hideControls()
 
         tapAt(RIGHT_EDGE)
         waitFor("one turn reaches the last pair") { position(1) == 4L }
         scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+
+    private fun showControlsInLandscape() {
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        compose.waitForIdle()
+        if (!controlsShown()) tapAt(CENTRE)
+        waitFor("the controls show") { controlsShown() }
     }
 
     private fun position(number: Int): Long = io { checkNotNull(container.series).repository.entries(FixtureSeries.manga.id) }

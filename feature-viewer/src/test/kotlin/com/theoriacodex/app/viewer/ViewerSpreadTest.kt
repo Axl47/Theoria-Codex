@@ -205,6 +205,25 @@ class ViewerSpreadTest {
         compose.onNodeWithText("Two pages").assertDoesNotExist()
     }
 
+    @Test
+    fun `vertical reading offers no page layout (ADR 0328)`() {
+        show(
+            widths = listOf(40, 40), layout = PageLayout.SPREAD, mode = GalleryReadingMode.VERTICAL,
+            series = ViewerSeries.Reading(GalleryReadingMode.VERTICAL),
+        )
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Vertical").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a chapter of one page offers no page layout (ADR 0328)`() {
+        show(widths = listOf(40), layout = PageLayout.SPREAD, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").assertDoesNotExist()
+    }
+
     private fun fail(page: Int) {
         compose.runOnIdle {
             val key = ViewerMediaKey(id, page)

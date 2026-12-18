@@ -93,7 +93,8 @@ internal class SeriesReader(private val series: SeriesDependencies) {
                     entry.resumePageOffset()?.let { postId(entry) to ViewerPageFraction(entry.resumePageIndex(), it) }
                 }.toMap() - setOfNotNull(picked)
                 ViewerSession(
-                    posts, context, initialMediaIndices = resume, series = ViewerSeries.Reading(stored.readingModeOrGuess(), fractions, viewerChapters(id.source, entries, listed)),
+                    posts, context, initialMediaIndices = resume,
+                    series = ViewerSeries.Reading(stored.readingModeOrGuess(), fractions, viewerChapters(id.source, entries, listed), stored.pageLayout ?: PageLayout.SINGLE),
                     stripMarks = marks,
                 )
             }

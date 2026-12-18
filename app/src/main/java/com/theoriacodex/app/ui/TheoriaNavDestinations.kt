@@ -451,7 +451,7 @@ private fun rememberSeriesViewerConfig(shell: TheoriaShell): (ViewerScreenConfig
     val modes = mode?.let { chosen -> session.posts.associate { it.id to chosen } }.orEmpty()
     val layout by remember(session.context.queryHash, reading != null) {
         shell.seriesReader?.takeIf { reading != null }?.pageLayout(session) ?: emptyFlow()
-    }.collectAsStateWithLifecycle(initialValue = PageLayout.SINGLE)
+    }.collectAsStateWithLifecycle(initialValue = reading?.pageLayout ?: PageLayout.SINGLE)
     val layouts = session.posts.associate { it.id to layout }
     val marks by remember(session.sessionId) { shell.seriesReader?.stripMarks(session) ?: emptyFlow() }
         .collectAsStateWithLifecycle(initialValue = session.stripMarks)

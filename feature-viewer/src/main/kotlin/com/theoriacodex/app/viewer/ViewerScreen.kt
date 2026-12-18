@@ -379,16 +379,16 @@ private fun ViewerOverview(
         },
         modifier = Modifier.fillMaxSize(),
         readingModes = readingModes,
-        pageLayouts = pageLayoutChoice(frame, config, controls, host, readingModes.selected),
+        pageLayouts = pageLayoutChoice(frame, config, controls, host),
     )
 }
 
 private fun pageLayoutChoice(
-    frame: ViewerFrame, config: ViewerScreenConfig, controls: ViewerControls, host: ViewerScreenHost, mode: GalleryReadingMode,
+    frame: ViewerFrame, config: ViewerScreenConfig, controls: ViewerControls, host: ViewerScreenHost,
 ): ViewerPageLayoutChoice? {
     val page = frame.navigation.pages[frame.navigation.currentIndex]
-    val applies = frame.isLandscape && mode != GalleryReadingMode.VERTICAL && page.media.size > 1
-    if (!applies || frame.uiState.series !is ViewerSeries.Reading) return null
+    val series = frame.uiState.series
+    if (series !is ViewerSeries.Reading || page.media.size < 2 || !config.spreadsApply(page, series, frame.isLandscape)) return null
     return ViewerPageLayoutChoice(config.pageLayouts[page.post.id] ?: PageLayout.SINGLE) { layout ->
         host.onPageLayoutSelected(page.post.id, layout)
         controls.markPassiveInteraction()
