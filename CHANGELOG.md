@@ -74,6 +74,7 @@
 ### Fixed
 
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
+- Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
 - After the phone's clock was set back, automatic backup could stop, or delete the backup it had just saved. It could also stop after one backup timed out.

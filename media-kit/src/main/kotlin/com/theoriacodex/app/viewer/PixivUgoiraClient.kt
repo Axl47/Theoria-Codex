@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import com.theoriacodex.app.media.AnimationExportDestination
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.MediaSpool
@@ -71,6 +72,7 @@ class PixivUgoiraClient constructor(
     ),
     private val metadataFetcher: ((String, String) -> TextResponse)? = null,
     private val decode: UgoiraFrameDecoder = ::decodeUgoiraFrames,
+    private val encode: UgoiraMp4Encoder = ::encodeUgoiraMp4,
     private val operationTimeoutMs: Long = 30_000L,
     private val offlineArchiveLookup: suspend (String) -> File? = { null },
     private val metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
@@ -285,15 +287,19 @@ class PixivUgoiraClient constructor(
     private suspend fun writeOfflineCopy(source: File, frames: List<UgoiraFrameSpec>, destination: File) {
         val copied = source.canonicalPath != destination.canonicalPath
         if (copied) source.copyTo(destination, overwrite = true)
-        val context = currentCoroutineContext()
         try {
-            runInterruptible(Dispatchers.IO) { validateUgoiraArchive(destination, frames) { context.ensureActive() } }
+            checkContents(destination, frames)
         } catch (invalid: IOException) {
             if (copied) destination.delete()
             throw invalid
         }
         writeUgoiraFrameMetadata(destination, frames)
         check(readUgoiraFrameMetadata(destination) != null) { "Could not save animation timing" }
+    }
+
+    private suspend fun checkContents(archive: File, frames: List<UgoiraFrameSpec>) {
+        val context = currentCoroutineContext()
+        runInterruptible(Dispatchers.IO) { validateUgoiraArchive(archive, frames) { context.ensureActive() } }
     }
 
     private suspend fun <T> withCompleteDeadline(block: suspend () -> T): T =
@@ -486,17 +492,25 @@ class PixivUgoiraClient constructor(
         title: String?,
         marker: String?,
     ): Uri = withContext(Dispatchers.IO) {
-        val destination = com.theoriacodex.app.media.AnimationExportDestination(context)
+        val destination = AnimationExportDestination(context)
         marker?.let { destination.findCompleted(it)?.let { uri -> return@withContext uri } }
-        val playback = load(postId, UgoiraSizeBucket.EXPORT).getOrThrow()
-        destination.save(ugoiraMp4FileName(postId = postId, title = title), marker, checkActive = { ensureActive() }) { descriptor ->
-            encodeUgoiraMp4(playback = playback, outputFileDescriptor = descriptor, checkActive = { ensureActive() })
+        val fileName = ugoiraMp4FileName(postId = postId, title = title)
+        suspend fun save(archive: File, frames: List<UgoiraFrameSpec>) =
+            saveUgoiraMp4(destination, fileName, marker, archive, frames, encode)
+        offlineArchive(postId)?.let { (file, frames) -> return@withContext save(file, frames) }
+        suspend fun saveStreamed() = withArchive(postId, MutableStateFlow(AdmissionRole.ACTIVE)) { lease, frames ->
+            save(lease.discardingDamage { file -> file.also { checkContents(it, frames) } }, frames)
+        }
+        try {
+            saveStreamed()
+        } catch (_: UgoiraArchiveDamaged) {
+            saveStreamed()
         }
     }
 
     private fun cachePlayback(key: UgoiraLoadKey, playback: UgoiraPlayback) {
         synchronized(cacheLock) {
-            if (!playback.isComplete || key.sizeBucket == UgoiraSizeBucket.EXPORT) return
+            if (!playback.isComplete) return
             val weight = playback.allocationBytes
             if (weight > UGOIRA_DECODED_CACHE_MAX_BYTES) return
             playbackCache.put(key, playback.copy(streamed = false))?.let { previous ->
@@ -556,7 +570,6 @@ private class CachedArchiveInvalid(cause: IOException) : IOException(cause.messa
 fun ugoiraRole(sizeBucket: UgoiraSizeBucket, active: Boolean): AdmissionRole = when (sizeBucket) {
     UgoiraSizeBucket.CARD -> if (active) AdmissionRole.VISIBLE_CARD else AdmissionRole.DISTANT_PREFETCH
     UgoiraSizeBucket.VIEWER -> if (active) AdmissionRole.ACTIVE else AdmissionRole.NEXT_SWIPE
-    UgoiraSizeBucket.EXPORT -> AdmissionRole.ACTIVE
 }
 
 internal fun ugoiraArchiveRequest(zipUrl: String, accessToken: String): SpoolRequest =
