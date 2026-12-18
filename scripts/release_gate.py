@@ -15,7 +15,8 @@ one (see the theoria-release skill), and with the checkout's own credentials oth
 The other subcommands share the result refs with check.sh and the workflows:
   input-key [<commit>]          print the key naming every result for that commit's inputs
   record <kind> [<commit>]      push refs/<kind ref>/<key> to origin
-  has <kind> [<commit>]         exit 0 when that result exists on origin, 1 otherwise
+  has <kind> [<commit>]         exit 0 when that result exists on origin, 1 otherwise; --same-key leaves out
+                                the parent result a release-only commit may reuse
 where kind is check (scripts/check.sh), release (check.sh --part release), screenshots (check.sh --part
 screenshots, Linux only) or device (emulator tests).
 """
@@ -270,7 +271,8 @@ def run_result_command(arguments: argparse.Namespace) -> int:
         git("push", "--quiet", "origin", f"+{commit}:{ref}")
         print(f"Recorded {ref}.")
         return 0
-    return 0 if is_verified(arguments.kind, arguments.commit) else 1
+    found = is_recorded if arguments.same_key else is_verified
+    return 0 if found(arguments.kind, arguments.commit) else 1
 
 
 def main() -> int:
@@ -291,6 +293,8 @@ def main() -> int:
         command = commands.add_parser(name, help=help_text)
         command.add_argument("kind", choices=sorted(RESULT_REFS))
         command.add_argument("commit", nargs="?", default="HEAD")
+        if name == "has":
+            command.add_argument("--same-key", action="store_true", help="Only a result for this exact input key.")
     arguments = parser.parse_args()
     if arguments.command == "prepare":
         try:

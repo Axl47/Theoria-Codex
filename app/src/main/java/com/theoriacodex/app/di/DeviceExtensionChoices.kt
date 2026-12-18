@@ -4,9 +4,8 @@ import android.content.Context
 import com.theoriacodex.domain.series.ExtensionChoiceStore
 import com.theoriacodex.domain.series.ExtensionChoices
 import com.theoriacodex.domain.series.ExtensionRepo
+import com.theoriacodex.extensionhost.replaceDurably
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -23,7 +22,7 @@ internal class DeviceExtensionChoices(private val file: File) : ExtensionChoiceS
 
     override suspend fun update(transform: (ExtensionChoices) -> ExtensionChoices) = change { record ->
         val changed = transform(record.choices())
-        Record(changed.trusted, changed.languages.mapValues { (_, languages) -> languages.sorted() }, changed.owners, changed.repos.map(::RepoRecord))
+        Record(changed.trusted, changed.languages.mapValues { (_, languages) -> languages.sorted() }, changed.owners, changed.repos.map(::RepoRecord), changed.readingLanguages.sorted(), changed.defaultsFrom.mapValues { (_, languages) -> languages.sorted() })
     }
 
     private suspend fun change(transform: (Record) -> Record) = lock.withLock {
@@ -35,9 +34,7 @@ internal class DeviceExtensionChoices(private val file: File) : ExtensionChoiceS
     private fun load(): Record = stored ?: Record()
 
     private suspend fun write(record: Record) = withContext(Dispatchers.IO) {
-        val pending = File(file.path + ".new")
-        pending.writeText(json.encodeToString(Record.serializer(), record))
-        Files.move(pending.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        file.replaceDurably(json.encodeToString(Record.serializer(), record).toByteArray())
         stored = record
     }
 
@@ -47,8 +44,10 @@ internal class DeviceExtensionChoices(private val file: File) : ExtensionChoiceS
         val languages: Map<String, List<String>> = emptyMap(),
         val owners: Map<String, String> = emptyMap(),
         val repos: List<RepoRecord> = emptyList(),
+        val readingLanguages: List<String> = emptyList(),
+        val defaultsFrom: Map<String, List<String>> = emptyMap(),
     ) {
-        fun choices() = ExtensionChoices(trusted, languages.mapValues { (_, languages) -> languages.toSet() }, owners, repos.map(RepoRecord::repo))
+        fun choices() = ExtensionChoices(trusted, languages.mapValues { (_, languages) -> languages.toSet() }, owners, repos.map(RepoRecord::repo), readingLanguages.toSet(), defaultsFrom.mapValues { (_, languages) -> languages.toSet() })
     }
 
     @Serializable

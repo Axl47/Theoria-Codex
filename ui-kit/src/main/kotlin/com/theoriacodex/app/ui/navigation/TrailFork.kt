@@ -34,6 +34,8 @@ sealed interface TrailFork {
 }
 
 fun trailForks(
+    post: Post,
+    currentKey: String?,
     creator: CreatorProfile?,
     similarSupported: Boolean,
     affinities: List<TagAffinity>,
@@ -41,7 +43,8 @@ fun trailForks(
 ): List<TrailFork> {
     val searched = covered.mapTo(mutableSetOf(), ::normalizeMatchToken)
     val fresh = affinities.asSequence().filter { it.informative }.map { it.tag }.filter { normalizeMatchToken(it) !in searched }.distinctBy(::normalizeMatchToken).take(MAX_TAG_FORKS)
-    return listOfNotNull(creator?.let(TrailFork::Creator), TrailFork.Similar.takeIf { similarSupported }) + fresh.map(TrailFork::Tag)
+    val forks = listOfNotNull(creator?.let(TrailFork::Creator), TrailFork.Similar.takeIf { similarSupported }) + fresh.map(TrailFork::Tag)
+    return forks.filterNot { it.request(post, levelQuery = null).trailKey() == currentKey }
 }
 
 fun TrailFork.request(post: Post, levelQuery: Query?): TrailRequest = when (this) {

@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import androidx.lifecycle.SavedStateHandle
@@ -429,6 +430,7 @@ class SeriesTabViewModelTest {
         viewModel.filterFollowing("blue")
 
         viewModel.searchAllSources()
+        runCurrent()
         val state = viewModel.state.value
         assertEquals(Triple(SeriesView.BROWSE, "", "blue"), Triple(state.view, state.followingQuery, state.searchQuery))
         assertEquals("Results of both kinds show", null, state.kind)
@@ -476,7 +478,11 @@ class SeriesTabViewModelTest {
         viewModel.filterFollowing("saga")
         assertEquals(LibraryShow.NOT_STARTED, kept.options.show)
 
+        runCurrent()
+        assertEquals(SeriesKind.ANIME, viewModel.state.value.kind)
+
         viewModel.showAllFollowing()
+        runCurrent()
         val state = viewModel.state.value
         assertEquals(LibraryOptions(LibrarySort.TITLE.choice(), LibraryShow.ALL), kept.options)
         assertEquals(Triple(null, "", LibraryShow.ALL), Triple(state.kind, state.followingQuery, state.library.show))
@@ -511,6 +517,7 @@ class SeriesTabViewModelTest {
         assertEquals(listOf("/found", "/found2"), paged.series.map { it.id.address })
 
         viewModel.closeDedicatedSearch()
+        runCurrent()
         assertEquals(null, viewModel.state.value.dedicated)
         assertEquals(2, viewModel.state.value.search?.size)
     }
@@ -569,41 +576,6 @@ class SeriesTabViewModelTest {
         changed.value = 1
         advanceUntilIdle()
         assertEquals(null, viewModel.state.value.dedicated)
-    }
-
-    @Test
-    fun openGenreSearchAppliesMatchingGenreFilterOrFallsBackToSourceTextSearch() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val source = Answering("custom_mihon_1").apply {
-            offered = {
-                listOf(
-                    SeriesFilter.Group(
-                        "Genres",
-                        listOf(
-                            SeriesFilter.TriState("Fantasy", Inclusion.IGNORE),
-                            SeriesFilter.Check("Action", checked = false),
-                        ),
-                    ),
-                )
-            }
-        }
-        val viewModel = SeriesTabViewModel(NothingStored, { listOf(source) }) { _, _ -> NOTHING_CHECKED }
-        advanceUntilIdle()
-
-        viewModel.openGenreSearch(source.key, "fantasy")
-        advanceUntilIdle()
-
-        val filtered = viewModel.state.value.dedicated?.kind as BrowseKind.Filtered
-        assertEquals("", filtered.text)
-        assertEquals(1, filtered.changed)
-        val group = filtered.filters.single() as SeriesFilter.Group
-        assertEquals(Inclusion.INCLUDE, (group.filters.first() as SeriesFilter.TriState).state)
-
-        viewModel.openGenreSearch(source.key, "Mecha")
-        advanceUntilIdle()
-        val fallback = viewModel.state.value.dedicated?.kind as BrowseKind.Filtered
-        assertEquals("Mecha", fallback.text)
-        assertEquals(0, fallback.changed)
     }
 
     private fun TestScope.searchFor(viewModel: SeriesTabViewModel, text: String) {

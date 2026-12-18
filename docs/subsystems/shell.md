@@ -154,6 +154,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   [0187](../adr/0187-app-lock.md)
 - The lock choice lives outside the settings store, so a backup restore never switches it, and while it is on,
   notifications name no post, series, chapter or episode. [0187](../adr/0187-app-lock.md)
+- A notification that hands content to another app, such as sharing a saved clip, asks for the device owner first
+  while the lock is on. [0187](../adr/0187-app-lock.md)
 
 ### Tests, benchmarks and docs
 
@@ -163,6 +165,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   only on an explicit opt-in. [0185](../adr/0185-device-and-live-test-rules.md)
 - Device checks run on an emulator of a supported Android version, never on a phone. A skipped device test fails its CI
   job unless `INTENDED_SKIPS` or `API_SKIPS` names it with a reason, and a decode failure is never a reason.
+  Every CI emulator attempt is time-bounded, and a written passing verdict outlives a hung step.
   Preparing an emulator cuts apps off from live providers until it reboots, unless it is asked not to.
   [0286](../adr/0286-emulator-lane-reports-what-it-ran.md)
 - Benchmark journeys drive the real UI; the five-feed journeys judge playback from sampled pixels, while the

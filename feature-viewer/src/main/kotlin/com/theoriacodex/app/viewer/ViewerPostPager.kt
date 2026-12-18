@@ -35,6 +35,7 @@ import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerResolutionState
+import com.theoriacodex.app.viewer.state.loadingChapterPages
 import com.theoriacodex.domain.model.SubtitleTuning
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
@@ -81,7 +82,7 @@ internal fun ViewerPostPagerSurface(
                     volumeAdjustable = selection.media?.let(::isVideoMediaRef) == true,
                     holdScrub = LocalViewerHoldScrub.current,
                     reservedBottomPx = reservedBottom,
-                    verticalScroll = verticalGallery?.scrollGesture(pagesPending = frame.reading && frame.uiState.currentPage?.loadingGalleryMedia() == true),
+                    verticalScroll = verticalGallery?.scrollGesture(pagesPending = frame.uiState.currentPage?.loadingChapterPages(frame.uiState.series) == true),
                 ),
                 viewerGestureHandler(
                     swipe, dismissDrag, controls, haptics, flingVelocity, scope, frame.uiState.controls.slideshow,
@@ -103,7 +104,7 @@ internal fun ViewerPostPagerSurface(
                         postPage, frame, postPagerState, viewerTransform, screen, controls, swipe, dismissDrag, levelControls, readReturnProgress, quality,
                         qualityHeight, videoPositions, host, config,
                     )
-                    if (frame.reading && frame.navigation.pages[postPage].loadingGalleryMedia()) ChapterPagesLoading()
+                    if (frame.navigation.pages[postPage].loadingChapterPages(frame.uiState.series)) ChapterPagesLoading()
                 }
             }
         }
@@ -180,7 +181,7 @@ private fun ViewerVerticalPostPage(
         postPage, pageState, frame, screen, controls, host,
         dismissDrag = dismissDrag.takeIf { postPage == frame.navigation.currentIndex },
         readReturnProgress = if (postPage == frame.navigation.currentIndex) readReturnProgress else restingReturnProgress,
-        onOpenNext = nextPostOpener(postPage, frame, swipe, config).takeUnless { frame.reading && pageState.loadingGalleryMedia() },
+        onOpenNext = nextPostOpener(postPage, frame, swipe, config).takeUnless { pageState.loadingChapterPages(frame.uiState.series) },
     )
 }
 
@@ -217,7 +218,7 @@ private fun ViewerPostPage(
     }
     ViewerPostPageEffects(postPage, post, pageState, postMedia.size, initialMediaPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
     val mode = config.readingModeOf(pageState, frame.uiState.series)
-    val turnable = viewerTapTurnable(frame.uiState.series) && !frame.leaving && !frame.opening
+    val turnable = viewerTapTurnable(frame.uiState.series, postMedia.size) && !frame.leaving && !frame.opening
     val pageTurn = remember(swipe, mode, turnable) { ViewerPageTurn(mode, turnable, swipe::turn) }
     HorizontalPager(
         state = mediaPagerState,

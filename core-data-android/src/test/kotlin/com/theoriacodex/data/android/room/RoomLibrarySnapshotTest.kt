@@ -26,8 +26,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -133,6 +135,23 @@ class RoomLibrarySnapshotTest {
     }
 
     @Test
+    fun `post writes the journal could not hold are caught up by one full read (ADR 0296)`() = runBlocking {
+        repository.addItems(codex("saved"), (0 until 3).map { repositoryTestPost("p$it") })
+        val shared = RoomLibrarySnapshots(database, loops, reads, ::decode, rebuildKeys = Int.MAX_VALUE)
+        assertEquals(fullRead(mainScope()), shared.observe(mainScope()).first())
+        reads.awaitQuiet()
+        val built = reads.library.get()
+
+        repository.updatePost(repositoryTestPost("p0", title = "edited before a restore"))
+        repository.addItems(codex("restored"), (0 until PostChangeJournal.JOURNAL_KEYS).map { repositoryTestPost("r$it") })
+
+        val caughtUp = shared.observe(mainScope()).first()
+        assertEquals(fullRead(mainScope()), caughtUp)
+        assertEquals("edited before a restore", caughtUp.posts.single { it.post.id == id("p0") }.post.title)
+        assertEquals(built + 1, reads.library.get())
+    }
+
+    @Test
     fun `one idle profile stays in memory until another goes idle or memory is trimmed (ADR 0296)`() = runBlocking {
         repository.addItems(codex("saved"), listOf(repositoryTestPost("mine")))
         val other = ProfileLibraryIds.codex(OTHER, "theirs").also { repository.ensureCodex(it, "Theirs") }
@@ -213,6 +232,34 @@ class RoomLibrarySnapshotTest {
         watcher.settle("rolled back")
         watcher.posts().forEach { (id, post) -> assertSame(id, before.getValue(id), post) }
         watcher.stop()
+    }
+
+    @Test
+    fun `a reader that takes one answer and leaves never strands the next one (ADR 0296)`() = runBlocking {
+        val codex = codex("saved")
+        repository.addItems(codex, listOf(repositoryTestPost("p")))
+        val threads = CoroutineScope(loops.coroutineContext + Dispatchers.IO)
+        val shared = RoomLibrarySnapshots(database, threads, reads, ::decode, REBUILD)
+        val scope = ProfileLibraryIds.libraryScope(MAIN, listOf(codex))
+        repeat(ONE_SHOT_ROUNDS) { round ->
+            val answered = withTimeoutOrNull(SETTLE_MS) {
+                List(1 + round % 2) { async(Dispatchers.IO) { shared.observe(scope).first() } }.awaitAll()
+            }
+            if (answered == null) fail("a reader in round $round was never answered")
+        }
+    }
+
+    @Test
+    fun `a restarted loop answers again what it answered before it stopped (ADR 0296)`() = runBlocking {
+        repository.addItems(codex("saved"), listOf(repositoryTestPost("p")))
+        val holder = LibraryHolder(database, reads, ::decode, REBUILD, MAIN, loops)
+        val ticket = holder.request()
+        holder.states.first()
+        delay(QUIET_MS)
+
+        val again = withTimeoutOrNull(SETTLE_MS) { holder.states.drop(1).first() }
+
+        assertEquals(ticket, again?.generation)
     }
 
     @Test
@@ -473,5 +520,6 @@ class RoomLibrarySnapshotTest {
         const val REBUILD = 12
         const val SETTLE_MS = 5_000L
         const val QUIET_MS = 100L
+        const val ONE_SHOT_ROUNDS = 1_000
     }
 }

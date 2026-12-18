@@ -4,6 +4,7 @@ package com.theoriacodex.app.search
 
 import android.content.Context
 import android.graphics.drawable.Animatable
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import coil.compose.AsyncImagePainter
 import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.theoriacodex.app.diagnostics.noteMediaRetry
 import com.theoriacodex.app.diagnostics.noteMediaSource
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.isMediaNetworkMetered
@@ -40,11 +42,12 @@ import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.diagnostics.noteMediaDemand
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.FirstFrameTraceGate
+import com.theoriacodex.app.viewer.VIDEO_DECODER_RETRY_DELAY_MS
+import com.theoriacodex.app.viewer.isRetryableDecoderError
 import com.theoriacodex.app.viewer.MediaTraceSections
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
 import com.theoriacodex.app.viewer.VideoPlayerLease
 import com.theoriacodex.app.viewer.FeedPreviewPlayerPool
-import com.theoriacodex.app.viewer.PreviewPresentationTrace
 import com.theoriacodex.app.viewer.createTexturePlayerView
 import com.theoriacodex.app.viewer.feedPreviewPlayback
 import com.theoriacodex.app.viewer.playbackDiagnosticsSemantics
@@ -72,18 +75,13 @@ internal fun SearchVideoPreview(
     onPlaybackError: () -> Unit = {},
     onDurationKnown: (Long) -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val fallbackPlayback = remember(media, sourceKey, resolvedPlayback == null) {
-        if (resolvedPlayback == null) media.feedPreviewPlayback(sourceKey, context.isMediaNetworkMetered()) else null
-    }
-    val playback = resolvedPlayback ?: fallbackPlayback
+    val activation = cardActivation ?: remember(postId, mediaIndex, sourceKey) { FeedVideoActivation() }
+    val playback = resolvedPlayback ?: rememberCardVideoPlayback(media, sourceKey, activation)
     if (playback == null) {
         onPlaybackError()
         return
     }
 
-    val activation = remember(playback, sourceKey, cardActivation) { cardActivation ?: FeedVideoActivation() }
-    DisposableEffect(activation) { onDispose { activation.end() } }
     val gate = rememberFeedCardGate()
     val leaseHandle = remember(playback, sourceKey) { FeedVideoLeaseHandle() }
     val leaseWanted = rememberFeedVideoLeaseWanted(
@@ -153,6 +151,7 @@ private fun rememberFeedVideoLeaseWanted(
                 activation.end()
                 return@LaunchedEffect
             }
+            activation.stopWaiting()
             delay(FEED_PLAYER_RELEASE_GRACE_MS)
             handle.shouldLease = false
             return@LaunchedEffect
@@ -197,7 +196,7 @@ private fun rememberFeedPreviewPlayerState(
     onDurationKnown: (Long) -> Unit,
 ): FeedPreviewPlayerState {
     val context = LocalContext.current
-    val state = remember(mediaKey, playback, sourceKey) { FeedPreviewPlayerState(activation.presentation) }
+    val state = remember(mediaKey, playback, sourceKey) { FeedPreviewPlayerState(activation) }
     val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
     val latestOnDurationKnown by rememberUpdatedState(onDurationKnown)
     val latestIsActive by rememberUpdatedState(isActive)
@@ -218,7 +217,7 @@ private fun rememberFeedPreviewPlayerState(
         }
         val player = lease.player
         player.noteMediaSource(sourceKey.id)
-        player.noteMediaDemand(demandedAtMs = activation.activatedAtMs)
+        player.noteMediaDemand(demandedAtMs = activation.activatedAtMs, resolvedAtMs = activation.resolvedAtMs)
         val handoff = infrastructure.feedPositionHandoff.bind(mediaKey) { positionMs ->
             traceMediaSection(MediaTraceSections.PREVIEW_HANDOFF_SEEK) { player.seekTo(positionMs) }
         }
@@ -232,21 +231,37 @@ private fun rememberFeedPreviewPlayerState(
         bindFeedPreviewPlayer(state, lease, listener) { durationMs -> latestOnDurationKnown(durationMs) }
         if (latestIsActive) syncFeedPreviewPlayback(player, isActive = true)
         autoplayProbe?.leased = true
+        activation.holdPlayback(playback)
         onDispose {
+            activation.holdPlayback(null)
             autoplayProbe?.leased = false
             leaseHandle.shouldLease = false
-            activation.end()
+            if (state.didNotifyError) activation.presentation.onSurfaceAbandoned() else activation.end()
             handoff.close()
             recycleFeedPreviewPlayer(state, lease, listener, pool)
         }
     }
 
-    LaunchedEffect(state.player, isActive) {
+    FeedPreviewPlaybackEffect(state, isActive)
+    return state
+}
+
+@Composable
+private fun FeedPreviewPlaybackEffect(state: FeedPreviewPlayerState, isActive: Boolean) {
+    val context = LocalContext.current
+    LaunchedEffect(state.player, isActive, state.retryingError) {
         val player = state.player ?: return@LaunchedEffect
-        if (isActive) runCatching { state.lease?.let(context.videoPlaybackInfrastructure().feedPreviewPlayerPool::resume) }
+        if (isActive && state.retryingError != null) {
+            delay(VIDEO_DECODER_RETRY_DELAY_MS)
+            if (state.retryingError == null) return@LaunchedEffect
+            state.retryingError = null
+            traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_PREPARE) { player.prepare() }
+        } else if (isActive) {
+            player.noteMediaDemand(demandedAtMs = SystemClock.elapsedRealtime())
+            runCatching { state.lease?.let(context.videoPlaybackInfrastructure().feedPreviewPlayerPool::resume) }
+        }
         syncFeedPreviewPlayback(player, isActive)
     }
-    return state
 }
 
 private fun bindFeedPreviewPlayer(
@@ -301,7 +316,7 @@ private fun feedPreviewPlayerListener(
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_EVENT) {
                 if (state.hasRenderedFirstFrame) return
                 firstFrameTraceGate.recordOnce(MediaTraceSections.PREVIEW_FIRST_FRAME)
-                state.presentation.onFirstFrame()
+                state.activation.firstFrameShown()
                 state.hasRenderedFirstFrame = true
             }
         }
@@ -312,10 +327,22 @@ private fun feedPreviewPlayerListener(
             }
         }
 
+        override fun onPlayerErrorChanged(error: PlaybackException?) {
+            traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_EVENT) {
+                if (error == null || player.playerError == null || state.didNotifyError || state.didRetryDecoder) return
+                if (!isRetryableDecoderError(error.errorCode)) return
+                state.didRetryDecoder = true
+                state.retryingError = error
+                player.noteMediaRetry(error)
+                com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Feed video retries: ${error.errorCodeName}", error)
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_EVENT) {
-                if (state.didNotifyError || player.playerError == null) return
+                if (state.didNotifyError || error === state.retryingError || player.playerError == null) return
                 state.didNotifyError = true
+                state.retryingError = null
                 com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Feed video error: ${error.errorCodeName}", error)
                 onPlaybackError()
             }
@@ -343,7 +370,7 @@ private fun recycleFeedPreviewPlayer(
 ) {
     traceMediaSection(MediaTraceSections.PREVIEW_LISTENER_BIND) { lease.player.removeListener(listener) }
     runCatching { state.playerView?.let { state.showPlayerIn(it, null) } }
-    pool.recycle(lease, retainBinding = !state.didNotifyError)
+    pool.recycle(lease, retainBinding = lease.player.playerError == null)
     if (state.player === lease.player) state.player = null
     if (state.lease === lease) state.lease = null
     state.isActuallyPlaying = false
@@ -419,18 +446,22 @@ private fun PreparedSearchVideoPreview(
     }
 }
 
-private class FeedPreviewPlayerState(val presentation: PreviewPresentationTrace) {
+private class FeedPreviewPlayerState(val activation: FeedVideoActivation) {
     var lease: VideoPlayerLease? = null
     var player by mutableStateOf<ExoPlayer?>(null)
     var playerView: PlayerView? = null
     var didNotifyError = false
     var didPublishDuration = false
+    var didRetryDecoder = false
+    var retryingError by mutableStateOf<PlaybackException?>(null)
     var hasRenderedFirstFrame by mutableStateOf(false)
     var isActuallyPlaying by mutableStateOf(false)
 
     fun reset() {
         didNotifyError = false
         didPublishDuration = false
+        didRetryDecoder = false
+        retryingError = null
         hasRenderedFirstFrame = false
         isActuallyPlaying = false
     }
@@ -439,7 +470,7 @@ private class FeedPreviewPlayerState(val presentation: PreviewPresentationTrace)
         if (playerView.player === player) return
         val section = if (player == null) MediaTraceSections.PREVIEW_SURFACE_DETACH else MediaTraceSections.PREVIEW_SURFACE_ATTACH
         traceMediaSection(section) { playerView.player = player }
-        if (player != null) presentation.onSurfaceAttached()
+        if (player != null) activation.presentation.onSurfaceAttached()
     }
 }
 

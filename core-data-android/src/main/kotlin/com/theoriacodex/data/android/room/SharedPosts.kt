@@ -3,10 +3,13 @@ package com.theoriacodex.data.android.room
 import com.theoriacodex.data.repository.mergeSparsePost
 import com.theoriacodex.data.storage.PostStorageCodec
 import com.theoriacodex.domain.model.Post
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 
 internal class SharedPosts(database: TheoriaRoomDatabase) {
     private val dao = database.codexLikesDao()
     private val journal = PostChangeJournal.of(database)
+    private val keptForUndo = keptForUndo(database)
 
     fun upsert(post: Post) {
         merge(post) { stored -> mergeSparsePost(stored, post) }
@@ -19,8 +22,12 @@ internal class SharedPosts(database: TheoriaRoomDatabase) {
         return dao.insertPost(PostEntity(post.id.source.id, post.id.sourcePostId, LocalPostPayloadCodec.encode(post))) != -1L
     }
 
+    fun keepForUndo(postIds: List<Pair<String, String>>) {
+        keptForUndo.addAll(postIds)
+    }
+
     fun releaseIfOrphaned(postIds: List<Pair<String, String>>) {
-        postIds.distinct().forEach { (source, sourcePostId) ->
+        postIds.distinct().filterNot(keptForUndo::contains).forEach { (source, sourcePostId) ->
             journal.record(source, sourcePostId)
             dao.deleteOrphanPost(source, sourcePostId)
         }
@@ -44,5 +51,12 @@ internal class SharedPosts(database: TheoriaRoomDatabase) {
             }
         }
         return false
+    }
+
+    private companion object {
+        private val kept = WeakHashMap<TheoriaRoomDatabase, MutableSet<Pair<String, String>>>()
+
+        fun keptForUndo(database: TheoriaRoomDatabase): MutableSet<Pair<String, String>> =
+            synchronized(kept) { kept.getOrPut(database) { ConcurrentHashMap.newKeySet() } }
     }
 }
