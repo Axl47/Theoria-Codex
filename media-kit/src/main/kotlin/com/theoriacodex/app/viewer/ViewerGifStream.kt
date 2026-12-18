@@ -71,29 +71,10 @@ internal suspend fun <T : Any> loadStreamedGif(
     show: (StreamedViewerGif?) -> Unit,
     display: ViewerGifRecord = ViewerGifRecord(start),
     decode: (ByteArray) -> T?,
-): ViewerGifDecoded<T>? = reportingFailedAttempt(start) { streamViewerGif(context, location, source, current, start, show, display, decode) }
-
-suspend fun loadLocalViewerGif(
-    context: Context,
-    location: String,
-    current: Flow<Boolean>,
-    start: MediaStart?,
-    display: ViewerGifRecord = ViewerGifRecord(start),
-    show: (StreamedViewerGif?) -> Unit,
-): ViewerGifDecoded<Movie>? {
-    val stream = withContext(Dispatchers.IO) { localViewerGifStream(context, location) } ?: return null
-    return reportingFailedAttempt(start) {
-        coroutineScope {
-            start?.attempt(stream.path)
-            streamDecoded(stream, current.stateIn(this), start, show, display, ::decodeViewerGifMovie).also { coroutineContext.cancelChildren() }
-        }
-    }
-}
-
-private suspend fun <T : Any> reportingFailedAttempt(start: MediaStart?, load: suspend () -> T?): T? {
-    var decoded: T? = null
+): ViewerGifDecoded<T>? {
+    var decoded: ViewerGifDecoded<T>? = null
     try {
-        decoded = load()
+        decoded = streamViewerGif(context, location, source, current, start, show, display, decode)
     } finally {
         if (decoded == null && currentCoroutineContext().isActive) start?.attemptFailed()
     }
@@ -307,6 +288,13 @@ internal suspend fun failWhenIdle(views: Flow<SpoolView>, idleTimeoutMs: Long, s
 
 internal suspend fun <T> openViewerGifStream(
     context: Context, source: SourceKey, location: String, role: AdmissionRole, block: suspend (ViewerGifStream) -> T,
-): T = openViewerGif(context, source, location, role) { lease -> block(ViewerGifStream(lease)) }
+): T = if (location.isRemoteGifLocation()) {
+    openViewerGif(context, source, location, role) { lease -> block(ViewerGifStream(lease)) }
+} else {
+    openLocalViewerGif(context, location, block)
+}
+
+private fun String.isRemoteGifLocation(): Boolean =
+    startsWith("http://", ignoreCase = true) || startsWith("https://", ignoreCase = true)
 
 private const val VIEWER_GIF_STREAM_IDLE_MS = 120_000L

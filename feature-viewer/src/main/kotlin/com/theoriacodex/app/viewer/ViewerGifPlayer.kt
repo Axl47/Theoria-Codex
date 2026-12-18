@@ -234,7 +234,7 @@ private fun rememberViewerGifFallback(
 }
 
 @Composable
-private fun ViewerGifMovie(
+internal fun ViewerGifMovie(
     decoded: ViewerGifDecoded<Movie>, display: ViewerGifRecord?, modifier: Modifier, mediaModifier: Modifier,
     controls: ViewerRendererControls, events: ViewerRendererEvents, onPainted: () -> Unit,
 ) {

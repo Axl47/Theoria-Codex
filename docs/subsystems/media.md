@@ -28,7 +28,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 3. `MediaSpool.open` attaches a lease. The entry's one transfer asks admission for a turn per chunk, writes a part file,
    and publishes the whole file under its final name.
 4. A Viewer GIF page plays from the growing file: `loadStreamedViewerGif` indexes arrived frames and `KotlinGifDecoder`
-   draws them; a saved or `content://` GIF plays the same way as one complete transfer (`loadLocalViewerGif`). A file
+   draws them; a saved or `content://` GIF plays the same way as one complete transfer (`openLocalViewerGif`). A file
    it rejects falls back to the platform Movie decoder, then to Coil.
 5. A video card or page leases a pooled player; `VideoPlaybackInfrastructure.bind` builds its source over the shared
    video cache (progressive web files only) and `videoHttpClient`, and claims the video for playback.
@@ -246,7 +246,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   `PlaybackClaim`, `videoHttpClient`, `AbandoningHttpDataSource`, `VideoHostConnections`, `usesSharedCache`,
   `StreamMediaSourceFactory`, `viewerPlayback`, `feedPreviewPlayback`, `VideoTransfers`, `InFlightVideoHead`,
   `ProgressiveVideoHttp`, `IdleChunkSession`, `requiresLazyMediaResolution`, `VideoConnectionWarmer`,
-  `FeedVideoLookahead`, `loadStreamedViewerGif`, `loadLocalViewerGif`, `PixivUgoiraClient`, `withUgoiraAuthRetry`, `copyArchiveForOffline`,
+  `FeedVideoLookahead`, `loadStreamedViewerGif`, `PixivUgoiraClient`, `withUgoiraAuthRetry`, `copyArchiveForOffline`,
   `checkUgoiraArchiveStructure`, `UgoiraZipIndex`, `viewerPageDecodeBounds`, `encodeUgoiraMp4`, `ViewerRegionImage`, `viewerSharpWindow`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/`: `DiagnosticLogStore`, `DiagnosticReporter`,
   `NetworkUsage`, `MediaStart`, `MediaStartListener`, `MediaTimingLog`, `MediaTimingEvent`, `SniffingDataSource`

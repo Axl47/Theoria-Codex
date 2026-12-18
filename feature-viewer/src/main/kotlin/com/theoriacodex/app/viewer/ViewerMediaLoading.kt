@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.net.toUri
 import com.theoriacodex.app.media.spool.isTrickledDownload
 import com.theoriacodex.app.diagnostics.MediaStart
+import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
@@ -55,13 +56,14 @@ internal suspend fun loadFirstGifMovie(
         val outcome = result.getOrNull()
         if (outcome is GifCandidate.Decoded) return outcome.movie
         val missed = outcome as? GifCandidate.Missed
-        if (missed?.rejected == true || result.exceptionOrNull()?.isTrickledDownload() == true) spent += location
-        val reason = missed?.reason ?: result.exceptionOrNull()?.javaClass?.simpleName ?: "unknown"
+        val failure = result.exceptionOrNull()
+        if (missed?.rejected == true || failure is GifDecodeException || failure?.isTrickledDownload() == true) spent += location
+        val reason = missed?.reason ?: failure?.javaClass?.simpleName ?: "unknown"
         Log.w(
             GIF_LOG_TAG,
             "GIF movie load failed for source=$sourceKey attempt=$attempt " +
                 "candidate=${index + 1}/${locations.size} at ${gifLocationLabel(location)}: $reason",
-            result.exceptionOrNull(),
+            failure,
         )
     }
     return null
@@ -77,16 +79,9 @@ private suspend fun loadGifMovie(
     display: ViewerGifRecord,
     show: (StreamedViewerGif?) -> Unit,
 ): GifCandidate = withContext(Dispatchers.IO) {
-    val decoded = if (location.isRemoteGifLocation()) {
-        loadStreamedViewerGif(context, location, sourceKey, current, start, display, show)
-    } else {
-        loadLocalViewerGif(context, location, current, start, display, show)
-    }
-    decoded?.let { GifCandidate.Decoded(it) } ?: GifCandidate.Missed("Movie decoder rejected the GIF", rejected = true)
+    loadStreamedViewerGif(context, location, sourceKey, current, start, display, show)
+        ?.let { GifCandidate.Decoded(it) } ?: GifCandidate.Missed("Movie decoder rejected the GIF", rejected = true)
 }
-
-private fun String.isRemoteGifLocation(): Boolean =
-    startsWith("http://", ignoreCase = true) || startsWith("https://", ignoreCase = true)
 
 internal fun gifLocationLabel(location: String): String {
     val uri = location.toUri()

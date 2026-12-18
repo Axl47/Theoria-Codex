@@ -119,7 +119,7 @@ internal fun readViewerGifWithinLimitsOrNull(file: File): ByteArray? =
         null
     }
 
-private fun gifTooLarge(size: Long) = GifDecodeException(Reason.LIMIT_EXCEEDED, "GIF of $size bytes exceeds $MAX_VIEWER_GIF_BYTES bytes")
+internal fun gifTooLarge(size: Long) = GifDecodeException(Reason.LIMIT_EXCEEDED, "GIF of $size bytes exceeds $MAX_VIEWER_GIF_BYTES bytes")
 
 private val spools = linkedMapOf<File, MediaSpool>()
 const val MAX_VIEWER_GIF_BYTES = 64L * 1024L * 1024L
