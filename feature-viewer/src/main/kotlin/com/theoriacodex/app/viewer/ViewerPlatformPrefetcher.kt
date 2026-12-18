@@ -7,6 +7,8 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Precision
 import com.theoriacodex.app.media.MediaRequestFactory
+import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaState
@@ -16,16 +18,14 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.VideoQuality
 import java.io.File
 import kotlin.math.abs
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import com.theoriacodex.app.media.admission.AdmissionRole
-import com.theoriacodex.app.media.admission.MediaAdmission
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 fun viewerMediaPrefetcher(
     context: Context,

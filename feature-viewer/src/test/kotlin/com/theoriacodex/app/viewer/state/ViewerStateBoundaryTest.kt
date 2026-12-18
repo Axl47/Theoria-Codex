@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer.state
 
-import com.theoriacodex.app.viewer.viewerGifLocations
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.Post
@@ -58,14 +57,12 @@ class ViewerStateBoundaryTest {
     }
 
     @Test
-    fun `prefetch warms the location the page reads first, normalised as the GIF player and the image renderer read it (ADR 0170)`() {
-        fun gelbooru(ref: ImageRef) = post("g", listOf(ref)).copy(id = PostId(SourceKey.GELBOORU, "g"))
-        val gif = ImageRef(url = "http://img3.gelbooru.com/images/a.gif", localPath = null, mime = "image/gif", isAnimated = true)
-        val still = gif.copy(url = "http://img3.gelbooru.com/images/a.jpg", mime = "image/jpeg", isAnimated = false)
-        assertEquals("https://img3.gelbooru.com/images/a.gif", gif.toViewerMediaState(gelbooru(gif), 0).displayLocation)
-        assertEquals(viewerGifLocations(gelbooru(gif), gif).first(), gif.toViewerMediaState(gelbooru(gif), 0).displayLocation)
-        assertEquals("https://img3.gelbooru.com/images/a.jpg", still.toViewerMediaState(gelbooru(still), 0).displayLocation)
-        assertNull(ref("video/mp4", "v.mp4").let { it.toViewerMediaState(post("v", listOf(it)), 0).displayLocation })
+    fun `prefetch warms the location the page reads first, skipping a rendition the page's candidate rule drops (ADR 0170)`() {
+        fun firstLocation(ref: ImageRef) = post("p", listOf(ref)).toViewerPageState(0, ViewerResolutionState()).media.single().displayLocation
+        val rendition = listOf("https://media.example/sample?id=1")
+        assertEquals("https://media.example/a.jpg", firstLocation(ImageRef("https://media.example/a.jpg", null, null, progressiveUrls = rendition)))
+        assertEquals("https://media.example/a.gif", firstLocation(ImageRef("https://media.example/a.gif", null, null, progressiveUrls = rendition)))
+        assertNull(firstLocation(ref("video/mp4", "v.mp4")))
     }
 
     @Test
