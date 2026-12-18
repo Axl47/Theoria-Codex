@@ -35,8 +35,6 @@ import com.theoriacodex.app.viewer.state.ViewerEpisodeChoice
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerPageState
-import com.theoriacodex.app.viewer.state.ViewerReadSpread
-import com.theoriacodex.app.viewer.state.readThroughIndex
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerResolutionState
 import com.theoriacodex.app.viewer.state.loadingChapterPages
@@ -475,21 +473,7 @@ private fun ViewerPostPageEffects(
             screen.pendingMediaJumpByPost.remove(post.id)
         }
     }
-    val paintedEnd = units.paintedEnd(pageState, selectedMediaIndex)
-    LaunchedEffect(
-        mediaPagerState.settledPage, currentPostIndex, selectedMediaIndex.takeIf { isCurrentPost }, pageState.pendingMediaIndex, swipe.dragging, swipe.settling, units,
-        paintedEnd, pageState.readThroughIndex,
-    ) {
-        if (swipeActive || pageState.pendingMediaIndex != null || mediaPagerState.settledPage >= units.count) return@LaunchedEffect
-        if (!isCurrentPost || mediaPagerState.settledPage != units.unitOf(selectedMediaIndex)) return@LaunchedEffect
-        val session = frame.uiState.session
-        if (session != null && paintedEnd > pageState.readThroughIndex) {
-            onAction(ViewerAction.SpreadRead(session, post.id, ViewerReadSpread(selectedMediaIndex, paintedEnd)))
-        } else {
-            onVisibleMediaChanged?.invoke(post, pageState.readThroughIndex + 1, null)
-        }
-        if (postPage == postPagerState.currentPage) controls.markPassiveInteraction()
-    }
+    ViewerReadReport(postPage, pageState, units, mediaPagerState, frame, postPagerState, controls, swipe, onAction, onVisibleMediaChanged)
 }
 
 private suspend fun jumpToPendingMedia(
