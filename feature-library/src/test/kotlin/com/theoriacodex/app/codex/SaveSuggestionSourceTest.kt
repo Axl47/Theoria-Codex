@@ -16,13 +16,17 @@ import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -111,6 +115,32 @@ class SaveSuggestionSourceTest {
             }
             if (settled == null) assertEquals("step $step", expected, shown.mapValues { (_, latest) -> latest.value })
         }
+    }
+
+    @Test fun `a warmed source answers the first open from memory, with no Library read left to wait for (ADR 0301)`() = runTest {
+        val stored = InMemoryCodexRepository()
+        var closed = false
+        fun <T> gated(flow: Flow<T>): Flow<T> = flow {
+            if (closed) awaitCancellation()
+            emitAll(flow)
+        }
+        val codices = object : CodexRepository by stored {
+            override fun observeCodices() = gated(stored.observeCodices())
+            override fun observeLibrarySnapshot(scope: LibraryScope) = gated(stored.observeLibrarySnapshot(scope))
+        }
+        stored.ensureCodex("cats", "Cats")
+        stored.addItem("cats", testPost(sourcePostId = "cat", canonicalTags = listOf("cat")))
+        val source = suggestions(codices, backgroundScope)
+
+        source.warm()
+        advanceTimeBy(10_000)
+        runCurrent()
+        closed = true
+        val first = withContext(Dispatchers.Default) {
+            withTimeoutOrNull(5_000) { source.observe(testPost(sourcePostId = "incoming", canonicalTags = listOf("cat")), null, 2).first() }
+        }
+
+        assertEquals(listOf("Cats"), first?.targets?.map { it.name })
     }
 
     private suspend fun scanned(codices: CodexRepository, ids: List<String>, profileId: String, posts: List<Post>): Map<Post, Shown> {
