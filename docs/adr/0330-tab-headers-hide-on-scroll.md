@@ -1,4 +1,4 @@
-# 0218. Tab headers hide on scroll by shifting the content
+# 0330. Tab headers hide on scroll by shifting the content
 
 Status: Accepted
 
@@ -73,18 +73,18 @@ is why it was left out.
 
 ## Guarded by
 
-- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `scrolling down hides the header with the finger and stops at its height (ADR 0218)`
-- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `any scroll up reveals before the list moves (ADR 0218)`
-- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `release settles toward the last direction but never hides at the top (ADR 0218)`
-- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `the lowest hideable sets the range and an inactive chrome never hides (ADR 0218)`
-- `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesTabScreenTest.kt`: `scrollingDownHidesTheViewSwitchUntilAnyScrollUpWhileSearchAndSettingsStayPinned_adr_0218`
-- `app/src/androidTest/java/com/theoriacodex/app/journeys/HeaderHidesOnScrollJourneyTest.kt`: `theLibraryHeaderLeavesOnScrollDownAndReturnsOnScrollUpAndAfterATabSwitchWhileTabsStay_adr_0218`
-- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `at the top a downward scroll goes to the list and pull to refresh, never the header (ADR 0218)`
-- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `a focused header control keeps the header shown (ADR 0218)`
-- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `a list that fits only once the header hides keeps it hidden at its end (ADR 0218)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/library/LibraryHeaderScrollTest.kt`: `a short section that fits once the header hides keeps its last row in view at the end (ADR 0218)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/library/LibraryHeaderScrollTest.kt`: `a section that shrinks to fit under the shown header brings a hidden header back (ADR 0218)`
-- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `a list that fits even with the header shown is at its top, so a hidden header returns (ADR 0218)`
-- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `a hideable is off screen only once the shift covers it, and never while focused or inactive (ADR 0218)`
-- `feature-library/src/test/kotlin/com/theoriacodex/app/library/LibraryHeaderScrollTest.kt`: `a hidden header leaves the accessibility tree and returns with its controls (ADR 0218)`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `scrolling down hides the header with the finger and stops at its height (ADR 0330)`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `any scroll up reveals before the list moves (ADR 0330)`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `release settles toward the last direction but never hides at the top (ADR 0330)`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `the lowest hideable sets the range and an inactive chrome never hides (ADR 0330)`
+- `feature-series/src/test/kotlin/com/theoriacodex/app/series/SeriesTabScreenTest.kt`: `scrollingDownHidesTheViewSwitchUntilAnyScrollUpWhileSearchAndSettingsStayPinned_adr_0330`
+- `app/src/androidTest/java/com/theoriacodex/app/journeys/HeaderHidesOnScrollJourneyTest.kt`: `theLibraryHeaderLeavesOnScrollDownAndReturnsOnScrollUpAndAfterATabSwitchWhileTabsStay_adr_0330`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `at the top a downward scroll goes to the list and pull to refresh, never the header (ADR 0330)`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `a focused header control keeps the header shown (ADR 0330)`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `a list that fits only once the header hides keeps it hidden at its end (ADR 0330)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/library/LibraryHeaderScrollTest.kt`: `a short section that fits once the header hides keeps its last row in view at the end (ADR 0330)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/library/LibraryHeaderScrollTest.kt`: `a section that shrinks to fit under the shown header brings a hidden header back (ADR 0330)`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `a list that fits even with the header shown is at its top, so a hidden header returns (ADR 0330)`
+- `ui-kit/src/test/kotlin/com/theoriacodex/app/ui/components/ScrollChromeStateTest.kt`: `a hideable is off screen only once the shift covers it, and never while focused or inactive (ADR 0330)`
+- `feature-library/src/test/kotlin/com/theoriacodex/app/library/LibraryHeaderScrollTest.kt`: `a hidden header leaves the accessibility tree and returns with its controls (ADR 0330)`
 - Left to prose: that a list's viewport equals its visible area is a layout property, covered by the Library journey reaching its header and lists on a device rather than by a host test.

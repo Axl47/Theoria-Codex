@@ -63,7 +63,7 @@ class SoleJobTest {
         parent.cancel()
     }
 
-    @Test fun `a replacing launch from inside the running job before it first suspends cancels that job, and only the newest finishes (ADR 0241)`() = runTest {
+    @Test fun `a replacing launch from inside the running job before it first suspends cancels that job, and only the newest finishes (ADR 0334)`() = runTest {
         val sole = SoleJob(CoroutineScope(coroutineContext + UnconfinedTestDispatcher(testScheduler)))
         val gate = CompletableDeferred<Unit>()
         val finished = mutableListOf<Int>()
@@ -143,7 +143,7 @@ class SoleJobTest {
         parent.cancel()
     }
 
-    @Test fun `an undispatched recorded launch records its job before its body runs, in place (ADR 0241)`() = runTest {
+    @Test fun `an undispatched recorded launch records its job before its body runs, in place (ADR 0334)`() = runTest {
         val scope = CoroutineScope(coroutineContext + StandardTestDispatcher(testScheduler))
         var recorded: Job? = null
         var seen: Job? = null

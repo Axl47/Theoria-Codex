@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertTextEquals
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.Post
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -41,6 +43,19 @@ class CodexDetailHeaderTest {
                 {}, {}, {}, {},
             )
         }
+    }
+
+    @Test fun `a Likes Codex title cannot be renamed, since its name follows the profile`() {
+        compose.setContent {
+            MaterialTheme {
+                CodexEditableHeader(
+                    ProfileLibraryIds.likes("profile-alt"), "Likes (Alt)", emptyList(), emptyList(), false, CodexEditSelection(),
+                    CodexHeaderActions(onRename = { renames += it }, onOpenActions = null, onTopUpOffline = null),
+                    {}, {}, {}, {},
+                )
+            }
+        }
+        compose.onNodeWithText("Likes (Alt)").assertHasNoClickAction()
     }
 
     @Test fun `leaving the field commits a changed name once`() {

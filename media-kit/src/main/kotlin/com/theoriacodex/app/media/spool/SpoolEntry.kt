@@ -111,7 +111,7 @@ internal class SpoolRestartedException : IOException("The file changed while it 
 internal sealed class SpoolFailure(message: String, cause: Throwable? = null) : IOException(message, cause) {
     class Http(val code: Int) : SpoolFailure("The media host answered HTTP $code")
 
-    class TooLarge(val maxBytes: Long) : SpoolFailure("Media exceeds its $maxBytes-byte limit")
+    class TooLarge(maxBytes: Long) : SpoolFailure("Media exceeds its $maxBytes-byte limit")
 
     class Transport(cause: IOException) : SpoolFailure(cause.message ?: "The media download failed", cause)
 

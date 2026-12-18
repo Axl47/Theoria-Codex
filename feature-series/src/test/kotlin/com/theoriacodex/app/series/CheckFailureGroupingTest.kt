@@ -8,7 +8,7 @@ import org.junit.Test
 
 class CheckFailureGroupingTest {
     @Test
-    fun failuresGroupBySourceThenReasonAndDropSeriesNoLongerFollowed_adr_0220() {
+    fun failuresGroupBySourceThenReasonAndDropSeriesNoLongerFollowed_adr_0331() {
         val unreachable = failure("/a")
         val parse = failure("/b", reason = SourceFailureReason.PARSE)
         val slow = failure("/c", reason = SourceFailureReason.TIMED_OUT)
