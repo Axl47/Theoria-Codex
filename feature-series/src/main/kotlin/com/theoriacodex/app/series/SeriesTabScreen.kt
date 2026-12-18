@@ -356,7 +356,7 @@ private fun GlobalSearchBody(
 }
 
 @Composable
-internal fun ReportSeriesDrawn() = ReportLaunchContent(TopLevelDestination.Series)
+internal fun ReportSeriesDrawn(drawn: Boolean = true) = ReportLaunchContent(TopLevelDestination.Series, drawn)
 
 @Composable
 internal fun KindFilter(chosen: SeriesKind?, onChoose: (SeriesKind?) -> Unit, modifier: Modifier = Modifier, spacing: Dp = 8.dp) {

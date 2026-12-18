@@ -81,7 +81,7 @@ internal fun FollowingBody(
     ScrollToTopOnSortChange(content.library.sort.takeIf { content.following != null }, grid)
     OffScreenFailuresNotice(checkRun, failed, grid, failureTools.snackbar)
     Column(Modifier.fillMaxSize()) {
-        if (content.following != null) ReportSeriesDrawn()
+        ReportSeriesDrawn(drawn = content.following != null)
         if (content.followsAny) {
             FollowingControls(
                 content,
