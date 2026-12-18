@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+import select
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,10 @@ def _wait_for_file(path: pathlib.Path, timeout_seconds: float = 30.0) -> bool:
             return True
         time.sleep(0.02)
     return path.is_file()
+
+
+def _first_stderr_line(proc: subprocess.Popen[str], timeout_seconds: float = 30.0) -> str:
+    return proc.stderr.readline() if select.select([proc.stderr], [], [], timeout_seconds)[0] else ""
 
 
 class CheckSlotTest(unittest.TestCase):
@@ -74,7 +79,7 @@ class CheckSlotTest(unittest.TestCase):
         self.assertEqual({"1", "2"}, {ready1.read_text().strip(), ready2.read_text().strip()})
 
         third, ready3 = self._spawn("r3", slots=2)
-        announced = third.stderr.readline()
+        announced = _first_stderr_line(third)
         self.assertIn("Waiting for a local check slot (limit: 2;", announced)
         self.assertIn("THEORIA_CHECK_SLOTS=0", announced)
         self.assertFalse(ready3.exists(), "Third holder should wait while both slots are held")
@@ -94,7 +99,7 @@ class CheckSlotTest(unittest.TestCase):
         self.assertTrue(_wait_for_file(ready1))
 
         waiting, ready2 = self._spawn("r2", slots=1)
-        self.assertIn("Waiting for a local check slot", waiting.stderr.readline())
+        self.assertIn("Waiting for a local check slot", _first_stderr_line(waiting))
         self.assertFalse(ready2.exists())
 
         waiting.terminate()
