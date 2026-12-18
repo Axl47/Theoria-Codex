@@ -118,7 +118,6 @@ class Rule34GenSourceAdapterTest {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 }

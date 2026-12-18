@@ -163,7 +163,7 @@ class GroupedSearchPagingTest {
 
     private fun groupedQuery(sort: SortMode = SortMode.NEWEST) = Query(
         mode = QueryMode.Unified,
-        includeTerms = emptyList(), excludeTerms = emptyList(), sort = sort, dateRange = null, minScore = null,
+        includeTerms = emptyList(), excludeTerms = emptyList(), sort = sort, dateRange = null,
     ).withIncludeTermGroups(
         listOf(
             SearchTermGroup.single(SearchTerm("forest")),

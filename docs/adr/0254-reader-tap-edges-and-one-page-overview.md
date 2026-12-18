@@ -15,7 +15,7 @@ Reading a series chapter in paged mode needed a swipe for every page (#317). A t
 
 ## Consequences
 
-Reading with the controls hidden turns by tap; with them shown the first tap only hides them, so the first turn after a toggle costs one more tap. A tap turn lands a double-tap timeout after the lift. Two-page spreads, if added, must route through the same `turn` and spot tracking. Revisiting the edge width means `viewerGestureColumn`, which the seek and level gestures share. Chapter cards and missing-chapter numbers (#296) were cut from this change after review and remain open.
+Reading with the controls hidden turns by tap; with them shown the first tap only hides them, so the first turn after a toggle costs one more tap. A tap turn lands a double-tap timeout after the lift. Two-page spreads, if added, must route through the same `turn` and spot tracking. Revisiting the edge width means `viewerGestureColumn`, which the seek and level gestures share. The page between chapters and its missing-chapter numbers are [0312](0312-a-transition-page-ends-each-chapter.md).
 
 ## Applies to
 

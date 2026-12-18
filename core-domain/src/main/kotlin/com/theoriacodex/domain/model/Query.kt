@@ -87,21 +87,12 @@ data class SearchTermGroup(
     }
 }
 
-@RequiresOptIn(
-    message = "minScore is a retired filter that only query stores and the query hash read.",
-    level = RequiresOptIn.Level.ERROR,
-)
-@Retention(AnnotationRetention.BINARY)
-@Target(AnnotationTarget.PROPERTY)
-annotation class RetiredQueryField
-
 data class Query(
     val mode: QueryMode,
     val includeTermGroups: List<SearchTermGroup>,
     val excludeTerms: List<SearchTerm>,
     val sort: SortMode,
     val dateRange: DateRange?,
-    @RetiredQueryField val minScore: Int?,
     val media: MediaFilter = MediaFilter.ANY,
 ) {
     val includeTerms: List<SearchTerm> = includeTermGroups.flatMap(SearchTermGroup::terms)
@@ -110,12 +101,12 @@ data class Query(
     val excludeTags: List<String> get() = excludeTerms.map(SearchTerm::value)
 
     constructor(mode: QueryMode, includeTerms: Iterable<SearchTerm>, excludeTerms: List<SearchTerm>,
-        sort: SortMode, dateRange: DateRange?, minScore: Int?, includeTermGroups: List<SearchTermGroup>? = null) :
-        this(mode, canonicalIncludeGroups(includeTerms.toList(), includeTermGroups), excludeTerms, sort, dateRange, minScore)
+        sort: SortMode, dateRange: DateRange?, includeTermGroups: List<SearchTermGroup>? = null) :
+        this(mode, canonicalIncludeGroups(includeTerms.toList(), includeTermGroups), excludeTerms, sort, dateRange)
 
     constructor(mode: QueryMode, includeTags: Iterable<String>, excludeTags: Iterable<String>,
-        sort: SortMode, dateRange: DateRange?, minScore: Int?) :
-        this(mode, includeTags.asGeneralSearchTerms(), excludeTags.asGeneralSearchTerms(), sort, dateRange, minScore)
+        sort: SortMode, dateRange: DateRange?) :
+        this(mode, includeTags.asGeneralSearchTerms(), excludeTags.asGeneralSearchTerms(), sort, dateRange)
 
     fun portableTermsForUnified(): Query = if (mode == QueryMode.Unified) normalizedForMode(mode).query else this
     fun withIncludeTermGroups(groups: List<SearchTermGroup>): Query = copy(includeTermGroups = groups)
@@ -128,7 +119,6 @@ data class Query(
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 }
