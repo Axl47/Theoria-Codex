@@ -217,24 +217,25 @@ private fun ViewerPostPage(
     }
     val postMedia = pageState.media
     val knownDurationMs by remember(post, host.durations) { host.durations.observe(post) }.collectAsStateWithLifecycle(null)
-    val plan = config.mediaPagerPlan(pageState, postPage, frame, screen)
-    val initialMediaPage = plan.restingPage
-    val mediaPagerState = rememberMediaPager(screen, post.id, plan)
-    ViewerPostPageEffects(postPage, post, pageState, postMedia.size, initialMediaPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
+    val units = remember(pageState.media.size) { unitsOf(pageState) }
+    val plan = config.mediaPagerPlan(pageState, units, postPage, frame, screen)
+    val mediaPagerState = rememberMediaPager(screen, post.id, units, plan)
+    ViewerPostPageEffects(postPage, post, pageState, units, plan.restingPage, mediaPagerState, frame, postPagerState, screen, controls, swipe, host.onAction, host.onVisibleMediaChanged)
     val pageTurn = rememberViewerPageTurn(config.readingModeOf(pageState, frame.uiState.series), postMedia.size, frame, swipe)
     HorizontalPager(
         state = mediaPagerState,
         userScrollEnabled = false,
         reverseLayout = pageTurn.mode.reversed,
         modifier = Modifier.fillMaxSize(),
-    ) { mediaPage ->
+    ) { unit ->
+        val mediaPage = units.leadOf(unit)
         if (mediaPage >= postMedia.size) return@HorizontalPager ViewerChapterCardPage(
             postPage, mediaPage, frame, controls, dismissDrag, readReturnProgress, levelControls, host.onAction, pageTurn,
         )
         val media = postMedia[mediaPage].ref
         val loadGeneration = pageState.media.getOrNull(mediaPage)?.loadGeneration ?: 0L
         val key = ViewerMediaKey(post.id, mediaPage)
-        val active = postPage == frame.navigation.currentIndex && mediaPage == frame.selection.mediaIndex &&
+        val active = postPage == frame.navigation.currentIndex && unit == units.unitOf(frame.selection.mediaIndex) &&
             !controls.showsChapterCard(frame)
         ViewerMediaPage(
             post = post,
@@ -243,7 +244,7 @@ private fun ViewerPostPage(
             dismissDrag = dismissDrag.takeIf { active },
             mediaIndex = mediaPage,
             controls = viewerRendererControls(
-                frame, key, active, swipe.loadTarget == ViewerHorizontalSwipeTarget(postPage, mediaPage), loadGeneration,
+                frame, key, active, swipe.loadTarget?.let { it.postIndex == postPage && units.unitOf(it.mediaIndex) == unit } == true, loadGeneration,
                 expectedDurationMs = knownDurationMs?.takeIf { carriesPostDuration(post, media) },
             ),
             events = host.rememberPageEvents(frame, key, loadGeneration, controls, post, media),
@@ -270,11 +271,15 @@ private fun ViewerPostPage(
 }
 
 @Composable
-private fun rememberMediaPager(screen: ViewerScreenState, postId: PostId, plan: ViewerMediaPagerPlan): PagerState {
-    val state = rememberPagerState(initialPage = screen.pendingMediaJumpByPost[postId] ?: plan.restingPage, pageCount = { plan.pageCount })
-    DisposableEffect(postId, state) {
-        screen.mediaPagers[postId] = state
-        onDispose { if (screen.mediaPagers[postId] === state) screen.mediaPagers.remove(postId) }
+private fun rememberMediaPager(screen: ViewerScreenState, postId: PostId, units: ViewerUnits, plan: ViewerMediaPagerPlan): PagerState {
+    val state = rememberPagerState(
+        initialPage = screen.pendingMediaJumpByPost[postId]?.let(units::unitOf) ?: plan.restingPage,
+        pageCount = { plan.pageCount },
+    )
+    DisposableEffect(postId, state, units) {
+        val shown = ViewerMediaPager(state, units)
+        screen.mediaPagers[postId] = shown
+        onDispose { if (screen.mediaPagers[postId] === shown) screen.mediaPagers.remove(postId) }
     }
     return state
 }
@@ -416,8 +421,8 @@ private fun ViewerPostPageEffects(
     postPage: Int,
     post: Post,
     pageState: ViewerPageState,
-    mediaCount: Int,
-    initialMediaPage: Int,
+    units: ViewerUnits,
+    restingUnit: Int,
     mediaPagerState: PagerState,
     frame: ViewerFrame,
     postPagerState: PagerState,
@@ -429,23 +434,26 @@ private fun ViewerPostPageEffects(
 ) {
     val currentPostIndex = frame.navigation.currentIndex
     val selectedMediaIndex = frame.selection.mediaIndex
+    val mediaCount = pageState.media.size
     val isCurrentPost = postPage == currentPostIndex
     val swipeActive = swipe.settling || swipe.dragging
-    LaunchedEffect(initialMediaPage, mediaCount, mediaPagerState.pageCount, swipeActive) {
-        if (!swipeActive && mediaPagerState.currentPage != initialMediaPage) {
-            mediaPagerState.scrollToPage(initialMediaPage)
+    LaunchedEffect(restingUnit, units, mediaPagerState.pageCount, swipeActive) {
+        if (!swipeActive && mediaPagerState.currentPage != restingUnit) {
+            mediaPagerState.scrollToPage(restingUnit)
         }
     }
     val pendingMediaJump = screen.pendingMediaJumpByPost[post.id]
-    LaunchedEffect(pendingMediaJump, mediaCount, pageState.pendingMediaIndex) {
+    LaunchedEffect(pendingMediaJump, units, pageState.pendingMediaIndex) {
         if (pendingMediaJump != null && pageState.pendingMediaIndex == null) {
-            jumpToPendingMedia(pendingMediaJump, mediaCount, mediaPagerState, isCurrentPost, selectedMediaIndex, onAction)
+            jumpToPendingMedia(pendingMediaJump, mediaCount, units, mediaPagerState, isCurrentPost, selectedMediaIndex, onAction)
             screen.pendingMediaJumpByPost.remove(post.id)
         }
     }
-    LaunchedEffect(mediaPagerState.settledPage, currentPostIndex, pageState.pendingMediaIndex, swipe.dragging, swipe.settling, mediaCount) {
-        if (swipeActive || pageState.pendingMediaIndex != null || mediaPagerState.settledPage >= mediaCount) return@LaunchedEffect
-        reportSettledMedia(isCurrentPost, mediaPagerState.settledPage, selectedMediaIndex, post, onAction, onVisibleMediaChanged)
+    LaunchedEffect(
+        mediaPagerState.settledPage, currentPostIndex, selectedMediaIndex.takeIf { isCurrentPost }, pageState.pendingMediaIndex, swipe.dragging, swipe.settling, units,
+    ) {
+        if (swipeActive || pageState.pendingMediaIndex != null || mediaPagerState.settledPage >= units.count) return@LaunchedEffect
+        if (isCurrentPost) reportSettledUnit(mediaPagerState.settledPage, units, selectedMediaIndex, post, onVisibleMediaChanged)
         if (postPage == postPagerState.currentPage) controls.markPassiveInteraction()
     }
 }
@@ -453,27 +461,26 @@ private fun ViewerPostPageEffects(
 private suspend fun jumpToPendingMedia(
     pendingMediaJump: Int,
     mediaCount: Int,
+    units: ViewerUnits,
     mediaPagerState: PagerState,
     isCurrentPost: Boolean,
     selectedMediaIndex: Int,
     onAction: (ViewerAction) -> Unit,
 ) {
-    val targetPage = pendingMediaJump.coerceIn(0, mediaPagerState.pageCount - 1)
-    mediaPagerState.scrollToPage(targetPage)
-    if (isCurrentPost && targetPage < mediaCount && selectedMediaIndex != targetPage) onAction(ViewerAction.SelectMedia(targetPage))
+    val hasCard = mediaPagerState.pageCount > units.count
+    val target = pendingMediaJump.coerceIn(0, if (hasCard) mediaCount else mediaCount - 1)
+    mediaPagerState.scrollToPage(units.unitOf(target))
+    if (isCurrentPost && target < mediaCount && selectedMediaIndex != target) onAction(ViewerAction.SelectMedia(target))
 }
 
-private fun reportSettledMedia(
-    isCurrentPost: Boolean,
-    settledPage: Int,
+private fun reportSettledUnit(
+    settledUnit: Int,
+    units: ViewerUnits,
     selectedMediaIndex: Int,
     post: Post,
-    onAction: (ViewerAction) -> Unit,
     onVisibleMediaChanged: ((Post, Int, Float?) -> Unit)?,
 ) {
-    if (!isCurrentPost) return
-    if (settledPage != selectedMediaIndex) onAction(ViewerAction.SelectMedia(settledPage))
-    onVisibleMediaChanged?.invoke(post, settledPage + 1, null)
+    if (settledUnit == units.unitOf(selectedMediaIndex)) onVisibleMediaChanged?.invoke(post, selectedMediaIndex + 1, null)
 }
 
 private val restingReturnProgress = { 0f }

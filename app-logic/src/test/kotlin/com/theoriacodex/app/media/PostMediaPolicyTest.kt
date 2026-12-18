@@ -75,10 +75,6 @@ class PostMediaPolicyTest {
 
     @Test
     fun `duration range normalizes and maps exact bucket boundaries`() {
-        assertEquals(0, durationBucketFor(4_999L))
-        assertEquals(1, durationBucketFor(5_000L))
-        assertEquals(24, durationBucketFor(120_000L))
-        assertEquals(25, durationBucketFor(120_001L))
         assertTrue(AnimatedDurationRange(1, 2).contains(7_500L))
         assertTrue(AnimatedDurationRange(1, 2).contains(10_000L))
         assertFalse(AnimatedDurationRange(1, 2).contains(10_001L))

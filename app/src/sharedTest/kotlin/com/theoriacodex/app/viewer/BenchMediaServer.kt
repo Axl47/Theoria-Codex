@@ -153,6 +153,7 @@ internal class BenchMediaServer(
             append("Content-Type: ${contentType(file.name)}\r\n")
             append("Content-Length: $length\r\n")
             if (ranges) append("Accept-Ranges: bytes\r\n")
+            append("ETag: \"${file.length()}-${file.lastModified()}\"\r\n")
             if (videoHost == VideoHost.NONE_ENCODING) {
                 affected += path
                 append("Content-Encoding: none\r\n")

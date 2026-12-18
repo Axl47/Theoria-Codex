@@ -56,8 +56,6 @@ class BrowserState internal constructor(val url: String, private val create: (Br
     var host by mutableStateOf(hostOf(url))
         internal set
 
-    val userAgent: String? get() = webView?.settings?.userAgentString
-
     internal fun open() {
         webView = runCatching { create(this) }.getOrNull()
         available = webView != null

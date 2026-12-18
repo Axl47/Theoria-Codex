@@ -26,12 +26,7 @@ class MediaDurationStateTest {
             DurationAcquisitionPlan.AskProvider,
             planDurationAcquisition(facts(hasProviderDurationResolver = true)),
         )
-        assertEquals(
-            DurationAcquisitionPlan.Unsupported(
-                MediaDurationUnsupportedReason.NO_AUTHORITATIVE_MEDIA,
-            ),
-            planDurationAcquisition(facts()),
-        )
+        assertEquals(DurationAcquisitionPlan.Unsupported, planDurationAcquisition(facts()))
     }
 
     @Test

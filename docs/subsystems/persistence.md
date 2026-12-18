@@ -114,8 +114,8 @@ read back, recovered and carried between installs.
 - `AtomicJsonFileStore` syncs each temporary file before the rename replaces the live one, then syncs the directory
   where the filesystem allows; only an intent (`AtomicJsonFileStore.writeIntent`) requires that directory sync, so
   only an intent's rename is promised to survive a power loss. [0032](../adr/0032-datastore-open-and-recovery.md)
-- A DataStore opens and closes only through `withDataStoreScope` or `newDataStoreScope`, and closing waits until
-  DataStore has released the file. [0032](../adr/0032-datastore-open-and-recovery.md)
+- `AsynchronousStore.close` returns once DataStore released the file, and a store opened on a file still releasing
+  waits up to `DATASTORE_CLOSE_TIMEOUT`. [0335](../adr/0335-datastores-own-their-lifetime.md)
 - Reading positions and gallery reading modes refuse any version but 1 and skip one unreadable entry; a cached first
   page is disposable and dropped whole when its file or shape does not match. [0021](../adr/0021-local-state-files.md)
 - Repositories keep their rules over a `StateCell`, so in-memory fakes and durable stores run one code path, and
@@ -177,8 +177,7 @@ read back, recovered and carried between installs.
 - `ApplicationDataReadiness` lives for the process: it does no work until started, every caller shares one attempt,
   and a failed attempt runs again only on Retry.
 - DataStore transforms run on the IO dispatcher (`updateDataInBackground`) and still obey the caller's cancellation.
-- The application scope hosts the app's stores and is never closed. Any other container gives its stores a
-  `newDataStoreScope` and closes it after its other work stops, waiting at most `DATASTORE_CLOSE_TIMEOUT`.
+- The application scope parents the app's stores and is never closed; any other owner closes the stores it opens.
 - Each write-behind cell runs its reads, updates and flushes on its own single-threaded queue off the main thread,
   and its updates cannot be cancelled.
 - The Viewer records a visible post under one lock without cancellation, and the activity-stop flush waits for that
@@ -223,9 +222,10 @@ read back, recovered and carried between installs.
 - `core-data-android/src/sharedTest/kotlin/com/theoriacodex/data/android/room/`: `RoomUpgradeScenario`
 - `core-data/src/main/kotlin/com/theoriacodex/data/storage/`: `ApplicationDataReadiness`, `JsonDataStore.awaitReady`,
   `whenOpened`, `UnsupportedStoreSchemaException`, `FileStoreRecoveryRegistry`, `setAsideCorruptFile`,
-  `AtomicJsonFileStore.writeIntent`, `updateDataInBackground`, `withDataStoreScope`, `newDataStoreScope`,
-  `DATASTORE_CLOSE_TIMEOUT`, `DurableJson`, `decodeEachOrSkip`, `PostStorageRecord`, `QueryStorageRecord`,
-  `RecentSearchPayloadRecord`, `StateCell.updateReturning`, `FileStateCell`, `WriteBehind.flushAll`, `writeBehind`
+  `AtomicJsonFileStore.writeIntent`, `updateDataInBackground`, `withDataStoreScope`, `FileLeases`,
+  `AsynchronousStore.close`, `DATASTORE_CLOSE_TIMEOUT`, `DurableJson`, `decodeEachOrSkip`, `PostStorageRecord`,
+  `QueryStorageRecord`, `RecentSearchPayloadRecord`, `StateCell.updateReturning`, `FileStateCell`,
+  `WriteBehind.flushAll`, `writeBehind`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `ProfileBackupService.recoverPendingRestore`,
   `ProfileBackupCodec`, `ProfileBackupStore.merge`, `validateBackupSeries`, `ReadOnlyProfileBackupFiles`,
   `ProfileDeletionService.recoverPendingDeletion`, `ProfileLibraryWriteGuard.reinstate`, `statisticsOwner`,

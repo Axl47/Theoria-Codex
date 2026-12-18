@@ -57,6 +57,7 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             golden("kotlinx-video.json") to videoManifest(),
             golden("kotlinx-labelled.json") to labelledManifest(),
             golden("kotlinx-stand-in.json") to standInManifest(),
+            golden("kotlinx-series-tag.json") to seriesTagManifest(),
             golden("kotlinx-animated-cover.json") to animatedCoverManifest(),
         )
     }
@@ -72,6 +73,19 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             ),
         )
         return OfflineManifest(3, gallery, gallery, listOf("codex:a"), emptyList())
+    }
+
+    private fun seriesTagManifest(): OfflineManifest {
+        val post = PostStorageCodec.encode(
+            Post(
+                id = PostId(SourceKey.DANBOORU, "8"),
+                preview = ImageRef("https://example.test/8.jpg", null, "image/jpeg"),
+                full = null, media = emptyList(), pageUrl = "https://example.test/posts/8", width = null, height = null,
+                canonicalTags = listOf("chainsaw_man"), rawTags = listOf("chainsaw_man"), authorName = null, createdAtEpochMs = null,
+                taxonomy = listOf(PostTaxonomyTerm("chainsaw_man", namesSeries = true)),
+            ),
+        )
+        return OfflineManifest(3, post, post, listOf("codex:a"), emptyList())
     }
 
     private fun labelledManifest(): OfflineManifest {

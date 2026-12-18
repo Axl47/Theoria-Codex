@@ -79,6 +79,7 @@ data class PostTaxonomyTerm(
     val sourceNamespace: String? = null,
     val count: Int? = null,
     val translation: String? = null,
+    val namesSeries: Boolean = false,
 ) {
     fun toSearchTerm(): SearchTerm {
         return SearchTerm(

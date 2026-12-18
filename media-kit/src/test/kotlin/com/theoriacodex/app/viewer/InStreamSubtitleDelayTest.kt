@@ -27,13 +27,18 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class InStreamSubtitleDelayTest {
     @Test
-    fun `subtitles start the delay behind or ahead of playback but never across an HLS discontinuity (ADR 0224)`() {
-        assertEquals(7_000_000L, subtitleStartUs(10_000_000L, 3_000_000L, emptyList()))
-        assertEquals(16_000_000L, subtitleStartUs(10_000_000L, -6_000_000L, emptyList()))
-        assertEquals(0L, subtitleStartUs(1_000_000L, 3_000_000L, emptyList()))
-        assertEquals(11_000_000L, subtitleStartUs(11_000_000L, 3_000_000L, listOf(10_000_000L)))
-        assertEquals(12_000_000L, subtitleStartUs(15_000_000L, 3_000_000L, listOf(10_000_000L)))
-        assertEquals(8_000_000L, subtitleStartUs(8_000_000L, -3_000_000L, listOf(10_000_000L)))
+    fun `subtitles start a segment before the delay behind or ahead of playback but never across an HLS discontinuity (ADR 0224)`() {
+        assertEquals(7_000_000L, subtitleStartUs(10_000_000L, 3_000_000L, VodPlaylist(0L, emptyList())))
+        assertEquals(16_000_000L, subtitleStartUs(10_000_000L, -6_000_000L, VodPlaylist(0L, emptyList())))
+        assertEquals(0L, subtitleStartUs(1_000_000L, 3_000_000L, VodPlaylist(0L, emptyList())))
+        assertEquals(5_000_000L, subtitleStartUs(10_000_000L, 3_000_000L, VodPlaylist(2_000_000L, emptyList())))
+        assertEquals(8_000_000L, subtitleStartUs(10_000_000L, 0L, VodPlaylist(2_000_000L, emptyList())))
+        assertEquals(11_000_000L, subtitleStartUs(11_000_000L, 3_000_000L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
+        assertEquals(13_000_000L, subtitleStartUs(13_000_000L, 3_000_000L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
+        assertEquals(12_000_000L, subtitleStartUs(15_000_000L, 3_000_000L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
+        assertEquals(13_000_000L, subtitleStartUs(15_000_000L, 4_000_000L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
+        assertEquals(11_000_000L, subtitleStartUs(11_000_000L, 0L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
+        assertEquals(9_000_000L, subtitleStartUs(8_000_000L, -3_000_000L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
         assertEquals(10_000_000L, subtitleStartUs(10_000_000L, 3_000_000L, null))
     }
 
@@ -43,7 +48,7 @@ class InStreamSubtitleDelayTest {
             val random = Random(seed)
             val inner = RecordingPeriod()
             var delayUs = 0L
-            val period = InStreamSubtitleDelayPeriod(inner) { positionUs -> subtitleStartUs(positionUs, delayUs, emptyList()) }
+            val period = InStreamSubtitleDelayPeriod(inner) { positionUs -> subtitleStartUs(positionUs, delayUs, PLAYLIST) }
             val streams = arrayOfNulls<SampleStream>(SLOTS)
             var chosen = arrayOfNulls<ExoTrackSelection>(SLOTS)
             repeat(STEPS) { step ->
@@ -120,7 +125,7 @@ class InStreamSubtitleDelayTest {
     }
 
     private fun expectedStartUs(selection: ExoTrackSelection?, positionUs: Long, delayUs: Long): Long =
-        if (selection?.trackGroup in listOf(SUBS_EN, SUBS_SIGNS)) subtitleStartUs(positionUs, delayUs, emptyList()) else positionUs
+        if (selection?.trackGroup in listOf(SUBS_EN, SUBS_SIGNS)) subtitleStartUs(positionUs, delayUs, PLAYLIST) else positionUs
 
     private class RecordingPeriod : MediaPeriod {
         val streams = arrayOfNulls<SampleStream>(SLOTS)
@@ -196,6 +201,7 @@ class InStreamSubtitleDelayTest {
 
     private companion object {
         const val SEEDS = 40
+        val PLAYLIST = VodPlaylist(2_000_000L, emptyList())
         const val STEPS = 200
         const val SLOTS = 3
         const val TEXT_SLOT = 2

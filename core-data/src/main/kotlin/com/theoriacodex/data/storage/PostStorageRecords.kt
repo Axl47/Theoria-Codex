@@ -101,6 +101,8 @@ data class PostTaxonomyTermStorageRecord(
     val count: Int? = null,
     @SerialName("translation")
     val translation: String? = null,
+    @SerialName("namesSeries")
+    val namesSeries: Boolean? = null,
 )
 
 @Serializable
@@ -297,6 +299,7 @@ object PostStorageCodec {
             sourceNamespace = term.sourceNamespace,
             count = term.count,
             translation = term.translation,
+            namesSeries = term.namesSeries.takeIf { it },
         )
     }
 }
@@ -339,6 +342,7 @@ private fun PostTaxonomyTermStorageRecord.toDomainOrNull(): PostTaxonomyTerm? {
         sourceNamespace = sourceNamespace?.trim()?.takeIf(String::isNotBlank),
         count = count?.takeIf { it >= 0 },
         translation = translation?.trim()?.takeIf(String::isNotBlank),
+        namesSeries = namesSeries == true,
     )
 }
 

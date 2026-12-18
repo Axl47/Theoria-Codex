@@ -245,8 +245,8 @@ internal class SpoolEntry(
                 if (part.length() != state.totalLength) throw IOException("The finished download is missing bytes")
                 accepts(part)
                 if (!part.renameTo(final)) throw IOException("The finished download could not be kept")
-                publish(state.transferId)
                 deleteStaleParts()
+                publish(state.transferId)
             } catch (failed: IOException) {
                 update { it.lost(SpoolFailure.Transport(failed)) }
             }
