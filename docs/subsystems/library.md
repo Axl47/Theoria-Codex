@@ -97,6 +97,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   [0146](../adr/0146-codex-save-targets.md) [0078](../adr/0078-save-target-ranking.md)
 - Codices that took a save from the same search this session outrank every tag score; recent saves only narrow the
   gap (`SearchSaveMemory`). [0078](../adr/0078-save-target-ranking.md)
+- A Codex awaiting deletion is neither offered nor saved to, and the search memory learns only from saves that land.
+  [0146](../adr/0146-codex-save-targets.md)
 - Relevance is shared per posts and search, stays warm 5 s after its last collector, and is null until first scored,
   never a placeholder. [0121](../adr/0121-codex-save-relevance.md)
 - A chosen Codex is created only when the save runs, and Undo removes only the membership and Codex that save added

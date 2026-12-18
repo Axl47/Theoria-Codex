@@ -355,12 +355,16 @@ internal fun rememberPostMenuActions(shell: TheoriaShell): PostMenuActions {
 }
 
 @Composable
+private fun PendingCodexSave.rankedScores(relevance: Map<String, Double>): Map<String, Double> {
+    val counts by remember(query) { searchSaves.observeSaves(query) }.collectAsStateWithLifecycle(emptyMap())
+    return remember(relevance, query, counts) { searchSaves.boost(query, relevance) }
+}
+
+@Composable
 private fun SaveToCodexOverlay(shell: TheoriaShell) {
     val pendingSave = shell.pendingSave
     val posts = pendingSave.posts
     val deleting by shell.owners.codexCommands.pendingDeletes.collectAsStateWithLifecycle()
-    val searchCounts by remember(pendingSave.query) { pendingSave.searchSaves.observeSaves(pendingSave.query) }
-        .collectAsStateWithLifecycle(emptyMap())
     SaveToCodexDestinationStateBoundary(shell.data, posts, pendingSave.query) { state ->
         SaveToCodexSheet(
             profiles = state.settings.recommendationProfiles,
@@ -368,9 +372,7 @@ private fun SaveToCodexOverlay(shell: TheoriaShell) {
             codicesByProfile = state.codicesByProfile.mapValues { (_, codices) -> codices.filterNot { it.codexId in deleting } },
             codexItemCounts = state.itemCounts,
             codexCoverCandidates = state.coverCandidates,
-            relevanceScores = remember(state.relevanceScores, pendingSave.query, searchCounts) {
-                pendingSave.searchSaves.boost(pendingSave.query, state.relevanceScores)
-            },
+            relevanceScores = pendingSave.rankedScores(state.relevanceScores),
             librarySort = state.settings.codexLibrarySort,
             libraryUsage = state.libraryUsage,
             lastSavedAt = state.lastSavedAt,
