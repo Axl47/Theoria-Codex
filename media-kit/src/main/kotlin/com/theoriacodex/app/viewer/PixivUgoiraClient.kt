@@ -308,8 +308,11 @@ class PixivUgoiraClient constructor(
     suspend fun clearDisposableCache(): Boolean = withContext(Dispatchers.IO) {
         releaseMemoryCaches()
         spool.clear()
-        val released = synchronized(metadataLock) { metadataStore.pruneMetadata(metadataDirectory.listFiles().orEmpty()) }
-        released && spool.byteCount() == 0L
+        val pruned = synchronized(metadataLock) {
+            metadataStore.pruneMetadata(metadataDirectory.listFiles().orEmpty())
+            metadataDirectory.listFiles().orEmpty().none(File::isFile)
+        }
+        pruned && spool.byteCount() == 0L
     }
 
     fun releaseMemoryCaches() = synchronized(cacheLock) {

@@ -18,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -47,6 +48,24 @@ class PixivUgoiraArchiveCacheTest {
         assertEquals(1, directory.spoolFiles().size)
         assertTrue(client.clearDisposableCache())
         assertEquals(emptyList<File>(), directory.spoolFiles())
+    }
+
+    @Test
+    fun `clearing the disposable cache reports false while a frame list it could not delete is left behind (ADR 0108, 0112)`() = runIo {
+        val directory = temporaryFolder.newFolder()
+        val client = temporaryFolder.fixtureClient(directory)
+        assertTrue(client.warmArchive("listed"))
+        val metadata = File(directory, "metadata")
+        assertTrue("the warm saved a frame list", metadata.listFiles().orEmpty().any(File::isFile))
+
+        assumeFalse("root deletes from a read-only folder", System.getProperty("user.name") == "root")
+        assertTrue(metadata.setWritable(false))
+        try {
+            assertFalse(client.clearDisposableCache())
+        } finally {
+            metadata.setWritable(true)
+        }
+        assertTrue(client.clearDisposableCache())
     }
 
     @Test

@@ -86,6 +86,7 @@
 
 ### Fixed
 
+- Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
 - Video lengths and Library picture tagging stop asking a site that answered "too many requests" until its wait is over; tagging picks those videos up afterwards without counting them as failed.
 - With App Lock on, a download you start no longer leaves an Android notification that opens the file without unlocking.
