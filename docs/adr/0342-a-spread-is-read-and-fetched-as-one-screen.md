@@ -26,3 +26,4 @@ Once every half of the selected unit has painted, the Viewer records the unit's 
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `a pair counts as read once both pages have painted, and never reads shorter once split (ADR 0342)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `a chapter left on a pair holding its last page restarts from the beginning (ADR 0342)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `the next spread is fetched and decoded whole (ADR 0342)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerShapePrefetchTest.kt`: `a decoded prefetch records the page shape only when asked to (ADR 0342)`
