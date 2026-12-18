@@ -173,7 +173,7 @@ class HideLikedRelatedPostsJourneyTest {
                     SEARCH_FEED_FAB_CONTEXT, FeedFabRestoreState(hideLiked = true, hideSaved = true),
                 )
                 it.data.recentsRepository.recordSearch(
-                    Query(QueryMode.Source(SourceKey.PIXIV), listOf("seed"), emptyList(), SortMode.NEWEST, null, null),
+                    Query(QueryMode.Source(SourceKey.PIXIV), listOf("seed"), emptyList(), SortMode.NEWEST, null),
                     "likes-query", RecentSearchKind.SOURCE, listOf(SourceKey.PIXIV),
                 )
             }

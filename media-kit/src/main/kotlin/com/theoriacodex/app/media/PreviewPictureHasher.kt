@@ -55,7 +55,7 @@ class PreviewPictureHasher(
     @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun annotate(posts: List<Post>, budgetMs: Long = LISTING_BUDGET_MS): List<Post> {
         val pending = posts.withIndex().mapNotNull { (index, post) ->
-            if (post.pictureHash != null) null else postPreviewImageCandidate(post)?.let { index to flight(it) }
+            if (post.pictureHash != null) null else postStillImageCandidate(post)?.let { index to flight(it) }
         }
         if (pending.isEmpty()) return posts
         withTimeoutOrNull(budgetMs) { pending.map { it.second }.awaitAll() }
@@ -68,7 +68,7 @@ class PreviewPictureHasher(
 
     suspend fun hash(post: Post): PictureHashResult {
         post.pictureHash?.let { return PictureHashResult.Hashed(it) }
-        val candidate = postPreviewImageCandidate(post) ?: return PictureHashResult.Unhashable
+        val candidate = postStillImageCandidate(post) ?: return PictureHashResult.Unhashable
         return flight(candidate).await()
     }
 

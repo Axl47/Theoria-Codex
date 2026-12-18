@@ -35,6 +35,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -260,6 +261,60 @@ class PixivUgoiraClientTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `decoded playbacks past the cache's bytes evict the least recently used one`() = runIo {
+        val client = sizedPlaybackClient(mapOf("a" to 2, "b" to 2, "c" to 2, "d" to 3), maxBytes = 2 * frameBytes(2) + frameBytes(2) / 2)
+        client.load("a", UgoiraSizeBucket.CARD).getOrThrow()
+        client.load("b", UgoiraSizeBucket.CARD).getOrThrow()
+        assertNotNull(client.cached("a", UgoiraSizeBucket.CARD))
+
+        client.load("c", UgoiraSizeBucket.CARD).getOrThrow()
+
+        assertNotNull(client.cached("a", UgoiraSizeBucket.CARD))
+        assertNull(client.cached("b", UgoiraSizeBucket.CARD))
+        assertNotNull(client.cached("c", UgoiraSizeBucket.CARD))
+        assertEquals(2 * frameBytes(2), client.cachedDecodedBytes())
+
+        client.load("d", UgoiraSizeBucket.CARD).getOrThrow()
+
+        assertNull(client.cached("a", UgoiraSizeBucket.CARD))
+        assertNull(client.cached("c", UgoiraSizeBucket.CARD))
+        assertNotNull(client.cached("d", UgoiraSizeBucket.CARD))
+        assertEquals(frameBytes(3), client.cachedDecodedBytes())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a decoded playback larger than the whole cache plays without being kept or evicting others`() = runIo {
+        val client = sizedPlaybackClient(mapOf("small" to 2, "large" to 8), maxBytes = frameBytes(8) - 1)
+        client.load("small", UgoiraSizeBucket.CARD).getOrThrow()
+
+        val large = client.load("large", UgoiraSizeBucket.CARD).getOrThrow()
+
+        assertEquals(frameBytes(8), large.allocationBytes)
+        assertNull(client.cached("large", UgoiraSizeBucket.CARD))
+        assertNotNull(client.cached("small", UgoiraSizeBucket.CARD))
+        assertEquals(frameBytes(2), client.cachedDecodedBytes())
+
+        val fitting = sizedPlaybackClient(mapOf("large" to 8), maxBytes = frameBytes(8))
+        fitting.load("large", UgoiraSizeBucket.CARD).getOrThrow()
+        assertNotNull(fitting.cached("large", UgoiraSizeBucket.CARD))
+    }
+
+    private fun frameBytes(sidePx: Int): Long = sidePx.toLong() * sidePx * 4
+
+    private fun sizedPlaybackClient(sides: Map<String, Int>, maxBytes: Long): PixivUgoiraClient {
+        val host = ScriptedMediaHost(frameZip("0001.png"))
+        val archives = sides.mapValues { (_, side) -> buildZip(listOf(ZipPart("0001.png", pngFrame(sizePx = side)))) }
+        host.onRequest = { request, _ -> host.bytes = archives.getValue(request.url.pathSegments.last().removeSuffix(".zip")) }
+        return temporaryFolder.fixtureClient(
+            host = host,
+            metadataFetcher = { postId, _ -> fixtureMetadata("""[{"file":"0001.png","delay":50}]""", zipUrl = "https://example.test/$postId.zip") },
+            decodedCacheMaxBytes = maxBytes,
+        )
+    }
+
+    @Test
     fun `memory pressure drops decoded frames and playback recovers from the disk archive (ADR 0112)`() = runIo {
         val host = ScriptedMediaHost(frameZip("0001.png"))
         val client = temporaryFolder.fixtureClient(host = host)
@@ -432,7 +487,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `a moved archive is asked for again at its new address, and a gone one still fails`() = runIo {
+    fun `a moved archive is asked for again at its new address, and a gone one still fails (ADR 0112)`() = runIo {
         fun movedHost() = ScriptedMediaHost(frameZip("0001.png")).apply {
             onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
         }
@@ -463,7 +518,7 @@ class PixivUgoiraClientTest {
     }
 
     @Test
-    fun `callers racing on a moved archive all end at the new address`() = runIo {
+    fun `callers racing on a moved archive all end at the new address (ADR 0112)`() = runIo {
         val random = kotlin.random.Random(1069)
         repeat(8) { round ->
             val host = ScriptedMediaHost(frameZip("0001.png")).apply {
