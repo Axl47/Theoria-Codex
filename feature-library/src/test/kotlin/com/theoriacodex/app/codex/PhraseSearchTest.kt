@@ -147,6 +147,20 @@ class PhraseSearchTest {
         assertEquals(listOf(listOf("1")), frames.distinct())
     }
 
+    @Test fun `a post saved again under the same phrase shows its new data in its ranked place (ADR 0261)`() {
+        val current = search(phrase = "a", result = ranked(10, posts[2] to 3f, posts[0] to 2f), revision = 1)
+        var library by mutableStateOf(posts)
+        var shown: List<Post>? = null
+        compose.setContent { rememberRankedPosts(library, current, "phrase-test").also { SideEffect { shown = it } } }
+        compose.waitUntilSettled { shown?.ids() == listOf("3", "1") }
+
+        val refreshed = posts[2].copy(title = "saved again")
+        library = posts.map { if (it.id == refreshed.id) refreshed else it }
+        compose.waitForIdle()
+
+        assertEquals(listOf(refreshed, posts[0]), shown)
+    }
+
     @Test fun `the cap applies to every filtered match in ranked order, ties keeping Library order (ADR 0261)`() {
         val result = ranked(2, posts[0] to 3f, posts[2] to 1f, posts[3] to 1f, posts[4] to 2f)
         val boats = index.tags.first { it.tag == "boats" }.key

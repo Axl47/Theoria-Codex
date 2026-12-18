@@ -1,6 +1,7 @@
 package com.theoriacodex.sources.nhentai
 
-import com.google.gson.JsonParser
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,7 +10,7 @@ import org.junit.Test
 class NhentaiGalleryParserTest {
     @Test
     fun `a listing with no pages, cover or page count is a gallery of unknown length (ADR 0006, 0044)`() {
-        val post = requireNotNull(parseNhentaiGallery(JsonParser.parseString("""{"id":1,"media_id":"9"}""").asJsonObject))
+        val post = requireNotNull(parseNhentaiGallery(Json.parseToJsonElement("""{"id":1,"media_id":"9"}""").jsonObject))
 
         assertTrue(post.media.isEmpty())
         assertTrue(post.galleryLengthUnknown)
@@ -18,7 +19,7 @@ class NhentaiGalleryParserTest {
     @Test
     fun `a listing that declares its page count knows its length (ADR 0044)`() {
         val post = requireNotNull(
-            parseNhentaiGallery(JsonParser.parseString("""{"id":1,"media_id":"9","num_pages":12}""").asJsonObject),
+            parseNhentaiGallery(Json.parseToJsonElement("""{"id":1,"media_id":"9","num_pages":12}""").jsonObject),
         )
 
         assertEquals(12, post.mediaCount)
@@ -41,7 +42,7 @@ class NhentaiGalleryParserTest {
     }
 
     private fun gallerySize(json: String): Pair<Int?, Int?> {
-        val post = requireNotNull(parseNhentaiGallery(JsonParser.parseString(json).asJsonObject))
+        val post = requireNotNull(parseNhentaiGallery(Json.parseToJsonElement(json).jsonObject))
         return post.width to post.height
     }
 }

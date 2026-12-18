@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.danbooru
 
-import com.google.gson.JsonParser
 import com.theoriacodex.domain.model.CommentHint
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.PostId
@@ -8,6 +7,8 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.testing.ScriptedHttpClient
 import com.theoriacodex.sources.testing.commentTestPost
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -73,7 +74,7 @@ class DanbooruCommentsTest {
     @Test
     fun `a commenter without an id has no account, and AIBooru builds its own profile links`() {
         fun parse(json: String, source: SourceKey = SourceKey.DANBOORU, baseUrl: String = "https://danbooru.donmai.us") =
-            parseDanbooruComment(JsonParser.parseString(json), source, baseUrl)
+            parseDanbooruComment(Json.parseToJsonElement(json), source, baseUrl)
 
         assertNull(parse("""{"id":1,"body":"c","creator":{"name":"alice"}}""")?.author)
         assertEquals("alice", parse("""{"id":1,"body":"c","creator":{"name":"alice"}}""")?.authorName)
@@ -118,7 +119,7 @@ class DanbooruCommentsTest {
 
     @Test
     fun `listing hints follow last_commented_at (ADR 0001)`() = runTest {
-        fun hint(json: String) = JsonParser.parseString(json).asJsonObject.danbooruCommentHint()
+        fun hint(json: String) = Json.parseToJsonElement(json).jsonObject.danbooruCommentHint()
         assertEquals(CommentHint.Some, hint("""{"last_commented_at":"2026-01-02T03:04:05.000-05:00"}"""))
         assertEquals(CommentHint.None, hint("""{"last_commented_at":null}"""))
         assertNull(hint("""{"id":1}"""))
