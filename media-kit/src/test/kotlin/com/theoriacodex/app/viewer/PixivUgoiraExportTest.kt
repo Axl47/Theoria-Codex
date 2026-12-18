@@ -8,6 +8,7 @@ import android.os.Environment
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.media.ExportProvider
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -35,7 +36,7 @@ class PixivUgoiraExportTest {
     private val names = List(FRAMES) { "%06d.png".format(it) }
     private val colors = List(FRAMES) { 0xFF000000.toInt() or (it + 1) * 0x102030 }
     private val zip = buildZip(names.mapIndexed { index, name -> ZipPart(name, pngFrame(colors[index])) })
-    private val damaged = zip.copyOf().also { it[firstFrameEnd(zip).toInt() - 1]++ }
+    private val damaged by lazy { damagedAt(0) }
     private lateinit var context: Context
     private lateinit var provider: ExportProvider
 
@@ -46,7 +47,7 @@ class PixivUgoiraExportTest {
         ShadowContentResolver.registerProviderInternal("media", provider)
     }
 
-    private enum class Moment { NONE, CANCEL, FAIL_ONCE, FAIL, CLEAR, DAMAGED_CACHE, DAMAGED_DOWNLOAD }
+    private enum class Moment { NONE, CANCEL, FAIL_ONCE, FAIL, CLEAR, DAMAGED_CACHE, DAMAGED_DOWNLOAD, UNDECODABLE }
 
     @Test
     fun `an export cancelled, failed or cleared at any frame publishes all of it or nothing and keeps a good archive (ADR 0300)`() = runIo {
@@ -54,7 +55,12 @@ class PixivUgoiraExportTest {
         val plans = Moment.entries.map { it to 0 } + List(RANDOM_PLANS) { Moment.entries.random(random) to random.nextInt(FRAMES) }
         plans.forEachIndexed { round, (moment, at) ->
             val label = "round $round: $moment at frame $at"
-            val host = ScriptedMediaHost(if (moment == Moment.DAMAGED_DOWNLOAD) damaged else zip)
+            val served = when (moment) {
+                Moment.DAMAGED_DOWNLOAD -> damagedAt(at)
+                Moment.UNDECODABLE -> undecodableAt(at)
+                else -> zip
+            }
+            val host = ScriptedMediaHost(served)
             val directory = temp.newFolder()
             val seen = mutableListOf<Int>()
             var attempts = 0
@@ -65,7 +71,8 @@ class PixivUgoiraExportTest {
                 attempts++
                 seen.clear()
                 var previous: Bitmap? = null
-                frames.forEachIndexed { index, frame ->
+                var index = 0
+                frames { frame ->
                     previous?.let { assertTrue("$label: the frame before $index is still held", it.isRecycled) }
                     previous = frame.bitmap
                     assertFalse(label, frame.bitmap.isRecycled)
@@ -77,10 +84,11 @@ class PixivUgoiraExportTest {
                         }
                         Moment.FAIL -> throw IOException("encoder failed")
                         Moment.CLEAR -> assertFalse(label, runBlocking { checkNotNull(client).clearDisposableCache() })
-                        Moment.NONE, Moment.DAMAGED_CACHE, Moment.DAMAGED_DOWNLOAD -> Unit
+                        Moment.NONE, Moment.DAMAGED_CACHE, Moment.DAMAGED_DOWNLOAD, Moment.UNDECODABLE -> Unit
                     }
                     checkActive()
                     seen += frame.bitmap.getPixel(0, 0)
+                    index++
                 }
                 FileOutputStream(descriptor).apply { write(seen.size); flush() }
             }
@@ -94,7 +102,7 @@ class PixivUgoiraExportTest {
             ).also { client = it }
             if (moment == Moment.DAMAGED_CACHE) {
                 assertTrue(label, subject.warmArchive("$round"))
-                directory.spoolFiles().single().writeBytes(damaged)
+                directory.spoolFiles().single().writeBytes(damagedAt(at))
             }
 
             val export = async(start = CoroutineStart.LAZY) { subject.exportToMp4(context, "$round", "title", "marker-$round") }
@@ -105,18 +113,18 @@ class PixivUgoiraExportTest {
                 Moment.CANCEL -> assertTrue(label, export.isCancelled)
                 Moment.FAIL -> assertEquals(label, "encoder failed", export.await().exceptionOrNull()?.message)
                 Moment.DAMAGED_DOWNLOAD -> assertTrue(label, export.await().exceptionOrNull() is UgoiraArchiveDamaged)
+                Moment.UNDECODABLE -> assertEquals(label, "Pixiv ugoira frame dimensions exceed supported limits", export.await().exceptionOrNull()?.message)
                 else -> {
                     val uri = export.await().getOrThrow()
                     assertEquals(label, colors, seen)
                     assertEquals(label, FRAMES, context.contentResolver.openInputStream(uri)?.use { it.read() })
                 }
             }
-            val published = moment !in listOf(Moment.CANCEL, Moment.FAIL, Moment.DAMAGED_DOWNLOAD)
+            val published = moment !in listOf(Moment.CANCEL, Moment.FAIL, Moment.DAMAGED_DOWNLOAD, Moment.UNDECODABLE)
             assertEquals(label, if (published && moment != Moment.FAIL_ONCE) 1 else 0, provider.rowCount)
             assertEquals(label, if (moment == Moment.FAIL_ONCE) 1 else 0, privateExports().size)
             val encodes = when (moment) {
-                Moment.DAMAGED_DOWNLOAD -> 0
-                Moment.FAIL_ONCE, Moment.FAIL -> 2
+                Moment.FAIL_ONCE, Moment.FAIL, Moment.DAMAGED_CACHE -> 2
                 else -> 1
             }
             assertEquals(label, encodes, attempts)
@@ -125,7 +133,7 @@ class PixivUgoiraExportTest {
             if (moment == Moment.DAMAGED_DOWNLOAD) {
                 assertEquals(label, 0, kept.size)
             } else {
-                assertTrue(label, zip.contentEquals(kept.single()))
+                assertTrue(label, served.contentEquals(kept.single()))
             }
 
             provider.clear()
@@ -149,6 +157,64 @@ class PixivUgoiraExportTest {
         assertTrue(damaged.contentEquals(offline.readBytes()))
     }
 
+    @Test
+    fun `an export that waits too long for its archive fails without a destination (ADR 0300)`() = runIo {
+        val host = ScriptedMediaHost(zip).apply {
+            holdWholeAfter = 16
+            holdRanges = true
+        }
+        val client = temp.fixtureClient(host = host, frames = framesJson(*names.toTypedArray()), completeTimeoutMs = 300)
+
+        val failure = client.exportToMp4(context, "slow", "title", "marker-slow").exceptionOrNull()
+
+        assertTrue(failure is AnimationDownloadTimedOut)
+        assertEquals(0, provider.rowCount)
+        assertEquals(emptyList<File>(), privateExports())
+    }
+
+    @Test
+    fun `encoding a damaged cached archive does not use up the new download's wait (ADR 0300)`() = runIo {
+        val host = ScriptedMediaHost(zip)
+        val directory = temp.newFolder()
+        var attempts = 0
+        val client = PixivUgoiraClient(
+            credentialsProvider = FixedCredentialsProvider,
+            httpClient = UnusedHttpClient,
+            archiveDirectory = directory,
+            metadataFetcher = { _, _ -> fixtureMetadata(framesJson(*names.toTypedArray())) },
+            encode = { frames, descriptor, _ ->
+                val slow = ++attempts == 1
+                var count = 0
+                frames { if (slow) Thread.sleep(SLOW_FRAME_MS); count++ }
+                FileOutputStream(descriptor).apply { write(count); flush() }
+            },
+            downloadClient = host.client,
+            completeTimeoutMs = SLOW_FRAME_MS * 2,
+        )
+        assertTrue(client.warmArchive("slow-damaged"))
+        directory.spoolFiles().single().writeBytes(damagedAt(FRAMES - 1))
+
+        assertTrue(client.exportToMp4(context, "slow-damaged", "title", "marker-slow-damaged").isSuccess)
+        assertEquals(2, attempts)
+        assertEquals(2, host.wholeRequests)
+    }
+
+    private val oversizedFrame: ByteArray by lazy {
+        val bitmap = Bitmap.createBitmap(1, 9_000, Bitmap.Config.ARGB_8888)
+        ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray().also { bitmap.recycle() }
+    }
+
+    private fun damagedAt(index: Int): ByteArray = zip.copyOf().also { bytes ->
+        fun u16(at: Int) = (bytes[at].toInt() and 0xFF) or ((bytes[at + 1].toInt() and 0xFF) shl 8)
+        var end = 0
+        repeat(index + 1) { end += 30 + u16(end + 26) + u16(end + 28) + (u16(end + 18) or (u16(end + 20) shl 16)) }
+        bytes[end - 1]++
+    }
+
+    private fun undecodableAt(index: Int): ByteArray = buildZip(
+        names.mapIndexed { at, name -> ZipPart(name, if (at == index) oversizedFrame else pngFrame(colors[at])) },
+    )
+
     private fun privateExports(): List<File> =
         File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "TheoriaCodex").listFiles().orEmpty().toList()
 
@@ -156,5 +222,6 @@ class PixivUgoiraExportTest {
         const val FRAMES = 4
         const val RANDOM_PLANS = 18
         const val SEED = 996
+        const val SLOW_FRAME_MS = 500L
     }
 }

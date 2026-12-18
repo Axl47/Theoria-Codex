@@ -7,8 +7,10 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.viewer.AnimationDownloadTimedOut
 import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.app.viewer.UgoiraMuxerOutput
+import com.theoriacodex.data.repository.CacheSettings
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.PostId
@@ -16,10 +18,12 @@ import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -172,6 +176,22 @@ class AnimationExportDestinationTest {
         assertNull(destination.findCompleted(marker))
     }
 
+    @Test fun `an unreadable source fails the export once, in the private fallback too (ADR 0300)`() {
+        val unreadable = IOException("frame could not be decoded")
+        for (publicFails in listOf(false, true)) {
+            provider.failInsert = publicFails
+            var encodes = 0
+            val failure = runCatching {
+                AnimationExportDestination(context).save("unreadable.mp4", marker) { encodes++; throw AnimationSourceFailure(unreadable) }
+            }.exceptionOrNull()
+            assertSame(unreadable, failure)
+            assertEquals(1, encodes)
+            assertEquals(0, provider.rowCount)
+            assertNull(AnimationExportDestination(context).findCompleted(marker))
+            assertTrue(temp.root.listFiles().isNullOrEmpty())
+        }
+    }
+
     @Test fun `private fallback is atomically completed and reconciled by marker`() {
         provider.failInsert = true
         val destination = AnimationExportDestination(context)
@@ -196,10 +216,20 @@ class AnimationExportDestinationTest {
     @Test fun `legacy ambiguous preparation refuses to repeat an animation export`() = runTest {
         val media = ImageRef(null, null, PIXIV_UGOIRA_MIME)
         val post = testPost().copy(id = PostId(SourceKey.PIXIV, "123"), full = media, media = listOf(media))
-        val backend = AndroidPostDownloadBackend(context, readSettings = { com.theoriacodex.data.repository.CacheSettings() },
+        val backend = AndroidPostDownloadBackend(context, readSettings = { CacheSettings() },
             mediaLookup = { MediaLookupSources.None }, resolvePost = { post }, exportAnimation = { _, _ -> error("Untracked legacy export must not repeat") })
         assertTrue(runCatching { backend.prepare(PostDownloadRequest(post, restored = true, untrackedPreparation = true)) }
             .exceptionOrNull() is DownloadPreparationException)
+    }
+
+    @Test fun `an animation export that waits too long for its archive says so`() = runTest {
+        val media = ImageRef(null, null, PIXIV_UGOIRA_MIME)
+        val post = testPost().copy(id = PostId(SourceKey.PIXIV, "123"), full = media, media = listOf(media))
+        val anyNetwork = CacheSettings(downloadsOverMetered = true, downloadsOverRoaming = true)
+        val backend = AndroidPostDownloadBackend(context, readSettings = { anyNetwork },
+            mediaLookup = { MediaLookupSources.None }, resolvePost = { post }, exportAnimation = { _, _ -> Result.failure(AnimationDownloadTimedOut()) })
+        val failure = runCatching { backend.prepare(PostDownloadRequest(post, marker = marker)) }.exceptionOrNull()
+        assertEquals("The animation took too long to download.", failure?.message)
     }
 
     private fun startedOutput(fd: FileDescriptor): UgoiraMuxerOutput {
