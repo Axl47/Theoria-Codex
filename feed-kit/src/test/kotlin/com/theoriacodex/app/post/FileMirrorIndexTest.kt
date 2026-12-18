@@ -79,6 +79,23 @@ class FileMirrorIndexTest {
     }
 
     @Test
+    fun `a stored picture hash that arrives after its post links it, unless the post is a gallery (ADR 0125)`() {
+        val index = FileMirrorIndex()
+        val liked = testPost(SourceKey.DANBOORU, "1")
+        val savedGallery = testPost(SourceKey.NHENTAI, "2").copy(mediaCount = 12)
+        index.learn(listOf(liked, savedGallery), stored = true)
+        index.learnPictures(mapOf(liked.id to PICTURE, savedGallery.id to (PICTURE xor 0xFF00)))
+        val repost = testPost(SourceKey.PIXIV, "3").copy(pictureHash = PICTURE xor 0b1)
+        val coverRepost = testPost(SourceKey.GELBOORU, "4").copy(pictureHash = PICTURE xor 0xFF01)
+
+        index.learn(listOf(repost, coverRepost))
+
+        assertEquals(1, index.links.value)
+        assertEquals(setOf(liked.id, repost.id), index.withCopies(setOf(liked.id)))
+        assertEquals(setOf(savedGallery.id), index.withCopies(setOf(savedGallery.id)))
+    }
+
+    @Test
     fun `galleries that share a cover, and a single picture of that cover, are never copies of each other (ADR 0006, 0125)`() {
         val index = FileMirrorIndex()
         val likedEnglish = testPost(SourceKey.NHENTAI, "1").copy(mediaCount = 24)

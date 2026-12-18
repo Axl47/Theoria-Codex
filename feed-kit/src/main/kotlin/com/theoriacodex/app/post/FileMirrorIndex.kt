@@ -28,7 +28,8 @@ class FileMirrorIndex(private val maxListed: Int = MAX_LISTED_POSTS) {
     val links: StateFlow<Int> = mutableLinks.asStateFlow()
 
     fun learn(posts: Iterable<Post>, stored: Boolean = false) {
-        learnAll { posts.fold(false) { changed, post -> learnPost(post, stored) or changed } }
+        val learned = posts.map { LearnedPost(it.id, it.fileHash, it.pictureToMatch, it.isGallery) }
+        learnAll { learned.fold(false) { changed, post -> learnPost(post, stored) or changed } }
     }
 
     fun learnPictures(hashes: Map<PostId, Long>) {
@@ -49,10 +50,10 @@ class FileMirrorIndex(private val maxListed: Int = MAX_LISTED_POSTS) {
         if (changed) mutableLinks.update { it + 1 }
     }
 
-    private fun learnPost(post: Post, stored: Boolean): Boolean {
-        galleryOf[post.id] = post.isGallery
-        val picture = if (post.isGallery) null else post.pictureHash ?: storedPictures[post.id]
-        return learnOne(post.id, post.fileHash, picture, stored)
+    private fun learnPost(post: LearnedPost, stored: Boolean): Boolean {
+        galleryOf[post.id] = post.gallery
+        val picture = if (post.gallery) null else post.picture ?: storedPictures[post.id]
+        return learnOne(post.id, post.file, picture, stored)
     }
 
     private fun learnOne(id: PostId, file: String?, picture: Long?, stored: Boolean): Boolean {
@@ -109,6 +110,8 @@ class FileMirrorIndex(private val maxListed: Int = MAX_LISTED_POSTS) {
         post.pictureToMatch?.let { hash -> pictures.matches(hash).forEach { id -> groupOf[id]?.let(found::addAll) } }
         found
     }
+
+    private class LearnedPost(val id: PostId, val file: String?, val picture: Long?, val gallery: Boolean)
 
     private companion object {
         const val MAX_LISTED_POSTS = 4_000
