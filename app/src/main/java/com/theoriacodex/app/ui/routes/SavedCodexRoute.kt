@@ -46,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.LiveCodexFeedOwner
 import com.theoriacodex.app.codex.LiveCodexFeedState
+import com.theoriacodex.app.codex.KeepScrolledKeptPage
 import com.theoriacodex.app.codex.LiveCodexRefreshBox
 import com.theoriacodex.app.codex.ShowNewestAfterRefresh
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
@@ -216,7 +217,10 @@ private fun SavedCodexSection(
     val row = rememberLazyListState()
     DurationRouteEnvironmentEffect({ parentScrolling() || row.isScrollInProgress }, owner::onEnvironmentChanged)
     LaunchedEffect(liveOwner) { liveOwner?.let(actions.registerLive) }
-    if (liveOwner != null) ShowNewestAfterRefresh(liveOwner) { row.scrollToItem(0) }
+    if (liveOwner != null) {
+        ShowNewestAfterRefresh(liveOwner) { row.scrollToItem(0) }
+        KeepScrolledKeptPage(liveOwner) { row.firstVisibleItemIndex > 0 }
+    }
     ReportLaunchContent(TopLevelDestination.Library, drawn = posts.isNotEmpty() ||
         if (liveOwner == null) !state.loading else feed?.errors?.isNotEmpty() == true)
     val postIds = remember(posts) { posts.map { it.id } }

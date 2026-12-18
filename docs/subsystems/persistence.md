@@ -197,7 +197,8 @@ read back, recovered and carried between installs.
 - DataStore JSON files: settings, UI restore, sites and statistics (schema 4).
 - Atomic JSON files: reading positions, gallery reading modes, pinned searches, the query store, tag suggestions,
   For You lane dials, the offline and download queues, and the restore and profile-removal journals.
-- Disposable: the search first page ([feed.md](feed.md)) and the For You deck in the cache directory. Statistics
+- Disposable: the search first page ([feed.md](feed.md)), the For You deck and the live shelves' last pages
+  ([library.md](library.md)) in the cache directory. Statistics
   thumbnails are private files outside it, and saved rate limits are in no-backup storage ([sources.md](sources.md)).
 - An unreadable file is kept beside the original under a name holding its size and SHA-256.
 - Backups are documents in a folder the person picks; the daily backup's schedule stays in device-local preferences.

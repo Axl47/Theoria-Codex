@@ -29,6 +29,8 @@ import com.theoriacodex.app.media.holdsMotion
 import com.theoriacodex.app.media.pictureHashAt
 import com.theoriacodex.app.media.postPreviewImageCandidate
 import com.theoriacodex.app.series.ChapterPictures
+import com.theoriacodex.app.codex.StoredShelfPage
+import com.theoriacodex.app.codex.KeptShelfPages
 import com.theoriacodex.app.codex.LikesCodexSyncService
 import com.theoriacodex.app.codex.followSavedSearchQueries
 import com.theoriacodex.app.codex.transfer.CodexTransferService
@@ -194,6 +196,7 @@ data class DataDependencies(
     private val writeBehind: WriteBehind,
     val viewedNewPosts: MutableStateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap()),
     val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
+    val keptShelves: KeptShelfPages = KeptShelfPages(),
 ) {
     suspend fun flushPendingWrites() = writeBehind.flushAll()
 }
@@ -413,11 +416,18 @@ internal class DefaultTheoriaAppContainer(
     private val forYouDeck = FirstPageStore(
         File(appContext.cacheDir, FirstPageStore.FOR_YOU_FILE_NAME), maxAgeMs = FirstPageStore.FOR_YOU_MAX_AGE_MS,
     )
+    private val followedShelf = FirstPageStore(File(appContext.cacheDir, FirstPageStore.FOLLOWED_SHELF_FILE_NAME))
+    private val savedSearchesShelf = FirstPageStore(File(appContext.cacheDir, FirstPageStore.SAVED_SEARCHES_SHELF_FILE_NAME))
     private val forYouLaneDials = FileBackedForYouLaneDialsRepository(
         storageDirectory, profileWriteGuard::isRetired, recoveryRegistry = fileStoreRecoveryRegistry,
     )
     private val profileDeletion = ProfileDeletionService(settingsRepository, contentRepository,
-        File(storageDirectory, "pending_profile_deletion.json"), profileWriteGuard, removeProfileCaches = { forYouDeck.clear() },
+        File(storageDirectory, "pending_profile_deletion.json"), profileWriteGuard,
+        removeProfileCaches = {
+            forYouDeck.clear()
+            followedShelf.clear()
+            savedSearchesShelf.clear()
+        },
         removeProfileStatistics = {
             statisticsRepository.deleteProfileStatistics(it)
             forYouLaneDials.deleteProfile(it)
@@ -551,6 +561,10 @@ internal class DefaultTheoriaAppContainer(
         forYouLaneDials = forYouLaneDials,
         visualSignatures = visualSignatures,
         writeBehind = writeBehind,
+        keptShelves = KeptShelfPages(
+            StoredShelfPage(followedShelf) { !profileWriteGuard.isRetired(it) },
+            StoredShelfPage(savedSearchesShelf) { !profileWriteGuard.isRetired(it) },
+        ),
     )
 
     private val postResolutions = PostResolutionFlights()

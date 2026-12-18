@@ -335,6 +335,7 @@ private fun CodexDetailBody(
             grid()
         } else {
             ShowNewestAfterRefresh(liveOwner) { gridState.scrollToItem(0) }
+            KeepScrolledKeptPage(liveOwner) { gridState.firstVisibleItemIndex > 0 }
             LiveCodexRefreshBox(listOf(liveOwner), Modifier.fillMaxSize(), grid)
         }
     }
