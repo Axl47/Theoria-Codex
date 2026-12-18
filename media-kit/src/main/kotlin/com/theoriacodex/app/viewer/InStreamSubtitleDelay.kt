@@ -23,21 +23,26 @@ internal class InStreamSubtitleDelaySource(
     source: MediaSource,
     private val clock: SubtitleDelayClock,
 ) : WrappingMediaSource(source) {
-    private var discontinuityStartsUs: List<Long>? = null
+    private var playlist: VodPlaylist? = null
 
     override fun onChildSourceInfoRefreshed(newTimeline: Timeline) {
-        discontinuityStartsUs = (newTimeline.getWindow(0, Timeline.Window()).manifest as? HlsManifest)?.mediaPlaylist
+        playlist = (newTimeline.getWindow(0, Timeline.Window()).manifest as? HlsManifest)?.mediaPlaylist
             ?.takeIf { it.hasEndTag }
-            ?.segments
-            ?.zipWithNext()
-            ?.filter { (before, after) -> before.relativeDiscontinuitySequence != after.relativeDiscontinuitySequence }
-            ?.map { (_, after) -> after.relativeStartTimeUs }
+            ?.let { media ->
+                VodPlaylist(
+                    segmentUs = media.targetDurationUs,
+                    discontinuityStartsUs = media.segments
+                        .zipWithNext()
+                        .filter { (before, after) -> before.relativeDiscontinuitySequence != after.relativeDiscontinuitySequence }
+                        .map { (_, after) -> after.relativeStartTimeUs },
+                )
+            }
         super.onChildSourceInfoRefreshed(newTimeline)
     }
 
     override fun createPeriod(id: MediaSource.MediaPeriodId, allocator: Allocator, startPositionUs: Long): MediaPeriod =
         InStreamSubtitleDelayPeriod(super.createPeriod(id, allocator, startPositionUs)) { positionUs ->
-            subtitleStartUs(positionUs, clock.delayUs, discontinuityStartsUs)
+            subtitleStartUs(positionUs, clock.delayUs, playlist)
         }
 
     override fun releasePeriod(mediaPeriod: MediaPeriod) {
@@ -45,10 +50,16 @@ internal class InStreamSubtitleDelaySource(
     }
 }
 
-internal fun subtitleStartUs(positionUs: Long, delayUs: Long, discontinuityStartsUs: List<Long>?): Long {
-    val startUs = maxOf(0L, subtitleClockUs(positionUs, delayUs))
-    val boundaries = discontinuityStartsUs ?: return positionUs
-    return if (boundaries.count { it <= startUs } == boundaries.count { it <= positionUs }) startUs else positionUs
+internal class VodPlaylist(val segmentUs: Long, val discontinuityStartsUs: List<Long>)
+
+internal fun subtitleStartUs(positionUs: Long, delayUs: Long, playlist: VodPlaylist?): Long {
+    if (playlist == null) return positionUs
+    val shiftedUs = subtitleClockUs(positionUs, delayUs)
+    val boundaries = playlist.discontinuityStartsUs
+    return listOf(shiftedUs - playlist.segmentUs, shiftedUs, positionUs - playlist.segmentUs)
+        .map { maxOf(0L, it) }
+        .firstOrNull { startUs -> boundaries.count { it <= startUs } == boundaries.count { it <= positionUs } }
+        ?: positionUs
 }
 
 internal class InStreamSubtitleDelayPeriod(
