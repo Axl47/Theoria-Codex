@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -102,7 +104,7 @@ internal class ViewerGifFrameRenderer(
 
     companion object {
         fun of(decoded: ViewerGifDecoded<Movie>, writer: ViewerGifWriter? = null) = decoded.value.let { movie ->
-            ViewerGifFrameRenderer(movie.width(), movie.height(), writer, lane = decoded.lane, drawFrame = movieFrames(movie, decoded.lane))
+            ViewerGifFrameRenderer(movie.width(), movie.height(), writer, lane = decoded.lane, drawFrame = movieFrames(movie))
         }
 
         fun of(gif: StreamedViewerGif, width: Int, height: Int, writer: ViewerGifWriter? = null) =
@@ -113,18 +115,17 @@ internal class ViewerGifFrameRenderer(
     }
 }
 
-private fun movieFrames(movie: Movie, lane: ViewerGifLane) = sharedClockFrames(lane, movie::setTime) { movie.draw(it, 0f, 0f) }
+private val timeSetBy = Collections.synchronizedMap(WeakHashMap<Any, Any>())
 
-internal fun sharedClockFrames(lane: ViewerGifLane, setTime: (Int) -> Boolean, draw: (Canvas) -> Unit): (Bitmap, Int) -> Int {
+private fun movieFrames(movie: Movie) = sharedClockFrames(movie, movie::setTime) { movie.draw(it, 0f, 0f) }
+
+internal fun sharedClockFrames(clock: Any, setTime: (Int) -> Boolean, draw: (Canvas) -> Unit): (Bitmap, Int) -> Int {
     val owner = Any()
     var shown = 0
     var shownAtMs: Int? = null
     return { bitmap, positionMs ->
         bitmap.eraseColor(0)
-        if (lane.clockOwner !== owner) {
-            lane.clockOwner = owner
-            shownAtMs?.let(setTime)
-        }
+        if (timeSetBy.put(clock, owner) !== owner) shownAtMs?.let(setTime)
         if (setTime(positionMs)) shown += 1
         shownAtMs = positionMs
         draw(Canvas(bitmap))
