@@ -74,6 +74,7 @@
 
 ### Fixed
 
+- With App Lock on, sharing a saved clip from its notification now asks for your fingerprint or screen lock first.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
