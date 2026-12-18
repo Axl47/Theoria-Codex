@@ -144,6 +144,7 @@ class CodexTagFilterSheetTest {
         compose.onNodeWithText("Sort unfiled").performClick()
         compose.runOnIdle {
             assertEquals(TriageRequest.codex(LIKES_CODEX_ID_PREFIX + "_p", TriageMode.Browse), request)
+            assertEquals(true, seed?.leavesSkippedUnfiled)
             assertEquals(listOf(likes[0].id, likes[2].id), seed?.posts?.map { it.id })
         }
     }

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,6 +47,7 @@ fun ExpandedBottomSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     dismissible: Boolean = true,
+    dragHandle: @Composable () -> Unit = { BottomSheetDefaults.DragHandle() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val canDismiss by rememberUpdatedState(dismissible)
@@ -53,6 +55,7 @@ fun ExpandedBottomSheet(
         onDismissRequest = { if (canDismiss) onDismiss() },
         modifier = modifier,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || canDismiss }),
+        dragHandle = dragHandle,
         content = content,
     )
 }

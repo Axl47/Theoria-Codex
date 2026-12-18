@@ -151,6 +151,26 @@ class ForYouCodexLaneTest {
         assertEquals("x-0-3", owner.posts.first().id.sourcePostId)
     }
 
+    @Test fun `the first cards wait for the launched Codex lane to open (ADR 0249)`() {
+        lanes.pendingSeed = seed()
+        lanes.hold("x")
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+        assertTrue(owner.posts.isEmpty())
+        assertTrue(owner.levels.value.last().feed.value.loadingMore)
+
+        lanes.release("x")
+
+        assertEquals("x", owner.posts.first().lane())
+    }
+
+    @Test fun `a Codex lane that fails to open does not hold the deck back`() {
+        lanes.pendingSeed = seed()
+        lanes.failing += "x"
+        val owner = owner().also { it.synchronize(deckEnvironment()) }
+
+        assertEquals(listOf("a", "b"), owner.posts.lanes().distinct())
+    }
+
     @Test fun `a Codex launched while For You is already up is taken without another synchronize, and a seed for another profile is left alone (ADR 0249)`() {
         val owner = owner().also { it.synchronize(deckEnvironment()) }
         assertEquals(listOf("a", "b"), owner.labels)

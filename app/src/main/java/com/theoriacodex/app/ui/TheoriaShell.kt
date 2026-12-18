@@ -126,6 +126,7 @@ internal class RouteOwners : ViewModel() {
     val forYou = RouteOwnerSlot<ForYouDeckViewModel>()
     val creator = RouteOwnerSlot<CreatorProfileViewModel>()
     val viewer = RouteOwnerSlot<ViewerViewModel>()
+    val searchSaves = SearchSaveMemory()
 
     fun searchFor(entry: NavBackStackEntry?): SearchScope {
         val id = entry?.searchOrigin ?: return home
@@ -175,9 +176,7 @@ internal class HomeNavigation(
 }
 
 @Stable
-internal class PendingCodexSave {
-    val searchSaves = SearchSaveMemory()
-
+internal class PendingCodexSave(val searchSaves: SearchSaveMemory) {
     var visible by mutableStateOf(false)
         private set
     var posts by mutableStateOf<List<Post>>(emptyList())
@@ -760,7 +759,7 @@ internal fun rememberTheoriaShell(
     val pendingCreatorProfile = rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf<CreatorProfile?>(null) }
     val pagerState = rememberPagerState(initialPage = restoredHomeTab(homeTabRoute.value).ordinal) { TopLevelDestination.entries.size }
     val routes = viewModel<RouteOwners>()
-    val pendingSave = remember { PendingCodexSave() }
+    val pendingSave = remember { PendingCodexSave(routes.searchSaves) }
     val overlays = remember { ShellOverlays() }
     val navigation = remember(navController, pagerState) { HomeNavigation(navController, homeTabRoute, pagerState, scope) }
     return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, navigation) {
