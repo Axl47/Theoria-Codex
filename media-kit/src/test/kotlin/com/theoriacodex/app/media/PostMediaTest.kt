@@ -75,7 +75,7 @@ class PostMediaTest {
     }
 
     @Test
-    fun `frames wait while any host their read needs is rate limited: the video's, the preview's or the source's own site (ADR 0094)`() {
+    fun `frames wait while any host their read needs is rate limited, the video's, the preview's or the source's own site (ADR 0094)`() {
         fun heldBy(url: String) = HostOutageTracker().apply { recordResponse(url, 429, emptyMap()) }
         val video = post(SourceKey.GELBOORU, ref("https://video.test/v.mp4", "video/mp4", absolute = true))
             .copy(preview = ref("https://img.test/p.jpg", "image/jpeg", absolute = true))
