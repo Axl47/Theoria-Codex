@@ -86,7 +86,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Only the caller's own cancellation is rethrown. Anything else an extension throws is a typed source failure with its
   own message; only a virtual machine error ends the process, at the thread that raised it, and a failed load breaks
   only that extension. [0060](../adr/0060-extension-isolation-and-failures.md)
-  [0280](../adr/0280-extension-work-boundary.md) [0220](../adr/0220-followed-check-failure-list.md)
+  [0280](../adr/0280-extension-work-boundary.md) [0331](../adr/0331-followed-check-failure-list.md)
 - An extension's error text is never shown, except `UnsupportedEntriesException`, which is written for the user and
   offers no Retry. [0161](../adr/0161-series-page-refresh.md) [0162](../adr/0162-series-source-listing-and-filters.md)
 - `extensionClient` shares the app's connection pool and IPv4/IPv6 handling but keeps Mihon's timeouts, user agent and

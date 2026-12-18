@@ -205,10 +205,10 @@ private fun SavedCodexSection(
     val metadata = rememberDurationFilterMetadata(state.posts, durationStates, !filters.animatedDurationRange.isFullRange)
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     val feed = liveOwner?.state?.collectAsStateWithLifecycle()?.value
-    val represents = feed?.represents.orEmpty()
-    val posts = remember(state.posts, filters, metadata.knownDurationMsByPostId, news, represents) {
+    val copies = feed?.copies.orEmpty()
+    val posts = remember(state.posts, filters, metadata.knownDurationMsByPostId, news, copies) {
         filterCodexCollectionPosts(state.posts, filters, metadata.knownDurationMsByPostId)
-            .sortedByDescending { it.standsForUnread(news, represents) }
+            .sortedByDescending { it.standsForUnread(news, copies) }
     }
     SideEffect { owner.onFilterChanged(!filters.animatedDurationRange.isFullRange || sort.usesDuration) }
     val row = rememberLazyListState()
@@ -227,10 +227,10 @@ private fun SavedCodexSection(
     )
     var menuPost by remember { mutableStateOf<Post?>(null) }
     val triage = LocalTriageOpener.current
-    val swipeNew = remember(triage, id, posts, news, represents) {
-        val unread = posts.filter { it.standsForUnread(news, represents) }
+    val swipeNew = remember(triage, id, posts, news, copies) {
+        val unread = posts.filter { it.standsForUnread(news, copies) }
         if (unread.isEmpty()) null
-        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread, represents = represents)) })
+        else ({ triage.openTriage(TriageRequest.codex(id, TriageMode.Browse), TriageSeed.Unfiltered.copy(posts = unread, copies = copies)) })
     }
     val openActions = rememberShelfActionsOpener(liveOwner != null, posts, actions)
     ViewerReturnShelf(ViewerReturnShelfId.Saved(id), postIds, row) {

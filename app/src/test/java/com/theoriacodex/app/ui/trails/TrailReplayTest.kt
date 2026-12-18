@@ -14,7 +14,7 @@ class TrailReplayTest {
     private fun tags(vararg values: String) = values.map { CrumbTag(it, SourceKey.DANBOORU) }
 
     @Test
-    fun `the replayed step's level gets the rest of the path, and the plan holds until the open ends (ADR 0217)`() {
+    fun `the replayed step's level gets the rest of the path, and the plan holds until the open ends (ADR 0329)`() {
         val level = SavedStateHandle().apply { planTrailReplay(tags("aurora", "snow")) }
 
         assertEquals(tags("snow"), level.trailReplayAfter(tagRequest("aurora")))
@@ -24,7 +24,7 @@ class TrailReplayTest {
     }
 
     @Test
-    fun `opening anything else from the level drops the planned replay (ADR 0217)`() {
+    fun `opening anything else from the level drops the planned replay (ADR 0329)`() {
         val level = SavedStateHandle().apply { planTrailReplay(tags("aurora", "snow")) }
 
         assertEquals(emptyList<CrumbTag>(), level.trailReplayAfter(tagRequest("aurora", SourceKey.GELBOORU)))
