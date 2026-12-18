@@ -7,6 +7,7 @@ import androidx.media3.common.StreamKey
 import androidx.media3.common.Timeline
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.FormatHolder
+import androidx.media3.exoplayer.dash.manifest.DashManifest
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.source.CompositeSequenceableLoader
 import androidx.media3.exoplayer.source.CompositeSequenceableLoaderFactory
@@ -23,13 +24,12 @@ internal class InStreamSubtitleDelaySource(
     source: MediaSource,
     private val clock: SubtitleDelayClock,
 ) : WrappingMediaSource(source) {
-    private var playlist: VodPlaylist? = null
+    private var playlist: VodSegments? = null
 
     override fun onChildSourceInfoRefreshed(newTimeline: Timeline) {
-        playlist = (newTimeline.getWindow(0, Timeline.Window()).manifest as? HlsManifest)?.mediaPlaylist
-            ?.takeIf { it.hasEndTag }
-            ?.let { media ->
-                VodPlaylist(
+        playlist = when (val manifest = newTimeline.getWindow(0, Timeline.Window()).manifest) {
+            is HlsManifest -> manifest.mediaPlaylist.takeIf { it.hasEndTag }?.let { media ->
+                VodSegments(
                     segmentUs = media.targetDurationUs,
                     discontinuityStartsUs = media.segments
                         .zipWithNext()
@@ -37,6 +37,9 @@ internal class InStreamSubtitleDelaySource(
                         .map { (_, after) -> after.relativeStartTimeUs },
                 )
             }
+            is DashManifest -> manifest.takeUnless { it.dynamic }?.let { VodSegments(it.firstVideoSegmentUs(), emptyList()) }
+            else -> null
+        }
         super.onChildSourceInfoRefreshed(newTimeline)
     }
 
@@ -50,9 +53,14 @@ internal class InStreamSubtitleDelaySource(
     }
 }
 
-internal class VodPlaylist(val segmentUs: Long, val discontinuityStartsUs: List<Long>)
+internal class VodSegments(val segmentUs: Long, val discontinuityStartsUs: List<Long>)
 
-internal fun subtitleStartUs(positionUs: Long, delayUs: Long, playlist: VodPlaylist?): Long {
+private fun DashManifest.firstVideoSegmentUs(): Long {
+    val index = getPeriod(0).adaptationSets.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }?.representations?.firstOrNull()?.index ?: return 0L
+    return index.getDurationUs(index.firstSegmentNum, getPeriodDurationUs(0)).coerceAtLeast(0L)
+}
+
+internal fun subtitleStartUs(positionUs: Long, delayUs: Long, playlist: VodSegments?): Long {
     if (playlist == null) return positionUs
     val shiftedUs = subtitleClockUs(positionUs, delayUs)
     val boundaries = playlist.discontinuityStartsUs

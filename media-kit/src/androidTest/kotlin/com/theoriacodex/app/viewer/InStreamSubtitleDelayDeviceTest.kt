@@ -105,6 +105,36 @@ class InStreamSubtitleDelayDeviceTest {
     }
 
     @Test
+    fun aDashSeekUnderADelayShowsTheCueThatBeganWithinIt_adr_0224() {
+        playFixture(master = "master.mpd") { player, shown ->
+            onMain { player.setSubtitleDelay(3_000L) }
+            seekAndPlay(player, 10_000L)
+            awaitCue(player, shown, "English 07.5")
+            assertShownAt(shown, "English 07.5", 10_500L)
+        }
+    }
+
+    @Test
+    fun aDashNegativeDelayLargerThanTheBufferedVideoShowsCuesEarlyAfterASeek_adr_0224() {
+        playFixture(master = "master.mpd", videoSegmentDelayMs = 1_000L) { player, shown ->
+            onMain { player.setSubtitleDelay(-12_000L) }
+            seekAndPlay(player, 2_000L)
+            awaitCue(player, shown, "English 14.5")
+            assertShownAt(shown, "English 14.5", 2_500L)
+        }
+    }
+
+    @Test
+    fun aDashSeekKeepsALongCueThatBeganInTheSegmentBefore_adr_0224() {
+        playFixture(master = "master.mpd") { player, shown ->
+            onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "Lyrics" }.id) }
+            seekAndPlay(player, 8_500L)
+            awaitCue(player, shown, "Lyrics 07.2")
+            assertShownAt(shown, "Lyrics 07.2", 8_500L)
+        }
+    }
+
+    @Test
     fun aSubtitleSwitchUnderADelayStartsTheNewTrackTheDelayBehindPlayback_adr_0224() {
         playFixture { player, shown ->
             onMain { player.setSubtitleDelay(3_000L) }
@@ -160,14 +190,15 @@ class InStreamSubtitleDelayDeviceTest {
 
     private fun playFixture(master: String = "master.m3u8", videoSegmentDelayMs: Long = 0L, check: (ExoPlayer, Map<String, Long>) -> Unit) {
         val routes = fixtureFiles().associate { (name, bytes) ->
-            "/hls/$name" to if (videoSegmentDelayMs > 0L && name.startsWith("video") && name.endsWith(".ts")) {
+            "/hls/$name" to if (videoSegmentDelayMs > 0L && name.startsWith("video") && !name.endsWith(".m3u8")) {
                 FixtureRoute.Slow(bytes, videoSegmentDelayMs)
             } else {
                 FixtureRoute.Body(bytes)
             }
         }
         StreamFixtureServer(routes).use { server ->
-            play(VideoPlaybackRequest("${server.base}/hls/$master", STREAM_FIXTURE_HEADERS, HLS, cache = false), check)
+            val mimeType = if (master.endsWith(".mpd")) DASH else HLS
+            play(VideoPlaybackRequest("${server.base}/hls/$master", STREAM_FIXTURE_HEADERS, mimeType, cache = false), check)
         }
     }
 
@@ -240,6 +271,7 @@ class InStreamSubtitleDelayDeviceTest {
         const val DEVICE_LOG_TAG = "SubtitleTuningDevice"
         const val FIXTURE = "subtitle-delay-fixture"
         const val HLS = "application/vnd.apple.mpegurl"
+        const val DASH = "application/dash+xml"
         const val CUE_EARLY_MS = 350L
         const val CUE_LATE_MS = 600L
     }

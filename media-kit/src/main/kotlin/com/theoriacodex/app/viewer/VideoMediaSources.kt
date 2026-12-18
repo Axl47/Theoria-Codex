@@ -117,7 +117,9 @@ internal class StreamMediaSourceFactory(
     private var drmSessionManagerProvider: DrmSessionManagerProvider? = null
     private var loadErrorHandlingPolicy: LoadErrorHandlingPolicy? = null
 
-    private val dashSources by lazy(LazyThreadSafetyMode.NONE) { DashMediaSource.Factory(dataSourceFactory) }
+    private val dashSources by lazy(LazyThreadSafetyMode.NONE) {
+        DashMediaSource.Factory(dataSourceFactory).apply { subtitleDelay?.let { setCompositeSequenceableLoaderFactory(SubtitleTimeLoaders(it)) } }
+    }
 
     private val hlsSources by lazy(LazyThreadSafetyMode.NONE) {
         HlsMediaSource.Factory(dataSourceFactory).setExtractorFactory(
@@ -174,7 +176,7 @@ internal class StreamMediaSourceFactory(
         drmSessionManagerProvider?.let(factory::setDrmSessionManagerProvider)
         loadErrorHandlingPolicy?.let(factory::setLoadErrorHandlingPolicy)
         val source = factory.createMediaSource(mediaItem)
-        return if (type == StreamType.HLS && subtitleDelay != null) InStreamSubtitleDelaySource(source, subtitleDelay) else source
+        return if (type in SEGMENTED_STREAMS && subtitleDelay != null) InStreamSubtitleDelaySource(source, subtitleDelay) else source
     }
 }
 
@@ -308,6 +310,7 @@ private fun hintedProgressiveExtractors(
 }
 
 private val SUBTITLE_PARSER_FACTORY = DefaultSubtitleParserFactory()
+private val SEGMENTED_STREAMS = setOf(StreamType.HLS, StreamType.DASH)
 private const val DEFAULT_GOP_SAMPLE_DEPENDENCY_CODECS = C.VIDEO_CODEC_FLAG_H264 or C.VIDEO_CODEC_FLAG_H265
 
 internal fun isHttpVideoLocation(location: String): Boolean =
