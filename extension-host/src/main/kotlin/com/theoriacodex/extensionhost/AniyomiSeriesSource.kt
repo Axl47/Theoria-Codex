@@ -74,7 +74,7 @@ class AniyomiSeriesSource internal constructor(
                 stored.filter { it.address.startsWith(prefix) }.map { it.copy(season = label) }
             }
         }
-        if (seasons.isNotEmpty() && failures.size == seasons.size) failures.mostUseful()?.let { throw it }
+        if (seasons.isNotEmpty() && failures.size == seasons.size) failures.sortedBy { it is UnsupportedEntriesException }.mostUseful()?.let { throw it }
         return SeriesEntries(entries, partial = failures.isNotEmpty())
     }
 
