@@ -7,6 +7,7 @@ import com.theoriacodex.data.storage.closeDataStores
 import com.theoriacodex.data.storage.newDataStoreScope
 import com.theoriacodex.data.storage.WRITE_BEHIND_DELAY
 import com.theoriacodex.data.storage.WriteBehind
+import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.data.storage.writeBehind
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SearchFacet
@@ -167,6 +168,21 @@ class StatisticsWriteBehindTest {
         storeScope.closeDataStores()
 
         assertEquals(4, FileBackedReadingPositionRepository(directory).snapshot().single().mediaNumber)
+        assertEquals(1L, reopened(directory).getValue(MAIN).lifetime.watchedPostCount)
+    }
+
+    @Test
+    fun `closing a statistics store writes the revisions still waiting and leaves its scheduled write nothing to do (ADR 0335)`() = runTest {
+        val directory = temporary.newFolder()
+        withDataStoreScope { storeScope ->
+            val repository = DataStoreStatisticsRepository(directory, storeScope, writeBehind = WriteBehind(writeScope))
+            repository.recordWatchedPost(MAIN, SourceKey.GELBOORU, setOf("tag"))
+
+            repository.close()
+        }
+        writeClock.advanceUntilIdle()
+
+        assertEquals(STATISTICS_WRITE_DELAY.inWholeMilliseconds, writeClock.currentTime)
         assertEquals(1L, reopened(directory).getValue(MAIN).lifetime.watchedPostCount)
     }
 
