@@ -67,7 +67,7 @@ internal fun sourceNetworkFailure(siteLabel: String, error: IOException): Nothin
     networkFailure("$siteLabel request failed", error)
 
 internal fun networkFailure(message: String, error: IOException): Nothing {
-    val unavailable = error as? HostUnavailableException
+    val unavailable = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HostUnavailableException>().firstOrNull()
     throw SourceAdapterException(
         reason = if (error.isRateLimitHold) SourceFailureReason.RATE_LIMITED else SourceFailureReason.NETWORK,
         message = unavailable?.message ?: message,
