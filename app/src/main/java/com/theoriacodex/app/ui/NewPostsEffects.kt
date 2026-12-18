@@ -11,10 +11,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.checks.savedSearchChecker
+import com.theoriacodex.app.codex.CardMarks
 import com.theoriacodex.app.codex.FOLLOWED_CODEX_ID
 import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
+import com.theoriacodex.app.codex.SavedMarks
 import com.theoriacodex.app.codex.markSavedSearchPostsSeen
-import com.theoriacodex.app.codex.savedNewPosts
+import com.theoriacodex.app.codex.savedMarks
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.statistics.statisticsCodexId
 import com.theoriacodex.app.viewer.ViewerSession
@@ -54,7 +56,7 @@ internal fun NewPostsCheckEffect(shell: TheoriaShell) {
 }
 
 internal fun newPostsDecisionHandler(data: DataDependencies, codexId: String, copies: Map<PostId, Set<PostId>>): (suspend (Set<PostId>) -> Unit)? =
-    if (codexId !in newPostCodexIds) null else { decided -> data.markPostsSeen(decided + decided.flatMap { copies[it].orEmpty() }) }
+    if (codexId !in newPostCodexIds) null else { decided -> data.markPostsSeen(CardMarks(copies).widen(decided)) }
 
 private val newPostCodexIds = setOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID)
 
@@ -62,33 +64,40 @@ internal class NewPostsSeen(
     private val keys: Set<String>,
     private val members: List<CreatorProfile>,
     private val suppliers: Map<PostId, Set<String>>? = null,
+    private val copies: Map<PostId, Set<PostId>> = emptyMap(),
     private val mark: suspend (Set<PostId>, List<CreatorProfile>, Map<PostId, Set<String>>?) -> Unit,
 ) {
+    private val cards = CardMarks(copies, keys)
+
     val following: Boolean get() = members.isNotEmpty()
 
-    val onSeen: suspend (Set<PostId>) -> Unit = { seen -> mark(seen, members, suppliers) }
+    val onSeen: suspend (Set<PostId>) -> Unit = { seen -> mark(cards.widen(seen), members, suppliers) }
 
     fun among(posts: List<Post>, withFollowed: Boolean = true): Set<PostId> {
         val sources = members.mapTo(mutableSetOf(), CreatorProfile::source).takeIf { withFollowed }.orEmpty()
-        return posts.mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf { it.markKey() in keys || it.source in sources } }
+        return posts.mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf { cards.tracked(it) || it.source in sources } }
     }
 
     fun forMembers(shown: List<CreatorProfile>, suppliedBy: Map<PostId, Set<String>>? = null): NewPostsSeen {
         val shownKeys = shown.mapTo(mutableSetOf(), CreatorProfile::followKey)
         val bound = members.filter { it.followKey() in shownKeys }
-        return if (bound == members && suppliedBy == suppliers) this else NewPostsSeen(keys, bound, suppliedBy, mark)
+        return if (bound == members && suppliedBy == suppliers) this else NewPostsSeen(keys, bound, suppliedBy, copies, mark)
     }
 }
 
 @Composable
-internal fun rememberCollectionNewPostsSeen(data: DataDependencies, codexId: String): NewPostsSeen? =
-    if (codexId in newPostCodexIds) rememberNewPostsSeen(data) else null
+internal fun rememberCollectionNewPostsSeen(data: DataDependencies, codexId: String, copies: Map<PostId, Set<PostId>>): NewPostsSeen? =
+    if (codexId in newPostCodexIds) rememberNewPostsSeen(data, copies = copies) else null
 
 @Composable
-internal fun rememberNewPostsSeen(data: DataDependencies, followed: List<CreatorProfile> = emptyList()): NewPostsSeen {
+internal fun rememberNewPostsSeen(
+    data: DataDependencies,
+    followed: List<CreatorProfile> = emptyList(),
+    copies: Map<PostId, Set<PostId>> = emptyMap(),
+): NewPostsSeen {
     val keys = rememberSavedNewPosts(data).values.flatMapTo(mutableSetOf()) { it }
-    return remember(data, followed, keys) {
-        NewPostsSeen(keys, followed) { seen, members, suppliers -> data.markPostsSeen(seen, members, suppliers) }
+    return remember(data, followed, keys, copies) {
+        NewPostsSeen(keys, followed, copies = copies) { seen, members, suppliers -> data.markPostsSeen(seen, members, suppliers) }
     }
 }
 
@@ -107,40 +116,44 @@ private suspend fun DataDependencies.markKeysSeen(keys: Set<String>) {
 }
 
 internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: ViewerSession?) {
-    val key = post.id.markKey()
+    val keys = CardMarks(session?.foldedCopies.orEmpty()).widen(setOf(post.id)).mapTo(mutableSetOf(), PostId::markKey)
     newPostsCollection(session?.context)?.let { collection ->
-        viewedNewPosts.update { viewed -> viewed + (collection to viewed[collection].orEmpty() + key) }
+        viewedNewPosts.update { viewed -> viewed + (collection to viewed[collection].orEmpty() + keys) }
     }
-    markKeysSeen(setOf(key))
+    markKeysSeen(keys)
 }
 
-private class OpenedNewPosts(val markKeys: Set<String>) : ViewModel()
+private class OpenedNewPosts(val marks: SavedMarks) : ViewModel()
 
 @Composable
 internal fun rememberNewPostMarkers(
     data: DataDependencies,
     codexId: String,
     posts: List<Post>,
+    copies: Map<PostId, Set<PostId>>,
     live: Boolean = false,
-    newOnOpen: () -> Set<String>,
+    marksOnOpen: () -> SavedMarks,
 ): Set<PostId> {
     if (live) {
-        val current = newOnOpen()
-        return remember(posts, current) { posts.markedBy(current, emptySet()) }
+        val current = marksOnOpen()
+        return remember(posts, copies, current) { posts.newCards(CardMarks(copies, current.news[codexId].orEmpty(), current.seen)) }
     }
-    val opened = viewModel(key = "opened-new-posts:$codexId") { OpenedNewPosts(newOnOpen()) }.markKeys
+    val opened = viewModel(key = "opened-new-posts:$codexId") { OpenedNewPosts(marksOnOpen()) }.marks
     val viewed = data.viewedNewPosts.collectAsStateWithLifecycle().value[codexId].orEmpty()
-    return remember(posts, opened, viewed) { posts.markedBy(opened, viewed) }
+    return remember(posts, copies, opened, viewed) {
+        posts.newCards(CardMarks(copies, opened.news[codexId].orEmpty() - viewed, opened.seen))
+    }
 }
 
-private fun List<Post>.markedBy(marked: Set<String>, viewed: Set<String>): Set<PostId> =
-    if (marked.isEmpty()) emptySet()
-    else mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf { id -> id.markKey().let { it in marked && it !in viewed } } }
+private fun List<Post>.newCards(marks: CardMarks): Set<PostId> = mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf(marks::isNew) }
 
 internal fun newPostsCollection(context: ViewerLaunchContext?): String? = statisticsCodexId(context)?.takeIf { it in newPostCodexIds }
 
 @Composable
-internal fun rememberSavedNewPosts(data: DataDependencies): Map<String, Set<String>> =
+internal fun rememberSavedNewPosts(data: DataDependencies): Map<String, Set<String>> = rememberSavedMarks(data).news
+
+@Composable
+internal fun rememberSavedMarks(data: DataDependencies): SavedMarks =
     remember(data) {
         combine(
             data.settingsRepository.observeSettings(),
@@ -148,6 +161,6 @@ internal fun rememberSavedNewPosts(data: DataDependencies): Map<String, Set<Stri
             data.uiRestoreRepository.observeSavedSearchNewPosts(),
         ) { settings, searches, news ->
             val saved = searches.mapTo(mutableSetOf()) { it.id }
-            savedNewPosts(settings.followedCreators, news.marks.filterKeys { it in saved }.values)
+            savedMarks(settings.followedCreators, news.marks.filterKeys { it in saved }.values)
         }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(emptyMap()).value
+    }.collectAsStateWithLifecycle(SavedMarks()).value

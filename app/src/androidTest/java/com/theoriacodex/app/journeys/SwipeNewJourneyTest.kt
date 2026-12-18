@@ -61,7 +61,10 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
             }
         }
         library(LibrarySection.Saved)
-        waitFor("Followed shows its two unread marks") { compose.onAllNodesWithText("2 new").fetchSemanticsNodes().isNotEmpty() }
+        waitFor("Followed counts the file both profiles posted once") {
+            compose.onAllNodesWithText("2 new").fetchSemanticsNodes().isEmpty() &&
+                compose.onNodeWithContentDescription("Swipe new posts in Followed").isDisplayed()
+        }
         activate(compose.onNodeWithContentDescription("Swipe new posts in Followed"))
         val deck = compose.onNodeWithTag("triage-deck")
         waitFor("the deck is displayed") { deck.isDisplayed() }
@@ -74,7 +77,7 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
             }
         }
         pressSystemBack()
-        waitFor("Followed no longer counts anything new") { compose.onAllNodesWithText("2 new").fetchSemanticsNodes().isEmpty() }
+        waitFor("Followed no longer counts anything new") { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
@@ -125,7 +128,7 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
             }
         }
         library(LibrarySection.Saved)
-        waitFor("the Searches shelf shows 2 new") { compose.onAllNodesWithText("2 new").fetchSemanticsNodes().isNotEmpty() }
+        waitFor("the Searches shelf counts the folded file once") { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isNotEmpty() }
         waitFor("the swipe button is displayed") { compose.onNodeWithContentDescription("Swipe new posts in Searches").isDisplayed() }
         activate(compose.onNodeWithContentDescription("Swipe new posts in Searches"))
         val deck = compose.onNodeWithTag("triage-deck")

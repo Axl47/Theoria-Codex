@@ -36,8 +36,8 @@ class SavedNewPostsTest {
         val news = setOf(dropped.id.markKey())
         val copies = mapOf(kept.id to setOf(dropped.id))
 
-        assertFalse(kept.standsForUnread(news))
-        assertTrue(kept.standsForUnread(news, copies))
-        assertFalse(testPost(SourceKey.PIXIV, "p2").standsForUnread(news, copies))
+        assertFalse(CardMarks(emptyMap(), news).isNew(kept.id))
+        assertTrue(CardMarks(copies, news).isNew(kept.id))
+        assertFalse(CardMarks(copies, news).isNew(testPost(SourceKey.PIXIV, "p2").id))
     }
 }

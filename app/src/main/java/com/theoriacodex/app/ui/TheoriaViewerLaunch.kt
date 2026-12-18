@@ -14,6 +14,7 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import kotlinx.coroutines.launch
 
@@ -97,8 +98,10 @@ internal fun TheoriaShell.openCodexViewer(
     visiblePosts: List<Post>,
     index: Int,
     filters: SearchVisibilityFilters,
+    foldedCopies: Map<PostId, Set<PostId>> = emptyMap(),
 ) {
-    openStaticViewer(visiblePosts, ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0), saveContext = true, filters)
+    val context = ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0)
+    openStaticViewer(visiblePosts, context, saveContext = true, filters, foldedCopies)
 }
 
 internal class CodexChannel(
@@ -135,11 +138,12 @@ private fun TheoriaShell.openStaticViewer(
     context: ViewerLaunchContext,
     saveContext: Boolean,
     filters: SearchVisibilityFilters,
+    foldedCopies: Map<PostId, Set<PostId>> = emptyMap(),
 ) {
     channelStart.cancel()
     scope.launch {
         val session = viewerRouteWorkflow.prepareResumableSession(
-            ViewerSession(posts = visiblePosts, context = context, liveSearchBinding = false, searchVisibilityFilters = filters),
+            ViewerSession(visiblePosts, context, liveSearchBinding = false, searchVisibilityFilters = filters, foldedCopies = foldedCopies),
         )
         launchViewer(session, saveContext, singleTop = false)
     }
