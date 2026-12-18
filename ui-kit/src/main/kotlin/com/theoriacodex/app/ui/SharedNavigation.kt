@@ -82,7 +82,7 @@ fun ScrollToTopOnTabReselect(destination: TopLevelDestination, scrollable: Scrol
         }
         onReselect()
     }
-    if (chrome != null) ScrollChromeTopEffect(chrome, scrollable)
+    ScrollChromeTopEffect(scrollable)
 }
 
 @Composable

@@ -149,7 +149,7 @@ class SearchOmniboxCommandsTest {
     @Test fun `seen marks reach only the followed members that are rendered (ADR 0251)`() {
         val followed = CreatorProfile(SourceKey.PIXIV, "Aoi", profileId = "1", uploadsQuery = "user:1")
         val partner = CreatorProfile(SourceKey.IWARA, "Aoi", profileId = "2", uploadsQuery = "user:2")
-        val seen = NewPostsSeen(emptySet(), listOf(followed)) { _, _ -> }
+        val seen = NewPostsSeen(emptySet(), listOf(followed)) { _, _, _ -> }
         assertTrue(seen.forMembers(listOf(followed, partner)).following)
         assertFalse(seen.forMembers(listOf(partner)).following)
         assertFalse(seen.forMembers(emptyList()).following)

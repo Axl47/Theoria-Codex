@@ -67,7 +67,7 @@ internal fun ViewerImageRenderer(
     events: ViewerRendererEvents,
     imageSession: ViewerImageSession,
     onImageRecovery: ((Post, ImageRef) -> Unit)?,
-    onPainted: ((Size) -> Unit)? = null,
+    onPainted: ((Size, SuccessResult) -> Unit)? = null,
     onDecodedMotion: (Boolean?) -> Unit = {},
     spinnerModifier: Modifier = Modifier,
     fillWidth: Boolean = false,
@@ -114,7 +114,7 @@ internal fun ViewerImageRenderer(
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
                             decoded(it.result.drawable)
-                            onPainted?.invoke(it.painter.intrinsicSize)
+                            onPainted?.invoke(it.painter.intrinsicSize, it.result)
                             onReady()
                         },
                         onError = { onError(it.result.throwable) },
