@@ -286,26 +286,27 @@ class VideoPlaybackInfrastructure(
         val spec = DataSpec.Builder()
             .setUri(videoLocationToUri(request.location)).setKey(key).setLength(work.bytes)
             .setHttpRequestHeaders(request.headers).setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION).build()
-        val head = work.head
-        val headRead = if (head != null) {
-            if (head.fetchAndCommit(videoClient, cache, prefetchedVideos::add, hostConnections)) CacheRead.READ else CacheRead.SKIPPED
-        } else {
-            val cached = cache.getCachedLength(key, 0L, work.bytes).coerceAtLeast(0L)
-            val ignored = cached > 0L && cache.getContentMetadata(key).get(RANGES_IGNORED_METADATA, 0L) != 0L
-            if (cached == work.bytes || ignored) CacheRead.READ else readThroughCache(work, spec.subrange(cached))
-        }
-        val tailRead = if (headRead == CacheRead.READ && work.job.isActive) {
-            cachedTrailingMovieSpan(cache, key)?.let { tail ->
-                val tailSpec = spec.buildUpon().setCustomData(MovieTail).setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
-                runCatchingPreservingCancellation { readThroughCache(work, tailSpec) }.getOrNull()
-            }
-        } else {
-            null
-        }
+        val headRead = readHead(work, spec)
+        val tailRead = if (headRead == CacheRead.READ && work.job.isActive) readMovieTail(work, spec) else null
         val bytes = cache.getCachedBytes(key, 0L, work.bytes)
         val complete = headRead != CacheRead.YIELDED && tailRead != CacheRead.YIELDED
         return if (bytes > 0L) ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytes, complete = complete)
         else ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
+    }
+
+    private suspend fun readHead(work: VideoTransfers.Transfer, spec: DataSpec): CacheRead {
+        work.head?.let { head ->
+            return if (head.fetchAndCommit(videoClient, cache, prefetchedVideos::add, hostConnections)) CacheRead.READ else CacheRead.SKIPPED
+        }
+        val cached = cache.getCachedLength(work.key, 0L, work.bytes).coerceAtLeast(0L)
+        val ignored = cached > 0L && cache.getContentMetadata(work.key).get(RANGES_IGNORED_METADATA, 0L) != 0L
+        return if (cached == work.bytes || ignored) CacheRead.READ else readThroughCache(work, spec.subrange(cached))
+    }
+
+    private fun readMovieTail(work: VideoTransfers.Transfer, spec: DataSpec): CacheRead? {
+        val tail = cachedTrailingMovieSpan(cache, work.key) ?: return null
+        val tailSpec = spec.buildUpon().setCustomData(MovieTail).setPosition(tail.first).setLength(tail.last - tail.first + 1).build()
+        return runCatchingPreservingCancellation { readThroughCache(work, tailSpec) }.getOrNull()
     }
 
     private fun readThroughCache(work: VideoTransfers.Transfer, spec: DataSpec): CacheRead {
