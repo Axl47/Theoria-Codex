@@ -53,7 +53,9 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
@@ -68,6 +70,7 @@ internal class BenchmarkAppJourney private constructor(
     val posts: List<Post>,
     val transport: BenchmarkByteTransport,
     private val storage: File,
+    val watched: Flow<Long>,
 ) : AutoCloseable {
     val sessionId = storage.name
 
@@ -112,7 +115,9 @@ internal class BenchmarkAppJourney private constructor(
             val query = Query(QueryMode.Source(SourceKey.PIXIV), emptyList<String>(), emptyList(), SortMode.NEWEST, null, null)
             fixture.data.queryRepository.upsertAppliedQuery(modeKey(query.mode), query)
             fixture.data.queryRepository.upsertAppliedQuery(LAST_ACTIVE_QUERY_KEY, query)
-            BenchmarkAppJourney(fixture, container, posts, transport, storage)
+            val statistics = fixture.data.statisticsRepository.observeLifetime(profile.profileId).map { it.watchedPostCount }
+            val alreadyWatched = statistics.first()
+            BenchmarkAppJourney(fixture, container, posts, transport, storage, statistics.map { it - alreadyWatched })
         }
     }
 }
@@ -153,8 +158,9 @@ internal fun BenchmarkAppJourneyContent(
             delay(200)
         }
     }
+    val watched by journey.watched.collectAsState(0L)
     val status = "Journey v2 id=${journey.sessionId} settled=$settled/${keys.size} ranges=${journey.transport.requests.get()} " +
-        "bytes=${journey.transport.bytes.get()} cancelled=${journey.transport.cancelled.get()} active=$activePlayers"
+        "bytes=${journey.transport.bytes.get()} cancelled=${journey.transport.cancelled.get()} watched=$watched active=$activePlayers"
     Box(Modifier.fillMaxSize().semantics {
         testTagsAsResourceId = true
         contentDescription = status
