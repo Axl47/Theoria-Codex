@@ -103,7 +103,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Every stream server is asked at once, within `SERVER_LIMIT_MS` each and `LIST_LIMIT_MS` for the list, and
   downloads resolve through the same lookup as playback. [0055](../adr/0055-aniyomi-stream-resolution.md)
 - Only the extension's details decide whether an anime has seasons. A seasonal episode's address is its season's,
-  `SEASON_SEPARATOR` and its own, and entries pair only within one season, except across a change of grouping. [0256](../adr/0256-anime-seasons.md)
+  `SEASON_SEPARATOR` and its own, and entries pair only within one season unless grouping changes. [0256](../adr/0256-anime-seasons.md)
 
 ### Stored series
 
@@ -111,10 +111,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   changes nothing. A refresh writes only the entries that changed. [0015](../adr/0015-series-entry-storage.md)
   [0287](../adr/0287-followed-checks-read-one-projection.md)
 - A listing reports new entries only against a stored list it matches, or on a first listing those dated after the
-  follow; otherwise it is a baseline, as is a listing whose addresses change grouping. A new address continues a
-  dropped entry only when its release is unambiguous, or its address within a season when the grouping changed; an
-  address that returns after it moved takes back its successor's progress. Refreshes of one source store in fetch
-  order. [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
+  follow, else (or when its addresses change grouping) it is a baseline. A new address continues a dropped entry
+  only when its release, or across groupings its address in a season, is unambiguous; one source stores in order. [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
 - Memos are stored as the source gave them and handed back; one over `MAX_MEMO_LENGTH` is stored empty. A listing
   without a memo keeps the stored one, an empty memo clears it, and details only add.
   [0064](../adr/0064-extension-source-state.md)
