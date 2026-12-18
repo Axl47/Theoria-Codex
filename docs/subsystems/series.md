@@ -31,8 +31,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 1. A repo is added with the signing key its index names. Installing from it verifies the APK, moves it into the
    private folder and turns the extension on (`ExtensionCatalog.installFrom`).
 2. The first lookup of a source loads only the extension recorded as offering it (`ExtensionChoices.owners`) from a
-   verified read-only copy (`ExtensionLoader`), and `ExtensionRegistry` publishes one complete offer. A package
-   change (`watchPackages`) lists the device again, and a changed offer reloads the Series tab and Extensions page.
+   verified read-only copy (`ExtensionLoader`), and `ExtensionRegistry` publishes one complete offer. A change to an
+   extension's package (`watchPackages`) relists the device; a changed offer reloads the Series tab and Extensions page.
 3. The Series tab and page call sources through `ExtensionCalls.calling`; a refresh stores the entries it lists
    (`storeEntries`). Covers and pages are tagged addresses the app's media client answers through the source.
    A genre on the series page opens that source's results above it, so Back returns there.
