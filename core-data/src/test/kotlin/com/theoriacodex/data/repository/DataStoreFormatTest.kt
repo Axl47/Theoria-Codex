@@ -1,7 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.checks.UnitAlert
-import com.theoriacodex.data.storage.RETIRED_STORED_SETTINGS_KEYS
+import com.theoriacodex.data.storage.SETTINGS_FULL_GOLDEN_RETIRED_KEYS
 import com.theoriacodex.data.storage.CreatorProfileStorageRecord
 import com.theoriacodex.data.storage.assertStoredFormat
 import org.junit.Test
@@ -56,7 +56,7 @@ class DataStoreFormatTest {
             golden("settings-follow-baseline.json") to SettingsDataStoreFile(
                 settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", baselineAtEpochMs = 12L))),
             ),
-            retiredKeys = RETIRED_STORED_SETTINGS_KEYS.mapTo(mutableSetOf()) { "settings.$it" },
+            retiredKeys = SETTINGS_FULL_GOLDEN_RETIRED_KEYS.mapTo(mutableSetOf()) { "settings.$it" },
         )
     }
 

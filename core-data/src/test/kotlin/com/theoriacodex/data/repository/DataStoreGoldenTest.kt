@@ -1,7 +1,7 @@
 package com.theoriacodex.data.repository
 
 import androidx.datastore.core.CorruptionException
-import com.theoriacodex.data.storage.RETIRED_STORED_SETTINGS_KEYS
+import com.theoriacodex.data.storage.SETTINGS_FULL_GOLDEN_RETIRED_KEYS
 import com.theoriacodex.data.storage.JsonDataStoreSerializer
 import com.theoriacodex.data.storage.UnsupportedStoreSchemaException
 import com.theoriacodex.data.storage.withDataStoreScope
@@ -50,7 +50,7 @@ class DataStoreGoldenTest {
     @Test fun `settings holding retired keys load and drop them on the next write`() = runTest {
         val directory = directoryWith(DATASTORE_SETTINGS_FILE_NAME, "settings-full")
         val file = directory.resolve(DATASTORE_SETTINGS_FILE_NAME)
-        RETIRED_STORED_SETTINGS_KEYS.forEach { key -> assertTrue("golden lacks $key", file.readText().contains("\"$key\"")) }
+        SETTINGS_FULL_GOLDEN_RETIRED_KEYS.forEach { key -> assertTrue("golden lacks $key", file.readText().contains("\"$key\"")) }
 
         withDataStoreScope { scope ->
             val repository = DataStoreSettingsRepository(directory, scope)
@@ -59,7 +59,7 @@ class DataStoreGoldenTest {
         }
 
         assertTrue(directory.setAsideCopiesOf(DATASTORE_SETTINGS_FILE_NAME).isEmpty())
-        RETIRED_STORED_SETTINGS_KEYS.forEach { key -> assertFalse("rewrite kept $key", file.readText().contains("\"$key\"")) }
+        SETTINGS_FULL_GOLDEN_RETIRED_KEYS.forEach { key -> assertFalse("rewrite kept $key", file.readText().contains("\"$key\"")) }
     }
 
     @Test fun `settings with only the retired profile key open on the first profile`() = runTest {

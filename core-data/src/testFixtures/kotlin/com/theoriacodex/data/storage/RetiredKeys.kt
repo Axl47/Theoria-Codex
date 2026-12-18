@@ -3,9 +3,9 @@ package com.theoriacodex.data.storage
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-val RETIRED_STORED_SETTINGS_KEYS = setOf("scenarioPreset", "viewerAutoRotateVideos")
+val SETTINGS_FULL_GOLDEN_RETIRED_KEYS = setOf("scenarioPreset", "viewerAutoRotateVideos")
 
-val RETIRED_SETTINGS_KEYS = RETIRED_STORED_SETTINGS_KEYS + "viewerAutomaticTextTranslationEnabled" + "viewerEnabledOcrLanguages"
+val RETIRED_SETTINGS_KEYS = SETTINGS_FULL_GOLDEN_RETIRED_KEYS + "viewerAutomaticTextTranslationEnabled" + "viewerEnabledOcrLanguages"
 
 val RETIRED_STATISTICS_KEYS = setOf("translatedPhraseCount", "translatedSourceCharacterCount")
 
