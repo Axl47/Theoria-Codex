@@ -105,7 +105,8 @@ internal fun vetRedirect(from: URI, to: URI): URI {
     if (!to.scheme.equals("https", ignoreCase = true)) {
         throw CustomSiteRedirectException(ProbeFailure.INSECURE_REDIRECT, "Refused a redirect away from HTTPS")
     }
-    if (siteHost(from) != siteHost(to) || effectivePort(from) != effectivePort(to)) {
+    val origin = siteOf(from)
+    if (origin == null || origin != siteOf(to)) {
         throw CustomSiteRedirectException(ProbeFailure.CROSS_HOST_REDIRECT, "Refused a redirect to another host")
     }
     return to
@@ -117,9 +118,8 @@ private fun SourceByteResponse.redirectLocation(): String? =
 private fun redirectTarget(from: URI, location: String): URI =
     from.toASCIIString().toHttpUrlOrNull()?.resolve(location)?.toUri() ?: from.resolve(parseUri(location))
 
-private fun siteHost(uri: URI): String? = uri.host?.let(HostOutageTracker::normalizeHost)
-
-private fun effectivePort(uri: URI): Int = if (uri.port == -1) HTTPS_PORT else uri.port
+private fun siteOf(uri: URI): Pair<String, Int>? =
+    uri.toASCIIString().toHttpUrlOrNull()?.let { HostOutageTracker.normalizeHost(it.host) to it.port }
 
 private fun parseUri(value: String): URI = try {
     URI(value)
@@ -127,5 +127,4 @@ private fun parseUri(value: String): URI = try {
     throw IOException("Malformed URL", error)
 }
 
-private const val HTTPS_PORT = 443
 private val REDIRECT_STATUSES = setOf(301, 302, 303, 307, 308)

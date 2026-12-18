@@ -90,6 +90,17 @@ class CustomSiteHttpClientTest {
     }
 
     @Test
+    fun `a host name with an underscore is still a different site from another one (ADR 0051)`() = runTest {
+        val start = "https://my_booru.example/a"
+        val http = client(mapOf(start to redirect("https://other_booru.example/a")))
+
+        val failure = runCatching { http.get(start) }.exceptionOrNull()
+
+        assertEquals(ProbeFailure.CROSS_HOST_REDIRECT, (failure as? CustomSiteRedirectException)?.failure)
+        assertEquals(listOf(start), requested)
+    }
+
+    @Test
     fun `stops after three redirect hops (ADR 0040, 0051)`() = runTest {
         val http = client((0..3).associate { "https://booru.example/$it" to redirect("/${it + 1}") })
 
