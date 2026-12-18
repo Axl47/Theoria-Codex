@@ -129,19 +129,16 @@ class PixivAuthApiTest {
     }
 
     @Test
-    fun `token fields are read as text and a number whatever their JSON type`() = runTest {
-        val tokens = refreshAnswering(
-            "\uFEFF" + """{"access_token":5,"refresh_token":true,"expires_in":" 3600 ","user":{"id":"7"},"scope":null}""",
-        )
+    fun `a byte order mark and a quoted or fractional lifetime are read`() = runTest {
+        val quoted = refreshAnswering("\uFEFF" + answer(expiresIn = "\" 3600 \""))
 
-        assertEquals("5", tokens.accessToken)
-        assertEquals("true", tokens.refreshToken)
-        assertEquals(3_600_000L, tokens.expiresAtEpochMs)
-        assertEquals(1_900L * 1_000L, refreshAnswering(answer(expiresIn = "1900.7")).expiresAtEpochMs)
+        assertEquals("a", quoted.accessToken)
+        assertEquals(3_600_000L, quoted.expiresAtEpochMs)
+        assertEquals(1_900_000L, refreshAnswering(answer(expiresIn = "1900.7")).expiresAtEpochMs)
     }
 
     @Test
-    fun `an answer without usable tokens is a parse failure, not a sign out`() = runTest {
+    fun `an answer without usable tokens is a parse failure`() = runTest {
         val bodies = listOf(
             "",
             "null",

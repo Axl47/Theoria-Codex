@@ -177,8 +177,8 @@ class IwaraSourceAdapter(
         val userId = creator.profileId?.trim()?.takeIf { it.isNotBlank() && creator.source == SourceKey.IWARA } ?: return@sourceCall null
         val username = iwaraUsername(creator) ?: return@sourceCall null
         val profile = requestProfile(username) ?: return@sourceCall null
-        val followers = request(url = "$IWARA_API_BASE/user/$userId/followers", query = mapOf("limit" to "1"))
-        parseIwaraAccountDetails(profile, parseJsonObject(followers.body, "Iwara").intValue("count"))
+        val followers = requestJsonObject(url = "$IWARA_API_BASE/user/$userId/followers", query = mapOf("limit" to "1"))
+        parseIwaraAccountDetails(profile, followers.intValue("count"))
     }
 
     override suspend fun accountPosts(creator: CreatorProfile, feed: AccountFeed, pageToken: String?): Page<Post> = sourceCall {
@@ -366,7 +366,7 @@ class IwaraSourceAdapter(
         val embedUrl = raw.stringValue("embedUrl")?.trim().takeUnless { it.isNullOrBlank() }
         if (file == null && embedUrl != null) return null
         val preview = ImageRef(
-            url = customThumbnail?.let { iwaraAssetUrl(it.stringValue("id"), it.stringValue("name")) }
+            url = customThumbnail?.let(::iwaraAssetUrl)
                 ?: file?.stringValue("id")?.let { fileId ->
                     buildVideoThumbnailUrl(
                         fileId = fileId,
@@ -472,9 +472,9 @@ class IwaraSourceAdapter(
 
 }
 
-internal fun iwaraAssetUrl(id: String?, name: String?): String? {
-    val assetId = id?.trim().takeUnless { it.isNullOrBlank() } ?: return null
-    val fileExt = name
+internal fun iwaraAssetUrl(asset: JsonObject): String? {
+    val assetId = asset.stringValue("id")?.trim().takeUnless { it.isNullOrBlank() } ?: return null
+    val fileExt = asset.stringValue("name")
         ?.substringAfterLast('.', "")
         ?.trim()
         ?.lowercase()

@@ -13,7 +13,7 @@ internal fun iwaraUsername(creator: CreatorProfile): String? =
 internal fun parseIwaraAccountDetails(profile: JsonObject, followerCount: Int?): AccountDetails? {
     val user = profile.optionalJsonObject("user")
     val details = AccountDetails(
-        avatarUrl = user?.optionalJsonObject("avatar")?.let { iwaraAssetUrl(it.stringValue("id"), it.stringValue("name")) },
+        avatarUrl = user?.optionalJsonObject("avatar")?.let(::iwaraAssetUrl),
         bio = profile.stringValue("body")?.trim()?.takeIf(String::isNotBlank),
         joinedAtEpochMs = parseOffsetDateTimeMs(user?.stringValue("createdAt")),
         followerCount = followerCount,
