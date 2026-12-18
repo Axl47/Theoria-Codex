@@ -214,8 +214,7 @@ Adding a custom site:
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/common/`: `sourceCall`, `canonicalPostPage`, `httpsMediaUrl`,
   `sitePageLink`, `htmlFragmentToText`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/http/`: `SourceHttpClient`, `DefaultSourceHttpClient`,
-  `HostOutageTracker.ensureAvailable`, `RateLimitInterceptor`, `ChallengePass`, `ChallengeBrowsers`, `SiteHealthCheck`,
-  `RequestPacer`
+  `HostOutageTracker.ensureAvailable`, `RateLimitInterceptor`, `ChallengePass`, `ChallengeBrowsers`, `SiteHealthCheck`, `RequestPacer`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/custom/`: `SiteProber`, `SiteFamilyRegistry`,
   `verifyWithAdapter`, `CustomSiteHttpClient`
 - `core-sources/src/main/kotlin/com/theoriacodex/sources/credentials/`, `pixiv/`: `SessionBoundSourceCredentials`,
