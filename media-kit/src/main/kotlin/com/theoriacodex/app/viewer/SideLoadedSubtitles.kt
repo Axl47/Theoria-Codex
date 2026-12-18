@@ -18,7 +18,7 @@ import androidx.media3.extractor.text.SubtitleDecoder
 import androidx.media3.extractor.text.SubtitleDecoderException
 import com.theoriacodex.domain.model.sniffedSubtitleMimeType
 
-internal class SideLoadedSubtitleRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+internal class SideLoadedSubtitleRenderersFactory(context: Context, private val subtitleDelay: SubtitleDelayClock) : DefaultRenderersFactory(context) {
     override fun buildTextRenderers(
         context: Context,
         output: TextOutput,
@@ -26,18 +26,17 @@ internal class SideLoadedSubtitleRenderersFactory(context: Context) : DefaultRen
         extensionRendererMode: Int,
         out: ArrayList<Renderer>,
     ) {
-        out.add(DelayedTextRenderer(TextRenderer(output, outputLooper, SideLoadedSubtitleDecoders).apply { experimentalSetLegacyDecodingEnabled(true) }))
+        out.add(DelayedTextRenderer(TextRenderer(output, outputLooper, SideLoadedSubtitleDecoders).apply { experimentalSetLegacyDecodingEnabled(true) }, subtitleDelay))
     }
 }
 
 private object SideLoadedSubtitleDecoders : SubtitleDecoderFactory {
-    private val captions = setOf(MimeTypes.APPLICATION_CEA608, MimeTypes.APPLICATION_MP4CEA608, MimeTypes.APPLICATION_CEA708)
 
     override fun supportsFormat(format: Format): Boolean =
         format.sampleMimeType == MimeTypes.TEXT_UNKNOWN || SubtitleDecoderFactory.DEFAULT.supportsFormat(format)
 
     override fun createDecoder(format: Format): SubtitleDecoder =
-        if (format.sampleMimeType in captions) SubtitleDecoderFactory.DEFAULT.createDecoder(format) else SniffingSubtitleDecoder(format)
+        if (format.sampleMimeType in VIDEO_CAPTIONS) SubtitleDecoderFactory.DEFAULT.createDecoder(format) else SniffingSubtitleDecoder(format)
 }
 
 private class SniffingSubtitleDecoder(private val format: Format) : SimpleSubtitleDecoder("SniffingSubtitleDecoder") {

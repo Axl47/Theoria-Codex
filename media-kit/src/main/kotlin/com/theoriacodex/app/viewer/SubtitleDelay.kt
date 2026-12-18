@@ -22,8 +22,7 @@ import androidx.media3.exoplayer.upstream.BandwidthMeter
 
 internal fun subtitleClockUs(playbackUs: Long, delayUs: Long): Long = playbackUs - delayUs
 
-internal class DelayedTextRenderer(renderer: Renderer) : ForwardingRenderer(renderer) {
-    private var delayUs = 0L
+internal class DelayedTextRenderer(renderer: Renderer, private val clock: SubtitleDelayClock = SubtitleDelayClock()) : ForwardingRenderer(renderer) {
     private var playbackPositionUs = C.TIME_UNSET
     private var streamOffsetUs = 0L
     private var periodId: MediaSource.MediaPeriodId? = null
@@ -32,7 +31,7 @@ internal class DelayedTextRenderer(renderer: Renderer) : ForwardingRenderer(rend
     internal var requestedDelayMs = 0L
 
     override fun handleMessage(messageType: Int, message: Any?) {
-        if (messageType == MSG_SET_SUBTITLE_DELAY) delayUs = message as Long else super.handleMessage(messageType, message)
+        if (messageType == MSG_SET_SUBTITLE_DELAY) clock.delayUs = message as Long else super.handleMessage(messageType, message)
     }
 
     override fun enable(
@@ -49,8 +48,8 @@ internal class DelayedTextRenderer(renderer: Renderer) : ForwardingRenderer(rend
         playbackPositionUs = positionUs
         streamOffsetUs = offsetUs
         periodId = mediaPeriodId
-        super.enable(configuration, formats, stream, subtitleClockUs(positionUs, delayUs), joining, mayRenderStartOfStream,
-            subtitleClockUs(startPositionUs, delayUs), offsetUs, mediaPeriodId)
+        super.enable(configuration, formats, stream, subtitleClockUs(positionUs, clock.delayUs), joining, mayRenderStartOfStream,
+            subtitleClockUs(startPositionUs, clock.delayUs), offsetUs, mediaPeriodId)
     }
 
     override fun replaceStream(
@@ -62,7 +61,7 @@ internal class DelayedTextRenderer(renderer: Renderer) : ForwardingRenderer(rend
     ) {
         streamOffsetUs = offsetUs
         periodId = mediaPeriodId
-        super.replaceStream(formats, stream, subtitleClockUs(startPositionUs, delayUs), offsetUs, mediaPeriodId)
+        super.replaceStream(formats, stream, subtitleClockUs(startPositionUs, clock.delayUs), offsetUs, mediaPeriodId)
     }
 
     override fun setTimeline(timeline: Timeline) {
@@ -72,19 +71,19 @@ internal class DelayedTextRenderer(renderer: Renderer) : ForwardingRenderer(rend
 
     override fun resetPosition(positionUs: Long, sampleStreamIsResetToKeyFrame: Boolean) {
         playbackPositionUs = positionUs
-        super.resetPosition(subtitleClockUs(positionUs, delayUs), sampleStreamIsResetToKeyFrame)
+        super.resetPosition(subtitleClockUs(positionUs, clock.delayUs), sampleStreamIsResetToKeyFrame)
     }
 
     override fun supportsResetPositionWithoutKeyFrameReset(positionUs: Long): Boolean =
-        super.supportsResetPositionWithoutKeyFrameReset(subtitleClockUs(positionUs, delayUs))
+        super.supportsResetPositionWithoutKeyFrameReset(subtitleClockUs(positionUs, clock.delayUs))
 
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
         playbackPositionUs = positionUs
-        super.render(subtitleClockUs(positionUs, delayUs), elapsedRealtimeUs)
+        super.render(subtitleClockUs(positionUs, clock.delayUs), elapsedRealtimeUs)
     }
 
     override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long): Long =
-        super.getDurationToProgressUs(subtitleClockUs(positionUs, delayUs), elapsedRealtimeUs)
+        super.getDurationToProgressUs(subtitleClockUs(positionUs, clock.delayUs), elapsedRealtimeUs)
 
     override fun isEnded(): Boolean = super.isEnded() || playbackPassedStreamEnd()
 
@@ -109,9 +108,10 @@ fun ExoPlayer.setSubtitleDelay(delayMs: Long) {
 
 internal class SubtitleReloadingTrackSelector private constructor(
     context: Context,
+    val clock: SubtitleDelayClock,
     private val selections: TextReloadingSelectionFactory,
 ) : DefaultTrackSelector(context, selections) {
-    constructor(context: Context) : this(context, TextReloadingSelectionFactory(AdaptiveTrackSelection.Factory()))
+    constructor(context: Context, clock: SubtitleDelayClock) : this(context, clock, TextReloadingSelectionFactory(AdaptiveTrackSelection.Factory()))
 
     fun reloadText() {
         selections.generation++

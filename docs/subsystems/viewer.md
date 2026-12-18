@@ -142,7 +142,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0228](../adr/0228-episode-fast-start.md)
 - The next episode buffers in the current player's playlist only when it has no saved position, and its page claims
   the parked player within 2 s (`ViewerEpisodeHandoff`). [0228](../adr/0228-episode-fast-start.md)
-- Subtitle size is a saved setting; the delay lasts the session and shifts only the text renderer's clock.
+- Subtitle size is a saved setting; the delay lasts the session and shifts only subtitles: the text renderer's clock,
+  and, for a subtitle rendition inside an HLS stream, where that rendition loads from.
   [0224](../adr/0224-subtitle-size-and-delay.md)
 
 ### Play Next, Channel and queue

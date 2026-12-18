@@ -112,6 +112,7 @@ internal class StreamMediaSourceFactory(
     private val audio: List<MediaTrack> = emptyList(),
     private val subtitles: List<MediaTrack> = emptyList(),
     internal val continueLoadingCheckIntervalBytes: Int? = null,
+    private val subtitleDelay: SubtitleDelayClock? = null,
 ) : MediaSource.Factory {
     private var drmSessionManagerProvider: DrmSessionManagerProvider? = null
     private var loadErrorHandlingPolicy: LoadErrorHandlingPolicy? = null
@@ -121,7 +122,7 @@ internal class StreamMediaSourceFactory(
     private val hlsSources by lazy(LazyThreadSafetyMode.NONE) {
         HlsMediaSource.Factory(dataSourceFactory).setExtractorFactory(
             DefaultHlsExtractorFactory(0, false),
-        )
+        ).apply { subtitleDelay?.let { setCompositeSequenceableLoaderFactory(SubtitleLeadingLoaders(it)) } }
     }
     private val subtitleSources by lazy(LazyThreadSafetyMode.NONE) {
         SingleSampleMediaSource.Factory(dataSourceFactory).setTreatLoadErrorsAsEndOfStream(true)
@@ -172,7 +173,8 @@ internal class StreamMediaSourceFactory(
         }
         drmSessionManagerProvider?.let(factory::setDrmSessionManagerProvider)
         loadErrorHandlingPolicy?.let(factory::setLoadErrorHandlingPolicy)
-        return factory.createMediaSource(mediaItem)
+        val source = factory.createMediaSource(mediaItem)
+        return if (type == StreamType.HLS && subtitleDelay != null) InStreamSubtitleDelaySource(source, subtitleDelay) else source
     }
 }
 
