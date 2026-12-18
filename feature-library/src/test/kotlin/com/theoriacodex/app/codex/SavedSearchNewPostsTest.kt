@@ -180,6 +180,6 @@ class SavedSearchNewPostsTest {
     }
 
     private fun entry(id: String, savedAt: Long, sort: SortMode = SortMode.NEWEST) = SavedSearchEntry(id, id, RecentSearchEntry(
-        Query(QueryMode.Unified, listOf("tag"), emptyList(), sort, null, null), id, 1,
+        Query(QueryMode.Unified, listOf("tag"), emptyList(), sort, null), id, 1,
     ), savedAt)
 }

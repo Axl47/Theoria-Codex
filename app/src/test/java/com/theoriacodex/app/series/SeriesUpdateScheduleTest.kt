@@ -80,7 +80,7 @@ class SeriesUpdateScheduleTest {
         val keeping = launch { keepSeriesUpdatesScheduled(context, anythingToCheck(followed, settings, searches, flowOf(false)), settings) }
         assertNull(job())
 
-        searches.value = listOf(SavedSearchEntry("s", "Search", RecentSearchEntry(Query(QueryMode.Unified, listOf("tag"), emptyList(), SortMode.NEWEST, null, null), "s", 1), 1))
+        searches.value = listOf(SavedSearchEntry("s", "Search", RecentSearchEntry(Query(QueryMode.Unified, listOf("tag"), emptyList(), SortMode.NEWEST, null), "s", 1), 1))
         assertTrue(job() != null)
         searches.value = emptyList()
         assertNull(job())

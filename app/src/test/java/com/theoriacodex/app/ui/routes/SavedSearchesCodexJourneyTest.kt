@@ -82,7 +82,7 @@ class SavedSearchesCodexJourneyTest {
                 it.awaitReady()
                 listOf("a" to "First search", "b" to "Second search").forEach { (tag, name) ->
                     it.data.savedSearches.save(name, RecentSearchEntry(
-                        Query(QueryMode.Source(source), listOf(tag), emptyList(), SortMode.NEWEST, null, null), tag, 1,
+                        Query(QueryMode.Source(source), listOf(tag), emptyList(), SortMode.NEWEST, null), tag, 1,
                     ))
                 }
             }

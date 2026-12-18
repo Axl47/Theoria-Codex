@@ -224,7 +224,7 @@ abstract class AppJourneyFixture {
     protected fun openRecentSearch(recentSearch: String, source: SourceKey = SourceKey.PIXIV, tags: List<String> = listOf("multi")) {
         io {
             container.data.recentsRepository.recordSearch(
-                Query(QueryMode.Source(source), tags, emptyList(), SortMode.POPULAR, null, null),
+                Query(QueryMode.Source(source), tags, emptyList(), SortMode.POPULAR, null),
                 recentSearch,
             )
         }

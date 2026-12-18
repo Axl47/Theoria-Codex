@@ -29,7 +29,6 @@ internal abstract class NhentaiSourceAdapterTestFixture {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 
@@ -40,7 +39,6 @@ internal abstract class NhentaiSourceAdapterTestFixture {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 
