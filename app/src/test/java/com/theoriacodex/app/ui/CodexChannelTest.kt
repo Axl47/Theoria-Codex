@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.codex.CODEX_READ_FAILED
 import com.theoriacodex.app.ui.routes.removableCodexId
 import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.viewer.testViewerOwner
@@ -28,15 +29,18 @@ class CodexChannelTest {
     private val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
     private val read = mutableListOf<String>()
     private val launched = mutableListOf<Pair<List<String>, ViewerLaunchContext>>()
+    private val toasts = mutableListOf<String>()
 
     private val channel = CodexChannel(
         SoleJob(scope),
         members = { codexId ->
             read += codexId
             gates[codexId]?.await()
+            check(codexId != "unreadable") { "read failed" }
             if (codexId == "empty") emptyList() else listOf(post("$codexId-a"), post("$codexId-b"))
         },
         play = { posts, context -> launched += posts.map { it.id.sourcePostId } to context },
+        toast = { toasts += it },
     )
 
     @Test fun `a Smart Codex plays as a Channel from its screen and from its tile, with no Remove from Codex`() {
@@ -54,6 +58,14 @@ class CodexChannelTest {
         viewer.replaceSession(ViewerSession(posts.map(::post), context, startsChannel = true))
         assertTrue(viewer.state.value.controls.slideshow)
         assertEquals(0, viewer.state.value.currentPageIndex)
+    }
+
+    @Test fun `a Codex that could not be read says so and opens nothing (ADR 0296)`() {
+        channel.play("unreadable", null)
+        scope.runCurrent()
+
+        assertEquals(emptyList<Pair<List<String>, ViewerLaunchContext>>(), launched)
+        assertEquals(listOf(CODEX_READ_FAILED), toasts)
     }
 
     @Test fun `an empty Codex opens nothing, and a second Play replaces a slow first one`() {

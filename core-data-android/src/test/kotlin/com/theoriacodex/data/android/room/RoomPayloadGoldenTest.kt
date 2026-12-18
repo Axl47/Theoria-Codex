@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,8 +110,19 @@ class RoomPayloadGoldenTest {
             golden("post-payload-gallery.json") to PostStorageCodec.encode(goldenGalleryPost),
             golden("post-payload-video.json") to PostStorageCodec.encode(goldenVideoPost),
             golden("post-payload-labelled.json") to PostStorageCodec.encode(goldenLabelledPost),
+            golden("post-payload-series-tag.json") to PostStorageCodec.encode(goldenSeriesTagPost),
             golden("post-payload-animated-cover.json") to PostStorageCodec.encode(goldenAnimatedCoverPost),
         )
+    }
+
+
+    @Test fun `a tag that names a series is stored with its flag, and a plain tag without one (ADR 0326)`() {
+        val dao = database.codexLikesDao()
+        SharedPosts(database).upsert(goldenSeriesTagPost)
+        SharedPosts(database).upsert(goldenSeriesTagPost.copy(id = PostId(SourceKey.DANBOORU, "plain"), taxonomy = listOf(PostTaxonomyTerm("chainsaw_man"))))
+
+        assertEquals(golden("post-payload-series-tag.json"), dao.post("DANBOORU", "gold-series")?.payloadJson)
+        assertFalse(checkNotNull(dao.post("DANBOORU", "plain")).payloadJson.contains("namesSeries"))
     }
 
 
@@ -222,6 +234,14 @@ private val goldenLabelledPost = Post(
     pageUrl = "https://example.com/e/1", width = null, height = null,
     canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     title = "Episode 1",
+)
+
+private val goldenSeriesTagPost = Post(
+    id = PostId(SourceKey.DANBOORU, "gold-series"),
+    preview = ImageRef("https://example.com/series.jpg", null, "image/jpeg"),
+    full = null, media = emptyList(), pageUrl = "https://example.com/posts/1", width = null, height = null,
+    canonicalTags = listOf("chainsaw_man"), rawTags = listOf("chainsaw_man"), authorName = null, createdAtEpochMs = null,
+    taxonomy = listOf(PostTaxonomyTerm("chainsaw_man", namesSeries = true)),
 )
 
 private val goldenAnimatedCoverPost = Post(

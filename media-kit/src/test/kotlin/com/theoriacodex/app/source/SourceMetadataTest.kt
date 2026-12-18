@@ -82,7 +82,7 @@ class SourceMetadataTest {
         assertEquals(SourcePresentationGroup.CUSTOM, fallback.group)
         assertEquals("S", fallback.mark)
         assertEquals(mapOf("Referer" to "https://safebooru.org/", "User-Agent" to "Mozilla/5.0"), custom.requestHeaders())
-        assertFalse(custom in SourcePresentationCatalog.orderedSources())
+        assertFalse(custom in SourcePresentationCatalog.orderedPresentations().map(SourcePresentation::source))
     }
 
     @Test
@@ -98,7 +98,7 @@ class SourceMetadataTest {
         assertEquals(mapOf("Referer" to "https://safebooru.org/", "User-Agent" to "Theoria/1"), custom.requestHeaders())
         assertEquals("https://booru.example:8443/", other.referer())
         assertEquals(listOf(custom, other), SourcePresentationCatalog.customSources())
-        assertEquals(listOf(custom, other), SourcePresentationCatalog.orderedSources().takeLast(2))
+        assertEquals(listOf(custom, other), SourcePresentationCatalog.orderedPresentations().map(SourcePresentation::source).takeLast(2))
         assertEquals(listOf(SourceKey.PIXIV, custom, other), listOf(other, custom, SourceKey.PIXIV).inPresentationOrder())
         assertFalse(custom in exposedRealSources(rule34XxxConfigured = true))
 

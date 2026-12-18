@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SeenTagRecorderTest {
@@ -38,7 +39,7 @@ class SeenTagRecorderTest {
         )
         val adapter = TestAdapter(SourceKey.NHENTAI).apply { fixedPosts = listOf(post) }
         val store = RecordingTagStore()
-        val coordinator = testSearchCoordinator(TestRegistry(listOf(adapter)), tagSuggestionStore = store,
+        val coordinator = testSearchCoordinator(FakeRegistry(listOf(adapter)), tagSuggestionStore = store,
             computationDispatcher = StandardTestDispatcher(testScheduler), seenTagScope = backgroundScope)
         coordinator.initializeRoute()
 

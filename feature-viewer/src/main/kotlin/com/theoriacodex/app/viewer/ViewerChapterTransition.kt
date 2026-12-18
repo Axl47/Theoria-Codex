@@ -36,15 +36,16 @@ internal class ViewerMediaPagerPlan(val restingPage: Int, val pageCount: Int)
 
 internal fun ViewerScreenConfig.mediaPagerPlan(
     page: ViewerPageState,
+    units: ViewerUnits,
     postPage: Int,
     frame: ViewerFrame,
     screen: ViewerScreenState,
 ): ViewerMediaPagerPlan {
-    val selected = page.selectedMediaIndex.coerceIn(0, page.media.lastIndex)
-    if (!hasChapterCard(page, frame.uiState.series)) return ViewerMediaPagerPlan(selected, page.media.size)
+    val selected = units.unitOf(page.selectedMediaIndex.coerceIn(0, page.media.lastIndex))
+    if (!hasChapterCard(page, frame.uiState.series)) return ViewerMediaPagerPlan(selected, units.count)
     val current = frame.navigation.currentIndex
-    val resting = if (postPage < current || (postPage == current && screen.showsChapterCard(frame))) page.media.size else selected
-    return ViewerMediaPagerPlan(resting, page.media.size + 1)
+    val resting = if (postPage < current || (postPage == current && screen.showsChapterCard(frame))) units.count else selected
+    return ViewerMediaPagerPlan(resting, units.count + 1)
 }
 
 internal fun List<IntRange>.missingChaptersLabel(): String? {

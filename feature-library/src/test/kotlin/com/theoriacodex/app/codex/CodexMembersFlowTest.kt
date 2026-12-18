@@ -1,5 +1,8 @@
 package com.theoriacodex.app.codex
 
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
+import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.InMemoryCodexRepository
@@ -164,6 +167,22 @@ class CodexMembersFlowTest {
         assertEquals(5, members.summaries(profile).first()[id]?.count)
         repository.addItems(likes, listOf(post(50)))
         assertEquals(listOf(5, 6), members.summaries(profile).take(2).toList().map { it[id]?.count })
+    }
+
+    @Test fun `Smart counts read the Codices again after a failed read (ADR 0296)`() = runTest {
+        val stored = InMemoryCodexRepository()
+        stored.ensureCodex(likes, "Likes")
+        stored.addItems(likes, (0 until 3).map(::post))
+        val id = stored.createSmartCodex(profile, "All", SmartCodexRule()).codexId
+        var failures = 1
+        val repository = object : CodexRepository by stored {
+            override fun observeCodices(): Flow<List<Codex>> = flow {
+                check(failures-- <= 0) { "disk" }
+                emitAll(stored.observeCodices())
+            }
+        }
+        val members = CodexMembers(repository, aliases, pictures, likeness, StandardTestDispatcher(testScheduler))
+        assertEquals(3, members.summaries(profile).first()[id]?.count)
     }
 
     @Test fun `nothing reads the Library while no grid collects the tiles (ADR 0257)`() = runTest {

@@ -503,7 +503,7 @@ class SeriesDownloads(
         }
     }
 
-    private suspend fun <T> attempts(block: suspend () -> T): T = downloadAttempts(retryDelay, { it !is NoSpaceLeft && it !is ChapterUnavailable }, block)
+    private suspend fun <T> attempts(block: suspend () -> T): T = downloadAttempts(retryDelay, { it !is NoSpaceLeft && it !is ChapterUnavailable && !it.waitsOutRateLimit() }, block)
 
     private suspend fun names(chapter: QueuedChapter): ChapterName {
         val series = repository.series(chapter.series)?.series?.title.orEmpty()
