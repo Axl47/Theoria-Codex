@@ -29,4 +29,5 @@ Reaching the next chapter costs one more turn. The pager's page count is the med
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `the last chapter ends on a page with no next chapter, and right to left turns the other way (ADR 0312)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a scrubber jump to the page under the transition page shows the page again (ADR 0312)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a vertical reader's last chapter ends on a card and a push up there opens nothing (ADR 0312)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a drag back into a chapter left partway shows its transition page from the first pixel (ADR 0312)`
 - `app/src/test/java/com/theoriacodex/app/series/SeriesReaderTest.kt`: `a session names each chapter and the numbers missing before it, not ones the source lists (ADR 0312)`
