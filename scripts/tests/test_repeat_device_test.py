@@ -45,6 +45,7 @@ fi
 echo "adb ${*:3}" >> "$FAKE_CALLS"
 case "${*:3}" in
   "shell getprop ro.kernel.qemu") echo "$FAKE_QEMU" ;;
+  "shell getprop debug.theoria.providers") echo blocked ;;
   "shell getprop ro.build.version.sdk") echo 37 ;;
   "shell dumpsys window windows") echo '  Window #0 Window{3c4d u0 StatusBar}:' ;;
   "shell am instrument "*) cat "$FAKE_REPORTS/$(grep -c 'am instrument' "$FAKE_CALLS")" ;;

@@ -54,8 +54,10 @@ class SeriesBridgesJourneyTest : SeriesJourneyFixture() {
 
         waitFor("Search opens its composer with the title typed in", diagnostics = { "input holds ${editableText("Search query input")}; ${shownLabels()}" }) { editableText("Search query input") == FixtureSeries.TITLE }
         assertEquals("Find art only prepares the search", searchesBefore, container.registry.requests.size)
+        waitForKeyboard(shown = true)
         activate(compose.onNodeWithContentDescription("Close search editor"))
         waitFor("the composer closes") { editableText("Search query input") == null }
+        waitForKeyboard(shown = false)
         pressSystemBack()
         waitFor("Back returns to the series page") { compose.onNodeWithContentDescription("More options").isDisplayed() }
     }

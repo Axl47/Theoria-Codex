@@ -1,6 +1,5 @@
 package com.theoriacodex.sources.nhentai
 
-import com.google.gson.JsonParser
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.SourceHttpClient
@@ -10,6 +9,8 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,7 +42,7 @@ class NhentaiCreatorSourceAdapterTest {
 
     @Test
     fun `artist tags become distinct profiles without treating other tags as creators`() {
-        val post = requireNotNull(parseNhentaiGallery(JsonParser.parseString("""
+        val post = requireNotNull(parseNhentaiGallery(Json.parseToJsonElement("""
             {"id":552559,"media_id":"123","tags":[
                 {"type":"artist","name":"darkmaya"},
                 {"type":"artist","name":"Darkmaya"},
@@ -49,7 +50,7 @@ class NhentaiCreatorSourceAdapterTest {
                 {"type":"group","name":"Studio"},
                 {"type":"tag","name":"Other"}
             ]}
-        """).asJsonObject))
+        """).jsonObject))
 
         assertEquals(listOf("darkmaya", "Artist Two"), post.creatorProfiles.map { it.displayName })
         assertEquals(post.creatorProfiles.first(), post.creatorProfile)

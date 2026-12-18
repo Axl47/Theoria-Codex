@@ -52,7 +52,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
-@Suppress("LargeClass")
 class SearchViewModel internal constructor(
     private val coordinator: SearchCoordinator,
     private val persistence: SearchPersistence,
