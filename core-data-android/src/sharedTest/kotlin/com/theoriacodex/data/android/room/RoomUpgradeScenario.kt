@@ -32,7 +32,9 @@ import org.junit.Assert.assertTrue
 
 object RoomUpgradeScenario {
     private const val PICTURE_HASH = 0x5E5E_0000_FFFFL
-    private val seriesId = SeriesId(SourceKey.parseOrThrow("custom_mihon_example_org"), "/title/1")
+    private const val SITE = "custom_mihon_example_org"
+    private val seriesId = SeriesId(SourceKey.parseOrThrow(SITE), "/title/1")
+    private val sitePost = PostId(SourceKey.parseOrThrow(SITE), "1")
     suspend fun verify(context: Context, helper: MigrationTestHelper, startingVersion: Int) = withContext<Unit>(Dispatchers.IO) {
         val name = "upgrade-journey-v$startingVersion.db"
         context.deleteDatabase(name)
@@ -54,6 +56,7 @@ object RoomUpgradeScenario {
                     assertEquals(listOf(shared), collections.observeCodexPosts("likes-$profile", CodexSortMode.NEWEST_SAVED).first())
                 }
                 assertLegacyRecents(recents)
+                assertSiteRowsKept(database)
                 assertEquals(
                     listOf(CodexAutomaticTag(SourceKey.PIXIV, "cloud"), CodexAutomaticTag(SourceKey.PIXIV, "sky")),
                     collections.observeCodex("saved").first()?.automaticTags,
@@ -103,7 +106,7 @@ object RoomUpgradeScenario {
                 assertEquals(duration, RoomMediaDurationRepository(database).get(durationKey))
                 assertNull(RoomMediaDurationRepository(database).get(durationKey.copy(mediaFingerprint = "full-media-v2")))
                 assertEquals(listOf(ForYouVerdictKind.SKIPPED), RoomForYouVerdictRepository(database).verdicts("a").map { it.kind })
-                assertEquals(mapOf(shared.id to PICTURE_HASH), RoomVisualSignatureRepository(database).observePictureHashes().first())
+                assertEquals(mapOf(shared.id to PICTURE_HASH, sitePost to PICTURE_HASH), RoomVisualSignatureRepository(database).observePictureHashes().first())
                 val series = RoomSeriesRepository(database)
                 assertEquals("/c/1" to true, series.series(seriesId)?.let { it.lastOpenedEntry to it.followed })
                 assertEquals(4L to 9L, series.entries(seriesId).single { it.entry.address == "/c/1" }.let { it.position to it.length })
@@ -143,6 +146,12 @@ object RoomUpgradeScenario {
         }
     }
 
+    private suspend fun assertSiteRowsKept(database: TheoriaRoomDatabase) {
+        assertEquals(mapOf(sitePost to PICTURE_HASH), RoomVisualSignatureRepository(database).observePictureHashes().first())
+        assertEquals("site", RoomCodexLikesRepository(database).getPost(sitePost)?.title)
+        assertTrue(RoomRecentsRepository(database).observeSearches().first().any { it.queryHash == "site-search" })
+    }
+
     private suspend fun assertLegacyRecents(recents: RoomRecentsRepository) {
         val watched = recents.observeWatchedPosts().first()
         assertEquals(listOf("other", "shared"), watched.map { it.post.id.sourcePostId })
@@ -176,6 +185,9 @@ object RoomUpgradeScenario {
                 "VALUES('PIXIV',?,${30 + index},${index + 1},?,'search:sky',?,2)", arrayOf(id, origin, section))
         }
         database.execSQL("INSERT INTO recent_searches VALUES('old-search',?,32,1)", arrayOf(LEGACY_QUERY))
+        database.execSQL("INSERT INTO posts(source,source_post_id,payload_json) VALUES(?,'1',?)", arrayOf(SITE, payload("site").replace("PIXIV", SITE).replace("\"sourcePostId\":\"site\"", "\"sourcePostId\":\"1\"")))
+        database.execSQL("INSERT INTO recent_searches VALUES('site-search',?,33,4)", arrayOf(LEGACY_QUERY.replace("PIXIV", SITE)))
+        database.execSQL("INSERT INTO post_visual_signatures(source,source_post_id,phash,indexed_at_epoch_ms) VALUES(?,'1',$PICTURE_HASH,1)", arrayOf(SITE))
         for (tag in listOf("sky", "cloud")) {
             database.execSQL("INSERT INTO codex_automatic_tags(codex_id,source,tag_key,tag_display,group_index) VALUES('saved','PIXIV',?,?,0)", arrayOf(tag, tag))
         }

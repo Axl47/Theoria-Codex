@@ -64,7 +64,7 @@ object RoomMigrationScenarios {
         from: Int,
         tables: List<String>,
         seed: SupportSQLiteDatabase.() -> Unit,
-        expected: (table: String, row: Row) -> Row?,
+        expected: (table: String, row: Row) -> Row,
     ) {
         val name = "migration-$from.db"
         val (before, columns) = helper.createDatabase(name, from).use { database ->
@@ -72,7 +72,7 @@ object RoomMigrationScenarios {
             tables.associateWith { database.rows(it) } to tables.associateWith { database.columns(it) }
         }
         for (table in tables) assertTrue(table, before.getValue(table).isNotEmpty())
-        val expectedRows = tables.associateWith { table -> before.getValue(table).mapNotNull { expected(table, it) }.sortedBy(::key) }
+        val expectedRows = tables.associateWith { table -> before.getValue(table).map { expected(table, it) }.sortedBy(::key) }
         helper.runMigrationsAndValidate(name, from + 1, true, migration(from)).use { database ->
             assertFalse(
                 "the scenario for version $from expects the seeded tables to come through unchanged",
@@ -114,10 +114,9 @@ object RoomMigrationScenarios {
     )
 
     private fun SupportSQLiteDatabase.insert(table: String, row: Row) {
-        val values = row.filterKeys(columns(table)::contains)
         execSQL(
-            "INSERT INTO `$table` (${values.keys.joinToString { "`$it`" }}) VALUES (${values.keys.joinToString { "?" }})",
-            values.values.toTypedArray(),
+            "INSERT INTO `$table` (${row.keys.joinToString { "`$it`" }}) VALUES (${row.keys.joinToString { "?" }})",
+            row.values.toTypedArray(),
         )
     }
 
