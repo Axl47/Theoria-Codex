@@ -14,6 +14,7 @@ The performance journeys exist to prove that every visibly presented animated ca
 - `assumeSearchAutoplayDecodersAvailable` skips the Search autoplay scenarios on emulators (`Build.HARDWARE` of `goldfish` or `ranchu`): the goldfish H.264 decoder has four host slots, Media3 falls back to the software decoder for the rest, and from about six software decoders on at least one card stops playing. Phones decode them all in hardware, so the simultaneous-autoplay assertion runs there unchanged.
 - `agedStatisticsViewerSwipes` measures Viewer swipes against a lifetime-sized statistics store, which fresh fixture profiles never reach. `AgedStatistics` generates it from a fixed seed and writes it through `DataStoreStatisticsRepository` before the container starts, instead of committing a file: the seeded file always has the store's current schema and cap, and since the generator lives in `app/src/fixtures` the workload hash changes whenever the data does.
 - The baseline-profile generator drives the paths users repeat most through the offline fixture app, so no provider is contacted.
+- The journey's codex holds copies of the feed posts with their own ids and a known duration. For You hides liked and saved posts, so a codex holding the feed's own posts left the deck with nothing to deal; the known duration keeps Codex detail from starting duration probes the duration journey does not count.
 
 ## Consequences
 
@@ -23,6 +24,7 @@ Emulators cannot establish simultaneous autoplay; only a phone can. A new journe
 
 - `macrobenchmark/src/main/java/com/theoriacodex/macrobenchmark/MixedMediaFeedJourney.kt`: `completeFiveFeedJourney`, `requireChangingMedia`, `requireMovingFeedPreviews`, `viewerPreviewSnapshot`, `visiblePreviews`, `requirePreviewLeaseCount`, `completeViewerSwipes`
 - `macrobenchmark/src/main/java/com/theoriacodex/macrobenchmark/TheoriaMacrobenchmark.kt`: `assumeSearchAutoplayDecodersAvailable`, `agedStatisticsViewerSwipes`
+- `app/src/benchmarkRelease/java/com/theoriacodex/app/benchmark/BenchmarkAppJourney.kt`: `codexCopy`
 - `app/src/fixtures/java/com/theoriacodex/app/fixtures/AgedStatistics.kt`: `AgedStatistics.write`, `AgedStatistics.statistics`, `AgedStatistics.postTags`
 - `baseline-profile/src/main/java/com/theoriacodex/baselineprofile/BaselineProfileGenerator.kt`: `feedViewerAndSearchEditor`
 

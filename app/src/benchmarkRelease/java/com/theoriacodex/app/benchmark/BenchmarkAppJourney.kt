@@ -112,7 +112,7 @@ internal class BenchmarkAppJourney private constructor(
             fixture.workflows.likesCodexSync.toggle(profile, posts.first(), listOf("benchmark"))
             val codexId = profileScopedCodexId(profile.profileId, "benchmark")
             fixture.content.ensureCodex(codexId, BENCHMARK_COLLECTION_NAME)
-            fixture.content.addItems(codexId, posts)
+            fixture.content.addItems(codexId, posts.map(::codexCopy))
             posts.asReversed().forEach { post ->
                 fixture.data.recentsRepository.recordWatchedPost(post, ViewerStreamSource.SEARCH, "benchmark")
             }
@@ -249,6 +249,9 @@ private fun journeyPosts(context: Context, agedStatistics: Boolean): List<Post> 
         )
     }
 }
+
+private fun codexCopy(post: Post): Post =
+    post.copy(id = post.id.copy(sourcePostId = "${post.id.sourcePostId}_codex"), durationMs = BENCHMARK_MEDIA_DURATION_MS)
 
 private const val JOURNEY_POSTS = 24
 
