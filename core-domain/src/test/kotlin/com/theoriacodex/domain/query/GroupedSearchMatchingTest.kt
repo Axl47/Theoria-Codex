@@ -23,7 +23,7 @@ class GroupedSearchMatchingTest {
             id = PostId(source, "1"), preview = ImageRef("https://example.com/1.jpg", null, "image/jpeg"),
             full = null, pageUrl = null, width = null, height = null, canonicalTags = emptyList(),
             rawTags = listOf(tag), authorName = null, createdAtEpochMs = 0,
-        ).let(IncludeTermMatcher(Query(QueryMode.Unified, listOf(SearchTermGroup.single(SearchTerm(term))), emptyList(), SortMode.NEWEST, null, null))::matches)
+        ).let(IncludeTermMatcher(Query(QueryMode.Unified, listOf(SearchTermGroup.single(SearchTerm(term))), emptyList(), SortMode.NEWEST, null))::matches)
 
         assertEquals(
             listOf(true, false, false),
@@ -65,7 +65,7 @@ class GroupedSearchMatchingTest {
                 val shape = term()
                 SearchTermGroup(List(1 + random.nextInt(3)) { shape.copy(value = spellings.random(random)) })
             }
-            val query = Query(QueryMode.Unified, groups, emptyList(), SortMode.NEWEST, null, null)
+            val query = Query(QueryMode.Unified, groups, emptyList(), SortMode.NEWEST, null)
             assertEquals(
                 "$post\n$query",
                 groups.count { group -> group.terms.any { reference(post, it) } },

@@ -92,6 +92,25 @@ class SaveSuggestionSourceTest {
         assertEquals(listOf("Dogs"), suggestions.targets.map { it.name })
     }
 
+    @Test fun `a Library read that failed is read again, and the post's Codex is named once it succeeds (ADR 0296)`() = runTest {
+        val stored = InMemoryCodexRepository()
+        var failures = 2
+        val codices = object : CodexRepository by stored {
+            override fun observeLibrarySnapshot(scope: LibraryScope): Flow<LibrarySnapshot> = flow {
+                check(failures-- <= 0) { "disk" }
+                emitAll(stored.observeLibrarySnapshot(scope))
+            }
+        }
+        val held = testPost(sourcePostId = "held")
+        codices.ensureCodex("cats", "Cats")
+        codices.addItem("cats", held)
+        val shown = Channel<SaveSuggestions>(Channel.UNLIMITED)
+
+        backgroundScope.launch { suggestions(codices).observe(held, null, 2).collect(shown::send) }
+
+        while (shown.receive().savedIn?.name != "Cats") Unit
+    }
+
     @Test fun `a Codex being deleted is neither offered nor named as holding the post`() = runTest {
         val codices = InMemoryCodexRepository()
         val held = testPost(sourcePostId = "held")

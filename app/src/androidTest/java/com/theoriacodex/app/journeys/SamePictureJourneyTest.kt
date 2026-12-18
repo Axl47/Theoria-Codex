@@ -54,7 +54,7 @@ class SamePictureJourneyTest : AppJourneyFixture() {
     }
 
     private fun search(label: String, mode: QueryMode) {
-        io { container.data.recentsRepository.recordSearch(Query(mode, listOf("multi"), emptyList(), SortMode.POPULAR, null, null), label) }
+        io { container.data.recentsRepository.recordSearch(Query(mode, listOf("multi"), emptyList(), SortMode.POPULAR, null), label) }
         if (!launched) launch().also { launched = true }
         library(LibrarySection.History)
         openRecentsSection("Searches")

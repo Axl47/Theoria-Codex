@@ -78,7 +78,7 @@ internal fun trailTagQuery(
     val alreadySearched = selection?.included(tapped)?.let(SearchTermGroup::single)
     val earlier = level?.includeTermGroups.orEmpty().filterNot { it == alreadySearched }
     val media = if (animatedOnly || context?.media == MediaFilter.ANIMATED) MediaFilter.ANIMATED else MediaFilter.ANY
-    return Query(mode, listOf(tag), emptyList(), context?.sort ?: SortMode.NEWEST, context?.dateRange, null)
+    return Query(mode, listOf(tag), emptyList(), context?.sort ?: SortMode.NEWEST, context?.dateRange)
         .copy(excludeTerms = excluded, media = media)
         .withIncludeTermGroups(listOf(SearchTermGroup.single(tapped)) + earlier)
         .withinTermLimit(termLimit.takeIf { mode is QueryMode.Source })
