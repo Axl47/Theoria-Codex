@@ -73,6 +73,7 @@
 
 ### Fixed
 
+- A broken animated WebP thumbnail is downloaded again the next time you see it, instead of staying broken until the app’s image cache dropped it.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
 - After the phone's clock was set back, automatic backup could stop, or delete the backup it had just saved. It could also stop after one backup timed out.
