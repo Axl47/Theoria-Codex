@@ -433,13 +433,13 @@ private fun rememberViewerCodexUsageTargetHandler(
 @Composable
 private fun rememberSeriesViewerConfig(shell: TheoriaShell, owner: ViewerViewModel, config: ViewerScreenConfig): ViewerScreenConfig {
     val reader = shell.seriesReader ?: return config
-    val session = owner.session.collectAsStateWithLifecycle().value
-        ?.takeIf { it.context.streamSource == ViewerStreamSource.SERIES }
-        ?: return config
-    val choices = remember(owner) {
+    val current = owner.session.collectAsStateWithLifecycle().value
+    val series = current?.context?.streamSource == ViewerStreamSource.SERIES
+    val choices = remember(owner, series) {
         owner.getCloseable<SeriesViewerChoices>(SERIES_READER_KEY)
-            ?: SeriesViewerChoices(reader, owner.session, owner.viewModelScope).also { owner.addCloseable(SERIES_READER_KEY, it) }
-    }
+            ?: if (series) SeriesViewerChoices(reader, owner.session, owner.viewModelScope).also { owner.addCloseable(SERIES_READER_KEY, it) } else null
+    } ?: return config
+    val session = choices.sessionShown(current) ?: return config
     val live by choices.latest.collectAsStateWithLifecycle()
     val shown = choices.shownFor(session, live)
     val marks by remember(session.sessionId) { reader.stripMarks(session) }
@@ -566,16 +566,14 @@ private fun viewerScreenCallbacks(shell: TheoriaShell, search: SearchScope, work
     onVideoQualitySelected = { shell.owners.settings.onAction(SettingsAction.SetChoice(SettingChoices.DefaultVideoQuality, it)) },
     onCommentOrderSelected = { shell.owners.settings.onAction(SettingsAction.SetCommentOrder(it)) },
     onSubtitleSizeAdjusted = { shell.owners.settings.onAction(SettingsAction.AdjustSubtitleSize(it)) },
-    onGalleryReadingModeSelected = { postId, mode ->
+    onGalleryReadingModeSelected = { session, postId, mode ->
         shell.scope.launch {
-            val session = shell.routes.viewer.current?.session?.value
             if (session?.context?.streamSource == ViewerStreamSource.SERIES) shell.seriesReader?.setReadingMode(session, mode)
             else shell.data.galleryReadingModes.set(postId, mode)
         }
     },
-    onPageLayoutSelected = { postId, layout ->
+    onPageLayoutSelected = { session, postId, layout ->
         shell.scope.launch {
-            val session = shell.routes.viewer.current?.session?.value
             if (session?.context?.streamSource == ViewerStreamSource.SERIES) shell.seriesReader?.setPageLayout(session, layout)
             else shell.data.galleryReadingModes.setLayout(postId, layout)
         }
