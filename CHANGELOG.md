@@ -45,6 +45,7 @@
 
 ### Changed
 
+- For You: after liking or saving many cards inside a focus, the Mix adds similar posts for the last three only, once you return to it, instead of for every one.
 - GIFs you scroll back to are loaded again far less often: up to 256 of them, 512 MB in all, stay on the phone, up from 64 and 128 MB.
 - Saving a Pixiv animation as a video finishes faster, with the same picture and timing.
 - Hitomi searches that narrow results with several tags or excluded tags load each page faster.
@@ -74,6 +75,9 @@
 
 ### Fixed
 
+- More like this Codex: the first cards now come from the Codex instead of your usual interests.
+- More like this Codex says when For You's sources leave the Codex out, instead of "Not enough tags to match".
+- For You: a lane you set to Show less now has its own mark in Filters, and TalkBack says so, instead of looking like one cooled by skips.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Videos in feeds go back to the higher quality the next time they start after you return to Wi-Fi, instead of staying on the data-saver version until scrolled away and reloaded.
