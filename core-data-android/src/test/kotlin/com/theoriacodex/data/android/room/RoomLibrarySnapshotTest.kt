@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -213,6 +214,22 @@ class RoomLibrarySnapshotTest {
         watcher.settle("rolled back")
         watcher.posts().forEach { (id, post) -> assertSame(id, before.getValue(id), post) }
         watcher.stop()
+    }
+
+    @Test
+    fun `a reader that takes one answer and leaves never strands the next one (ADR 0296)`() = runBlocking {
+        val codex = codex("saved")
+        repository.addItems(codex, listOf(repositoryTestPost("p")))
+        val threads = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val shared = RoomLibrarySnapshots(database, threads, reads, ::decode, REBUILD)
+        val scope = ProfileLibraryIds.libraryScope(MAIN, listOf(codex))
+        repeat(ONE_SHOT_ROUNDS) { round ->
+            val answered = withTimeoutOrNull(SETTLE_MS) {
+                List(1 + round % 2) { async(Dispatchers.IO) { shared.observe(scope).first() } }.awaitAll()
+            }
+            if (answered == null) fail("a reader in round $round was never answered")
+        }
+        threads.coroutineContext[Job]!!.cancelAndJoin()
     }
 
     @Test
@@ -473,5 +490,6 @@ class RoomLibrarySnapshotTest {
         const val REBUILD = 12
         const val SETTLE_MS = 5_000L
         const val QUIET_MS = 100L
+        const val ONE_SHOT_ROUNDS = 1_000
     }
 }
