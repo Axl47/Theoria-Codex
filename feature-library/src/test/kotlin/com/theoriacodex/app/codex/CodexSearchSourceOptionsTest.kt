@@ -130,9 +130,8 @@ class CodexSearchSourceOptionsTest {
         val second = CodexDrawPost("2", listOf("x", "y").map { com.theoriacodex.domain.model.SearchTerm(it) })
         repeat(20) { seed ->
             val draw = requireNotNull(drawCodexTerms(listOf(first, second), 2, kotlin.random.Random(seed)))
-            val owner = listOf(first, second).single { it.sourcePostId == draw.sourcePostId }
             assertEquals(2, draw.terms.size)
-            assertEquals(true, owner.terms.containsAll(draw.terms))
+            assertEquals(1, listOf(first, second).count { it.terms.containsAll(draw.terms) })
         }
         assertEquals(null, drawCodexTerms(emptyList(), 2))
     }

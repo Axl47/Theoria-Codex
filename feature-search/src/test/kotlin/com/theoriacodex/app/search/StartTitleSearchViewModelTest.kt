@@ -31,7 +31,7 @@ internal class StartTitleSearchViewModelTest : SearchViewModelTestFixture() {
             val first = viewModel(source, savedState = state, homeSearch = false)
             first.startBranch(initial)
             advanceUntilIdle()
-            val edited = Query(pixiv, listOf("evening"), emptyList(), SortMode.NEWEST, null, null)
+            val edited = Query(pixiv, listOf("evening"), emptyList(), SortMode.NEWEST, null)
             first.onAction(SearchAction.ApplyHistoricalQuery(edited))
             advanceUntilIdle()
 
@@ -72,7 +72,7 @@ internal class StartTitleSearchViewModelTest : SearchViewModelTestFixture() {
             val adapter = ViewModelSearchAdapter()
             val owner = viewModel(adapter)
             restore(owner)
-            val saved = Query(pixiv, listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+            val saved = Query(pixiv, listOf("landscape"), emptyList(), SortMode.NEWEST, null)
             owner.onAction(SearchAction.EditSavedSearch("evening", saved, SearchSourceScope.fromQuery(saved)))
             advanceUntilIdle()
             assertEquals("evening", owner.state.value.editingSavedSearchId)

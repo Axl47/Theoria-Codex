@@ -205,7 +205,7 @@ class SearchMetadataHydrationTest {
 
     private fun plainQuery() = Query(
         mode = QueryMode.Unified, includeTerms = emptyList(), excludeTerms = emptyList(),
-        sort = SortMode.NEWEST, dateRange = null, minScore = null,
+        sort = SortMode.NEWEST, dateRange = null,
     )
 
     private fun groupedQuery() = plainQuery().withIncludeTermGroups(listOf(

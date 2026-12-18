@@ -41,7 +41,6 @@ internal class FileBackedQueryRepositoryTest : FileBackedRepositoryTestFixture()
             ),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = 10,
         )
         RecordingIoDispatcher("repository-file-io").use { dispatcher ->
             val first = FileBackedQueryRepository(dir, ioDispatcher = dispatcher)

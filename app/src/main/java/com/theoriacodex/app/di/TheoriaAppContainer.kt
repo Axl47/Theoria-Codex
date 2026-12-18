@@ -27,7 +27,7 @@ import com.theoriacodex.app.media.PostDownloads
 import com.theoriacodex.app.media.codexOfflineOwner
 import com.theoriacodex.app.media.holdsMotion
 import com.theoriacodex.app.media.pictureHashAt
-import com.theoriacodex.app.media.postPreviewImageCandidate
+import com.theoriacodex.app.media.postStillImageCandidate
 import com.theoriacodex.app.series.ChapterPictures
 import com.theoriacodex.app.codex.LikesCodexSyncService
 import com.theoriacodex.app.codex.followSavedSearchQueries
@@ -389,7 +389,7 @@ internal class DefaultTheoriaAppContainer(
     private val contentRepository = RoomCodexLikesRepository(contentDatabase, writeGuard = profileWriteGuard, snapshotScope = durableStoreScope)
     private val visualSignatures = RoomVisualSignatureRepository(contentDatabase)
     private val previewReachable: (Post) -> Boolean = { post ->
-        postPreviewImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
+        postStillImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
     }
     private val motionReachable: (Post) -> Boolean = { post -> !hostOutages.holdsMotion(post) }
     override val pictures = appPictures(
