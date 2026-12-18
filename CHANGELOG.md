@@ -4,6 +4,7 @@
 
 ### Added
 
+- Library's Followed and Searches shelves open on the posts they showed last time, while new posts load. Once loaded, the new posts replace them. If you have already scrolled the row, the posts you were looking at stay in place and the new ones come after them.
 - A page between chapters names the one you finished and the next one, says when chapter numbers are missing between them, and says when there is no next chapter.
 - Hide watched in a creator page's Filters hides the posts you have already watched.
 - Choose the languages you read under Languages on the Extensions page. Get extensions shows them as your languages, and extensions you turn on from then on start with them on; the ones already on keep theirs.
