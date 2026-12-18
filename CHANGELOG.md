@@ -90,6 +90,7 @@
 
 ### Fixed
 
+- When an extension starts listing an anime by season, or stops, episodes keep what you watched and Continue keeps your place, as long as the extension keeps each episode's address or numbering.
 - An anime whose extension lists one season inside another no longer refuses to open with "Seasons aren't supported yet": its other seasons list and play.
 - Locking the app, or a theme or window change, while a Pixiv sign-in is finishing no longer breaks it.
 - Settings no longer offers to connect Pixiv again while a sign-in is still finishing.

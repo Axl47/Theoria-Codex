@@ -10,6 +10,7 @@ import com.theoriacodex.domain.series.SeriesId
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -46,5 +47,47 @@ class RoomSeriesSeasonsTest {
 
         assertEquals(listOf(two), repository.store(series, listOf(two, other)))
         assertEquals(0L, repository.entries(id).single { it.entry.address == two.address }.position)
+    }
+
+    @Test
+    fun `an anime that turns season-based keeps each episode's progress by its own address, and announces nothing (ADR 0015, 0256)`() = runTest {
+        val flat = listOf(SeriesEntry("/e3", "Episode 3", 3f), SeriesEntry("/e2", "Episode 2", 2f), SeriesEntry("/e1", "Episode 1", 1f))
+        repository.store(series, flat)
+        repository.setEntriesRead(id, listOf("/e1"), read = true)
+        repository.recordProgress(id, "/e3", position = 3, length = 5)
+        val seasons = listOf(
+            SeriesEntry("/s2\n/e4", "Episode 2", 2f, season = "Season 2"),
+            SeriesEntry("/s2\n/e3", "Episode 1", 1f, season = "Season 2"),
+            SeriesEntry("/s1\n/e2", "Episode 2", 2f, season = "Season 1"),
+            SeriesEntry("/s1\n/e1", "Episode 1", 1f, season = "Season 1"),
+        )
+
+        assertEquals(emptyList<SeriesEntry>(), repository.store(series, seasons))
+        val listed = repository.entries(id).associateBy { it.entry.address }
+        assertEquals(3L, listed.getValue("/s2\n/e3").position)
+        assertTrue(listed.getValue("/s1\n/e1").read)
+        assertEquals(0L, listed.getValue("/s2\n/e4").position)
+        assertEquals("/s2\n/e3", repository.series(id)?.lastOpenedEntry)
+
+        assertEquals(emptyList<SeriesEntry>(), repository.store(series, flat))
+        assertEquals(3L, repository.entries(id).single { it.entry.address == "/e3" }.position)
+    }
+
+    @Test
+    fun `a regrouped episode at a new address keeps its progress only by a number no other episode shares (ADR 0015, 0256)`() = runTest {
+        repository.store(series, listOf(SeriesEntry("/e2", "Episode 2", 2f), SeriesEntry("/e1", "Episode 1", 1f)))
+        repository.recordProgress(id, "/e1", position = 1, length = 5)
+        repository.recordProgress(id, "/e2", position = 2, length = 5)
+        val continued = listOf(SeriesEntry("/s2\n/x2", "Episode 2", 2f, season = "Season 2"), SeriesEntry("/s1\n/x1", "Episode 1", 1f, season = "Season 1"))
+
+        repository.store(series, continued)
+        assertEquals(listOf(2L, 1L), repository.entries(id).filter { it.sourceOrder >= 0 }.map { it.position })
+
+        val other = series.copy(id = SeriesId(id.source, "/anime/b"))
+        repository.store(other, listOf(SeriesEntry("/e2", "Episode 2", 2f), SeriesEntry("/e1", "Episode 1", 1f)))
+        repository.recordProgress(other.id, "/e1", position = 1, length = 5)
+        val restarted = listOf(SeriesEntry("/s2\n/x2", "Episode 1", 1f, season = "Season 2"), SeriesEntry("/s1\n/x1", "Episode 1", 1f, season = "Season 1"))
+        repository.store(other, restarted)
+        assertEquals(listOf(0L, 0L), repository.entries(other.id).filter { it.sourceOrder >= 0 }.map { it.position })
     }
 }

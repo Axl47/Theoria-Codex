@@ -11,7 +11,9 @@ import com.theoriacodex.domain.series.SeriesFilter
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesPage
 import com.theoriacodex.domain.series.SeriesSource
+import com.theoriacodex.domain.series.SEASON_SEPARATOR
 import com.theoriacodex.domain.series.UnsupportedEntriesException
+import com.theoriacodex.domain.series.addressInSeason
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.FetchType
@@ -93,7 +95,7 @@ class AniyomiSeriesSource internal constructor(
 
     override fun mediaUpdates(entry: SeriesEntry): Flow<EntryMedia> = calls.flowing {
         val episode = listedEpisodes[entry.address] ?: SEpisode.create().apply {
-            url = entry.address.substringAfter(SEASON_SEPARATOR)
+            url = entry.addressInSeason
             name = entry.name
             entry.number?.let { episode_number = it }
             scanlator = entry.translatorGroup
@@ -147,6 +149,5 @@ class AniyomiSeriesSource internal constructor(
 
     internal companion object {
         const val SEASONS_UNSUPPORTED = "Seasons aren't supported yet"
-        const val SEASON_SEPARATOR = "\n"
     }
 }

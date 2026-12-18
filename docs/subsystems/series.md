@@ -103,7 +103,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Every stream server is asked at once, within `SERVER_LIMIT_MS` each and `LIST_LIMIT_MS` for the list, and
   downloads resolve through the same lookup as playback. [0055](../adr/0055-aniyomi-stream-resolution.md)
 - Only the extension's details decide whether an anime has seasons. A seasonal episode's address is its season's,
-  `SEASON_SEPARATOR` and its own, and entries pair only within one season. [0256](../adr/0256-anime-seasons.md)
+  `SEASON_SEPARATOR` and its own, and entries pair only within one season, except across a change of grouping. [0256](../adr/0256-anime-seasons.md)
 
 ### Stored series
 
