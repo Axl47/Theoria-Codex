@@ -92,6 +92,7 @@
 - For You: a lane you set to Show less now has its own mark in Filters, and TalkBack says so, instead of looking like one cooled by skips.
 - Importing a backup from an older Aniyomi now brings its extension repos and names the anime sources you're missing.
 - With App Lock on, sharing a saved clip from its notification now asks for your fingerprint or screen lock first.
+- When you open a post from a search, the Save button in the Viewer suggests a Codex sooner: matching the search against a large Library takes less than half as long.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Videos in feeds go back to the higher quality the next time they start after you return to Wi-Fi, instead of staying on the data-saver version until scrolled away and reloaded.
