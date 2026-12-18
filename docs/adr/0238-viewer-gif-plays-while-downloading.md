@@ -94,8 +94,9 @@ Risks:
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifMotion.kt`: `ViewerGifMotionStart`, `gifMotionRule`, `GifMotionRule`, `GifMotionProgress`, `TransferRate`, `GIF_MOTION_LEAD_MS`, `GIF_MOTION_LEAD_FRACTION`, `GIF_MOTION_PACE_MIN_FRAMES`, `GIF_MOTION_RATE_WINDOW_MS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerGifStream.kt`: `loadStreamedViewerGif`, `streamDecoded`, `streamTransfers`, `runTransfer`, `ViewerGifStream.streamed`, `ViewerGifStream.awaitComplete`, `decodeViewerGifMovie`, `failWhenIdle`, `VIEWER_GIF_STREAM_IDLE_MS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/GifFrameIndex.kt`: `GifFrameIndex`, `GifTimeline`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/StreamingGifDecoder.kt`: `gifFrameDelayMs`, `requireGifFrames`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/GifBlockWalker.kt`: `GifBlockWalker.requireEndAt`, `GifBlockWalker.requireCanvas`, `GifBlockWalker.requireFrame`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/GifFrameDelays.kt`: `retimeGifForMovie`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/StreamingGifDecoder.kt`: `gifFrameDelayMs`, `gifFrameDelayCs`, `requireGifFrames`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/GifBlockWalker.kt`: `GifBlockWalker.requireEndAt`, `GifBlockWalker.requireCanvas`, `GifBlockWalker.requireFrame`, `GifBlockWalker.imagePosition`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/KotlinGifDecoder.kt`: `KotlinGifDecoder.seek`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/MediaTiming.kt`: `MediaMotionStart`, `MediaDecoder`, `MediaStreamRejection`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/AnimationPlayback.kt`: `LoopingAnimationClock.advanceTo`, `AnimationPlaybackState`
@@ -114,7 +115,8 @@ Risks:
 
 ## Guarded by
 
-- `feature-viewer/src/androidTest/kotlin/com/theoriacodex/app/viewer/ViewerGifPlayerDeviceTest.kt`: `theLastResortPlayerStopsAndResumesTheLoadedAnimationWithoutLoadingItAgain_adr_0238`, `aPlayOnceGifOnTheLastResortPlayerIsNotFinishedByPausingRestartingOrLoopingIt_adr_0238`, `aCompleteFilePlayOnceGifFinishesOnceAndOnItsLastFrame_adr_0238`
+- `media-kit/src/test/kotlin/com/theoriacodex/app/media/GifFrameDelaysTest.kt`: `Movie's input gives every frame the time the streamed timeline gives it (ADR 0238)`, `Movie's input follows the streamed timeline through long control blocks and repeated ones (ADR 0238)`, `Movie's input is the file itself for a still, and when every frame already has an honoured delay (ADR 0238)`
+- `feature-viewer/src/androidTest/kotlin/com/theoriacodex/app/viewer/ViewerGifPlayerDeviceTest.kt`: `theLastResortPlayerStopsAndResumesTheLoadedAnimationWithoutLoadingItAgain_adr_0238`, `aPlayOnceGifOnTheLastResortPlayerIsNotFinishedByPausingRestartingOrLoopingIt_adr_0238`, `aCompleteFilePlayOnceGifFinishesOnceAndOnItsLastFrame_adr_0238`, `aFinalFrameWithAZeroDelayIsStillDrawnByTheCompleteFilePlayer_adr_0238`, `aFinalFrameWithNoGraphicControlBlockIsStillDrawnByTheCompleteFilePlayer_adr_0238`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifCompleteLastFrameTest.kt`: `a complete-file Play-once GIF completes only after its last frame is drawn (ADR 0238)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifFallbackStillTest.kt`: `pausing and resuming the last-resort GIF player does not load it again (ADR 0238)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifStreamPlaybackTest.kt`: `neither a streamed GIF nor the complete-file decoder rewrites the spool file, even with tiny delays (ADR 0238)`
@@ -155,5 +157,3 @@ Risks:
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerGifStreamingJourneyTest.kt`: `aGifMovesWhileItDownloadsWithNoSpinnerOverItItsTimelineScrubsBeforeTheEndAndItLoopsFromTheSpool_adr_0238`
 - `scripts/check.sh`: `debug_media_reference_stripped`
 - Left to prose: the motion-start constants are tuned from bench and phone measurements, which no test can judge.
-- `media-kit/src/test/kotlin/com/theoriacodex/app/media/GifFrameDelaysTest.kt`: `Movie's input gives every frame the time the streamed timeline gives it (ADR 0238)`, `Movie's input follows the streamed timeline through long control blocks and repeated ones (ADR 0238)`, `Movie's input is the file itself for a still, and when every frame already has an honoured delay (ADR 0238)`
-- `feature-viewer/src/androidTest/kotlin/com/theoriacodex/app/viewer/ViewerGifPlayerDeviceTest.kt`: `aFinalFrameWithAZeroDelayIsStillDrawnByTheCompleteFilePlayer_adr_0238`, `aFinalFrameWithNoGraphicControlBlockIsStillDrawnByTheCompleteFilePlayer_adr_0238`

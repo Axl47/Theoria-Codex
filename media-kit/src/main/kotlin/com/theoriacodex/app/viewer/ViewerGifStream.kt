@@ -50,7 +50,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@Suppress("DEPRECATION")
 fun decodeViewerGifMovie(bytes: ByteArray): Movie? = retimeGifForMovie(bytes).let { Movie.decodeByteArray(it, 0, it.size) }
 
 suspend fun loadStreamedViewerGif(

@@ -53,8 +53,7 @@ class GifDecodeException(val reason: Reason, message: String) : Exception(messag
 
 internal fun gifFrameDelayMs(centiseconds: Int): Int = gifFrameDelayCs(centiseconds) * MS_PER_CENTISECOND
 
-internal fun gifFrameDelayCs(centiseconds: Int): Int =
-    if (centiseconds * MS_PER_CENTISECOND <= MIN_HONOURED_DELAY_MS) CLAMPED_DELAY_MS / MS_PER_CENTISECOND else centiseconds
+internal fun gifFrameDelayCs(centiseconds: Int): Int = if (centiseconds <= CLAMPED_UP_TO_CS) CLAMPED_DELAY_CS else centiseconds
 
 internal fun requireGifFrames(frames: Int) {
     if (frames == 0) throw GifDecodeException(Reason.NO_FRAMES, "GIF has no frames")
@@ -64,5 +63,5 @@ fun streamingGifDecoder(input: GifInput, limits: GifLimits = GifLimits()): Strea
     KotlinGifDecoder(input, limits)
 
 private const val MS_PER_CENTISECOND = 10
-private const val MIN_HONOURED_DELAY_MS = 10
-private const val CLAMPED_DELAY_MS = 100
+private const val CLAMPED_UP_TO_CS = 1
+private const val CLAMPED_DELAY_CS = 10

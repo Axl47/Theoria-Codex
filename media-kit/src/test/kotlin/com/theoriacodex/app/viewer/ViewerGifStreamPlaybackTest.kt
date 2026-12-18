@@ -10,6 +10,7 @@ import com.theoriacodex.app.diagnostics.MediaStreamRejection
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.diagnostics.MediaTraceWriter
+import com.theoriacodex.app.media.findTinyGifFrameDelays
 import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.app.media.admission.AdmissionRole
@@ -19,6 +20,7 @@ import com.theoriacodex.app.media.gif.GifFrameIndex
 import com.theoriacodex.app.media.gif.GifInput
 import com.theoriacodex.app.media.gif.decodeAll
 import com.theoriacodex.app.media.gif.randomGif
+import com.theoriacodex.app.media.retimeGifForMovie
 import com.theoriacodex.app.media.spool.MediaSpool
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.ScriptedMediaHost.Companion.URL
@@ -297,11 +299,13 @@ class ViewerGifStreamPlaybackTest {
         shown.clear()
         val corrupt = tiny.copyOf().also { bytes -> secondFrameLzwStart(bytes).let { bytes[it] = ALL_BITS; bytes[it + 1] = ALL_BITS } }
         playback(corrupt, holdAt = Long.MAX_VALUE) { _, lease ->
-            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
+            val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) ::retimeGifForMovie) }
             until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 2 }
             assertNull(checkNotNull(shown.last()).decodeFrame(1))
 
-            assertArrayEquals(corrupt, checkNotNull(load.await()).value)
+            val offered = checkNotNull(load.await()).value
+            val input = GifInput { position, buffer, offset, length -> offered.copyInto(buffer, offset, position.toInt(), position.toInt() + length); length }
+            assertEquals(emptyList<Long>(), findTinyGifFrameDelays(input, offered.size.toLong()))
             assertArrayEquals(corrupt, lease.awaitComplete().readBytes())
         }
     }
