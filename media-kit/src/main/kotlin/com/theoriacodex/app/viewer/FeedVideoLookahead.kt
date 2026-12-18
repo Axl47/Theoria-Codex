@@ -39,7 +39,7 @@ internal class FeedVideoLookahead(
                 if (!window.enabled || requests.isEmpty()) return@collectLatest
                 delay(FEED_VIDEO_LOOKAHEAD_SETTLE_MS)
                 if (!allowed) {
-                    requests.asSequence().filter { isHttpVideoLocation(it.location) }.take(FEED_VIDEO_WARM_CARDS)
+                    window.nextRow
                         .filter { it.transferKey !in done && warmed.add(it.transferKey) }
                         .forEach { request ->
                             transfers.scope.launch {

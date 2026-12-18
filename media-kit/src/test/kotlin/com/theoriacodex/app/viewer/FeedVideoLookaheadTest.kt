@@ -142,6 +142,31 @@ class FeedVideoLookaheadTest {
         assertEquals(listOf("clip_1"), feed.running)
     }
 
+    @Test fun `only the next row is ever warming, however the window shifts (ADR 0302)`() = runTest {
+        val feed = FakeFeed(this, holdWarmUps = true)
+        feed.idle.value = false
+        feed.grid.adjacent(clips(3, 4))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        feed.grid.adjacent(clips(1, 2, 3, 4))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+
+        assertEquals(listOf("clip_1", "clip_2"), feed.running)
+    }
+
+    @Test fun `a stream whose idle warm-up did not go out is warmed when players turn busy (ADR 0302)`() = runTest {
+        val feed = FakeFeed(this)
+        val second = VideoPlaybackRequest("https://cdn.example/second.m3u8", HEADERS)
+        feed.refusedWhileIdle += "second.m3u8"
+        feed.grid.adjacent(listOf(MANIFEST, second))
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+        assertEquals(listOf("index.m3u8"), feed.warmed)
+
+        feed.idle.value = false
+        advanceTimeBy(FEED_VIDEO_LOOKAHEAD_SETTLE_MS + 1)
+
+        assertEquals(listOf("index.m3u8", "second.m3u8"), feed.warmed)
+    }
+
     @Test fun `a warm-up that did not go out is tried again, and a fling cancels the ones in flight (ADR 0302)`() = runTest {
         val feed = FakeFeed(this, holdWarmUps = true)
         feed.idle.value = false
@@ -209,6 +234,7 @@ class FeedVideoLookaheadTest {
                 if (feed.metered.value || covered || !shown) assertEquals(context, emptyList<String>(), feed.running)
                 assertEquals(context, emptyList<String>(), feed.running.filter { it in open })
                 assertEquals(context, feed.running.distinct(), feed.running)
+                assertTrue(context, feed.running.size <= FEED_VIDEO_WARM_CARDS)
                 assertEquals(context, emptyList<String>(), feed.running.filterNot { it in window })
             }
             feed.grid.hide()
@@ -375,12 +401,15 @@ class FeedVideoLookaheadTest {
         val started = mutableListOf<String>()
         val cancelled = mutableListOf<String>()
         val warmed = mutableListOf<String>()
+        val refusedWhileIdle = mutableSetOf<String>()
         val idle = MutableStateFlow(true)
         val metered = MutableStateFlow(false)
         private val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
         val transfers = VideoTransfers(test.backgroundScope, { !metered.value }, metered) { work ->
             val name = work.request.name
-            if (metered.value) return@VideoTransfers ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
+            if (metered.value || work.reason == VideoDemand.LOOKAHEAD && name in refusedWhileIdle) {
+                return@VideoTransfers ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
+            }
             if (work.request.usesSharedCache() && work.reason != VideoDemand.NEXT_ROW_WARM) {
                 started += name
                 running += name

@@ -55,7 +55,9 @@ internal class VideoTransfers(
     private val entries = mutableMapOf<String, Entry>()
     private var startup = true
     private val feeds = linkedSetOf<FeedVideoWindow>()
-    class Window(val requests: List<VideoPlaybackRequest>, val enabled: Boolean)
+    class Window(val requests: List<VideoPlaybackRequest>, val enabled: Boolean) {
+        val nextRow get() = requests.filter { isHttpVideoLocation(it.location) }.take(FEED_VIDEO_WARM_CARDS)
+    }
     val window = MutableStateFlow(Window(emptyList(), false))
     private var targets = emptyList<Pair<String, VideoPlaybackRequest>>()
     private var covered = false
@@ -162,7 +164,7 @@ internal class VideoTransfers(
     private fun Transfer.superseded() = when (reason) {
         VideoDemand.VISIBLE -> targets.none { it.first == key }
         VideoDemand.LOOKAHEAD -> request !in window.value.requests
-        VideoDemand.NEXT_ROW_WARM -> request !in window.value.requests || token !== generation
+        VideoDemand.NEXT_ROW_WARM -> request !in window.value.nextRow || token !== generation
         VideoDemand.PRESS -> token !== generation
         VideoDemand.VIEWER, VideoDemand.VIEWER_WARM -> false
     }
@@ -175,7 +177,7 @@ internal class VideoTransfers(
 
     suspend fun warmNextRow(request: VideoPlaybackRequest): Boolean {
         val work = synchronized(this) {
-            if (!window.value.enabled || request !in window.value.requests) return false
+            if (!window.value.enabled || request !in window.value.nextRow) return false
             reserve(request, VideoDemand.NEXT_ROW_WARM, 1L) ?: return false
         }
         return work.awaitResult(VideoDemand.NEXT_ROW_WARM).outcome == ViewerPrefetchOutcome.WARMED
@@ -188,7 +190,8 @@ internal class VideoTransfers(
             if ((entries[request.transferKey]?.readers ?: 0) > 0) return true
             reserve(request, VideoDemand.LOOKAHEAD, FEED_VIDEO_PREFETCH_BYTES) ?: return false
         }
-        return work.awaitResult(VideoDemand.LOOKAHEAD).outcome != ViewerPrefetchOutcome.FAILED
+        val outcome = work.awaitResult(VideoDemand.LOOKAHEAD).outcome
+        return outcome == ViewerPrefetchOutcome.WARMED || outcome == ViewerPrefetchOutcome.SKIPPED && request.usesSharedCache()
     }
 
     suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {
