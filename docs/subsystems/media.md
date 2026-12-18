@@ -53,9 +53,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Every client, the extension host's included, derives from `AppHttpClients`, sharing one pool and address lookup; only
   a fixed list of files, which only shrinks, may build an OkHttp client of its own.
   [0102](../adr/0102-app-http-clients.md) [0057](../adr/0057-extension-challenge-handling.md)
-- A post's media is looked up again when it names no address, when its listing marked a clip as a stand-in, or when its
-  adapter says remote video links expire or listings omit pages (`requiresLazyMediaResolution`).
-  [0105](../adr/0105-feed-media-delivery.md) [0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)
+- A post's media is looked up again when it names no address or lists a marked stand-in clip, or when its adapter says
+  remote video links expire or listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
   background work without holding back pictures the user opens, and spool range requests never mark it.
   [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md)
@@ -156,11 +155,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A feed card buffers until it can play, even past its 1 MiB target; once ready, a paused card stops loading.
   [0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md)
   [0272](../adr/0272-feed-video-refill-and-range-growth.md)
-- A stand-in clip waits up to 400 ms for the full video before binding, and only while the page's resolution is
-  pending. [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md)
-- A clip is a stand-in only when its listing marks it (`ImageRef.isStandIn`); the hold, the warm-up skip, the lookup
-  and a Viewer download decide from that mark, never from a source or the post's shape.
-  [0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)
+- A clip its listing marks as a stand-in waits up to 400 ms for the full video, only while the page's resolution is
+  pending; every reader decides from that mark, never a source name. [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md)
 
 ### Decoding
 
