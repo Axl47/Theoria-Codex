@@ -2,6 +2,7 @@ package com.theoriacodex.app.related
 
 import com.theoriacodex.app.post.FileMirrorIndex
 import com.theoriacodex.app.search.TagCountCoordinator
+import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.domain.adapter.MAX_RELATED_POST_CANDIDATES
 import com.theoriacodex.domain.adapter.RelatedPostsSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
@@ -24,8 +25,9 @@ class RelatedPostsLoader(
     private val fileMirrors: FileMirrorIndex = FileMirrorIndex(),
     tagCounts: TagCountCoordinator? = null,
     pictures: PictureTags = PictureTags.None,
+    resolutions: PostResolutionFlights = PostResolutionFlights(),
 ) : RelatedPostsLoading {
-    private val rareTags = RareTagSearch(registry, tagCounts, pictures)
+    private val rareTags = RareTagSearch(registry, tagCounts, pictures, resolutions)
 
     override fun supports(source: SourceKey): Boolean = registry.adapterFor(source) != null
 

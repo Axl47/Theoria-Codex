@@ -11,6 +11,7 @@ import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SearchTerm
@@ -20,6 +21,8 @@ import com.theoriacodex.domain.query.SearchTermLimit
 import com.theoriacodex.domain.vision.PictureLook
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTag
+import com.theoriacodex.domain.vision.PredictedTagIndex
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -90,7 +93,7 @@ class RareTagSearchTest {
     }
 
     @Test
-    fun `every tag is counted however many the post has`() = runTest {
+    fun `every tag is counted however many the post has (ADR 0344)`() = runTest {
         val many = (1..40).map { "tag_%02d".format(it) }
         val adapter = SearchingAdapter(many.associateWith { 1_000 } + ("tag_39" to 50) + ("tag_40" to 60)) { (1..6).map { post("r$it") } }
 
@@ -100,7 +103,7 @@ class RareTagSearchTest {
     }
 
     @Test
-    fun `a listing without tags reads them from the post itself`() = runTest {
+    fun `a listing without tags reads them from the post itself (ADR 0344)`() = runTest {
         val full = post("bare", "rare_dress", "red_eyes")
         val adapter = SearchingAdapter(counts, resolved = full) { (1..6).map { post("r$it") } }
 
@@ -110,7 +113,7 @@ class RareTagSearchTest {
     }
 
     @Test
-    fun `predictions are spelled for the source and keep their kind`() = runTest {
+    fun `predictions are spelled for the source and keep their kind (ADR 0344)`() = runTest {
         val adapter = SearchingAdapter(emptyMap(), sourceKey = SourceKey.HITOMI) { (1..6).map { post("r$it", source = SourceKey.HITOMI) } }
         val pictures = object : PictureTags by PictureTags.None {
             override suspend fun look(post: Post) = PictureLook.Seen(
@@ -122,6 +125,55 @@ class RareTagSearchTest {
 
         assertEquals(listOf(listOf("hakurei reimu", "witch hat")), adapter.searches)
         assertEquals(listOf(SearchFacet.CHARACTER, SearchFacet.TAG), adapter.facets.single())
+    }
+
+    @Test
+    fun `a failed pair search still widens to each tag (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(counts) { tags -> if (tags.size == 2) error("rejected") else listOf(post(tags.single())) }
+
+        assertEquals(listOf("rare_dress", "red_eyes"), loader(adapter).load(seed).map { it.id.sourcePostId })
+    }
+
+    @Test
+    fun `a source without a count lookup ranks by how rarely the tagger sees each tag (ADR 0344)`() = runTest {
+        val searching = SearchingAdapter(emptyMap()) { (1..6).map { post("r$it") } }
+        val plain = object : SourceAdapter by searching {}
+        val store = RecordingTagStore().apply { put(SourceKey.DANBOORU, listOf(TagSuggestion("rare_dress", "trending", 9_000_000))) }
+        val registry = TestRegistry(listOf(plain))
+        val pictures = object : PictureTags by PictureTags.None {
+            override val library = MutableStateFlow(PredictedTagIndex(baseRates = mapOf("1girl" to 0.4, "red eyes" to 0.1, "rare dress" to 0.01)))
+        }
+        val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, store, { _, tag -> tag }), pictures = pictures)
+
+        loader.load(post("plain", "1girl", "red_eyes", "rare_dress"))
+
+        assertEquals(listOf(listOf("rare_dress", "red_eyes")), searching.searches)
+        assertTrue(searching.counted.isEmpty())
+    }
+
+    @Test
+    fun `typed tags are counted by their own lookup, never the plain tag store (ADR 0344)`() = runTest {
+        val adapter = SearchingAdapter(mapOf("witch_hat" to 300, "bow" to 900)) { (1..6).map { post("r$it") } }
+        val typed = post("typed").copy(
+            taxonomy = listOf(
+                PostTaxonomyTerm("hakurei_reimu", SearchFacet.CHARACTER),
+                PostTaxonomyTerm("witch_hat"),
+                PostTaxonomyTerm("bow"),
+            ),
+        )
+
+        loader(adapter).load(typed)
+
+        assertEquals(listOf("witch_hat", "bow"), adapter.counted.distinct())
+        assertEquals(listOf(listOf("witch_hat", "bow")), adapter.searches)
+    }
+
+    @Test
+    fun `a tagless post whose read fails reports the failure (ADR 0344)`() {
+        val adapter = SearchingAdapter(counts, resolved = null, resolveFails = true) { (1..6).map { post("r$it") } }
+
+        assertThrows(IllegalStateException::class.java) { runBlocking { loader(adapter).load(post("bare")) } }
+        assertTrue(adapter.searches.isEmpty())
     }
 
     @Test
@@ -146,10 +198,12 @@ class RareTagSearchTest {
         private val counts: Map<String, Int>,
         termLimit: SearchTermLimit? = null,
         private val resolved: Post? = null,
+        private val resolveFails: Boolean = false,
         override val sourceKey: SourceKey = SourceKey.DANBOORU,
         private val results: (List<String>) -> List<Post>,
     ) : SourceAdapter, TagCountLookupSourceAdapter {
         val searches = mutableListOf<List<String>>()
+        val counted = mutableListOf<String>()
         val facets = mutableListOf<List<SearchFacet>>()
         val sorts = mutableListOf<SortMode>()
         override val capabilities = SourceCapabilities(
@@ -170,9 +224,12 @@ class RareTagSearchTest {
             return Page(results(query.includeTags), null)
         }
 
-        override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = counts.filterKeys { it in tags }
+        override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> {
+            counted += tags
+            return counts.filterKeys { it in tags }
+        }
         override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
         override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun resolvePost(id: PostId): Post? = resolved
+        override suspend fun resolvePost(id: PostId): Post? = if (resolveFails) error("offline") else resolved
     }
 }

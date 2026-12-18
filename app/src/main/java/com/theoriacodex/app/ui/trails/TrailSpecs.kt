@@ -120,7 +120,9 @@ internal fun creatorTrailPager(
 }
 
 internal fun similarTrailPager(loader: RelatedPostsLoading, seed: Post): TrailPager? =
-    if (loader.supports(seed.id.source)) TrailPager { TrailPage(loader.load(seed).filter { it.id != seed.id }, canLoadMore = false) } else null
+    if (loader.supports(seed.id.source)) {
+        TrailPager { TrailPage(withTimeout(TRAIL_PAGE_TIMEOUT_MS) { loader.load(seed) }.filter { it.id != seed.id }, canLoadMore = false) }
+    } else null
 
 internal fun librarySimilarTrailPager(
     likeness: PictureLikeness,

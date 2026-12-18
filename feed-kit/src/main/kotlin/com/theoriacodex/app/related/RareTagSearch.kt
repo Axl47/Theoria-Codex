@@ -1,8 +1,11 @@
 package com.theoriacodex.app.related
 
+import com.theoriacodex.app.search.SearchTermCountCoordinator
 import com.theoriacodex.app.search.TagCountCoordinator
+import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
+import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
@@ -16,13 +19,12 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.query.withinTermLimit
 import com.theoriacodex.domain.tags.isFileTag
-import com.theoriacodex.domain.tags.TagDialect
 import com.theoriacodex.domain.tags.isImageTextTag
 import com.theoriacodex.domain.tags.isSeriesPlaceholder
-import com.theoriacodex.domain.tags.normalizeGelbooruToken
 import com.theoriacodex.domain.tags.normalizeMatchToken
 import com.theoriacodex.domain.tags.postTagTerms
-import com.theoriacodex.domain.tags.tagDialect
+import com.theoriacodex.domain.tags.sourceTagKey
+import com.theoriacodex.domain.tags.UNIVERSAL_WATCHED_SHARE
 import com.theoriacodex.domain.vision.PictureLook
 import com.theoriacodex.domain.vision.PictureTags
 import com.theoriacodex.domain.vision.PredictedTag
@@ -32,7 +34,10 @@ internal class RareTagSearch(
     private val registry: SourceAdapterRegistry,
     private val tagCounts: TagCountCoordinator?,
     private val pictures: PictureTags,
+    private val resolutions: PostResolutionFlights,
 ) {
+    private val typedTerms = SearchTermCountCoordinator(registry)
+
     suspend fun posts(adapter: SourceAdapter, seed: Post): List<Post> {
         val tags = rarest(adapter, seed)
         val queries = listOf(tags, tags.take(1), tags.drop(1))
@@ -40,12 +45,18 @@ internal class RareTagSearch(
             .map { terms -> query(adapter, terms) }
             .distinct()
         val found = LinkedHashMap<PostId, Post>()
+        var failure: Throwable? = null
+        var answered = false
         for (query in queries) {
             if (found.size >= ENOUGH) break
-            val page = runCatchingPreservingCancellation { registry.unifiedOrchestrator().searchSource(adapter, query, null) }
-                .getOrElse { error -> if (found.isEmpty()) throw error else null }
-            page?.items.orEmpty().forEach { post -> if (post.id != seed.id) found.putIfAbsent(post.id, post) }
+            runCatchingPreservingCancellation { registry.unifiedOrchestrator().searchSource(adapter, query, null) }
+                .onSuccess { page ->
+                    answered = true
+                    page.items.forEach { post -> found.putIfAbsent(post.id, post) }
+                }
+                .onFailure { error -> failure = failure ?: error }
         }
+        if (!answered) failure?.let { throw it }
         return found.values.toList()
     }
 
@@ -59,33 +70,51 @@ internal class RareTagSearch(
     ).withinTermLimit(adapter.capabilities.searchTermLimit)
 
     private suspend fun rarest(adapter: SourceAdapter, seed: Post): List<SearchTerm> {
-        val post = if (seed.ownTerms().isEmpty()) {
-            runCatchingPreservingCancellation { adapter.resolvePost(seed.id) }.getOrNull() ?: seed
-        } else seed
-        val own = post.ownTerms()
+        val read = if (postTagTerms(seed).isEmpty()) {
+            runCatchingPreservingCancellation { resolutions.resolve(seed.id) { adapter.resolvePost(seed.id) } }
+        } else null
+        val post = read?.getOrNull() ?: seed
+        val rates = pictures.library.value.baseRates
+        val own = postTagTerms(post).filter { it.facet in TELLING_FACETS }.telling(post)
         val predicted = pictures.known(post.id)
             ?: if (own.size < TAGS) (pictures.look(post) as? PictureLook.Seen)?.tags else null
-        val borrowed = predicted.orEmpty().filter { it.counts(PredictedTagUse.EVIDENCE) }.map { it.term(post.id.source) }
-        val terms = (own + borrowed.telling(post)).distinctBy { normalizeMatchToken(it.value) }
+        val borrowed = predicted.orEmpty()
+            .filter { it.counts(PredictedTagUse.EVIDENCE) && (rates[normalizeMatchToken(it.tag)] ?: 0.0) < UNIVERSAL_WATCHED_SHARE }
+            .map { it.term(post.id.source) }
+            .telling(post)
+        val ownKeys = own.mapTo(HashSet()) { it.key() }
+        val terms = (own + borrowed).distinctBy { normalizeMatchToken(it.value) }
+        if (terms.isEmpty()) read?.exceptionOrNull()?.let { throw it }
         if (terms.size <= 1) return terms
-        val known = post.taxonomy.mapNotNull { term -> term.count?.let { normalizeMatchToken(term.value) to it } }.toMap()
-        val unknown = terms.filter { normalizeMatchToken(it.value) !in known }.map(SearchTerm::value)
-        val looked = if (unknown.isEmpty()) emptyMap() else tagCounts?.fetch(post.id.source, unknown).orEmpty()
-        val counted = terms.map { term -> term to (known[normalizeMatchToken(term.value)] ?: looked[term.value.trim()]) }
-            .filter { (_, count) -> count == null || count > 1 }
-        val (tiny, usable) = counted.partition { (_, count) -> count != null && count < FILLING_COUNT }
-        val ordered = usable.sortedWith(compareBy({ (_, count) -> count ?: Int.MAX_VALUE }, { (term, _) -> term.facet == SearchFacet.TAG })) +
-            tiny.sortedByDescending { (_, count) -> count }
-        return ordered.take(TAGS).map { (term, _) -> term }
+        val counts = counts(adapter, post, terms)
+        val (counted, uncounted) = terms.partition { counts[it.key()] != null }
+        val (tiny, usable) = counted.filter { counts.getValue(it.key()) > 1 }.partition { counts.getValue(it.key()) < FILLING_COUNT }
+        val ordered = usable.sortedBy { counts.getValue(it.key()) } +
+            tiny.sortedByDescending { counts.getValue(it.key()) } +
+            uncounted.sortedWith(
+                compareBy(
+                    { term -> term.key() !in ownKeys },
+                    { term -> rates[normalizeMatchToken(term.value)] ?: 0.0 },
+                    { term -> FACET_ORDER.indexOf(term.facet) },
+                ),
+            )
+        return ordered.take(TAGS)
     }
 
-    private fun Post.ownTerms(): List<SearchTerm> = postTagTerms(this).filter { it.facet in TELLING_FACETS }.telling(this)
+    private suspend fun counts(adapter: SourceAdapter, post: Post, terms: List<SearchTerm>): Map<TermKey, Int> {
+        val known = post.taxonomy.mapNotNull { term -> term.count?.let { term.toSearchTerm().key() to it } }.toMap()
+        val unknown = terms.filter { it.key() !in known }
+        val (general, typed) = unknown.partition(SearchTerm::isGeneralTag)
+        val generalCounts = if (general.isEmpty() || adapter !is TagCountLookupSourceAdapter) emptyMap() else {
+            tagCounts?.fetch(post.id.source, general.map(SearchTerm::value)).orEmpty()
+        }
+        val typedCounts = if (typed.isEmpty()) emptyMap() else typedTerms.fetch(post.id.source, typed)
+        return known + general.mapNotNull { term -> generalCounts[term.value.trim()]?.let { term.key() to it } } +
+            typed.mapNotNull { term -> typedCounts[term]?.let { term.key() to it } }
+    }
 
     private fun PredictedTag.term(source: SourceKey): SearchTerm = SearchTerm(
-        value = when (source.tagDialect) {
-            TagDialect.UNDERSCORE -> normalizeGelbooruToken(tag)
-            TagDialect.SPACED -> normalizeMatchToken(tag)
-        },
+        value = sourceTagKey(source, tag),
         facet = if (kind == PredictedTag.Kind.CHARACTER) SearchFacet.CHARACTER else SearchFacet.TAG,
     )
 
@@ -98,10 +127,15 @@ internal class RareTagSearch(
         }
     }
 
+    private fun SearchTerm.key(): TermKey = TermKey(facet, sourceNamespace?.trim()?.lowercase(), normalizeMatchToken(value))
+
+    private data class TermKey(val facet: SearchFacet, val namespace: String?, val value: String)
+
     private companion object {
         const val TAGS = 2
         const val ENOUGH = 6
         const val FILLING_COUNT = 10
-        val TELLING_FACETS = setOf(SearchFacet.TAG, SearchFacet.CHARACTER, SearchFacet.SERIES)
+        val FACET_ORDER = listOf(SearchFacet.CHARACTER, SearchFacet.TAG, SearchFacet.SERIES)
+        val TELLING_FACETS = FACET_ORDER.toSet()
     }
 }

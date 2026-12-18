@@ -47,11 +47,11 @@ internal class ForYouVetting(
 
     fun needsLook(post: Post): Boolean = vetsPictures && post.needsPictureCheck(pictures.library.value.baseRates.keys)
 
-    suspend fun vetted(candidates: List<DeckCard>): List<DeckCard> {
-        if (!vetsPictures) return candidates.take(INJECTED)
+    suspend fun vetted(candidates: List<DeckCard>, limit: Int = INJECTED): List<DeckCard> {
+        if (!vetsPictures) return candidates.take(limit)
         val fresh = mutableListOf<DeckCard>()
         for (card in candidates) {
-            if (fresh.size == INJECTED) break
+            if (fresh.size >= limit) break
             if (!needsLook(card.post) || pictures.look(card.post) is PictureLook.Seen && shows(card.post)) fresh += card
         }
         return fresh

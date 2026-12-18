@@ -644,16 +644,17 @@ class ForYouDeckViewModel(
         val animatedOnly = media == ForYouMedia.Animated
         val creator = creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile }
         val job = workScope.launch(start = CoroutineStart.LAZY) {
-            suspend fun more(request: TrailRequest, origin: DeckOrigin): List<DeckCard> {
+            suspend fun more(request: TrailRequest, origin: DeckOrigin, taken: List<DeckCard> = emptyList()): List<DeckCard> {
                 val spec = wiring.trails(request, animatedOnly) ?: return emptyList()
                 val page = withContext(wiring.fetchContext) { spec.pager.nextOrNull() }
+                val excluded = taken.flatMapTo(mutableSetOf(post.id)) { wiring.copiesOf(it.post) + it.post.id }
                 return vetting.vetted(page?.posts.orEmpty().map { DeckCard(it, origin) }.filter { card ->
-                    !card.post.copyOfAny { it == post.id || isKnown(it) } && !mix.isDealt(card.post.id) && shows(card.post)
-                }.distinctBy { it.post.id })
+                    !card.post.copyOfAny { it in excluded || isKnown(it) } && !mix.isDealt(card.post.id) && shows(card.post)
+                }.distinctBy { it.post.id }, INJECTED - taken.size)
             }
             var fresh = more(TrailRequest.Similar(post), DeckOrigin.Similar(post.id))
             if (fresh.size < INJECTED && creator != null) {
-                fresh = (fresh + more(TrailRequest.Creator(creator, post), DeckOrigin.Creator(post.id, creator))).distinctBy { it.post.id }.take(INJECTED)
+                fresh = fresh + more(TrailRequest.Creator(creator, post), DeckOrigin.Creator(post.id, creator), fresh)
             }
             if (fresh.isEmpty()) return@launch
             mix.steering = mix.steering.inject(fresh)

@@ -174,6 +174,20 @@ class ForYouDeckViewModelTest {
         assertTrue(theirs[1] !in owner.posts)
     }
 
+    @Test fun `the creator top-up skips a copy of the Similar card (ADR 0344)`() {
+        val similar = testPost(DECK_SOURCE, "s-1")
+        val copy = testPost(DECK_SOURCE, "c-copy")
+        val other = testPost(DECK_SOURCE, "c-2")
+        trails.similar = listOf(similar)
+        trails.creator = listOf(copy, other)
+        val copies = { post: Post -> if (post.id == similar.id || post.id == copy.id) setOf(similar.id, copy.id) else setOf(post.id) }
+        val owner = owner(deckEnvironment(creatorBrowsing = creatorBrowsingOf(DECK_SOURCE)), copiesOf = copies)
+        owner.decide(TriageChoice.Like)
+        owner.skip(1)
+
+        assertEquals(listOf(similar, other), owner.posts.subList(4, 6))
+    }
+
     @Test fun `a save on a source without similar posts asks its creator instead`() {
         trails.creator = listOf(testPost(DECK_SOURCE, "s-1"))
         val owner = owner(deckEnvironment(creatorBrowsing = creatorBrowsingOf(DECK_SOURCE)))

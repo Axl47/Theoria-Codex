@@ -617,6 +617,7 @@ internal class DefaultTheoriaAppContainer(
             data.fileMirrors,
             TagCountCoordinator(sourceRegistry, tagSuggestionStore, ::sourceAutocompletePrefix),
             pictures.tagger,
+            postResolutions,
         ),
         comments = CommentsLoader(sourceRegistry),
         creatorProfile = CreatorProfileCoordinator(registry = sourceRegistry,

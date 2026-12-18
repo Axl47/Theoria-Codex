@@ -11,33 +11,51 @@ included, had no Similar at all. Each of them can search its own tags.
 
 `RelatedPostsLoader` supports every registered adapter. One that is not a `RelatedPostsSourceAdapter` gets
 `RareTagSearch`: the post's two rarest general, character or series tags, its stored predictions among them, searched
-newest first within the source's term limit through the shared single-source search. A listing post with no tags of
-its own is read in full first. Every tag is counted, the post's named creators, file and image-text tags and the
-`original` series placeholder are left out, and a tag on fewer than 10 posts ranks behind the usable ones. A short
-result widens to each of the two tags alone. The tagger looks at a post only when it has fewer than two tags of its
-own, and its predictions are spelled the source's way, characters as characters.
+newest first within the source's term limit through the shared single-source search. A listing post with no tags at
+all is read in full first, through the shared post resolutions. The post's named creators, file and image-text tags,
+the `original` series placeholder and predictions the tagger finds on most pictures are left out.
 
-For You tops up from the creator when Similar yields fewer cards than it asks for.
+Counts come from the post itself, from the source's tag-count lookup for general tags, and from its typed lookup for
+character, series and namespaced tags, so typed counts never enter the plain tag store. Tags on at least 10 posts come
+first, rarest first; then tags on 2 to 9 posts, largest first; then uncounted tags, the post's own before predictions,
+then those the tagger finds on fewer pictures, characters before general tags before series. A short result widens to
+each of the two tags alone, and a failed search only fails Similar when every search failed. The tagger looks at a post
+only when it has fewer than two tags of its own, and its predictions are spelled the source's way. Similar gives up
+after `TRAIL_PAGE_TIMEOUT_MS`.
+
+For You tops up from the creator when Similar yields fewer cards than it asks for, skipping copies of the cards
+Similar already gave.
 
 ## Consequences
 
-A new source gets Similar from `search` alone; tag counts make its choice better. A source without counts takes
-character tags first and then post order. Asking costs a count lookup (one request per tag on sources that count
-through autocomplete, bounded by the count lookup's timeout), up to three searches, and for a post without tags one
-post read and possibly a tagger look. An artist that a source lists as a plain tag is not recognised as the creator. The search does not
-filter by media kind, so For You in Animated mode relies on the creator top-up more on image-heavy sources.
+A new source gets Similar from `search` alone; tag counts make its choice better. Asking costs up to three searches,
+a count lookup (one request per tag on sources that count through autocomplete, bounded by the lookup's timeout), and
+for a post without tags one post read and possibly a tagger look. An artist that a source lists as a plain tag is not
+recognised as the creator. The search does not filter by media kind, so For You in Animated mode relies on the
+creator top-up more on image-heavy sources.
+
+Because every registered source now supports Similar, its Similar chip runs the online search first even when the
+Library model is ready (Similar in Library stays on hold and in More), and a like in Search, Codex, Recents or Library
+opens a related shelf on these sources too.
 
 ## Applies to
 
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/related/RelatedPostsLoader.kt`: `RelatedPostsLoader`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/related/RareTagSearch.kt`: `RareTagSearch`
+- `app/src/main/java/com/theoriacodex/app/ui/trails/TrailSpecs.kt`: `similarTrailPager`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `askForMore`
 
 ## Guarded by
 
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a source without related posts searches the two rarest telling tags (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a short pair result widens to each tag alone (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a one term source searches single tags only (ADR 0344)`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `every tag is counted however many the post has`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a listing without tags reads them from the post itself`
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `predictions are spelled for the source and keep their kind`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `every tag is counted however many the post has (ADR 0344)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a listing without tags reads them from the post itself (ADR 0344)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `predictions are spelled for the source and keep their kind (ADR 0344)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a failed pair search still widens to each tag (ADR 0344)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a source without a count lookup ranks by how rarely the tagger sees each tag (ADR 0344)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `typed tags are counted by their own lookup, never the plain tag store (ADR 0344)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a tagless post whose read fails reports the failure (ADR 0344)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModelTest.kt`: `a short Similar list is topped up from the creator (ADR 0344)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModelTest.kt`: `the creator top-up skips a copy of the Similar card (ADR 0344)`
