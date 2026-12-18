@@ -8,6 +8,7 @@ import com.theoriacodex.domain.model.CommentOrder
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SubtitleAdjustment
 import com.theoriacodex.domain.model.SubtitleTuning
@@ -18,7 +19,6 @@ import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 
 data class ViewerScreenConfig(
     val creatorBrowsing: CreatorBrowsing = CreatorBrowsing.Empty,
-    val mediaLookup: MediaLookupSources = MediaLookupSources.None,
     val pixivUgoiraClient: PixivUgoiraClient? = null,
     val playbackMode: ViewerPlaybackMode = ViewerPlaybackMode.LOOP,
     val videoQuality: VideoQuality = VideoQuality.AUTO,
@@ -29,6 +29,7 @@ data class ViewerScreenConfig(
     val subtitleSizePercent: Int = SubtitleTuning.DEFAULT_SIZE_PERCENT,
     val likedPostIds: Set<PostId> = emptySet(),
     val galleryReadingModes: Map<PostId, GalleryReadingMode> = emptyMap(),
+    val pageLayouts: Map<PostId, PageLayout> = emptyMap(),
     val playbackDiagnosticsEnabled: Boolean = false,
     val stripMarks: Map<PostId, ViewerStripMark> = emptyMap(),
 )

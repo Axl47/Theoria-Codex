@@ -95,6 +95,14 @@ class RoomPayloadGoldenTest {
         assertEquals(goldenFullPost.copy(title = "Renamed & more"), LocalPostPayloadCodec.decode(stored))
     }
 
+    @Test fun `a stand-in clip keeps its mark through the row, and a record without the key reads as the real file (ADR 0320)`() {
+        val entity = PostEntity("RULE34VIDEO", "gold-stand-in", golden("post-payload-stand-in.json"))
+
+        assertEquals(goldenStandInPost, LocalPostPayloadCodec.decode(entity))
+        assertEquals(golden("post-payload-stand-in.json"), LocalPostPayloadCodec.encode(goldenStandInPost))
+        assertEquals(false, LocalPostPayloadCodec.decode(PostEntity("NHENTAI", "gold-labelled", golden("post-payload-labelled.json"))).media.any { it.isStandIn })
+    }
+
     @Test fun `an animated cover keeps its still poster through the row (ADR 0105)`() {
         val entity = PostEntity("HITOMI", "gold-animated-cover", golden("post-payload-animated-cover.json"))
 
@@ -110,6 +118,7 @@ class RoomPayloadGoldenTest {
             golden("post-payload-gallery.json") to PostStorageCodec.encode(goldenGalleryPost),
             golden("post-payload-video.json") to PostStorageCodec.encode(goldenVideoPost),
             golden("post-payload-labelled.json") to PostStorageCodec.encode(goldenLabelledPost),
+            golden("post-payload-stand-in.json") to PostStorageCodec.encode(goldenStandInPost),
             golden("post-payload-series-tag.json") to PostStorageCodec.encode(goldenSeriesTagPost),
             golden("post-payload-animated-cover.json") to PostStorageCodec.encode(goldenAnimatedCoverPost),
         )
@@ -221,6 +230,15 @@ private val goldenVideoPost = Post(
     full = null, media = emptyList(), pageUrl = "https://example.com/video/1/", width = 320, height = 180,
     canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     title = "Video", isVideo = true,
+)
+
+private val goldenStandInPost = Post(
+    id = PostId(SourceKey.RULE34VIDEO, "gold-stand-in"),
+    preview = ImageRef("https://example.com/320x180/2.jpg", null, "image/jpeg"),
+    full = null, media = listOf(ImageRef("https://example.com/preview/2.mp4", null, "video/mp4", isStandIn = true)),
+    pageUrl = "https://example.com/video/2/", width = 320, height = 180,
+    canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    title = "Stand-in", durationMs = 61_000, isVideo = true,
 )
 
 private val goldenLabelledPost = Post(

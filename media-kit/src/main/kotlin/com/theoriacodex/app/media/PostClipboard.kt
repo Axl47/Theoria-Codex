@@ -39,9 +39,11 @@ fun copyPostTagsToClipboard(context: Context, post: Post): Boolean {
 fun copyTextToClipboard(context: Context, label: String, text: String): Boolean {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
     val clip = ClipData.newPlainText(label, text)
-    if (appLockOn(context)) {
-        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-    }
+    if (appLockOn(context)) clip.markSensitive()
     clipboard.setPrimaryClip(clip)
     return true
+}
+
+fun ClipData.markSensitive() {
+    description.extras = (description.extras ?: PersistableBundle()).apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
 }

@@ -21,6 +21,7 @@ class ViewerStaleSessionTest {
         { session, generation -> ViewerAction.PlaybackCompleted(session, key, generation) },
         { session, generation -> ViewerAction.DurationKnown(session, key, generation, durationMs = 4_000L) },
         { session, generation -> ViewerAction.DecodedStill(session, key, generation) },
+        { session, generation -> ViewerAction.DecodedShape(session, key, generation, ViewerPageShape(2f, moves = false)) },
         { session, generation -> ViewerAction.MediaFailed(session, ViewerMediaError.Recoverable(key, "late failure"), generation) },
         { session, generation -> ViewerAction.MediaReady(session, key, generation, ready = false) },
     )

@@ -12,7 +12,8 @@ import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
+import com.theoriacodex.domain.adapter.TagCount
+import com.theoriacodex.domain.adapter.TypedTagCountLookupSourceAdapter
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -74,7 +75,7 @@ fun GelbooruSourceAdapter(
 }
 
 interface GelbooruFamilySourceAdapter :
-    SourceAdapter, TagCountLookupSourceAdapter, CommentsSourceAdapter, AccountProfileSourceAdapter, FileHashLookupSourceAdapter
+    SourceAdapter, TypedTagCountLookupSourceAdapter, CommentsSourceAdapter, AccountProfileSourceAdapter, FileHashLookupSourceAdapter
 
 private class GelbooruFamilyAdapter(
     private val site: GelbooruSite,
@@ -163,14 +164,22 @@ private class GelbooruFamilyAdapter(
     }
 
     override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = sourceCall {
+        tagCountsWithKinds(tags).mapValues { it.value.count }
+    }
+
+    override suspend fun fetchTagCountsWithKinds(tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit) = sourceCall {
+        onCounts(tagCountsWithKinds(tags))
+    }
+
+    private suspend fun tagCountsWithKinds(tags: List<String>): Map<String, TagCount> = run {
         val normalizedTags = tags.map(::normalizeBooruTag).filter(String::isNotBlank).distinct()
-        val countsByName = linkedMapOf<String, Int>()
+        val countsByName = linkedMapOf<String, TagCount>()
         normalizedTags.chunked(TAG_COUNT_BATCH_SIZE).forEach { chunk ->
             val items = requestTagList("names" to chunk.joinToString(" "), "limit" to chunk.size.toString())
-                ?: return@sourceCall autocompleteTagCounts(sourceKey, normalizedTags, ::autocompleteTags)
+                ?: return@run autocompleteTagCounts(sourceKey, normalizedTags, ::autocompleteTags).mapValues { TagCount(it.value) }
             items.forEach { raw ->
                 val tag = parseTag(raw, "tag") ?: return@forEach
-                tag.count?.let { count -> countsByName.putIfAbsent(tag.text, count) }
+                tag.count?.let { count -> countsByName.putIfAbsent(tag.text, TagCount(count, raw.namesSeries())) }
             }
         }
         countsByName
@@ -409,6 +418,14 @@ internal fun parseAutocompleteSuggestions(body: String, siteLabel: String): List
 private fun parseTrailingCount(label: String?): Int? {
     val match = TRAILING_COUNT_REGEX.find(label.orEmpty()) ?: return null
     return match.groupValues.getOrNull(1)?.replace(",", "")?.toIntOrNull()
+}
+
+private const val COPYRIGHT_TAG_TYPE = 3
+
+private fun JsonObject.namesSeries(): Boolean? = when (val type = stringValue("type")?.trim()?.lowercase()) {
+    null, "" -> null
+    "copyright" -> true
+    else -> type.toIntOrNull()?.let { it == COPYRIGHT_TAG_TYPE } ?: false
 }
 
 private fun parseTag(raw: JsonObject, type: String): TagSuggestion? {

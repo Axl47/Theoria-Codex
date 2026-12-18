@@ -42,7 +42,6 @@ class CreatorProfileSeenPostsTest {
                     onNewPostsSeen = { seen += it },
                     related = testRelatedShelf(),
                     marks = FeedMarks.NONE,
-                    onToggleLike = {},
                     onAction = {},
                     onOpenUrl = {},
                 )

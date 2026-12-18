@@ -99,6 +99,8 @@ data class CodexShareImageRef(
     val fallbackUrls: List<String?>? = null,
     @SerialName("isAnimated")
     val isAnimated: Boolean? = null,
+    @SerialName("isStandIn")
+    val isStandIn: Boolean? = null,
 )
 
 @Serializable
@@ -186,7 +188,7 @@ internal fun codexSharePostId(post: CodexSharePost): PostId? {
 fun codexSharePostSnapshot(post: CodexSharePost): Post? {
     val postId = codexSharePostId(post) ?: return null
     val snapshot = post.snapshot ?: return null
-    val preview = snapshot.preview?.toImageRef(postId.source) ?: return null
+    val preview = snapshot.preview?.toImageRef(postId.source)?.copy(isStandIn = false) ?: return null
     val canonicalTags = snapshot.canonicalTags.normalizedStrings()
     val taxonomy = snapshot.taxonomy
         ?.mapNotNull { term -> term?.toPostTaxonomyTerm() }
@@ -210,7 +212,7 @@ fun codexSharePostSnapshot(post: CodexSharePost): Post? {
     return portablePostSnapshot(Post(
         id = postId,
         preview = preview,
-        full = snapshot.full?.toImageRef(postId.source),
+        full = snapshot.full?.toImageRef(postId.source)?.copy(isStandIn = false),
         media = snapshot.media.orEmpty().mapNotNull { media -> media?.toImageRef(postId.source) },
         pageUrl = snapshot.pageUrl.normalizedOptionalString(),
         width = snapshot.width?.takeIf { it > 0 },
@@ -296,6 +298,7 @@ private fun ImageRef.toCodexShareImageRef(): CodexShareImageRef {
         progressiveUrls = progressiveUrls,
         fallbackUrls = fallbackUrls,
         isAnimated = isAnimated,
+        isStandIn = isStandIn.takeIf { it },
     )
 }
 
@@ -309,6 +312,7 @@ private fun CodexShareImageRef.toImageRef(source: SourceKey): ImageRef? {
         progressiveUrls = progressiveUrls.normalizedStrings().mapNotNull(::portableMediaUrl),
         fallbackUrls = fallbackUrls.normalizedStrings().mapNotNull(::portableMediaUrl),
         isAnimated = isAnimated ?: false,
+        isStandIn = isStandIn == true,
     ).let { ref -> if (fallbackUrls == null) ref.withLegacyEquivalentCopies(source) else ref }
 }
 
@@ -415,6 +419,7 @@ private fun JsonObject.toCodexShareImageRef(): CodexShareImageRef {
         progressiveUrls = stringListOrNull("progressiveUrls"),
         fallbackUrls = stringListOrNull("fallbackUrls"),
         isAnimated = booleanOrNull("isAnimated"),
+        isStandIn = booleanOrNull("isStandIn"),
     )
 }
 

@@ -15,7 +15,7 @@ Status: Accepted
 - Extension work returns values; the host writes its own caches (listed series, chapters, anime and episodes, page addresses, a page's image address) only after the boundary returns, on the caller's side. Work whose caller stopped waiting has no caller side, so it changes nothing.
 - Ordering a server's streams (`sortVideos`) and reading the source's headers run as one limited step per emission with the per-server limit; past it, the streams are sent unsorted with each video's own headers.
 - A page's image address is looked up once per page address (`imageUrls`), and each request waits for it cancellably; no monitor is held around `getImageUrl`. The page's monitor covers only storing that address and building the request from it.
-- `settings` and `change` hold the registry lock only to copy the extension's sources. The hooks then run one at a time under `settingsMutex` and each listing shares one `limitMs` budget; sources the budget did not reach are left out and reported once. A `change` gets its own `limitMs` before the listing that follows it ([0319](0319-extension-settings-writes.md)).
+- `settings` and `change` hold the registry lock only to copy the extension's sources. The hooks then run one at a time under `settingsMutex` and each listing shares one `limitMs` budget; sources the budget did not reach are left out and reported once. A `change` gets its own `limitMs` before the listing that follows it ([0319](0319-extension-settings-writes.md)). A load or listing that drops a failure logs it as skipped; a `change` passes its failure to the caller, which reports it.
 
 ## Consequences
 
@@ -38,7 +38,7 @@ Amends 0060: the call lane and its timing moved onto `HostServices`, and the reg
 ## Guarded by
 
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionWorkTest.kt`: `a fatal error raised after its caller stopped waiting still reaches the crash handler (ADR 0280)`, `a fatal error wrapped by reflection, a future or the loader is handed over, and the caller still sees the wrapper (ADR 0280)`, `an ordinary failure, or a cancellation caused by a fatal error elsewhere, is not handed over (ADR 0280)`, `a failure whose causes loop is still answered (ADR 0280)`
-- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryWorkTest.kt`: `settings that hang share one limit and hold up no other extension work (ADR 0280)`, `a fatal error while an extension loads is never handed to the crash handler (ADR 0280)`
+- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryWorkTest.kt`: `a failed load or listing is logged as skipped, and a failed change is left to its caller (ADR 0280, 0319)`, `settings that hang share one limit and hold up no other extension work (ADR 0280)`, `a fatal error while an extension loads is never handed to the crash handler (ADR 0280)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/AbandonedCacheWriteTest.kt`: `a call its caller gave up on changes nothing the source is handed later, and a later answer does (ADR 0280)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/MihonImagesTest.kt`: `two requests for one page ask its image address once, and the one that stops waiting does not stop the other (ADR 0280)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/AniyomiStreamsTest.kt`: `streams are sent within the server limit, unsorted, when the source's ordering hangs (ADR 0280)`

@@ -15,7 +15,7 @@ object ProfileLibraryIds {
         if (profileName.equals("Main", ignoreCase = true)) "Likes" else "Likes ($profileName)"
 
     fun profileNameFromLikes(codexName: String): String? =
-        codexName.removeSurrounding("Likes (", ")").takeIf { it != codexName && it.isNotBlank() }
+        codexName.removeSurrounding("Likes (", ")").takeIf { it != codexName }?.trim()?.takeIf(String::isNotBlank)
 
     fun codex(profileId: String, uniqueId: String): String = "${CODEX_PREFIX}_${profileId}_$uniqueId"
 

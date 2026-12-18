@@ -5,6 +5,7 @@ import com.theoriacodex.app.media.postMediaItems
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.listsStandIn
 import com.theoriacodex.domain.model.VideoQuality
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -13,7 +14,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 
 class ViewerOpenWarmup(
-    private val mediaLookup: () -> MediaLookupSources,
     private val quality: suspend () -> VideoQuality,
     private val capture: () -> ((VideoPlaybackRequest) -> Unit)?,
     private val savedPages: suspend (PostId) -> List<Int>,
@@ -23,7 +23,7 @@ class ViewerOpenWarmup(
     private val work = scope + dispatcher
 
     fun onPress(post: Post) {
-        if (listsStandInVideo(post, mediaLookup())) return
+        if (post.listsStandIn) return
         val items = postMediaItems(post)
         if (items.none(::isVideoMediaRef)) return
         val warm = capture() ?: return
