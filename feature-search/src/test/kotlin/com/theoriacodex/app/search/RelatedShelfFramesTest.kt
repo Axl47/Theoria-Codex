@@ -45,7 +45,7 @@ class RelatedShelfFramesTest {
     private val shelfPosts = List(6) { testPost(SourceKey.RULE34VIDEO, "s$it", isVideo = true) }
     private val state = SearchUiState(
         content = SearchContentUiState(results = feedPosts, hasExecutedSearch = true, canLoadMore = true),
-        restoration = SearchRestorationUiState.Restored(false),
+        restoration = SearchRestorationUiState.Restored(),
         relatedPosts = RelatedPostsUiState.Loaded(RelatedPostsRequest(feedPosts[0], 0, 1L), shelfPosts),
     )
     private val fab = FeedFabRestoreState().withSearchAnimationFilter(state.query.draft.mode) { it.copy(durationMaxBucket = 2) }
