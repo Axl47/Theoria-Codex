@@ -7,7 +7,7 @@ import com.theoriacodex.data.storage.deleteOrphanedTempFilesOnce
 import com.theoriacodex.data.storage.deleteRegularFiles
 import java.io.File
 import com.theoriacodex.domain.series.ExtensionRepo
-import com.theoriacodex.domain.series.ExtensionRepos
+import com.theoriacodex.domain.series.ExtensionRepoList
 import com.theoriacodex.domain.series.SourceAvailability
 import com.theoriacodex.domain.source.SiteProfile
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +38,7 @@ class ProfileBackupService(
     private val codec: ProfileBackupCodec = ProfileBackupCodec(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val siteProfiles: SiteProfileRepository = InMemorySiteProfileRepository(),
-    private val extensionRepos: ExtensionRepos? = null,
+    private val extensionRepos: ExtensionRepoList? = null,
     private val extensionSources: suspend () -> SourceAvailability = { SourceAvailability() },
     private val flushPendingWrites: suspend () -> Unit = {},
 ) {
