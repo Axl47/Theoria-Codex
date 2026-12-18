@@ -32,7 +32,7 @@ class LibraryPullToRefreshJourneyTest : AppJourneyFixture() {
 
     @Test
     fun pullingTheSavedPageAndTheSearchesCollectionShowsNewUploads_adr_0225() {
-        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null)
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
         io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
         launch()
         library(LibrarySection.Saved)
