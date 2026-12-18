@@ -1,6 +1,8 @@
 package com.theoriacodex.app.viewer
 
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.standingDownWhileHeld
 import com.theoriacodex.sources.http.await
+import com.theoriacodex.sources.http.isRateLimitHold
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import java.io.File
 import java.io.FileOutputStream
@@ -16,7 +18,8 @@ internal class PixivUgoiraTransport(
 ) {
     suspend fun fetchMetadata(postId: String, accessToken: String): TextResponse {
         val url = "${PIXIV_API_BASE}/v1/ugoira/metadata?illust_id=$postId"
-        return client.newCall(request(url, ugoiraMetadataHeaders(accessToken))).await { response ->
+        val standingDown = request(url, ugoiraMetadataHeaders(accessToken)).newBuilder().standingDownWhileHeld().build()
+        return client.newCall(standingDown).await { response ->
             TextResponse(statusCode = response.code, body = response.body.string())
         }
     }
@@ -62,7 +65,7 @@ internal class PixivUgoiraTransport(
             } catch (error: UnreadableMedia) {
                 throw error
             } catch (error: IOException) {
-                if (attempt >= UGOIRA_NETWORK_MAX_ATTEMPTS - 1) throw error
+                if (error.isRateLimitHold || attempt >= UGOIRA_NETWORK_MAX_ATTEMPTS - 1) throw error
                 delay(ugoiraRetryDelayMs(attempt))
                 return@repeat
             }

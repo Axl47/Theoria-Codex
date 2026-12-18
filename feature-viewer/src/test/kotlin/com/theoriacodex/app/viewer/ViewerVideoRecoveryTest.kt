@@ -64,6 +64,14 @@ class ViewerVideoRecoveryTest {
     }
 
     @Test
+    fun `a stream answered 429 falls back instead of asking its source for fresh links (ADR 0050)`() {
+        val played = recovery(ViewerStreamAttempts()).apply { onPlayed() }
+        val old = recovery(ViewerStreamAttempts(), linksAgeMs = 3 * 60_000)
+
+        assertEquals(listOf(FallBack("B"), FallBack("B")), listOf(played, old).map { it.decide(PlayerError(badStatus, rateLimited = true)) })
+    }
+
+    @Test
     fun `a hand-picked stream that fresh links no longer offer leaves the one playing free to fall back`() {
         val recovery = recovery(ViewerStreamAttempts(), labels = listOf("B", "C"), picked = "A")
         assertEquals(FallBack("C"), recovery.decide(PlayerError(badStatus)))

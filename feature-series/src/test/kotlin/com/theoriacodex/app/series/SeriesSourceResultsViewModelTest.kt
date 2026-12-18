@@ -20,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class SeriesGenreViewModelTest {
+class SeriesSourceResultsViewModelTest {
     @After
     fun resetMainDispatcher() = Dispatchers.resetMain()
 
@@ -29,11 +29,11 @@ class SeriesGenreViewModelTest {
     )
 
     private fun TestScope.open(genre: String, source: Answering, on: () -> List<Answering> = { listOf(source) }, changed: MutableStateFlow<Int> = MutableStateFlow(0)) =
-        SeriesGenreViewModel(source.key, genre, NothingStored, { on() }, changed).also { advanceUntilIdle() }
+        SeriesSourceResultsViewModel(source.key, genre, NothingStored, { on() }, changed).also { advanceUntilIdle() }
 
-    private fun SeriesGenreViewModel.kind() = state.value.results?.kind
+    private fun SeriesSourceResultsViewModel.kind() = state.value.results?.kind
 
-    private fun SeriesGenreViewModel.titles() = (state.value.results?.source?.listing as SeriesListing.Loaded).series.map { it.title }
+    private fun SeriesSourceResultsViewModel.titles() = (state.value.results?.source?.listing as SeriesListing.Loaded).series.map { it.title }
 
     @Test
     fun aGenreTheSourceFiltersByIsAppliedAndAnyOtherIsSearchedAsText() = runTest {

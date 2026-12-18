@@ -48,7 +48,7 @@ internal fun swipeTargetFrom(
         targetMediaIndex = neighbor?.let {
             if (back && config.hasChapterCard(it, series)) it.media.size else config.entryMediaIndex(it, series, back)
         } ?: 0,
-        mediaIndexAt = units::leadOf,
+        mediaIndexAt = if (back) units::lastOf else units::leadOf,
     )
 }
 

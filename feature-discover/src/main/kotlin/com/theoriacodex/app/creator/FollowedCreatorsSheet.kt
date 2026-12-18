@@ -20,7 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.theoriacodex.app.ui.components.TheoriaBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -63,7 +63,7 @@ fun FollowedCreatorsSheet(owner: CreatorFollowsViewModel, onDismiss: () -> Unit,
     val vacated = unfollowed?.takeIf { offer?.anchor == CreatorFollowAnchors.sheetRow(it.members) }
     val rows = remember(follows, aliases, vacated) { followedCreatorRows(follows, aliases, vacated) }
     LaunchedEffect(owner) { owner.refreshIfStale(System.currentTimeMillis()) }
-    ModalBottomSheet(
+    TheoriaBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         dragHandle = null,

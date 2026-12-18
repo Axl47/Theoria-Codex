@@ -93,14 +93,12 @@ private suspend fun prefetchViewerFile(
         }
     }
     val request = viewerPrefetchImageRequest(context, media, location, keepDecodedInMemory, pageWidthPx)
-    return if (context.imageLoader.execute(request) is SuccessResult) {
-        ViewerPrefetchResult(
-            ViewerPrefetchOutcome.WARMED,
-            decoded = keepDecodedInMemory && media.kind == ViewerMediaKind.IMAGE,
-        )
-    } else {
-        ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
-    }
+    val result = context.imageLoader.execute(request) as? SuccessResult
+        ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
+    val decoded = keepDecodedInMemory && media.kind == ViewerMediaKind.IMAGE
+    return ViewerPrefetchResult(
+        ViewerPrefetchOutcome.WARMED, decoded = decoded, shape = if (decoded) result.drawable.pageShape() else null,
+    )
 }
 
 private suspend fun prefetchViewerGif(

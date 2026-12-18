@@ -42,6 +42,8 @@ class RejectedVideoResponseTest {
             "/cached.mp4" to FixtureRoute.Body(page, "text/html"),
             "/gif.mp4" to FixtureRoute.Body("GIF89a".toByteArray() + ByteArray(2_000), "video/mp4"),
             "/cut.mp4" to FixtureRoute.Body(movie.copyOf(TRUNCATED_BYTES), "video/mp4"),
+            "/burst.mp4" to FixtureRoute.TooManyRequests(),
+            "/limited.mp4" to FixtureRoute.TooManyRequests(retryAfter = "600"),
         ),
         keepAlive = true,
     )
@@ -95,6 +97,13 @@ class RejectedVideoResponseTest {
         assertNull(again.responseStatus)
         assertEquals(MediaBodyKind.HTML, again.responseBody)
         assertTrue(MediaTimings.log.report().lines().last(), "path=CACHE" in MediaTimings.log.report().lines().last() && "status=" !in MediaTimings.log.report().lines().last())
+    }
+
+    @Test fun `a video answered 429 is asked once more after a short wait, and not again when told to wait longer (ADR 0050)`() {
+        play("/burst.mp4")
+        play("/limited.mp4")
+
+        assertEquals(listOf(2, 1), listOf("/burst.mp4", "/limited.mp4").map { path -> server.paths().count { it == path } })
     }
 
     private fun play(path: String): MediaTimingEvent {

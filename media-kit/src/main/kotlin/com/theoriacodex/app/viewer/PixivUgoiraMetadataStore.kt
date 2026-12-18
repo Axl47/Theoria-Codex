@@ -51,10 +51,9 @@ internal class PixivUgoiraMetadataStore(
         }
     }
 
-    fun pruneMetadata(lists: Array<out File>): Boolean {
+    fun pruneMetadata(lists: Array<out File>) {
         val held = heldArchiveKeys()
         lists.filterNot { file -> archiveKey(file) in held }.forEach(File::delete)
-        return held.isEmpty()
     }
 
     private fun archiveKey(metadataFile: File): String? = runCatching { archiveKeyOf(parseMetadata(metadataFile.readText()).zipUrl) }.getOrNull()

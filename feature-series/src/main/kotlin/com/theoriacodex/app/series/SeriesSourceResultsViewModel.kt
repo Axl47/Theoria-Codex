@@ -18,14 +18,19 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class SeriesGenreState(
-    val results: DedicatedSourceState? = null,
+data class SourceResults(
+    val source: SeriesSourceListing,
+    val kind: BrowseKind,
+)
+
+data class SeriesSourceResultsState(
+    val results: SourceResults? = null,
     val supportsLatest: Boolean = false,
     val filterSheet: FilterSheetState? = null,
     val sourceGone: Boolean = false,
 )
 
-class SeriesGenreViewModel(
+class SeriesSourceResultsViewModel(
     private val key: SourceKey,
     private val genre: String?,
     private val repository: SeriesRepository,
@@ -39,14 +44,14 @@ class SeriesGenreViewModel(
     private val sources = MutableStateFlow<List<SeriesSource>?>(null)
     private var chosen: BrowseKind? = null
 
-    val state: StateFlow<SeriesGenreState> = combine(sources, listing.state, filters.sheet) { all, paged, sheet ->
-        SeriesGenreState(
-            results = paged?.let { DedicatedSourceState(it.source.listed(all.orEmpty(), it), it.kind) },
+    val state: StateFlow<SeriesSourceResultsState> = combine(sources, listing.state, filters.sheet) { all, paged, sheet ->
+        SeriesSourceResultsState(
+            results = paged?.let { SourceResults(it.source.listed(all.orEmpty(), it), it.kind) },
             supportsLatest = paged?.source?.supportsLatest == true,
             filterSheet = sheet,
             sourceGone = all != null && all.none { it.key == key },
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, SeriesGenreState())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, SeriesSourceResultsState())
 
     val followedIds: StateFlow<Set<SeriesId>> = repository.observeFollowedIds()
         .map { it.toSet() }

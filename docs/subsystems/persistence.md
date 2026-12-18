@@ -83,10 +83,8 @@ read back, recovered and carried between installs.
 ### Stored formats
 
 - Stores serialize storage records (`PostStorageRecord`, `QueryStorageRecord`, `RecentSearchPayloadRecord`), never
-  domain models. A missing version means the original shape; an unknown explicit version fails closed.
-  [0038](../adr/0038-stored-record-compatibility.md)
-- A newer optional field is written only when set, so records without it keep their exact bytes.
-  [0038](../adr/0038-stored-record-compatibility.md)
+  domain models. A missing version means the original shape; an unknown explicit version fails closed, and a newer
+  optional field is written only when set. [0038](../adr/0038-stored-record-compatibility.md)
 - Persisted ids and hashes never change form: a source's id and the v3 query hash, whose slot for the retired score is
   always written as none. [0009](../adr/0009-stored-data-compatibility.md)
 - Every file, Room payload and export uses `DurableJson` (its record names the exceptions), which accepts only strict
@@ -100,8 +98,9 @@ read back, recovered and carried between installs.
 - The minified acceptance APK writes every stored format, restarts, reads it back, and loads literal files that Gson
   builds wrote. [0200](../adr/0200-release-data-acceptance.md)
 - A portable post snapshot carries no device paths or stream addresses, and keeps a query in a page address only as
-  Gelbooru-style page, s and id keys. `mergeSparsePost` never lets an absent field erase known media or metadata.
-  [0023](../adr/0023-post-snapshots.md)
+  Gelbooru-style page, s and id keys. `mergeSparsePost` never lets an absent field erase known media or metadata, and
+  never mixes a stand-in clip with a full file. [0023](../adr/0023-post-snapshots.md)
+  [0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)
 
 ### Files and DataStores
 
@@ -139,7 +138,8 @@ read back, recovered and carried between installs.
 - `ProfileLibraryWriteGuard` blocks a removed profile until the process exits or a restore brings it back
   (`ProfileLibraryWriteGuard.reinstate`). [0026](../adr/0026-profile-deletion-journal.md)
   [0025](../adr/0025-profile-backup-restore.md)
-- A profile that stored Codices or likes still name is recreated at startup, after pending restores and deletions.
+- After pending restores and deletions, startup recreates a missing profile still named by stored Codices or likes,
+  and a profile still under its default name takes its Likes Codex's name, which a profile rename sets first.
   [0324](../adr/0324-profiles-with-stored-content-come-back.md)
 
 ### Backup and restore
@@ -196,12 +196,12 @@ read back, recovered and carried between installs.
 - DataStore JSON files: settings, UI restore, sites and statistics (schema 4).
 - Atomic JSON files: reading positions, gallery reading modes, pinned searches, the query store, tag suggestions,
   For You lane dials, the offline and download queues, and the restore and profile-removal journals.
-- Disposable: the search first page ([feed.md](feed.md)) and the For You deck in the cache directory. Statistics
+- Disposable: the search first page ([feed.md](feed.md)), the For You deck and the live shelves' last pages
+  ([library.md](library.md)) in the cache directory. Statistics
   thumbnails are private files outside it, and saved rate limits are in no-backup storage ([sources.md](sources.md)).
 - An unreadable file is kept beside the original under a name holding its size and SHA-256.
 - Backups are documents in a folder the person picks; the daily backup's schedule stays in device-local preferences.
-- Never in a backup: credentials, extension trust, verdicts, picture signatures, series pages, downloads and offline
-  copies.
+- Never in a backup: credentials, extension trust, verdicts, picture signatures, series pages, downloads, offline copies.
 
 ## More decisions
 
