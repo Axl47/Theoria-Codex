@@ -34,7 +34,7 @@ Frame 1 of a freshly downloaded animation shows after its own bytes arrive inste
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraStreamedFrames.kt`: `StreamedUgoiraFrames`, `StreamedUgoiraFrames.finish`, `GrowingUgoiraArchive`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraFrames.kt`: `UgoiraFrameSource`, `CompleteUgoiraFrames`, `ZipFileUgoiraFrames`, `decodeUgoiraFrames`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/admission/MediaAdmission.kt`: `MediaAdmission.admitted`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraTransport.kt`: `ugoiraRequestHeaders`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraTransport.kt`: `UGOIRA_ARCHIVE_HEADERS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/MediaSpool.kt`: `MediaSpool.accepts`, `MediaSpool.openIfComplete`, `MediaSpool.knownKeys`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/SpoolEntry.kt`: `SpoolRequest.key`, `SpoolEntry`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/PixivUgoiraPlayerUi.kt`: `PixivUgoiraPlayer`, `UgoiraFrameStamp`
