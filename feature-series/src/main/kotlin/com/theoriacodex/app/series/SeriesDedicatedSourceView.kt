@@ -131,7 +131,7 @@ private fun DedicatedSourceGridBody(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        browseListing(dedicated.source, dedicated.run, followedIds, onRetry, onMore, onOpenSeries)
+        browseListing(dedicated.source, followedIds, onRetry, onMore, onOpenSeries)
     }
 }
 

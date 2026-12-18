@@ -362,7 +362,6 @@ internal fun KindFilter(chosen: SeriesKind?, onChoose: (SeriesKind?) -> Unit, mo
 
 internal fun LazyGridScope.browseListing(
     browse: SeriesSourceListing,
-    run: Int,
     followedIds: Set<SeriesId>,
     onRetry: () -> Unit,
     onMore: () -> Unit,
@@ -383,7 +382,7 @@ internal fun LazyGridScope.browseListing(
                     SourceLoadFailure(LOAD_FAILED, browse.key, browse.name, onMore, compact = true)
                 }
                 listing.nextPage != null -> fullWidth("browse-more") {
-                    LaunchedEffect(run, listing.nextPage) { onMore() }
+                    LaunchedEffect(browse.generation, listing.nextPage) { onMore() }
                     LoadingState()
                 }
             }

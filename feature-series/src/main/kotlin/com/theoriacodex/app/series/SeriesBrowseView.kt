@@ -92,7 +92,7 @@ internal fun BrowseBody(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (browse != null) browseListing(browse, state.browseRun, content.followedIds, onRetry, onMore, onOpenSeries)
+                if (browse != null) browseListing(browse, content.followedIds, onRetry, onMore, onOpenSeries)
             }
         }
     }
