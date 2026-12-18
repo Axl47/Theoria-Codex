@@ -228,12 +228,13 @@ private fun ViewerPostPage(
         modifier = Modifier.fillMaxSize(),
     ) { mediaPage ->
         if (mediaPage >= postMedia.size) return@HorizontalPager ViewerChapterCardPage(
-            postPage, mediaPage, frame, controls, dismissDrag, readReturnProgress, host.onAction, pageTurn,
+            postPage, mediaPage, frame, controls, dismissDrag, readReturnProgress, levelControls, host.onAction, pageTurn,
         )
         val media = postMedia[mediaPage].ref
         val loadGeneration = pageState.media.getOrNull(mediaPage)?.loadGeneration ?: 0L
         val key = ViewerMediaKey(post.id, mediaPage)
-        val active = postPage == frame.navigation.currentIndex && mediaPage == frame.selection.mediaIndex
+        val active = postPage == frame.navigation.currentIndex && mediaPage == frame.selection.mediaIndex &&
+            !controls.showsChapterCard(frame)
         ViewerMediaPage(
             post = post,
             media = media,
@@ -291,12 +292,13 @@ private fun ViewerChapterCardPage(
     controls: ViewerControls,
     dismissDrag: ViewerDismissDrag,
     readReturnProgress: () -> Float,
+    levelControls: ViewerLevelControls,
     onAction: (ViewerAction) -> Unit,
     pageTurn: ViewerPageTurn,
 ) {
     val series = frame.uiState.series as? ViewerSeries.Reading ?: return
     val post = frame.posts[postPage]
-    val active = postPage == frame.navigation.currentIndex
+    val active = postPage == frame.navigation.currentIndex && controls.showsChapterCard(frame)
     val gestures = Modifier.viewerMediaGestures(
         mediaKey = ViewerMediaKey(post.id, mediaPage), active = active && !frame.inPictureInPicture, seekable = false,
         zoomed = false, chromeVisible = frame.chromeVisible, touchExplorationEnabled = frame.touchExplorationEnabled,
@@ -309,10 +311,15 @@ private fun ViewerChapterCardPage(
         readingMode = pageTurn.mode,
         description = null,
     )
-    ViewerChapterCard(
-        post, frame.posts.getOrNull(postPage + 1), series,
-        Modifier.viewerDismissDrag(dismissDrag.takeIf { active }, if (active) readReturnProgress else restingReturnProgress).then(gestures),
-    )
+    Box(Modifier.fillMaxSize()) {
+        ViewerChapterCard(
+            post, frame.posts.getOrNull(postPage + 1), series,
+            Modifier.graphicsLayer { alpha = 1f - if (active) readReturnProgress().coerceIn(0f, 1f) else 0f }
+                .viewerDismissDrag(dismissDrag.takeIf { active }, if (active) readReturnProgress else restingReturnProgress)
+                .then(gestures),
+        )
+        if (active && !frame.inPictureInPicture) ViewerLevelFeedbackOverlay(levelControls, Modifier.matchParentSize())
+    }
 }
 
 @Composable
@@ -423,9 +430,8 @@ private fun ViewerPostPageEffects(
     val selectedMediaIndex = frame.selection.mediaIndex
     val isCurrentPost = postPage == currentPostIndex
     val swipeActive = swipe.settling || swipe.dragging
-    val draggedToward = !isCurrentPost && swipe.dragging && mediaPagerState.pageCount > mediaCount
-    LaunchedEffect(initialMediaPage, mediaCount, mediaPagerState.pageCount, swipeActive, draggedToward) {
-        if ((!swipeActive || draggedToward) && mediaPagerState.currentPage != initialMediaPage) {
+    LaunchedEffect(initialMediaPage, mediaCount, mediaPagerState.pageCount, swipeActive) {
+        if (!swipeActive && mediaPagerState.currentPage != initialMediaPage) {
             mediaPagerState.scrollToPage(initialMediaPage)
         }
     }
@@ -451,9 +457,9 @@ private suspend fun jumpToPendingMedia(
     selectedMediaIndex: Int,
     onAction: (ViewerAction) -> Unit,
 ) {
-    val targetPage = pendingMediaJump.coerceIn(0, mediaCount - 1)
+    val targetPage = pendingMediaJump.coerceIn(0, mediaPagerState.pageCount - 1)
     mediaPagerState.scrollToPage(targetPage)
-    if (isCurrentPost && selectedMediaIndex != targetPage) onAction(ViewerAction.SelectMedia(targetPage))
+    if (isCurrentPost && targetPage < mediaCount && selectedMediaIndex != targetPage) onAction(ViewerAction.SelectMedia(targetPage))
 }
 
 private fun reportSettledMedia(

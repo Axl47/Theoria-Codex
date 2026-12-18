@@ -233,7 +233,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `ViewerSession`, `ViewerSession.posts`, `viewerPostNavigation`, `ViewerLoadedScreen`, `ViewerFrame`,
   `ViewerFrame.chromeVisible`, `ViewerControls`, `ViewerNavigationEffects`, `ViewerActivityClock`,
   `viewerKeepsScreenOn`, `viewerRendererEvents`, `ViewerImageRenderer`, `ViewerGifFrameRenderer`,
-  `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
+  `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerChapterCard`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
   `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`,
   `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
   `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,

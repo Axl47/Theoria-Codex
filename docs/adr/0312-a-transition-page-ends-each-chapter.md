@@ -8,7 +8,7 @@ Turning past a chapter's last page went straight into the next chapter, so a rea
 
 ## Decision
 
-A paged series chapter has one extra page after its last, which names the chapter just finished, the next one and any whole numbers missing between them, or says there is no next chapter. It is a place in the media pager only. The reducer keeps selecting a real page; `ViewerScreenState.chapterCard` says the pager stands past it, keyed by post and selected page, so any other selection drops it. Turns treat it as one more page: forward from it enters the next chapter, back from a chapter's first page reaches the previous chapter's transition page, and a chapter already passed rests on it. Nothing about it is stored, reported as progress, or prefetched.
+A paged series chapter has one extra page after its last, which names the chapter just finished, the next one and any whole numbers missing between them, or says there is no next chapter. It is a place in the media pager only. The reducer keeps selecting a real page; `ViewerScreenState.chapterCard` says the pager stands past it, keyed by post and selected page, so any other selection drops it. Turns treat it as one more page: forward from it enters the next chapter, back from a chapter's first page reaches the previous chapter's transition page, and a chapter already passed rests on it. Nothing about it is stored, reported as progress, or prefetched. A chapter being swiped or turned into is put on the page it will land on, the transition page included, as soon as the swipe picks it, so it never slides in on the page it was left on.
 
 A number is missing only when no listing the source gives carries it, under any translator group (`missingChapters`); a gap of more than 50 numbers says nothing, since sources renumber by season. A vertical reader has no transition page: its next-chapter card carries the missing line, and the last chapter ends with "No next chapter".
 
@@ -30,4 +30,7 @@ Reaching the next chapter costs one more turn. The pager's page count is the med
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a scrubber jump to the page under the transition page shows the page again (ADR 0312)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a vertical reader's last chapter ends on a card and a push up there opens nothing (ADR 0312)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a drag back into a chapter left partway shows its transition page from the first pixel (ADR 0312)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a turn back into a chapter left partway slides in its transition page and records nothing (ADR 0312)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `switching to the vertical reader drops the transition page (ADR 0312)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerChapterTransitionTest.kt`: `a vertical reader's next chapter card says which numbers are missing (ADR 0312)`
 - `app/src/test/java/com/theoriacodex/app/series/SeriesReaderTest.kt`: `a session names each chapter and the numbers missing before it, not ones the source lists (ADR 0312)`

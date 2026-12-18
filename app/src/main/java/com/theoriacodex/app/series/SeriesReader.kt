@@ -220,7 +220,7 @@ private fun viewerChapters(source: SourceKey, chapters: List<StoredSeriesEntry>,
     var previous: Float? = null
     return chapters.map { chapter ->
         val missing = missingChapters(previous, chapter.entry.number, numbers)
-        previous = chapter.entry.number?.takeIf { it >= 0f } ?: previous
+        previous = chapter.entry.number?.takeIf { it.isFinite() && it >= 0f } ?: previous
         PostId(source, chapter.entry.address) to ViewerChapter(chapter.entry.title, missing)
     }.toMap()
 }

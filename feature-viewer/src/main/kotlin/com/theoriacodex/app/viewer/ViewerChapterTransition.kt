@@ -59,10 +59,11 @@ internal fun ViewerChapterCard(finished: Post, next: Post?, series: ViewerSeries
         ViewerChapterPanel {
             ViewerChapterCaption("Finished")
             ViewerChapterTitle(name(finished))
-            if (next == null) ViewerChapterCaption("No next chapter") else {
-                ViewerChapterCaption("Next")
+            val section = Modifier.padding(top = 12.dp)
+            if (next == null) ViewerChapterCaption("No next chapter", section) else {
+                ViewerChapterCaption("Next", section)
                 ViewerChapterTitle(name(next))
-                ViewerMissingChapters(series.chapters[next.id]?.missingBefore.orEmpty())
+                ViewerMissingChapters(series.chapters[next.id]?.missingBefore.orEmpty(), section)
             }
         }
     }
@@ -77,20 +78,20 @@ internal fun ViewerChapterPanel(modifier: Modifier = Modifier, content: @Composa
 }
 
 @Composable
-internal fun ViewerChapterCaption(text: String) {
-    Text(text, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+internal fun ViewerChapterCaption(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
 }
 
 @Composable
 private fun ViewerChapterTitle(text: String) {
     Text(
-        text, Modifier.padding(bottom = 12.dp), color = Color.White, style = MaterialTheme.typography.titleSmall,
+        text, color = Color.White, style = MaterialTheme.typography.titleSmall,
         maxLines = 2, overflow = TextOverflow.Ellipsis,
     )
 }
 
 @Composable
-internal fun ViewerMissingChapters(missing: List<IntRange>) {
+internal fun ViewerMissingChapters(missing: List<IntRange>, modifier: Modifier = Modifier) {
     val label = missing.missingChaptersLabel() ?: return
-    Text(label, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+    Text(label, modifier, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
 }

@@ -2,9 +2,13 @@ package com.theoriacodex.app.viewer
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -13,7 +17,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -29,6 +32,7 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostId
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -36,7 +40,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "w400dp-h800dp-port")
@@ -49,6 +52,7 @@ class ViewerChapterTransitionTest {
     private val actions = mutableListOf<ViewerAction>()
     private val reported = mutableListOf<Pair<PostId, Int>>()
     private lateinit var state: ViewerTestState
+    private var modes by mutableStateOf(emptyMap<PostId, GalleryReadingMode>())
 
     @Test
     fun `turns walk every page and one transition page after each chapter, however fast they come (ADR 0312)`() {
@@ -128,9 +132,7 @@ class ViewerChapterTransitionTest {
     @Test
     fun `a drag back into a chapter left partway shows its transition page from the first pixel (ADR 0312)`() {
         show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT)
-        compose.runOnIdle { state.onAction(ViewerAction.SetChromeVisible(true)) }
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Open Series · Chapter 2").performClick()
+        jumpToChapter(2)
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(1, state.value.currentPageIndex) }
         compose.mainClock.autoAdvance = false
@@ -140,6 +142,35 @@ class ViewerChapterTransitionTest {
             compose.mainClock.advanceTimeBy(16)
         }
         compose.onNodeWithText("Finished").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a turn back into a chapter left partway slides in its transition page and records nothing (ADR 0312)`() {
+        show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT)
+        jumpToChapter(2)
+        compose.waitForIdle()
+        compose.runOnIdle { reported.clear() }
+        compose.mainClock.autoAdvance = false
+        val previousPage = compose.onNodeWithContentDescription("Media actions").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].single { it.label == "Previous page" }
+        compose.runOnUiThread { previousPage.action() }
+        compose.mainClock.advanceTimeBy(96)
+        compose.onNodeWithText("Finished").assertExists()
+        compose.mainClock.autoAdvance = true
+        assertCard("Chapter 1", "Chapter 2")
+        compose.runOnIdle { assertTrue("$reported", reported.none { it.first == chapters[0].id }) }
+    }
+
+    @Test
+    fun `switching to the vertical reader drops the transition page (ADR 0312)`() {
+        show(startChapter = 0, mode = GalleryReadingMode.LEFT_TO_RIGHT)
+        turn(forward = true)
+        turn(forward = true)
+        compose.runOnIdle { modes = chapters.associate { it.id to GalleryReadingMode.VERTICAL } }
+        compose.waitForIdle()
+        compose.runOnIdle { modes = chapters.associate { it.id to GalleryReadingMode.LEFT_TO_RIGHT } }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Finished").assertCountEquals(0)
     }
 
     @Test
@@ -166,11 +197,25 @@ class ViewerChapterTransitionTest {
         compose.runOnIdle { assertTrue(state.value.controls.panel != ViewerPanel.INFO) }
     }
 
+    @Test
+    fun `a vertical reader's next chapter card says which numbers are missing (ADR 0312)`() {
+        show(startChapter = 0, mode = GalleryReadingMode.VERTICAL, missing = listOf(2..3))
+        compose.onRoot().performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.1f) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Missing chapters 2–3", useUnmergedTree = true).assertExists()
+    }
+
     private fun turn(forward: Boolean) {
         compose.onRoot().performTouchInput {
             if (forward) swipeLeft(startX = width * 0.8f, endX = width * 0.2f) else swipeRight(startX = width * 0.2f, endX = width * 0.8f)
         }
         compose.waitForIdle()
+    }
+
+    private fun jumpToChapter(number: Int) {
+        compose.runOnIdle { state.onAction(ViewerAction.SetChromeVisible(true)) }
+        if (compose.mainClock.autoAdvance) compose.waitForIdle() else compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithContentDescription("Open Series · Chapter $number").performClick()
     }
 
     private fun settle() {
@@ -207,6 +252,7 @@ class ViewerChapterTransitionTest {
             chapters, ViewerLaunchContext("query", startChapter, ViewerStreamSource.SERIES, 0), sessionId = "transition", series = series,
         )
         state = ViewerTestState(reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state)
+        modes = chapters.associate { it.id to mode }
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
@@ -217,7 +263,7 @@ class ViewerChapterTransitionTest {
                         onVisibleMediaChanged = { post, number, _ -> reported += post.id to number },
                         onVisiblePostChanged = { post, number -> reported += post.id to number },
                     ),
-                    config = ViewerScreenConfig(galleryReadingModes = chapters.associate { it.id to mode }),
+                    config = ViewerScreenConfig(galleryReadingModes = modes),
                 )
             }
         }

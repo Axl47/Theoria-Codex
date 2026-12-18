@@ -76,8 +76,7 @@ internal fun rememberViewerSwipe(
         target = { origin, direction -> swipeTargetFrom(origin, direction, pages, posts.size, config, frame.uiState.series) },
         swipeSign = { index -> if (config.readingModeOf(pages.getOrNull(index), frame.uiState.series).reversed) -1f else 1f },
         prepareDestination = { target ->
-            posts.getOrNull(target.postIndex)?.takeIf { target.mediaIndex != cardPage(target.postIndex) }
-                ?.let { screen.pendingMediaJumpByPost[it.id] = target.mediaIndex }
+            posts.getOrNull(target.postIndex)?.let { screen.pendingMediaJumpByPost[it.id] = target.mediaIndex }
         },
         commit = { postId, mediaIndex ->
             val index = posts.indexOfFirst { it.id == postId }
@@ -105,8 +104,9 @@ internal fun rememberViewerSwipe(
         swipe.reset()
         screen.chapterCard = null
     }
-    LaunchedEffect(frame.selection.post.id) {
-        if (screen.chapterCard?.postId != frame.selection.post.id) screen.chapterCard = null
+    val hasCard = config.hasChapterCard(pages.getOrNull(frame.navigation.currentIndex), series)
+    LaunchedEffect(frame.selection.post.id, frame.selection.mediaIndex, hasCard) {
+        if (!hasCard || !screen.showsChapterCard(frame)) screen.chapterCard = null
     }
     return swipe
 }
