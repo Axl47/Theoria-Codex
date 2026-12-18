@@ -136,6 +136,16 @@ class SeriesShareTest {
         assertEquals(SharedStart(pageIndex = null, positionMs = null), sharedStart(SharedEntryFocus(entryAddress = "/old"), "/old"))
     }
 
+    @Test fun `a link into the second of two seasons' Episode 1 opens that episode at its timestamp (ADR 0240)`() {
+        val second = SeriesEntry("/s2\n/e1", "Episode 1", number = 1f)
+        val entries = listOf(entry("/s1\n/e1", 0).copy(entry = SeriesEntry("/s1\n/e1", "Episode 1", number = 1f)), entry(second.address, 1).copy(entry = second))
+
+        val focus = checkNotNull((parsed(seriesShare(Series(anime, "Title"), entry = second, spot = SeriesShareSpot.Position(90_000))?.url) as TheoriaShareLink.Series).focus())
+
+        assertEquals(second, matchSharedEntry(entries, focus)?.entry)
+        assertEquals(SharedStart(pageIndex = null, positionMs = 90_000L), sharedStart(focus, second.address))
+    }
+
     @Test fun `an incoming link never overwrites a stored series and stores an unseen one unfollowed by title (ADR 0240)`() = runTest {
         val stored = Series(manga, "Stored", coverUrl = "https://cover.test", author = "A", genres = listOf("Drama"))
         val known = Recording(StoredOnly(StoredSeries(stored, followed = true), emptyList()))

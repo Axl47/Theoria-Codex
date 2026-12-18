@@ -1,16 +1,25 @@
 package com.theoriacodex.app.search
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.media.MediaNetworkOwner
+import com.theoriacodex.app.media.postPlaybackMediaCandidate
+import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.ui.components.ProvideFeedMotion
+import com.theoriacodex.app.ui.components.ProvideFeedViewport
 import com.theoriacodex.app.viewer.VideoPlaybackInfrastructure
 import com.theoriacodex.app.viewer.VideoPlaybackInfrastructureOwner
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
@@ -118,6 +127,55 @@ class FeedCardNetworkRenditionTest {
         assertEquals("the release grace still holds the player", SMALL, activation.leasedPlayback?.location)
         compose.mainClock.advanceTimeBy(FEED_PLAYER_RELEASE_GRACE_MS)
         assertNull(activation.leasedPlayback)
+    }
+
+    @Test
+    fun `visible prefetch skips a card that still plays its Data saver rendition after Wi-Fi returns (ADR 0322)`() {
+        val posts = List(3) { index ->
+            testPost(
+                source = SourceKey.GELBOORU,
+                sourcePostId = "$index",
+                full = ImageRef(
+                    url = "https://cdn.example/best_$index.mp4",
+                    localPath = null,
+                    mime = "video/mp4",
+                    videoVariants = listOf(
+                        VideoVariant("https://cdn.example/best_$index.mp4", height = 1080),
+                        VideoVariant("https://cdn.example/small_$index.mp4", height = 360),
+                    ),
+                ),
+            )
+        }
+        val activations = posts.map { FeedVideoActivation() }
+        val cards = arrayOfNulls<VideoPlaybackRequest>(posts.size)
+        val grid = LazyStaggeredGridState()
+        var visible: List<String>? = null
+        compose.setContent {
+            ProvideFeedViewport {
+                ProvideFeedMotion(grid) {
+                    val onPlaced = rememberFeedVisibleVideoRequests(posts, grid) { requests ->
+                        visible = requests?.map { it.location.substringAfterLast('/') }
+                    }
+                    LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.size(200.dp, 600.dp).onPlaced { onPlaced() }, grid) {
+                        items(posts.size) { index ->
+                            val post = posts[index]
+                            cards[index] = rememberCardVideoPlayback(postPlaybackMediaCandidate(post)?.ref, post.id.source, activations[index])
+                            Box(Modifier.size(200.dp, 100.dp))
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val dataSaver = checkNotNull(cards[1])
+        assertEquals("small_1.mp4", dataSaver.location.substringAfterLast('/'))
+
+        set(metered = true) { activations[1].holdPlayback(dataSaver) }
+        set(metered = false)
+        assertEquals(listOf("best_0.mp4", "best_2.mp4"), visible)
+
+        set(metered = false) { activations[1].holdPlayback(null) }
+        assertEquals(listOf("best_0.mp4", "best_1.mp4", "best_2.mp4"), visible)
     }
 
     private fun show() {

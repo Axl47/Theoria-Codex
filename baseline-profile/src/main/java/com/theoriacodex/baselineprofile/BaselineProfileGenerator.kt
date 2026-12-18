@@ -1,13 +1,16 @@
 package com.theoriacodex.baselineprofile
 
-import android.content.ComponentName
-import android.content.Intent
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.Until
+import com.theoriacodex.journeys.MIXED_JOURNEY
+import com.theoriacodex.journeys.SERIES_JOURNEY
+import com.theoriacodex.journeys.awaitSeriesJourney
+import com.theoriacodex.journeys.fixtureJourneyIntent
+import com.theoriacodex.journeys.seriesReaderAndDeck
 import java.util.regex.Pattern
 import org.junit.Rule
 import org.junit.Test
@@ -46,7 +49,7 @@ class BaselineProfileGenerator {
     fun feedViewerAndSearchEditor() = baselineProfileRule.collect(
         packageName = PACKAGE_NAME,
     ) {
-        startActivityAndWait(fixtureJourney())
+        startActivityAndWait(fixtureJourneyIntent(PACKAGE_NAME, MIXED_JOURNEY))
         val media = device.wait(Until.findObject(By.res(FEED_MEDIA)), UI_TIMEOUT_MS)
             ?: error("Fixture feed did not present media")
         repeat(FEED_FLINGS) { flingFeed(Direction.DOWN) }
@@ -67,6 +70,15 @@ class BaselineProfileGenerator {
         device.pressBack()
     }
 
+    @Test
+    fun seriesReaderAndForYouDeck() = baselineProfileRule.collect(
+        packageName = PACKAGE_NAME,
+    ) {
+        startActivityAndWait(fixtureJourneyIntent(PACKAGE_NAME, SERIES_JOURNEY))
+        device.awaitSeriesJourney()
+        device.seriesReaderAndDeck()
+    }
+
     private fun MacrobenchmarkScope.flingFeed(direction: Direction) {
         val grid = device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }
             ?: error("Fixture feed has no scrollable grid")
@@ -74,11 +86,6 @@ class BaselineProfileGenerator {
         grid.fling(direction)
         device.waitForIdle()
     }
-
-    private fun fixtureJourney() = Intent("com.theoriacodex.action.BENCHMARK_FIXTURE")
-        .setComponent(ComponentName(PACKAGE_NAME, "com.theoriacodex.app.benchmark.BenchmarkFixtureActivity"))
-        .putExtra("benchmark_scenario", "journey_mixed")
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
 
     private companion object {
         const val PACKAGE_NAME = "com.theoriacodex.baselineprofile"
