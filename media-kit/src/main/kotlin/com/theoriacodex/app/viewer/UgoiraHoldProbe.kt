@@ -21,7 +21,8 @@ internal class UgoiraHoldProbe {
     ): Flow<Result<T>> = flow {
         var since: Long? = null
         while (true) {
-            val probing = since != null && enter(since, onScreen)
+            val waited = since
+            val probing = waited != null && enter(waited, onScreen)
             var held: String? = null
             var answered = !probing
             try {
@@ -38,7 +39,7 @@ internal class UgoiraHoldProbe {
             }
             val tracker = outages ?: return@flow
             since = passes.value
-            tracker.awaitRateLimitLifted(held ?: return@flow)
+            tracker.awaitRateLimitLifted(held ?: return@flow) { since = passes.value }
         }
     }
 

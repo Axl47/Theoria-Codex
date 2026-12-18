@@ -79,8 +79,12 @@ class HostOutageTracker(
 
     fun holdsOffChallengePass(url: String): Boolean = isChallenged(url) || isRateLimited(url)
 
-    suspend fun awaitRateLimitLifted(host: String) {
-        while (true) delay(minOf((rateLimitedUntil(host) ?: return) - clock(), LIFT_CHECK_MS))
+    suspend fun awaitRateLimitLifted(host: String, whileHeld: () -> Unit = {}) {
+        while (true) {
+            val until = rateLimitedUntil(host) ?: return
+            whileHeld()
+            delay(minOf(until - clock(), LIFT_CHECK_MS))
+        }
     }
 
     private fun rateLimitedUntil(host: String): Long? {
