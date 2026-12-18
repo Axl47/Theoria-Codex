@@ -8,7 +8,6 @@ import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.markKey
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexLanguageFilter
-import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 
 fun savedCodexChildren(likesCodexId: String) = listOf(
@@ -27,7 +26,7 @@ data class SavedMarks(val news: Map<String, Set<String>> = emptyMap(), val seen:
 
 fun savedMarks(follows: List<FollowedCreator>, searches: Collection<NewPostMarks>): SavedMarks = SavedMarks(
     news = savedNewPosts(follows, searches),
-    seen = follows.flatMapTo(HashSet()) { follow -> follow.seenPostIds.map { PostId(follow.creator.source, it).markKey() } } +
+    seen = follows.flatMapTo(HashSet(), FollowedCreator::seenMarkKeys) +
         searches.flatMap { it.seenPostIds },
 )
 

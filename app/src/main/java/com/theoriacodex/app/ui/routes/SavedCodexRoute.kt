@@ -236,7 +236,7 @@ private fun SavedCodexSection(
             icon = savedCodexChildIcon(id),
             countSuffix = savedCodexCountSuffix(id, count),
             onMore = openActions,
-            highlight = newPostsLabel(state.newCount), onSwipe = swipeNew) {
+            highlight = newPostsLabel(state.newCardCount), onSwipe = swipeNew) {
             LazyRow(state = row, modifier = Modifier.height(rowHeight), contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(posts, key = { _, post -> "${post.id.source.id}:${post.id.sourcePostId}" }) { index, post ->

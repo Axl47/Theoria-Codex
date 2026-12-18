@@ -24,8 +24,8 @@ import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.FeatureDependencies
 import com.theoriacodex.app.di.SourceDependencies
 import com.theoriacodex.app.media.MediaDurationStates
-import com.theoriacodex.app.ui.newCards
 import com.theoriacodex.app.ui.rememberCardMarks
+import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.FeedFabRestoreState
@@ -140,16 +140,19 @@ private fun LiveCodexBoundary(
         if (usage != null) synchronize(available, usage, durations)
     }
     val posts = rememberSortedCodexPosts(codex.codexId, feed.posts, sort, usage, durations, settings.activeProfileId).orEmpty()
-    val saved = remember(settings.followedCreators, searches, searchMarks) {
+    val followMarks = settings.followedCreators.map(FollowedCreator::marks)
+    val saved = remember(followMarks, searches, searchMarks) {
         savedMarks(settings.followedCreators, searches.mapNotNull { searchMarks.marks[it.id] })
     }
-    val marks = rememberCardMarks(data, codex.codexId, feed.copies, saved, live = followNewMarks)
-    val newPostIds = remember(posts, marks) { posts.newCards(marks) }
-    val newCount = remember(posts, marks, feed.loading) { if (posts.isEmpty() && feed.loading) 0 else marks.newCount(posts.map { it.id }) }
+    val cards = rememberCardMarks(data, codex.codexId, feed.copies, saved, live = followNewMarks)
+    val ids = remember(posts) { posts.map { it.id } }
+    val newPostIds = remember(ids, cards) { cards.newCards(ids) }
+    val settled = ids.isNotEmpty() || !feed.loading && feed.loadedAtEpochMs != null
+    val newCardCount = remember(ids, cards, settled) { if (settled) cards.newCount(ids) else 0 }
     content(CodexDetailDestinationState(
         codex = codex, items = emptyList(), posts = posts,
         activeProfile = settings.activeRecommendationProfile(), availableSources = available,
         resolveUnknownAnimatedDurations = settings.contentFilters.resolveUnknownAnimatedDurations,
-        loading = feed.loading || reloading, newPostIds = newPostIds, newCount = newCount, copies = feed.copies,
+        loading = feed.loading || reloading, newPostIds = newPostIds, newCardCount = newCardCount, copies = feed.copies,
     ))
 }

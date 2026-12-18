@@ -28,6 +28,7 @@ data class FollowedCreator(
     val unannounced: Boolean get() = marks.unannounced
     val newPostCount: Int get() = marks.newPostCount
     val newPostIds: List<PostId> get() = marks.newPostIds.map { PostId(creator.source, it) }
+    val seenMarkKeys: List<String> get() = seenPostIds.map { PostId(creator.source, it).markKey() }
 
     fun withMarks(marks: NewPostMarks) =
         copy(
@@ -101,7 +102,7 @@ class CreatorFollowsRepository(
         val keys = members.mapTo(mutableSetOf(), CreatorProfile::followKey)
         val followed = observe().first().filter { it.creator.followKey() in keys }
         if (followed.isEmpty()) return null
-        return followed.flatMapTo(mutableSetOf()) { follow -> follow.seenPostIds.map { PostId(follow.creator.source, it).markKey() } }
+        return followed.flatMapTo(mutableSetOf(), FollowedCreator::seenMarkKeys)
     }
 
     suspend fun claimCheck(membershipId: String, at: Long, due: (FollowedCreator) -> Boolean): FollowedCreator? {

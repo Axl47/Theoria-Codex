@@ -245,7 +245,7 @@ class NewPostMarkersTest {
         val newPosts = requireNotNull(rememberCollectionNewPostsSeen(data, SAVED_SEARCHES_CODEX_ID, copies))
         SeenPostsEffect(grid, remember(newPosts) { newPosts.among(cards) }, newPosts.onSeen)
         Column {
-            Text("new: " + cards.filter { it.id in cards.newCards(marks) }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
+            Text("new: " + cards.filter { it.id in marks.newCards(cards.map(Post::id)) }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
             FeedGrid(feed, grid, footerMessage = null, modifier = Modifier.width(400.dp).height(500.dp), shelf = {}) { _, _ ->
                 Box(Modifier.height(400.dp))
             }

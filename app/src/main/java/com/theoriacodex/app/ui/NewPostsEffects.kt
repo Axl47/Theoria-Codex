@@ -140,8 +140,6 @@ internal fun rememberCardMarks(
     return remember(codexId, copies, opened, viewed) { CardMarks(copies, opened.news[codexId].orEmpty(), opened.seen + viewed) }
 }
 
-internal fun List<Post>.newCards(marks: CardMarks): Set<PostId> = mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf(marks::isNew) }
-
 internal fun newPostsCollection(context: ViewerLaunchContext?): String? = statisticsCodexId(context)?.takeIf { it in newPostCodexIds }
 
 @Composable
