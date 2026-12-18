@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
+import android.graphics.drawable.Animatable
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
@@ -113,7 +114,8 @@ internal fun ViewerMediaPage(
     val key = ViewerMediaKey(post.id, mediaIndex)
     val kind = remember(post, media, pixivUgoiraClient != null) { viewerRendererMediaKind(post, media, pixivUgoiraClient != null) }
     val animated = imageSession.isAnimated(kind, media)
-    val playsMotion = viewerPlaysMotion(post, mediaIndex, kind, media, imageSession)
+    var decodedMotion by remember(key, controls.loadGeneration) { mutableStateOf<Boolean?>(null) }
+    val playsMotion = viewerPlaysMotion(post, mediaIndex, kind, decodedMotion)
     val interactions = remember(key) { ViewerMediaInteractions() }
     val holdScrub = LocalViewerHoldScrub.current?.takeIf { controls.isActive }
     DisposableEffect(holdScrub) { onDispose { holdScrub?.abandon() } }
@@ -152,6 +154,7 @@ internal fun ViewerMediaPage(
                         playbackRate = if (interactions.holdingSpeed) VIEWER_HOLD_PLAYBACK_RATE else controls.playbackRate,
                     ),
                     events, videoOptions, videoPositions, imageSession, pixivUgoiraClient, transformModifier, onRequestMediaRecovery,
+                    onDecoded = { decodedMotion = it is Animatable },
                 )
             }
             FittedSeekJumpFeedbackOverlay(interactions.feedback, overlayAspectRatio, interactions::clearFeedback, Modifier.matchParentSize())

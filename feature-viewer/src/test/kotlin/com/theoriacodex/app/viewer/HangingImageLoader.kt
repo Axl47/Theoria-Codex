@@ -41,7 +41,7 @@ internal fun installGatedLoader(width: Int, height: Int): () -> Unit {
     return { gate.complete(Unit) }
 }
 
-internal fun installDrawableLoader(drawables: (String) -> Drawable) = installTestLoader(EventListener.NONE) { data ->
+internal fun installDrawableLoader(drawables: suspend (String) -> Drawable) = installTestLoader(EventListener.NONE) { data ->
     DrawableResult(drawables(data.toString()), false, DataSource.MEMORY)
 }
 

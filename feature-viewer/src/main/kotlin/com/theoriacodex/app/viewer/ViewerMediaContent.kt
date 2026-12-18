@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer
 
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -34,6 +35,7 @@ internal fun ViewerMediaContent(
     pixivUgoiraClient: PixivUgoiraClient?,
     modifier: Modifier,
     onRequestMediaRecovery: ViewerMediaRecoveryRequest?,
+    onDecoded: (Drawable) -> Unit = {},
 ) {
     when (kind) {
         ViewerMediaKind.UGOIRA -> if (pixivUgoiraClient != null) PixivUgoiraPlayer(
@@ -79,6 +81,7 @@ internal fun ViewerMediaContent(
             modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
             controls = controls, events = events, imageSession = imageSession,
             onImageRecovery = onRequestMediaRecovery?.let { recovery -> recovery::ask },
+            onDecoded = onDecoded,
         )
     }
 }

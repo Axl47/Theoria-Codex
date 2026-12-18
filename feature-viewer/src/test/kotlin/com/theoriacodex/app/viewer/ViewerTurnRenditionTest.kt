@@ -1,69 +1,110 @@
 package com.theoriacodex.app.viewer
 
 import android.app.Application
+import android.graphics.drawable.Animatable
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
-import com.theoriacodex.app.viewer.state.ViewerMediaKind
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.VideoQuality
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(application = Application::class)
-class ViewerTurnRenditionTest {
+internal class ViewerTurnRenditionTest(private val mime: String) {
     @get:Rule val compose = createComposeRule()
-    private val session = ViewerImageSession()
+    private val upgrade = CompletableDeferred<Unit>()
+    private var upgradeShown = false
+    private val page = mutableStateOf(ImageRef(FULL, null, mime, progressiveUrls = listOf(SAMPLE), isAnimated = mime == "image/webp"))
 
     @After fun resetLoader() = coil.Coil.reset()
 
-    @Test fun `a still sample upgraded to an animation counts as moving (ADR 0254)`() {
-        val media = show(sampleMoves = false, fullMoves = true)
-        assertMoves(true, media)
+    @Test fun `a still sample upgraded to an animation stops offering page turns (ADR 0254)`() {
+        show(sample = ColorDrawable(), full = AnimatedDrawable())
+        assertTurnsOffered(true)
+        upgrade()
+        assertTurnsOffered(false)
     }
 
-    @Test fun `an animated sample replaced by a still counts as still (ADR 0254)`() {
-        val media = show(sampleMoves = true, fullMoves = false)
-        assertMoves(false, media)
+    @Test fun `an animated sample replaced by a still offers page turns again (ADR 0254)`() {
+        show(sample = AnimatedDrawable(), full = ColorDrawable())
+        assertTurnsOffered(false)
+        upgrade()
+        assertTurnsOffered(true)
     }
 
-    private fun assertMoves(expected: Boolean, media: ImageRef) {
-        compose.waitUntil(5_000) { FULL in session.loadedLocations }
+    @Test fun `refreshed metadata on the shown picture keeps its motion verdict (ADR 0254)`() {
+        show(sample = AnimatedDrawable(), full = AnimatedDrawable())
+        assertTurnsOffered(false)
+        page.value = page.value.copy(thumbnailUrl = "https://example.test/thumb.jpg")
+        assertTurnsOffered(false)
+    }
+
+    private fun upgrade() {
+        upgrade.complete(Unit)
+        compose.waitUntil(5_000) { upgradeShown }
+    }
+
+    private fun assertTurnsOffered(expected: Boolean) {
         compose.waitForIdle()
-        compose.runOnIdle { assertEquals(expected, session.moves(ViewerMediaKind.IMAGE, media)) }
+        val labels = compose.onNodeWithContentDescription("Media actions").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].map { it.label }
+        assertEquals(expected, "Next page" in labels)
     }
 
-    private fun show(sampleMoves: Boolean, fullMoves: Boolean): ImageRef {
+    private fun show(sample: Drawable, full: Drawable) {
         installDrawableLoader { location ->
-            if (if (location == FULL) fullMoves else sampleMoves) AnimatedDrawable() else ColorDrawable()
+            if (location != FULL) return@installDrawableLoader sample
+            upgrade.await()
+            upgradeShown = true
+            full
         }
-        val media = ImageRef(FULL, null, "image/webp", progressiveUrls = listOf("https://example.test/sample.webp"))
-        val post = testPost(full = media, media = listOf(media))
-        val controls = mutableStateOf(ViewerRendererControls(true, true, false, false, 1f, 0L, 0L))
+        val post = testPost(full = page.value, media = listOf(page.value, page.value))
         val events = viewerRendererEvents(null, ViewerMediaKey(post.id, 0), 0L, {}, {}, {})
+        val controls = ViewerRendererControls(true, true, false, false, 1f, 0L, 0L)
+        val transform = mutableStateOf(ViewerTransformState())
+        val session = ViewerImageSession()
         compose.setContent {
             MaterialTheme {
-                ViewerImageRenderer(
-                    post, media, ViewerMediaKey(post.id, 0), false, Modifier.size(200.dp), Modifier,
-                    controls.value, events, session, null,
+                ViewerMediaPage(
+                    post, page.value, 0, controls, events, transform, { transform.value = it },
+                    ViewerMediaLayout(false, false, false), ViewerVideoOptions(VideoQuality.AUTO, null, null, "Unavailable", false),
+                    ViewerVideoPositions(), null, session, null, {}, {}, {}, null,
+                    pageTurn = ViewerPageTurn(GalleryReadingMode.LEFT_TO_RIGHT, true) {},
                 )
             }
         }
-        return media
+        compose.waitForIdle()
     }
 
-    private companion object {
-        const val FULL = "https://example.test/full.webp"
+    private class AnimatedDrawable : ColorDrawable(), Animatable {
+        override fun start() = Unit
+        override fun stop() = Unit
+        override fun isRunning() = true
+    }
+
+    companion object {
+        private const val FULL = "https://example.test/full.webp"
+        private const val SAMPLE = "https://example.test/sample.webp"
+
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun mimes() = listOf("image/jpeg", "image/webp")
     }
 }

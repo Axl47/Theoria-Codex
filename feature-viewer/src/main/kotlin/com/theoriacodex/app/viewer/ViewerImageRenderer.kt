@@ -14,7 +14,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
@@ -28,7 +27,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import coil.compose.AsyncImage
 import coil.imageLoader
@@ -50,20 +48,8 @@ internal class ViewerImageSession {
     val loadedLocations = mutableSetOf<String>()
     val recoveryRequests = mutableSetOf<String>()
     val stills = mutableStateSetOf<ImageRef>()
-    private val shownMotion = mutableStateMapOf<ImageRef, Boolean>()
 
     fun isAnimated(kind: ViewerMediaKind, media: ImageRef): Boolean = kind.animated && media !in stills
-
-    fun recordDecoded(media: ImageRef, drawable: Drawable) {
-        shownMotion[media] = drawable is Animatable
-    }
-
-    fun recordStill(media: ImageRef, drawable: Drawable) {
-        recordDecoded(media, drawable)
-        stills += media
-    }
-
-    fun moves(kind: ViewerMediaKind, media: ImageRef): Boolean = shownMotion[media] ?: kind.animated
 }
 
 @Composable
@@ -79,6 +65,7 @@ internal fun ViewerImageRenderer(
     imageSession: ViewerImageSession,
     onImageRecovery: ((Post, ImageRef) -> Unit)?,
     onPainted: ((Size) -> Unit)? = null,
+    onDecoded: (Drawable) -> Unit = {},
     spinnerModifier: Modifier = Modifier,
     fillWidth: Boolean = false,
 ) {
@@ -110,8 +97,8 @@ internal fun ViewerImageRenderer(
                         modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
                         controls = controls, events = events,
                         onLoading = { state.loading = true }, onError = onError,
-                        onSuccess = { imageSession.recordDecoded(media, it); onReady() },
-                        onStill = { imageSession.recordStill(media, it); events.onDecodedStill() },
+                        onSuccess = { onDecoded(it); onReady() },
+                        onStill = { imageSession.stills += media; events.onDecodedStill() },
                     )
                 model != null -> {
                     AsyncImage(
@@ -120,7 +107,7 @@ internal fun ViewerImageRenderer(
                         onLoading = { state.loading = true },
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
-                            imageSession.recordDecoded(media, it.result.drawable)
+                            onDecoded(it.result.drawable)
                             onPainted?.invoke(it.painter.intrinsicSize)
                             onReady()
                         },

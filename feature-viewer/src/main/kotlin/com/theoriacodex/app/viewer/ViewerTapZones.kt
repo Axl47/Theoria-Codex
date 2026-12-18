@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.IntSize
 import com.theoriacodex.app.media.awaitsVideoStream
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.domain.model.GalleryReadingMode
-import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 
 internal enum class ViewerTapAction { ToggleChrome, Previous, Next }
@@ -65,8 +64,8 @@ internal fun viewerConfirmedTap(
 internal fun viewerTapTurnable(series: ViewerSeries?, shownPages: Int): Boolean =
     series is ViewerSeries.Reading || (series == null && shownPages > 1)
 
-internal fun viewerPlaysMotion(post: Post, mediaIndex: Int, kind: ViewerMediaKind, media: ImageRef, session: ViewerImageSession): Boolean =
-    session.moves(kind, media) || (mediaIndex == 0 && post.awaitsVideoStream)
+internal fun viewerPlaysMotion(post: Post, mediaIndex: Int, kind: ViewerMediaKind, decodedMotion: Boolean?): Boolean =
+    (decodedMotion ?: kind.animated) || (mediaIndex == 0 && post.awaitsVideoStream)
 
 internal fun viewerTurnOffered(turnable: Boolean, playsMotion: Boolean): Boolean = turnable && !playsMotion
 
