@@ -122,6 +122,23 @@ class ViewerSpreadTest {
         assertShown(selected = 0, label = "1 / 2")
     }
 
+    @Test
+    fun `a cover standing in for a gallery passes no facts to the real first page (ADR 0328)`() {
+        val cover = ImageRef("https://example.test/cover.jpg", null, "image/jpeg")
+        val standIn = Post(
+            id = id, preview = cover, full = null, pageUrl = null, width = 40, height = 60,
+            canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+        )
+        val session = ViewerSession(listOf(standIn), ViewerLaunchContext("query", 0, ViewerStreamSource.SEARCH, 0), sessionId = "cover")
+        state = ViewerTestState(reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state)
+        val failed = ViewerMediaError.Recoverable(ViewerMediaKey(id, 0), "Could not load this page")
+        state.onAction(ViewerAction.MediaFailed(state.value.session!!, failed, state.value.currentPage!!.media[0].loadGeneration))
+        assertTrue(state.value.currentPage!!.media[0].everFailed)
+        val pages = listOf(cover.copy(url = "https://example.test/1.jpg"), cover.copy(url = "https://example.test/2.jpg"))
+        state.onAction(ViewerAction.ResolutionCompleted(state.value.session!!, standIn.copy(full = pages.first(), media = pages)))
+        assertTrue(!state.value.currentPage!!.media[0].everFailed)
+    }
+
     private fun fail(page: Int) {
         compose.runOnIdle {
             val key = ViewerMediaKey(id, page)

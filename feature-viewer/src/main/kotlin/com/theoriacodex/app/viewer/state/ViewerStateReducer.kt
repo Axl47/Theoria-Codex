@@ -1,5 +1,6 @@
 package com.theoriacodex.app.viewer.state
 
+import com.theoriacodex.app.media.postMediaIsPreviewStandIn
 import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.newViewerPosts
@@ -587,7 +588,8 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
             resolvedAtMs = resolvedAtMs,
         ),
     )
-    val resolved = if (previous.hasPendingChapterPages(series)) fresh else fresh.withPageFacts(previous)
+    val standIn = previous.hasPendingGalleryMedia() || postMediaIsPreviewStandIn(previous.post)
+    val resolved = if (standIn) fresh else fresh.withPageFacts(previous)
     if (previous.receivesLateStreams(resolved, recovered)) return withLateStreams(pageIndex, previous, resolved)
     val replacement = when {
         recovered -> resolved.withLoadGenerationsAfter(previous, step = 0L)

@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -281,9 +282,8 @@ private fun ViewerScreenHost.rememberSpread(
 ): ViewerSpread? {
     if (partner == null) return null
     val media = pageState.media[partner]
-    val key = ViewerMediaKey(pageState.post.id, partner)
-    val events = rememberPageEvents(frame, key, media.loadGeneration, controls, pageState.post, media.ref)
-    val shown = ViewerSpreadPartner(media.ref, key, events, media.loadGeneration)
+    val events = rememberPageEvents(frame, media.key, media.loadGeneration, controls, pageState.post, media.ref)
+    val shown = ViewerSpreadPartner(media.ref, media.key, events, media.loadGeneration)
     return ViewerSpread(shown, spreadRatios(pageState, partner - 1, partner), rightToLeft)
 }
 
@@ -297,9 +297,11 @@ private fun rememberMediaPager(screen: ViewerScreenState, postId: PostId, units:
         pageCount = { plan.pageCount },
     )
     val pagedBy = remember(state) { arrayOf(units) }
-    if (pagedBy[0] != units) {
-        pagedBy[0] = units
-        if (!swiping) state.requestScrollToPage(plan.restingPage)
+    SideEffect {
+        if (pagedBy[0] != units) {
+            pagedBy[0] = units
+            if (!swiping) state.requestScrollToPage(plan.restingPage)
+        }
     }
     DisposableEffect(postId, state, units) {
         val shown = ViewerMediaPager(state, units)

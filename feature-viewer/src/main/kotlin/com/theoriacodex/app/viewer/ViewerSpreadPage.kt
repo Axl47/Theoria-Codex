@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -14,9 +15,11 @@ import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 
-internal class ViewerSpreadPartner(val media: ImageRef, val key: ViewerMediaKey, val events: ViewerRendererEvents, val loadGeneration: Long)
+@Immutable
+internal data class ViewerSpreadPartner(val media: ImageRef, val key: ViewerMediaKey, val events: ViewerRendererEvents, val loadGeneration: Long)
 
-internal class ViewerSpread(val partner: ViewerSpreadPartner, val aspectRatios: List<Float>, val rightToLeft: Boolean) {
+@Immutable
+internal data class ViewerSpread(val partner: ViewerSpreadPartner, val aspectRatios: List<Float>, val rightToLeft: Boolean) {
     val aspectRatio: Float get() = aspectRatios.sum()
 }
 

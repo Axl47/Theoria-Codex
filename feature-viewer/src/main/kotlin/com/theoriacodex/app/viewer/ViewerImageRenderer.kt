@@ -151,7 +151,7 @@ private fun rememberDecodedMotion(
     }
 }
 
-private fun roundedRatio(width: Int, height: Int): Float = (width * 1000f / height).roundToInt() / 1000f
+private fun roundedRatio(width: Int, height: Int): Float = (width * 1000f / height).roundToInt().coerceAtLeast(1) / 1000f
 
 private class ViewerImageState {
     var index by mutableIntStateOf(0)
