@@ -489,7 +489,7 @@ class PixivUgoiraClientTest {
     @Test
     fun `a moved archive is asked for again at its new address, and a gone one still fails (ADR 0112)`() = runIo {
         fun movedHost() = ScriptedMediaHost(frameZip("0001.png")).apply {
-            onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
+            statusFor = { request -> 404.takeIf { request.url.encodedPath == "/old.zip" } }
         }
         fun listedAt(zip: String) = fixtureMetadata(framesJson("0001.png"), "https://example.test/$zip.zip").body
         val fetches = AtomicInteger()
@@ -522,7 +522,7 @@ class PixivUgoiraClientTest {
         val random = kotlin.random.Random(1069)
         repeat(8) { round ->
             val host = ScriptedMediaHost(frameZip("0001.png")).apply {
-                onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
+                statusFor = { request -> 404.takeIf { request.url.encodedPath == "/old.zip" } }
             }
             val cache = PixivUgoiraMetadataCache().apply {
                 put("raced", fixtureMetadata(framesJson("0001.png"), "https://example.test/old.zip").body)
