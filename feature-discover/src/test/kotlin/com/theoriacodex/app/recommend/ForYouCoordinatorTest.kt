@@ -12,18 +12,14 @@ import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.MediaFilter
-import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -31,6 +27,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class ForYouCoordinatorTest {
     @Test fun `each interest is its own single-source lane with its own continuation`() = runTest {
@@ -208,49 +206,27 @@ class ForYouCoordinatorTest {
         tags.forEach { tag -> likes.toggleLike(PROFILE, PostId(source, "liked-$tag"), listOf(tag)) }
     }
 
-    private fun registryOf(vararg adapters: SourceAdapter): SourceAdapterRegistry {
-        val adaptersBySource = adapters.associateBy { adapter -> adapter.sourceKey }
-        val orchestrator = UnifiedSearchOrchestrator(adaptersBySource, providerContext = EmptyCoroutineContext)
-        return object : SourceAdapterRegistry {
-            override fun availableSources(): Set<SourceKey> = adaptersBySource.keys
-            override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adaptersBySource[sourceKey]
-            override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = orchestrator
-        }
-    }
+    private fun registryOf(vararg adapters: SourceAdapter): SourceAdapterRegistry = FakeRegistry(adapters.toList())
 
-    private class FakeAdapter(override val sourceKey: SourceKey, var failSearch: Boolean = false) : SourceAdapter {
-        override val capabilities = SourceCapabilities(
-            supportsSortNewest = true,
-            supportsSortPopular = true,
-            supportsSortTop = true,
-            supportsSortRandom = true,
-            supportsExcludeTagsServerSide = true,
-            mediaLinksExpire = false,
-            listingOmitsPages = false,
-        )
+    private class FakeAdapter(sourceKey: SourceKey, var failSearch: Boolean = false) : FakeSourceAdapter(sourceKey) {
         private val post = testPost(source = sourceKey, sourcePostId = "post", canonicalTags = listOf("favorite"), rawTags = listOf("favorite"))
         var lastSearchQuery: Query? = null
             private set
         val requestedPageTokens = mutableListOf<String?>()
         var trendingCandidates: List<TagSuggestion> = emptyList()
-        var trendingRequests = 0
+        val trendingRequests: Int get() = trendingLimits.size
 
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-            if (failSearch) error("$sourceKey failed")
-            lastSearchQuery = query
-            requestedPageTokens += pageToken
-            val pagePost = post.copy(id = post.id.copy(sourcePostId = "${query.includeTags.joinToString("+")}-${pageToken ?: "first"}"))
-            return Page(items = listOf(pagePost), nextPageToken = if (pageToken == null) "next" else null)
+        init {
+            onSearch = { query, pageToken ->
+                if (failSearch) error("$sourceKey failed")
+                lastSearchQuery = query
+                requestedPageTokens += pageToken
+                val pagePost = post.copy(id = post.id.copy(sourcePostId = "${query.includeTags.joinToString("+")}-${pageToken ?: "first"}"))
+                Page(items = listOf(pagePost), nextPageToken = if (pageToken == null) "next" else null)
+            }
+            onTrending = { trendingCandidates }
+            onResolve = { id -> post.takeIf { candidate -> candidate.id == id } }
         }
-
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> {
-            trendingRequests += 1
-            return trendingCandidates
-        }
-
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-
-        override suspend fun resolvePost(id: PostId): Post? = post.takeIf { candidate -> candidate.id == id }
     }
 
     private companion object {

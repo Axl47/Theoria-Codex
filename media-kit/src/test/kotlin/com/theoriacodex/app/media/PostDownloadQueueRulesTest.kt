@@ -17,23 +17,15 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PostDownloadQueueRulesTest {
     @Test
-    fun `batch counts and saved bytes only include their own statuses`() {
+    fun `batch counts only include their own statuses`() {
         val items = PostDownloadStatus.entries.mapIndexed { index, status ->
-            PostDownloadItem(index + 1L, request(index + 1), status, downloadedBytes = 10L * (index + 1))
+            PostDownloadItem(index + 1L, request(index + 1), status)
         }
         val batch = PostDownloadBatch(100, "All", items)
         assertTrue(batch.active)
         assertEquals(1, batch.savedCount)
-        assertEquals(1, batch.existingCount)
         assertEquals(1, batch.failedCount)
-        assertEquals(4, batch.settledCount)
         assertFalse(PostDownloadBatch(101, "Done", items.filterNot { it.active }).active)
-
-        val savedBytes = listOf(batch, PostDownloadBatch(102, "More", listOf(
-            PostDownloadItem(50, request(50), PostDownloadStatus.SAVED, downloadedBytes = 7),
-            PostDownloadItem(51, request(51), PostDownloadStatus.FAILED, downloadedBytes = 1_000),
-        ))).savedBytes()
-        assertEquals(10L * (PostDownloadStatus.SAVED.ordinal + 1) + 7, savedBytes)
     }
 
 

@@ -1,8 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
-import com.theoriacodex.data.storage.closeDataStores
-import com.theoriacodex.data.storage.newDataStoreScope
+import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -157,8 +156,7 @@ class WatchedTagCountsTest {
             statistics = StatisticsStoreRecord(watchedBySource = mapOf("GELBOORU" to 9_000L), watchedByTag = tags),
         )
         directory.resolve(DATASTORE_STATISTICS_FILE_NAME).writeText(DurableJson.encodeToString(StatisticsDataStoreFile.serializer(), v2))
-        val scope = newDataStoreScope()
-        try {
+        withDataStoreScope { scope ->
             val repository = DataStoreStatisticsRepository(directory, scope)
             val loaded = repository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first()
             assertEquals(WATCHED_TAGS_PER_SOURCE, loaded.watchedByTag.size)
@@ -178,8 +176,6 @@ class WatchedTagCountsTest {
                 .getValue(DEFAULT_MAIN_PROFILE_ID).lifetime
             assertEquals(mapOf(gelbooru to 1L), written.watchedTagFloors)
             assertEquals(3L, written.watchedByTag[StatisticsTagKey(gelbooru, "tag2")])
-        } finally {
-            scope.closeDataStores()
         }
     }
 

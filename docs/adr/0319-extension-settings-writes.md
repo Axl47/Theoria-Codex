@@ -33,6 +33,11 @@ coroutine or, for a source setting, was discarded while the setting kept its new
   re-listing cannot read keeps what the page showed. After a saved change the page shows the fresh listing as it is.
   `ExtensionCatalog.uninstall` removes the trust before deleting the file, so a failed write leaves the extension
   installed and on; a file it cannot delete leaves it installed and off, and says so.
+  Adding a repo or installing an extension reports a choice or file it could not
+  write, the downloaded file included, as "Not saved. Try again." on its dialog or row, not as a network problem. A
+  new install writes its trust before it moves the file in place, so a failed write leaves at most a trust with no
+  file, which the next try writes again unchanged; a copy later installed with that key starts on. A failed read
+  of the download still says "Couldn't reach it".
 
 ## Consequences
 
@@ -51,7 +56,7 @@ shown value again, so it keeps what it saw until the app restarts.
 - `feature-series/src/main/kotlin/com/theoriacodex/app/series/ExtensionsScreen.kt`: `ExtensionAnswers`, `NOT_SAVED`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/SourceSettings.kt`: `SourceSettings.change`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionRegistry.kt`: `change`, `listSettings`
-- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionCatalog.kt`: `uninstall`
+- `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionCatalog.kt`: `uninstall`, `installFrom`, `download`, `addOne`, `describe`, `saving`, `NotSaved`, `SavingStream`
 
 ## Guarded by
 
@@ -59,5 +64,5 @@ shown value again, so it keeps what it saw until the app restarts.
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/SourceSettingsTest.kt`: `a change the store could not write is reported and not kept (ADR 0319)`, `a change a listener saved itself but the store could not write is reported and not kept (ADR 0319)`, `a listener that took a change the store could not write is told the shown value again (ADR 0319)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistrySettingsTest.kt`: `a source setting change that runs past its time is reported as not saved (ADR 0319)`, `a change that used most of the time still lists the extension's settings afterwards (ADR 0319)`
 - `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionRegistryTest.kt`: `a source setting change that failed in any way reaches the caller as not saved (ADR 0319)`
-- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionCatalogTest.kt`: `an uninstall whose choice cannot be written keeps the extension and says so (ADR 0319)`, `an uninstall that cannot delete the file says so (ADR 0319)`
+- `extension-host/src/test/kotlin/com/theoriacodex/extensionhost/ExtensionCatalogTest.kt`: `a repo or an install the device could not save says so and leaves nothing half done (ADR 0319)`, `an uninstall whose choice cannot be written keeps the extension and says so (ADR 0319)`, `an uninstall that cannot delete the file says so (ADR 0319)`
 - `app/src/androidTest/java/com/theoriacodex/app/series/ExtensionSettingWriteDeviceTest.kt`: `turningOnAnExtensionTheDiskRefusesSaysSoAndLeavesItOff_adr_0319`

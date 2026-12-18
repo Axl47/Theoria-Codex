@@ -41,6 +41,7 @@ data class ExtensionsState(
     val failures: Map<String, String> = emptyMap(),
     val addRepo: AddRepo? = null,
     val sourcesOff: Map<SourceKey, SourceOff> = emptyMap(),
+    val sourceNames: Map<SourceKey, String> = emptyMap(),
     val repoAlreadyAdded: Boolean = false,
     val readingLanguages: Set<String>? = null,
     val notSaved: Boolean = false,
@@ -235,8 +236,8 @@ class ExtensionsViewModel(
     }
 
     private suspend fun show(listed: List<InstalledExtension>) {
-        val off = extensions.availability().off
-        mutableState.update { it.copy(extensions = listed, sourcesOff = off) }
+        val availability = extensions.availability()
+        mutableState.update { it.copy(extensions = listed, sourcesOff = availability.off, sourceNames = availability.names) }
     }
 
     private suspend fun showSettings(id: String, read: suspend () -> List<ExtensionSourceSettings>) {

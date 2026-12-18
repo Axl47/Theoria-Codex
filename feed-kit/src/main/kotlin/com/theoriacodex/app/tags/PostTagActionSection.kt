@@ -68,6 +68,7 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.isSavedTag
 import com.theoriacodex.domain.tags.savedTagKeys
+import com.theoriacodex.domain.tags.seriesTitleTerms
 
 class PostTagSheetExtras(
     val tagsInitiallyCollapsed: Boolean,
@@ -125,6 +126,7 @@ fun PostTagActionSection(
         onConfirmSwitch = { pendingSwitch = it },
         extras = sheetExtras,
         findSeries = LocalSeriesTitleSearch.current,
+        seriesTerms = remember(post.taxonomy) { post.seriesTitleTerms() },
     )
 
     Column(Modifier.fillMaxWidth()) {
@@ -232,6 +234,7 @@ private class PostTagEditor(
     val onConfirmSwitch: (PendingSourceSwitch) -> Unit,
     private val extras: PostTagSheetExtras?,
     private val findSeries: ((String) -> Unit)?,
+    private val seriesTerms: Set<SearchTerm>,
 ) {
     val onFork: ((SearchTerm) -> Unit)? get() = extras?.onFork
 
@@ -262,7 +265,7 @@ private class PostTagEditor(
     fun canTap(term: SearchTerm): Boolean = targetGroup == null || selection.chipState(term) != TagChipState.NONE ||
         draft?.let { SearchDraftReducer.postTermForGroup(it, post.id.source, targetGroup, term) } != null
 
-    fun hasSeriesActions(term: SearchTerm): Boolean = seriesTitleActions(term, findSeries).isNotEmpty()
+    fun hasSeriesActions(term: SearchTerm): Boolean = seriesTitleActions(term, seriesTerms, findSeries).isNotEmpty()
 
     fun alternateActions(term: SearchTerm): List<TagChipAction> {
         val name = searchTermChipLabel(term, excluded = false)
@@ -277,7 +280,7 @@ private class PostTagEditor(
                 },
             )
         }
-        return stateActions + seriesTitleActions(term, findSeries)
+        return stateActions + seriesTitleActions(term, seriesTerms, findSeries)
     }
 }
 
@@ -309,8 +312,9 @@ private fun PostTagChip(
         TagForkChip(name, postTagChipLabel(term.value, translation), shownCount, compact, active, icon, "saved".takeIf { saved }, moves) { fork(term) }
         return
     }
-    val alternateActions = editor.alternateActions(term)
     val opensMenu = editor.hasSeriesActions(term)
+    val saveInMenu = toggleSaved?.takeIf { opensMenu }?.let { TagChipAction(savedLabel.orEmpty(), it) }
+    val alternateActions = editor.alternateActions(term) + listOfNotNull(saveInMenu)
     var menuOpen by remember { mutableStateOf(false) }
     Box {
         TagPickerChip(

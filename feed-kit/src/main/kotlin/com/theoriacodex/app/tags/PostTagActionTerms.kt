@@ -44,13 +44,6 @@ fun <T> tagTypeSections(items: List<T>, term: (T) -> SearchTerm): List<Pair<Stri
         )
         .map { (type, members) -> searchScopeLabel(FacetedSearchScope(type.facet, type.sourceNamespace)) to members }
 
-internal fun generalPostActionTags(post: Post): List<String> {
-    return postActionTerms(post)
-        .filter(SearchTerm::isGeneralTag)
-        .map(SearchTerm::value)
-        .distinct()
-}
-
 private fun namespaceOrder(namespace: String?): Int = when (namespace) {
     null, GENERAL_TAG_NAMESPACE -> 0
     "female" -> 1
