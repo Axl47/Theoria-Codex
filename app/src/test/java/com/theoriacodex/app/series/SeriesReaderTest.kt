@@ -147,13 +147,14 @@ class SeriesReaderTest {
         fun chapter(number: Int, order: Int, group: String = "a") = StoredSeriesEntry(
             SeriesEntry("/c$number$group", "Ch. $number", number = number.toFloat(), translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0,
         )
-        val entries = listOf(chapter(6, 0), chapter(3, 1), chapter(2, 2, "other"), chapter(2, 3), chapter(1, 4))
+        val extra = StoredSeriesEntry(SeriesEntry("/extra", "Extra"), sourceOrder = 1, firstSeenAtEpochMs = 0)
+        val entries = listOf(chapter(6, 0), extra, chapter(3, 2), chapter(2, 3, "other"), chapter(2, 4), chapter(1, 5))
         val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(id, "Title")), entries), sources = { emptyList() }))
 
         val chapters = (reader.session(id, "/c1a")?.series as ViewerSeries.Reading).chapters.values.toList()
 
-        assertEquals(listOf("Ch. 1", "Ch. 2", "Ch. 3", "Ch. 6"), chapters.map { it.name })
-        assertEquals(listOf(emptyList(), emptyList(), emptyList(), listOf(4..5)), chapters.map { it.missingBefore })
+        assertEquals(listOf("Ch. 1", "Ch. 2", "Ch. 3", "Extra", "Ch. 6"), chapters.map { it.name })
+        assertEquals(listOf(emptyList(), emptyList(), emptyList(), emptyList(), listOf(4..5)), chapters.map { it.missingBefore })
     }
 
     @Test
