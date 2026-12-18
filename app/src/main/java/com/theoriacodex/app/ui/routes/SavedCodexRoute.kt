@@ -57,6 +57,8 @@ import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.codex.savedCollectionFilters
 import com.theoriacodex.app.codex.savedCodexChildren
 import com.theoriacodex.app.codex.standsForUnread
+import com.theoriacodex.app.codex.visibility
+import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.di.SourceDependencies
 import com.theoriacodex.app.di.FeatureDependencies
@@ -94,7 +96,7 @@ internal fun SavedCodexRoute(
     features: FeatureDependencies,
     restoreRegistry: FeedFabRestoreRegistry,
     onOpenCodex: (String) -> Unit,
-    onOpenViewer: (String, List<Post>, Int) -> Unit,
+    onOpenViewer: (String, List<Post>, Int, SearchVisibilityFilters) -> Unit,
     onOpenCodexActions: (String) -> Unit,
     resolvePost: suspend (PostId) -> Post?,
     onGoToSearch: () -> Unit,
@@ -120,7 +122,7 @@ internal fun SavedCodexRoute(
                     item(key = child.codexId) {
                         SavedCodexShelf(child, counts.getValue(child.codexId), news[child.codexId].orEmpty(), data, sources, features, restoreRegistry, { scroll.isScrollInProgress },
                             SavedShelfActions({ onOpenCodex(child.codexId) }, { onOpenCodexActions(child.codexId) },
-                                { posts, position -> onOpenViewer(child.codexId, posts, position) }, resolvePost, onGoToSearch,
+                                { posts, position, filters -> onOpenViewer(child.codexId, posts, position, filters) }, resolvePost, onGoToSearch,
                                 { owner -> liveOwners[child.codexId] = owner }))
                     }
                 }
@@ -148,7 +150,7 @@ internal fun SavedBackHeader(onBack: () -> Unit) {
 private class SavedShelfActions(
     val open: () -> Unit,
     val openActions: () -> Unit,
-    val openViewer: (List<Post>, Int) -> Unit,
+    val openViewer: (List<Post>, Int, SearchVisibilityFilters) -> Unit,
     val resolvePost: suspend (PostId) -> Post?,
     val goToSearch: () -> Unit,
     val registerLive: (LiveCodexFeedOwner) -> Unit,
@@ -237,7 +239,7 @@ private fun SavedCodexSection(
                 itemsIndexed(posts, key = { _, post -> "${post.id.source.id}:${post.id.sourcePostId}" }) { index, post ->
                     Box(Modifier.width(cardWidth)) {
                         FeedPostCard(post = post, environment = cards,
-                            onClick = { actions.openViewer(posts, index) }, onLongPress = { menuPost = post },
+                            onClick = { actions.openViewer(posts, index, filters.visibility()) }, onLongPress = { menuPost = post },
                             showSourceBadge = true, showTitle = false,
                             mediaAspectRatio = POST_SHELF_MEDIA_ASPECT_RATIO)
                     }

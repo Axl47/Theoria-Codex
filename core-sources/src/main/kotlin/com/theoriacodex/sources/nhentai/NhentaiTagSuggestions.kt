@@ -1,10 +1,10 @@
 package com.theoriacodex.sources.nhentai
 
-import com.google.gson.JsonObject
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.sources.common.asIntOrNull
 import com.theoriacodex.sources.common.asStringOrNull
 import com.theoriacodex.sources.common.objects
+import kotlinx.serialization.json.JsonObject
 
 internal fun collectNhentaiTagSuggestions(
     galleries: List<JsonObject>,

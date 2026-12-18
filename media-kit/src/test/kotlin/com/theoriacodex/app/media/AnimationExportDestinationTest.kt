@@ -1,22 +1,14 @@
 package com.theoriacodex.app.media
 
 import android.app.Application
-import android.content.ContentProvider
-import android.content.ContentUris
-import android.content.ContentValues
 import android.content.Context
-import android.content.ContentResolver
 import android.content.pm.ProviderInfo
-import android.database.Cursor
-import android.database.MatrixCursor
-import android.net.Uri
-import android.os.ParcelFileDescriptor
-import android.os.Bundle
-import android.os.CancellationSignal
-import android.provider.MediaStore
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.MediaLookupSources
+import com.theoriacodex.app.viewer.UgoiraMuxerOutput
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.PostId
@@ -24,11 +16,11 @@ import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileOutputStream
-import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -37,7 +29,10 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowContentResolver
+import org.robolectric.shadows.ShadowMediaMuxer
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -130,15 +125,34 @@ class AnimationExportDestinationTest {
         assertTrue(provider.includedPending)
     }
 
-    @Test fun `cancelled encoding deletes its pending row without publishing or falling back`() {
+    @Config(shadows = [FailingMuxerStop::class])
+    @Test fun `failed MP4 finalization discards both the pending row and the private fallback (ADR 0300)`() {
         val destination = AnimationExportDestination(context)
-        val result = runCatching {
-            destination.save("cancelled.mp4", marker) {
-                write(it, "partial")
-                throw kotlinx.coroutines.CancellationException()
+        var attempts = 0
+        val failure = assertThrows(IllegalStateException::class.java) {
+            destination.save("incomplete.mp4", marker) { fd ->
+                attempts++
+                startedOutput(fd).use { write(fd, "frames without an index") }
             }
         }
-        assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals("Could not write MP4 index", failure.message)
+        assertEquals(2, attempts)
+        assertEquals(0, provider.rowCount)
+        assertNull(destination.findCompleted(marker))
+    }
+
+    @Config(shadows = [FailingMuxerStop::class])
+    @Test fun `cancellation survives failed MP4 finalization and deletes the pending row (ADR 0300)`() {
+        val destination = AnimationExportDestination(context)
+        val cancellation = assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            destination.save("cancelled.mp4", marker) { fd ->
+                startedOutput(fd).use {
+                    write(fd, "partial")
+                    throw kotlinx.coroutines.CancellationException()
+                }
+            }
+        }
+        assertEquals("Could not write MP4 index", cancellation.suppressed.single().message)
         assertEquals(1, provider.inserts)
         assertEquals(0, provider.rowCount)
         assertTrue(temp.root.listFiles().isNullOrEmpty())
@@ -188,57 +202,28 @@ class AnimationExportDestinationTest {
             .exceptionOrNull() is DownloadPreparationException)
     }
 
+    private fun startedOutput(fd: FileDescriptor): UgoiraMuxerOutput {
+        val muxer = MediaMuxer(fd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        return UgoiraMuxerOutput(muxer).apply {
+            onFormatChanged(MediaFormat.createVideoFormat("video/avc", 16, 16))
+        }
+    }
+
     private fun write(fd: FileDescriptor, text: String) {
         FileOutputStream(fd).apply { write(text.toByteArray()); flush() }
     }
 
     private class SimulatedProcessDeath : Error()
 
-    private class ExportProvider(private val root: File) : ContentProvider() {
-        private val rows = linkedMapOf<Long, ContentValues>()
-        var inserts = 0
-        var failInsert = false
-        var losePublishAcknowledgement = false
-        var includedPending = false
-        val rowCount get() = rows.size
-        override fun query(uri: Uri, projection: Array<out String>?, queryArgs: Bundle?,
-            cancellationSignal: CancellationSignal?): Cursor {
-            val include = queryArgs?.getInt(MediaStore.QUERY_ARG_MATCH_PENDING) == MediaStore.MATCH_INCLUDE
-            includedPending = includedPending || include
-            return rowsCursor(projection, queryArgs?.getStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS), include)
+}
+
+@Implements(MediaMuxer::class)
+class FailingMuxerStop : ShadowMediaMuxer() {
+    companion object {
+        @JvmStatic
+        @Implementation(methodName = "nativeStop")
+        fun failStop(nativeObject: Long) {
+            throw IllegalStateException("Could not write MP4 index")
         }
-        override fun onCreate() = true
-        override fun getType(uri: Uri) = "video/mp4"
-        override fun insert(uri: Uri, values: ContentValues?): Uri {
-            if (failInsert) throw IOException("MediaStore unavailable")
-            val id = (++inserts).toLong()
-            rows[id] = ContentValues(requireNotNull(values))
-            return ContentUris.withAppendedId(uri, id)
-        }
-        override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
-            selectionArgs: Array<out String>?, sortOrder: String?): Cursor =
-            rowsCursor(projection, selectionArgs, false)
-        private fun rowsCursor(projection: Array<out String>?, arguments: Array<out String>?, include: Boolean): Cursor =
-            MatrixCursor(requireNotNull(projection)).apply {
-                rows.filterValues { it.getAsString(MediaStore.Video.VideoColumns.DESCRIPTION) == arguments?.single() &&
-                    (include || it.getAsInteger(MediaStore.MediaColumns.IS_PENDING) != 1) }
-                    .keys.forEach { addRow(arrayOf(it)) }
-            }
-        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int {
-            rows.getValue(ContentUris.parseId(uri)).putAll(requireNotNull(values))
-            if (losePublishAcknowledgement) {
-                losePublishAcknowledgement = false
-                throw IOException("Published before caller acknowledgement")
-            }
-            return 1
-        }
-        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int {
-            rows.remove(ContentUris.parseId(uri))
-            file(uri).delete()
-            return 1
-        }
-        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-            ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.parseMode(mode))
-        fun file(uri: Uri) = root.resolve("${ContentUris.parseId(uri)}.mp4")
     }
 }
