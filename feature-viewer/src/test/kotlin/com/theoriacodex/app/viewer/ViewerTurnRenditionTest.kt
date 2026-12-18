@@ -57,6 +57,13 @@ internal class ViewerTurnRenditionTest(private val mime: String) {
         assertTurnsOffered(false)
     }
 
+    @Test fun `a still cover resolved into a GIF drops the cover's verdict (ADR 0254)`() {
+        show(sample = ColorDrawable(), full = ColorDrawable())
+        assertTurnsOffered(true)
+        page.value = ImageRef("https://example.test/page.gif", null, "image/gif")
+        assertTurnsOffered(false)
+    }
+
     private fun upgrade() {
         upgrade.complete(Unit)
         compose.waitUntil(5_000) { upgradeShown }

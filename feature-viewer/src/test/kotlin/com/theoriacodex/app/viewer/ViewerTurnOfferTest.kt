@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import android.app.Application
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -8,11 +7,9 @@ import com.theoriacodex.domain.model.ImageRef
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.ParameterizedRobolectricTestRunner
-import org.robolectric.annotation.Config
+import org.junit.runners.Parameterized
 
-@RunWith(ParameterizedRobolectricTestRunner::class)
-@Config(application = Application::class)
+@RunWith(Parameterized::class)
 internal class ViewerTurnOfferTest(private val row: Row) {
     internal data class Row(val kind: ViewerMediaKind, val decodedMotion: Boolean?, val pages: Int, val reading: Boolean) {
         val offered get() = (reading || pages > 1) && !(decodedMotion ?: (kind != ViewerMediaKind.IMAGE))
@@ -28,7 +25,7 @@ internal class ViewerTurnOfferTest(private val row: Row) {
     }
 
     companion object {
-        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        @JvmStatic @Parameterized.Parameters(name = "{0}")
         fun rows(): List<Row> = buildList {
             for (kind in listOf(ViewerMediaKind.IMAGE, ViewerMediaKind.ANIMATED_WEBP, ViewerMediaKind.VIDEO))
                 for (decoded in listOf(null, false, true))

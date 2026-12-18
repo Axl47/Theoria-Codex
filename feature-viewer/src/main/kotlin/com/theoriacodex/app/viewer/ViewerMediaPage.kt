@@ -114,7 +114,7 @@ internal fun ViewerMediaPage(
     val key = ViewerMediaKey(post.id, mediaIndex)
     val kind = remember(post, media, pixivUgoiraClient != null) { viewerRendererMediaKind(post, media, pixivUgoiraClient != null) }
     val animated = imageSession.isAnimated(kind, media)
-    var decodedMotion by remember(key, controls.loadGeneration) { mutableStateOf<Boolean?>(null) }
+    var decodedMotion by remember(key, controls.loadGeneration, kind) { mutableStateOf<Boolean?>(null) }
     val playsMotion = viewerPlaysMotion(post, mediaIndex, kind, decodedMotion)
     val interactions = remember(key) { ViewerMediaInteractions() }
     val holdScrub = LocalViewerHoldScrub.current?.takeIf { controls.isActive }
