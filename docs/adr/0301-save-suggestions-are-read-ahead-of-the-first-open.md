@@ -18,6 +18,8 @@ The first post opened after a start waited seconds for its Save suggestion. On a
 
 - What the relevance index and the suggestions keep is in memory from the first seconds of every start, not from the first opened post. A memory trim drops the snapshot holder of 0296 but not these kept values, and the first read after a return from the background holds two copies until the new one replaces the old.
 - A read already started when the app leaves the screen finishes.
+- On the same phone and Library (debug build), the median from opening to the suggestion went from 3.3 s to 1.5 s.
+- The warm-up is about 3 s of background work there, once per start. Run in the middle of feed scrolling, more frames missed their deadline while it ran (median 46% to 57%, median frame 9.5 ms to 12 ms); the 90th and 95th percentiles did not move.
 - A post opened before the delay ends still pays for the read; one opened while warming joins the read in progress.
 - For a short moment after a change made with no post open, a first open can show the ranking from before it, as a later open already could.
 

@@ -74,7 +74,7 @@
 
 ### Fixed
 
-- With a large Library, the Save button in the Viewer no longer takes several seconds to suggest a Codex for the first post you open, once the app has been running for a few seconds.
+- With a large Library, the Save button in the Viewer suggests a Codex for the first post you open about twice as fast, once the app has been running for a few seconds.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
