@@ -98,6 +98,8 @@ data class CodexShareImageRef(
     val fallbackUrls: List<String?>? = null,
     @SerialName("isAnimated")
     val isAnimated: Boolean? = null,
+    @SerialName("isStandIn")
+    val isStandIn: Boolean? = null,
 )
 
 @Serializable
@@ -295,6 +297,7 @@ private fun ImageRef.toCodexShareImageRef(): CodexShareImageRef {
         progressiveUrls = progressiveUrls,
         fallbackUrls = fallbackUrls,
         isAnimated = isAnimated,
+        isStandIn = isStandIn.takeIf { it },
     )
 }
 
@@ -308,6 +311,7 @@ private fun CodexShareImageRef.toImageRef(source: SourceKey): ImageRef? {
         progressiveUrls = progressiveUrls.normalizedStrings().mapNotNull(::portableMediaUrl),
         fallbackUrls = fallbackUrls.normalizedStrings().mapNotNull(::portableMediaUrl),
         isAnimated = isAnimated ?: false,
+        isStandIn = isStandIn == true,
     ).let { ref -> if (fallbackUrls == null) ref.withLegacyEquivalentCopies(source) else ref }
 }
 
@@ -414,6 +418,7 @@ private fun JsonObject.toCodexShareImageRef(): CodexShareImageRef {
         progressiveUrls = stringListOrNull("progressiveUrls"),
         fallbackUrls = stringListOrNull("fallbackUrls"),
         isAnimated = booleanOrNull("isAnimated"),
+        isStandIn = booleanOrNull("isStandIn"),
     )
 }
 

@@ -99,8 +99,7 @@ internal class AndroidPostDownloadBackend(
         request.clip?.let { clip -> return prepareClip(request, clip) }
         if (request.restored && AnimationExportDestination(context).findCompleted(request.marker) != null) return PreparedPostDownload.Saved
         val settings = readSettings()
-        val selectsStandIn = request.selectedMedia?.media?.isStandIn == true
-        val post = if (request.restored || selectsStandIn || request.selectedMedia == null && requiresLazyMediaResolution(request.post, mediaLookup())) {
+        val post = if (request.repicksPage || request.selectedMedia == null && requiresLazyMediaResolution(request.post, mediaLookup())) {
             resolvePost(request.post) ?: throw DownloadPreparationException("The provider could not load this post's media.")
         } else request.post
         if (isPixivUgoiraPost(post)) {
@@ -154,12 +153,15 @@ internal class AndroidPostDownloadBackend(
 
     private fun enqueueResolved(request: PostDownloadRequest, post: Post, settings: CacheSettings): Long? {
         val selected = request.selectedMedia?.let { page ->
-            if (!request.restored && !page.media.isStandIn) return@let page
+            if (!request.repicksPage) return@let page
             page.copy(media = post.downloadablePages.getOrNull(page.pageIndex)
                 ?: throw DownloadPreparationException("This gallery page is no longer available."))
         }
         return PostDownloadService.enqueuePostDownloadId(context, post, selected, settings, request.marker) { appLockOn(context) }
     }
+
+    private val PostDownloadRequest.repicksPage: Boolean
+        get() = restored || selectedMedia?.media?.isStandIn == true
 
     override suspend fun findTransfer(marker: String): Long? = withContext(Dispatchers.IO) {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return@withContext null

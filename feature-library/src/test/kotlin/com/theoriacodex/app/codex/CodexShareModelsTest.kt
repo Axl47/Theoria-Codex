@@ -103,6 +103,18 @@ class CodexShareModelsTest {
     }
 
     @Test
+    fun `a shared listing's stand-in clip keeps its mark, and only a marked ref writes the key (ADR 0320)`() {
+        val clip = ImageRef(url = "https://example.com/preview.mp4", localPath = null, mime = "video/mp4", isStandIn = true)
+        val listing = samplePost(SourceKey.RULE34VIDEO, "5").copy(media = listOf(clip))
+
+        val encoded = encodeCodexShareFile(title = "Clips", posts = listOf(listing))
+        val restored = codexSharePostSnapshot(parseCodexShareFile(encoded)!!.posts!!.single())
+
+        assertEquals(listOf(clip), restored?.media)
+        assertEquals(1, Regex("isStandIn").findAll(encoded).count())
+    }
+
+    @Test
     fun `gallery share files written before fallback urls keep their copies as fallbacks`() {
         fun restored(source: String) = codexSharePostSnapshot(
             parseCodexShareFile(

@@ -53,8 +53,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - Every client, the extension host's included, derives from `AppHttpClients`, sharing one pool and address lookup; only
   a fixed list of files, which only shrinks, may build an OkHttp client of its own.
   [0102](../adr/0102-app-http-clients.md) [0057](../adr/0057-extension-challenge-handling.md)
-- A post's media is looked up again when it names no address, or when its adapter says remote video links expire or
-  listings omit pages (`requiresLazyMediaResolution`). [0105](../adr/0105-feed-media-delivery.md)
+- A post's media is looked up again when it names no address, when its listing marked a clip as a stand-in, or when its
+  adapter says remote video links expire or listings omit pages (`requiresLazyMediaResolution`).
+  [0105](../adr/0105-feed-media-delivery.md) [0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)
 - Media requests replace the User-Agent only with the browser agent verified for that URL. A 429 marks the host for
   background work without holding back pictures the user opens, and spool range requests never mark it.
   [0102](../adr/0102-app-http-clients.md) [0226](../adr/0226-viewer-gif-bandwidth.md)

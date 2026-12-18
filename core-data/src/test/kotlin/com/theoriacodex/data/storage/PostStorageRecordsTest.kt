@@ -201,6 +201,23 @@ class PostStorageRecordsTest {
         assertEquals(listOf(real), mergeSparsePost(existing = listing, incoming = resolved).media)
         val unmarkedRow = listing.copy(media = listOf(clip.copy(isStandIn = false)))
         assertEquals(listOf(clip), mergeSparsePost(existing = unmarkedRow, incoming = listing).media)
+        val longerListing = listing.copy(media = listOf(clip, clip.copy(url = "https://example.com/second.mp4")))
+        assertEquals(listOf(real), mergeSparsePost(existing = resolved, incoming = longerListing).media)
+    }
+
+    @Test
+    fun `a ref without the mark keeps a stored clip's mark only while it names the same clip (ADR 0320)`() {
+        val clip = ImageRef("https://example.com/preview.mp4", null, "video/mp4", isStandIn = true)
+        val listing = samplePost().copy(full = null, media = listOf(clip))
+        val oldBackup = listing.copy(media = listOf(clip.copy(isStandIn = false)))
+        val real = ImageRef("https://example.com/full.mp4", null, "video/mp4")
+
+        assertEquals(listOf(clip), mergeSparsePost(existing = listing, incoming = oldBackup).media)
+        assertEquals(
+            listOf(clip),
+            mergeSparsePost(existing = listing, incoming = listing.copy(media = listOf(ImageRef(null, null, null)))).media,
+        )
+        assertEquals(listOf(real), mergeSparsePost(existing = listing, incoming = listing.copy(media = listOf(real))).media)
     }
 
     @Test

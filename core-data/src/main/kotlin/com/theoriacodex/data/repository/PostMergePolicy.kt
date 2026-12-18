@@ -18,7 +18,11 @@ fun mergeSparsePost(existing: Post, incoming: Post): Post {
             existingFull == null -> incomingFull
             else -> mergeImageRef(existingFull, incomingFull)
         },
-        media = mergeMedia(existing.media, incoming.media, keepDetailedMedia = existingFull != null),
+        media = if (existingFull != null && incoming.media.any(ImageRef::isStandIn)) {
+            existing.media
+        } else {
+            mergeMedia(existing.media, incoming.media)
+        },
         pageUrl = incoming.pageUrl.presentOr(existing.pageUrl),
         width = incoming.width ?: existing.width,
         height = incoming.height ?: existing.height,
@@ -55,15 +59,16 @@ private fun mergeImageRef(existing: ImageRef, incoming: ImageRef): ImageRef = in
         incoming.isAnimated
     },
     thumbnailUrl = incoming.thumbnailUrl.presentOr(existing.thumbnailUrl),
+    isStandIn = incoming.isStandIn ||
+        existing.isStandIn && (incoming.url.isNullOrBlank() || incoming.url == existing.url),
 )
 
-private fun mergeMedia(existing: List<ImageRef>, incoming: List<ImageRef>, keepDetailedMedia: Boolean): List<ImageRef> {
+private fun mergeMedia(existing: List<ImageRef>, incoming: List<ImageRef>): List<ImageRef> {
     if (incoming.isEmpty()) return existing
     return List(maxOf(existing.size, incoming.size)) { index ->
         when {
             index >= incoming.size -> existing[index]
             index >= existing.size -> incoming[index]
-            keepDetailedMedia && incoming[index].isStandIn -> existing[index]
             else -> mergeImageRef(existing[index], incoming[index])
         }
     }

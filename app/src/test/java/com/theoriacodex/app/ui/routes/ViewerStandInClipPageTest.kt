@@ -131,7 +131,7 @@ class ViewerStandInClipPageTest {
                         durations, viewerQueue = ViewerQueue(), restoreSession = { error("A live handoff must not restore") },
                         onCodexUsageTargetChanged = {},
                     ),
-                    config = ViewerScreenConfig(mediaLookup = lookup),
+                    config = ViewerScreenConfig(),
                     liveSourceState = ViewerRouteLiveSourceState(),
                     effectCallbacks = ViewerRouteEffectCallbacks(
                         onSavePost = { _, _ -> }, onDownloadMedia = {}, onToggleLike = {},

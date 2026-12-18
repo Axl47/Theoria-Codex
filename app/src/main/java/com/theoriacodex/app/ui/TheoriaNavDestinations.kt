@@ -465,7 +465,6 @@ private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: Pixiv
     likedPostIds = likedPostIds,
     galleryReadingModes = galleryReadingModes,
     creatorBrowsing = creatorBrowsing,
-    mediaLookup = mediaLookup,
     playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
 )
 
