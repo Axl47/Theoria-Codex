@@ -86,8 +86,6 @@ class PixivPkceController constructor(
 private val tokenAlphabet: List<Char> = PIXIV_PKCE_TOKEN_ALPHABET.toList()
 private val pixivPkceControllerMutex = Mutex()
 
-private fun Uri.callbackKind(): PixivCallbackKind? = pixivCallbackKind(scheme, host, path)
-
 private fun String.sha256Base64Url(): String {
     val digest = MessageDigest.getInstance("SHA-256")
     val bytes = digest.digest(toByteArray(Charsets.UTF_8))

@@ -126,4 +126,4 @@ class IncomingDeliveryRuleTest {
     }
 }
 
-internal fun quietDeliveries() = IncomingDeliveries(signInReturned = {}, pictureShared = {}, withdrawAccepted = {})
+internal fun quietDeliveries() = IncomingDeliveries(signInReturned = {}, enteredFromOutside = {}, withdrawAccepted = {})

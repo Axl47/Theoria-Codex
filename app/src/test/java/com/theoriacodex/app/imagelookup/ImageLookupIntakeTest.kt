@@ -74,15 +74,17 @@ class ImageLookupIntakeTest {
     }
 
     @Test
-    fun `only a picture shared from outside counts as entering from outside, not a grabbed or picked one`() {
+    fun `a shared picture, link or file counts as entering from outside as it arrives, a grabbed or picked picture does not (ADR 0236)`() {
         var entered = 0
-        val activity = IncomingDeliveries(signInReturned = {}, pictureShared = { entered++ }, withdrawAccepted = {})
+        val activity = IncomingDeliveries(signInReturned = {}, enteredFromOutside = { entered++ }, withdrawAccepted = {})
         activity.image(LookupPicture.Grabbed(byteArrayOf(1)))
         activity.image(LookupPicture.Shared("content://media/picked/1".toUri()))
         assertEquals(0, entered)
 
         activity.receive(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, "content://chat/1".toUri()))
-        assertEquals(1, entered)
+        activity.receive(Intent(Intent.ACTION_VIEW, "https://example.test/post/1".toUri()))
+        activity.receive(Intent(Intent.ACTION_VIEW).setDataAndType("content://files/codex.json".toUri(), "application/json"))
+        assertEquals(3, entered)
     }
 
     @Test

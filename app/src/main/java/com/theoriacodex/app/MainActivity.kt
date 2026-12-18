@@ -51,11 +51,7 @@ class MainActivity : ViewerHostActivity() {
     }
 
     private val appShell: AppShellViewModel by viewModels()
-    private val deliveries = IncomingDeliveries(
-        signInReturned = { appShell.onAction(AppShellAction.AcceptSignInCallback(it)) },
-        pictureShared = { appShell.onAction(AppShellAction.ExternalEntry) },
-        withdrawAccepted = { appShell.withdrawIncomingUri() },
-    )
+    private val deliveries = incomingDeliveries { appShell }
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { deliveries.image(LookupPicture.Shared(it)) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,9 +87,15 @@ class MainActivity : ViewerHostActivity() {
     }
 }
 
+internal fun incomingDeliveries(appShell: () -> AppShellViewModel) = IncomingDeliveries(
+    signInReturned = { appShell().onAction(AppShellAction.AcceptSignInCallback(it)) },
+    enteredFromOutside = { appShell().onAction(AppShellAction.ExternalEntry) },
+    withdrawAccepted = { appShell().withdrawIncomingUri() },
+)
+
 internal class IncomingDeliveries(
     private val signInReturned: (String) -> Unit,
-    private val pictureShared: () -> Unit,
+    private val enteredFromOutside: () -> Unit,
     private val withdrawAccepted: () -> Unit,
 ) {
     var uri by mutableStateOf<Uri?>(null)
@@ -105,7 +107,7 @@ internal class IncomingDeliveries(
             intent.retireIncomingPayload()
             picture?.let {
                 image(LookupPicture.Shared(it))
-                pictureShared()
+                enteredFromOutside()
             }
             return
         }
@@ -118,6 +120,7 @@ internal class IncomingDeliveries(
         uri = payload
         IncomingImages.supersede()
         withdrawAccepted()
+        enteredFromOutside()
     }
 
     fun image(picture: LookupPicture) {

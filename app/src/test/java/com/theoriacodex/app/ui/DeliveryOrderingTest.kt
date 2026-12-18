@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
-import com.theoriacodex.app.IncomingDeliveries
 import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.IncomingUriKind
@@ -13,6 +12,7 @@ import com.theoriacodex.app.codex.transfer.CodexImportState
 import com.theoriacodex.app.codex.transfer.CodexImportViewModel
 import com.theoriacodex.app.codex.transfer.CodexTransferService
 import com.theoriacodex.app.hasIncomingPayload
+import com.theoriacodex.app.incomingDeliveries
 import com.theoriacodex.app.imagelookup.ImageLookupState
 import com.theoriacodex.app.imagelookup.ImageLookupViewModel
 import com.theoriacodex.app.imagelookup.IncomingImages
@@ -61,11 +61,7 @@ class DeliveryOrderingTest {
     private inner class App {
         val saved = SavedStateHandle()
         val appShell = AppShellViewModel(saved, scope)
-        val activity = IncomingDeliveries(
-            signInReturned = { appShell.onAction(AppShellAction.AcceptSignInCallback(it)) },
-            pictureShared = {},
-            withdrawAccepted = appShell::withdrawIncomingUri,
-        )
+        val activity = incomingDeliveries { appShell }
         private val repository = InMemoryCodexRepository()
         val imports = CodexImportViewModel(
             CodexTransferService(repository, InMemoryCodexLikesTransactions(codices = repository), InMemoryCacheRepository(), StubAdapterRegistry(), workerDispatcher = Dispatchers.Unconfined),

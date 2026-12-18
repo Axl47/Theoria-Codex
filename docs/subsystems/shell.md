@@ -141,7 +141,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Every handoff validates the exact file again and stores the changelog and pending target before the installer
   launches. A launched file is kept while the process lives; all other cleanup derives from the target
   (`UpdateTargetOwner.tidy`). [0204](../adr/0204-update-feed-and-download-rules.md)
-- The updater shows one dialog at a time, and a visit that arrived through a link or notification never gets
+- The updater shows one dialog at a time, and a visit that arrived through a link, shared picture or notification never gets
   the automatic prompt. [0236](../adr/0236-app-entry-never-waits-on-the-updater.md)
 
 ### App lock
