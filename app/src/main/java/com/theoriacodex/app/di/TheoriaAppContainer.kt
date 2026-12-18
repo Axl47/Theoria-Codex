@@ -88,6 +88,7 @@ import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.OfflinePendingJobStore
 import com.theoriacodex.data.repository.ProfileBackupService
 import com.theoriacodex.data.repository.ProfileDeletionService
+import com.theoriacodex.data.repository.reclaimStrandedProfiles
 import com.theoriacodex.data.repository.ProfileLibraryWriteGuard
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
@@ -697,6 +698,9 @@ internal class DefaultTheoriaAppContainer(
         data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
+        settingsRepository.reclaimStrandedProfiles(
+            contentRepository.observeCodices().first().map { it.codexId }, contentRepository.likedProfileIds(),
+        )
         keepSavedSearchMarksCurrent()
         claimOrphanedMainStatistics()
         offlineMedia.recoverPendingJobs()
