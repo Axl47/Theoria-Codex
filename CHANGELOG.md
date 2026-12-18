@@ -105,6 +105,7 @@
 - A Pixiv animation whose offline copy is damaged plays again by downloading it, instead of failing every time.
 - When an episode ends, the next one now plays from what already loaded in the background instead of loading again.
 - A GIF whose connection drops for a moment keeps trying for over a second instead of failing within milliseconds.
+- A quick double tap on a series or on a source's search results in the Series tab opens it once, so one Back returns.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
 - A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
 - Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.
