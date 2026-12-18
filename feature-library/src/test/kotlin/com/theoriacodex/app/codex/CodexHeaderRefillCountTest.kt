@@ -2,9 +2,11 @@ package com.theoriacodex.app.codex
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -39,7 +41,7 @@ class CodexHeaderRefillCountTest {
         val ms = if (index < 3) 1_000L else 600_000L
         mediaDurationKey(video) to MediaDurationState.Known(ms, MediaDurationProvenance.CONTAINER_PROBE)
     }.toMap())
-    private var posts by mutableStateOf(videos.take(2) + videos.last())
+    private var posts by mutableStateOf(videos.take(2) + videos.last(), referentialEqualityPolicy())
 
     @Test fun `a Codex does not count while the length filter refills for a new list`() =
         assertRefill(null, settled = "2 of 3 posts", refilling = "4 posts", refilled = "3 of 4 posts")
@@ -50,9 +52,20 @@ class CodexHeaderRefillCountTest {
     @Test fun `a live Codex does not count while the length filter refills for a new list`() =
         assertRefill(Header.LIVE, settled = "2 posts", refilling = "4 posts", refilled = "3 posts")
 
+    @Test fun `a Codex with no match still counts zero after its list is replaced by an equal copy`() {
+        posts = listOf(videos.last())
+        show(null)
+        assertHeader("0 of 1 posts")
+
+        posts = posts.toList()
+        settle()
+
+        assertHeader("0 of 1 posts")
+    }
+
     private enum class Header { LIBRARY, LIVE }
 
-    private fun assertRefill(header: Header?, settled: String, refilling: String, refilled: String) {
+    private fun show(header: Header?) {
         compose.mainClock.autoAdvance = false
         val owner = LiveCodexRefreshTest.FakeOwner()
         compose.setContent {
@@ -61,6 +74,10 @@ class CodexHeaderRefillCountTest {
             }
         }
         settle()
+    }
+
+    private fun assertRefill(header: Header?, settled: String, refilling: String, refilled: String) {
+        show(header)
         assertHeader(settled)
 
         posts = videos.reversed()
@@ -71,7 +88,7 @@ class CodexHeaderRefillCountTest {
         assertHeader(refilled)
     }
 
-    @androidx.compose.runtime.Composable
+    @Composable
     private fun Screen(header: Header?, owner: LiveCodexRefreshTest.FakeOwner) {
         CodexDetailScreen(
             codexId = "collection", codexName = "Collection", posts = posts, sortMode = CodexSortMode.NEWEST_SAVED,
