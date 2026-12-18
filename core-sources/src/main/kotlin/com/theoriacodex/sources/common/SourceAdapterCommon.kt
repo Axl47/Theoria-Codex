@@ -1,6 +1,7 @@
 package com.theoriacodex.sources.common
 
 import com.google.gson.Gson
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.sources.http.HostOutageKind
 import com.theoriacodex.sources.http.HostUnavailableException
 import com.google.gson.JsonArray
@@ -38,7 +39,7 @@ private const val PIXIV_ARTWORK_URL = "https://www.pixiv.net/artworks/"
 private val PXIMG_ARTWORK_ID_REGEX = Regex("""^https?://i\d*\.pximg\.net/.*/(\d+)_(?:p\d+|ugoira)""")
 
 internal fun parseJsonObject(body: String, gson: Gson, errorLabel: String): JsonObject {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return runCatching { gson.fromJson(body, JsonObject::class.java) }.getOrNull()
         ?: throw SourceAdapterException(
             reason = SourceFailureReason.PARSE,
@@ -47,17 +48,17 @@ internal fun parseJsonObject(body: String, gson: Gson, errorLabel: String): Json
 }
 
 internal fun parseHtml(html: String, baseUri: String = ""): Document {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return Jsoup.parse(html, baseUri)
 }
 
 internal fun parseXml(xml: String, baseUri: String = ""): Document {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return Jsoup.parse(xml, baseUri, Parser.xmlParser())
 }
 
 internal fun parseHtmlFragment(html: String): Document {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return Jsoup.parseBodyFragment(html)
 }
 

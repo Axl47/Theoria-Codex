@@ -106,7 +106,7 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
         acceptance, rest = rest.split("  skip-audit:", 1)
         probe = self.workflow.split("\n  probe:\n", 1)[1]
         for job in (connected, acceptance):
-            self.assertIn("    if: inputs.test_class == ''\n", job)
+            self.assertIn("    if: inputs.test_class == '' && needs.recorded.outputs.device != 'true'\n", job)
         self.assertIn("    if: inputs.test_class != ''\n", probe)
         self.assertEqual(re.search(r"api-level: (\[.*\])", connected).group(1), re.search(r"api-level: (\[.*\])", probe).group(1))
         self.assertIn("emulator-options: &connected-emulator-options >-", connected)
@@ -168,6 +168,21 @@ class DeviceValidationWorkflowTest(unittest.TestCase):
         self.assertIn("release: ${{ needs.gate.outputs.release != 'true' }}", verify)
         self.assertIn("uses: ./.github/workflows/device-validation.yml", device)
         self.assertIn("if: ${{ needs.gate.outputs.device != 'true' }}", device)
+
+    def test_only_main_skips_recorded_runs_and_only_for_the_same_inputs(self) -> None:
+        github = REPOSITORY_ROOT / ".github" / "workflows"
+        main = (github / "main.yml").read_text(encoding="utf-8")
+        release = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        verify = (github / "verify.yml").read_text(encoding="utf-8")
+        for flag in ("skip-recorded-release: true", "skip-recorded: true"):
+            self.assertIn(flag, main)
+            self.assertNotIn(flag, release)
+        self.assertIn('[[ "$SKIP_RECORDED_RELEASE" == true ]] && python3 scripts/release_gate.py has --same-key release', verify)
+        self.assertIn("python3 scripts/release_gate.py has --same-key device", self.workflow)
+        for job in ("connected-tests:", "release-acceptance:"):
+            header = self.workflow.split(f"\n  {job}\n", 1)[1].split("runs-on:", 1)[0]
+            self.assertIn("needs: recorded\n", header)
+            self.assertIn("needs.recorded.outputs.device != 'true'", header)
 
     def test_device_lane_never_blocks_ordinary_changes(self) -> None:
         trigger = self.workflow.split("on:", 1)[1].split("permissions:", 1)[0]

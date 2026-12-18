@@ -2,6 +2,7 @@ package com.theoriacodex.sources.common
 
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.diagnostics.OffMainLabel
 import com.theoriacodex.domain.diagnostics.OffMainWork
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -20,7 +21,7 @@ internal fun parseJsonElement(body: String, errorLabel: String): JsonElement =
     parseJsonOrNull(body) ?: malformedJson("$errorLabel returned malformed JSON")
 
 internal fun parseJsonOrNull(body: String): JsonElement? {
-    OffMainWork.note(OffMainWork.SOURCE_PARSE)
+    OffMainWork.note(OffMainLabel.SOURCE_PARSE)
     return runCatching { Json.parseToJsonElement(body.removePrefix(BYTE_ORDER_MARK)) }.getOrNull()
 }
 

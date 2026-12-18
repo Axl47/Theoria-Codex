@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -72,6 +73,10 @@ class CodexSaveRelevanceLoader(
                 release(request, lookup, analyse)
             }
         }
+    }
+
+    suspend fun warm() {
+        library.first()
     }
 
     fun latest(posts: List<Post>, query: Query?): Map<String, Double> = synchronized(requests) {
