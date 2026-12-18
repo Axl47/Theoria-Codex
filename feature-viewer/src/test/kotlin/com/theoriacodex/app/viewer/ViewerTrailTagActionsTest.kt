@@ -3,8 +3,10 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +29,7 @@ import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,7 +58,7 @@ class ViewerTrailTagActionsTest {
         PostTagContextProvider(
             state = null,
             savedTags = PostTagSavedTags(flowOf(saved), add = { _, tag -> saves += tag }),
-            tagSuggestions = { _, input -> listOf(TagSuggestion("${input}ry_sky", null, 48_000)) },
+            tagSuggestions = { _, input -> listOf(TagSuggestion("${input}ry_sky", null, 48_000), TagSuggestion("${input}nebula", null, 900)) },
         ) {
             CompositionLocalProvider(LocalTrailOpener provides TrailOpener { request -> opened += request; TrailOutcome.Opened }) {
                 val trail = ViewerTrail(crumbs, levelQuery, { crumbTaps += it }, { removed += it })
@@ -65,6 +68,13 @@ class ViewerTrailTagActionsTest {
                 }
             }
         }
+    }
+
+    private fun typeInAddSheet() {
+        showRow()
+        compose.onNodeWithContentDescription("Add tag").performClick()
+        compose.onNodeWithTag("trail-tag-field").performTextInput("sta")
+        compose.waitUntilSettled { compose.onAllNodesWithTag("trail-tag-suggestion-stary_sky").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun openTrail() = compose.onNodeWithTag(VIEWER_TRAIL_PATH_TAG).performClick()
@@ -146,4 +156,24 @@ class ViewerTrailTagActionsTest {
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagCount(tag: String) =
         onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().size
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land")
+    fun `a short window wraps the suggestions as chips side by side (ADR 0217)`() {
+        typeInAddSheet()
+        val first = compose.onNodeWithTag("trail-tag-suggestion-stary_sky").getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithTag("trail-tag-suggestion-stanebula").getUnclippedBoundsInRoot()
+        assertEquals(first.top, second.top)
+        compose.onNodeWithText("stary sky · 48k").performClick()
+        assertEquals("stary_sky", (opened.single() as TrailRequest.Tag).tag)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `a tall window lists the suggestions one under another (ADR 0217)`() {
+        typeInAddSheet()
+        val first = compose.onNodeWithTag("trail-tag-suggestion-stary_sky").getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithTag("trail-tag-suggestion-stanebula").getUnclippedBoundsInRoot()
+        assertTrue(second.top >= first.bottom)
+    }
 }

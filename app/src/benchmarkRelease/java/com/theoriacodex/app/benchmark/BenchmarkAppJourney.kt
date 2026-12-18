@@ -1,6 +1,7 @@
 package com.theoriacodex.app.benchmark
 
 import android.content.Context
+import android.os.FileObserver
 import android.os.Trace
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,7 @@ import com.theoriacodex.app.ui.TheoriaAppContent
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.app.viewer.TextResponse
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
+import com.theoriacodex.data.repository.DATASTORE_STATISTICS_FILE_NAME
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
@@ -53,7 +55,9 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
@@ -68,10 +72,13 @@ internal class BenchmarkAppJourney private constructor(
     val posts: List<Post>,
     val transport: BenchmarkByteTransport,
     private val storage: File,
+    val watched: Flow<Long>,
+    private val statisticsWrites: FileObserver,
 ) : AutoCloseable {
     val sessionId = storage.name
 
     override fun close() {
+        statisticsWrites.stopWatching()
         fixture.close()
         storage.deleteRecursively()
     }
@@ -112,7 +119,11 @@ internal class BenchmarkAppJourney private constructor(
             val query = Query(QueryMode.Source(SourceKey.PIXIV), emptyList<String>(), emptyList(), SortMode.NEWEST, null)
             fixture.data.queryRepository.upsertAppliedQuery(modeKey(query.mode), query)
             fixture.data.queryRepository.upsertAppliedQuery(LAST_ACTIVE_QUERY_KEY, query)
-            BenchmarkAppJourney(fixture, container, posts, transport, storage)
+            val statistics = fixture.data.statisticsRepository.observeAllProfiles()
+                .map { it[profile.profileId]?.lifetime?.watchedPostCount ?: 0L }
+            val alreadyWatched = statistics.first()
+            val statisticsWrites = statisticsWriteTrace(storage).apply { startWatching() }
+            BenchmarkAppJourney(fixture, container, posts, transport, storage, statistics.map { it - alreadyWatched }, statisticsWrites)
         }
     }
 }
@@ -153,8 +164,9 @@ internal fun BenchmarkAppJourneyContent(
             delay(200)
         }
     }
+    val watched by journey.watched.collectAsState(0L)
     val status = "Journey v2 id=${journey.sessionId} settled=$settled/${keys.size} ranges=${journey.transport.requests.get()} " +
-        "bytes=${journey.transport.bytes.get()} cancelled=${journey.transport.cancelled.get()} active=$activePlayers"
+        "bytes=${journey.transport.bytes.get()} cancelled=${journey.transport.cancelled.get()} watched=$watched active=$activePlayers"
     Box(Modifier.fillMaxSize().semantics {
         testTagsAsResourceId = true
         contentDescription = status
@@ -198,6 +210,14 @@ internal class BenchmarkByteTransport(
         } finally {
             if (!completed) cancelled.incrementAndGet()
         }
+    }
+}
+
+private fun statisticsWriteTrace(directory: File) = object : FileObserver(directory, MOVED_TO) {
+    override fun onEvent(event: Int, path: String?) {
+        if (path != DATASTORE_STATISTICS_FILE_NAME) return
+        Trace.beginSection("TheoriaStatisticsWrite")
+        Trace.endSection()
     }
 }
 

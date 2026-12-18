@@ -1,7 +1,6 @@
 package com.theoriacodex.app.search.state
 
 import com.theoriacodex.app.related.RelatedPostsUiState
-import com.theoriacodex.app.search.NhentaiLanguageFilter
 import com.theoriacodex.app.search.SearchContinuation
 import com.theoriacodex.app.search.SearchTermLimitNotice
 import com.theoriacodex.app.search.SearchVisibilityFilters
@@ -13,6 +12,7 @@ import com.theoriacodex.domain.adapter.FacetedTagSuggestion
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.MediaFilter
+import com.theoriacodex.domain.model.NhentaiLanguageFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query

@@ -136,9 +136,9 @@ class SavedSearchViewModelTest {
     fun `saving in place confirms only after the save commits, then the confirmation lapses`() = runTest {
         val gate = CompletableDeferred<Unit>()
         val gated = object : SavedSearchRepository by repository {
-            override suspend fun save(name: String, search: RecentSearchEntry): SavedSearchEntry {
+            override suspend fun saveUnlessReplayed(name: String, search: RecentSearchEntry): SavedSearchEntry? {
                 gate.await()
-                return repository.save(name, search)
+                return repository.saveUnlessReplayed(name, search)
             }
         }
         val owner = owner(gated)
@@ -156,7 +156,7 @@ class SavedSearchViewModelTest {
     @Test
     fun `a failed save in place reports the failure and never confirms`() = runTest {
         val full = object : SavedSearchRepository by repository {
-            override suspend fun save(name: String, search: RecentSearchEntry): SavedSearchEntry =
+            override suspend fun saveUnlessReplayed(name: String, search: RecentSearchEntry): SavedSearchEntry? =
                 throw IllegalArgumentException("You can pin up to 200 searches. Remove one before adding another.")
         }
         val owner = owner(full)
@@ -171,7 +171,7 @@ class SavedSearchViewModelTest {
     fun `saving in place leaves an already saved search and its name alone`() = runTest {
         val pin = repository.save("Chosen name", search())
         val owner = owner()
-        owner.saveInPlace("night -comic", search().copy(searchedAtEpochMs = 200))
+        owner.saveInPlace("night -comic", search().copy(queryHash = "hashed-again", searchedAtEpochMs = 200))
         advanceUntilIdle()
 
         assertEquals(listOf(pin), repository.observeSavedSearches().first())
