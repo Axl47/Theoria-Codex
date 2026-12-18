@@ -69,8 +69,37 @@ class RoomSeriesSeasonsTest {
         assertEquals(0L, listed.getValue("/s2\n/e4").position)
         assertEquals("/s2\n/e3", repository.series(id)?.lastOpenedEntry)
 
+        repository.recordProgress(id, "/s2\n/e3", position = 4, length = 5)
+        repository.setEntriesRead(id, listOf("/s1\n/e2"), read = true)
         assertEquals(emptyList<SeriesEntry>(), repository.store(series, flat))
-        assertEquals(3L, repository.entries(id).single { it.entry.address == "/e3" }.position)
+        val back = repository.entries(id).associateBy { it.entry.address }
+        assertEquals(4L, back.getValue("/e3").position)
+        assertTrue(back.getValue("/e2").read)
+        assertEquals("/e3", repository.series(id)?.lastOpenedEntry)
+    }
+
+    @Test
+    fun `a season missing from the regrouping listing moves nothing by number, and keeps its progress when it lists (ADR 0015, 0256)`() = runTest {
+        repository.store(series, (4 downTo 1).map { SeriesEntry("/e$it", "Episode $it", it.toFloat()) })
+        repository.recordProgress(id, "/e1", position = 1, length = 5)
+        repository.recordProgress(id, "/e3", position = 3, length = 5)
+        val secondOnly = listOf(SeriesEntry("/s2\n/x2", "Episode 2", 2f, season = "Season 2"), SeriesEntry("/s2\n/x1", "Episode 1", 1f, season = "Season 2"))
+
+        repository.store(series, secondOnly)
+        assertEquals(listOf(0L, 0L), repository.entries(id).filter { it.sourceOrder >= 0 }.map { it.position })
+
+        val firstAgain = listOf(SeriesEntry("/s1\n/e2", "Episode 2", 2f, season = "Season 1"), SeriesEntry("/s1\n/e1", "Episode 1", 1f, season = "Season 1"))
+        assertEquals(emptyList<SeriesEntry>(), repository.store(series, secondOnly + firstAgain))
+        assertEquals(1L, repository.entries(id).single { it.entry.address == "/s1\n/e1" }.position)
+    }
+
+    @Test
+    fun `seasonal episodes that gain their season labels are not a regrouping, so a new one is announced (ADR 0015, 0256)`() = runTest {
+        val unlabelled = SeriesEntry("/s1\n/e1", "Episode 1", 1f)
+        repository.store(series, listOf(unlabelled))
+        val arrived = SeriesEntry("/s1\n/e2", "Episode 2", 2f, season = "Season 1")
+
+        assertEquals(listOf(arrived), repository.store(series, listOf(arrived, unlabelled.copy(season = "Season 1"))))
     }
 
     @Test

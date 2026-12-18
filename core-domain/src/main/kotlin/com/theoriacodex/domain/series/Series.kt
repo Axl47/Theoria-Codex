@@ -61,6 +61,8 @@ const val SEASON_SEPARATOR = "\n"
 
 val SeriesEntry.addressInSeason: String get() = address.substringAfter(SEASON_SEPARATOR)
 
+val SeriesEntry.inSeason: Boolean get() = SEASON_SEPARATOR in address
+
 const val MAX_MEMO_LENGTH = 8_192
 
 data class SeriesEntries(val entries: List<SeriesEntry>, val seriesMemo: String? = null, val partial: Boolean = false) {
