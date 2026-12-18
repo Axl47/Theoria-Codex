@@ -299,7 +299,7 @@ private fun SeriesPageBody(
                 item("hero") {
                     SeriesHeroHeader(stored, state, onToggleFollowed, onOpenInBrowser, onShare, onOpenCover, onCopyTitle)
                 }
-                item("about") { SeriesAbout(stored.series, onSearchGenre) }
+                item("about") { SeriesAbout(stored.series, onSearchGenre.takeUnless { state.sourceMissing }) }
                 state.continueWith?.let { entry ->
                     item("continue") {
                         ContinueReadingButton(

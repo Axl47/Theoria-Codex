@@ -20,7 +20,6 @@ import com.theoriacodex.app.related.LocalLibraryLikenessReady
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.series.LocalSeriesCovers
 import com.theoriacodex.app.series.LocalSeriesSearch
-import com.theoriacodex.app.series.SeriesSearchRequest
 import com.theoriacodex.app.series.SeriesSearchRequests
 import com.theoriacodex.app.tags.LocalSeriesTitleSearch
 import com.theoriacodex.app.search.LocalFeedCardPress
@@ -123,7 +122,7 @@ private fun rememberFeedCardPress(shell: TheoriaShell): (Post) -> Unit = remembe
 private fun TheoriaShell.seriesTitleSearch(requests: SeriesSearchRequests): ((String) -> Unit)? =
     container.series?.let {
         { text ->
-            requests.request(SeriesSearchRequest.Title(text))
+            requests.request(text)
             navigation.goToTab(TopLevelDestination.Series)
         }
     }
