@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
@@ -65,7 +66,7 @@ internal class ViewerTurnRenditionTest(private val mime: String) {
 
     private fun upgrade() {
         upgrade.complete(Unit)
-        compose.waitUntil(5_000) { upgradeShown }
+        compose.waitUntilSettled(5_000) { upgradeShown }
     }
 
     private fun assertTurnsOffered(expected: Boolean) {
