@@ -258,7 +258,7 @@ private fun archivingRhythmSlide(
     val partial = hasUndatedLegacyActivity || historyStart == null ||
         historyStart.isAfter(LocalDate.of(library.year, 1, COVERAGE_GRACE_DAY))
     val created = codices.count { codex ->
-        !codex.codexId.startsWith(ProfileLibraryIds.LIKES_PREFIX) && library.date(codex.createdAtEpochMs).year == library.year
+        !ProfileLibraryIds.isLikes(codex.codexId) && library.date(codex.createdAtEpochMs).year == library.year
     }
     return WrappedSlide.ArchivingRhythm(
         savedPostCount = library.savedAt.size,
@@ -336,7 +336,7 @@ private fun topCodexSlide(library: YearLibrary, codices: List<Codex>, statistics
 }
 
 private fun isCuratedCodex(codexId: String): Boolean =
-    !codexId.startsWith(ProfileLibraryIds.LIKES_PREFIX) && !codexId.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX)
+    !ProfileLibraryIds.isLikes(codexId) && !codexId.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX)
 
 private fun codexHighlight(library: YearLibrary, codexId: String, name: String, statistics: LifetimeStatistics): WrappedCodexHighlight {
     val opens = statistics.codexStatistics[codexId]?.posts.orEmpty()

@@ -104,5 +104,3 @@ fun profileScopedCodexId(
     profileId: String,
     uniqueId: String = UUID.randomUUID().toString(),
 ): String = ProfileLibraryIds.codex(profileId, uniqueId)
-
-internal const val LIKES_CODEX_ID_PREFIX = ProfileLibraryIds.LIKES_PREFIX
