@@ -26,7 +26,7 @@ class CodexLaneLauncherTest {
     private val launcher = CodexLaneLauncher(
         scope = scope,
         activeProfileId = { profile },
-        enabledSources = { listOf(SourceKey.GELBOORU) },
+        enabledSources = { listOf(SourceKey.GELBOORU, SourceKey.DANBOORU) },
         storedPosts = { codexId ->
             gates[codexId]?.await()
             check(!failStoredRead) { "read failed" }
@@ -87,10 +87,13 @@ class CodexLaneLauncherTest {
     fun `a Codex whose sources For You leaves out says so instead of blaming its tags`() {
         launcher.launch(request("codex", displayed = listOf(post("off", "tag", SourceKey.PIXIV))))
         scope.runCurrent()
+        launcher.launch(request("codex", displayed = listOf(post("filtered", "tag")), selected = setOf(SourceKey.DANBOORU.id)))
+        scope.runCurrent()
         launcher.launch(request("codex", displayed = listOf(post("untagged", "", SourceKey.PIXIV))))
         scope.runCurrent()
 
-        assertEquals(listOf("This Codex's sources are off in For You", "Not enough tags to match"), toasts)
+        val off = "This Codex's sources are off in For You"
+        assertEquals(listOf(off, off, "Not enough tags to match"), toasts)
         assertEquals(0, showed)
     }
 
