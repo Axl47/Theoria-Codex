@@ -17,17 +17,25 @@ else "Recovered profile". Its statistics, keyed by that id, show again. The step
 after a recovery, so an install that lost its settings on an earlier version is repaired too. It costs two
 small queries, and a failure is reported rather than blocking startup.
 
-The same step gives a default profile that still has its default name the name its Likes Codex records. Only a
-reset leaves the two apart: only the active profile can be renamed, and its Likes Codex is renamed with it. The
-app shows nothing before startup finishes, so making the profile active, which renames its Likes Codex after the
-profile, can no longer replace the recorded name with the default one. A bare "Likes" records no name, since a
-restored like creates its Likes Codex under it.
+The same step gives a default profile that still has its default name the name its Likes Codex records. In use the
+two agree: only the active profile can be renamed, and its Likes Codex is renamed with it. The app shows nothing
+before startup finishes, so making the profile active, which renames its Likes Codex after the profile, can no
+longer replace the recorded name with the default one. A bare "Likes" records no name, since a restored like
+creates its Likes Codex under it.
 
 ## Consequences
 
-Nothing is moved or rewritten; the person renames or deletes the recovered profile as any other. What only the
-settings file held (favorite tags, hidden tags, follows, and any name no Likes Codex records) is still lost. A
-profile whose deletion left a Codex behind would return instead of staying hidden. Restoring an older backup
+No Codex, like or statistic is moved or rewritten; the person renames or deletes a recovered profile as any other.
+What only the settings file held (favorite tags, hidden tags, follows, and any name no Likes Codex records) is still
+lost. So is a name its Likes Codex holds with a number after it ("Likes (Art) 2", when another Codex already had
+the name) and a non-default profile named "Main", whose Likes Codex is a bare "Likes".
+
+A default profile under its default name also takes a "Likes (name)" that reached its Likes Codex another way: a
+restore that adds the Likes Codex of a default profile never made active, a name typed into the Likes Codex by
+hand, or a crash between renaming the profile back to its default name and renaming its Likes Codex. Each gives
+back a name the person used.
+
+A profile whose deletion left a Codex behind would return instead of staying hidden. Restoring an older backup
 keeps the recovered name, as a restore never renames a profile that exists.
 
 A profile that kept only statistics stays hidden. Statistics are recorded for the active profile, and making a
