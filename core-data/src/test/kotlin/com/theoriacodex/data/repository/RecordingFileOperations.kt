@@ -13,12 +13,10 @@ internal class RecordingFileOperations : AtomicFileOperations by DefaultAtomicFi
         events += "sync ${file.name}"
     }
 
-    override fun syncDirectory(directory: File) {
-        DefaultAtomicFileOperations.syncDirectory(directory)
+    override fun syncDirectoryIfSupported(directory: File) {
+        DefaultAtomicFileOperations.syncDirectoryIfSupported(directory)
         events += "sync folder ${directory.name.substringBefore('-')}"
     }
-
-    override fun syncDirectoryIfSupported(directory: File) = syncDirectory(directory)
 
     override fun writeAndSync(file: File, bytes: ByteArray) {
         DefaultAtomicFileOperations.writeAndSync(file, bytes)
