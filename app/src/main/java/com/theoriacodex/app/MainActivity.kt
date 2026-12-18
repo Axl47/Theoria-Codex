@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
+import com.theoriacodex.app.appshell.AppShellAction
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.imagelookup.IncomingImages
 import com.theoriacodex.app.imagelookup.LookupPicture
@@ -49,7 +50,10 @@ class MainActivity : ViewerHostActivity() {
     }
 
     private val appShell: AppShellViewModel by viewModels()
-    private val deliveries = IncomingDeliveries(withdrawAccepted = { appShell.withdrawIncomingUri() })
+    private val deliveries = IncomingDeliveries(
+        pictureShared = { appShell.onAction(AppShellAction.ExternalEntry) },
+        withdrawAccepted = { appShell.withdrawIncomingUri() },
+    )
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { deliveries.image(LookupPicture.Shared(it)) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,7 +89,10 @@ class MainActivity : ViewerHostActivity() {
     }
 }
 
-internal class IncomingDeliveries(private val withdrawAccepted: () -> Unit) {
+internal class IncomingDeliveries(
+    private val pictureShared: () -> Unit = {},
+    private val withdrawAccepted: () -> Unit,
+) {
     var uri by mutableStateOf<Uri?>(null)
         private set
 
@@ -93,11 +100,15 @@ internal class IncomingDeliveries(private val withdrawAccepted: () -> Unit) {
         if (intent.isImageShare()) {
             val picture = intent.sharedImageUri()
             intent.retireIncomingPayload()
-            picture?.let { image(LookupPicture.Shared(it)) }
+            picture?.let {
+                image(LookupPicture.Shared(it))
+                pictureShared()
+            }
             return
         }
         uri = intent.incomingPayloadUri() ?: return intent.retireIncomingPayload()
         IncomingImages.supersede()
+        withdrawAccepted()
     }
 
     fun image(picture: LookupPicture) {

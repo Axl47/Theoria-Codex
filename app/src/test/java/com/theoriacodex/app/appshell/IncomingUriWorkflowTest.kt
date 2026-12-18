@@ -18,7 +18,8 @@ class IncomingUriWorkflowTest {
         )
 
         assertEquals(IncomingUriKind.PIXIV_AUTH_CALLBACK, pending.kind)
-        assertEquals(pending, IncomingUriWorkflow(handle).pending.value)
+        assertEquals(pending, IncomingUriWorkflow(handle).signIn.value)
+        assertNull(IncomingUriWorkflow(handle).pending.value)
     }
 
     @Test
@@ -57,10 +58,11 @@ class IncomingUriWorkflowTest {
             val handle = SavedStateHandle()
             var workflow = IncomingUriWorkflow(handle)
             var expected: PendingIncomingUri? = null
+            var signIn: PendingIncomingUri? = null
             val lookups = mutableListOf<PendingIncomingUri>()
             val delivered = mutableListOf<PendingIncomingUri>()
             repeat(random.nextInt(1, 30)) { step ->
-                when (random.nextInt(5)) {
+                when (random.nextInt(7)) {
                     0 -> DELIVERIES.random(random).let { uri -> expected = workflow.accept(uri, isPixivAuthorizationCallback = false) }
                     1 -> workflow.pending.value?.takeIf { it.kind == IncomingUriKind.UNCLASSIFIED }?.let(lookups::add)
                     2 -> if (lookups.isNotEmpty()) {
@@ -78,9 +80,23 @@ class IncomingUriWorkflowTest {
                             if (expected == handled) expected = null
                         }
                     }
-                    else -> workflow = IncomingUriWorkflow(handle)
+                    4 -> {
+                        val before = workflow.pending.value
+                        signIn = workflow.accept("theoria://oauth/pixiv?code=$step", isPixivAuthorizationCallback = true)
+                        assertEquals("seed $seed step $step", before, workflow.pending.value)
+                    }
+                    5 -> workflow.signIn.value?.let { done ->
+                        workflow.consume(done)
+                        signIn = null
+                    }
+                    else -> {
+                        workflow = IncomingUriWorkflow(handle)
+                        expected = workflow.pending.value?.let { restored -> expected?.copy(arrival = restored.arrival) }
+                        signIn = workflow.signIn.value?.let { restored -> signIn?.copy(arrival = restored.arrival) }
+                    }
                 }
                 assertEquals("seed $seed step $step", expected, workflow.pending.value)
+                assertEquals("seed $seed step $step", signIn?.value, workflow.signIn.value?.value)
             }
         }
     }

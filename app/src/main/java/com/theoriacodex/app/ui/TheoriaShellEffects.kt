@@ -125,9 +125,8 @@ internal fun ShellIncomingUriEffects(
         val pending = unclassified ?: return@LaunchedEffect
         appShellOwner.classifyIncomingUri(pending) { isCodexImportUri(appContext, pending.value.toUri()) }
     }
-    val pendingPixivCallback = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK }
     PixivAuthorizationCallbackEffect(
-        pending = pendingPixivCallback,
+        pending = appShellState.pendingSignIn,
         sources = shell.sources,
         onConsumed = { pending -> appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending)) },
         onCompleted = { failure -> shell.owners.settings.onAction(SettingsAction.PixivCallbackCompleted(failure)) },

@@ -73,6 +73,18 @@ class ImageLookupIntakeTest {
     }
 
     @Test
+    fun `only a picture shared from outside counts as entering from outside, not a grabbed or picked one`() {
+        var entered = 0
+        val activity = IncomingDeliveries(pictureShared = { entered++ }, withdrawAccepted = {})
+        activity.image(LookupPicture.Grabbed(byteArrayOf(1)))
+        activity.image(LookupPicture.Shared("content://media/picked/1".toUri()))
+        assertEquals(0, entered)
+
+        activity.receive(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, "content://chat/1".toUri()))
+        assertEquals(1, entered)
+    }
+
+    @Test
     fun `each delivery is claimed once, even when the same picture is shared again`() {
         IncomingImages.offer(LookupPicture.Shared(stream))
         val earlier = checkNotNull(IncomingImages.offered.value)

@@ -23,8 +23,10 @@ internal class IncomingUriWorkflow(
     private val savedStateHandle: SavedStateHandle,
 ) {
     private val mutablePending = MutableStateFlow(restore())
+    private val mutableSignIn = MutableStateFlow(restoreSignIn())
 
     val pending: StateFlow<PendingIncomingUri?> = mutablePending.asStateFlow()
+    val signIn: StateFlow<PendingIncomingUri?> = mutableSignIn.asStateFlow()
 
     fun accept(
         uri: String,
@@ -32,17 +34,16 @@ internal class IncomingUriWorkflow(
     ): PendingIncomingUri {
         val arrival = lastArrival() + 1
         savedStateHandle[ARRIVAL_KEY] = arrival
-        return publish(
-            PendingIncomingUri(
-                value = uri,
-                kind = when {
-                    isPixivAuthorizationCallback -> IncomingUriKind.PIXIV_AUTH_CALLBACK
-                    uri.startsWith("content:", ignoreCase = true) -> IncomingUriKind.UNCLASSIFIED
-                    else -> IncomingUriKind.EXTERNAL_CONTENT
-                },
-                arrival = arrival,
-            ),
-        )
+        if (isPixivAuthorizationCallback) {
+            savedStateHandle[SIGN_IN_KEY] = uri
+            return PendingIncomingUri(uri, IncomingUriKind.PIXIV_AUTH_CALLBACK, arrival).also { mutableSignIn.value = it }
+        }
+        val kind = if (uri.startsWith("content:", ignoreCase = true)) {
+            IncomingUriKind.UNCLASSIFIED
+        } else {
+            IncomingUriKind.EXTERNAL_CONTENT
+        }
+        return publish(PendingIncomingUri(uri, kind, arrival))
     }
 
     fun classify(expected: PendingIncomingUri, isCodexImport: Boolean) {
@@ -58,6 +59,10 @@ internal class IncomingUriWorkflow(
     }
 
     fun consume(expected: PendingIncomingUri) {
+        if (mutableSignIn.value == expected) {
+            savedStateHandle[SIGN_IN_KEY] = null
+            mutableSignIn.value = null
+        }
         if (mutablePending.value != expected) return
         savedStateHandle[AppRouteSavedStateKeys.PENDING_INCOMING_URI] = null
         savedStateHandle[KIND_KEY] = null
@@ -74,10 +79,15 @@ internal class IncomingUriWorkflow(
         return PendingIncomingUri(value = uri, kind = kind, arrival = lastArrival())
     }
 
+    private fun restoreSignIn(): PendingIncomingUri? = savedStateHandle.get<String>(SIGN_IN_KEY)
+        ?.takeIf(String::isNotBlank)
+        ?.let { PendingIncomingUri(it, IncomingUriKind.PIXIV_AUTH_CALLBACK, lastArrival()) }
+
     private fun lastArrival(): Long = savedStateHandle.get<Long>(ARRIVAL_KEY) ?: 0L
 
     private companion object {
         const val KIND_KEY = "pending_incoming_uri_kind"
         const val ARRIVAL_KEY = "pending_incoming_uri_arrival"
+        const val SIGN_IN_KEY = "pending_sign_in_callback"
     }
 }

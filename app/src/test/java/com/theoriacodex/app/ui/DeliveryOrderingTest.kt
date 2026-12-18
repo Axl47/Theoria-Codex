@@ -91,7 +91,7 @@ class DeliveryOrderingTest {
         }
 
         fun deliver(intent: Intent) {
-            if (intent.hasIncomingPayload()) navigated = null
+            if (intent.hasIncomingPayload() && !intent.isSignIn()) navigated = null
             activity.receive(intent)
             if (!locked) settle()
         }
@@ -124,7 +124,7 @@ class DeliveryOrderingTest {
 
         private fun settle() {
             activity.uri?.let { uri ->
-                shell.accept(uri.toString(), isPixivAuthorizationCallback = false)
+                shell.accept(uri.toString(), isPixivAuthorizationCallback = uri.scheme == "theoriacodex")
                 activity.consumed(uri, null)
             }
             repeat(3) {
@@ -153,8 +153,9 @@ class DeliveryOrderingTest {
             val app = App()
             var latest: Shown = Shown.Nothing
             val trace = StringBuilder("seed $seed:")
+            var signIn: String? = null
             repeat(random.nextInt(1, 12)) { step ->
-                when (random.nextInt(8)) {
+                when (random.nextInt(9)) {
                     0 -> "content://com.example.chat/shared/$step".toUri().let { picture ->
                         trace.append(" image")
                         app.deliver(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture))
@@ -184,6 +185,13 @@ class DeliveryOrderingTest {
                         trace.append(" type")
                         app.finishTypeLookup(random.nextInt(app.typeLookups.size))
                     }
+                    7 -> if (!app.locked) {
+                        trace.append(" sign-in")
+                        if (latest is Shown.Image || app.awaitingType) latest = Shown.Nothing
+                        val callback = "theoriacodex://pixiv?code=$step"
+                        signIn = callback
+                        app.deliver(Intent(Intent.ACTION_VIEW, callback.toUri()))
+                    }
                     else -> {
                         trace.append(" launcher")
                         app.deliver(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))
@@ -201,6 +209,7 @@ class DeliveryOrderingTest {
             }
             app.finishTypeLookups()
             app.assertShows(latest, trace.toString())
+            assertEquals(trace.toString(), signIn, app.appShell.state.value.pendingSignIn?.value)
         }
     }
 
@@ -320,11 +329,28 @@ class DeliveryOrderingTest {
             assertEquals(null, app.navigated)
         }
 
+        val newerLink = Intent(Intent.ACTION_VIEW, "https://example.test/post/9".toUri())
+        val newerFile = Intent(Intent.ACTION_VIEW).setDataAndType("content://files/codex.json".toUri(), "application/json")
+        listOf(newerLink, newerFile).forEach { newer ->
+            val app = App()
+            app.shell.accept(link, isPixivAuthorizationCallback = false)
+            app.lock()
+            app.deliver(Intent(newer))
+            assertEquals(null, AppShellViewModel(app.saved, scope).state.value.pendingIncomingUri)
+        }
+
+        val callback = "theoriacodex://pixiv?code=1"
         val signingIn = App()
-        signingIn.shell.accept("theoriacodex://pixiv?code=1", isPixivAuthorizationCallback = true)
-        signingIn.deliver(Intent(picture))
-        assertEquals(IncomingUriKind.PIXIV_AUTH_CALLBACK, signingIn.appShell.state.value.pendingIncomingUri?.kind)
+        signingIn.shell.accept(callback, isPixivAuthorizationCallback = true)
+        listOf(picture, newerLink, newerFile).forEach { signingIn.deliver(Intent(it)) }
+        assertEquals(callback, signingIn.appShell.state.value.pendingSignIn?.value)
+        val restored = AppShellViewModel(signingIn.saved, scope)
+        assertEquals(callback, restored.state.value.pendingSignIn?.value)
+        restored.onAction(AppShellAction.ConsumeIncomingUri(checkNotNull(restored.state.value.pendingSignIn)))
+        assertEquals(null, AppShellViewModel(signingIn.saved, scope).state.value.pendingSignIn)
     }
+
+    private fun Intent.isSignIn() = data?.scheme == "theoriacodex"
 
     private fun App.assertShows(latest: Shown, trace: String) {
         when (latest) {
