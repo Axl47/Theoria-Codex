@@ -212,12 +212,14 @@ class AdmissionTransfer internal constructor(private val admission: MediaAdmissi
 
     val role: AdmissionRole? get() = admission.read(::currentRole)
 
+    internal val joined: Boolean get() = admission.read { consumers.isNotEmpty() }
+
     fun join(role: AdmissionRole): AdmissionConsumer =
         AdmissionConsumer(this, role).also { consumer -> admission.update { consumers += consumer } }
 
     suspend fun <T> withTurn(step: suspend () -> T): T = admission.withTurn(this, step)
 
-    internal fun currentRole(): AdmissionRole? = consumers.mapNotNull(AdmissionConsumer::counted).maxOrNull()
+    internal fun currentRole(): AdmissionRole? = consumers.filter { it.counts() }.maxOfOrNull(AdmissionConsumer::role)
 
     internal fun update(change: () -> Unit) = admission.update(change)
 
@@ -236,13 +238,7 @@ class AdmissionReservation internal constructor(private val admission: MediaAdmi
 
 class AdmissionConsumer internal constructor(private val transfer: AdmissionTransfer, role: AdmissionRole) : AutoCloseable {
     @Volatile private var current = role
-    @Volatile private var counts: () -> Boolean = { true }
-
-    internal val counted: AdmissionRole? get() = current.takeIf { counts() }
-
-    internal fun countWhile(condition: () -> Boolean) {
-        counts = condition
-    }
+    @Volatile internal var counts: () -> Boolean = { true }
 
     var role: AdmissionRole
         get() = current

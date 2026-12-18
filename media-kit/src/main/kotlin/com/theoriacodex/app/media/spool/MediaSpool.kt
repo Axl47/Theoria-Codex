@@ -321,7 +321,6 @@ internal class MediaSpool(
         val lease = SpoolLease(entry, waiter.consumer, waiter.hold, origin, waiter.look, ::discard)
         entry.update(SpoolState::attach)
         entry.leases.update { it + lease }
-        waiter.consumer.countWhile { entry.state.value.outcome == null }
         waiter.attached.set(lease)
         if (!waiter.look) entry.lastUsed = clock()
         entry.updateConnections()
@@ -570,7 +569,7 @@ internal class MediaSpool(
 
     private fun pruneTransfersLocked() {
         synchronized(transfers) {
-            transfers.entries.removeAll { (key, transfer) -> key !in entries && key !in ops && transfer.role == null }
+            transfers.entries.removeAll { (key, transfer) -> key !in entries && key !in ops && !transfer.joined }
         }
     }
 

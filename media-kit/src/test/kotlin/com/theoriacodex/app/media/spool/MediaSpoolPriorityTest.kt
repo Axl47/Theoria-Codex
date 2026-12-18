@@ -17,6 +17,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -44,16 +46,18 @@ class MediaSpoolPriorityTest {
         val move = CountDownLatch(1)
         val gate = CompletableDeferred<Unit>()
         host.onRequest = { _, _ -> runBlocking { gate.await() } }
+        val spool = spool(host, MediaAdmission())
         try {
-            replacementWaitsForItsOwnTurn(host) { held ->
+            spool.open(request, AdmissionRole.ACTIVE) { held ->
                 launch(Dispatchers.Unconfined) {
                     held.entry.state.first { it.outcome != null }
                     published.complete(Unit)
                     move.await()
                 }
-                host.onRequest = { _, _ -> }
                 gate.complete(Unit)
                 published.await()
+                assertNull(spool.audit().roles[request.key])
+                move.countDown()
             }
         } finally {
             move.countDown()
@@ -106,7 +110,9 @@ class MediaSpoolPriorityTest {
                 else -> readers.removeAt(random.nextInt(readers.size)).close()
             }
             val unfinished = readers.map { it.lease }.filter { it.entry.state.value.outcome == null }
-            assertEquals("seed $seed, step $step", unfinished.maxOfOrNull { it.role }, spool.audit().roles[request.key])
+            val roles = spool.audit().roles
+            assertEquals("seed $seed, step $step", unfinished.maxOfOrNull { it.role }, roles[request.key])
+            assertTrue("seed $seed, step $step: an open reader lost the key's transfer", readers.isEmpty() || request.key in roles)
         }
         readers.forEach { it.close() }
         spool.awaitQuiescent()
