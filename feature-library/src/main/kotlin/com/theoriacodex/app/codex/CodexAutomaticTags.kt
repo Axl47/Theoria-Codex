@@ -73,7 +73,6 @@ internal data class CodexAutomaticTagGroup(
 )
 
 internal data class CodexAutomaticTagPresentation(
-    val automaticRows: List<CodexAutomaticTagRow>,
     val automaticGroups: List<CodexAutomaticTagGroup>,
     val availableSections: List<CodexAutomaticTagSection>,
 )
@@ -108,7 +107,6 @@ internal fun codexAutomaticTagPresentation(
         }
     }
     return CodexAutomaticTagPresentation(
-        automaticRows = automaticRows,
         automaticGroups = automaticRows
             .groupBy { row -> row.automaticTag.source to row.automaticTag.groupIndex }
             .map { (identity, rows) ->
@@ -117,12 +115,6 @@ internal fun codexAutomaticTagPresentation(
         availableSections = sections,
     )
 }
-
-internal fun representedAutomaticTagSources(
-    tagOptionsBySource: Map<SourceKey, List<CodexSearchTagOption>>,
-): List<SourceKey> = SourcePresentationCatalog.orderedPresentations()
-    .map { presentation -> presentation.source }
-    .filter { source -> tagOptionsBySource[source].orEmpty().isNotEmpty() }
 
 internal fun automaticTagSourceTabs(
     automaticTags: List<CodexAutomaticTag>,

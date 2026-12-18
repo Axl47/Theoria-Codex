@@ -1,5 +1,6 @@
 package com.theoriacodex.data.repository
 
+import com.theoriacodex.domain.adapter.isRateLimitedSourceFailure
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
@@ -387,9 +388,9 @@ internal suspend fun <T> downloadAttempts(retryDelay: Duration, retryable: (Thro
 internal const val DOWNLOAD_ATTEMPTS = 3
 
 internal fun retryableDownloadFailure(error: Throwable): Boolean = when (error) {
-    is HttpStatusException -> !error.expired && !error.permanent
+    is HttpStatusException -> !error.expired && !error.permanent && !error.waitsOutRateLimit()
     is NoSpaceLeft, is NotDownloadable, is BodyTooLarge, is ChapterUnavailable, is UnsupportedAddress -> false
-    else -> true
+    else -> !error.waitsOutRateLimit()
 }
 
 private fun MediaStream.isHls(): Boolean = baseMime() in HLS_MIMES || url.addressPath().endsWith(".m3u8")
@@ -418,3 +419,6 @@ fun offlineEntryMedia(media: List<ImageRef>): EntryMedia {
 private fun ImageRef.localTrack(): MediaTrack? = localPath?.let { MediaTrack(it, label.orEmpty()) }
 
 private fun ImageRef.isPlayableFile(): Boolean = !localPath.isNullOrBlank() && mime?.let { it.startsWith("video/") || it == HLS_MIME } == true
+
+internal fun Throwable.waitsOutRateLimit(): Boolean =
+    generateSequence(this) { it.cause }.any { it is HttpStatusException && it.rateLimited || it.isRateLimitedSourceFailure }
