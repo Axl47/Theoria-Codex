@@ -1,10 +1,12 @@
 package com.theoriacodex.sources.danbooru
 
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.testing.ScriptedHttpClient
+import com.theoriacodex.sources.testing.sourceFailureReason
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -57,6 +59,23 @@ class DanbooruAccountsTest {
         http.enqueueGet("$base/counts/posts.json", mapOf("tags" to "ordfav:alice"), body = """{"counts":{"posts":0}}""")
 
         assertEquals(AccountDetails(uploadCount = 2, favoriteCount = 0), adapter.accountDetails(account))
+    }
+
+    @Test
+    fun `details take counts as strings and skip fields of the wrong shape`() = runTest {
+        http.enqueueGet("$base/users/11.json", body = """{"created_at":null,"post_upload_count":" 8 ","new_field":[]}""")
+        http.enqueueGet("$base/counts/posts.json", mapOf("tags" to "ordfav:alice"), body = """{"counts":[]}""")
+
+        assertEquals(AccountDetails(uploadCount = 8), adapter.accountDetails(account))
+    }
+
+    @Test
+    fun `a user record that is not a JSON object is a parse failure`() = runTest {
+        listOf("", "[]", "null", "<html>").forEach { body ->
+            http.enqueueGet("$base/users/11.json", body = body)
+
+            assertEquals(body, SourceFailureReason.PARSE, sourceFailureReason { adapter.accountDetails(account) })
+        }
     }
 
     @Test

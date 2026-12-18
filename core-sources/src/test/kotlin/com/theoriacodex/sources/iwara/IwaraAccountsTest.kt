@@ -1,11 +1,13 @@
 package com.theoriacodex.sources.iwara
 
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.http.SourceHttpResponse
 import com.theoriacodex.sources.testing.RoutedHttpClient
+import com.theoriacodex.sources.testing.sourceFailureReason
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -70,6 +72,32 @@ class IwaraAccountsTest {
         assertNull(adapter.accountDetails(account))
         assertNull(adapter.accountDetails(account.copy(profileUrl = null)))
         assertEquals(1, client.requests.size)
+    }
+
+    @Test
+    fun `details take the follower count as a string and skip fields of the wrong shape`() = runTest {
+        val client = RoutedHttpClient(
+            mapOf(
+                "$api/profile/alice" to SourceHttpResponse(200, """{"body":7,"user":{"createdAt":"later","avatar":"f-9"},"new":[]}"""),
+                "$api/user/u-1/followers" to SourceHttpResponse(200, """{"count":" 12 "}"""),
+            ),
+        )
+
+        assertEquals(AccountDetails(bio = "7", followerCount = 12), IwaraSourceAdapter(client).accountDetails(account))
+    }
+
+    @Test
+    fun `a profile or follower answer that is not a JSON object is a parse failure`() = runTest {
+        listOf("" to "{}", "[]" to "{}", "{}" to "<html>", "{}" to "null").forEach { (profile, followers) ->
+            val client = RoutedHttpClient(
+                mapOf(
+                    "$api/profile/alice" to SourceHttpResponse(200, profile),
+                    "$api/user/u-1/followers" to SourceHttpResponse(200, followers),
+                ),
+            )
+
+            assertEquals(SourceFailureReason.PARSE, sourceFailureReason { IwaraSourceAdapter(client).accountDetails(account) })
+        }
     }
 
     @Test

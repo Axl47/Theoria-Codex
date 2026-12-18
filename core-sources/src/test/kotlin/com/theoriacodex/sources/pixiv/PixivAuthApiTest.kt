@@ -128,6 +128,49 @@ class PixivAuthApiTest {
         }
     }
 
+    @Test
+    fun `token fields are read as text and a number whatever their JSON type`() = runTest {
+        val tokens = refreshAnswering(
+            "\uFEFF" + """{"access_token":5,"refresh_token":true,"expires_in":" 3600 ","user":{"id":"7"},"scope":null}""",
+        )
+
+        assertEquals("5", tokens.accessToken)
+        assertEquals("true", tokens.refreshToken)
+        assertEquals(3_600_000L, tokens.expiresAtEpochMs)
+        assertEquals(1_900L * 1_000L, refreshAnswering(answer(expiresIn = "1900.7")).expiresAtEpochMs)
+    }
+
+    @Test
+    fun `an answer without usable tokens is a parse failure, not a sign out`() = runTest {
+        val bodies = listOf(
+            "",
+            "null",
+            "[]",
+            "<html>Just a moment</html>",
+            "{",
+            """{"refresh_token":"r","expires_in":1}""",
+            """{"access_token":" ","refresh_token":"r","expires_in":1}""",
+            """{"access_token":null,"refresh_token":"r","expires_in":1}""",
+            """{"access_token":{},"refresh_token":"r","expires_in":1}""",
+            answer(expiresIn = "null"),
+            answer(expiresIn = "true"),
+            answer(expiresIn = "\"soon\""),
+        )
+        bodies.forEach { body ->
+            val failure = runCatching { refreshAnswering(body) }.exceptionOrNull()
+
+            require(failure is SourceAdapterException) { "$body gave $failure" }
+            assertEquals(body, SourceFailureReason.PARSE, failure.reason)
+        }
+    }
+
+    private fun answer(expiresIn: String) = """{"access_token":"a","refresh_token":"r","expires_in":$expiresIn}"""
+
+    private suspend fun refreshAnswering(body: String) = PixivAuthApi(
+        httpClient = FakeHttpClient().apply { nextPostResponse = SourceHttpResponse(statusCode = 200, body = body) },
+        clock = { 0L },
+    ).refresh("refresh-token")
+
     private fun Interceptor.Chain.respond(code: Int, body: String): Response = Response.Builder()
         .request(request())
         .protocol(Protocol.HTTP_1_1)
