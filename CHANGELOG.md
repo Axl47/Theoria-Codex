@@ -94,6 +94,7 @@
 - Opening or saving a saved video post again from search no longer replaces its saved video with the site's short preview clip.
 - Saving a video from the Viewer before its full version has loaded saves the full video, not the short preview clip some sites list in its place.
 - Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.
+- A video whose site answers "too many requests" is asked again at most once; the Viewer then switches to another stream when there is one.
 - Locking the app, or a theme or window change, while a Pixiv sign-in is finishing no longer breaks it.
 - Settings no longer offers to connect Pixiv again while a sign-in is still finishing.
 - A failed Pixiv sign-in stays visible in Settings instead of turning into "Not connected" after you unlock.
