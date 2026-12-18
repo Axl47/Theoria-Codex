@@ -20,17 +20,20 @@ reclaim a codec from any of them. The Viewer already retries decoder errors once
 
 ## Consequences
 
-A card whose decoder cannot start shows its poster 250 ms later than before. A card that plays for a long time gets
-one retry until it is leased again.
+A card whose decoder cannot start gives up 250 ms later than before. A card that plays for a long time gets one
+retry until it is leased again.
 
 ## Applies to
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/VideoDecoderRetry.kt`
-- `feed-kit/src/main/kotlin/com/theoriacodex/app/search/FeedMediaComponents.kt`: `FeedPreviewPlayerState`
+- `feed-kit/src/main/kotlin/com/theoriacodex/app/search/FeedMediaComponents.kt`: `FeedPreviewPlayerState`, `feedPreviewPlayerListener`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/diagnostics/MediaStartListener.kt`: `noteMediaRetry`
 
 ## Guarded by
 
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedVideoDecoderRetryTest.kt`: `a card retries a decoder error once and falls back on the second (ADR 0301)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedVideoDecoderRetryTest.kt`: `a card falls back at once on an error a retry cannot fix (ADR 0301)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedVideoDecoderRetryTest.kt`: `a different error while a retry waits falls back (ADR 0301)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedVideoDecoderRetryTest.kt`: `a card that stops playing holds its retry until it plays again (ADR 0301)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedVideoDecoderRetryTest.kt`: `a retry dropped with its lease leaves the next lease its own (ADR 0301)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/FeedVideoDecoderRetryTest.kt`: `any order of errors, stops and releases gives each lease one retry (ADR 0301)`

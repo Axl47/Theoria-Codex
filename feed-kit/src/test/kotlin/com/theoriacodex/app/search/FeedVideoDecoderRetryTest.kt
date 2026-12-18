@@ -66,9 +66,20 @@ class FeedVideoDecoderRetryTest {
     @Test
     fun `a card falls back at once on an error a retry cannot fix (ADR 0301)`() {
         val player = showPlayingCard()
-        player.failSource(PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        player.fail(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
         await { fallbacks == 1 }
         assertEquals(1, errors.size)
+    }
+
+    @Test
+    fun `a different error while a retry waits falls back (ADR 0301)`() {
+        val player = showPlayingCard()
+        setActive(false)
+        player.fail(PlaybackException.ERROR_CODE_DECODING_FAILED)
+        await { errors.size == 1 }
+
+        player.failSource(PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        await { fallbacks == 1 }
     }
 
     @Test
@@ -87,6 +98,22 @@ class FeedVideoDecoderRetryTest {
     }
 
     @Test
+    fun `a retry dropped with its lease leaves the next lease its own (ADR 0301)`() {
+        val player = showPlayingCard()
+        setActive(false)
+        player.fail(PlaybackException.ERROR_CODE_DECODING_FAILED)
+        await { errors.size == 1 }
+        settle(2 * FEED_PLAYER_RELEASE_GRACE_MS)
+        assertEquals(0, pool.activePlayerCount())
+
+        setActive(true)
+        await { playerOrNull()?.isReady() == true }
+        checkNotNull(playerOrNull()).fail(PlaybackException.ERROR_CODE_DECODING_FAILED)
+        await { errors.size == 2 && playerOrNull()?.isReady() == true }
+        assertEquals(0, fallbacks)
+    }
+
+    @Test
     fun `any order of errors, stops and releases gives each lease one retry (ADR 0301)`() {
         val player = showPlayingCard()
         val random = Random(SEED)
@@ -95,6 +122,7 @@ class FeedVideoDecoderRetryTest {
         var expectedFallbacks = 0
         var heldWhileHidden = 0
         var releasedMidRetry = 0
+        var leased = true
         repeat(RANDOM_MOVES) { move ->
             val context = "seed $SEED move $move"
             when (random.nextInt(4)) {
@@ -114,18 +142,20 @@ class FeedVideoDecoderRetryTest {
                     setActive(true)
                     if (!fellBack) await { player.isReady() }
                 }
-                else -> settle(random.nextLong(2 * FEED_PLAYER_RELEASE_GRACE_MS))
+                else -> settle(if (random.nextBoolean()) STEP_MS else 2 * FEED_PLAYER_RELEASE_GRACE_MS)
             }
             assertEquals(context, expectedFallbacks, fallbacks)
+            val stillLeased = pool.activePlayerCount() == 1
             if (!active.value && player.playerError != null) {
                 assertEquals(context, Player.STATE_IDLE, player.playbackState)
-                if (!fellBack) heldWhileHidden += 1
+                if (stillLeased && !fellBack) heldWhileHidden += 1
             }
-            if (pool.activePlayerCount() == 0) {
-                if (!fellBack && player.playerError != null) releasedMidRetry += 1
+            if (leased && !stillLeased) {
+                if (retried && !fellBack && player.playerError != null) releasedMidRetry += 1
                 retried = false
                 fellBack = false
             }
+            leased = stillLeased
         }
         assertTrue(
             "the seed must reach every moment: held=$heldWhileHidden released=$releasedMidRetry fell=$expectedFallbacks",

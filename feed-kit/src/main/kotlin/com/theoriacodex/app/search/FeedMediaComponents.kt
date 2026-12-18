@@ -244,11 +244,11 @@ private fun rememberFeedPreviewPlayerState(
         }
     }
 
-    LaunchedEffect(state.player, isActive, state.decoderRetryPending) {
+    LaunchedEffect(state.player, isActive, state.retryingError) {
         val player = state.player ?: return@LaunchedEffect
-        if (isActive && state.decoderRetryPending) {
+        if (isActive && state.retryingError != null) {
             delay(VIDEO_DECODER_RETRY_DELAY_MS)
-            state.decoderRetryPending = false
+            state.retryingError = null
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_PREPARE) { player.prepare() }
         } else if (isActive) {
             runCatching { state.lease?.let(context.videoPlaybackInfrastructure().feedPreviewPlayerPool::resume) }
@@ -322,17 +322,19 @@ private fun feedPreviewPlayerListener(
         }
 
         override fun onPlayerErrorChanged(error: PlaybackException?) {
-            if (error == null || player.playerError == null || state.didRetryDecoder) return
-            if (!isRetryableDecoderError(error.errorCode)) return
-            state.didRetryDecoder = true
-            state.decoderRetryPending = true
-            player.noteMediaRetry(error)
-            com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Feed video retries: ${error.errorCodeName}", error)
+            traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_EVENT) {
+                if (error == null || player.playerError == null || state.didNotifyError || state.didRetryDecoder) return
+                if (!isRetryableDecoderError(error.errorCode)) return
+                state.didRetryDecoder = true
+                state.retryingError = error
+                player.noteMediaRetry(error)
+                com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Feed video retries: ${error.errorCodeName}", error)
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
             traceMediaSection(MediaTraceSections.PREVIEW_PLAYER_EVENT) {
-                if (state.didNotifyError || state.decoderRetryPending || player.playerError == null) return
+                if (state.didNotifyError || error === state.retryingError || player.playerError == null) return
                 state.didNotifyError = true
                 com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Feed video error: ${error.errorCodeName}", error)
                 onPlaybackError()
@@ -361,7 +363,7 @@ private fun recycleFeedPreviewPlayer(
 ) {
     traceMediaSection(MediaTraceSections.PREVIEW_LISTENER_BIND) { lease.player.removeListener(listener) }
     runCatching { state.playerView?.let { state.showPlayerIn(it, null) } }
-    pool.recycle(lease, retainBinding = !state.didNotifyError)
+    pool.recycle(lease, retainBinding = lease.player.playerError == null)
     if (state.player === lease.player) state.player = null
     if (state.lease === lease) state.lease = null
     state.isActuallyPlaying = false
@@ -444,7 +446,7 @@ private class FeedPreviewPlayerState(val presentation: PreviewPresentationTrace)
     var didNotifyError = false
     var didPublishDuration = false
     var didRetryDecoder = false
-    var decoderRetryPending by mutableStateOf(false)
+    var retryingError by mutableStateOf<PlaybackException?>(null)
     var hasRenderedFirstFrame by mutableStateOf(false)
     var isActuallyPlaying by mutableStateOf(false)
 
@@ -452,7 +454,7 @@ private class FeedPreviewPlayerState(val presentation: PreviewPresentationTrace)
         didNotifyError = false
         didPublishDuration = false
         didRetryDecoder = false
-        decoderRetryPending = false
+        retryingError = null
         hasRenderedFirstFrame = false
         isActuallyPlaying = false
     }
