@@ -4,7 +4,8 @@ import com.theoriacodex.app.media.gif.GifBlockWalker
 import com.theoriacodex.app.media.gif.GifDecodeException
 import com.theoriacodex.app.media.gif.GifInput
 import com.theoriacodex.app.media.gif.GifToken
-import com.theoriacodex.app.media.gif.gifFrameDelayMs
+import com.theoriacodex.app.media.gif.asGifInput
+import com.theoriacodex.app.media.gif.gifFrameDelayCs
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -17,7 +18,7 @@ internal fun findTinyGifFrameDelays(input: GifInput, length: Long): List<Long>? 
         while (true) {
             when (walker.next(length)) {
                 GifToken.HEADER -> headerRead = true
-                GifToken.GRAPHIC_CONTROL -> if (walker.isCanonicalGraphicControl(length) && walker.delayCentiseconds < GIF_MIN_DELAY_CS) {
+                GifToken.GRAPHIC_CONTROL -> if (walker.isCanonicalGraphicControl(length) && gifFrameDelayCs(walker.delayCentiseconds) != walker.delayCentiseconds) {
                     offsets += walker.delayPosition
                 }
                 GifToken.NEED_DATA, GifToken.TRAILER -> return offsets.takeIf { headerRead }
@@ -29,39 +30,36 @@ internal fun findTinyGifFrameDelays(input: GifInput, length: Long): List<Long>? 
     }
 }
 
-internal fun gifBytesForMovie(bytes: ByteArray): ByteArray {
-    val length = bytes.size.toLong()
-    val walker = GifBlockWalker { position, buffer, offset, count ->
-        val read = minOf(count, bytes.size - position.toInt())
-        bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + read)
-        read
-    }
+internal fun retimeGifForMovie(bytes: ByteArray): ByteArray {
+    val walker = GifBlockWalker(bytes.asGifInput())
+    val retimed = mutableListOf<Pair<Int, Int>>()
     val untimed = mutableListOf<Int>()
-    var timed = false
+    val controls = mutableListOf<Int>()
+    var centiseconds = 0
+    var frames = 0
     try {
         while (true) {
-            when (walker.next(length)) {
+            when (walker.next(bytes.size.toLong())) {
                 GifToken.GRAPHIC_CONTROL -> {
-                    timed = true
-                    if (walker.isCanonicalGraphicControl(length)) {
-                        bytes.writeDelay(walker.delayPosition.toInt(), movieDelayCs(walker.delayCentiseconds))
-                    }
+                    controls += walker.delayPosition.toInt()
+                    centiseconds = walker.delayCentiseconds
                 }
                 GifToken.IMAGE -> {
-                    if (!timed) untimed += walker.imagePosition.toInt()
-                    timed = false
+                    frames += 1
+                    if (controls.isEmpty()) untimed += walker.imagePosition.toInt()
+                    controls.forEach { retimed += it to gifFrameDelayCs(centiseconds) }
+                    controls.clear()
                 }
                 GifToken.NEED_DATA, GifToken.TRAILER -> break
                 else -> Unit
             }
         }
-    } catch (failure: GifDecodeException) {
-        if (failure.reason == GifDecodeException.Reason.NOT_A_GIF) return bytes
+    } catch (_: GifDecodeException) {
     }
+    if (frames < 2) return bytes
+    retimed.forEach { (position, delay) -> bytes.writeDelay(position, delay) }
     return if (untimed.isEmpty()) bytes else bytes.withGraphicControlsAt(untimed)
 }
-
-private fun movieDelayCs(centiseconds: Int): Int = gifFrameDelayMs(centiseconds) / MS_PER_CENTISECOND
 
 private fun ByteArray.writeDelay(position: Int, centiseconds: Int) {
     this[position] = centiseconds.toByte()
@@ -70,7 +68,7 @@ private fun ByteArray.writeDelay(position: Int, centiseconds: Int) {
 
 private fun ByteArray.withGraphicControlsAt(positions: List<Int>): ByteArray {
     val control = byteArrayOf(0x21, 0xF9.toByte(), 4, 0, 0, 0, 0, 0)
-    control.writeDelay(CONTROL_DELAY_OFFSET, movieDelayCs(0))
+    control.writeDelay(CONTROL_DELAY_OFFSET, gifFrameDelayCs(0))
     val result = ByteArray(size + positions.size * control.size)
     var copied = 0
     var written = 0
@@ -94,14 +92,11 @@ internal fun patchTinyGifFrameDelays(file: File, writable: Boolean): GifDelayPat
         if (!writable) return GifDelayPatch.NEEDS_PATCH
         offsets.forEach { offset ->
             access.seek(offset)
-            access.write(GIF_REPLACEMENT_DELAY_CS)
+            access.write(gifFrameDelayCs(0))
         }
         GifDelayPatch.PATCHED
     }
 
 internal enum class GifDelayPatch { NOT_GIF, CLEAN, NEEDS_PATCH, PATCHED }
 
-private const val GIF_MIN_DELAY_CS = 2
-private const val GIF_REPLACEMENT_DELAY_CS = 10
-private const val MS_PER_CENTISECOND = 10
 private const val CONTROL_DELAY_OFFSET = 4

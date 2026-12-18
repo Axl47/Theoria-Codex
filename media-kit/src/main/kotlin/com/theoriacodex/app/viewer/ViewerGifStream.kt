@@ -11,7 +11,7 @@ import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.gif.GifDecodeException
-import com.theoriacodex.app.media.gifBytesForMovie
+import com.theoriacodex.app.media.retimeGifForMovie
 import com.theoriacodex.app.media.spool.SpoolLease
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolView
@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Suppress("DEPRECATION")
-fun decodeViewerGifMovie(bytes: ByteArray): Movie? = gifBytesForMovie(bytes).let { Movie.decodeByteArray(it, 0, it.size) }
+fun decodeViewerGifMovie(bytes: ByteArray): Movie? = retimeGifForMovie(bytes).let { Movie.decodeByteArray(it, 0, it.size) }
 
 suspend fun loadStreamedViewerGif(
     context: Context,
