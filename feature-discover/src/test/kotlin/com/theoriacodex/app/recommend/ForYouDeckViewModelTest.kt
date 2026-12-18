@@ -158,7 +158,7 @@ class ForYouDeckViewModelTest {
         assertEquals(DeckOrigin.Similar(saved.id), owner.originOf(fresh.id))
     }
 
-    @Test fun `a short Similar list is topped up from the creator (ADR 0307)`() {
+    @Test fun `a short Similar list is topped up from the creator (ADR 0344)`() {
         val similar = testPost(DECK_SOURCE, "s-1")
         val theirs = listOf(testPost(DECK_SOURCE, "c-1"), testPost(DECK_SOURCE, "c-2"))
         trails.similar = listOf(similar)

@@ -31,7 +31,7 @@ class RareTagSearchTest {
     private val counts = mapOf("1girl" to 9_000_000, "rare_dress" to 40, "red_eyes" to 800, "highres" to 500, "the_artist" to 30, "lone_tag" to 1)
 
     @Test
-    fun `a source without related posts searches the two rarest telling tags (ADR 0307)`() = runTest {
+    fun `a source without related posts searches the two rarest telling tags (ADR 0344)`() = runTest {
         val adapter = SearchingAdapter(counts) { (1..6).map { post("r$it") } + seed }
         val loader = loader(adapter)
 
@@ -42,7 +42,7 @@ class RareTagSearchTest {
     }
 
     @Test
-    fun `a short pair result widens to each tag alone (ADR 0307)`() = runTest {
+    fun `a short pair result widens to each tag alone (ADR 0344)`() = runTest {
         val adapter = SearchingAdapter(counts) { tags ->
             when (tags) {
                 listOf("rare_dress", "red_eyes") -> listOf(post("both"), seed)
@@ -56,7 +56,7 @@ class RareTagSearchTest {
     }
 
     @Test
-    fun `a one term source searches single tags only (ADR 0307)`() = runTest {
+    fun `a one term source searches single tags only (ADR 0344)`() = runTest {
         val adapter = SearchingAdapter(counts, SearchTermLimit(maxTerms = 1)) { emptyList() }
 
         assertEquals(emptyList<Post>(), loader(adapter).load(seed))
