@@ -46,8 +46,8 @@ class BenchMediaServerDeviceTest {
         val perConnection = parallelDownloadMs(server(linkBytesPerSecond = UNCAPPED, connectionBytesPerSecond = CAP_BYTES_PER_SECOND))
         val shared = parallelDownloadMs(server(linkBytesPerSecond = CAP_BYTES_PER_SECOND))
 
-        assertTrue("per connection $perConnection ms", perConnection >= msAtCap(FILE_BYTES) * 8 / 10)
-        assertTrue("shared $shared ms", shared >= msAtCap(2 * FILE_BYTES) * 8 / 10)
+        assertTrue("per connection $perConnection ms", perConnection >= msAtCap(FILE_BYTES))
+        assertTrue("shared $shared ms", shared >= msAtCap(2 * FILE_BYTES))
     }
 
     @Test
@@ -89,7 +89,7 @@ class BenchMediaServerDeviceTest {
     private fun timedGet(socket: Socket, since: Long = SystemClock.elapsedRealtime()): Long {
         socket.getOutputStream().apply { write("GET /$FILE HTTP/1.1\r\nHost: bench\r\n\r\n".toByteArray()); flush() }
         val input = socket.getInputStream()
-        val length = generateSequence { input.readLine() }.takeWhile(String::isNotEmpty)
+        val length = generateSequence { input.readLine() }.takeWhile(String::isNotEmpty).toList()
             .first { it.startsWith("Content-Length:", ignoreCase = true) }.substringAfter(':').trim().toInt()
         var remaining = length
         val buffer = ByteArray(BUFFER_BYTES)
