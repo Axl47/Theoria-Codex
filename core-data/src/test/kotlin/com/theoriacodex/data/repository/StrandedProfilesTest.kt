@@ -19,6 +19,19 @@ class StrandedProfilesTest {
         )
     }
 
+    @Test fun `a recorded name is read without its padding (ADR 0324)`() = runTest {
+        val settings = InMemorySettingsRepository()
+
+        settings.reclaimStrandedProfiles(
+            listOf(Codex(ProfileLibraryIds.likes("a"), "Likes ( Recovered profile )", 0)), listOf("b"),
+        )
+
+        assertEquals(
+            listOf("Recovered profile", "Recovered profile 2"),
+            settings.observeSettings().first().recommendationProfiles.takeLast(2).map { it.name },
+        )
+    }
+
     @Test fun `a default profile under its default name takes the name its Likes Codex records (ADR 0324)`() = runTest {
         val settings = InMemorySettingsRepository()
 

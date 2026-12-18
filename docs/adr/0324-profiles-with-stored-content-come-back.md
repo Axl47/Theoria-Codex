@@ -50,7 +50,7 @@ legacy statistics that startup gives to the first profile (`claimOrphanedMainLeg
 - `app/src/test/java/com/theoriacodex/app/di/StrandedProfileStartupTest.kt`: `profiles lost with a corrupt settings file come back with their Codices and likes (ADR 0324)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/StrandedProfilesTest.kt`: `recovered names never repeat and ignore a suffixed Likes name (ADR 0324)`
 - `app/src/test/java/com/theoriacodex/app/di/StrandedProfileStartupTest.kt`: `renamed default profiles come back under the names their Likes Codices record (ADR 0324)`
-- `core-data/src/test/kotlin/com/theoriacodex/data/repository/StrandedProfilesTest.kt`: `a default profile under its default name takes the name its Likes Codex records (ADR 0324)`, `a name the settings hold is kept over a Likes Codex that disagrees (ADR 0324)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/StrandedProfilesTest.kt`: `a default profile under its default name takes the name its Likes Codex records (ADR 0324)`, `a name the settings hold is kept over a Likes Codex that disagrees (ADR 0324)`, `a recorded name is read without its padding (ADR 0324)`
 
 ## Applies to
 
