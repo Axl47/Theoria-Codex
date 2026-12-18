@@ -4,6 +4,7 @@ import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.coroutines.CoroutineContext
@@ -99,12 +100,17 @@ class MediaSpoolPriorityTest {
         val unblock = CompletableDeferred<Unit>()
         val paused = CountDownLatch(1)
         val resume = CountDownLatch(1)
+        val firstGet = CountDownLatch(1)
+        host.onRequest = { _, range -> if (range < 0) firstGet.await(LONG_MS, TimeUnit.MILLISECONDS) }
         try {
             val firstLease = CompletableDeferred<SpoolLease>()
             val first = launch { spool.open(request, AdmissionRole.DISTANT_PREFETCH) { lease -> firstLease.complete(lease); awaitCancellation() } }
             val lease = firstLease.await()
-            lease.views.first { it.contiguousPrefix > 0 }
+            until { host.requests.size == 1 }
             launch { blocker.withTurn { blocking.complete(Unit); unblock.await() } }
+            until { admission.waitingSteps == 1 }
+            firstGet.countDown()
+            lease.views.first { it.contiguousPrefix > 0 }
             blocking.await()
             until { admission.waitingSteps == 1 }
             val cancelledDriver = checkNotNull(lease.entry.transfer)
@@ -136,6 +142,7 @@ class MediaSpoolPriorityTest {
             assertArrayEquals(host.bytes, reopened.await().awaitComplete().readBytes())
             jobs.joinAll()
         } finally {
+            firstGet.countDown()
             resume.countDown()
             unblock.complete(Unit)
             driverScope.cancel()
