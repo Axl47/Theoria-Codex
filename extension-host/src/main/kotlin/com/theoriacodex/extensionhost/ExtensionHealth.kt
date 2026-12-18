@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 
 internal class ExtensionHealth(private val file: File) {
     private val lock = Mutex()
@@ -24,7 +25,7 @@ internal class ExtensionHealth(private val file: File) {
     private fun load(): Record = stored ?: decoded().also { stored = it }
 
     private fun decoded(): Record = try {
-        json.decodeFromString(Record.serializer(), file.readText())
+        json.decodeFromString(serializer<Record>(), file.readText())
     } catch (_: IOException) {
         Record()
     } catch (_: IllegalArgumentException) {
@@ -34,7 +35,7 @@ internal class ExtensionHealth(private val file: File) {
     private fun write(record: Record) {
         stored = record
         try {
-            file.replaceDurably(json.encodeToString(Record.serializer(), record).toByteArray())
+            file.replaceDurably(json.encodeToString(serializer<Record>(), record).toByteArray())
         } catch (_: IOException) {
         }
     }

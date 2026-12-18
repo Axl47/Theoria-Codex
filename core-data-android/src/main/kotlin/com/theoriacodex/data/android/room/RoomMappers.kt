@@ -39,7 +39,7 @@ internal fun CodexEntity.toDomain(automaticTagEntities: List<CodexAutomaticTagEn
     )
 }
 
-internal fun Codex.toEntity(displayOrder: Int, name: String = this.name): CodexEntity =
+internal fun Codex.toEntity(displayOrder: Int): CodexEntity =
     CodexEntity(codexId, name, createdAtEpochMs, displayOrder, smartRule?.let(SmartRuleCodec::stored))
 
 internal fun CodexAutomaticTagEntity.toDomainOrNull(): CodexAutomaticTag? {

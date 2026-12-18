@@ -15,6 +15,7 @@ import java.security.MessageDigest
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.serializer
 
 internal const val PRODUCTION_PACKAGE = "com.theoriacodex"
 internal const val DEBUG_PACKAGE = "com.theoriacodex.debug"
@@ -59,7 +60,7 @@ private fun readSection(input: DataInputStream, maximum: Int): ByteArray {
 }
 
 private fun encodeCredentials(snapshot: SourceCredentialSnapshot): ByteArray = DurableJson.encodeToString(
-    DeveloperCopyCredentials.serializer(),
+    serializer<DeveloperCopyCredentials>(),
     DeveloperCopyCredentials(
         pixivAccessToken = snapshot.pixivAccessToken,
         pixivRefreshToken = snapshot.pixivRefreshToken,

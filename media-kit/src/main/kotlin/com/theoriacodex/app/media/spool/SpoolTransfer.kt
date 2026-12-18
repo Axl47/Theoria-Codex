@@ -177,17 +177,33 @@ internal class SpoolTransfer(
         while (true) {
             currentCoroutineContext().ensureActive()
             sinceChunk = chunkBoundary(sinceChunk, turns)
-            val read = input.read(buffer)
-            if (read < 0) {
-                if (!wrote && !endsTransfer(claim)) throw IOException("The media host ended the response without a byte the file lacked")
-                advance { it.endOfStream(claim.id) }
-                return@use
-            }
+            val started = System.nanoTime()
+            val read = readBody(input, buffer, claim, started)
+            val waited = System.nanoTime() - started
+            if (read < 0) return@use endBody(claim, waited, wrote)
             sinceChunk += read
-            val written = offer(claim, buffer, read, writer) ?: return@use
+            val written = offer(claim, buffer, read, writer, waited) ?: return@use
             wrote = wrote || written > 0
         }
     }
+
+    private fun readBody(input: InputStream, buffer: ByteArray, claim: SpoolClaim, started: Long): Int = try {
+        input.read(buffer)
+    } catch (failure: IOException) {
+        givenUp(claim, System.nanoTime() - started)
+        throw failure
+    }
+
+    private fun endBody(claim: SpoolClaim, waitedNs: Long, wrote: Boolean) {
+        if (!endsTransfer(claim)) {
+            if (givenUp(claim, waitedNs)) return
+            if (!wrote) throw IOException("The media host ended the response without a byte the file lacked")
+        }
+        advance { it.endOfStream(claim.id) }
+    }
+
+    private fun givenUp(claim: SpoolClaim, waitedNs: Long, replayed: Int = 0): Boolean =
+        entry.update { it.waited(claim.id, waitedNs, replayed) }.outcome == SpoolOutcome.Failed
 
     private suspend fun chunkBoundary(sinceChunk: Long, turns: TurnPacer?): Long {
         if (sinceChunk < entry.state.value.policy.maxChunk) return sinceChunk
@@ -202,23 +218,26 @@ internal class SpoolTransfer(
         return ended.outcome != null || ended.transferId != state.transferId
     }
 
-    private fun offer(claim: SpoolClaim, buffer: ByteArray, read: Int, writer: PartWriter): Long? {
+    private fun offer(claim: SpoolClaim, buffer: ByteArray, read: Int, writer: PartWriter, waitedNs: Long): Long? {
         var consumed = 0
         var written = 0L
+        var uncharged = waitedNs
         while (consumed < read) {
             val (state, grant) = entry.step { it.grant(claim.id, read - consumed) }
             consumed += when (grant) {
                 is SpoolGrant.Write -> {
                     if (!writer.write(state.transferId, claim.id, grant.offset, buffer, consumed, grant.bytes)) return null
-                    advance { it.commit(claim.id) }
+                    advance { it.commit(claim.id, uncharged) }
+                    uncharged = 0L
                     written += grant.bytes
                     grant.bytes
                 }
                 is SpoolGrant.Skip -> grant.bytes
-                SpoolGrant.Stop -> return null
+                SpoolGrant.Stop -> break
             }
         }
-        return written
+        val ended = if (written == 0L) givenUp(claim, uncharged, replayed = consumed) else entry.state.value.outcome == SpoolOutcome.Failed
+        return written.takeUnless { ended || consumed < read }
     }
 
     private fun request() = try {

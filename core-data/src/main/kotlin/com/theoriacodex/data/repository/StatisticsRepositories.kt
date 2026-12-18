@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.serializer
 
 const val DATASTORE_STATISTICS_FILE_NAME = "statistics_store_v1.json"
 private const val MAX_CODEX_NAME_LENGTH = 160
@@ -439,7 +440,7 @@ internal fun openStatisticsDataStore(
     schemaVersion = STATISTICS_DATASTORE_SCHEMA_VERSION,
     oldestSchemaVersion = OLDEST_STATISTICS_DATASTORE_SCHEMA_VERSION,
     defaultValue = StatisticsDataStoreFile(),
-    serializer = StatisticsDataStoreFile.serializer(),
+    serializer = serializer<StatisticsDataStoreFile>(),
     scope = scope,
     validate = StatisticsDataStoreFile::validate,
     recoveries = recoveries,

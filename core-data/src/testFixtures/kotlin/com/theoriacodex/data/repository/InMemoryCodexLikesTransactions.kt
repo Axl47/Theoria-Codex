@@ -29,7 +29,7 @@ class InMemoryCodexLikesTransactions(
 
     override suspend fun removeProfileLibrary(profileId: String) {
         codices.observeCodices().first().filter { ProfileLibraryIds.belongsTo(it.codexId, profileId) }
-            .forEach { codices.deleteCodexForUndo(it.codexId) }
+            .forEach { codices.deleteCodex(it.codexId) }
         likes.clearLikes(profileId)
     }
 

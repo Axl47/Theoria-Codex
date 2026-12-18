@@ -17,6 +17,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.serializer
 
 data class ReadingPosition(
     val postId: PostId,
@@ -62,8 +63,8 @@ private fun fileBackedReadingPositions(
 ): ReadingPositionRepository {
     require(entryLimit > 0)
     val cell = FileStateCell(
-        load = { decodeReadingPositions(store.read(file, ReadingPositionsFile(), ReadingPositionsFile.serializer()), entryLimit) },
-        write = { positions -> store.write(file, encodeReadingPositions(positions), ReadingPositionsFile.serializer()) },
+        load = { decodeReadingPositions(store.read(file, ReadingPositionsFile(), serializer<ReadingPositionsFile>()), entryLimit) },
+        write = { positions -> store.write(file, encodeReadingPositions(positions), serializer<ReadingPositionsFile>()) },
     )
     return CellReadingPositionRepository(cell.writeBehind(writeBehind), entryLimit)
 }
@@ -147,7 +148,7 @@ internal fun decodeReadingPositions(document: ReadingPositionsFile, entryLimit: 
 private fun encodeReadingPositions(updated: List<ReadingPosition>) = ReadingPositionsFile(
     positions = JsonArray(updated.map { position ->
         DurableJson.encodeToJsonElement(
-            ReadingPositionRecord.serializer(),
+            serializer<ReadingPositionRecord>(),
             ReadingPositionRecord(
                 source = position.postId.source.id,
                 postId = position.postId.sourcePostId,
