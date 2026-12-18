@@ -89,7 +89,7 @@ class ViewerMediaRecoveryTest {
     @Test
     fun `a chapter whose pages are still pending asks no recovery, its lookup owns it (ADR 0170)`() = runTest {
         val cover = ImageRef(url = "https://image.test/cover.jpg", localPath = null, mime = "image/jpeg")
-        val chapter = post("chapter", SourceKey.HITOMI, listOf(cover)).copy(mediaCount = 3)
+        val chapter = post("chapter", SourceKey.HITOMI, emptyList()).copy(full = null, galleryLengthUnknown = true, preview = cover)
         val owner = testViewerOwner(SavedStateHandle(), scopeOverride = this, postResolver = singlePostResolver { _, _ -> awaitCancellation() })
         owner.replaceSession(session("reading", listOf(chapter)).copy(series = ViewerSeries.Reading(GalleryReadingMode.VERTICAL)))
         runCurrent()
