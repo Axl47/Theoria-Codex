@@ -201,8 +201,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Room ([persistence.md](persistence.md)) holds series, entries, shelves and memberships: unlisted rows, each entry's
   position (a page, or milliseconds for an episode) and in-page offset, season labels, preferred groups, check and
   attempt times.
-- No-backup files hold extension choices, repos and health, per-source preferences, installed APKs, the image key, the
-  download queue and its owed removals; offline copies and partial episodes stay out of backups too.
+- No-backup files hold extension choices and source names, repos and health, per-source preferences, installed APKs,
+  the image key, the download queue and its owed removals; offline copies and partial episodes stay out of backups too.
 - Profile backups carry kept series with their entries, the shelves and the repos, never check times, the queue or
   offline files.
 - `NewPostMarks` keep check evidence and baselines with each follow and saved search.

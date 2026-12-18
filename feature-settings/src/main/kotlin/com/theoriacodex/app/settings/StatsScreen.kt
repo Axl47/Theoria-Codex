@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.theoriacodex.app.media.MediaRequestFactory
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.statistics.CodexPostStatistic
 import com.theoriacodex.app.statistics.CodexStatisticsSummary
@@ -504,7 +505,8 @@ internal fun rememberStatsPostThumbnail(key: String, retainedPath: String?, load
     }
     return remember(retainedPath, loaded, context) {
         retainedPath?.let(::File) ?: loaded?.let { post ->
-            post.preview.localPath?.let(::File) ?: post.preview.url?.let {
+            val still = post.stillPreview
+            still.localPath?.let(::File) ?: still.url?.let {
                 MediaRequestFactory.imageRequest(context, it, post.id.source, crossfade = false, staticAnimatedWebPFrame = true)
             }
         }

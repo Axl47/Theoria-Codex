@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.codex.CODEX_READ_FAILED
 import com.theoriacodex.app.recommend.CodexLaneSeed
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -74,13 +75,26 @@ class CodexLaneLauncherTest {
     }
 
     @Test
-    fun `a failed read takes the not-enough-tags path instead of escaping`() {
+    fun `a Codex that could not be read says so instead of blaming its tags (ADR 0296)`() {
         failStoredRead = true
         launcher.launch(request("codex"))
         scope.runCurrent()
 
-        assertEquals(listOf("Not enough tags to match"), toasts)
+        assertEquals(listOf(CODEX_READ_FAILED), toasts)
         assertEquals(0, showed)
+    }
+
+    @Test
+    fun `a read that fails after the profile switched says nothing`() {
+        failStoredRead = true
+        gates["codex"] = CompletableDeferred()
+        launcher.launch(request("codex"))
+        scope.runCurrent()
+        profile = "other"
+        gates.getValue("codex").complete(Unit)
+        scope.runCurrent()
+
+        assertEquals(emptyList<String>(), toasts)
     }
 
     @Test

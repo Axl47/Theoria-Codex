@@ -243,7 +243,7 @@ class PostDownloadQueueTest {
         val batchId = requireNotNull(queue.submit("Existing", listOf(request(1))))
         runCurrent()
         val batch = queue.batches.value.single()
-        assertEquals(1, batch.existingCount)
+        assertEquals(PostDownloadStatus.ALREADY_EXISTS, batch.items.single().status)
         assertEquals(0, batch.failedCount)
         assertFalse(batch.active)
         queue.retryFailed(batchId)

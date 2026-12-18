@@ -48,7 +48,7 @@ class SearchFooterMessageTest {
 
     @Test
     fun `a failed request or source is not the end`() {
-        val error = SearchErrorUiState("Gelbooru returned malformed JSON", SearchRequestKind.PAGE, retryable = true)
+        val error = SearchErrorUiState("Gelbooru returned malformed JSON", SearchRequestKind.PAGE)
         assertNull(footer(ended.copy(content = ended.content.copy(error = error))))
         val failedSource = SourceRunStatus(SourceKey.RULE34XXX, SourceRunState.FAILED)
         assertNull(footer(ended.copy(content = ended.content.copy(statuses = ended.content.statuses + failedSource))))

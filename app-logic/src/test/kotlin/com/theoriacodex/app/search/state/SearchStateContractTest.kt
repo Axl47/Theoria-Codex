@@ -193,14 +193,14 @@ class SearchStateContractTest {
     @Test
     fun `opening a result closes an open scroll request and a missing result leaves it open (ADR 0081)`() {
         val shown = post("shown")
-        val pending = SearchRestorationUiState.Restored(false, SearchScrollState(22, 17), 1L, resetToTop = true)
+        val pending = SearchRestorationUiState.Restored(SearchScrollState(22, 17), 1L, resetToTop = true)
         val state = SearchUiState(restoration = pending)
 
         val opened = SearchStateReducer.reduce(state, SearchAction.OpenResult(shown.id, listOf(shown), 0))
         val missing = SearchStateReducer.reduce(state, SearchAction.OpenResult(post("gone").id, listOf(shown), 0))
 
         assertTrue(opened.effects.single() is SearchEffect.OpenViewer)
-        assertEquals(SearchRestorationUiState.Restored(false, null, 1L), opened.state.restoration)
+        assertEquals(SearchRestorationUiState.Restored(null, 1L), opened.state.restoration)
         assertEquals(pending, missing.state.restoration)
     }
 
@@ -216,26 +216,24 @@ class SearchStateContractTest {
         val restored = SearchStateReducer.reduce(
             restoring,
             SearchStateChange.RestorationCompleted(
-                restoredQuery = true,
                 scrollState = SearchScrollState(2, 8),
             ),
         ).state
         val failed = SearchStateReducer.reduce(
             restored,
-            SearchStateChange.RestorationFailed("restore failed"),
+            SearchStateChange.RestorationFailed,
         ).state
 
         assertEquals(SearchRestorationUiState.Restoring, restoring.restoration)
         assertEquals(
             SearchRestorationUiState.Restored(
-                restoredQuery = true,
                 scrollState = SearchScrollState(2, 8),
                 scrollRequestId = 1L,
             ),
             restored.restoration,
         )
 
-        assertEquals(SearchRestorationUiState.Failed("restore failed"), failed.restoration)
+        assertEquals(SearchRestorationUiState.Failed, failed.restoration)
         assertEquals(listOf(result), failed.content.results)
     }
 
@@ -243,7 +241,6 @@ class SearchStateContractTest {
     fun `scroll restoration is one shot and stale acknowledgements cannot clear reentry requests`() {
         val restored = SearchUiState(
             restoration = SearchRestorationUiState.Restored(
-                restoredQuery = true,
                 scrollState = SearchScrollState(2, 8),
                 scrollRequestId = 1L,
             ),
@@ -267,7 +264,6 @@ class SearchStateContractTest {
 
         assertEquals(
             SearchRestorationUiState.Restored(
-                restoredQuery = true,
                 scrollState = null,
                 scrollRequestId = 1L,
             ),
@@ -275,7 +271,6 @@ class SearchStateContractTest {
         )
         assertEquals(
             SearchRestorationUiState.Restored(
-                restoredQuery = true,
                 scrollState = SearchScrollState(7, 24),
                 scrollRequestId = 2L,
             ),
@@ -284,7 +279,6 @@ class SearchStateContractTest {
         assertSame(reentered, staleAcknowledgement)
         assertEquals(
             SearchRestorationUiState.Restored(
-                restoredQuery = true,
                 scrollState = null,
                 scrollRequestId = 2L,
             ),
@@ -296,7 +290,6 @@ class SearchStateContractTest {
     fun `a keep-live request never replaces a pending move but an explicit move does (ADR 0081)`() {
         val pending = SearchUiState(
             restoration = SearchRestorationUiState.Restored(
-                restoredQuery = true,
                 scrollState = SearchScrollState(2, 8),
                 scrollRequestId = 1L,
             ),
@@ -314,7 +307,6 @@ class SearchStateContractTest {
         assertSame(pending, keptLive)
         assertEquals(
             SearchRestorationUiState.Restored(
-                restoredQuery = true,
                 scrollState = SearchScrollState(7, 24),
                 scrollRequestId = 2L,
             ),

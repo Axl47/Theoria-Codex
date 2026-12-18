@@ -130,7 +130,7 @@ class ViewerGifIdleTimeoutTest {
             val count = minOf(length.toLong(), view.contiguousPrefix - position, bytes.size - position).toInt()
             if (count <= 0) 0 else bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count).let { count }
         },
-        awaitFile = { complete.await() },
+        awaitFile = { complete.await().asCompleteViewerGif() },
         idleTimeoutMs = IDLE_MS,
         io = dispatcher,
         clock = { 0L },

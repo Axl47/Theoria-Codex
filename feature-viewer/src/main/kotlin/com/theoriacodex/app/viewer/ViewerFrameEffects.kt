@@ -67,6 +67,8 @@ internal fun rememberViewerSwipe(
     val series = frame.uiState.series
     fun cardPage(index: Int): Int? = pages.getOrNull(index)?.takeIf { config.hasChapterCard(it, series) }?.media?.size
     val onCard = screen.showsChapterCard(frame)
+    fun unitsAt(index: Int): ViewerUnits = posts.getOrNull(index)?.let { screen.mediaPagers[it.id]?.units }
+        ?: unitsOf(pages.getOrNull(index))
     val swipeContext = ViewerSwipeContext(
         postPager = postPagerState,
         selection = ViewerHorizontalSwipeTarget(
@@ -75,7 +77,7 @@ internal fun rememberViewerSwipe(
         mediaPager = { index -> posts.getOrNull(index)?.let { screen.mediaPagers[it.id] } },
         postIdAt = { index -> posts.getOrNull(index)?.id },
         postIndexOf = { id -> posts.indexOfFirst { it.id == id } },
-        target = { origin, direction -> swipeTargetFrom(origin, direction, pages, posts.size, config, frame.uiState.series) },
+        target = { origin, direction -> swipeTargetFrom(origin, direction, pages, posts.size, unitsAt(origin.postIndex), config, frame.uiState.series) },
         swipeSign = { index -> if (config.readingModeOf(pages.getOrNull(index), frame.uiState.series).reversed) -1f else 1f },
         prepareDestination = { target ->
             posts.getOrNull(target.postIndex)?.let { screen.pendingMediaJumpByPost[it.id] = target.mediaIndex }
@@ -111,33 +113,6 @@ internal fun rememberViewerSwipe(
         if (!hasCard || !screen.showsChapterCard(frame)) screen.chapterCard = null
     }
     return swipe
-}
-
-private fun swipeTargetFrom(
-    origin: ViewerHorizontalSwipeTarget,
-    direction: ViewerHorizontalSwipeDirection,
-    pages: List<ViewerPageState>,
-    postCount: Int,
-    config: ViewerScreenConfig,
-    series: ViewerSeries?,
-): ViewerHorizontalSwipeTarget? {
-    val page = pages.getOrNull(origin.postIndex) ?: return null
-    val back = direction != ViewerHorizontalSwipeDirection.Next
-    val neighbor = pages.getOrNull(origin.postIndex + if (back) -1 else 1)
-    val vertical = config.readingModeOf(page, series) == GalleryReadingMode.VERTICAL
-    val card = if (config.hasChapterCard(page, series)) 1 else 0
-    return viewerHorizontalSwipeTarget(
-        currentPostIndex = origin.postIndex,
-        currentMediaIndex = if (vertical) 0 else origin.mediaIndex,
-        currentMediaCount = if (vertical) 1 else page.media.size + card,
-        postCount = postCount,
-        targetPostMediaCount = neighbor?.media?.size ?: 0,
-        direction = direction,
-        galleryMediaPending = !vertical && page.hasPendingGalleryMedia(),
-        targetMediaIndex = neighbor?.let {
-            if (back && config.hasChapterCard(it, series)) it.media.size else config.entryMediaIndex(it, series, back)
-        } ?: 0,
-    )
 }
 
 @Composable

@@ -108,7 +108,7 @@ class ExtensionRegistry(
                     .forEach { off.putIfAbsent(it, SourceOff(extension.label)) }
             }
         }
-        SourceAvailability(on, off)
+        SourceAvailability(on, off, choices.sourceNames())
     }
 
     suspend fun source(key: SourceKey, searchAll: Boolean = true): SeriesSource? {
@@ -242,6 +242,7 @@ class ExtensionRegistry(
         val on = LinkedHashMap<String, List<HostedSource>>()
         val learned = HashMap<String, String>()
         val disabledLearned = HashMap<String, String>()
+        val named = HashMap<String, String>()
         loaded.keys.retainAll(onDevice.toSet())
         val listed = try {
             val mapped = onDevice.map { extension ->
@@ -264,6 +265,7 @@ class ExtensionRegistry(
                 } else {
                     return@map listing
                 }
+                code.sources.forEach { source -> source.name.trim().takeIf { it.isNotEmpty() }?.let { named.putIfAbsent(source.key.id, it) } }
                 val languages = code.sources.map { it.language }.distinct()
                 val chosen = choices.languagesFor(extension.packageName, languages, device)
                 val activeSources = code.sources.filter { it.language in chosen && taken.add(it.key) }
@@ -275,7 +277,7 @@ class ExtensionRegistry(
             if (all) addDisabledFallbacks(learned, disabledLearned, on)
             mapped
         } finally {
-            persistLearnedOwners(learned, choices.owners)
+            persistLearned(learned, named, choices)
         }
         active = on
         val sources = on.values.flatten()
@@ -294,11 +296,12 @@ class ExtensionRegistry(
         disabledLearned.forEach { (id, owner) -> if (id !in activeIds) learned.putIfAbsent(id, owner) }
     }
 
-    private suspend fun persistLearnedOwners(learned: Map<String, String>, existing: Map<String, String>) {
-        val updates = learned.filter { (id, owner) -> existing[id] != owner }
-        if (updates.isEmpty()) return
+    private suspend fun persistLearned(learned: Map<String, String>, named: Map<String, String>, existing: ExtensionChoices) {
+        val owners = learned.filter { (id, owner) -> existing.owners[id] != owner }
+        val names = named.filter { (id, name) -> name.isNotEmpty() && existing.names[id] != name }
+        if (owners.isEmpty() && names.isEmpty()) return
         withContext(NonCancellable) {
-            runCatchingPreservingCancellation { choices.update { it.copy(owners = it.owners + updates) } }
+            runCatchingPreservingCancellation { choices.update { it.copy(owners = it.owners + owners, names = it.names + names) } }
                 .onFailure { Diagnostics.report(LOG_AREA, "Which extension offers each source could not be kept", it) }
         }
     }
