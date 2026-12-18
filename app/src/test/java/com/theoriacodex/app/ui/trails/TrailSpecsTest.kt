@@ -79,7 +79,7 @@ class TrailSpecsTest {
     @Test
     fun `a tag trail keeps its level's media, dates and same-place exclusions`() {
         val dates = DateRange.Between(1L, 2L)
-        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("cat"), listOf("comic", "dog"), SortMode.TOP, dates, null)
+        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("cat"), listOf("comic", "dog"), SortMode.TOP, dates)
             .copy(media = MediaFilter.ANIMATED)
 
         val fork = trailTagQuery("dog", SourceKey.DANBOORU, level)
