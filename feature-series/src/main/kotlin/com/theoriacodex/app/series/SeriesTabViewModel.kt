@@ -175,7 +175,7 @@ class SeriesTabViewModel(
     downloads: Flow<Map<SeriesId, Int>> = flowOf(emptyMap()),
     private val download: (suspend (SeriesId, DownloadChoice) -> Unit)? = null,
     val shelves: SeriesShelfRepository = NoSeriesShelves,
-    private val handover: SourceResultsHandover = SourceResultsHandover(),
+    private val handover: SourceResultsHandover? = null,
     private val checkFollowed: suspend (only: Set<SeriesId>?, onProgress: (CheckProgress) -> Unit) -> FollowedCheck,
 ) : ViewModel() {
     private var finishedShown: Job? = null
@@ -351,7 +351,7 @@ class SeriesTabViewModel(
     fun openSource(key: SourceKey, opened: (SourceKey, String) -> Unit) {
         val query = fields.value.searchQuery
         val shown = searchListings.value[key]?.state?.value?.takeIf { (it.kind as? BrowseKind.Filtered)?.text == query }
-        (shown?.listing as? SeriesListing.Loaded)?.let { handover.hand(key, query, it) }
+        handover?.hand(key, query, shown?.listing as? SeriesListing.Loaded)
         opened(key, query)
     }
 

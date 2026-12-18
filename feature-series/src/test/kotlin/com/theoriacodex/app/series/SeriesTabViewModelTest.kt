@@ -538,6 +538,11 @@ class SeriesTabViewModelTest {
         advanceUntilIdle()
         assertEquals(3, source.searchedWith.size)
         assertEquals(null, handover.take(source.key, "reincarnation"))
+
+        viewModel.openSource(source.key) { _, _ -> }
+        viewModel.search("tower")
+        viewModel.openSource(source.key) { _, _ -> }
+        assertEquals(null, handover.take(source.key, "reincarnation"))
     }
 
     private fun TestScope.searchFor(viewModel: SeriesTabViewModel, text: String) {

@@ -6,8 +6,8 @@ class SourceResultsHandover {
     private var held: Held? = null
 
     @Synchronized
-    internal fun hand(key: SourceKey, query: String, listing: SeriesListing.Loaded) {
-        held = Held(key, query, listing.copy(loadingMore = false, moreFailed = false))
+    internal fun hand(key: SourceKey, query: String, listing: SeriesListing.Loaded?) {
+        held = listing?.let { Held(key, query, it.copy(loadingMore = false, moreFailed = false)) }
     }
 
     @Synchronized
