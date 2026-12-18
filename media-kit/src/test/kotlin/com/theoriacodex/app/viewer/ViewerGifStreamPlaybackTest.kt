@@ -10,7 +10,6 @@ import com.theoriacodex.app.diagnostics.MediaStreamRejection
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.diagnostics.MediaTimingLog
 import com.theoriacodex.app.diagnostics.MediaTraceWriter
-import com.theoriacodex.app.media.findTinyGifFrameDelays
 import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
 import com.theoriacodex.app.media.admission.AdmissionRole
@@ -285,7 +284,7 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a streamed GIF leaves its spool file as downloaded, and only the complete-file decoder reads it with tiny delays rewritten (ADR 0238)`() {
+    fun `neither a streamed GIF nor the complete-file decoder rewrites the spool file, even with tiny delays (ADR 0238)`() {
         val frames = List(3) { index -> FixtureFrame(0, 0, 4, 2, ByteArray(8) { index.toByte() }, delayCentiseconds = 0) }
         val tiny = FixtureGif(4, 2, frames, globalPalette = intArrayOf(0xFF0000, 0x00FF00, 0x0000FF, 0)).encode()
         playback(tiny, holdAt = Long.MAX_VALUE) { _, lease ->
@@ -302,9 +301,8 @@ class ViewerGifStreamPlaybackTest {
             until { (shown.lastOrNull()?.timeline?.value?.frames?.frameCount ?: 0) >= 2 }
             assertNull(checkNotNull(shown.last()).decodeFrame(1))
 
-            val offered = checkNotNull(load.await()).value
-            val input = GifInput { position, buffer, offset, length -> offered.copyInto(buffer, offset, position.toInt(), position.toInt() + length); length }
-            assertEquals(emptyList<Long>(), findTinyGifFrameDelays(input, offered.size.toLong()))
+            assertArrayEquals(corrupt, checkNotNull(load.await()).value)
+            assertArrayEquals(corrupt, lease.awaitComplete().readBytes())
         }
     }
 

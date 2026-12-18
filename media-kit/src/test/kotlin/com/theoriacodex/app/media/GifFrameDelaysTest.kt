@@ -1,5 +1,9 @@
 package com.theoriacodex.app.media
 
+import com.theoriacodex.app.media.gif.FixtureFrame
+import com.theoriacodex.app.media.gif.FixtureGif
+import com.theoriacodex.app.media.gif.GifBlockWalker
+import com.theoriacodex.app.media.gif.GifToken
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -29,6 +33,23 @@ class GifFrameDelaysTest {
         val expected = fixture.bytes.copyOf().also { bytes -> fixture.tinyDelayOffsets.forEach { bytes[it] = 10 } }
         assertArrayEquals(expected, file.readBytes())
         assertEquals(listOf(10, 10, 2, 10), delaysOf(file))
+    }
+
+    @Test
+    fun `Movie's input gives every frame the time the streamed timeline gives it (ADR 0238)`() {
+        val frames = listOf(20 to true, 0 to true, 0 to false, 1 to true, 0 to false).map { (delay, controlled) ->
+            FixtureFrame(0, 0, 2, 2, ByteArray(4), delayCentiseconds = delay, graphicControl = controlled)
+        }
+        val source = FixtureGif(2, 2, frames, globalPalette = intArrayOf(0x00FF00, 0xFF0000)).encode()
+
+        assertEquals(listOf(20, 10, 10, 10, 10), declaredDelays(gifBytesForMovie(source)))
+    }
+
+    @Test
+    fun `Movie's input is the file itself when every frame already has an honoured delay (ADR 0238)`() {
+        val source = tinyDelayGif(delays = listOf(5, 7)).bytes
+
+        assertArrayEquals(source.copyOf(), gifBytesForMovie(source))
     }
 
     @Test
@@ -131,6 +152,25 @@ class GifFrameDelaysTest {
         assertEquals(listOf(true, true), results)
         assertEquals(1, patches.get())
         assertEquals(listOf(10, 10, 2, 10), delaysOf(file))
+    }
+
+    private fun declaredDelays(bytes: ByteArray): List<Int?> {
+        val walker = GifBlockWalker { position, buffer, offset, length ->
+            val count = minOf(length, bytes.size - position.toInt())
+            bytes.copyInto(buffer, offset, position.toInt(), position.toInt() + count)
+            count
+        }
+        val delays = mutableListOf<Int?>()
+        var delay: Int? = null
+        while (true) {
+            when (walker.next(bytes.size.toLong())) {
+                GifToken.GRAPHIC_CONTROL -> delay = walker.delayCentiseconds
+                GifToken.IMAGE_END -> delays.add(delay).also { delay = null }
+                GifToken.TRAILER -> return delays
+                GifToken.NEED_DATA -> error("The GIF ends before its trailer")
+                else -> Unit
+            }
+        }
     }
 
     private fun delaysOf(file: File): List<Int> {

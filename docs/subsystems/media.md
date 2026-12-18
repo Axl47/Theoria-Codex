@@ -231,7 +231,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - `app-logic/src/main/kotlin/com/theoriacodex/app/media/`: `mediaKind`, `withVideoQuality`, `feedPreviewLocation`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/spool/`: `MediaSpool.open`, `MediaSpool.clear`,
   `MediaSpool.discard`, `SpoolLease`, `SpoolState`, `SpoolView`, `SpoolTransfer`, `SpoolEntry.finish`, `spoolEvictions`,
-  `SpoolGifFetcher`, `awaitPreparedGif`, `prepareGif`, `SPOOL_STALL_MS`
+  `SpoolGifFetcher`, `awaitPreparedGif`, `SPOOL_STALL_MS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/admission/`: `MediaAdmission`, `MediaAdmission.shared`,
   `MediaAdmission.demand`, `AdmissionTransfer`, `AdmissionRole`, `MEDIA_ADMISSION_TURNS`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/gif/`: `StreamingGifDecoder`, `KotlinGifDecoder`,
