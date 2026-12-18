@@ -79,6 +79,7 @@ class PixivUgoiraClient constructor(
     private val admission: MediaAdmission = MediaAdmission.shared,
     retiredArchiveDirectory: File? = null,
     archiveCacheMaxFiles: Int = UGOIRA_ARCHIVE_CACHE_MAX_FILES,
+    private val completeTimeoutMs: Long = UGOIRA_COMPLETE_TIMEOUT_MS,
 ) {
     private val transport = PixivUgoiraTransport(downloadClient, tokenCoordinator)
     private val cacheLock = Any()
@@ -163,7 +164,7 @@ class PixivUgoiraClient constructor(
         try {
             val budgeted = PixivUgoiraTransport(downloadClient.newBuilder().addNetworkInterceptor(budget.interceptor).build(), tokenCoordinator)
             withTimeoutOrNull(operationTimeoutMs) { budgeted.downloadZipWithRetry(metadata.zipUrl, temporary) }
-                ?: throw IOException("Pixiv animation download timed out")
+                ?: throw AnimationDownloadTimedOut()
             if (temporary.length() > budget.maxBytes) throw UgoiraArchiveTooLarge()
             return try {
                 sampleUgoiraFrames(temporary, metadata.frames, count, sizePx, verify = true)
@@ -297,8 +298,8 @@ class PixivUgoiraClient constructor(
         runInterruptible(Dispatchers.IO) { validateUgoiraArchive(archive, frames) { context.ensureActive() } }
     }
 
-    private suspend fun <T> withCompleteDeadline(block: suspend () -> T): T =
-        withTimeoutOrNull(UGOIRA_COMPLETE_TIMEOUT_MS) { block() } ?: throw IOException("Pixiv animation download timed out")
+    private suspend fun <T> withCompleteDeadline(timeoutMs: Long = completeTimeoutMs, block: suspend () -> T): T =
+        withTimeoutOrNull(timeoutMs) { block() } ?: throw AnimationDownloadTimedOut()
 
     suspend fun clearDisposableCache(): Boolean = withContext(Dispatchers.IO) {
         releaseMemoryCaches()
@@ -373,8 +374,12 @@ class PixivUgoiraClient constructor(
     private fun openCompleteArchive(file: File, frames: List<UgoiraFrameSpec>): CompleteUgoiraFrames =
         ZipFileUgoiraFrames(openCheckedUgoiraZip(file, frames), verify = true)
 
-    private suspend fun <T> SpoolLease.discardingDamage(block: suspend (File) -> T): T {
-        val file = awaitComplete()
+    private suspend fun <T> SpoolLease.discardingDamage(waitUntilNanos: Long? = null, block: suspend (File) -> T): T {
+        val file = waitUntilNanos?.let { until ->
+            val remainingMs = (until - System.nanoTime()) / 1_000_000L
+            if (remainingMs <= 0L) throw AnimationDownloadTimedOut()
+            withCompleteDeadline(remainingMs) { awaitComplete() }
+        } ?: awaitComplete()
         return try {
             block(file)
         } catch (damaged: UgoiraArchiveDamaged) {
@@ -476,14 +481,13 @@ class PixivUgoiraClient constructor(
         val destination = AnimationExportDestination(context)
         marker?.let { destination.findCompleted(it)?.let { uri -> return@withContext uri } }
         val fileName = ugoiraMp4FileName(postId = postId, title = title)
-        suspend fun save(archive: File, frames: List<UgoiraFrameSpec>): Uri {
-            checkContents(archive, frames)
-            return saveUgoiraMp4(destination, fileName, marker, archive, frames, encode)
-        }
+        suspend fun save(archive: File, frames: List<UgoiraFrameSpec>): Uri =
+            saveUgoiraMp4(destination, fileName, marker, archive, frames, encode)
         offlineArchive(postId)?.let { (file, frames) -> return@withContext save(file, frames) }
         retryingDamagedCache {
+            val waitUntilNanos = System.nanoTime() + completeTimeoutMs * 1_000_000L
             withArchive(postId, MutableStateFlow(AdmissionRole.ACTIVE)) { lease, frames ->
-                lease.discardingDamage { save(it, frames) }
+                lease.discardingDamage(waitUntilNanos) { save(it, frames) }
             }
         }
     }
@@ -539,11 +543,13 @@ private class SharedUgoiraLoad(
 )
 
 private const val UGOIRA_ARCHIVE_CACHE_MAX_FILES = 128
-private const val UGOIRA_COMPLETE_TIMEOUT_MS = 120_000L
+internal const val UGOIRA_COMPLETE_TIMEOUT_MS = 120_000L
 internal const val UGOIRA_DECODED_CACHE_MAX_BYTES = 96L * 1024L * 1024L
 internal const val UGOIRA_ARCHIVE_CACHE_MAX_BYTES = 512L * 1024L * 1024L
 
 private class InvalidUgoiraArchive : UnreadableMedia("Pixiv ugoira archive is invalid")
+
+internal class AnimationDownloadTimedOut : IOException("Pixiv animation download timed out")
 
 private class CachedArchiveInvalid(cause: IOException) : IOException(cause.message, cause)
 
