@@ -18,12 +18,12 @@ taken through a different decoder or size can differ by more bits than the same-
 An image arrives only through `SEND` with an `image/*` type, through the system photo picker, or as a page or frame grabbed by Look up in a series chapter's or episode's info sheet. `MainActivity`'s
 `IncomingDeliveries` takes it before the link and Codex-import routes and offers it to `IncomingImages`, so it is
 never classified as a link or an import and never stored in saved state: a lookup that the process outlives is
-dropped rather than replayed. A fresh share leaves the Activity's intent as soon as it is offered, and a share the
+dropped rather than replayed. A fresh share leaves the Activity's intent before it is offered, and a share the
 system redelivers to a restored Activity leaves it during restoration, because AndroidX hands the intent's extras to
 every Activity-scoped ViewModel created afterwards as its saved state's starting values. An `image/*` share without a picture goes nowhere.
 
 The latest delivery wins across both routes, as a second link already replaced a first. An image clears a link or
-Codex file still waiting in the activity, withdraws one the shell has accepted but not opened as soon as it arrives,
+Codex file still waiting in the activity, withdraws, as soon as it arrives, one the shell has accepted but not yet opened,
 even while the app is locked or the link is still opening (never a Pixiv sign-in under way), and withdraws a Codex
 file still being read or awaiting confirmation; a running import is never
 withdrawn. A link or Codex file replaces a waiting image and closes an open lookup sheet (`ImageLookupRequest.Close`),
@@ -57,7 +57,7 @@ not competing for the screen. A newer link or Codex file replaces an accepted on
 cancels a link still opening. The shell takes a newer link or file over only when it next runs, so an older link
 already opening in a stopped app can still finish first (#805). A file arriving
 while an import is running is dropped. A Pixiv sign-in waiting for credential recovery is never withdrawn, because it
-shows nothing. Locking closes an open lookup.
+shows nothing. A link handed back after adding a Custom Site is held outside all five and still opens. Locking closes an open lookup.
 Holding the shared picture in code that has a network client or image loader would need this
 record revisited. Moving the lookup into a module with no network dependency would make the boundary a compile-time one;
 it was not needed for this feature.
