@@ -88,7 +88,7 @@ class InStreamSubtitleDelayTest {
     }
 
     @Test
-    fun `subtitle loaders under a negative delay are paced in playback time, so they load ahead of the video (ADR 0224)`() {
+    fun `subtitle loaders are paced in playback time only under a negative delay, and load first when they trail the video (ADR 0224)`() {
         val clock = SubtitleDelayClock()
         val video = FakeLoader(nextLoadUs = 6_000_000L, busy = true)
         val text = FakeLoader(nextLoadUs = 8_000_000L)
