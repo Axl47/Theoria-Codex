@@ -195,7 +195,7 @@ fun ScrollChromeTopEffect(scrollable: ScrollableState) {
 }
 
 @Composable
-internal fun ScrollChromeTopEffect(chrome: ScrollChromeState, scrollable: ScrollableState) {
+private fun ScrollChromeTopEffect(chrome: ScrollChromeState, scrollable: ScrollableState) {
     DisposableEffect(chrome, scrollable) {
         chrome.listAtStart = { !scrollable.canScrollBackward }
         chrome.listAtEnd = { !scrollable.canScrollForward }

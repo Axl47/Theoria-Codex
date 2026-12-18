@@ -41,3 +41,5 @@ the series page. A second leading item would have to go through the same offset.
 ## Guarded by
 
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/AccountCreatorScreenTest.kt`: `the account header, bio and tabs scroll away with the grid (ADR 0323)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/AccountCreatorScreenTest.kt`: `the bar hides on scroll down and returns when the feed turns empty (ADR 0323)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/AccountCreatorScreenTest.kt`: `a tag chip that found no posts stays marked after the header scrolls away and back (ADR 0323)`
