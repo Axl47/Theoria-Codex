@@ -98,8 +98,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   loads no extension, and an image loads only its source's recorded owner. A page no longer held is rebuilt from its
   tag through the source's own image request. [0059](../adr/0059-extension-image-tags.md)
 - Media addresses and streams expire within minutes, so they are never stored: they are asked for at each open and
-  when a download fetch starts. [0007](../adr/0007-series-sources-and-extensions.md)
-  [0027](../adr/0027-series-download-queue.md)
+  when a download fetch starts. [0007](../adr/0007-series-sources-and-extensions.md) [0027](../adr/0027-series-download-queue.md)
 - Every stream server is asked at once, within `SERVER_LIMIT_MS` each and `LIST_LIMIT_MS` for the list, and
   downloads resolve through the same lookup as playback. [0055](../adr/0055-aniyomi-stream-resolution.md)
 - Only the extension's details decide whether an anime has seasons. A seasonal episode's address is its season's,
