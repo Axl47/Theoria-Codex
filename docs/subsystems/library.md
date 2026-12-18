@@ -33,8 +33,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 
 1. Each time the app comes to the foreground, `NewPostsCheckEffect` checks the follows and saved searches whose last
    check is stale, stamping each as attempted when its request starts (`claimCheck`, `SavedSearchNewPostsChecker`).
-2. The check stores each one's latest ids beside those already seen (`NewPostMarks`); a first check sets the baseline, leaving a
-   follow's posts dated after the follow new.
+2. The check stores each one's latest and seen ids (`NewPostMarks`); a first check sets the baseline, but posts since a follow stay new.
 3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
    draw markers for posts still new.
 4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing the post (`markViewedNewPost`) or a triage
