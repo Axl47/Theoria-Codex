@@ -83,7 +83,7 @@ class ExtensionCatalogTest {
         client = client,
         kinds = listOf(MihonKind, AniyomiKind),
         packages = {
-            val private = folder.listFiles { file -> file.extension == "apk" }.orEmpty().mapNotNull { read(it, ExtensionOrigin.PRIVATE) }
+            val private = folder.listFiles { file -> file.isFile && file.extension == "apk" }.orEmpty().mapNotNull { read(it, ExtensionOrigin.PRIVATE) }
             private + system.filter { installed -> private.none { it.packageName == installed.packageName } }
         },
         read = { read(it) },
@@ -99,6 +99,21 @@ class ExtensionCatalogTest {
 
     private fun extension(name: String, signer: String, version: Long, apk: File = File("/data/app/$name/base.apk"), origin: ExtensionOrigin = ExtensionOrigin.PACKAGE) =
         ExtensionPackage(name, name, "16.$version", version, signer, apk, origin, AniyomiKind, listOf(".Source"), size = 1, modified = 1)
+
+    private fun droppingDownloads() = catalog(
+        OkHttpClient.Builder().addInterceptor { chain ->
+            val url = chain.request().url
+            var sent = false
+            val body = object : ForwardingSource(Buffer().write(site.getValue(url.toString()))) {
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    if (sent && url.encodedPath.endsWith(".apk")) throw IOException("Connection reset")
+                    return super.read(sink, byteCount).also { sent = true }
+                }
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("")
+                .body(body.buffer().asResponseBody("application/octet-stream".toMediaType(), -1)).build()
+        }.build(),
+    )
 
     private fun serve(vararg entries: Triple<String, Long, String>) {
         site["$repoUrl/repo.json"] = """{"meta":{"name":"Anime","website":"w","signingKeyFingerprint":"$key"}}""".encodeToByteArray()
@@ -440,6 +455,46 @@ class ExtensionCatalogTest {
 
         assertTrue(failure is IOException)
         assertTrue(File(folder, "new.apk").exists())
+    }
+
+    @Test
+    fun `a repo or an install the device could not save says so and leaves nothing half done (ADR 0319)`() = runTest {
+        serve(Triple("new", 2, "16"))
+        apk("new", key, 2)
+        store.full = true
+
+        assertEquals(mapOf(repoUrl to "Not saved. Try again."), catalog.add(listOf(NewExtensionRepo(repoUrl))))
+        assertEquals(emptyList<ExtensionRepo>(), store.choices.repos)
+
+        store.full = false
+        catalog.add(listOf(NewExtensionRepo(repoUrl)))
+        store.full = true
+
+        assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
+        assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
+        assertEquals(emptyMap<String, String>(), store.choices.trusted)
+
+        store.full = false
+        assertEquals("Couldn't reach it", droppingDownloads().install(repoUrl, "new"))
+        assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
+        assertEquals(emptyMap<String, String>(), store.choices.trusted)
+
+        folder.deleteRecursively()
+        folder.writeText("")
+
+        assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
+        assertEquals(emptyMap<String, String>(), store.choices.trusted)
+
+        folder.delete()
+        File(folder, "new.apk/in-the-way").apply { parentFile.mkdirs() }.writeText("")
+
+        assertEquals("Not saved. Try again.", catalog.install(repoUrl, "new"))
+        assertEquals(listOf("new.apk"), folder.list().orEmpty().toList())
+
+        File(folder, "new.apk").deleteRecursively()
+
+        assertNull(catalog.install(repoUrl, "new"))
+        assertEquals(mapOf("new" to key), store.choices.trusted)
     }
 
     @Test

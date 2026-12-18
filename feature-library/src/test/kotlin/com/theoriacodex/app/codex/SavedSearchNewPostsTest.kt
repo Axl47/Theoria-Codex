@@ -290,7 +290,7 @@ class SavedSearchNewPostsTest {
     private fun SavedSearchEntry.term() = search.query.includeTags.single()
 
     private fun SavedSearchEntry.searching(tag: String) =
-        copy(search = search.copy(query = Query(search.query.mode, listOf(tag), emptyList(), search.query.sort, null, null)))
+        copy(search = search.copy(query = Query(search.query.mode, listOf(tag), emptyList(), search.query.sort, null)))
 
     private suspend fun savedSearchWithTwoNew(): SavedSearchEntry {
         val saved = entry("a", 1)
@@ -303,6 +303,6 @@ class SavedSearchNewPostsTest {
     }
 
     private fun entry(id: String, savedAt: Long, sort: SortMode = SortMode.NEWEST) = SavedSearchEntry(id, id, RecentSearchEntry(
-        Query(QueryMode.Unified, listOf("tag"), emptyList(), sort, null, null), id, 1,
+        Query(QueryMode.Unified, listOf("tag"), emptyList(), sort, null), id, 1,
     ), savedAt)
 }

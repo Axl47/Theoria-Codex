@@ -2,6 +2,7 @@ package com.theoriacodex.app.di
 
 import com.theoriacodex.app.series.ChapterPictures
 import com.theoriacodex.app.series.NoSeriesShelves
+import com.theoriacodex.app.series.SourceResultsHandover
 import com.theoriacodex.app.series.observeExtensionAlerts
 import com.theoriacodex.data.repository.CheckProgress
 import com.theoriacodex.data.repository.FollowedCheck
@@ -46,6 +47,8 @@ class SeriesDependencies(
     val shelves: SeriesShelfRepository = NoSeriesShelves,
 ) {
     private val checking = Mutex()
+
+    val sourceResults = SourceResultsHandover()
 
     val extensionChanges: Flow<*> = merge(extensions.revision, repos.changes)
 

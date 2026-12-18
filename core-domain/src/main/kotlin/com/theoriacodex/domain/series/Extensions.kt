@@ -11,7 +11,16 @@ data class ExtensionChoices(
     val repos: List<ExtensionRepo> = emptyList(),
     val readingLanguages: Set<String> = emptySet(),
     val defaultsFrom: Map<String, Set<String>> = emptyMap(),
-)
+    val names: Map<String, String> = emptyMap(),
+) {
+    fun sourceNames(): Map<SourceKey, String> =
+        (owners.mapValues { (_, owner) -> owner.substringAfterLast(':').substringAfterLast('.') } + names)
+            .filterValues(String::isNotBlank)
+            .mapNotNull { (id, name) -> SourceKey.parse(id)?.let { it to name } }.toMap()
+
+    fun withNamesIfAbsent(learned: Map<SourceKey, String>): ExtensionChoices =
+        copy(names = learned.mapKeys { it.key.id }.filterValues(String::isNotBlank) + names)
+}
 
 interface ExtensionChoiceStore {
     suspend fun choices(): ExtensionChoices
@@ -38,7 +47,11 @@ data class ExtensionLanguage(val code: String, val on: Boolean)
 
 data class SourceOff(val extension: String, val language: String? = null, val extensionId: String? = null)
 
-data class SourceAvailability(val on: Set<SourceKey> = emptySet(), val off: Map<SourceKey, SourceOff> = emptyMap())
+data class SourceAvailability(
+    val on: Set<SourceKey> = emptySet(),
+    val off: Map<SourceKey, SourceOff> = emptyMap(),
+    val names: Map<SourceKey, String> = emptyMap(),
+)
 
 data class ExtensionSourceSettings(val sourceId: String, val sourceName: String, val language: String, val settings: List<ExtensionSetting>)
 

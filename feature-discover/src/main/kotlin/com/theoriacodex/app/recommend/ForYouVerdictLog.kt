@@ -1,6 +1,6 @@
 package com.theoriacodex.app.recommend
 
-import com.theoriacodex.app.media.postPreviewImageCandidate
+import com.theoriacodex.app.media.postStillImageCandidate
 import com.theoriacodex.app.triage.TriageDecision
 import com.theoriacodex.data.repository.ForYouVerdict
 import com.theoriacodex.data.repository.ForYouVerdictKind
@@ -36,7 +36,7 @@ internal class ForYouVerdictLog(
     fun record(decision: TriageDecision, profileId: String) {
         val kind = decision.verdictKind() ?: return
         val post = decision.post
-        val verdict = ForYouVerdict(profileId, post.id, kind, clock(), postPreviewImageCandidate(post)?.url)
+        val verdict = ForYouVerdict(profileId, post.id, kind, clock(), postStillImageCandidate(post)?.url)
         logged[decision] = verdict
         write { record(verdict) }
     }

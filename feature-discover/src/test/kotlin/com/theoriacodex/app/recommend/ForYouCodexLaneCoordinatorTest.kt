@@ -4,22 +4,15 @@ import com.theoriacodex.app.search.NoOpTagSuggestionStore
 import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
-import com.theoriacodex.domain.adapter.Page
-import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
-import com.theoriacodex.domain.adapter.TagSuggestion
-import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class ForYouCodexLaneCoordinatorTest {
     private val source = SourceKey.GELBOORU
@@ -111,33 +104,5 @@ class ForYouCodexLaneCoordinatorTest {
     private fun request(service: ForYouCoordinator, settings: AppSettings = AppSettings()) =
         ForYouFeedRequest(settings, service.availableSources(settings), emptySet(), SortMode.NEWEST)
 
-    private fun registry(): SourceAdapterRegistry {
-        val adapters = mapOf(source to Adapter(source))
-        val orchestrator = UnifiedSearchOrchestrator(adapters, providerContext = EmptyCoroutineContext)
-        return object : SourceAdapterRegistry {
-            override fun availableSources(): Set<SourceKey> = adapters.keys
-            override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adapters[sourceKey]
-            override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = orchestrator
-        }
-    }
-
-    private class Adapter(override val sourceKey: SourceKey) : SourceAdapter {
-        override val capabilities = SourceCapabilities(
-            supportsSortNewest = true,
-            supportsSortPopular = true,
-            supportsSortTop = true,
-            supportsSortRandom = true,
-            supportsExcludeTagsServerSide = true,
-            mediaLinksExpire = false,
-            listingOmitsPages = false,
-        )
-
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> = Page(items = emptyList(), nextPageToken = null)
-
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-
-        override suspend fun resolvePost(id: PostId): Post? = null
-    }
+    private fun registry(): SourceAdapterRegistry = FakeRegistry(FakeSourceAdapter(source))
 }

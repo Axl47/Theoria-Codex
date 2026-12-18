@@ -66,6 +66,6 @@ class RecentsEntryRemovalTest {
 
     private fun query(tag: String) = Query(
         mode = QueryMode.Source(SourceKey.PIXIV), includeTags = listOf(tag), excludeTags = emptyList(),
-        sort = SortMode.NEWEST, dateRange = null, minScore = null,
+        sort = SortMode.NEWEST, dateRange = null,
     )
 }

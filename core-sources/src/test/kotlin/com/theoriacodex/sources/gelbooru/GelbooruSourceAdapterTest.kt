@@ -275,7 +275,7 @@ class GelbooruSourceAdapterTest {
         adapter.search(sampleQuery().withIncludeTermGroups(emptyList()), pageToken = null)
         assertEquals("", httpClient.lastGet?.query?.get("tags"))
 
-        val sketchOnly = Query(QueryMode.Source(SourceKey.GELBOORU), emptyList<String>(), listOf("sketch"), SortMode.NEWEST, null, null)
+        val sketchOnly = Query(QueryMode.Source(SourceKey.GELBOORU), emptyList<String>(), listOf("sketch"), SortMode.NEWEST, null)
         adapter.search(sketchOnly, pageToken = null)
         assertEquals("-sketch sort:id:desc", httpClient.lastGet?.query?.get("tags"))
     }
@@ -517,7 +517,6 @@ class GelbooruSourceAdapterTest {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 
@@ -528,7 +527,6 @@ class GelbooruSourceAdapterTest {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 

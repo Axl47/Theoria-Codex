@@ -2,6 +2,7 @@ package com.theoriacodex.app.sourceauth
 
 import androidx.core.net.toUri
 import android.app.Application
+import android.net.Uri
 import com.theoriacodex.sources.credentials.PixivAuthTokens
 import com.theoriacodex.sources.credentials.SourceCredentialsProvider
 import com.theoriacodex.sources.http.SourceHttpClient
@@ -10,13 +11,18 @@ import com.theoriacodex.sources.pixiv.PixivAuthApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CopyableThrowable
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -181,6 +187,79 @@ class PixivPkceControllerTest {
     }
 
     @Test
+    fun `a sign-in outlives its caller, and a later caller joins it (ADR 0194)`() = runTest {
+        val exchangeStarted = CompletableDeferred<Unit>()
+        val releaseExchange = CompletableDeferred<Unit>()
+        val store = InMemoryPixivPkceSessionStore()
+        val http = RecordingTokenHttpClient(beforeResponse = {
+            exchangeStarted.complete(Unit)
+            releaseExchange.await()
+        })
+        val credentials = RecordingCredentialsProvider()
+        val controller = controller(store, http, credentials, signInScope = backgroundScope)
+        val callback = callback(requireNotNull(controller.startAuthorizationUri().getQueryParameter("state")))
+
+        val finished = launch { controller.completeSignIn(callback) }
+        exchangeStarted.await()
+        finished.cancelAndJoin()
+        val reopened = async(start = CoroutineStart.UNDISPATCHED) { controller.completeSignIn(callback) }
+        releaseExchange.complete(Unit)
+
+        assertTrue(reopened.await().isSuccess)
+        assertTrue("a success is remembered for a caller that arrives after it", controller.completeSignIn(callback).isSuccess)
+        assertEquals("access", credentials.savedPixivTokens?.accessToken)
+        assertEquals(1, http.postCalls)
+    }
+
+    @Test
+    fun aFailedSignInIsTriedAgainByTheNextCaller() = runTest {
+        val http = RecordingTokenHttpClient(statusCodes = ArrayDeque(listOf(503, 200)))
+        val controller = controller(InMemoryPixivPkceSessionStore(), http, RecordingCredentialsProvider(), signInScope = backgroundScope)
+        val callback = callback(requireNotNull(controller.startAuthorizationUri().getQueryParameter("state")))
+
+        assertTrue(controller.completeSignIn(callback).isFailure)
+        assertTrue(controller.completeSignIn(callback).isSuccess)
+        assertEquals(2, http.postCalls)
+    }
+
+    @Test
+    fun `whatever order callers arrive and leave and answers land, one exchange serves a callback until it fails (ADR 0194)`() = runTest {
+        val callbacks = listOf("first", "second").map { "theoriacodex://pixiv-auth/callback?code=$it".toUri() }
+        repeat(500) { seed ->
+            val random = Random(seed)
+            val answers = mutableListOf<CompletableDeferred<Result<Unit>>>()
+            val signIns = SharedSignIn(backgroundScope) { CompletableDeferred<Result<Unit>>().also(answers::add).await() }
+            val callers = mutableListOf<Pair<Deferred<Result<Unit>>, Int>>()
+            var latest: Pair<Uri, Int>? = null
+            fun outcome() = if (random.nextBoolean()) Result.success(Unit) else Result.failure(IllegalStateException("refused"))
+
+            repeat(random.nextInt(1, 16)) {
+                when (random.nextInt(3)) {
+                    0 -> {
+                        val callback = callbacks.random(random)
+                        val joins = latest?.let { (joined, exchange) ->
+                            joined == callback && (!answers[exchange].isCompleted || answers[exchange].getCompleted().isSuccess)
+                        } == true
+                        if (!joins) latest = callback to answers.size
+                        val exchange = requireNotNull(latest).second
+                        callers += async { signIns.join(callback).await() } to exchange
+                    }
+                    1 -> callers.randomOrNull(random)?.first?.cancel()
+                    else -> answers.filterNot { it.isCompleted }.randomOrNull(random)?.complete(outcome())
+                }
+                runCurrent()
+                assertEquals("seed $seed", latest?.second?.plus(1) ?: 0, answers.size)
+            }
+            answers.forEach { it.complete(outcome()) }
+            runCurrent()
+
+            callers.filterNot { (caller, _) -> caller.isCancelled }.forEach { (caller, exchange) ->
+                assertEquals("seed $seed", answers[exchange].getCompleted(), caller.getCompleted())
+            }
+        }
+    }
+
+    @Test
     fun competingControllersExchangeAndSaveTheOneShotSessionOnlyOnce() = runTest {
         val exchangeStarted = CompletableDeferred<Unit>()
         val releaseExchange = CompletableDeferred<Unit>()
@@ -245,6 +324,7 @@ class PixivPkceControllerTest {
         store: PixivPkceSessionStore,
         http: RecordingTokenHttpClient,
         credentials: SourceCredentialsProvider,
+        signInScope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined),
         clock: () -> Long = { BASE_TIME_MS },
     ): PixivPkceController {
         return PixivPkceController(
@@ -252,6 +332,7 @@ class PixivPkceControllerTest {
             credentialsProvider = credentials,
             sessionStore = store,
             clock = clock,
+            signInScope = signInScope,
         )
     }
 

@@ -35,7 +35,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
    extension's package (`watchPackages`) relists the device; a changed offer reloads the Series tab and Extensions page.
 3. The Series tab and page call sources through `ExtensionCalls.calling`; a refresh stores the entries it lists
    (`storeEntries`). Covers and pages are tagged addresses the app's media client answers through the source.
-   A genre on the series page opens that source's results above it, so Back returns there.
+   A genre on the series page, or a source in the tab's search, opens that source's results above it.
 4. Opening an entry builds a session over the stored entries (`SeriesReader.session`). Each open asks
    `SeriesReader.resolve` for fresh pages or streams, or reads the offline copy, and progress comes back through
    `SeriesReader.record`.
@@ -64,8 +64,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   listed file's package, signer, version and length. Only debug builds also load pushed APK files.
   [0063](../adr/0063-extension-repos-and-install.md) [0189](../adr/0189-extension-host-wiring.md)
 - Extension choices and settings, installed APKs, the image key and the download queue are never backed up or
-  transferred; of these, a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md) [0061](../adr/0061-extension-preferences-storage.md)
-  A change to them is written even if its page closes first; a failed write changes nothing and says "Change not saved". [0319](../adr/0319-extension-settings-writes.md)
+  transferred; a profile backup carries only the repos. [0189](../adr/0189-extension-host-wiring.md) [0061](../adr/0061-extension-preferences-storage.md) A change is written even if its page closes first; a failed one says "Change not saved", or "Not saved. Try again."
+  for a repo add or install, which may leave only a trust. [0319](../adr/0319-extension-settings-writes.md)
 - Saved reading languages set the defaults of extensions turned on afterwards; ones already on keep theirs, without being loaded. [0310](../adr/0310-saved-reading-languages.md)
 - Nothing loads at startup. A lookup loads only the source's recorded owner; only an unknown source, or one its
   owner no longer offers, loads every extension that is on, an image lookup never does, and the offer changes only
@@ -201,8 +201,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Room ([persistence.md](persistence.md)) holds series, entries, shelves and memberships: unlisted rows, each entry's
   position (a page, or milliseconds for an episode) and in-page offset, season labels, preferred groups, check and
   attempt times.
-- No-backup files hold extension choices, repos and health, per-source preferences, installed APKs, the image key, the
-  download queue and its owed removals; offline copies and partial episodes stay out of backups too.
+- No-backup files hold extension choices and source names, repos and health, per-source preferences, installed APKs,
+  the image key, the download queue and its owed removals; offline copies and partial episodes stay out of backups too.
 - Profile backups carry kept series with their entries, the shelves and the repos, never check times, the queue or
   offline files.
 - `NewPostMarks` keep check evidence and baselines with each follow and saved search.
@@ -225,7 +225,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   `extension-host/src/main/kotlin/uy/kohesive/injekt/`: `HttpSource`, `AnimeHttpSource`, `CloudflareInterceptor`,
   `sourceId`, `Preference`, `Injekt`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/`: `ExtensionChoices.owners`, `ExtensionRepos`,
-  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`
+  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`, `missingChapters`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/links/`: `TheoriaShareLinks`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `SeriesRepository`, `checkFollowed`, `checkVerdict`,
   `checkWait`, `SeriesCheckFacts`, `chapterArrivals`, `carryProgress`, `readingChapters`, `SeriesShelfRepository`,

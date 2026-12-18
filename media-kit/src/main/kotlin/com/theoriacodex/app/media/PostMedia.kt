@@ -64,7 +64,16 @@ data class MediaDeliveryPlan(
     }
 }
 
-fun postPreviewImageCandidate(post: Post): PostMediaCandidate? {
+val Post.stillPreview: ImageRef
+    get() = preview.stillPosterOrNull() ?: preview
+
+fun postStillImageCandidate(post: Post): PostMediaCandidate? {
+    val candidate = previewImageCandidate(post) ?: return null
+    val poster = candidate.ref.stillPosterOrNull() ?: return candidate
+    return post.candidate(poster, requireNotNull(poster.url), candidate.reason)
+}
+
+private fun previewImageCandidate(post: Post): PostMediaCandidate? {
     val full = post.full
     if (post.id.source == SourceKey.PIXIV && full != null) {
         full.progressiveUrls.firstOrNull(String::isNotBlank)?.let { mediumUrl ->
@@ -121,7 +130,7 @@ fun postMotion(post: Post): PostMotion? {
 
 fun HostOutageTracker.holdsMotion(post: Post): Boolean =
     isSiteRateLimited(post.id.source.referer()) ||
-        postPreviewImageCandidate(post)?.let { isRateLimited(it.url) } == true ||
+        postStillImageCandidate(post)?.let { isRateLimited(it.url) } == true ||
         (postMotion(post) as? PostMotion.Video)?.let { isRateLimited(it.location) } == true
 
 val Post.fileComesFromDetails: Boolean
@@ -154,7 +163,7 @@ private fun postOwnMediaItems(post: Post): List<ImageRef> {
 fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     val animatedFull = post.full?.takeIf(::isAnimatedImageMediaRef)
     val hasLocalAnimation = !animatedFull?.localPath.isNullOrBlank()
-    val chosen = if (hasLocalAnimation) animatedFull else postPreviewImageCandidate(post)?.ref
+    val chosen = if (hasLocalAnimation) animatedFull else previewImageCandidate(post)?.ref
     val stillPoster = chosen?.stillPosterOrNull()
     val preferred = stillPoster ?: chosen
     val showsAnimation = chosen != null && isAnimatedImageMediaRef(chosen)

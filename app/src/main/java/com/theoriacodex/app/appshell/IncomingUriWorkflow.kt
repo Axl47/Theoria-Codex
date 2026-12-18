@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class IncomingUriKind {
-    PIXIV_AUTH_CALLBACK,
     CODEX_IMPORT,
     EXTERNAL_CONTENT,
     UNCLASSIFIED,
@@ -25,24 +24,25 @@ internal class IncomingUriWorkflow(
     private val mutablePending = MutableStateFlow(restore())
 
     val pending: StateFlow<PendingIncomingUri?> = mutablePending.asStateFlow()
+    val signIn: StateFlow<String?> = savedStateHandle.getStateFlow(SIGN_IN_KEY, null)
 
-    fun accept(
-        uri: String,
-        isPixivAuthorizationCallback: Boolean,
-    ): PendingIncomingUri {
+    fun accept(uri: String): PendingIncomingUri {
         val arrival = lastArrival() + 1
         savedStateHandle[ARRIVAL_KEY] = arrival
-        return publish(
-            PendingIncomingUri(
-                value = uri,
-                kind = when {
-                    isPixivAuthorizationCallback -> IncomingUriKind.PIXIV_AUTH_CALLBACK
-                    uri.startsWith("content:", ignoreCase = true) -> IncomingUriKind.UNCLASSIFIED
-                    else -> IncomingUriKind.EXTERNAL_CONTENT
-                },
-                arrival = arrival,
-            ),
-        )
+        val kind = if (uri.startsWith("content:", ignoreCase = true)) {
+            IncomingUriKind.UNCLASSIFIED
+        } else {
+            IncomingUriKind.EXTERNAL_CONTENT
+        }
+        return publish(PendingIncomingUri(uri, kind, arrival))
+    }
+
+    fun acceptSignIn(uri: String) {
+        savedStateHandle[SIGN_IN_KEY] = uri
+    }
+
+    fun consumeSignIn(uri: String) {
+        if (signIn.value == uri) savedStateHandle[SIGN_IN_KEY] = null
     }
 
     fun classify(expected: PendingIncomingUri, isCodexImport: Boolean) {
@@ -79,5 +79,6 @@ internal class IncomingUriWorkflow(
     private companion object {
         const val KIND_KEY = "pending_incoming_uri_kind"
         const val ARRIVAL_KEY = "pending_incoming_uri_arrival"
+        const val SIGN_IN_KEY = "pending_sign_in_callback"
     }
 }

@@ -31,8 +31,9 @@ fun rememberLibraryPosts(profileId: String, rows: List<LibraryPost>?, sort: Code
 }
 
 @Composable
-fun LibrarySearchHeader(feed: FeedView, total: Int, ready: Boolean, notSearched: Int, onBack: () -> Unit) {
-    SecondaryScreenAppBar(title = "Library", subtitle = librarySearchSubtitle(if (feed.countPending) total else feed.visiblePosts.size, total, ready, notSearched), onBack = onBack)
+fun LibrarySearchHeader(feed: FeedView, total: Int?, ready: Boolean, notSearched: Int, onBack: () -> Unit) {
+    val subtitle = total?.let { librarySearchSubtitle(if (feed.countPending) it else feed.visiblePosts.size, it, ready, notSearched) }
+    SecondaryScreenAppBar(title = "Library", subtitle = subtitle, onBack = onBack)
 }
 
 internal fun librarySearchSubtitle(visible: Int, total: Int, ready: Boolean, notSearched: Int): String {

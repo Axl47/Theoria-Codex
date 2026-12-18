@@ -207,7 +207,6 @@ class VideoPlaybackInfrastructure(
             .setTag(separateAudio.takeIf { it.isNotEmpty() }?.let { tracks -> SeparateAudioLabels(tracks.map { it.label }) })
             .build()
         return BoundVideoPlaybackRequest(
-            request = request,
             mediaSourceFactory = StreamMediaSourceFactory(
                 dataSourceFactory = dataSourceFactory,
                 audio = separateAudio,
@@ -463,7 +462,6 @@ private class NetworkBytes(private val onFirst: () -> Unit) : TransferListener {
 }
 
 data class BoundVideoPlaybackRequest(
-    val request: VideoPlaybackRequest,
     val mediaSourceFactory: MediaSource.Factory,
     val mediaItem: MediaItem,
 )

@@ -1,9 +1,6 @@
 package com.theoriacodex.domain.orchestration
 
 import com.theoriacodex.domain.adapter.Page
-import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceCapabilities
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -16,6 +13,7 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class TrailingDateRangeTest {
     private val day = DateRange.DAY_MS
@@ -39,7 +37,7 @@ class TrailingDateRangeTest {
 
     private fun lastWeek(mode: QueryMode) = Query(
         mode = mode, includeTerms = listOf(SearchTerm("landscape")), excludeTerms = emptyList(),
-        sort = SortMode.NEWEST, dateRange = DateRange.LastDays(7), minScore = null,
+        sort = SortMode.NEWEST, dateRange = DateRange.LastDays(7),
     )
 
     private fun post(id: String, createdAtEpochMs: Long) = Post(
@@ -48,16 +46,5 @@ class TrailingDateRangeTest {
         rawTags = emptyList(), authorName = null, createdAtEpochMs = createdAtEpochMs,
     )
 
-    private fun adapter(vararg posts: Post) = object : SourceAdapter {
-        override val sourceKey = SourceKey.DANBOORU
-        override val capabilities = SourceCapabilities(
-            supportsSortNewest = true, supportsSortPopular = true, supportsSortTop = true,
-            supportsSortRandom = true, supportsExcludeTagsServerSide = true,
-            mediaLinksExpire = false, listingOmitsPages = false,
-        )
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> = Page(posts.toList(), null)
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun resolvePost(id: PostId): Post? = null
-    }
+    private fun adapter(vararg posts: Post) = FakeSourceAdapter(SourceKey.DANBOORU, onSearch = { _, _ -> Page(posts.toList(), null) })
 }

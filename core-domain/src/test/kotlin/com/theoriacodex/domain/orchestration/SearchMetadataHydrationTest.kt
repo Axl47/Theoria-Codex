@@ -6,7 +6,6 @@ import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -25,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class SearchMetadataHydrationTest {
     @Test
@@ -191,21 +191,22 @@ class SearchMetadataHydrationTest {
     }
 
     private class SparseAdapter(
-        override val sourceKey: SourceKey = SourceKey.RULE34VIDEO,
-        private val search: suspend (Query, String?) -> Page<Post>,
+        sourceKey: SourceKey = SourceKey.RULE34VIDEO,
+        search: suspend (Query, String?) -> Page<Post>,
         private val resolve: suspend (Post) -> Post? = { error("Unexpected metadata resolution") },
-    ) : SourceAdapter, SearchMetadataSourceAdapter {
-        override val capabilities = SourceCapabilities(true, true, true, false, false, false, false)
-        override suspend fun search(query: Query, pageToken: String?) = search.invoke(query, pageToken)
+    ) : SourceAdapter by FakeSourceAdapter(
+        sourceKey,
+        SourceCapabilities(true, true, true, false, false, false, false),
+        onSearch = search,
+        onResolve = { error("Use metadata capability") },
+    ),
+        SearchMetadataSourceAdapter {
         override suspend fun resolveSearchMetadata(post: Post) = resolve(post)
-        override suspend fun resolvePost(id: PostId): Post? = error("Use metadata capability")
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
     }
 
     private fun plainQuery() = Query(
         mode = QueryMode.Unified, includeTerms = emptyList(), excludeTerms = emptyList(),
-        sort = SortMode.NEWEST, dateRange = null, minScore = null,
+        sort = SortMode.NEWEST, dateRange = null,
     )
 
     private fun groupedQuery() = plainQuery().withIncludeTermGroups(listOf(

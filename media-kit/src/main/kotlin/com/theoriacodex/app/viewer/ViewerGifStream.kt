@@ -15,6 +15,7 @@ import com.theoriacodex.app.media.retimeGifForMovie
 import com.theoriacodex.app.media.spool.SpoolLease
 import com.theoriacodex.app.media.spool.SpoolOutcome
 import com.theoriacodex.app.media.spool.SpoolView
+import com.theoriacodex.app.media.spool.failWhenIdle
 import com.theoriacodex.app.media.spool.startPath
 import com.theoriacodex.app.media.spool.timingFirstBytes
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -31,12 +32,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -179,7 +178,8 @@ private suspend fun runTransferScope(
     isRejected: () -> Boolean, onRejected: () -> Unit,
 ): GifRejection? = coroutineScope {
     val idle = launch {
-        failWhenIdle(stream.views.takeWhile { it.transferId == gif.transferId }, stream.idleTimeoutMs) {
+        val idleFailure = { IOException("GIF download made no progress for ${stream.idleTimeoutMs} ms") }
+        failWhenIdle(stream.views.takeWhile { it.transferId == gif.transferId }, stream.idleTimeoutMs, idleFailure) {
             gif.timeline.value?.complete == true && !isRejected()
         }
     }
@@ -277,16 +277,6 @@ internal class ViewerGifStream(
     suspend fun <T> timingFirstBytes(start: MediaStart?, block: suspend () -> T): T =
         lease.let { active -> if (active != null) active.timingFirstBytes(start, block) else block() }
     suspend fun awaitComplete(): CompleteViewerGif = awaitFile()
-}
-
-internal suspend fun failWhenIdle(views: Flow<SpoolView>, idleTimeoutMs: Long, skip: () -> Boolean = { false }) {
-    views.collectLatest { view ->
-        if (view.outcome != null) return@collectLatest
-        while (true) {
-            delay(idleTimeoutMs)
-            if (!skip()) throw IOException("GIF download made no progress for $idleTimeoutMs ms")
-        }
-    }
 }
 
 internal suspend fun <T> openViewerGifStream(
