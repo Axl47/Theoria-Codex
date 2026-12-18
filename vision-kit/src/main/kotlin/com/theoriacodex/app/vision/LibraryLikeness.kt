@@ -48,9 +48,8 @@ class LibraryLikeness(
             SeedLook.None -> LikenessSearch.Found(emptyList())
             is SeedLook.Found -> rankLibrary(found.vector, model, scope, exclude + post.id)
                 ?.let { ranked ->
-                    val galleries = Galleries(signatures)
-                    val seedHash = if (post.isGallery || galleries.has(post.id)) null else stored?.hash ?: post.pictureHash
-                    LikenessSearch.Found(distinctPictures(ranked, seedHash, limit, galleries))
+                    val seedHash = (stored?.hash ?: post.pictureHash)?.takeUnless { post.isGallery }
+                    LikenessSearch.Found(distinctPictures(ranked, post.id, seedHash, limit, Galleries(signatures)))
                 } ?: LikenessSearch.Failed
         }
     }
@@ -173,11 +172,11 @@ class LibraryLikeness(
         }
     }
 
-    private suspend fun distinctPictures(ranked: List<Scored>, seedHash: Long?, limit: Int, galleries: Galleries): List<LibraryMatch> {
+    private suspend fun distinctPictures(ranked: List<Scored>, seed: PostId, seedHash: Long?, limit: Int, galleries: Galleries): List<LibraryMatch> {
         val kept = ArrayList<Kept>(limit)
         for (candidate in ranked) {
             val hash = candidate.hash
-            if (hash != null && seedHash != null && isSamePicture(seedHash, hash) && !galleries.has(candidate.postId)) continue
+            if (hash != null && seedHash != null && isSamePicture(seedHash, hash) && !galleries.has(seed) && !galleries.has(candidate.postId)) continue
             val picture = hash?.let { kept.firstOrNull { it.isPictureOf(hash) && !galleries.has(it.match.postId) } }
                 ?.takeUnless { galleries.has(candidate.postId) }
             when {

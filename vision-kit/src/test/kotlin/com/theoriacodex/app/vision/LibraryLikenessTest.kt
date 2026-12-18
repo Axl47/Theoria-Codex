@@ -204,18 +204,20 @@ class LibraryLikenessTest {
             signatures.stored[id("english")] = StoredSignature(hash = 0L, analysed = true, embedding = vector(1f, 0f, 0f))
             signatures.library("chinese", 1L, vector(0.99f, 0.01f, 0f))
             signatures.library("korean", 2L, vector(0.98f, 0.02f, 0f))
-            signatures.library("repost", 3L, vector(0.97f, 0.03f, 0f))
+            signatures.library("repost", 3L, vector(0.985f, 0.015f, 0f))
             signatures.library("repost-copy", 7L, vector(0.96f, 0.04f, 0f))
             signatures.stored[id("single")] = StoredSignature(hash = 0L, analysed = true, embedding = vector(1f, 0f, 0f))
             signatures.galleries += listOf("english", "chinese", "korean").map(::id)
             suspend fun similar(seed: String) = (engine().similar(post(seed), LIBRARY, 10, analyse = false, exclude = emptySet()) as LikenessSearch.Found)
                 .matches.map { it.postId.sourcePostId to it.copies.map(PostId::sourcePostId) }
 
-            assertEquals(
-                listOf("chinese" to emptyList(), "korean" to emptyList(), "repost" to listOf("repost-copy")),
-                similar("english"),
-            )
+            val byStorage = listOf("chinese" to emptyList(), "repost" to listOf("repost-copy"), "korean" to emptyList())
+            assertEquals(byStorage, similar("english"))
             assertEquals(listOf("chinese" to emptyList<String>(), "korean" to emptyList()), similar("single"))
+            signatures.stored[id("listed")] = StoredSignature(hash = 0L, analysed = true, embedding = vector(1f, 0f, 0f))
+            val listedGallery = post("listed").copy(mediaCount = 2)
+            assertEquals(byStorage, (engine().similar(listedGallery, LIBRARY, 10, analyse = false, exclude = emptySet()) as LikenessSearch.Found)
+                .matches.map { it.postId.sourcePostId to it.copies.map(PostId::sourcePostId) })
         }
 
     @Test fun `save likeness reads one post's own picture, analysing only when allowed, and several posts by the mean of what is known (ADR 0245)`() =

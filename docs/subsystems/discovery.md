@@ -165,8 +165,8 @@ compare and describe saved pictures.
   admits. [0245](../adr/0245-library-likeness.md)
 - A near copy needs the near-copy likeness and, when both posts have a hash, a close hash; Codex cleaning never
   removes a post on likeness and never names a post without a hash. [0245](../adr/0245-library-likeness.md)
-- A gallery is never a copy of another post, so translations that share a cover stay apart in Similar and are never
-  offered by Codex cleaning. [0245](../adr/0245-library-likeness.md)
+- In Similar and Codex cleaning a gallery is never a copy of another post, so translations that share a cover stay
+  apart and are never offered for cleaning. [0245](../adr/0245-library-likeness.md)
 - Likeness reads the Library of the scope its caller passes, never the profile active during the scan.
   [0245](../adr/0245-library-likeness.md)
 - Picture hashes match Python's imagehash, and flat pictures get none. [0075](../adr/0075-perceptual-hash.md)
