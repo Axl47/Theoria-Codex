@@ -78,7 +78,7 @@ class RoomOrphanReleaseTest {
                 repository.addItems("other", listOf(post("p")))
                 sign(post("p"))
                 val cleaned = repository.cleanCodex(CodexCleaningRequest(profile, "kept", setOf("other")))
-                repository.removeItems("other", setOf(post("p").id))
+                repository.deleteCodexForUndo("other")
                 suspend { repository.restoreCleanedCodex(cleaned) }
             },
             {
@@ -118,6 +118,7 @@ class RoomOrphanReleaseTest {
         like(liked)
         repository.addItems("kept", listOf(filed, removed))
         record(watched)
+        database.openHelper.writableDatabase.execSQL("DELETE FROM codex_items WHERE source_post_id = 'liked'")
         repository.removeItems("kept", setOf(removed.id))
         relaunchApp()
         assertNotNull(repository.getPost(removed.id))

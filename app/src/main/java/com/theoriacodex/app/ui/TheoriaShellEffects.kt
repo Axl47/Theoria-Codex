@@ -4,6 +4,7 @@ import androidx.compose.runtime.withFrameNanos
 import com.theoriacodex.app.ui.routes.codexCollectionOwner
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filter
@@ -78,7 +79,10 @@ internal fun ShellStartupEffects(shell: TheoriaShell) {
     val appShellOwner = shell.appShellOwner
     LaunchedEffect(shell.owners.settings) { shell.owners.settings.onAction(SettingsAction.RefreshAccounts) }
     AfterFirstFrame(shell.container) {
-        shell.container.applicationScope.launch { runCatchingPreservingCancellation { shell.data.codexRepository.releaseOrphanedPosts() } }
+        shell.container.applicationScope.launch {
+            runCatchingPreservingCancellation { shell.data.releaseOrphanedPostsOnce() }
+                .onFailure { Diagnostics.report("library", "Removed posts could not be released", it) }
+        }
     }
     LaunchedEffect(appShellOwner) {
         appShellOwner.effects.collect { effect ->

@@ -192,7 +192,13 @@ data class DataDependencies(
     val viewedNewPosts: MutableStateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap()),
     val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
 ) {
+    private val orphanedPostsReleased = AtomicBoolean()
+
     suspend fun flushPendingWrites() = writeBehind.flushAll()
+
+    suspend fun releaseOrphanedPostsOnce() {
+        if (orphanedPostsReleased.compareAndSet(false, true)) codexRepository.releaseOrphanedPosts()
+    }
 }
 
 data class SourceDependencies(
