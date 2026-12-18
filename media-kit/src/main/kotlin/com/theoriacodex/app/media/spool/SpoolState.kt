@@ -24,7 +24,7 @@ internal data class SpoolPolicy(
     val maxFailures: Int = 3,
     val maxRangeRefusals: Int = 2,
     val backoffMs: Long = 2_000L,
-    val retryBackoffMs: Long = 250L,
+    val retryBackoffMs: Long = 500L,
     val trickleMs: Long = 120_000L,
     val trickleBytes: Long = 64L * 1024,
     val progressBytes: Long = 16L * 1024,
@@ -198,11 +198,8 @@ internal data class SpoolState private constructor(
         return copy(failures = counted + 1, sinceFailure = 0, pausedUntil = paused).release(claimId)
     }
 
-    private fun retryPause(cause: SpoolFailure, counted: Int, nowNanos: Long): Long? {
-        if (cause !is SpoolFailure.Transport || counted == 0) return pausedUntil
-        val until = nowNanos + TimeUnit.MILLISECONDS.toNanos(policy.retryBackoffMs shl (counted - 1))
-        return pausedUntil?.takeIf { it - until > 0 } ?: until
-    }
+    private fun retryPause(cause: SpoolFailure, counted: Int, nowNanos: Long): Long? =
+        if (cause !is SpoolFailure.Transport || counted == 0) pausedUntil else pausedAtLeast(nowNanos, policy.retryBackoffMs shl (counted - 1))
 
     fun lost(cause: SpoolFailure): SpoolState = end(SpoolOutcome.Failed).copy(failure = cause)
 
@@ -241,8 +238,12 @@ internal data class SpoolState private constructor(
         return if (replay) copy(replayedBytes = next) else copy(newBytes = next)
     }
 
-    private fun pausedFrom(nowNanos: Long): Long =
-        pausedUntil?.takeIf { it - nowNanos > 0 } ?: (nowNanos + TimeUnit.MILLISECONDS.toNanos(policy.backoffMs))
+    private fun pausedFrom(nowNanos: Long): Long = pausedAtLeast(nowNanos, policy.backoffMs)
+
+    private fun pausedAtLeast(nowNanos: Long, ms: Long): Long {
+        val until = nowNanos + TimeUnit.MILLISECONDS.toNanos(ms)
+        return pausedUntil?.takeIf { it - until > 0 } ?: until
+    }
 
     private fun completedIfWhole(): SpoolState {
         val length = totalLength

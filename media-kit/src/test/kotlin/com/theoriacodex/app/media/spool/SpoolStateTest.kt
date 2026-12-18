@@ -239,7 +239,7 @@ class SpoolStateTest {
     }
 
     @Test
-    fun `a transport failure is retried at once the first time and after 250 then 500 ms, while an HTTP failure adds no pause (ADR 0233)`() {
+    fun `a transport failure is retried at once the first time and after 500 ms then 1 s, an HTTP failure adds no pause, and a 429 after a transport pause still waits its full backoff (ADR 0233)`() {
         fun pausesAfter(cause: SpoolFailure): List<Long?> {
             var state = SpoolState.start(policy).attach()
             return (1..policy.maxFailures).map {
@@ -249,8 +249,17 @@ class SpoolStateTest {
                 failed.pausedUntil?.let { TimeUnit.NANOSECONDS.toMillis(it - NOW) }
             }
         }
-        assertEquals(listOf(null, 250L, 500L), pausesAfter(SpoolFailure.Transport(IOException("reset"))))
+        assertEquals(listOf(null, 500L, 1_000L), pausesAfter(SpoolFailure.Transport(IOException("reset"))))
         assertEquals(listOf(null, null, null), pausesAfter(SpoolFailure.Http(HTTP_UNAVAILABLE)))
+
+        var state = SpoolState.start(policy).attach()
+        val stream = state.claimed(1).also { state = it.first }.second
+        state = state.head(stream.id, ranged).written(stream, 300)
+        val inFlight = state.claimed(4).also { state = it.first }.second
+        repeat(2) { state = state.claimed(4).let { (claimed, claim) -> claimed.attemptFailed(claim.id, SpoolFailure.Transport(IOException("reset")), NOW) } }
+        assertEquals(policy.retryBackoffMs, state.pausedUntil?.let { TimeUnit.NANOSECONDS.toMillis(it - NOW) })
+        val throttled = state.rangeThrottled(inFlight.id, NOW)
+        assertEquals(policy.backoffMs, throttled.pausedUntil?.let { TimeUnit.NANOSECONDS.toMillis(it - NOW) })
     }
 
     @Test

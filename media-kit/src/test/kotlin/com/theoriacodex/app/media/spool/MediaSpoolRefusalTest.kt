@@ -204,7 +204,7 @@ class MediaSpoolRefusalTest {
     }
 
     @Test
-    fun `a host that ends every response after a few new bytes fails the entry after four tries, the last two after pauses of 250 and 500 ms, and one whose every response brings the progress bound finishes (ADR 0233, 0321)`() = spoolTest {
+    fun `a host that ends every response after a few new bytes fails the entry after four tries, the last two after pauses of 500 ms and 1 s, and one whose every response brings the progress bound finishes (ADR 0233, 0321)`() = spoolTest {
         val sent = Collections.synchronizedList(mutableListOf<Long>())
         val dropping = ScriptedMediaHost(gif(MIB)).apply {
             truncateAt = FEW_BYTES
