@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TagCountCoordinatorTest {
@@ -28,7 +29,7 @@ class TagCountCoordinatorTest {
             }
         }
         val store = RecordingTagStore()
-        val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), store, { _, tag -> tag },
+        val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), store, { _, tag -> tag },
             dispatcher = StandardTestDispatcher(testScheduler))
         val result = owner.fetch(SourceKey.NHENTAI, listOf("known", "slow"))
 
@@ -42,7 +43,7 @@ class TagCountCoordinatorTest {
     @Test fun `unsupported count providers issue no autocomplete requests`() = runTest {
         for (source in listOf(SourceKey.PIXIV, SourceKey.IWARA)) {
             val adapter = TestAdapter(source)
-            val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
+            val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
                 dispatcher = StandardTestDispatcher(testScheduler))
             assertEquals(mapOf("unknown" to null), owner.fetch(source, listOf("unknown")))
             assertTrue(adapter.autocompletePrefixes.isEmpty())
@@ -60,7 +61,7 @@ class TagCountCoordinatorTest {
                 return mapOf("known" to 7).filterKeys { it in tags }
             }
         }
-        val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
+        val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
             clock = { now }, dispatcher = StandardTestDispatcher(testScheduler))
         val tags = listOf("known", "missing")
         assertEquals(mapOf("known" to 7, "missing" to null), owner.fetch(SourceKey.GELBOORU, tags))
@@ -83,7 +84,7 @@ class TagCountCoordinatorTest {
                 return emptyMap()
             }
         }
-        val owner = TagCountCoordinator(TestRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
+        val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), RecordingTagStore(), { _, tag -> tag },
             dispatcher = StandardTestDispatcher(testScheduler))
         val start = testScheduler.currentTime
         owner.fetch(SourceKey.GELBOORU, listOf("slow"))

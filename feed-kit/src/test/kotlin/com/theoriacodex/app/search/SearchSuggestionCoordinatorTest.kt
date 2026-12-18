@@ -8,6 +8,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchSuggestionCoordinatorTest {
@@ -27,7 +28,7 @@ class SearchSuggestionCoordinatorTest {
             )
         }
         val coordinator = testSearchCoordinator(
-            TestRegistry(listOf(gelbooru, pixiv)),
+            FakeRegistry(listOf(gelbooru, pixiv)),
             tagSuggestionStore = RecordingTagStore(),
         )
         coordinator.initializeRoute()
@@ -60,7 +61,7 @@ class SearchSuggestionCoordinatorTest {
             autocompleteResponseDelayMs = 2_000L
             autocomplete = listOf(TagSuggestion("blue slow", "tag", 1))
         }
-        val coordinator = testSearchCoordinator(TestRegistry(listOf(fast, slow)))
+        val coordinator = testSearchCoordinator(FakeRegistry(listOf(fast, slow)))
         coordinator.initializeRoute()
         val updates = mutableListOf<Pair<Long, List<String>>>()
         coordinator.fetchAutocomplete(unifiedQuery(""),
@@ -85,7 +86,7 @@ class SearchSuggestionCoordinatorTest {
             )
         }
         val coordinator = testSearchCoordinator(
-            TestRegistry(listOf(pixiv)),
+            FakeRegistry(listOf(pixiv)),
             tagSuggestionStore = store,
         )
         coordinator.initializeRoute()
@@ -124,7 +125,7 @@ class SearchSuggestionCoordinatorTest {
             autocompleteResponseDelayMs = 1_000L
             autocomplete = listOf(TagSuggestion("blue_gelbooru", "tag", 10))
         }
-        val coordinator = testSearchCoordinator(TestRegistry(listOf(pixiv, gelbooru)))
+        val coordinator = testSearchCoordinator(FakeRegistry(listOf(pixiv, gelbooru)))
         coordinator.initializeRoute()
         val startedAt = testScheduler.currentTime
 
@@ -148,7 +149,7 @@ class SearchSuggestionCoordinatorTest {
             put(SourceKey.PIXIV, listOf(TagSuggestion("blue local", "seed", null)))
         }
         val coordinator = testSearchCoordinator(
-            TestRegistry(listOf(pixiv)),
+            FakeRegistry(listOf(pixiv)),
             tagSuggestionStore = store,
         )
         coordinator.initializeRoute()
