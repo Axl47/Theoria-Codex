@@ -100,7 +100,6 @@ fun PostTagActionSection(
 ) {
     val termGroups = remember(post.taxonomy, post.canonicalTags, post.rawTags) { postActionTermGroups(post) }
     val translations = remember(post.taxonomy) { post.tagTranslations() }
-    val seriesTerms = remember(post.taxonomy) { post.seriesTitleTerms() }
     val draft = draftQuery ?: LocalSearchDraftSelection.current.collectAsStateWithLifecycle(initialValue = null).value
     val selection = remember(post.id.source, draft) {
         PostTagSelection(post.id.source, draft?.includeTerms.orEmpty(), draft?.excludeTerms.orEmpty())
@@ -127,7 +126,7 @@ fun PostTagActionSection(
         onConfirmSwitch = { pendingSwitch = it },
         extras = sheetExtras,
         findSeries = LocalSeriesTitleSearch.current,
-        seriesTerms = seriesTerms,
+        seriesTerms = remember(post.taxonomy) { post.seriesTitleTerms() },
     )
 
     Column(Modifier.fillMaxWidth()) {
