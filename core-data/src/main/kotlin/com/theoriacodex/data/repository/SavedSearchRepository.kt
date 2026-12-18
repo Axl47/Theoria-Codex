@@ -2,7 +2,6 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
-import com.theoriacodex.data.storage.RecentSearchPayloadCodec
 import com.theoriacodex.data.storage.SavedSearchSnapshot
 import com.theoriacodex.data.storage.SavedSearchSnapshotSerializer
 import com.theoriacodex.domain.model.Query
@@ -29,18 +28,13 @@ data class SavedSearchEntry(
     val savedAtEpochMs: Long,
 )
 
-fun List<SavedSearchEntry>.savedFor(search: RecentSearchEntry): SavedSearchEntry? {
-    val payload by lazy { RecentSearchPayloadCodec.encodeJson(search) }
-    return firstOrNull { it.search.queryHash == search.queryHash && RecentSearchPayloadCodec.encodeJson(it.search) == payload }
-}
-
-fun RecentSearchEntry.replaysAs(other: RecentSearchEntry): Boolean = replay() == other.replay()
+fun RecentSearchEntry.replaysAs(other: RecentSearchEntry): Boolean = replayIdentity() == other.replayIdentity()
 
 fun List<SavedSearchEntry>.replaying(search: RecentSearchEntry): List<SavedSearchEntry> = filter { it.search.replaysAs(search) }
 
-private data class SearchReplay(val kind: RecentSearchKind, val query: Query, val sources: List<SourceKey>)
+data class SearchReplay(val kind: RecentSearchKind, val query: Query, val sources: List<SourceKey>)
 
-private fun RecentSearchEntry.replay() = SearchReplay(
+fun RecentSearchEntry.replayIdentity() = SearchReplay(
     kind = kind,
     query = query.normalizedForMode(query.mode).query,
     sources = if (kind == RecentSearchKind.MULTI_SEARCH) sources.distinct().sortedBy(SourceKey::id) else emptyList(),
@@ -130,14 +124,14 @@ private class MutableSavedSearchRepository(
 
     private suspend fun saved(name: String, search: RecentSearchEntry): SavedSearchEntry {
         val normalizedName = validateSavedSearchName(name)
-        val existing = savedSearches.value.savedFor(search)
+        val existing = savedSearches.value.replaying(search).firstOrNull()
         require(existing != null || savedSearches.value.size < MAX_SAVED_SEARCHES) {
             "You can pin up to $MAX_SAVED_SEARCHES searches. Remove one before adding another."
         }
         val entry = SavedSearchEntry(
             id = existing?.id ?: newId(),
             name = normalizedName,
-            search = search,
+            search = existing?.search ?: search,
             savedAtEpochMs = existing?.savedAtEpochMs ?: now(),
         )
         val next = if (existing == null) listOf(entry) + savedSearches.value

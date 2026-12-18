@@ -9,6 +9,10 @@ readonly owner="${1:-}"
 [[ "${GITHUB_ACTIONS:-}" == true ]] || { echo 'CI emulator wrapper requires GitHub Actions.' >&2; exit 2; }
 readonly probe_timeout=10
 readonly readiness_timeout=60
+# A lane that hangs has to fail here, with a verdict, before the workflow's step timeout cuts the attempt off:
+# an attempt without a verdict is retried.
+readonly debug_timeout=1800
+readonly acceptance_timeout=900
 
 # Bound the entire client process group, including children of the device-selection shell.
 run_with_timeout() {
@@ -107,8 +111,8 @@ fi
 test_status=0
 export EMULATOR_DIALOGS_PREPARED=1
 case "$owner" in
-  debug) scripts/verify_debug_device.sh all || test_status=$? ;;
-  acceptance) scripts/verify_release_acceptance_device.sh || test_status=$? ;;
+  debug) run_with_timeout "$debug_timeout" scripts/verify_debug_device.sh all || test_status=$? ;;
+  acceptance) run_with_timeout "$acceptance_timeout" scripts/verify_release_acceptance_device.sh || test_status=$? ;;
   probe) scripts/repeat_device_test.sh "$PROBE_OWNER" "$PROBE_CLASS" "$PROBE_REPEAT" || test_status=$? ;;
 esac
 # Host memory and kernel messages, kept on every run as a baseline, show whether the runner killed a lost

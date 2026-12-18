@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.SavedSearchRepository
-import com.theoriacodex.data.repository.savedFor
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -13,7 +12,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -40,7 +38,7 @@ class SavedSearchViewModel(
     }
 
     fun saveInPlace(name: String, entry: RecentSearchEntry) = mutate(successMessage = null) {
-        if (repository.observeSavedSearches().first().savedFor(entry) == null) confirm(repository.save(name, entry).id)
+        repository.saveUnlessReplayed(name, entry)?.let { confirm(it.id) }
     }
 
     fun rename(id: String, name: String) = mutate("Saved search renamed.") {
