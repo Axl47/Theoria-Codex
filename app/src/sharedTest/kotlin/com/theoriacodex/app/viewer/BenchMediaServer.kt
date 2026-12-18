@@ -16,6 +16,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import org.json.JSONArray
@@ -44,6 +45,7 @@ internal class BenchMediaServer(
     private val affected = ConcurrentHashMap.newKeySet<String>()
     val affectedCards get() = affected.size
     private val firstRequests = ConcurrentHashMap<String, Long>()
+    private val received = ConcurrentHashMap<String, AtomicInteger>()
     private val responses = ConcurrentHashMap<String, CopyOnWriteArrayList<Response>>()
     private val workers = Executors.newCachedThreadPool()
     private val acceptor = thread(name = "media-bench-accept", isDaemon = true) {
@@ -66,6 +68,7 @@ internal class BenchMediaServer(
 
     fun reset() {
         firstRequests.clear()
+        received.clear()
         responses.clear()
         connections.set(0)
     }
@@ -75,6 +78,8 @@ internal class BenchMediaServer(
     fun connectionCount(): Long = connections.get()
 
     fun firstRequestAt(path: String): Long? = firstRequests[path]
+
+    fun requestsReceived(path: String): Int = received[path]?.get() ?: 0
 
     fun firstResponseAt(): Long? = responses.values.flatten().minOfOrNull { it.openedAtMs }
 
@@ -130,6 +135,7 @@ internal class BenchMediaServer(
     private fun respond(request: Request, output: OutputStream, connectionBucket: TokenBucket?): Boolean {
         val path = request.target.substringBefore('?')
         firstRequests.putIfAbsent(path, SystemClock.elapsedRealtime())
+        received.getOrPut(path) { AtomicInteger() }.incrementAndGet()
         val keepAlive = !request.headers["connection"].equals("close", ignoreCase = true)
         val requested = request.headers["range"]?.takeIf { ranges }
         if (videoHost == VideoHost.CHANGED && requested != null && !requested.startsWith("bytes=0-")) affected += path
