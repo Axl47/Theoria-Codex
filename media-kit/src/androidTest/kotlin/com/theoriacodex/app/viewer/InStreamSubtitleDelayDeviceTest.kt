@@ -117,6 +117,8 @@ class InStreamSubtitleDelayDeviceTest {
     @Test
     fun aDashSeekWithoutADelayKeepsTheLoadedSubtitleFile_adr_0224() {
         val requests = playFixture(master = "master.mpd") { player, shown ->
+            onMain { player.play() }
+            awaitCue(player, shown, "English 00.5")
             seekAndPlay(player, 10_000L)
             awaitCue(player, shown, "English 10.5")
             assertShownAt(shown, "English 10.5", 10_500L)
