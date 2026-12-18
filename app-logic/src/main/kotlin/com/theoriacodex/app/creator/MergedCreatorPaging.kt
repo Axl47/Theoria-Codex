@@ -71,7 +71,7 @@ suspend fun loadMergedCreatorPage(
         }.awaitAll()
     }
     val pages = results.mapNotNull { it.getOrNull() }
-    if (pages.isEmpty()) {
+    if (pages.isEmpty() && waiting.isEmpty()) {
         val causes = results.mapNotNull { it.exceptionOrNull() }
         throw MergedPageFailure(pending, causes.firstOrNull(::needsSignIn) ?: causes.first())
     }

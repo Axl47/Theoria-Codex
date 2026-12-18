@@ -257,6 +257,30 @@ class MergedCreatorPagingTest {
         assertEquals((busy + dormant).map(Post::id), transition.state.results.map(Post::id))
     }
 
+    @Test fun `a member that fails while the others wait below the floor drops out and lets them show (ADR 0327)`() = runTest {
+        val dated = { source: SourceKey, id: String, at: Long -> post(source, id).copy(createdAtEpochMs = at) }
+        val pages: suspend (CreatorProfile, String?) -> Page<Post> = { member, token ->
+            when {
+                member == iwara -> Page(listOf(dated(SourceKey.IWARA, "dormant${token ?: 0}", if (token == null) 10L else 9L)), "1".takeIf { token == null })
+                token == null -> Page(listOf(dated(SourceKey.PIXIV, "busy", 100L)), "1")
+                else -> error("gone")
+            }
+        }
+        val opened = CreatorUiState().reduce(CreatorAction.OpenCreator(pixiv, members = listOf(pixiv, iwara)))
+        val first = load(listOf(pixiv, iwara), null, pages = pages)
+        val next = opened.state.reduce(CreatorAction.PageLoaded(requireNotNull(opened.state.activeRequest), first.page, first.failedMembers, first.suppliers))
+            .state.reduce(CreatorAction.LoadNextPage)
+        val effect = next.effect as CreatorEffect.LoadPage
+
+        val second = load(listOf(pixiv, iwara), effect.pageToken, resting = effect.resting, pages = pages)
+        val state = next.state.reduce(CreatorAction.PageLoaded(requireNotNull(next.state.activeRequest), second.page, second.failedMembers, second.suppliers)).state
+
+        assertEquals(setOf(iwara.followKey()), effect.resting)
+        assertEquals(setOf(pixiv.followKey()), second.failedMembers)
+        assertEquals(listOf("busy", "dormant0"), state.results.map { it.id.sourcePostId })
+        assertTrue(state.canLoadMore)
+    }
+
     @Test fun `posts merge by id only, keeping the first position`() {
         val a = post(SourceKey.PIXIV, "1")
         val b = post(SourceKey.IWARA, "1")
