@@ -78,6 +78,7 @@ class PixivUgoiraClient constructor(
     private val metadataCache: PixivUgoiraMetadataCache = PixivUgoiraMetadataCache(),
     private val downloadClient: OkHttpClient = OkHttpClient(),
     private val admission: MediaAdmission = MediaAdmission.shared,
+    private val decodedCacheMaxBytes: Long = UGOIRA_DECODED_CACHE_MAX_BYTES,
     retiredArchiveDirectory: File? = null,
     archiveCacheMaxFiles: Int = UGOIRA_ARCHIVE_CACHE_MAX_FILES,
     private val idleTimeoutMs: Long = UGOIRA_IDLE_TIMEOUT_MS,
@@ -520,12 +521,12 @@ class PixivUgoiraClient constructor(
         synchronized(cacheLock) {
             if (!playback.isComplete) return
             val weight = playback.allocationBytes
-            if (weight > UGOIRA_DECODED_CACHE_MAX_BYTES) return
+            if (weight > decodedCacheMaxBytes) return
             playbackCache.put(key, playback.copy(streamed = false))?.let { previous ->
                 decodedCacheBytes -= previous.allocationBytes
             }
             decodedCacheBytes += weight
-            while (decodedCacheBytes > UGOIRA_DECODED_CACHE_MAX_BYTES) {
+            while (decodedCacheBytes > decodedCacheMaxBytes) {
                 val eldestKey = playbackCache.entries.firstOrNull()?.key ?: break
                 playbackCache.remove(eldestKey)?.let { removed ->
                     decodedCacheBytes -= removed.allocationBytes
