@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-A 429 holds its host for ten minutes up to an hour (ADR 0050), but the hold lived only in memory. Android kills the
+A 429 holds its host for up to an hour (ADR 0050), but the hold lived only in memory. Android kills the
 app in the background often, and every cold start during a limit sent the startup health check and the warm-up HEAD
 requests straight back to the limited host, which providers count against the limit and answer by lengthening it.
 

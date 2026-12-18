@@ -34,10 +34,11 @@ class HostRateLimitHoldTest {
 
     private fun httpDate(epochMs: Long) = DateTimeFormatter.RFC_1123_DATE_TIME.format(Instant.ofEpochMilli(epochMs).atOffset(ZoneOffset.UTC))
 
-    @Test fun `a source's own site is held as long as a short Retry-After asks, and only its hold covers subdomains (ADR 0050)`() {
+    @Test fun `a source's own site is held as long as a short Retry-After asks, and only its hold covers subdomains, asked once per 429 (ADR 0050)`() {
         assertEquals(listOf(5_000L, FLOOR, FLOOR, HOUR), listOf("5", "0", null, "86400").map { holdAfter(it, ownSite = true) })
 
-        val outages = HostOutageTracker(clock = now::get, outageMs = FLOOR, ownsSite = { it == "mangadex.org" })
+        val asked = mutableListOf<String>()
+        val outages = HostOutageTracker(clock = now::get, outageMs = FLOOR, ownsSite = { asked += it; it == "mangadex.org" })
         outages.recordResponse("https://www.google.com/search", 429, emptyMap())
         outages.recordResponse("https://mangadex.org/", 429, emptyMap())
         assertEquals(
@@ -46,6 +47,7 @@ class HostRateLimitHoldTest {
                 .map(outages::isRateLimited),
         )
         assertEquals(listOf(true, false), listOf("https://google.com/", "https://drive.google.com/").map(outages::isSiteRateLimited))
+        assertEquals(listOf("google.com", "mangadex.org"), asked)
     }
 
     @Test fun `Retry-After is read as seconds or a date, never shorter than the floor for a shared host or longer than an hour (ADR 0315)`() {

@@ -86,6 +86,7 @@ class TheoriaApplication :
     private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }, ownsSite = ::isSourceSite) }
 
     private fun isSourceSite(host: String): Boolean {
+        if (!::readiness.isInitialized) return true
         val container = (readiness.state.value as? ApplicationDataState.Ready)?.value ?: return true
         return sourcesOwning(host, container.sources.availableSources.value, extensionHost.sites().mapValues { it.value.hosts }).isNotEmpty()
     }
