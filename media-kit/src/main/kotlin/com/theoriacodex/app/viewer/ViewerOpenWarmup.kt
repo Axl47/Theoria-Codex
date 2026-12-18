@@ -13,7 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 
 class ViewerOpenWarmup(
-    private val mediaLookup: () -> MediaLookupSources,
     private val quality: suspend () -> VideoQuality,
     private val capture: () -> ((VideoPlaybackRequest) -> Unit)?,
     private val savedPages: suspend (PostId) -> List<Int>,
@@ -23,7 +22,7 @@ class ViewerOpenWarmup(
     private val work = scope + dispatcher
 
     fun onPress(post: Post) {
-        if (listsStandInVideo(post, mediaLookup())) return
+        if (listsStandInVideo(post)) return
         val items = postMediaItems(post)
         if (items.none(::isVideoMediaRef)) return
         val warm = capture() ?: return

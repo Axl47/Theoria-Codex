@@ -157,6 +157,9 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
   [0272](../adr/0272-feed-video-refill-and-range-growth.md)
 - A stand-in clip waits up to 400 ms for the full video before binding, and only while the page's resolution is
   pending. [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md)
+- A clip is a stand-in only when its listing marks it (`ImageRef.isStandIn`); the hold, the warm-up skip, the lookup
+  and a Viewer download decide from that mark, never from a source or the post's shape.
+  [0320](../adr/0320-stand-in-clips-are-marked-by-their-listing.md)
 
 ### Decoding
 

@@ -191,6 +191,19 @@ class PostStorageRecordsTest {
     }
 
     @Test
+    fun `a listing's stand-in clip never replaces a stored real file, and a real file replaces a stored clip (ADR 0320)`() {
+        val real = ImageRef("https://example.com/full.mp4", null, "video/mp4")
+        val clip = ImageRef("https://example.com/preview.mp4", null, "video/mp4", isStandIn = true)
+        val resolved = samplePost().copy(full = real, media = listOf(real))
+        val listing = resolved.copy(full = null, media = listOf(clip))
+
+        assertEquals(listOf(real), mergeSparsePost(existing = resolved, incoming = listing).media)
+        assertEquals(listOf(real), mergeSparsePost(existing = listing, incoming = resolved).media)
+        val unmarkedRow = listing.copy(media = listOf(clip.copy(isStandIn = false)))
+        assertEquals(listOf(clip), mergeSparsePost(existing = unmarkedRow, incoming = listing).media)
+    }
+
+    @Test
     fun `merging a ref without a thumbnail keeps the stored one (ADR 0023)`() {
         val stored = samplePost()
         val sparse = stored.copy(media = stored.media.map { it.copy(thumbnailUrl = null) })

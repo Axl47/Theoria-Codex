@@ -56,6 +56,7 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             golden("kotlinx-gallery.json") to galleryManifest(),
             golden("kotlinx-video.json") to videoManifest(),
             golden("kotlinx-labelled.json") to labelledManifest(),
+            golden("kotlinx-stand-in.json") to standInManifest(),
         )
     }
 
@@ -88,6 +89,20 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             ),
         )
         return OfflineManifest(3, episode, episode, listOf("codex:a"), listOf(5L, 5L))
+    }
+
+    private fun standInManifest(): OfflineManifest {
+        val listing = PostStorageCodec.encode(
+            Post(
+                id = PostId(SourceKey.RULE34VIDEO, "12"),
+                preview = ImageRef("https://example.test/12.jpg", null, "image/jpeg"),
+                full = null, media = listOf(ImageRef("https://example.test/12-preview.mp4", null, "video/mp4", isStandIn = true)),
+                pageUrl = "https://example.test/video/12/", width = null, height = null,
+                canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+                title = "Stand-in", isVideo = true,
+            ),
+        )
+        return OfflineManifest(3, listing, listing, listOf("codex:a"), emptyList())
     }
 
     private fun videoManifest(): OfflineManifest {

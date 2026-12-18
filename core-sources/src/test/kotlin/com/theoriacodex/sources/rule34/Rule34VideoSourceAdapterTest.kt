@@ -79,6 +79,26 @@ class Rule34VideoSourceAdapterTest {
     }
 
     @Test
+    fun `a search card marks its preview clip as a stand-in and a resolved post carries no mark (ADR 0320)`() = runTest {
+        val searchHtml = SAMPLE_RULE34VIDEO_SEARCH_HTML.replace(
+            "<img class=\"thumb\"",
+            "<div data-preview=\"https://rule34video.com/get_file/47/preview.mp4\"></div><img class=\"thumb\"",
+        )
+        val httpClient = QueueHttpClient(
+            SourceHttpResponse(statusCode = 200, body = searchHtml),
+            SourceHttpResponse(statusCode = 200, body = SAMPLE_RULE34VIDEO_POST_HTML),
+        )
+        val adapter = KvsVideoSourceAdapter(KvsVideoSite.RULE34VIDEO, httpClient = httpClient)
+
+        val card = adapter.search(sampleQuery(), pageToken = null).items.first()
+        val resolved = adapter.resolvePost(card.id)
+
+        assertEquals(listOf(true), card.media.map { it.isStandIn })
+        assertEquals(null, card.full)
+        assertTrue(resolved?.media.orEmpty().isNotEmpty() && resolved?.media.orEmpty().none { it.isStandIn })
+    }
+
+    @Test
     fun `resolve and search preserve adaptive manifest MIME on HLS and DASH URLs (ADR 0268)`() = runTest {
         val adaptivePostHtml = SAMPLE_RULE34VIDEO_POST_HTML
             .replace("3089604_1080p.mp4/", "3089604_1080p.m3u8")

@@ -72,7 +72,7 @@ class ViewerStandInClipPageTest {
     private val application get() = ApplicationProvider.getApplicationContext<PlayerApplication>()
     private val source = SourceKey.RULE34VIDEO
     private val lookup = MediaLookupSources(expiringLinks = setOf(source), omittedPages = emptySet())
-    private val clip = ImageRef("https://cdn.test/preview.mp4", null, "video/mp4")
+    private val clip = ImageRef("https://cdn.test/preview.mp4", null, "video/mp4", isStandIn = true)
     private val full = ImageRef("https://cdn.test/full.mp4", null, "video/mp4")
     private val listing = testPost(source, "kvs").copy(full = null, media = listOf(clip))
     private val resolution = CompletableDeferred<Post>()

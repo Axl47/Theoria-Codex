@@ -81,6 +81,8 @@
 
 ### Fixed
 
+- Seeing a saved video post in search again no longer replaces its saved video with the site's short preview clip.
+- Saving a video from the Viewer before its full version has loaded saves the full video, not the short preview clip some sites list in its place.
 - Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.
 - With a large Library, the Save button in the Viewer suggests a Codex for the first post you open about twice as fast, once the app has been running for a few seconds.

@@ -53,6 +53,7 @@ data class ImageRef(
     val fallbackUrls: List<String> = emptyList(),
     val streams: List<MediaStream> = emptyList(),
     val label: String? = null,
+    val isStandIn: Boolean = false,
 )
 
 fun List<MediaStream>.playable(): List<MediaStream> {
