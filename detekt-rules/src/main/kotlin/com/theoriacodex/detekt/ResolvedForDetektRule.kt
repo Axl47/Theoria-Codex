@@ -14,7 +14,6 @@ class ResolvedForDetektRule(config: Config) :
     Rule(config, "Typed Detekt resolves every line, so rules that need types are not blind anywhere."),
     RequiresAnalysisApi {
     override fun visitKtFile(file: KtFile) {
-        super.visitKtFile(file)
         val errors = analyze(file) {
             file.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS)
                 .filter { it.severity == KaSeverity.ERROR }

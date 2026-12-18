@@ -6,10 +6,10 @@ Status: Accepted
 
 Detekt's typed tasks (`detektDebug`, `detektMain`) analyse source with the Kotlin Analysis API but run no compiler
 plugins, so the `Foo.serializer()` that the kotlinx-serialization plugin generates does not exist for them. Every
-such call was a compiler error, and so was everything typed from its result: 269 errors across seven modules,
-where rules that need types (such as `UnnecessarySafeCall` and `SuspendFunSwallowedCancellation`) silently found
-nothing. Detekt cannot load compiler plugins, neither the pinned 2.0.0-alpha.6 nor alpha.8 (detekt/detekt#7531), and passing the plugin
-with `-Xplugin` changes nothing.
+such call was a compiler error, and so was everything typed from its result: 269 errors across seven modules, where
+rules that need types (such as `UnnecessarySafeCall` and `SuspendFunSwallowedCancellation`) silently found nothing.
+Detekt cannot load compiler plugins, neither the pinned 2.0.0-alpha.6 nor alpha.8 (detekt/detekt#7531), and passing
+the plugin with `-Xplugin` changes nothing.
 
 ## Decision
 
@@ -26,10 +26,12 @@ such as `decodeFromString<Foo>()`, resolve the same way and are equally fine.
 
 Type-resolving rules now see stored-data codecs, and the typed Detekt tasks report zero compiler errors.
 `ResolvedForDetektRule` reports every error typed Detekt meets, so a new `Foo.serializer()` call on a same-module
-class, or any other code Detekt cannot resolve, fails the check at that line. A call on a class from another
-module resolves from that module's jar and is left to this record. The reified form also compiles for a class that is not `@Serializable`,
-where `Foo.serializer()` would not, and fails at run time instead; several readers catch that failure as
-unreadable data, so a lost annotation needs a round-trip test to notice. Revisit when Detekt runs compiler plugins.
+class, or any other code Detekt cannot resolve, fails the check at that line. That includes code that compiles but
+that Detekt's bundled Kotlin cannot read, such as a newer language feature or another compiler plugin: upgrade
+Detekt or rewrite the code, never suppress the rule. A call on a class from another module resolves from that
+module's jar and is left to this record. The reified form also compiles for a class that is not `@Serializable`,
+where `Foo.serializer()` would not, and fails at run time instead; several readers catch that failure as unreadable
+data, so a lost annotation needs a round-trip test to notice. Revisit when Detekt runs compiler plugins.
 
 ## Applies to
 
@@ -38,6 +40,7 @@ unreadable data, so a lost annotation needs a round-trip test to notice. Revisit
 
 ## Guarded by
 
-- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/ResolvedForDetektRuleTest.kt`: `a generated member Detekt cannot see is reported where it is called (ADR 0316)`, `code that resolves is not reported (ADR 0316)`
+- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/ResolvedForDetektRuleTest.kt`: `an unresolved call is reported at its line (ADR 0316)`, `code that resolves is not reported, warnings included (ADR 0316)`
+- `detekt-rules/src/test/kotlin/com/theoriacodex/detekt/TheoriaRuleSetProviderTest.kt`: `the Theoria rule set runs every Theoria rule once (ADR 0002, 0032, 0033, 0316)`
 - `config/detekt/detekt.yml`: `ResolvedForDetektRule: active: true`
 - Left to prose: a call on another module's class resolves from its jar, so only this record keeps it reified.

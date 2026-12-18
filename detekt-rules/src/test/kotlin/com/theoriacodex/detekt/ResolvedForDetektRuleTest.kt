@@ -13,14 +13,17 @@ class ResolvedForDetektRuleTest {
         ResolvedForDetektRule(Config.empty).lintWithContext(environment, code, allowCompilationErrors = true)
 
     @Test
-    fun `a generated member Detekt cannot see is reported where it is called (ADR 0316)`() {
+    fun `an unresolved call is reported at its line (ADR 0316)`() {
         val reported = findings("class Record {\n    companion object\n}\n\nval written = Record.serializer()\n")
 
         assertEquals(listOf(5), reported.map { it.entity.location.source.line })
     }
 
     @Test
-    fun `code that resolves is not reported (ADR 0316)`() {
-        assertEquals(0, findings("fun twice(value: Int): Int = value * 2\n\nval four = listOf(2).map(::twice)\n").size)
+    fun `code that resolves is not reported, warnings included (ADR 0316)`() {
+        val warnedOnly = "@Deprecated(\"old\")\nfun twice(value: Int): Int = value * 2\n\n" +
+            "val text = \"a\"\nval four = listOf(text.length!!).map(::twice)\n"
+
+        assertEquals(0, findings(warnedOnly).size)
     }
 }
