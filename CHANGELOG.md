@@ -89,6 +89,7 @@
 
 ### Fixed
 
+- A GIF downloading over several connections no longer fails when the network drops them all at once.
 - A GIF whose connection drops for a moment keeps trying for over a second instead of failing within milliseconds.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
 - A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.

@@ -80,6 +80,7 @@ internal data class SpoolState private constructor(
     val policy: SpoolPolicy,
     private val failures: Int = 0,
     private val sinceFailure: Long = 0,
+    private val failedBefore: Long = 0,
     val failure: SpoolFailure? = null,
     private val rangeRefusals: Int = 0,
     val pausedUntil: Long? = null,
@@ -192,10 +193,14 @@ internal data class SpoolState private constructor(
 
     fun attemptFailed(claimId: Long, cause: SpoolFailure, nowNanos: Long, throttled: Boolean = false): SpoolState {
         val claim = claim(claimId) ?: return this
+        if (claimId < failedBefore) {
+            val kept = if (claim.written >= policy.progressBytes) minOf(failures, 1) else failures
+            return copy(failures = kept, pausedUntil = if (throttled) pausedFrom(nowNanos) else pausedUntil).release(claimId)
+        }
         val counted = if (claim.written >= policy.progressBytes || sinceFailure >= policy.progressBytes) 0 else failures
         if (counted >= policy.maxFailures) return fail(claimId, cause)
         val paused = if (throttled) pausedFrom(nowNanos) else retryPause(cause, counted, nowNanos)
-        return copy(failures = counted + 1, sinceFailure = 0, pausedUntil = paused).release(claimId)
+        return copy(failures = counted + 1, sinceFailure = 0, failedBefore = nextClaimId, pausedUntil = paused).release(claimId)
     }
 
     private fun retryPause(cause: SpoolFailure, counted: Int, nowNanos: Long): Long? =
