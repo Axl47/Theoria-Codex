@@ -92,11 +92,11 @@ internal fun trailVisibilityFilters(parent: SearchVisibilityFilters, query: Quer
 
 internal fun tagTrailPager(loader: SavedSearchFeedLoader, query: Query): TrailPager {
     val entry = SavedSearchEntry("trail", "trail", RecentSearchEntry(query, "trail", 0L), 0L)
-    var branch = SavedSearchBranch(entry, listOf(SavedSearchQueryBranch(query, SearchSourceScope.fromQuery(query))))
+    var branch = SavedSearchBranch(entry, SavedSearchQueryBranch(query, SearchSourceScope.fromQuery(query)))
     var failed = false
     return TrailPager {
         branch = loader.load(branch, retry = failed)
-        failed = branch.requestError != null || branch.parts.any { it.requestError != null }
+        failed = branch.requestError != null || branch.part?.requestError != null
         if (failed || branch.posts.isEmpty()) branch.error?.let(::error)
         TrailPage(branch.posts, branch.canLoadMore)
     }
@@ -120,7 +120,9 @@ internal fun creatorTrailPager(
 }
 
 internal fun similarTrailPager(loader: RelatedPostsLoading, seed: Post): TrailPager? =
-    if (loader.supports(seed.id.source)) TrailPager { TrailPage(loader.load(seed.id).filter { it.id != seed.id }, canLoadMore = false) } else null
+    if (loader.supports(seed.id.source)) {
+        TrailPager { TrailPage(withTimeout(TRAIL_PAGE_TIMEOUT_MS) { loader.load(seed) }.filter { it.id != seed.id }, canLoadMore = false) }
+    } else null
 
 internal fun librarySimilarTrailPager(
     likeness: PictureLikeness,

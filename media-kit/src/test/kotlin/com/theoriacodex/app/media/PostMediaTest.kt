@@ -1,5 +1,6 @@
 package com.theoriacodex.app.media
 
+import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.Post
@@ -341,6 +342,9 @@ class PostMediaTest {
         val card = post(SourceKey.HITOMI, animated).copy(preview = animated, full = null, media = emptyList())
 
         assertEquals("https://tn.test/webpbigtn/a.webp", postStillImageCandidate(card)?.url)
+        assertEquals("https://tn.test/webpbigtn/a.webp", card.stillPreview.url)
+        val saved = card.copy(preview = animated.copy(localPath = "/saved/a.webp"))
+        assertEquals(saved.preview, saved.stillPreview)
         assertFalse(requireNotNull(postStillImageCandidate(card)).ref.isAnimated)
         val unnamed = card.copy(preview = animated.copy(thumbnailUrl = null))
         assertEquals(animated.url, postStillImageCandidate(unnamed)?.url)
@@ -394,11 +398,8 @@ class PostMediaTest {
 
     @Test
     fun `media requests carry the source's own agent (ADR 0105)`() {
-        val danbooru = previewMediaDeliveryPlan(post(SourceKey.DANBOORU, ref("full.jpg", "image/jpeg")))
-        val gelbooru = previewMediaDeliveryPlan(post(SourceKey.GELBOORU, ref("full.jpg", "image/jpeg")))
-
-        assertEquals(setOf(THEORIA_SOURCE_USER_AGENT), danbooru.candidates.mapTo(mutableSetOf()) { it.requestHeaders["User-Agent"] })
-        assertEquals(setOf("Mozilla/5.0"), gelbooru.candidates.mapTo(mutableSetOf()) { it.requestHeaders["User-Agent"] })
+        assertEquals(THEORIA_SOURCE_USER_AGENT, SourceKey.DANBOORU.requestHeaders()["User-Agent"])
+        assertEquals("Mozilla/5.0", SourceKey.GELBOORU.requestHeaders()["User-Agent"])
         assertEquals(
             "Mozilla/5.0",
             postStillImageCandidate(post(SourceKey.GELBOORU, ref("full.jpg", "image/jpeg")))?.requestHeaders?.get("User-Agent"),

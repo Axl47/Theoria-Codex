@@ -11,20 +11,12 @@ import com.theoriacodex.sources.gelbooru.normalizeGelbooruMediaUrl
 import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.File
 
-enum class PostMediaSelectionReason {
-    EXPLICIT_MEDIA,
-    FULL_MEDIA,
-    PREVIEW_MEDIA,
-}
-
 data class PostMediaCandidate(
-    val postId: PostId,
     val source: SourceKey,
     val ref: ImageRef,
     val url: String,
     val kind: PostMediaKind,
     val requestHeaders: Map<String, String>,
-    val reason: PostMediaSelectionReason,
 )
 
 enum class MediaDeliveryActivation {
@@ -39,7 +31,6 @@ data class MediaDeliveryCandidate(
     val location: String,
     val ref: ImageRef,
     val activation: MediaDeliveryActivation,
-    val requestHeaders: Map<String, String>,
     val previewFallback: Boolean = false,
 )
 
@@ -64,10 +55,13 @@ data class MediaDeliveryPlan(
     }
 }
 
+val Post.stillPreview: ImageRef
+    get() = preview.stillPosterOrNull() ?: preview
+
 fun postStillImageCandidate(post: Post): PostMediaCandidate? {
     val candidate = previewImageCandidate(post) ?: return null
     val poster = candidate.ref.stillPosterOrNull() ?: return candidate
-    return post.candidate(poster, requireNotNull(poster.url), candidate.reason)
+    return post.candidate(poster, requireNotNull(poster.url))
 }
 
 private fun previewImageCandidate(post: Post): PostMediaCandidate? {
@@ -78,22 +72,14 @@ private fun previewImageCandidate(post: Post): PostMediaCandidate? {
                 url = mediumUrl,
                 progressiveUrls = full.progressiveUrls.drop(1) + listOfNotNull(full.url),
             )
-            return post.candidate(
-                aspectPreservingPreview,
-                mediumUrl,
-                PostMediaSelectionReason.FULL_MEDIA,
-            )
+            return post.candidate(aspectPreservingPreview, mediumUrl)
         }
     }
-    return buildList {
-        add(post.preview to PostMediaSelectionReason.PREVIEW_MEDIA)
-        post.full?.let { add(it to PostMediaSelectionReason.FULL_MEDIA) }
-        post.media.forEach { add(it to PostMediaSelectionReason.EXPLICIT_MEDIA) }
-    }.firstNotNullOfOrNull { (ref, reason) ->
+    return (listOfNotNull(post.preview, post.full) + post.media).firstNotNullOfOrNull { ref ->
         ref.url
             ?.takeIf(String::isNotBlank)
             ?.takeUnless { mediaKind(ref) == PostMediaKind.VIDEO }
-            ?.let { url -> post.candidate(ref, url, reason) }
+            ?.let { url -> post.candidate(ref, url) }
     }
 }
 
@@ -105,10 +91,10 @@ fun offlineStillFile(offline: Post): File? =
 private val MOTION_KINDS = setOf(PostMediaKind.VIDEO, PostMediaKind.UGOIRA)
 
 fun postPlaybackMediaCandidate(post: Post): PostMediaCandidate? {
-    return post.orderedPlayableRefs().firstNotNullOfOrNull { (ref, reason) ->
+    return post.orderedPlayableRefs().firstNotNullOfOrNull { ref ->
         (ref.localPath?.takeIf(String::isNotBlank) ?: ref.url?.takeIf(String::isNotBlank))
             ?.takeIf { mediaKind(ref) == PostMediaKind.VIDEO }
-            ?.let { url -> post.candidate(ref, url, reason) }
+            ?.let { url -> post.candidate(ref, url) }
     }
 }
 
@@ -137,8 +123,8 @@ val Post.awaitsVideoStream: Boolean
     get() = media.isEmpty() && fileComesFromDetails
 
 fun postDownloadMediaCandidate(post: Post): PostMediaCandidate? {
-    return post.orderedPlayableRefs().firstNotNullOfOrNull { (ref, reason) ->
-        ref.url?.takeIf(String::isNotBlank)?.let { url -> post.candidate(ref, url, reason) }
+    return post.orderedPlayableRefs().firstNotNullOfOrNull { ref ->
+        ref.url?.takeIf(String::isNotBlank)?.let { url -> post.candidate(ref, url) }
     }
 }
 
@@ -263,7 +249,6 @@ private fun mediaDeliveryPlan(
                         location = location,
                         ref = normalizedRef,
                         activation = activation,
-                        requestHeaders = post.id.source.requestHeaders(),
                         previewFallback = ref == previewFallbackRef,
                     )
                 )
@@ -329,26 +314,16 @@ private fun normalizedMediaRef(post: Post, ref: ImageRef): ImageRef {
     )
 }
 
-private fun Post.orderedPlayableRefs(): List<Pair<ImageRef, PostMediaSelectionReason>> = buildList {
-    media.forEach { add(it to PostMediaSelectionReason.EXPLICIT_MEDIA) }
-    full?.let { add(it to PostMediaSelectionReason.FULL_MEDIA) }
-    add(preview to PostMediaSelectionReason.PREVIEW_MEDIA)
-}
+private fun Post.orderedPlayableRefs(): List<ImageRef> = media + listOfNotNull(full, preview)
 
-private fun Post.candidate(
-    ref: ImageRef,
-    url: String,
-    reason: PostMediaSelectionReason,
-): PostMediaCandidate {
+private fun Post.candidate(ref: ImageRef, url: String): PostMediaCandidate {
     val normalizedRef = normalizedMediaRef(this, ref)
     return PostMediaCandidate(
-        postId = id,
         source = id.source,
         ref = normalizedRef,
         url = normalizeMediaUrl(id.source, url) ?: url,
         kind = mediaKind(normalizedRef),
         requestHeaders = id.source.requestHeaders(),
-        reason = reason,
     )
 }
 

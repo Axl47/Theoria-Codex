@@ -35,9 +35,9 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
    check is stale, stamping each as attempted when its request starts (`claimCheck`, `SavedSearchNewPostsChecker`).
 2. The check stores each one's latest and seen ids (`NewPostMarks`); a first check sets the baseline, but posts since a follow stay new.
 3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
-   draw markers for posts still new.
-4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing the post (`markViewedNewPost`) or a triage
-   decision marks it seen, in Followed and in every saved search at once.
+   mark a card new when a copy folded into it is new and none was seen or in its baseline (`CardMarks`).
+4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing it (`markViewedNewPost`) or a triage decision
+   marks it and its copies seen, in Followed and in every saved search at once.
 
 ### Keeping offline and downloading
 
@@ -118,16 +118,16 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   out the interval, and as checked when its result arrives, so a result landing during a refresh still counts as newer.
   [0019](../adr/0019-followed-and-saved-new-post-marks.md) [0152](../adr/0152-live-saved-collections.md)
 - A new post stays new until its card is mostly on screen with no sheet over it, the Viewer shows it, or a triage
-  decision clears it; opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
+  decision clears it, each clearing every copy folded into the card; opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
   [0152](../adr/0152-live-saved-collections.md) [0248](../adr/0248-continue-strip-and-swipe-new.md)
 - Clearing marks only removes keys, so no stored mark comes back and none a later check adds is dropped.
   [0152](../adr/0152-live-saved-collections.md)
 - Live collections are read-only and append-only: a later page never lands among posts already shown, and shelf posts
   are never promoted into them. [0152](../adr/0152-live-saved-collections.md)
-- Saved-search loads never write Search, Recents, statistics or recommendation seeds (`SavedSearchFeedLoader`).
-  [0152](../adr/0152-live-saved-collections.md)
-- A failed refresh keeps the last good pages; any finished reload, never a first load or load-more, scrolls to
-  the newest posts. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md)
+- Saved-search loads never write Search, Recents, statistics or recommendation seeds (`SavedSearchFeedLoader`). [0152](../adr/0152-live-saved-collections.md)
+- A failed refresh keeps the last good pages; a finished reload, or fresh posts replacing an unscrolled kept page,
+  scrolls to the newest posts, never load-more. At launch a shelf paints its last first page, kept per profile and
+  selection, and swaps it like Search's cached page. [0152](../adr/0152-live-saved-collections.md) [0225](../adr/0225-library-pull-to-refresh.md) [0337](../adr/0337-live-shelves-paint-their-last-page.md)
 - Two searches are the same saved search when they replay alike (`replaysAs`): saving one again renames it, and
   duplicates stored earlier are left as they are. [0218](../adr/0218-editing-saved-searches.md)
 - Editing a saved search updates it in place and refuses a search that replays as another pin. Its new-post marks
@@ -224,7 +224,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   `smartCodexMembers`, `CodexDetailScreen`, `CodexTagIndex`, `CodexSearchChip`, `rememberLibraryPosts`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/`: `CodexSaver`, `CodexSaveViewModel`,
   `QuickSaveViewModel`, `SaveSuggestionSource`, `LiveCodexFeedController`, `SavedCodexSession`,
-  `SavedSearchFeedLoader`, `SavedSearchNewPostsChecker`, `LiveCodexRefreshBox`
+  `SavedSearchFeedLoader`, `SavedSearchNewPostsChecker`, `LiveCodexRefreshBox`, `StoredShelfPage`, `KeptShelf`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/transfer/`: `CodexTransferService`, `CodexImportViewModel`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/library/`: `LibrarySection`, `LibrarySectionStore`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/recents/`: `RecentsEntryRemoval`, `SwipeToRemove`,
@@ -239,7 +239,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - `app-logic/src/main/kotlin/com/theoriacodex/app/resume/`: `inProgressItems`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `CodexLikesTransactions`, `resolveCompleteCodexOrder`,
   `LibrarySnapshot`, `ProfileLibraryIds.libraryScope`, `ProfileLibraryIds.holdsItems`, `CreatorFollowsRepository`,
-  `followKey`, `claimCheck`, `NewPostMarks`, `SavedSearchRepository`, `replaysAs`, `OfflineMediaStore`
+  `followKey`, `claimCheck`, `NewPostMarks`, `CardMarks`, `SavedSearchRepository`, `replaysAs`, `OfflineMediaStore`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/model/SmartCodexRule.kt`: `SmartRule`, `SmartRuleEdit`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/OfflineMediaCoordinator.kt`, `OfflineMediaAcquisition.kt`:
   `OfflineMediaCoordinator.enqueueOffline`, `OfflineMediaCoordinator.keepOffline`, `OfflineMediaAcquisition`

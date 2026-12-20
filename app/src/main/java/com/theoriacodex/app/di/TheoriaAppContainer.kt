@@ -29,6 +29,7 @@ import com.theoriacodex.app.media.holdsMotion
 import com.theoriacodex.app.media.pictureHashAt
 import com.theoriacodex.app.media.postStillImageCandidate
 import com.theoriacodex.app.series.ChapterPictures
+import com.theoriacodex.app.codex.KeptShelfPages
 import com.theoriacodex.app.codex.LikesCodexSyncService
 import com.theoriacodex.app.codex.followSavedSearchQueries
 import com.theoriacodex.app.codex.transfer.CodexTransferService
@@ -39,6 +40,8 @@ import com.theoriacodex.app.recommend.shareTagAffinityInputs
 import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.comments.CommentsLoading
 import com.theoriacodex.app.related.RelatedPostsLoader
+import com.theoriacodex.app.search.TagCountCoordinator
+import com.theoriacodex.domain.tags.sourceAutocompletePrefix
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.loadSeedTagSuggestions
@@ -133,6 +136,7 @@ import com.theoriacodex.sources.custom.CustomSiteHttpClient
 import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.sources.http.SiteHealthCheck
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
@@ -195,6 +199,8 @@ data class DataDependencies(
     private val writeBehind: WriteBehind,
     val viewedNewPosts: MutableStateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap()),
     val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
+    val keptShelves: KeptShelfPages = KeptShelfPages(),
+    val clearFirstPages: suspend () -> Unit = {},
 ) {
     suspend fun flushPendingWrites() = writeBehind.flushAll()
 }
@@ -319,6 +325,7 @@ internal class DefaultTheoriaAppContainer(
         authApi = pixivAuthApi,
         credentialsProvider = accountStore,
         sessionStore = AndroidPixivPkceSessionStore(appContext),
+        signInScope = durableStoreScope,
     )
     private val pixivUgoiraMetadataCache = PixivUgoiraMetadataCache()
     private val pixivUgoiraClient = PixivUgoiraClient(
@@ -332,6 +339,7 @@ internal class DefaultTheoriaAppContainer(
         metadataCache = pixivUgoiraMetadataCache,
         downloadClient = httpClients.downloads,
         retiredArchiveDirectory = File(appContext.cacheDir, "theoria_codex/pixiv/ugoira"),
+        outages = hostOutages,
     )
     private val allPotentialSourceRegistry = RealAdapterRegistry(
         credentialsProvider = accountStore,
@@ -414,11 +422,16 @@ internal class DefaultTheoriaAppContainer(
     private val forYouDeck = FirstPageStore(
         File(appContext.cacheDir, FirstPageStore.FOR_YOU_FILE_NAME), maxAgeMs = FirstPageStore.FOR_YOU_MAX_AGE_MS,
     )
+    private val keptShelves = KeptShelfPages.stored(appContext.cacheDir) { !profileWriteGuard.isRetired(it) }
     private val forYouLaneDials = FileBackedForYouLaneDialsRepository(
         storageDirectory, profileWriteGuard::isRetired, recoveryRegistry = fileStoreRecoveryRegistry,
     )
     private val profileDeletion = ProfileDeletionService(settingsRepository, contentRepository,
-        File(storageDirectory, "pending_profile_deletion.json"), profileWriteGuard, removeProfileCaches = { forYouDeck.clear() },
+        File(storageDirectory, "pending_profile_deletion.json"), profileWriteGuard,
+        removeProfileCaches = {
+            forYouDeck.clear()
+            keptShelves.clear()
+        },
         removeProfileStatistics = {
             statisticsRepository.deleteProfileStatistics(it)
             forYouLaneDials.deleteProfile(it)
@@ -454,7 +467,7 @@ internal class DefaultTheoriaAppContainer(
             owner.startsWith("codex:") && contentRepository.observeCodex(owner.removePrefix("codex:")).first() != null },
         awaitSources = sourceReadiness::await,
     )
-    private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory), offlineMedia)
+    private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory, stillOf = { post -> post.stillPreview }), offlineMedia)
     private val readingPositions = FileBackedReadingPositionRepository(storageDirectory, writeBehind = writeBehind)
     override val series: SeriesDependencies? = extensionHost?.let { host ->
         val choices = DeviceExtensionChoices.on(appContext)
@@ -492,6 +505,7 @@ internal class DefaultTheoriaAppContainer(
         siteProfiles = siteProfiles,
         extensionRepos = series?.repos,
         extensionSources = { extensionHost?.availability() ?: SourceAvailability() },
+        learnSourceNames = { names -> extensionHost?.learnSourceNames(names) },
         flushPendingWrites = writeBehind::flushAll,
     )
     private val autoBackup = AutoBackupWorkflow(
@@ -552,6 +566,12 @@ internal class DefaultTheoriaAppContainer(
         forYouLaneDials = forYouLaneDials,
         visualSignatures = visualSignatures,
         writeBehind = writeBehind,
+        keptShelves = keptShelves,
+        clearFirstPages = {
+            searchFirstPage.clear()
+            forYouDeck.clear()
+            keptShelves.clear()
+        },
     )
 
     private val postResolutions = PostResolutionFlights()
@@ -607,7 +627,13 @@ internal class DefaultTheoriaAppContainer(
             deckWritable = { !profileWriteGuard.isRetired(it) },
         ),
         tagAffinity = tagAffinity,
-        relatedPosts = RelatedPostsLoader(sourceRegistry, data.fileMirrors),
+        relatedPosts = RelatedPostsLoader(
+            sourceRegistry,
+            data.fileMirrors,
+            TagCountCoordinator(sourceRegistry, tagSuggestionStore, ::sourceAutocompletePrefix),
+            pictures.tagger,
+            postResolutions,
+        ),
         comments = CommentsLoader(sourceRegistry),
         creatorProfile = CreatorProfileCoordinator(registry = sourceRegistry,
             follows = com.theoriacodex.data.repository.CreatorFollowsRepository(settingsRepository),

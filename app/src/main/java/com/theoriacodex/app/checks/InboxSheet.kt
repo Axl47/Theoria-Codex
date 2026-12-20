@@ -14,7 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.theoriacodex.app.ui.components.TheoriaBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,7 +62,7 @@ internal fun InboxSheet(shell: TheoriaShell, onDismiss: () -> Unit) {
     val units by remember(container) { container.observeUnits() }.collectAsStateWithLifecycle(null)
     LaunchedEffect(Unit) { cancelSkipped(context) }
     val rows = units?.let { inboxRows(it.units, it.alerts, System.currentTimeMillis()) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    TheoriaBottomSheet(onDismissRequest = onDismiss) {
         when {
             rows == null -> Unit
             rows.isEmpty() -> Text("Nothing new", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyLarge)

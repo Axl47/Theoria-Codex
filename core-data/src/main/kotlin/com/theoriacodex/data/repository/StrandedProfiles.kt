@@ -5,12 +5,18 @@ import com.theoriacodex.domain.model.Codex
 suspend fun SettingsRepository.reclaimStrandedProfiles(codices: List<Codex>, likedProfileIds: Iterable<String>) {
     val owners = codices.map { ProfileLibraryIds.ownerOf(it.codexId) } + likedProfileIds
     val codexNames = codices.associate { it.codexId to it.name }
+    fun recordedName(profileId: String) =
+        codexNames[ProfileLibraryIds.likes(profileId)]?.let(ProfileLibraryIds::profileNameFromLikes)
     updateSettings { current ->
-        val known = current.recommendationProfiles.mapTo(hashSetOf()) { it.profileId }
+        val renamed = current.recommendationProfiles.map { profile ->
+            val recorded = recordedName(profile.profileId).takeIf { profile.hasItsDefaultName() }
+            if (recorded == null) profile else profile.copy(name = recorded)
+        }
+        val known = renamed.mapTo(hashSetOf()) { it.profileId }
         val stranded = owners.filter(String::isNotBlank).distinct().filterNot(known::contains).sorted()
-        current.copy(recommendationProfiles = stranded.fold(current.recommendationProfiles) { profiles, profileId ->
-            val name = codexNames[ProfileLibraryIds.likes(profileId)]?.let(ProfileLibraryIds::profileNameFromLikes)
-                ?: recoveredName(profiles.map { it.name })
+        val recorded = stranded.mapNotNull(::recordedName)
+        current.copy(recommendationProfiles = stranded.fold(renamed) { profiles, profileId ->
+            val name = recordedName(profileId) ?: recoveredName(profiles.map { it.name } + recorded)
             profiles + RecommendationProfile(profileId, name)
         })
     }

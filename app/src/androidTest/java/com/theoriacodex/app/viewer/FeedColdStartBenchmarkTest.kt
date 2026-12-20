@@ -17,7 +17,7 @@ import com.theoriacodex.app.search.LocalPostWatchPresentation
 import com.theoriacodex.app.search.rememberPostWatchPresentation
 import com.theoriacodex.app.search.rememberSearchFeed
 import com.theoriacodex.app.search.rememberSearchScrollAndPaging
-import com.theoriacodex.app.search.state.CachedFirstPage
+import com.theoriacodex.app.feed.CachedFirstPage
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchContentUiState
 import com.theoriacodex.app.search.state.SearchExecutionUiState
@@ -388,7 +388,7 @@ class FeedColdStartBenchmarkTest {
             SearchUiState(
                 content = SearchContentUiState(results = posts, hasExecutedSearch = true, canLoadMore = beyondCache && !refreshing),
                 execution = SearchExecutionUiState(request = request),
-                restoration = SearchRestorationUiState.Restored(restoredQuery = true, scrollState = pending, scrollRequestId = 1),
+                restoration = SearchRestorationUiState.Restored(scrollState = pending, scrollRequestId = 1),
             )
         }
         val feed = rememberSearchFeed(state, state.relatedPosts, FeedFabRestoreState(), FeedMarks.NONE, FeedDurations.NONE)

@@ -45,15 +45,17 @@ class AppHttpClients(
 
     private val media: OkHttpClient by lazy {
         val keyRetry = RefusedMediaKeyRetry(siteAuthorization)
+        val rateLimits = outages?.let(::RateLimitInterceptor)
         shared.newBuilder()
             .apply { extensionMedia?.let(::addInterceptor) }
+            .apply { rateLimits?.let { addInterceptor(it.beforeConnecting) } }
             .addInterceptor { chain ->
                 val request = chain.request()
                 val agent = verifiedUserAgent(request.url.toString())
                 chain.proceed(if (agent == null) request else request.newBuilder().header("User-Agent", agent).build())
             }
             .addInterceptor(keyRetry)
-            .apply { outages?.let { addNetworkInterceptor(RateLimitInterceptor(it)) } }
+            .apply { rateLimits?.let(::addNetworkInterceptor) }
             .addNetworkInterceptor(keyRetry.redirectGuard)
             .build()
     }

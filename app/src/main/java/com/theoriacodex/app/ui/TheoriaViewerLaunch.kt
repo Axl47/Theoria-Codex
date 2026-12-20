@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.codex.CODEX_READ_FAILED
 import androidx.navigation.NavController
 import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.search.SearchVisibilityFilters
@@ -14,6 +15,7 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.coroutines.SoleJob
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import kotlinx.coroutines.launch
 
@@ -97,24 +99,27 @@ internal fun TheoriaShell.openCodexViewer(
     visiblePosts: List<Post>,
     index: Int,
     filters: SearchVisibilityFilters,
+    foldedCopies: Map<PostId, Set<PostId>> = emptyMap(),
 ) {
-    openStaticViewer(visiblePosts, ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0), saveContext = true, filters)
+    val context = ViewerLaunchContext("codex:$codexId", index, ViewerStreamSource.CODEX, 0)
+    openStaticViewer(visiblePosts, context, saveContext = true, filters, foldedCopies)
 }
 
 internal class CodexChannel(
     private val job: SoleJob,
     private val members: suspend (String) -> List<Post>,
     private val play: suspend (List<Post>, ViewerLaunchContext) -> Unit,
+    private val toast: (String) -> Unit,
 ) {
     fun play(codexId: String, displayed: List<Post>?) = job.launchReplacing {
-        val posts = displayed ?: runCatchingPreservingCancellation { members(codexId) }.getOrDefault(emptyList())
+        val posts = displayed ?: runCatchingPreservingCancellation { members(codexId) }.getOrElse { return@launchReplacing toast(CODEX_READ_FAILED) }
         if (posts.isNotEmpty()) play(posts, ViewerLaunchContext("codex:$codexId", 0, ViewerStreamSource.CODEX, 0))
     }
 }
 
 internal fun TheoriaShell.playCodex(codexId: String, displayed: List<Post>?) {
     val owns = channelOrigin()
-    CodexChannel(channelStart, codexMembers()::posts) { posts, context -> playChannel(posts, context, owns) }.play(codexId, displayed)
+    CodexChannel(channelStart, codexMembers()::posts, { posts, context -> playChannel(posts, context, owns) }, ::toast).play(codexId, displayed)
 }
 
 internal suspend fun TheoriaShell.playChannel(posts: List<Post>, context: ViewerLaunchContext, owns: () -> Boolean) {
@@ -135,11 +140,12 @@ private fun TheoriaShell.openStaticViewer(
     context: ViewerLaunchContext,
     saveContext: Boolean,
     filters: SearchVisibilityFilters,
+    foldedCopies: Map<PostId, Set<PostId>> = emptyMap(),
 ) {
     channelStart.cancel()
     scope.launch {
         val session = viewerRouteWorkflow.prepareResumableSession(
-            ViewerSession(posts = visiblePosts, context = context, liveSearchBinding = false, searchVisibilityFilters = filters),
+            ViewerSession(visiblePosts, context, liveSearchBinding = false, searchVisibilityFilters = filters, foldedCopies = foldedCopies),
         )
         launchViewer(session, saveContext, singleTop = false)
     }

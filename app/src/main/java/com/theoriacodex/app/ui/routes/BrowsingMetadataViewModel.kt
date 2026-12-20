@@ -67,7 +67,7 @@ internal class BrowsingMetadataViewModel(
         .shareIn(scope, started, replay = 1)
     private val codexIds = codices.observeCodices().map { rows -> rows.mapTo(linkedSetOf()) { it.codexId } }.distinctUntilChanged()
     private val saved = codexIds.flatMapLatest { ids ->
-        val madeCodexIds = ids.filterNotTo(linkedSetOf()) { it.startsWith(ProfileLibraryIds.LIKES_PREFIX) }
+        val madeCodexIds = ids.filterNotTo(linkedSetOf(), ProfileLibraryIds::isLikes)
         combine(codices.observeSavedPostIds(ids), codices.observeSavedPostIds(madeCodexIds), ::SavedIds)
     }.shareIn(scope, started, replay = 1)
 
@@ -106,14 +106,12 @@ internal class BrowsingMetadataViewModel(
     val recents = combine(
         recentsRepository.observeWatchedPosts(),
         recentsRepository.observeSearches(),
-        state.filterNotNull().map { it.likedPostIds }.distinctUntilChanged(),
-    ) { watched, searches, likedIds ->
+    ) { watched, searches ->
         RecentsDestinationState(
             watchedPosts = watched.filter { it.section == RecentPostSection.WATCHED },
             codexPosts = watched.filter { it.section == RecentPostSection.CODEX },
             searches = searches,
             activity = mergeRecentActivity(watched, searches),
-            likedPostIds = likedIds,
         )
     }.flowOn(dispatcher).stateIn(scope, started, null)
 

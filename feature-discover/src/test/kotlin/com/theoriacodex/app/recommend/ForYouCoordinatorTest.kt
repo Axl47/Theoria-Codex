@@ -5,6 +5,7 @@ import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.InMemoryLikesRepository
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.RecentSearchEntry
@@ -12,18 +13,14 @@ import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.MediaFilter
-import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -31,6 +28,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class ForYouCoordinatorTest {
     @Test fun `each interest is its own single-source lane with its own continuation`() = runTest {
@@ -96,6 +95,49 @@ class ForYouCoordinatorTest {
         val service = testForYouCoordinator(registryOf(warm), likesRepository = liked(SourceKey.GELBOORU, "cloud"))
         assertEquals(listOf(listOf("cloud")), service.lanes(request(service)).map { it.tags })
         assertEquals(0, warm.trendingRequests)
+    }
+
+    @Test fun `a snoozed interest gives its place to the next one and stays planned to wake, and with every interest snoozed trending leads (ADR 0347)`() = runTest {
+        val liked = listOf("cloud", "river", "stone", "tree", "leaf", "moss", "fern")
+        val adapter = FakeAdapter(SourceKey.GELBOORU).apply {
+            trendingCandidates = listOf("cloud", "sky", "sea").map { TagSuggestion(it, "tag", null) }
+        }
+        val service = testForYouCoordinator(registryOf(adapter), likesRepository = liked(SourceKey.GELBOORU, *liked.toTypedArray()))
+        fun key(tag: String) = ForYouLaneDialKey.of(SourceKey.GELBOORU, tag)
+        val awake = service.lanes(request(service)).map { it.tags.single() }
+        val first = awake.first()
+
+        val one = service.lanes(request(service).copy(snoozed = setOf(key(first)))).map { it.tags.single() }
+        assertTrue(first in one)
+        assertTrue((one - awake.toSet()).isNotEmpty())
+        assertEquals(0, adapter.trendingRequests)
+
+        val every = service.lanes(request(service).copy(snoozed = liked.mapTo(mutableSetOf(), ::key))).map { it.tags.single() }
+        assertEquals(listOf("sky", "sea"), every.filterNot(liked::contains))
+        assertEquals(liked.toSet(), every.filter(liked::contains).toSet())
+    }
+
+    @Test fun `snoozing an interest's partner tag leaves its other tag free to lead a lane (ADR 0347)`() = runTest {
+        val likes = InMemoryLikesRepository().apply {
+            repeat(4) { toggleLike(PROFILE, PostId(SourceKey.GELBOORU, "pair-$it"), listOf("cat", "smile")) }
+        }
+        val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = likes)
+        assertTrue(service.lanes(request(service)).any { it.tags.toSet() == setOf("cat", "smile") })
+
+        val lanes = service.lanes(request(service).copy(snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "smile"))))
+
+        assertTrue(lanes.any { it.tags == listOf("cat") })
+    }
+
+    @Test fun `a snoozed Codex lane stays planned so it wakes owning its query, and its interest twin is never planned (ADR 0347)`() = runTest {
+        val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = liked(SourceKey.GELBOORU, "cloud", "river"))
+        val codex = CodexLaneSeed(PROFILE, "sky", "Skies", listOf(CodexLaneTag(SourceKey.GELBOORU, "cloud")))
+        fun List<ForYouLane>.clouds() = filter { "cloud" in it.tags }.map { it.codexId }
+
+        val snoozed = service.lanes(request(service).copy(codex = codex, snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "cloud"))))
+        assertEquals(listOf<String?>("sky"), snoozed.clouds())
+        assertTrue(snoozed.any { "river" in it.tags })
+        assertEquals(listOf<String?>("sky"), service.lanes(request(service).copy(codex = codex)).clouds())
     }
 
     @Test fun `a profile with nothing but the device's saved searches starts from trending lanes (ADR 0297)`() = runTest {
@@ -208,49 +250,27 @@ class ForYouCoordinatorTest {
         tags.forEach { tag -> likes.toggleLike(PROFILE, PostId(source, "liked-$tag"), listOf(tag)) }
     }
 
-    private fun registryOf(vararg adapters: SourceAdapter): SourceAdapterRegistry {
-        val adaptersBySource = adapters.associateBy { adapter -> adapter.sourceKey }
-        val orchestrator = UnifiedSearchOrchestrator(adaptersBySource, providerContext = EmptyCoroutineContext)
-        return object : SourceAdapterRegistry {
-            override fun availableSources(): Set<SourceKey> = adaptersBySource.keys
-            override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adaptersBySource[sourceKey]
-            override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = orchestrator
-        }
-    }
+    private fun registryOf(vararg adapters: SourceAdapter): SourceAdapterRegistry = FakeRegistry(adapters.toList())
 
-    private class FakeAdapter(override val sourceKey: SourceKey, var failSearch: Boolean = false) : SourceAdapter {
-        override val capabilities = SourceCapabilities(
-            supportsSortNewest = true,
-            supportsSortPopular = true,
-            supportsSortTop = true,
-            supportsSortRandom = true,
-            supportsExcludeTagsServerSide = true,
-            mediaLinksExpire = false,
-            listingOmitsPages = false,
-        )
+    private class FakeAdapter(sourceKey: SourceKey, var failSearch: Boolean = false) : FakeSourceAdapter(sourceKey) {
         private val post = testPost(source = sourceKey, sourcePostId = "post", canonicalTags = listOf("favorite"), rawTags = listOf("favorite"))
         var lastSearchQuery: Query? = null
             private set
         val requestedPageTokens = mutableListOf<String?>()
         var trendingCandidates: List<TagSuggestion> = emptyList()
-        var trendingRequests = 0
+        val trendingRequests: Int get() = trendingLimits.size
 
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-            if (failSearch) error("$sourceKey failed")
-            lastSearchQuery = query
-            requestedPageTokens += pageToken
-            val pagePost = post.copy(id = post.id.copy(sourcePostId = "${query.includeTags.joinToString("+")}-${pageToken ?: "first"}"))
-            return Page(items = listOf(pagePost), nextPageToken = if (pageToken == null) "next" else null)
+        init {
+            onSearch = { query, pageToken ->
+                if (failSearch) error("$sourceKey failed")
+                lastSearchQuery = query
+                requestedPageTokens += pageToken
+                val pagePost = post.copy(id = post.id.copy(sourcePostId = "${query.includeTags.joinToString("+")}-${pageToken ?: "first"}"))
+                Page(items = listOf(pagePost), nextPageToken = if (pageToken == null) "next" else null)
+            }
+            onTrending = { trendingCandidates }
+            onResolve = { id -> post.takeIf { candidate -> candidate.id == id } }
         }
-
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> {
-            trendingRequests += 1
-            return trendingCandidates
-        }
-
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-
-        override suspend fun resolvePost(id: PostId): Post? = post.takeIf { candidate -> candidate.id == id }
     }
 
     private companion object {

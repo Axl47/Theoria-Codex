@@ -141,10 +141,8 @@ fun CodexDetailScreen(
     load: CodexLoadState = CodexLoadState.Ready,
     fabRestoreState: FeedFabRestoreState = FeedFabRestoreState(),
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit = {},
-    likedPostIds: Set<PostId> = emptySet(),
     newPostIds: Set<PostId> = emptySet(),
     unreadPostIds: Set<PostId> = newPostIds,
-    onToggleLike: ((Post) -> Unit)? = null,
     related: RelatedShelfBinding? = null,
     onSearchSites: ((SourceKey, Query) -> Unit)? = null,
     tagSheetRequested: Boolean = false,
@@ -206,7 +204,7 @@ fun CodexDetailScreen(
     ) { padding ->
         CodexDetailBody(
             padding, codexId, codexName, posts, feed, related, viewFilters.isActive || (smart == null && tagFilter.selected.isNotEmpty()), chips, customHeader, customFiltersActive,
-            editSelection, { editSelection = it }, likedPostIds, newPostIds, onToggleLike, load.failure == null && (loading || !tagFilter.ready || feedPosts == null), gridState,
+            editSelection, { editSelection = it }, newPostIds, load.failure == null && (loading || !tagFilter.ready || feedPosts == null), gridState,
             pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it }, load.failure ?: emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack,
             onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove }, liveOwner, onNewPostsSeen, unreadPostIds, load.failure != null, { covered() || overlays.covers() || (tagFilter.known && tagFilter.sheet != null) },
         )
@@ -214,7 +212,7 @@ fun CodexDetailScreen(
     overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
     CodexTagSheets(tagFilter, codexName, availableSources, onSearchSites, phraseSearch?.takeIf { it.ready }, posts.takeUnless { loading && it.isEmpty() })
     val sheetActions = CodexPostSheetActions(
-        onGoToSearch, onToggleLike, onSavePostToDevice, { onAddPostsToAnotherCodex(listOf(it)) },
+        onGoToSearch, onSavePostToDevice, { onAddPostsToAnotherCodex(listOf(it)) },
         { post: Post -> onRemovePosts(listOf(post)) }.takeIf { canRemove }, related?.let { shelf -> shelf.controller::show },
     )
     CodexPostOverlays(overlays, sheetActions, smartEntries, predictedTags)
@@ -292,9 +290,7 @@ private fun CodexDetailBody(
     customFiltersActive: Boolean,
     editSelection: CodexEditSelection,
     onEditSelectionChange: (CodexEditSelection) -> Unit,
-    likedPostIds: Set<PostId>,
     newPostIds: Set<PostId>,
-    onToggleLike: ((Post) -> Unit)?,
     loading: Boolean,
     gridState: LazyStaggeredGridState,
     pixivUgoiraClient: PixivUgoiraClient?,
@@ -328,8 +324,8 @@ private fun CodexDetailBody(
         val chipsWanted = posts.isNotEmpty() || chips.tagFilter.selected.isNotEmpty() || chips.actionChips.isNotEmpty() || chips.phraseSearch?.applied == true
         if (chipsWanted && !editSelection.active) CodexDetailChipRow(chips)
         val cards = rememberFeedCardEnvironment(
-            pixivUgoiraClient, likedPostIds, feed.durations.knownDurationMsByPostId, durations, onToggleLike,
-            newPostIds = newPostIds,
+            pixivUgoiraClient, feed.durations.knownDurationMsByPostId, durations,
+            newPostIds = newPostIds, showCardLike = liveOwner != null,
         )
         val currentSelection by rememberUpdatedState(editSelection)
         val currentVisiblePosts by rememberUpdatedState(feed.visiblePosts)
@@ -337,7 +333,10 @@ private fun CodexDetailBody(
         val grid = @Composable {
             CodexDetailGrid(
                 feed, cards, posts.isEmpty(), loading, editSelection, gridState, resolvePostById,
-                { index -> onOpenViewer(currentVisiblePosts, index, currentFilters) },
+                { index ->
+                    liveOwner?.keptScrolled()
+                    onOpenViewer(currentVisiblePosts, index, currentFilters)
+                },
                 { postId -> onEditSelectionChange(currentSelection.toggle(postId)) },
                 onEditSelectionChange, onOpenPostActions, emptyMessage, related,
             )
@@ -347,6 +346,9 @@ private fun CodexDetailBody(
             grid()
         } else {
             ShowNewestAfterRefresh(liveOwner) { gridState.scrollToItem(0) }
+            KeepScrolledKeptPage(liveOwner) {
+                gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 || gridState.isScrollInProgress
+            }
             LiveCodexRefreshBox(listOf(liveOwner), Modifier.fillMaxSize(), grid)
         }
     }

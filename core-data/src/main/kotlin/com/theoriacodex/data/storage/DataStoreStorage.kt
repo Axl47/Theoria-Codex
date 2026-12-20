@@ -6,13 +6,22 @@ import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
+import com.theoriacodex.domain.coroutines.runCatchingUnlessCallerCancelled
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.CharacterCodingException
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,14 +29,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
+
+val DATASTORE_CLOSE_TIMEOUT: Duration = 5.seconds
 
 interface AsynchronousStore {
     val storageStatus: StateFlow<DurableStoreStatus>
     suspend fun awaitReady()
+    suspend fun close()
 }
 
 fun <T> AsynchronousStore.whenOpened(values: Flow<T>): Flow<T> = flow {
@@ -103,10 +118,15 @@ internal class JsonDataStoreSerializer<T : Any>(
 
 internal class JsonDataStore<T>(
     private val store: DataStore<T>,
+    private val file: File,
+    private val storeJob: Job,
+    private val releaseTimeout: Duration,
     private val canonical: (T) -> T = { it },
 ) : AsynchronousStore, StateCell<T> {
     private val status = MutableStateFlow(DurableStoreStatus())
     private val opening = Mutex()
+    private val closed: Job = Job().also { done -> storeJob.invokeOnCompletion { done.complete() } }
+    private val lease = FileLeases.Lease(file, closed)
 
     override val storageStatus: StateFlow<DurableStoreStatus> = status.asStateFlow()
 
@@ -115,10 +135,17 @@ internal class JsonDataStore<T>(
         emitAll(store.data)
     }
 
-    override suspend fun awaitReady() = opening.withLock {
+    override suspend fun awaitReady() {
+        check(storeJob.isActive) { "${file.name} is closed" }
+        if (status.value.phase != DurableStorePhase.READY) open()
+    }
+
+    private suspend fun open() = opening.withLock {
         if (status.value.phase == DurableStorePhase.READY) return@withLock
         runCatchingExceptionsPreservingCancellation {
-            store.data.first()
+            check(storeJob.isActive) { "${file.name} is closed" }
+            lease.acquire(releaseTimeout)
+            whileOpen { store.data.first() }
         }.onFailure { failure ->
             status.value = DurableStoreStatus(DurableStorePhase.FAILED, failure.message ?: failure::class.simpleName)
             throw failure
@@ -126,9 +153,28 @@ internal class JsonDataStore<T>(
         status.value = DurableStoreStatus(DurableStorePhase.READY)
     }
 
-    suspend fun update(transform: suspend (T) -> T): T = store.updateDataInBackground { current ->
-        val next = transform(current)
-        if (next == current) current else canonical(next)
+    suspend fun update(transform: suspend (T) -> T): T {
+        awaitReady()
+        return whileOpen {
+            store.updateDataInBackground { current ->
+                val next = transform(current)
+                if (next == current) current else canonical(next)
+            }
+        }
+    }
+
+    private suspend inline fun <R> whileOpen(block: () -> R): R =
+        runCatchingUnlessCallerCancelled(block).getOrElse { failure ->
+            if (failure is CancellationException && !storeJob.isActive) {
+                throw IllegalStateException("${file.name} is closed", failure)
+            }
+            throw failure
+        }
+
+    override suspend fun close() {
+        storeJob.cancel()
+        val done = withContext(NonCancellable + Dispatchers.IO) { withTimeoutOrNull(releaseTimeout) { closed.join() } }
+        checkNotNull(done) { "${file.name} did not close within $releaseTimeout" }
     }
 
     override suspend fun value(): T = data.first()
@@ -149,10 +195,12 @@ internal fun <T : Any> openJsonDataStore(
     scope: CoroutineScope,
     recoveries: FileStoreRecoveryRegistry,
     validate: (T) -> Unit = {},
+    releaseTimeout: Duration = DATASTORE_CLOSE_TIMEOUT,
 ): JsonDataStore<T> = openDecodedJsonDataStore(
     file, logicalStore, schemaVersion, defaultValue, serializer, scope, recoveries, validate,
     decode = { it },
     encode = { it },
+    releaseTimeout = releaseTimeout,
 )
 
 internal fun <S : Any, T : Any> openDecodedJsonDataStore(
@@ -168,11 +216,12 @@ internal fun <S : Any, T : Any> openDecodedJsonDataStore(
     encode: (T) -> S,
     oldestSchemaVersion: Int = schemaVersion,
     canonical: (T) -> T = { value -> decode(encode(value)) },
+    releaseTimeout: Duration = DATASTORE_CLOSE_TIMEOUT,
 ): JsonDataStore<T> {
     val fileSerializer = JsonDataStoreSerializer(file.name, schemaVersion, defaultValue, serializer, validate, oldestSchemaVersion)
     val decodedDefault = decode(defaultValue)
-    return JsonDataStore(
-        DataStoreFactory.create(
+    val storeJob = SupervisorJob(scope.coroutineContext[Job])
+    val store = DataStoreFactory.create(
             serializer = object : Serializer<T> {
                 override val defaultValue: T = decodedDefault
                 override suspend fun readFrom(input: InputStream): T = decode(fileSerializer.readFrom(input))
@@ -183,14 +232,51 @@ internal fun <S : Any, T : Any> openDecodedJsonDataStore(
                 recoveries.record(setAsideCorruptFile(file, file.readBytes(), logicalStore, reason))
                 decodedDefault
             },
-            scope = scope,
+            scope = CoroutineScope(scope.coroutineContext + storeJob),
             produceFile = {
                 recoveries.registerStore(logicalStore, file)
                 file
             },
-        ),
-        canonical = canonical,
-    )
+        )
+    return JsonDataStore(store, file, storeJob, releaseTimeout, canonical)
+}
+
+internal object FileLeases {
+    private val holders = ConcurrentHashMap<String, Job>()
+
+    class Lease(private val file: File, private val released: Job) {
+        private val key = file.absoluteFile.normalize().path
+
+        init {
+            released.invokeOnCompletion { holders.remove(key, released) }
+        }
+
+        suspend fun acquire(timeout: Duration) {
+            if (holders[key] === released) return
+            var acquired = false
+            try {
+                val won = withContext(Dispatchers.IO) { withTimeoutOrNull(timeout) { awaitSlot() } }
+                checkNotNull(won) {
+                    "${file.name} is still held by an earlier store that did not release it within $timeout"
+                }
+                acquired = true
+            } finally {
+                if (!acquired) holders.remove(key, released)
+            }
+        }
+
+        private suspend fun awaitSlot() {
+            while (true) {
+                val holder = holders.putIfAbsent(key, released) ?: return
+                select {
+                    holder.onJoin {}
+                    released.onJoin {}
+                }
+                check(released.isActive) { "${file.name} is closed" }
+                holders.remove(key, holder)
+            }
+        }
+    }
 }
 
 internal fun ByteArray.sha256(): String {

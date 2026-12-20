@@ -9,7 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -89,7 +89,7 @@ internal fun MultiChoiceDialog(title: String, options: List<ExtensionSettingOpti
 @Composable
 private fun TextSettingDialog(setting: ExtensionSetting.Text, onDismiss: () -> Unit, onChange: (ExtensionSetting) -> Unit) {
     var value by remember(setting) { mutableStateOf(setting.value) }
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(setting.dialogTitle ?: setting.title) },
         text = {
@@ -105,7 +105,7 @@ private fun TextSettingDialog(setting: ExtensionSetting.Text, onDismiss: () -> U
 
 @Composable
 private fun ChoiceDialog(title: String, onDismiss: () -> Unit, onSave: (() -> Unit)? = null, options: @Composable () -> Unit) {
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { options() } },

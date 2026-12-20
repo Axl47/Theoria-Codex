@@ -15,6 +15,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
@@ -33,8 +35,10 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.SearchScrollState
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SortMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,7 +56,7 @@ class SearchApplyScrollTest {
         val state = mutableStateOf(SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "query"),
             content = SearchContentUiState(results = posts, hasExecutedSearch = true),
-            restoration = SearchRestorationUiState.Restored(false),
+            restoration = SearchRestorationUiState.Restored(),
         ))
         var request = 0L
         val acknowledgements = mutableListOf<Long>()
@@ -116,7 +120,7 @@ class SearchApplyScrollTest {
         val state = mutableStateOf(SearchUiState(
             query = SearchQueryUiState(appliedQueryHash = "query"),
             content = SearchContentUiState(results = posts, hasExecutedSearch = true),
-            restoration = SearchRestorationUiState.Restored(false),
+            restoration = SearchRestorationUiState.Restored(),
         ))
         var saved = SearchScrollState(0, 0)
         var request = 0L
@@ -176,6 +180,86 @@ class SearchApplyScrollTest {
         compose.runOnIdle { assertEquals(ackBeforeAccept + 1, acknowledgements.size) }
     }
 
+    @Test fun `fresh results that add newer posts ahead of an unscrolled cached page show the newest first (ADR 0082)`() {
+        val cached = resetPosts(false)
+        val newer = (0..5).map { testPost(sourcePostId = "newer-$it") }
+        val launch = launchOnCachedPage(cached)
+        compose.onNodeWithTag(searchCardTestTag(cached.first().id)).assertIsDisplayed()
+
+        compose.runOnIdle { launch.answer(newer + cached) }
+
+        compose.onNodeWithTag(searchCardTestTag(newer.first().id)).assertIsDisplayed()
+    }
+
+    @Test fun `a press begun on a cached card before the swap opens that post, not the one moved under it (ADR 0082)`() {
+        val cached = resetPosts(false)
+        val newer = (0..1).map { testPost(sourcePostId = "newer-$it") }
+        val launch = launchOnCachedPage(cached)
+        val card = compose.onNodeWithTag(searchCardTestTag(cached.first().id))
+        val pressed = card.fetchSemanticsNode().boundsInRoot.center
+
+        card.performTouchInput { down(center) }
+        compose.runOnIdle { launch.answer(newer + cached) }
+        compose.waitForIdle()
+        val underFinger = newer.filter { post ->
+            compose.onNodeWithTag(searchCardTestTag(post.id)).fetchSemanticsNode().boundsInRoot.contains(pressed)
+        }
+        compose.onRoot().performTouchInput { up() }
+
+        assertEquals(1, underFinger.size)
+        compose.runOnIdle { assertEquals(listOf(cached.first().id), launch.opened) }
+    }
+
+    @Test fun `a drag on the cached page keeps its posts in place when the answer lands (ADR 0082)`() {
+        val cached = resetPosts(false)
+        val newer = (0..5).map { testPost(sourcePostId = "newer-$it") }
+        val launch = launchOnCachedPage(cached)
+
+        compose.onNodeWithTag(searchCardTestTag(cached.first().id)).performTouchInput {
+            down(center)
+            repeat(3) { moveBy(Offset(0f, -30f)) }
+        }
+        compose.runOnIdle { launch.answer(newer + cached) }
+        compose.onRoot().performTouchInput { up() }
+
+        compose.runOnIdle { assertEquals(cached.first().id, launch.state.value.content.results.first().id) }
+    }
+
+    private inner class CachedLaunch(val state: androidx.compose.runtime.MutableState<SearchUiState>) {
+        val opened = mutableListOf<PostId>()
+        fun reduce(change: SearchStateChange) {
+            state.value = SearchStateReducer.reduce(state.value, change).state
+        }
+        fun answer(posts: List<com.theoriacodex.domain.model.Post>) {
+            val current = state.value
+            val active = checkNotNull(current.execution.request)
+            reduce(SearchStateChange.RootResult(active.id, SearchExecutionResult.Success(
+                executionKey = active.executionKey,
+                query = current.query.applied,
+                sourceScope = current.query.appliedSourceScope,
+                posts = posts,
+                statuses = emptyList(),
+                continuation = current.lastPage(),
+            )))
+        }
+    }
+
+    private fun launchOnCachedPage(cached: List<com.theoriacodex.domain.model.Post>): CachedLaunch {
+        val launch = CachedLaunch(mutableStateOf(SearchUiState(restoration = SearchRestorationUiState.Restored())))
+        val request = SearchRequest(1L, SearchRequestKind.RETRY, launch.state.value.query.draft)
+        launch.reduce(SearchStateChange.BeginRequest(request))
+        launch.reduce(SearchStateChange.ShowCachedFirstPage(1L, cached))
+        setSearchContent(launch.state, animatedOnly = false) { action ->
+            when (action) {
+                is SearchAction.ScrollRestorationApplied -> launch.reduce(SearchStateChange.ScrollRestorationApplied(action.requestId))
+                is SearchAction.OpenResult -> launch.opened += action.postId
+                SearchAction.ScrollDragged -> launch.reduce(SearchStateChange.CachedFirstPageScrolled)
+                else -> Unit
+            }
+        }
+        return launch
+    }
+
     private fun setSearchContent(
         state: androidx.compose.runtime.MutableState<SearchUiState>,
         animatedOnly: Boolean,
@@ -195,7 +279,6 @@ class SearchApplyScrollTest {
                     onAction = onAction,
                     resolvePostById = { null },
                     recoverPostMedia = { _, _ -> null },
-                    onRequestSaveToCodex = {},
                 )
             }
         }

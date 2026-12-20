@@ -5,12 +5,15 @@ import com.theoriacodex.app.series.ExtensionsDestination
 import com.theoriacodex.app.series.SeriesViewerChoices
 import com.theoriacodex.app.series.extensionsArguments
 import com.theoriacodex.app.series.seriesArguments
-import com.theoriacodex.app.series.seriesGenreArguments
+import com.theoriacodex.app.series.seriesSourceResultsArguments
 import com.theoriacodex.app.series.sharedExtensionsArguments
 import com.theoriacodex.app.series.sharedSeriesArguments
-import com.theoriacodex.app.series.SeriesGenreDestination
+import com.theoriacodex.app.series.SeriesSourceResultsDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.app.ui.components.LocalPostMenuActions
+import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.feedDurations
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentScope
@@ -142,7 +145,7 @@ internal fun NavGraphBuilder.theoriaDestinations(
     }
     opaqueScreen(AppRoute.Settings) { SettingsScreenDestination(shell) }
     opaqueScreen(AppRoute.Series, seriesArguments) { entry -> SeriesPageDestination(shell, entry) }
-    opaqueScreen(AppRoute.SeriesGenre, seriesGenreArguments) { entry -> SeriesGenreDestination(shell, entry) }
+    opaqueScreen(AppRoute.SeriesSourceResults, seriesSourceResultsArguments) { entry -> SeriesSourceResultsDestination(shell, entry) }
     opaqueScreen(AppRoute.SharedSeries, sharedSeriesArguments) { entry -> SeriesPageDestination(shell, entry) }
     opaqueScreen(AppRoute.Extensions, extensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
     opaqueScreen(AppRoute.SharedExtensions, sharedExtensionsArguments) { entry -> ExtensionsDestination(shell, entry) }
@@ -242,55 +245,53 @@ private fun CodexDetailContent(
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
-    val newPosts = rememberCollectionNewPostsSeen(shell.data, codexId)
-    CodexDetailScreen(
-        codexId = codexId,
-        codexName = state.codex?.name,
-        headerActions = CodexHeaderActions(
-            onRename = { name -> commands.rename(codexId, name, CodexUndoAnchors.detail(codexId)) },
-            onOpenActions = { displayed -> shell.overlays.openCodexActions(codexId, displayed) },
-            onTopUpOffline = { shell.transfers.offline.makeAvailableOffline(codexId) },
-        ),
-        customHeader = virtualUi?.header,
-        onNewPostsSeen = newPosts?.onSeen,
-        covered = shell::coversCollection,
-        unreadPostIds = remember(newPosts, state.posts) { newPosts?.among(state.posts).orEmpty() },
-        likedPostIds = state.likedPostIds,
-        newPostIds = state.newPostIds,
-        onToggleLike = liveOwner?.let { owner ->
-            { post -> shell.toggleLikeAndSyncCodex(post) { outcome -> owner.related.onLikeCommitted(post, outcome) } }
-        },
-        related = liveOwner?.let { owner -> rememberRelatedShelfBinding(shell, owner.relatedState, owner.related) },
-        customFilters = virtualUi?.filters,
-        customFiltersActive = virtualUi?.filtersActive == true,
-        emptyMessage = virtualUi?.emptyMessage,
-        load = if (state.loading) CodexLoadState.Loading else CodexLoadState.Ready,
-        posts = state.posts,
-        sortMode = sortMode,
-        availableSources = state.availableSources,
-        pixivUgoiraClient = shell.sources.pixivUgoiraClient,
-        durations = durationOwner.feedDurations(durationStates, state.resolveUnknownAnimatedDurations),
-        resolvePostById = { postId -> shell.viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.CODEX) },
-        onOpenViewer = { posts, index, filters -> shell.openCodexViewer(codexId, posts, index, filters) },
-        onRemovePosts = { posts -> commands.remove(codexId, state.items, posts) },
-        onAddPostsToAnotherCodex = { posts -> shell.pendingSave.request(posts, excludedCodexId = codexId) },
-        onSavePostToDevice = { post ->
-            shell.transfers.downloads.submitPosts(listOf(post), originLabel = "Codex · ${state.codex?.name ?: "Collection"}")
-            shell.transfers.showDownloads = true
-        },
-        onGoToSearch = { shell.showSearch() },
-        onBack = { shell.navController.popBackStack() },
-        fabRestoreState = fabRestoreState,
-        onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(fabContext, updated) },
-        onSearchSites = shell::searchFromCodex,
-        tagSheetRequested = tagSheet.requested,
-        onTagSheetRequestHandled = tagSheet.onHandled,
-        liveOwner = liveOwner,
-        predictedTags = shell.features.pictureTags.library,
-        smartEntries = rememberSmartCodexEntries(
-            shell, ProfileLibraryIds.statisticsOwner(codexId, activeProfileId), offerSave = false, fabRestoreState,
-        ).takeIf { virtualUi == null },
-    )
+    val newPosts = rememberCollectionNewPostsSeen(shell.data, codexId, state.copies)
+    ProvidePostActions(toggleLike = liveOwner?.let { shell.relatedLikeAction(it.related) }) {
+        CodexDetailScreen(
+            codexId = codexId,
+            codexName = state.codex?.name,
+            headerActions = CodexHeaderActions(
+                onRename = { name -> commands.rename(codexId, name, CodexUndoAnchors.detail(codexId)) },
+                onOpenActions = { displayed -> shell.overlays.openCodexActions(codexId, displayed) },
+                onTopUpOffline = { shell.transfers.offline.makeAvailableOffline(codexId) },
+            ),
+            customHeader = virtualUi?.header,
+            onNewPostsSeen = newPosts?.onSeen,
+            covered = shell::coversCollection,
+            unreadPostIds = remember(newPosts, state.posts) { newPosts?.among(state.posts).orEmpty() },
+            newPostIds = state.newPostIds,
+            related = liveOwner?.let { owner -> rememberRelatedShelfBinding(shell, owner.relatedState, owner.related) },
+            customFilters = virtualUi?.filters,
+            customFiltersActive = virtualUi?.filtersActive == true,
+            emptyMessage = virtualUi?.emptyMessage,
+            load = if (state.loading) CodexLoadState.Loading else CodexLoadState.Ready,
+            posts = state.posts,
+            sortMode = sortMode,
+            availableSources = state.availableSources,
+            pixivUgoiraClient = shell.sources.pixivUgoiraClient,
+            durations = durationOwner.feedDurations(durationStates, state.resolveUnknownAnimatedDurations),
+            resolvePostById = { postId -> shell.viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.CODEX) },
+            onOpenViewer = { posts, index, filters -> shell.openCodexViewer(codexId, posts, index, filters, state.copies) },
+            onRemovePosts = { posts -> commands.remove(codexId, state.items, posts) },
+            onAddPostsToAnotherCodex = { posts -> shell.pendingSave.request(posts, excludedCodexId = codexId) },
+            onSavePostToDevice = { post ->
+                shell.transfers.downloads.submitPosts(listOf(post), originLabel = "Codex · ${state.codex?.name ?: "Collection"}")
+                shell.transfers.showDownloads = true
+            },
+            onGoToSearch = { shell.showSearch() },
+            onBack = { shell.navController.popBackStack() },
+            fabRestoreState = fabRestoreState,
+            onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(fabContext, updated) },
+            onSearchSites = shell::searchFromCodex,
+            tagSheetRequested = tagSheet.requested,
+            onTagSheetRequestHandled = tagSheet.onHandled,
+            liveOwner = liveOwner,
+            predictedTags = shell.features.pictureTags.library,
+            smartEntries = rememberSmartCodexEntries(
+                shell, ProfileLibraryIds.statisticsOwner(codexId, activeProfileId), offerSave = false, fabRestoreState,
+            ).takeIf { virtualUi == null },
+        )
+    }
 }
 
 @Composable
@@ -311,42 +312,43 @@ private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
         val unitId = remember(follows, state.settings.creatorAliases, members) { creatorUnitId(follows, state.settings.creatorAliases, members) }
         LaunchedEffect(unitId) { unitId?.let { shell.data.unitAlerts.engage(it) } }
         val newPosts = rememberNewPostsSeen(shell.data, remember(follows) { follows.map { it.creator } })
-        CreatorRoute(
-            coordinator = shell.features.creatorProfile,
-            relatedPostsLoader = shell.features.relatedPosts,
-            mediaDurationCoordinator = shell.features.mediaDurationCoordinator,
-            pixivUgoiraClient = shell.sources.pixivUgoiraClient,
-            config = CreatorRouteConfig(
-                marks = state.feedMarks(shell.pendingLikePostIds[state.activeProfile.profileId].orEmpty()),
-                followed = followed,
-                newPosts = newPosts,
-                activeCreator = creator,
-                activeMembers = members,
-                availableSources = state.availableSources,
-                resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
-            ),
-            fabRestoreState = fabRestoreState,
-            onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(fabContext, updated) },
-            callbacks = CreatorRouteCallbacks(
-                onToggleFollow = shell.owners.follows::toggle,
-                onLink = shell.owners.follows::link,
-                onUnlink = shell.owners.follows::unlink,
-                linkCandidates = { shown -> rememberLinkCandidates(shell, state.settings, shown) },
-                onOpenViewer = { effect ->
-                    shell.openFeedViewer(
-                        ViewerStreamSource.CREATOR_PROFILE,
-                        FeedViewerLaunch(effect.posts, effect.context, effect.liveSearchBinding, effect.visibilityFilters),
-                        search = search,
-                        saveContext = false,
-                        singleTop = !effect.liveSearchBinding,
-                    )
-                },
-                onNavigateBack = { shell.navController.popBackStack() },
-                onToggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.CREATOR_PROFILE, search)(post) },
-                onOpenUrl = { url -> openInBrowser(shell.appContext, url) },
-            ),
-            onOwnerAvailable = routes.creator::publish,
-        )
+        ProvidePostActions(toggleLike = { post -> shell.feedLikeAction(ViewerStreamSource.CREATOR_PROFILE, search)(post) }) {
+            CreatorRoute(
+                coordinator = shell.features.creatorProfile,
+                relatedPostsLoader = shell.features.relatedPosts,
+                mediaDurationCoordinator = shell.features.mediaDurationCoordinator,
+                pixivUgoiraClient = shell.sources.pixivUgoiraClient,
+                config = CreatorRouteConfig(
+                    marks = state.feedMarks(shell.pendingLikePostIds[state.activeProfile.profileId].orEmpty()),
+                    followed = followed,
+                    newPosts = newPosts,
+                    activeCreator = creator,
+                    activeMembers = members,
+                    availableSources = state.availableSources,
+                    resolveUnknownAnimatedDurations = state.settings.contentFilters.resolveUnknownAnimatedDurations,
+                ),
+                fabRestoreState = fabRestoreState,
+                onFabRestoreStateChange = { updated -> shell.feedFabRestoreRegistry.update(fabContext, updated) },
+                callbacks = CreatorRouteCallbacks(
+                    onToggleFollow = shell.owners.follows::toggle,
+                    onLink = shell.owners.follows::link,
+                    onUnlink = shell.owners.follows::unlink,
+                    linkCandidates = { shown -> rememberLinkCandidates(shell, state.settings, shown) },
+                    onOpenViewer = { effect ->
+                        shell.openFeedViewer(
+                            ViewerStreamSource.CREATOR_PROFILE,
+                            FeedViewerLaunch(effect.posts, effect.context, effect.liveSearchBinding, effect.visibilityFilters),
+                            search = search,
+                            saveContext = false,
+                            singleTop = !effect.liveSearchBinding,
+                        )
+                    },
+                    onNavigateBack = { shell.navController.popBackStack() },
+                    onOpenUrl = { url -> openInBrowser(shell.appContext, url) },
+                ),
+                onOwnerAvailable = routes.creator::publish,
+            )
+        }
     }
 }
 
@@ -386,7 +388,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     viewerQueue = shell.features.viewerQueue,
                     restoreSession = workflow::restoreSession,
                 ),
-                config = state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient),
+                config = state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient, LocalPostMenuActions.current.likedPostIds.value),
                 seriesConfig = { owner, config -> rememberSeriesViewerConfig(shell, owner, config) },
                 liveSourceState = viewerLiveSourceState(state, shell.pendingLikePostIds[state.browsing.activeProfile.profileId].orEmpty()),
                 effectCallbacks = effectCallbacks,
@@ -453,7 +455,7 @@ private fun rememberSeriesViewerConfig(shell: TheoriaShell, owner: ViewerViewMod
 
 private const val SERIES_READER_KEY = "series-reader"
 
-private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: PixivUgoiraClient) = ViewerScreenConfig(
+private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: PixivUgoiraClient, shownLikes: Set<PostId>) = ViewerScreenConfig(
     playbackMode = settings.viewer.playbackMode,
     videoQuality = settings.viewer.videoQuality,
     pixivUgoiraClient = pixivUgoiraClient,
@@ -462,17 +464,16 @@ private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: Pixiv
     orientationLock = settings.viewer.orientationLock,
     commentOrder = settings.viewer.commentOrder,
     subtitleSizePercent = settings.viewer.subtitleSizePercent,
-    likedPostIds = likedPostIds,
+    likedPostIds = shownLikes,
     galleryReadingModes = galleryReadingModes,
     pageLayouts = galleryPageLayouts,
     creatorBrowsing = creatorBrowsing,
-    mediaLookup = mediaLookup,
     playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
 )
 
 private fun viewerLiveSourceState(
     state: ViewerDestinationState,
-    pendingLikes: Set<com.theoriacodex.domain.model.PostId>,
+    pendingLikes: Set<PostId>,
 ) = ViewerRouteLiveSourceState(
     feeds = state.feeds.mapValues { (_, feed) -> feed.copy(retainedLikedPostIds = feed.retainedLikedPostIds + pendingLikes) },
     likedPostIds = state.browsing.likedPostIds,

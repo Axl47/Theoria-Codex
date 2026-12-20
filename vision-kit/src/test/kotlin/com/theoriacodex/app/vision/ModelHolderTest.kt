@@ -175,6 +175,24 @@ class ModelHolderTest {
         assertEquals(1, counting.opens.get())
     }
 
+    @Test
+    fun `every close tells its owner once, idle, failed or released, and a release tells it even with nothing loaded (ADR 0135)`() = runTest {
+        val counting = Counting()
+        val closed = AtomicInteger()
+        val holder = ModelHolder<PictureModel>(
+            CoroutineScope(StandardTestDispatcher(testScheduler)), idleMs = IDLE, onClose = { closed.incrementAndGet() }, open = counting::open,
+        )
+        holder.release()
+        holder.use { }
+        advanceTimeBy(IDLE + 1)
+        runCurrent()
+        runCatching { holder.use { error("broken session") } }
+        holder.use { }
+        holder.release()
+
+        assertEquals(listOf(3, 4), listOf(counting.closes.get(), closed.get()))
+    }
+
     private companion object {
         const val IDLE = 1_000L
     }

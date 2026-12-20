@@ -5,12 +5,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.theoriacodex.app.feed.CachedFirstPage
 import com.theoriacodex.app.ui.components.PullRefreshBox
 import com.theoriacodex.app.ui.components.RefreshProgressPill
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun LiveCodexRefreshBox(
@@ -37,5 +41,15 @@ fun ShowNewestAfterRefresh(owner: LiveCodexFeedOwner, scrollToStart: suspend () 
         val refreshed = refreshes > shown
         shown = refreshes
         if (refreshed) scrollToStart()
+    }
+}
+
+@Composable
+fun KeepScrolledKeptPage(owner: LiveCodexFeedOwner, scrolledPastStart: () -> Boolean) {
+    val scrolled by rememberUpdatedState(scrolledPastStart)
+    if (owner.state.collectAsStateWithLifecycle().value.kept != CachedFirstPage.SHOWN) return
+    LaunchedEffect(owner) {
+        snapshotFlow { scrolled() }.first { it }
+        owner.keptScrolled()
     }
 }

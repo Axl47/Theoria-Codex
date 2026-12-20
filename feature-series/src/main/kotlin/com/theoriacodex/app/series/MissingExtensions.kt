@@ -83,6 +83,9 @@ internal fun readingSummary(followed: FollowedSeries, dates: DateFormat): String
     return "$done of ${words.count(total)}$last"
 }
 
+internal fun unlistedGroupName(series: Series, sourceNames: Map<SourceKey, String>): String? =
+    sourceNames[series.id.source] ?: siteHint(series.coverUrl)
+
 internal fun siteHint(coverUrl: String?): String? {
     val uri = coverUrl?.let { runCatching { URI(it.trim()) }.getOrNull() } ?: return null
     if (uri.scheme?.lowercase() !in WEB_SCHEMES) return null

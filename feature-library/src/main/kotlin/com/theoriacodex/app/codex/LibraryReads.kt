@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
@@ -21,6 +22,8 @@ fun LibraryRead<*>?.codexLoad(pending: Boolean): CodexLoadState = when {
     else -> CodexLoadState.Ready
 }
 
+const val CODEX_READ_FAILED = "Couldn't read this Codex"
+
 internal const val LIBRARY_READ_FAILED = "Couldn't read your Library. Trying again…"
 
 fun <T> Flow<T>.libraryReads(): Flow<LibraryRead<T>> =
@@ -35,6 +38,7 @@ fun <T> Flow<T>.retryingLibraryRead(onFirstFailure: suspend FlowCollector<T>.() 
             failures = 0
         }.retryWhen { cause, _ ->
             if (cause !is Exception) return@retryWhen false
+            if (failures == 0) Diagnostics.report("library", "Library read failed, retrying", cause)
             if (!read && failures == 0) onFirstFailure()
             delay(libraryRetryDelayMs(failures++))
             true

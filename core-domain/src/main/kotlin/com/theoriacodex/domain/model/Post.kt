@@ -53,6 +53,7 @@ data class ImageRef(
     val fallbackUrls: List<String> = emptyList(),
     val streams: List<MediaStream> = emptyList(),
     val label: String? = null,
+    val isStandIn: Boolean = false,
 )
 
 fun List<MediaStream>.playable(): List<MediaStream> {
@@ -78,6 +79,7 @@ data class PostTaxonomyTerm(
     val sourceNamespace: String? = null,
     val count: Int? = null,
     val translation: String? = null,
+    val namesSeries: Boolean = false,
 ) {
     fun toSearchTerm(): SearchTerm {
         return SearchTerm(
@@ -119,6 +121,15 @@ data class Post(
 fun contentHashOrNull(raw: String?): String? =
     raw?.trim()?.lowercase()?.takeIf { hash -> hash.length == MD5_HEX_LENGTH && hash.all { it in '0'..'9' || it in 'a'..'f' } }
 
+val Post.listsStandIn: Boolean
+    get() = media.any(ImageRef::isStandIn)
+
+val Post.isGallery: Boolean
+    get() = (mediaCount ?: media.size) > 1 || galleryLengthUnknown
+
+val Post.pictureToMatch: Long?
+    get() = pictureHash?.takeUnless { isGallery }
+
 val Post.fileHash: String?
     get() = contentHash ?: fileUrls().firstNotNullOfOrNull(::md5InUrlPath)
 
@@ -150,12 +161,14 @@ fun Post.keepingListingDataOf(listed: Post): Post {
 
 fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
 
-class FileGroups(val kept: List<Post>, val folded: Map<PostId, Set<PostId>>)
+class FileGroups(val kept: List<Post>, val folded: List<Post>, val copies: Map<PostId, Set<PostId>>)
+
+fun Set<PostId>.withCopies(copies: Map<PostId, Set<PostId>>): Set<PostId> = this + flatMap { copies[it].orEmpty() }
 
 fun Iterable<Post>.groupedByFile(): FileGroups {
     val sieve = FileSieve()
     val kept = filter(sieve::admit)
-    return FileGroups(kept, sieve.folded)
+    return FileGroups(kept, sieve.folded, sieve.copies)
 }
 
 fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> {
@@ -168,14 +181,17 @@ private class FileSieve {
     private val ids = HashSet<PostId>()
     private val owners = HashMap<String, PostId>()
     private val pictures = PictureHashIndex<PostId>()
-    val folded = LinkedHashMap<PostId, MutableSet<PostId>>()
+    val copies = LinkedHashMap<PostId, MutableSet<PostId>>()
+    val folded = mutableListOf<Post>()
 
     fun admit(post: Post): Boolean {
         if (!ids.add(post.id)) return false
-        val owner = post.contentHash?.let(owners::get) ?: post.pictureHash?.let { pictures.matches(it).firstOrNull() }
+        val owner = post.contentHash?.let(owners::get) ?: post.pictureToMatch?.let { pictures.matches(it).firstOrNull() }
         if (owner != null) {
             post.contentHash?.let { owners.putIfAbsent(it, owner) }
-            folded.getOrPut(owner) { LinkedHashSet() } += post.id
+            post.pictureToMatch?.let { pictures.add(owner, it) }
+            copies.getOrPut(owner) { LinkedHashSet() } += post.id
+            folded += post
             return false
         }
         remember(post)
@@ -185,7 +201,7 @@ private class FileSieve {
     fun remember(post: Post) {
         ids += post.id
         post.contentHash?.let { owners.putIfAbsent(it, post.id) }
-        post.pictureHash?.let { pictures.add(post.id, it) }
+        post.pictureToMatch?.let { pictures.add(post.id, it) }
     }
 }
 

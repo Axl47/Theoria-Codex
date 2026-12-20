@@ -275,7 +275,7 @@ private fun CodexActionRows(
         actions.makeAvailableOffline?.let { makeOffline -> CodexOfflineMenuRow(codex.codexId, close, makeOffline) }
     }
     ActionMenuDivider()
-    if (!renameInPlace) ActionMenuRow(Icons.Default.Edit, "Rename") { state.renameTarget = codex; close() }
+    if (!renameInPlace && !isLikesCodex) ActionMenuRow(Icons.Default.Edit, "Rename") { state.renameTarget = codex; close() }
     if (holdsItems) ActionMenuRow(Icons.Default.CleaningServices, "Clean") { close(); state.cleaningTargetId = codex.codexId }
     ActionMenuRow(
         icon = Icons.Default.Delete,

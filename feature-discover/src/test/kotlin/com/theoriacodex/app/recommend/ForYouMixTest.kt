@@ -126,6 +126,25 @@ class ForYouMixTest {
         assertEquals(listOf(a, b), mix.lanes)
     }
 
+    @Test fun `a deal asked for while no lane is open is owed whole to the cards that arrive next (ADR 0347)`() {
+        val mix = ForYouMix(listOf(lane("a")))
+        val a = mix.lanes.single()
+        a.take(List(8) { post("a-$it") })
+        mix.deal(4) { false }
+        assertFalse(mix.wanted)
+
+        mix.hideLanes { true }
+        mix.addLanes(listOf(lane("b"))) { it.tags == listOf("a") }
+        mix.deal(12) { false }
+        assertTrue(mix.wanted)
+        assertEquals(12, mix.owed(12))
+
+        mix.lanes.single().take(List(16) { post("b-$it") })
+        mix.deal(mix.owed(12)) { false }
+        assertEquals(16, mix.released.size)
+        assertFalse(mix.wanted)
+    }
+
     @Test fun `lanes sharing a label are told apart by source, then by tags within a source`() {
         val mix = ForYouMix(
             listOf(

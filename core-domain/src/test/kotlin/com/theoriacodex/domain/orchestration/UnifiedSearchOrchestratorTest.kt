@@ -5,7 +5,6 @@ import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
@@ -33,6 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.EmptyCoroutineContext
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class UnifiedSearchOrchestratorTest {
@@ -617,62 +617,47 @@ class UnifiedSearchOrchestratorTest {
     }
 
     private class FakeAdapter(
-        override val sourceKey: SourceKey,
-        override val capabilities: SourceCapabilities,
-        private val posts: List<Post>,
-        private val error: Throwable? = null,
-        private val delayMs: Long = 0L,
-    ) : SourceAdapter {
-        var lastSearchQuery: Query? = null
-
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-            lastSearchQuery = query
+        sourceKey: SourceKey,
+        capabilities: SourceCapabilities,
+        posts: List<Post>,
+        error: Throwable? = null,
+        delayMs: Long = 0L,
+    ) : FakeSourceAdapter(
+        sourceKey,
+        capabilities,
+        onSearch = { _, _ ->
             delay(delayMs)
             if (error != null) throw error
-            return Page(items = posts, nextPageToken = null)
-        }
-
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> {
-            return emptyList()
-        }
-
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> {
-            return emptyList()
-        }
-
-        override suspend fun resolvePost(id: PostId): Post? {
-            return posts.firstOrNull { it.id == id }
-        }
+            Page(items = posts, nextPageToken = null)
+        },
+        onResolve = { id -> posts.firstOrNull { it.id == id } },
+    ) {
+        val lastSearchQuery: Query? get() = searches.lastOrNull()?.query
     }
 
-    private inner class BranchingAdapter : SourceAdapter {
-        override val sourceKey: SourceKey = SourceKey.PIXIV
-        override val capabilities: SourceCapabilities = supportedCapabilities()
-        val calls = mutableListOf<Pair<Query, String?>>()
+    private inner class BranchingAdapter : FakeSourceAdapter(SourceKey.PIXIV, supportedCapabilities()) {
+        val calls: List<Pair<Query, String?>> get() = searches.map { it.query to it.pageToken }
 
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-            calls += query to pageToken
-            return when {
-                "cat" in query.includeTags && pageToken == null -> Page(
-                    items = listOf(post(SourceKey.PIXIV, "cat-1", listOf("landscape", "cat"))),
-                    nextPageToken = "cat-next",
-                )
-                "cat" in query.includeTags -> Page(
-                    items = listOf(post(SourceKey.PIXIV, "cat-2", listOf("landscape", "cat"))),
-                    nextPageToken = null,
-                )
-                else -> Page(
-                    items = listOf(
-                        post(SourceKey.PIXIV, "dog-1", listOf("landscape", "dog")),
-                        post(SourceKey.PIXIV, "not-a-match", listOf("portrait")),
-                    ),
-                    nextPageToken = null,
-                )
+        init {
+            onSearch = { query, pageToken ->
+                when {
+                    "cat" in query.includeTags && pageToken == null -> Page(
+                        items = listOf(post(SourceKey.PIXIV, "cat-1", listOf("landscape", "cat"))),
+                        nextPageToken = "cat-next",
+                    )
+                    "cat" in query.includeTags -> Page(
+                        items = listOf(post(SourceKey.PIXIV, "cat-2", listOf("landscape", "cat"))),
+                        nextPageToken = null,
+                    )
+                    else -> Page(
+                        items = listOf(
+                            post(SourceKey.PIXIV, "dog-1", listOf("landscape", "dog")),
+                            post(SourceKey.PIXIV, "not-a-match", listOf("portrait")),
+                        ),
+                        nextPageToken = null,
+                    )
+                }
             }
         }
-
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun resolvePost(id: PostId): Post? = null
     }
 }
