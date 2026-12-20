@@ -9,6 +9,8 @@ import kotlin.random.Random
 
 data class ForYouInterest(val tags: List<String>)
 
+data class FadedInterest(val tag: String, val strength: Double)
+
 object ForYouInterests {
     fun prepare(
         source: SourceKey,
@@ -26,6 +28,7 @@ object ForYouInterests {
         }
         val leads = LinkedHashMap<String, TagAffinity>()
         val guesses = LinkedHashMap<String, Double>()
+        val faded = LinkedHashMap<String, Int>()
         val provided = (liked + ownTags).mapTo(mutableSetOf(), ::normalizeMatchToken)
         val pictured = pictureCandidates.mapKeys { normalizeMatchToken(it.key) }
         for (tag in (liked + ownTags + pictureCandidates.keys).distinctBy(::normalizeMatchToken)) {
@@ -44,12 +47,20 @@ object ForYouInterests {
                 evidence != null -> leads[tag] = evidence
                 here.informative && token in provided -> guesses[tag] = here.score
             }
+            if (judged && here.proven && token !in affinity.explicit) affinity.fadedKeptCount(source, token)?.let { faded[tag] = it }
         }
         val documentsByLead = HashMap<String, MutableList<Int>>()
         normalized.forEachIndexed { index, document ->
             document.forEach { tag -> if (tag in leads) documentsByLead.getOrPut(tag, ::mutableListOf) += index }
         }
-        return ForYouInterestPicker(leads, guesses, documentsByLead.mapValues { it.value.toIntArray() })
+        return ForYouInterestPicker(leads, guesses, documentsByLead.mapValues { it.value.toIntArray() }, faded)
+    }
+
+    private fun TagAffinityInputs.fadedKeptCount(source: SourceKey, token: String): Int? {
+        val kept = keptByTag[source]?.get(token) ?: return null
+        val keptEverywhere = keptByTag.values.sumOf { it[token] ?: 0 }
+        val recentEverywhere = keptRecency.values.sumOf { it[token] ?: 0.0 }
+        return kept.takeIf { recentEverywhere < keptEverywhere * FADED_MEAN_WEIGHT }
     }
 }
 
@@ -57,6 +68,7 @@ class ForYouInterestPicker internal constructor(
     private val leads: Map<String, TagAffinity>,
     private val guesses: Map<String, Double>,
     private val documentsByLead: Map<String, IntArray>,
+    private val fadedLeads: Map<String, Int>,
 ) {
     fun pick(unavailable: Set<String> = emptySet(), random: Random? = null, maxInterests: Int = 4): List<ForYouInterest> {
         val scores = LinkedHashMap<String, Double>()
@@ -77,6 +89,11 @@ class ForYouInterestPicker internal constructor(
         guesses.filterKeys { it !in unavailable }.maxByOrNull { it.value }?.let { chosen += ForYouInterest(listOf(it.key)) }
         return chosen
     }
+
+    fun fadedInterest(skip: (String) -> Boolean, random: Random? = null): FadedInterest? = fadedLeads.entries
+        .filterNot { skip(it.key) }
+        .map { (tag, kept) -> FadedInterest(tag, kept * (1.0 + (random?.nextDouble(-JITTER, JITTER) ?: 0.0))) }
+        .maxByOrNull(FadedInterest::strength)
 
     private fun count(tag: String): Int = documentsByLead[tag]?.size ?: 0
 

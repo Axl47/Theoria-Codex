@@ -11,6 +11,7 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SAME_PICTURE_MAX_DISTANCE
 import com.theoriacodex.domain.model.isSamePicture
+import com.theoriacodex.domain.model.isGallery
 import com.theoriacodex.domain.model.pictureDistance
 import com.theoriacodex.domain.vision.CopyKind
 import com.theoriacodex.domain.vision.LibraryCopy
@@ -46,7 +47,10 @@ class LibraryLikeness(
             SeedLook.Failed -> LikenessSearch.Failed
             SeedLook.None -> LikenessSearch.Found(emptyList())
             is SeedLook.Found -> rankLibrary(found.vector, model, scope, exclude + post.id)
-                ?.let { LikenessSearch.Found(distinctPictures(it, stored?.hash ?: post.pictureHash, limit)) } ?: LikenessSearch.Failed
+                ?.let { ranked ->
+                    val seedHash = (stored?.hash ?: post.pictureHash)?.takeUnless { post.isGallery }
+                    LikenessSearch.Found(distinctPictures(ranked, post.id, seedHash, limit, Galleries(signatures)))
+                } ?: LikenessSearch.Failed
         }
     }
 
@@ -76,16 +80,18 @@ class LibraryLikeness(
             val model = modelId()
             val vectors = isCurrent(model)
             val (targets, comparisons) = hashedMembers(targetCodexId, comparisonCodexIds, model.takeIf { vectors })
-            suspend fun found(useVectors: Boolean) = comparisonCodexIds.associateWith { copiesAmong(targets, comparisons[it].orEmpty(), useVectors) }
+            val galleries = Galleries(signatures)
+            suspend fun found(useVectors: Boolean) =
+                comparisonCodexIds.associateWith { copiesAmong(targets, comparisons[it].orEmpty(), useVectors, galleries) }
             val found = found(vectors)
             if (!vectors || isCurrent(model)) found else found(useVectors = false)
         }
 
-    private suspend fun copiesAmong(targets: List<Candidate>, comparisons: List<Candidate>, useVectors: Boolean): Set<PostId> {
+    private suspend fun copiesAmong(targets: List<Candidate>, comparisons: List<Candidate>, useVectors: Boolean, galleries: Galleries): Set<PostId> {
         val found = LinkedHashSet<PostId>()
         targets.forEachIndexed { index, target ->
             if (index % CHECK_EVERY == 0) currentCoroutineContext().ensureActive()
-            if (target.hasCopyAmong(comparisons, useVectors)) found += target.postId
+            if (target.hasCopyAmong(comparisons, useVectors, galleries)) found += target.postId
         }
         return found
     }
@@ -166,12 +172,13 @@ class LibraryLikeness(
         }
     }
 
-    private fun distinctPictures(ranked: List<Scored>, seedHash: Long?, limit: Int): List<LibraryMatch> {
+    private suspend fun distinctPictures(ranked: List<Scored>, seed: PostId, seedHash: Long?, limit: Int, galleries: Galleries): List<LibraryMatch> {
         val kept = ArrayList<Kept>(limit)
         for (candidate in ranked) {
             val hash = candidate.hash
-            if (hash != null && seedHash != null && isSamePicture(seedHash, hash)) continue
-            val picture = hash?.let { kept.firstOrNull { it.isPictureOf(hash) } }
+            if (hash != null && seedHash != null && isSamePicture(seedHash, hash) && !galleries.has(seed) && !galleries.has(candidate.postId)) continue
+            val picture = hash?.let { kept.firstOrNull { it.isPictureOf(hash) && !galleries.has(it.match.postId) } }
+                ?.takeUnless { galleries.has(candidate.postId) }
             when {
                 picture != null -> picture.copies += candidate.postId
                 kept.size < limit -> kept += Kept(candidate)
@@ -191,19 +198,31 @@ class LibraryLikeness(
     private class Candidate(val postId: PostId, val hash: Long, embedding: ByteArray?) {
         val vector: PictureVector? by lazy { PictureVector.of(embedding) }
 
-        fun hasCopyAmong(comparisons: List<Candidate>, useVectors: Boolean): Boolean {
+        private suspend fun isPictureCopy(other: Candidate, galleries: Galleries) = !galleries.has(postId) && !galleries.has(other.postId)
+
+        suspend fun hasCopyAmong(comparisons: List<Candidate>, useVectors: Boolean, galleries: Galleries): Boolean {
             val own = vector.takeIf { useVectors }
             val close = ArrayList<Pair<Int, Candidate>>()
             for (other in comparisons) {
                 if (other.postId == postId) continue
                 val distance = pictureDistance(hash, other.hash)
-                if (distance <= SAME_PICTURE_MAX_DISTANCE) return true
+                if (distance <= SAME_PICTURE_MAX_DISTANCE) {
+                    if (galleries.has(postId)) return false
+                    if (!galleries.has(other.postId)) return true
+                    continue
+                }
                 if (own != null && distance <= NEAR_COPY_MAX_DISTANCE && other.vector != null) close += distance to other
             }
             own ?: return false
             return close.sortedWith(compareBy<Pair<Int, Candidate>> { it.first }.thenBy { it.second.postId.key }).take(MAX_LIKENESS_CHECKS)
-                .any { (distance, other) -> isNearCopy(other.vector?.let(own::likeness), distance) }
+                .any { (distance, other) -> isNearCopy(other.vector?.let(own::likeness), distance) && isPictureCopy(other, galleries) }
         }
+    }
+
+    private class Galleries(private val signatures: LibrarySignatures) {
+        private val known = HashMap<PostId, Boolean>()
+
+        suspend fun has(postId: PostId): Boolean = known[postId] ?: signatures.isGallery(postId).also { known[postId] = it }
     }
 
     private sealed interface SeedLook {

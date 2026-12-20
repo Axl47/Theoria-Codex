@@ -99,7 +99,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 
 ### Lookups and prefetch
 
-- Prefetch warms the page's own request; only neighbours one page away are decoded into memory.
+- Prefetch warms the page's own request at the location the page reads first; only neighbours one page away are decoded into memory.
   [0170](../adr/0170-viewer-image-loading-and-prefetch.md)
 - Speculative work (prefetch, neighbour lookups, first comment pages) waits for the first media to show, or 1.5 s.
   [0170](../adr/0170-viewer-image-loading-and-prefetch.md) [0076](../adr/0076-post-comments-controller.md)
@@ -148,7 +148,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - The next episode buffers in the current player's playlist only when it has no saved position, and its page claims
   the parked player within 2 s (`ViewerEpisodeHandoff`). [0228](../adr/0228-episode-fast-start.md)
 - Subtitle size is a saved setting; the delay lasts the session and shifts only subtitles: the text renderer's clock,
-  and, for a subtitle rendition inside an HLS stream, where that rendition loads from.
+  and, for a subtitle rendition inside an HLS or DASH stream, where that rendition loads from.
   [0224](../adr/0224-subtitle-size-and-delay.md)
 
 ### Play Next, Channel and queue

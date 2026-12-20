@@ -6,6 +6,7 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.InMemoryCodexLikesTransactions
 import com.theoriacodex.data.repository.InMemoryCodexRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -175,7 +176,7 @@ class CodexRemovalWorkflowTest {
             null
         }, {}, {}, CodexCleaningService(InMemoryCodexLikesTransactions(repository)), this)
         owner.create("original-profile", "New")
-        owner.delete(likesCodexIdForProfile("original-profile"), "original-profile")
+        owner.delete(ProfileLibraryIds.likes("original-profile"), "original-profile")
         runCurrent()
         assertEquals(2, owner.feedback.value.size)
         assertTrue(owner.feedback.value.all { !it.succeeded })
@@ -241,21 +242,21 @@ class CodexRemovalWorkflowTest {
         val owner = CodexCommandViewModel(repository, service::clearProfile, service::restoreClearedLikes, {},
             CodexCleaningService(transactions), this)
 
-        owner.delete(likesCodexIdForProfile("profile-main"), "profile-main")
+        owner.delete(ProfileLibraryIds.likes("profile-main"), "profile-main")
         runCurrent()
         assertEquals(null, owner.feedback.value.single().undoAction)
         owner.acknowledge(owner.feedback.value.single().id)
 
         val post = testPost(sourcePostId = "liked")
         service.toggle(profile, post, listOf("tag"))
-        owner.delete(likesCodexIdForProfile("profile-main"), "profile-main")
+        owner.delete(ProfileLibraryIds.likes("profile-main"), "profile-main")
         runCurrent()
         assertTrue(likes.observeLikedPostIds("profile-main").first().isEmpty())
 
         owner.press(owner.feedback.value.single().id)
         runCurrent()
         assertEquals(setOf(post.id), likes.observeLikedPostIds("profile-main").first())
-        assertEquals(listOf(post.id), repository.observeCodexItems(likesCodexIdForProfile("profile-main")).first().map { it.postId })
+        assertEquals(listOf(post.id), repository.observeCodexItems(ProfileLibraryIds.likes("profile-main")).first().map { it.postId })
     }
 }
 

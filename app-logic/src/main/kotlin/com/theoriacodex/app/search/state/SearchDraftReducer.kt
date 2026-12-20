@@ -396,8 +396,7 @@ object SearchDraftReducer {
             .copy(excludeTerms = excludes, media = state.query.draft.media)
         return SearchDraftReduction(
             state.switchDraft(query, selectedScope = FacetedSearchScope.All).copy(
-                content = state.content.copy(
-                    results = emptyList(),
+                content = state.content.withoutFiles().copy(
                     statuses = emptyList(),
                     canLoadMore = false,
                     error = null,

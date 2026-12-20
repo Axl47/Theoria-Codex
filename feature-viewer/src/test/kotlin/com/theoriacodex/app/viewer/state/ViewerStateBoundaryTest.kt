@@ -57,6 +57,15 @@ class ViewerStateBoundaryTest {
     }
 
     @Test
+    fun `prefetch warms the location the page reads first, skipping a rendition the page's candidate rule drops (ADR 0170)`() {
+        fun firstLocation(ref: ImageRef) = post("p", listOf(ref)).toViewerPageState(0, ViewerResolutionState()).media.single().displayLocation
+        val rendition = listOf("https://media.example/sample?id=1")
+        assertEquals("https://media.example/a.jpg", firstLocation(ImageRef("https://media.example/a.jpg", null, null, progressiveUrls = rendition)))
+        assertEquals("https://media.example/a.gif", firstLocation(ImageRef("https://media.example/a.gif", null, null, progressiveUrls = rendition)))
+        assertNull(firstLocation(ref("video/mp4", "v.mp4")))
+    }
+
+    @Test
     fun `a launch index is clamped and kept as a pending request only while the gallery may still grow`() {
         val one = post("one", listOf(ref("image/jpeg", "1.jpg")))
         fun page(index: Int, status: ViewerResolutionStatus) =

@@ -12,6 +12,7 @@ import com.theoriacodex.domain.vision.PredictedTagIndex
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,6 +37,20 @@ class ForYouInterestsTest {
             List(4) { listOf("common", "forest", "watercolor") }
         val interests = ForYouInterests.prepare(SourceKey.GELBOORU, documents, likedOnly(documents)).pick()
         assertEquals(listOf(listOf("night", "city"), listOf("forest", "watercolor")), interests.map { it.tags })
+    }
+
+    @Test fun `a tag kept often long ago is offered as faded, and one kept lately, here or on another source, or chosen is not (ADR 0348)`() {
+        val kept = mapOf("moth" to 10, "miku" to 10, "tree" to 10)
+        val recency = mapOf("moth" to 1.0, "miku" to 10.0, "tree" to 1.0)
+        val affinity = history(SourceKey.GELBOORU, kept, watched = kept.mapValues { 2L })
+            .copy(keptRecency = mapOf(SourceKey.GELBOORU to recency), standing = setOf("tree"))
+        val picker = ForYouInterests.prepare(SourceKey.GELBOORU, emptyList(), affinity)
+
+        assertEquals("moth", picker.fadedInterest({ false })?.tag)
+        assertNull(picker.fadedInterest({ it == "moth" }))
+
+        val movedOn = affinity.merge(history(SourceKey.DANBOORU, mapOf("moth" to 10), watched = mapOf("moth" to 2L)))
+        assertNull(ForYouInterests.prepare(SourceKey.GELBOORU, emptyList(), movedOn).fadedInterest({ false }))
     }
 
     @Test fun `lanes rank by lift, skip watched-everywhere, unlifted and image-text tags, and explore a guess (ADR 0071)`() {

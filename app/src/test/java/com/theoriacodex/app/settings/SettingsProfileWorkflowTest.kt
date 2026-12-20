@@ -1,12 +1,12 @@
 package com.theoriacodex.app.settings
 
 import com.theoriacodex.app.codex.LikesCodexSyncService
-import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.codex.profileScopedCodexId
 import com.theoriacodex.data.repository.InMemoryCodexLikesTransactions
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -99,11 +99,11 @@ class SettingsProfileWorkflowTest {
         assertEquals(first, owner.state.value.activeProfile)
         assertNull(owner.state.value.profileDeleteTargetId)
         assertTrue(likes.observeLikedPostIds(second.profileId).first().isEmpty())
-        assertNull(codices.observeCodex(likesCodexIdForProfile(second.profileId)).first())
+        assertNull(codices.observeCodex(ProfileLibraryIds.likes(second.profileId)).first())
         assertNull(codices.observeCodex(secondCollection.codexId).first())
         assertEquals(setOf(sharedPost.id), likes.observeLikedPostIds(first.profileId).first())
         assertEquals(listOf(sharedPost.id), codices.observeCodexItems(firstCollection.codexId).first().map { it.postId })
-        assertEquals(listOf(sharedPost.id), codices.observeCodexItems(likesCodexIdForProfile(first.profileId)).first().map { it.postId })
+        assertEquals(listOf(sharedPost.id), codices.observeCodexItems(ProfileLibraryIds.likes(first.profileId)).first().map { it.postId })
     }
 
     @Test
@@ -120,7 +120,7 @@ class SettingsProfileWorkflowTest {
         runCurrent()
         assertEquals(second.copy(name = "Painting"), owner.state.value.activeProfile)
         assertEquals(1, transactions.likes.observeLikedPostIds(second.profileId).first().size)
-        assertEquals("Likes (Painting)", transactions.codices.observeCodex(likesCodexIdForProfile(second.profileId)).first()?.name)
+        assertEquals("Likes (Painting)", transactions.codices.observeCodex(ProfileLibraryIds.likes(second.profileId)).first()?.name)
     }
 
     @Test

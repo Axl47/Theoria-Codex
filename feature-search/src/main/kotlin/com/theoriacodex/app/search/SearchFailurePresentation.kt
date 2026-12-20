@@ -9,7 +9,7 @@ import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 
 internal val SearchUiState.pageFailure: SearchErrorUiState?
-    get() = content.error?.takeIf { it.requestKind == SearchRequestKind.PAGE && content.results.isNotEmpty() }
+    get() = content.error?.takeIf { it.requestKind == SearchRequestKind.PAGE && content.holdsPages }
 
 @Composable
 fun SearchFailureSurface(
