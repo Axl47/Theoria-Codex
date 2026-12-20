@@ -46,6 +46,13 @@ import coil.Coil
 import androidx.test.core.app.ApplicationProvider
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import com.theoriacodex.app.testing.waitUntilSettled
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.rules.TemporaryFolder
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -58,6 +65,7 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class ViewerVerticalGalleryTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val folder = TemporaryFolder()
 
     private val page = ImageRef(url = null, localPath = "/missing/page.jpg", mime = "image/jpeg")
     private val gallery = Post(
@@ -194,6 +202,8 @@ class ViewerVerticalGalleryTest {
             assertTrue(ready.isNotEmpty())
             assertTrue(ready.all { it.previewFallback })
         }
+        val first = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode().size
+        assertEquals("the preview does not reshape the page (ADR 0345)", first.width * 1000 / 800f, first.height.toFloat(), 1f)
     }
 
     @Test fun `a page that fails to load in a vertical gallery is reported to the Viewer`() {
@@ -500,6 +510,60 @@ class ViewerVerticalGalleryTest {
         compose.waitForIdle()
         assertEquals(emptyList<ViewerAction>(), actions.filterIsInstance<ViewerAction.SelectMedia>())
         assertEquals(3, state.value.currentPage?.selectedMediaIndex)
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `pages lay out at their files' sizes before painting, so painting moves nothing (ADR 0345)`() {
+        val sizes = listOf(300 to 900, 600 to 200, 400 to 400, 600 to 200, 300 to 900, 400 to 400)
+        val files = sizes.mapIndexed { index, (width, height) ->
+            folder.newFile("page-$index.png").apply {
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+            }
+        }
+        val sized = gallery.copy(media = files.map { page.copy(localPath = it.path, mime = "image/png") })
+        state.value = createViewerUiState(ViewerSessionIdentity("sized"), listOf(sized, next))
+        val gate = CompletableDeferred<Unit>()
+        val decoded = ConcurrentHashMap.newKeySet<String>()
+        installDrawableLoader { path ->
+            gate.await()
+            BitmapDrawable(null, BitmapFactory.decodeFile(path) ?: error("No fixture at $path")).also { decoded += path }
+        }
+        show()
+        fun shown() = (1..sizes.size).mapNotNull { number ->
+            compose.onAllNodes(hasContentDescription("Page $number")).fetchSemanticsNodes().firstOrNull()?.let { Triple(number, it.positionInRoot.y, it.size) }
+        }
+        fun fits() = shown().all { (number, _, size) ->
+            val (width, height) = sizes[number - 1]
+            abs(size.height - size.width * height / width) <= 1
+        }
+        compose.waitUntilSettled(5_000) { fits() }
+        compose.runOnIdle { state.onAction(ViewerAction.SelectMedia(3)) }
+        compose.waitUntilSettled(5_000) { shown().any { it.first == 4 } && fits() }
+        val before = shown()
+        assertTrue("pages above the selected one are on screen: $before", before.any { it.first < 4 })
+        compose.runOnIdle { gate.complete(Unit) }
+        compose.waitUntilSettled(5_000) { before.all { (number) -> files[number - 1].path in decoded } }
+        compose.waitForIdle()
+        assertEquals(before, shown())
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a page whose file lands while the reader stays put is sized before it paints (ADR 0345)`() {
+        val late = File(folder.root, "late.png")
+        val pages = gallery.copy(media = listOf(page.copy(localPath = late.path, mime = "image/png")) + gallery.media.drop(1))
+        state.value = createViewerUiState(ViewerSessionIdentity("late"), listOf(pages, next))
+        installGatedLoader(width = 10, height = 10)
+        show()
+        val bitmap = Bitmap.createBitmap(600, 200, Bitmap.Config.ARGB_8888)
+        late.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        compose.waitUntilSettled(5_000) {
+            val size = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode().size
+            abs(size.height - size.width / 3) <= 1
+        }
+        assertEquals(0, state.value.currentPage?.selectedMediaIndex)
     }
 
     @Test fun `the selected page offers TalkBack the gallery's zoom and information`() {

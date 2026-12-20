@@ -97,7 +97,7 @@ class RelatedPostsRouteController(
         updateState(loading)
         job = scope.launch {
             runCatchingUnlessCallerCancelled {
-                val incoming = withTimeout(requestTimeoutMs) { loader.load(seed.id) }
+                val incoming = withTimeout(requestTimeoutMs) { loader.load(seed) }
                 updateState(
                     currentState().complete(
                         request = loading.request,

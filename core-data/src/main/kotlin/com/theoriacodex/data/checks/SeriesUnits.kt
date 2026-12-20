@@ -35,6 +35,6 @@ fun seriesUnits(inputs: List<SeriesCheckInput>, alerts: Map<CheckUnitId, UnitAle
             unannouncedThrough = unannounced.maxOfOrNull { it.firstSeenAtEpochMs },
             witness = input.readCount.toString(),
             lastActivityAtEpochMs = input.arrivals.maxOfOrNull { it.firstSeenAtEpochMs },
-            members = listOf(CheckMember(input.id.toString(), input.id.source)),
+            members = listOf(CheckMember(input.id.toString())),
         )
     }

@@ -30,7 +30,7 @@ fun creatorUnits(follows: List<FollowedCreator>, groups: List<List<CreatorProfil
             unannouncedThrough = pending.maxOfOrNull { it.addedAtEpochMs ?: 0L },
             witness = ordered.sortedBy { it.membershipId }.joinToString("|") { "${it.membershipId}:${digest(it.seenPostIds)}" },
             lastActivityAtEpochMs = ordered.mapNotNull { it.addedAtEpochMs ?: it.checkedAtEpochMs }.maxOrNull(),
-            members = ordered.map { CheckMember(it.membershipId, it.creator.source) },
+            members = ordered.map { CheckMember(it.membershipId) },
         )
     }
 }
@@ -48,7 +48,7 @@ fun searchUnits(searches: List<SavedSearchEntry>, marks: Map<String, NewPostMark
             unannouncedThrough = own.addedAtEpochMs.takeIf { own.unannounced },
             witness = digest(own.seenPostIds),
             lastActivityAtEpochMs = own.addedAtEpochMs ?: own.checkedAtEpochMs,
-            members = listOf(CheckMember(search.id, null)),
+            members = listOf(CheckMember(search.id)),
         )
     }
 
