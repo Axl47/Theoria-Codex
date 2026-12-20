@@ -54,6 +54,8 @@ data class ImageRef(
     val streams: List<MediaStream> = emptyList(),
     val label: String? = null,
     val isStandIn: Boolean = false,
+    val width: Int? = null,
+    val height: Int? = null,
 )
 
 fun List<MediaStream>.playable(): List<MediaStream> {

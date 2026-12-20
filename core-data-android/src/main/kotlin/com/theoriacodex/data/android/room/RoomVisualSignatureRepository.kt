@@ -18,6 +18,7 @@ import com.theoriacodex.data.repository.VisualSignatureRepository
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.isGallery
 import com.theoriacodex.domain.vision.PredictedTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -163,6 +164,10 @@ class RoomVisualSignatureRepository(
         dao.signature(postId.source.id, postId.sourcePostId, modelId)?.let { StoredSignature(it.phash, it.analysed, it.embedding) }
     }
 
+    override suspend fun isGallery(postId: PostId): Boolean = withContext(Dispatchers.IO) {
+        database.codexLikesDao().post(postId.source.id, postId.sourcePostId)?.decoded()?.isGallery == true
+    }
+
     private companion object {
         const val SIGNATURES = "post_visual_signatures"
     }
@@ -173,5 +178,6 @@ private val LIBRARY_TABLES = arrayOf("codex_items", "liked_posts")
 internal fun <R, T : Any> List<R>.page(limit: Int, rowId: (R) -> Long, decode: (R) -> T?): SignaturePage<T> =
     SignaturePage(mapNotNull(decode), lastOrNull()?.takeIf { size == limit }?.let(rowId))
 
-internal fun List<PostEntity>.decoded(): List<Post> =
-    mapNotNull { entity -> runCatching { LocalPostPayloadCodec.decode(entity) }.getOrNull() }
+internal fun List<PostEntity>.decoded(): List<Post> = mapNotNull(PostEntity::decoded)
+
+private fun PostEntity.decoded(): Post? = runCatching { LocalPostPayloadCodec.decode(this) }.getOrNull()

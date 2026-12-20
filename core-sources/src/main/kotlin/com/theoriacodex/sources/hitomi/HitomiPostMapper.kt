@@ -80,6 +80,8 @@ internal class HitomiPostMapper(
             imageRef(file, fileCandidates, animated, preview = false).copy(
                 thumbnailUrl = thumbnailUrls(file, fileCandidates, HitomiThumbnail.PAGE).firstOrNull()
                     .takeUnless { animated },
+                width = file.width?.takeIf { file.height != null },
+                height = file.height?.takeIf { file.width != null },
             )
         }
     }
