@@ -418,7 +418,7 @@ class AniyomiSeriesSourceTest {
     }
 
     @Test
-    fun `details decide grouping both ways, and a season that holds seasons fails alone (ADR 0256)`() = runBlocking {
+    fun `details decide grouping both ways, and a season that holds seasons fails alone, and fails an anime turning season-based (ADR 0256)`() = runBlocking {
         var grouping = FetchType.Seasons
         val seasons = mutableListOf(season("/s/3", "Three", 3.0).apply { fetch_type = FetchType.Seasons }, season("/s/2", "Two", 2.0))
         var down = false
@@ -434,6 +434,7 @@ class AniyomiSeriesSourceTest {
         val playable = grouped.entries(show, emptyList())
         assertEquals(listOf("/s/2\n/e/1"), playable.entries.map { it.address })
         assertTrue(playable.partial)
+        assertFailsWith<UnsupportedEntriesException> { grouped.entries(show, listOf(SeriesEntry("/e/1", "Episode 1"))) }
         down = true
         val retryable = runCatching { grouped.entries(show, emptyList()) }.exceptionOrNull()
         assertTrue(retryable != null && retryable !is UnsupportedEntriesException)

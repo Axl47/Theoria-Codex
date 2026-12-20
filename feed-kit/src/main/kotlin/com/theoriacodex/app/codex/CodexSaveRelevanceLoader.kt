@@ -5,7 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.data.repository.CodexRepository
-import com.theoriacodex.data.repository.ProfileLibraryIds.LIKES_PREFIX
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.ProfileLibraryIds.VIRTUAL_CODEX_PREFIX
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.Post
@@ -123,7 +123,7 @@ class CodexSaveRelevanceLoader(
         fun look(visual: Map<String, Double>?) = Look(visual, posts.mapNotNull { post -> incoming(post.id)?.let { post.id to it } }.toMap())
         return combine(likeness.ready, likeness.revision, analysis.upgrades, library) { ready, _, _, saved -> saved.takeIf { ready } }.transformLatest { saved ->
             saved ?: return@transformLatest emit(look(null))
-            val targets = saved.codexIds.filterNotTo(HashSet()) { it.startsWith(LIKES_PREFIX) || it.startsWith(VIRTUAL_CODEX_PREFIX) }
+            val targets = saved.codexIds.filterNotTo(HashSet()) { ProfileLibraryIds.isLikes(it) || it.startsWith(VIRTUAL_CODEX_PREFIX) }
             val analyse = analysis.begin()
             val best = runCatchingPreservingCancellation { likeness.saveLikeness(posts, analyse, targets) }.getOrNull()
             if (analyse) analysis.finish()

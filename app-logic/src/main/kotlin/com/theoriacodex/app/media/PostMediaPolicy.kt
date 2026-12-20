@@ -3,6 +3,7 @@ package com.theoriacodex.app.media
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.isGallery
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 
 enum class PostMediaKind {
@@ -156,7 +157,7 @@ fun isAnimatedPost(post: Post): Boolean {
 enum class PostFormat { STILL, VIDEO, ANIMATED, GALLERY }
 
 fun postFormat(post: Post): PostFormat = when {
-    (post.mediaCount ?: post.media.size) > 1 || post.galleryLengthUnknown -> PostFormat.GALLERY
+    post.isGallery -> PostFormat.GALLERY
     !isAnimatedPost(post) -> PostFormat.STILL
     post.isVideo -> PostFormat.VIDEO
     isPixivUgoiraPost(post) -> PostFormat.ANIMATED

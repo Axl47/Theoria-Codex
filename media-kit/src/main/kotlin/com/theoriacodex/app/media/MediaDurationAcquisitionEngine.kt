@@ -100,14 +100,6 @@ class MediaDurationAcquisitionEngine(
                 durationMs = result.durationMs,
                 provenance = MediaDurationProvenance.PROVIDER,
             )
-            is DurationMetadataSourceResult.AuthoritativeMedia -> {
-                val probePost = post.copy(full = result.media, media = listOf(result.media))
-                if (authoritativeDurationProbeRef(probePost) == null) {
-                    MediaDurationState.Unsupported(MediaDurationUnsupportedReason.PROVIDER_UNSUPPORTED)
-                } else {
-                    probe(probePost)
-                }
-            }
             DurationMetadataSourceResult.Unsupported -> MediaDurationState.Unsupported(
                 MediaDurationUnsupportedReason.PROVIDER_UNSUPPORTED,
             )

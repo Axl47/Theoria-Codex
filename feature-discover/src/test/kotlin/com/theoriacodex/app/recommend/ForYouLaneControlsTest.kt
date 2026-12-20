@@ -111,7 +111,7 @@ class ForYouLaneControlsTest {
         val relaunched = owner()
         assertTrue(relaunched.softened("a"))
         val menu = forYouLaneActions(relaunched.state.value.lanes.first(), relaunched)
-        assertEquals(listOf("Play", "Show more of this"), menu.map { it.label })
+        assertEquals(listOf("Play", "Show more of this", "Snooze for today"), menu.map { it.label })
         menu.single { it.label == "Show more of this" }.run()
         assertFalse(relaunched.softened("a"))
         assertTrue(actions.hidden.isEmpty())

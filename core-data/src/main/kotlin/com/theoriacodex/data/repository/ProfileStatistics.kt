@@ -192,7 +192,7 @@ private fun mergeCodexStatisticsMax(first: CodexStatistics, second: CodexStatist
 
 private fun remapOwnedCodexId(codexId: String, targetProfileId: String): String {
     if (codexId.startsWith(ProfileLibraryIds.VIRTUAL_CODEX_PREFIX) || ProfileLibraryIds.belongsTo(codexId, targetProfileId)) return codexId
-    if (codexId == ProfileLibraryIds.LIKES_PREFIX) return ProfileLibraryIds.likes(targetProfileId)
+    if (codexId == ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID)) return ProfileLibraryIds.likes(targetProfileId)
     val prefix = "${ProfileLibraryIds.CODEX_PREFIX}_"
     if (codexId.startsWith(prefix)) {
         val tail = codexId.removePrefix(prefix)
