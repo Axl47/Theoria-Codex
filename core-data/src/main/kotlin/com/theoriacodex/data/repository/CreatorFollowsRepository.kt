@@ -23,12 +23,15 @@ data class FollowedCreator(
     val comeback: Boolean = false,
     val baselineAtEpochMs: Long? = null,
     val followedAtEpochMs: Long? = null,
+    val baselinePostIds: List<String> = emptyList(),
 ) {
-    val marks: NewPostMarks get() = NewPostMarks(seenPostIds, latestPostIds, checkedAtEpochMs, addedAtEpochMs, unannouncedPostIds, comeback, baselineAtEpochMs)
+    val marks: NewPostMarks
+        get() = NewPostMarks(seenPostIds, latestPostIds, checkedAtEpochMs, addedAtEpochMs, unannouncedPostIds, comeback, baselineAtEpochMs, baselinePostIds)
     val unannounced: Boolean get() = marks.unannounced
     val newPostCount: Int get() = marks.newPostCount
     val newPostIds: List<PostId> get() = marks.newPostIds.map { PostId(creator.source, it) }
     val seenMarkKeys: List<String> get() = seenPostIds.map { PostId(creator.source, it).markKey() }
+    val userSeenMarkKeys: List<String> get() = marks.userSeenPostIds.map { PostId(creator.source, it).markKey() }
 
     fun withMarks(marks: NewPostMarks) =
         copy(
@@ -39,6 +42,7 @@ data class FollowedCreator(
             unannouncedPostIds = marks.unannouncedPostIds,
             comeback = marks.comeback,
             baselineAtEpochMs = marks.baselineAtEpochMs,
+            baselinePostIds = marks.baselinePostIds,
         )
 }
 
@@ -53,7 +57,7 @@ internal fun AppSettings.withFollow(creator: CreatorProfile, visiblePosts: List<
     if (followedCreators.any { it.creator.followKey() == creator.followKey() }) return this
     require(followedCreators.size < MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
     val ids = visiblePosts.filter { it.id.source == creator.source }.map { it.id.sourcePostId }.distinct().take(MAX_FOLLOW_POST_IDS)
-    val follow = FollowedCreator(creator, UUID.randomUUID().toString(), ids, ids, followedAtEpochMs = at)
+    val follow = FollowedCreator(creator, UUID.randomUUID().toString(), ids, ids, followedAtEpochMs = at, baselinePostIds = ids)
     return copy(followedCreators = followedCreators + follow)
 }
 
