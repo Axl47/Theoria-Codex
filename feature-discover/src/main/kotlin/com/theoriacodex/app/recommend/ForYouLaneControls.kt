@@ -4,6 +4,8 @@ import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.ForYouLaneDials
 import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -12,6 +14,7 @@ import kotlinx.coroutines.launch
 internal class ForYouLaneControls(
     private val repository: ForYouLaneDialsRepository,
     private val scope: CoroutineScope,
+    private val clock: () -> Long,
     private val onWriteFailed: () -> Unit,
     private val onChanged: () -> Unit,
 ) {
@@ -38,16 +41,26 @@ internal class ForYouLaneControls(
         mix.baseWeights = mix.every.associate { it.origin.laneId to baseWeight(it.lane) }.filterValues { it != 1.0 }
     }
 
-    fun showLess(profileId: String, lane: ForYouLane) = write(profileId) { it.copy(showLess = it.showLess + lane.anchor()) }
+    fun snoozed(): Set<ForYouLaneDialKey> = dials.snoozedOn(today())
 
-    fun showMore(profileId: String, lane: ForYouLane) =
-        write(profileId) { dials -> dials.copy(showLess = dials.showLess - lane.tags.mapTo(mutableSetOf()) { ForYouLaneDialKey.of(lane.source, it) }) }
+    fun snooze(profileId: String, lane: ForYouLane) = write(profileId) { dials, today -> dials.copy(snoozed = dials.snoozed + (lane.anchor() to today)) }
 
-    private fun write(profileId: String, transform: (ForYouLaneDials) -> ForYouLaneDials) {
+    fun showLess(profileId: String, lane: ForYouLane) = write(profileId) { dials, _ -> dials.copy(showLess = dials.showLess + lane.anchor()) }
+
+    fun showMore(profileId: String, lane: ForYouLane) = write(profileId) { dials, _ ->
+        dials.copy(showLess = dials.showLess - lane.tags.mapTo(mutableSetOf()) { ForYouLaneDialKey.of(lane.source, it) })
+    }
+
+    private fun write(profileId: String, transform: (ForYouLaneDials, today: Long) -> ForYouLaneDials) {
+        val today = today()
         scope.launch {
-            runCatchingPreservingCancellation { repository.update(profileId, transform) }.onFailure { onWriteFailed() }
+            runCatchingPreservingCancellation {
+                repository.update(profileId) { dials -> transform(dials, today).let { it.copy(snoozed = it.snoozed.filterValues { day -> day >= today }) } }
+            }.onFailure { onWriteFailed() }
         }
     }
+
+    private fun today(): Long = Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
 
     private fun baseWeight(lane: ForYouLane): Double =
         (if (lane.codexId != null) CODEX_LANE_WEIGHT else 1.0) *

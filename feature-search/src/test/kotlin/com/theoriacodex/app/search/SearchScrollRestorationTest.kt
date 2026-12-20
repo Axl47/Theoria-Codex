@@ -18,7 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.buildRelatedFeedProjection
-import com.theoriacodex.app.search.state.CachedFirstPage
+import com.theoriacodex.app.feed.CachedFirstPage
 import com.theoriacodex.app.search.state.SearchRequest
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchContentUiState

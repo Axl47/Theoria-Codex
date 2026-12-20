@@ -65,6 +65,7 @@ class FileMirrorIndexTest {
         val index = FileMirrorIndex()
         val saved = testPost(SourceKey.DANBOORU, "1")
         index.learnPictures(mapOf(saved.id to PICTURE))
+        index.learn(listOf(saved), stored = true)
         val repost = testPost(SourceKey.PIXIV, "2").copy(pictureHash = PICTURE xor 0b111)
         val other = testPost(SourceKey.PIXIV, "3").copy(pictureHash = PICTURE xor 0xFF00)
         val mirror = filePost(SourceKey.GELBOORU, "4", HASH)
@@ -75,6 +76,57 @@ class FileMirrorIndexTest {
         val unlearned = filePost(SourceKey.RULE34XXX, "5", HASH)
         assertEquals(setOf(unlearned.id, saved.id, repost.id, mirror.id), index.copiesOf(unlearned))
         assertEquals(setOf(other.id), index.withCopies(setOf(other.id)))
+    }
+
+    @Test
+    fun `a stored picture hash that arrives after its post links it, unless the post is a gallery (ADR 0125)`() {
+        val index = FileMirrorIndex()
+        val liked = testPost(SourceKey.DANBOORU, "1")
+        val savedGallery = testPost(SourceKey.NHENTAI, "2").copy(mediaCount = 12)
+        index.learn(listOf(liked, savedGallery), stored = true)
+        index.learnPictures(mapOf(liked.id to PICTURE, savedGallery.id to (PICTURE xor 0xFF00)))
+        val repost = testPost(SourceKey.PIXIV, "3").copy(pictureHash = PICTURE xor 0b1)
+        val coverRepost = testPost(SourceKey.GELBOORU, "4").copy(pictureHash = PICTURE xor 0xFF01)
+
+        index.learn(listOf(repost, coverRepost))
+
+        assertEquals(1, index.links.value)
+        assertEquals(setOf(liked.id, repost.id), index.withCopies(setOf(liked.id)))
+        assertEquals(setOf(savedGallery.id), index.withCopies(setOf(savedGallery.id)))
+    }
+
+    @Test
+    fun `a listing learned as one picture and then as a gallery stops matching by its cover (ADR 0125)`() {
+        val index = FileMirrorIndex()
+        val listed = testPost(SourceKey.NHENTAI, "1").copy(pictureHash = PICTURE)
+        index.learn(listOf(listed))
+
+        index.learn(listOf(listed.copy(mediaCount = 20)))
+
+        val coverRepost = testPost(SourceKey.DANBOORU, "2").copy(pictureHash = PICTURE xor 0b1)
+        assertEquals(setOf(coverRepost.id), index.copiesOf(coverRepost))
+        index.learn(listOf(coverRepost))
+        assertEquals(0, index.links.value)
+    }
+
+    @Test
+    fun `galleries that share a cover, and a single picture of that cover, are never copies of each other (ADR 0006, 0125)`() {
+        val index = FileMirrorIndex()
+        val likedEnglish = testPost(SourceKey.NHENTAI, "1").copy(mediaCount = 24)
+        val savedChinese = testPost(SourceKey.HITOMI, "2").copy(mediaCount = 24)
+        index.learnPictures(mapOf(likedEnglish.id to PICTURE, savedChinese.id to (PICTURE xor 0b1)))
+        index.learn(listOf(likedEnglish), stored = true)
+        val coverRepost = testPost(SourceKey.DANBOORU, "3").copy(pictureHash = PICTURE xor 0b10)
+        val listedKorean = testPost(SourceKey.NHENTAI, "4").copy(pictureHash = PICTURE, galleryLengthUnknown = true)
+        index.learn(listOf(coverRepost, listedKorean))
+        index.learn(listOf(savedChinese), stored = true)
+
+        assertEquals(0, index.links.value)
+        assertEquals(setOf(likedEnglish.id), index.withCopies(setOf(likedEnglish.id)))
+        assertEquals(setOf(savedChinese.id), index.withCopies(setOf(savedChinese.id)))
+        assertEquals(setOf(listedKorean.id), index.copiesOf(listedKorean))
+        assertEquals(setOf(coverRepost.id), index.copiesOf(coverRepost))
+        assertFalse(index.isCopy(listedKorean, likedEnglish))
     }
 
     @Test
