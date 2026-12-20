@@ -170,6 +170,7 @@ internal class ProgressiveVideoHttp(
             .progressiveHeaders()
             .tag(HttpTransport::class.java, transport)
             .tag(VideoTransfers.Transfer::class.java, transfer)
+            .standingDownFor(transfer)
             .apply {
                 if (useRange) HttpUtil.buildRangeRequestHeader(spec.position, spec.length)?.let { header("Range", it) }
                 if (transfer?.head != null && spec.key == null) tag(EarlyHeadCallTag::class.java, EarlyHeadCallTag)

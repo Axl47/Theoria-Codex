@@ -22,6 +22,7 @@ import com.theoriacodex.app.ui.navigation.TriageRequest
 import com.theoriacodex.app.ui.navigation.TriageSeed
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.vision.PictureTags
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -136,14 +137,14 @@ class CodexTagFilterSheetTest {
                     LocalCodexPostIds provides mutableStateOf(setOf(likes[1].id)),
                 ) {
                     CodexDetailChipRow(
-                        CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, null, rememberSortUnfiledAction(LIKES_CODEX_ID_PREFIX + "_p", likes)),
+                        CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, null, rememberSortUnfiledAction(ProfileLibraryIds.likes("p"), likes)),
                     )
                 }
             }
         }
         compose.onNodeWithText("Sort unfiled").performClick()
         compose.runOnIdle {
-            assertEquals(TriageRequest.codex(LIKES_CODEX_ID_PREFIX + "_p", TriageMode.Browse), request)
+            assertEquals(TriageRequest.codex(ProfileLibraryIds.likes("p"), TriageMode.Browse), request)
             assertEquals(true, seed?.leavesSkippedUnfiled)
             assertEquals(listOf(likes[0].id, likes[2].id), seed?.posts?.map { it.id })
         }
@@ -158,7 +159,7 @@ class CodexTagFilterSheetTest {
                     LocalCodexPostIds provides mutableStateOf(setOf(likes[0].id)),
                 ) {
                     CodexDetailChipRow(
-                        CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, null, rememberSortUnfiledAction(LIKES_CODEX_ID_PREFIX + "_p", likes)),
+                        CodexDetailChips(CodexSortMode.NEWEST_SAVED, CodexPostSortOptions, {}, filter, null, rememberSortUnfiledAction(ProfileLibraryIds.likes("p"), likes)),
                     )
                 }
             }

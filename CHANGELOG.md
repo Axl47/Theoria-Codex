@@ -22,6 +22,7 @@
 - Look up in a chapter's or episode's info sheet sends the page on screen or the current frame to the same on-device look-up as a shared image: copies already in your Library, and searches by its predicted tags. The picture never leaves your phone.
 - For You now favours what you did lately: likes, saves and searches fade over about two months, so a tag liked three times lately now scores higher than one liked ten times six months ago. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
 - Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, without hiding the tag. It applies to the cards still to come.
+- Snooze for today, in a For You lane's menu, stops that lane until tomorrow without hiding a tag. Cards it already dealt stay, and For You goes on with your other interests, or with popular tags when none are left.
 - Stills only in For You's Filters shows pictures without animation, next to Animated only.
 - More like this Codex, in any Codex's actions, on the Followed and Searches pages and as More like this behind ⋮ on their Saved shelves, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike when it is a saved Codex.
 - Tap the Viewer title to revisit earlier trail steps. Save search and Open in Search sit beside the title. Back from Search returns to the same trail or series page.
@@ -32,6 +33,9 @@
 - Search your whole Library at once from the search icon in Library › Codices: every saved and liked post of the active profile, filtered by tags, creator, source and animated-only, offline.
 - Filtering a Codex by tags also matches its posts' on-device Picture Tags, Pixiv's English tag translations and creator names, so sparsely tagged or Japanese-only Pixiv, Iwara and Custom Site posts can be found with English words.
 - Similar in Library: open the saved posts that look most like the one you're viewing, across every source, from the info sheet's More menu or by holding the Similar chip on a Trail.
+- Similar and More like this now work on every source, Custom Sites included: where a source has no related posts of its own, they search for the post's rarest tags. When the Similar chip finds nothing online, fails, takes too long or you're offline, it opens your closest saved look-alikes instead, once picture analysis is set up. A picture that hasn't been analysed yet may need a connection first.
+- When a like or save in For You finds fewer than two similar posts, posts from the same creator make up the difference.
+- Swipe through a Saved shelf's new posts with the swipe button in its heading, and use Sort unfiled on the Likes page to file liked posts that are in no Codex, with suggested Codices as drop targets. Both reuse Swipe, with Undo.
 - The Similar chip now appears on every source once picture analysis is set up. When a source has no online Similar posts, or they fail to load, take too long or you're offline, it opens your closest saved look-alikes instead. A picture that hasn't been analysed yet may need a connection first.
 - Swipe through a Saved shelf's new posts with the swipe button in its heading, and use Sort unfiled on the Likes page to file liked posts that are in no Codex, with suggested Codices as drop targets. Both reuse Swipe, with Undo. Swiping a like left there leaves it unfiled; it is not offered again until only such likes remain.
 - Library reopens your last section even when there are new posts. History shows up to three galleries, chapters or episodes in progress from the past two weeks. Hide one without losing your place, or tap it to resume.
@@ -40,7 +44,7 @@
 - An episode download cut off by a lost connection, an expired link or the app closing picks up where it stopped instead of starting over, unless the source changed the file. What is already downloaded counts in the Offline total, and is deleted when you cancel the download.
 - Downloaded episodes keep every audio track and the subtitles built into the stream, not only separate subtitle files, so you can switch between them offline. An episode whose sound is a separate track can now be downloaded.
 - An anime you follow can download its new episodes by itself, on Wi-Fi and other unmetered networks: turn on Download new episodes in its page's download menu. A download you start always goes first, and an episode it interrupts continues afterwards from where it stopped.
-- Anime whose extension splits them into seasons now open instead of saying seasons aren't supported. The episode list's header names the season and switches between them, each season keeps its own episode progress under one follow, and the download menu acts on the season you're viewing.
+- Anime whose extension splits them into seasons now open instead of saying seasons aren't supported. The episode list's header names the season and switches between them, each season keeps its own episode progress under one follow, and the download menu acts on the season you're viewing. Anime you were already following keep what you watched when their extension starts listing seasons, as long as it keeps each episode's address; their downloaded episodes don't carry over.
 - Shelves for followed series: hold a series in Following, or use ⋮ › Shelves on its page, to put it on your own shelves or make a new one, then tap the shelf's chip in Following to see only its series; hold a chip to rename or delete it. Shelves are kept in backups.
 - Importing a Mihon, TachiyomiJ2K, Aniyomi or Anikku backup turns its categories into shelves.
 - When a chapter is released by several groups, pick the group you prefer under Group in a Series page's Sort & filter: the list then shows one copy of each chapter, and Continue, downloads and the reader use that group's copy.
@@ -51,7 +55,7 @@
 
 ### Changed
 
-- A heart on Search, Creator, History, Saved or Codex cards now fills the moment you tap it, as it already did in For You, and the post's hold menu shows the same state at the same moment.
+- A heart on Search, Creator, History, Saved or Codex cards, or in the Viewer, now fills the moment you tap it, as it already did in For You, and the post's hold menu shows the same state at the same moment.
 - Series whose extension no repo lists are grouped under their source's name in Missing extensions, also after the extension is removed. Importing a Mihon or Anikku backup names the sources it lists.
 - Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
 - Tapping a source in the Series tab's search opens its results as their own screen without the bottom bar, like genre results. Back returns to the search, and the results are kept if Android closes the app in the background.
@@ -93,9 +97,13 @@
 ### Fixed
 
 - Similar in Library shows each saved translation of a gallery instead of hiding the ones that share its cover, and cleaning a Codex no longer offers translations as duplicates of each other.
+- An offline save stopped by a site limiting requests says so, instead of asking you to check your connection.
 - Translations of one nhentai or Hitomi gallery that share a cover each get their own card, and liking, saving or watching one no longer marks the others. A gallery listed on both sites now shows twice.
+- Pages in vertical reading no longer jump as the pages above them load, when those pages are already on your phone: downloaded chapters, pages you have read before, and the pages loaded ahead of you.
+- A For You card whose picture moved keeps its new address, so after a relaunch it shows without failing first.
 - A Pixiv animation paused while Pixiv says "too many requests" now starts by itself once the wait is over, without scrolling away and back.
 - Searches: swiping through a saved search's new posts now also clears the copies of the same picture that the search had folded into each card, so they no longer stay new.
+- Followed and Searches: when several copies of one picture are new, they show as one new post, counted once, and seeing it, opening it or swiping it clears every copy. A post whose picture you already saw in another copy no longer shows as new.
 - Searches: an Animated saved search no longer drops an animated post because a still copy of the same picture was found first and then hidden.
 - A GIF downloading over several connections no longer fails when the network drops them all at once.
 - A profile's Likes Codex no longer offers Rename, which the next like silently undid. Renaming the profile renames it.
