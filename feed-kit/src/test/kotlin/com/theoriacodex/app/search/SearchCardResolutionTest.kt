@@ -325,7 +325,7 @@ class SearchCardResolutionTest {
                                 post = post,
                                 pixivUgoiraClient = null,
                                 resolvePostById = { id -> resolveCalls += id; null },
-                                refreshOnPreviewError = true,
+                                refreshOnPreviewError = false,
                                 onClick = {},
                             )
                         }
