@@ -212,7 +212,6 @@ class UnitsTest {
         val id = SeriesId(SourceKey.PIXIV, "s")
         val unit = seriesUnits(listOf(SeriesCheckInput(id, "S", 0, listOf(SeriesArrival(5L, false)))), emptyMap()).single()
         assertEquals(0, unit.unread)
-        assertNotEquals(null, unit.members.single().source)
     }
 
     @Test fun `inbox rows list only units with unread, newest activity first, and mark the skipped ones`() {

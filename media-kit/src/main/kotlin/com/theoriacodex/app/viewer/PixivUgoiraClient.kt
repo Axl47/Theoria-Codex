@@ -86,6 +86,7 @@ class PixivUgoiraClient constructor(
     private val idleTimeoutMs: Long = UGOIRA_IDLE_TIMEOUT_MS,
     trickleMs: Long = SpoolPolicy().trickleMs,
     private val outages: HostOutageTracker? = null,
+    private val firstFrameDeadline: suspend () -> Unit = { delay(operationTimeoutMs) },
 ) {
     private val transport = PixivUgoiraTransport(downloadClient, tokenCoordinator)
     private val holdProbe = UgoiraHoldProbe()
@@ -261,7 +262,7 @@ class PixivUgoiraClient constructor(
     private suspend fun <T> withFirstFrameDeadline(block: suspend (firstFrameShown: () -> Boolean) -> T): T = coroutineScope {
         val outcome = AtomicReference(FirstFrameOutcome.PENDING)
         val deadline = launch {
-            delay(operationTimeoutMs)
+            firstFrameDeadline()
             if (outcome.compareAndSet(FirstFrameOutcome.PENDING, FirstFrameOutcome.TIMED_OUT)) {
                 throw IOException("Pixiv animation loading timed out")
             }

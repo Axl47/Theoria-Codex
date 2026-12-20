@@ -47,6 +47,6 @@ class RecentsRelatedViewModelTest {
 
     private class FixedRelatedLoader(private val posts: List<Post>) : RelatedPostsLoading {
         override fun supports(source: SourceKey) = true
-        override suspend fun load(seed: PostId) = posts
+        override suspend fun load(seed: Post) = posts
     }
 }
