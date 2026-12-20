@@ -1,13 +1,18 @@
 package com.theoriacodex.app.journeys
 
+import android.content.pm.ActivityInfo
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import com.theoriacodex.app.fixtures.series.FixtureSeries
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SeriesReaderJourneyTest : SeriesJourneyFixture() {
@@ -57,6 +62,62 @@ class SeriesReaderJourneyTest : SeriesJourneyFixture() {
         tapAt(CENTRE)
         waitFor("the controls show") { controlsShown() }
         waitFor("a one-page chapter offers the overview") { compose.onNodeWithContentDescription("Open media overview").isDisplayed() }
+    }
+
+    @Test
+    fun twoPagesPickedInLandscapePairTheChapterAndCountTheSecondPage() {
+        launch()
+        openFixtureChapter(number = 1)
+        showControlsInLandscape()
+        activate(compose.onNodeWithContentDescription("Open media overview"))
+        val spread = compose.onNodeWithText("Two pages")
+        waitFor("landscape offers two pages") { spread.isDisplayed() }
+        activate(spread)
+        waitFor("the open overview shows the pick") { compose.onNode(hasText("Two pages") and isSelected()).isDisplayed() }
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("the second page of the pair counts as read") { position(1) == 2L }
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        openListedChapter(number = 1)
+        showControlsInLandscape()
+        waitFor("the reopened chapter is still paired") {
+            compose.onNodeWithText("1–2 / 4", substring = true, useUnmergedTree = true).isDisplayed()
+        }
+        hideControls()
+
+        tapAt(RIGHT_EDGE)
+        waitFor("one turn reaches the last pair") { position(1) == 4L }
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+
+    @Test
+    fun aReaderRebuiltAfterPickingTwoPagesIsPairedFromItsFirstFrame() {
+        launch()
+        openFixtureChapter(number = 1)
+        showControlsInLandscape()
+        activate(compose.onNodeWithContentDescription("Open media overview"))
+        val spread = compose.onNodeWithText("Two pages")
+        waitFor("landscape offers two pages") { spread.isDisplayed() }
+        activate(spread)
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("the pair shows") { pairShown() }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            scenario.recreate()
+            compose.waitForIdle()
+            assertTrue("the rebuilt reader's first frame is paired", pairShown())
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun pairShown() = compose.onAllNodesWithText("1–2 / 4", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun showControlsInLandscape() {
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        compose.waitForIdle()
+        if (!controlsShown()) tapAt(CENTRE)
+        waitFor("the controls show") { controlsShown() }
     }
 
     private fun position(number: Int): Long = io { checkNotNull(container.series).repository.entries(FixtureSeries.manga.id) }

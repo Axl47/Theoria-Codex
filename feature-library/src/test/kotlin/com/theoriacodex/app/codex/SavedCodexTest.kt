@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.Codex
 import org.junit.Rule
 import org.junit.Test
@@ -18,7 +19,7 @@ class SavedCodexTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun `the Codex grid leaves Likes to Library's Saved section`() {
-        val likesId = likesCodexIdForProfile("profile-main")
+        val likesId = ProfileLibraryIds.likes("profile-main")
         val codices = listOf(Codex("ordinary", "Landscapes", 0), Codex(likesId, "Likes", 0))
         compose.setContent {
             MaterialTheme {

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Reading a series or gallery in landscape can show two pages side by side: pick Two pages, or Cover alone to start the pairs at page two, in the page overview. Wide and moving pages stay on their own.
 - Library's Followed and Searches shelves open on the posts they showed last time, while new posts load. Once loaded, the new posts replace them. If you have already scrolled the row, the posts you were looking at stay in place and the new ones come after them.
 - A page between chapters names the one you finished and the next one, says when chapter numbers are missing between them, and says when there is no next chapter.
 - Hide watched in a creator page's Filters hides the posts you have already watched.
@@ -23,6 +24,7 @@
 - For You now favours what you did lately: likes, saves and searches fade over about two months, so a tag liked three times lately now scores higher than one liked ten times six months ago. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
 - Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, without hiding the tag. It applies to the cards still to come.
 - Snooze for today, in a For You lane's menu, stops that lane until tomorrow without hiding a tag. Cards it already dealt stay, and For You goes on with your other interests, or with popular tags when none are left.
+- For You adds a lane for an interest you liked or saved often months ago but not lately, with new posts for it. Hide its tag to stop it.
 - Stills only in For You's Filters shows pictures without animation, next to Animated only.
 - More like this Codex, in any Codex's actions, on the Followed and Searches pages and as More like this behind ⋮ on their Saved shelves, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike when it is a saved Codex.
 - Tap the Viewer title to revisit earlier trail steps. Save search and Open in Search sit beside the title. Back from Search returns to the same trail or series page.
@@ -55,6 +57,7 @@
 
 ### Changed
 
+- A source that asks you to wait a few seconds after too many requests is tried again after those seconds, not ten minutes. Too many requests to a shared site such as Google no longer holds back other Google sites an extension uses.
 - A heart on Search, Creator, History, Saved or Codex cards, or in the Viewer, now fills the moment you tap it, as it already did in For You, and the post's hold menu shows the same state at the same moment.
 - Series whose extension no repo lists are grouped under their source's name in Missing extensions, also after the extension is removed. Importing a Mihon or Anikku backup names the sources it lists.
 - Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
@@ -96,9 +99,16 @@
 
 ### Fixed
 
+- A series chapter keeps the page layout and reading mode you picked when you come back to it from a creator page or another post, or after switching dark mode, instead of showing the old one for a moment.
+- Similar in Library shows each saved translation of a gallery instead of hiding the ones that share its cover, and cleaning a Codex no longer offers translations as duplicates of each other.
+- An animated WebP whose cached copy was damaged no longer stays blank in grids and the Viewer: it downloads again the next time it loads.
+- Opening a Pixiv post that has been deleted says the post was not found, instead of "Temporary error. Try again."
+- Errors from rule34video and rule34gen name the site instead of showing its full web address.
+- DASH subtitles no longer skip the lines that began within the subtitle delay after a seek.
 - An offline save stopped by a site limiting requests says so, instead of asking you to check your connection.
 - Translations of one nhentai or Hitomi gallery that share a cover each get their own card, and liking, saving or watching one no longer marks the others. A gallery listed on both sites now shows twice.
 - Pages in vertical reading no longer jump as the pages above them load, when those pages are already on your phone: downloaded chapters, pages you have read before, and the pages loaded ahead of you.
+- nhentai and Hitomi galleries in vertical reading hold their place from the start, before their pages download.
 - A For You card whose picture moved keeps its new address, so after a relaunch it shows without failing first.
 - A Pixiv animation paused while Pixiv says "too many requests" now starts by itself once the wait is over, without scrolling away and back.
 - Searches: swiping through a saved search's new posts now also clears the copies of the same picture that the search had folded into each card, so they no longer stay new.
@@ -117,6 +127,8 @@
 - Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.
 - A video whose site answers "too many requests" is asked again at most once; the Viewer then switches to another stream when there is one.
 - In For You, a post's hold menu no longer shows it unliked while the like you just tapped is still being saved, and a heart you just unliked no longer stays filled until the change is saved.
+- More like this Codex: the first cards come from the Codex also when its posts wait a few seconds for a picture check because of hidden tags.
+- A For You like that fails to save after you switch profiles no longer undoes the new profile's choice on the same post.
 - An anime whose extension lists one season inside another no longer refuses to open with "Seasons aren't supported yet": its other seasons list and play.
 - Locking the app, or a theme or window change, while a Pixiv sign-in is finishing no longer breaks it.
 - Settings no longer offers to connect Pixiv again while a sign-in is still finishing.

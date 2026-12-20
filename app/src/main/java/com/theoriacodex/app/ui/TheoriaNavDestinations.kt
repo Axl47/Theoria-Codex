@@ -1,6 +1,8 @@
 package com.theoriacodex.app.ui
 
+import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.series.ExtensionsDestination
+import com.theoriacodex.app.series.SeriesViewerChoices
 import com.theoriacodex.app.series.extensionsArguments
 import com.theoriacodex.app.series.seriesArguments
 import com.theoriacodex.app.series.seriesSourceResultsArguments
@@ -10,7 +12,6 @@ import com.theoriacodex.app.series.SeriesSourceResultsDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
 import com.theoriacodex.domain.model.PostId
-import kotlinx.coroutines.flow.emptyFlow
 import com.theoriacodex.app.ui.components.LocalPostMenuActions
 import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.feedDurations
@@ -91,7 +92,6 @@ import com.theoriacodex.app.viewer.ViewerReturnOriginLifetime
 import com.theoriacodex.app.viewer.ViewerViewModel
 import com.theoriacodex.app.viewer.ViewerScreenCallbacks
 import com.theoriacodex.app.viewer.ViewerScreenConfig
-import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.viewerMediaPrefetcher
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.CodexUsageTarget
@@ -369,7 +369,6 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
         { owner -> if (owner != null) routes.viewer.publish(owner.also { published = it }) else published?.let(routes.viewer::withdraw) }
     }
     DisposableEffect(shell) { onDispose { shell.flushPendingWrites() } }
-    val forSeries = rememberSeriesViewerConfig(shell)
     val onCodexUsageTargetChanged = rememberViewerCodexUsageTargetHandler(shell, entry)
     ViewerDestinationStateBoundary(
         data = shell.data,
@@ -389,7 +388,8 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     viewerQueue = shell.features.viewerQueue,
                     restoreSession = workflow::restoreSession,
                 ),
-                config = forSeries(state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient, LocalPostMenuActions.current.likedPostIds.value)),
+                config = state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient, LocalPostMenuActions.current.likedPostIds.value),
+                seriesConfig = { owner, config -> rememberSeriesViewerConfig(shell, owner, config) },
                 liveSourceState = viewerLiveSourceState(state, shell.pendingLikePostIds[state.browsing.activeProfile.profileId].orEmpty()),
                 effectCallbacks = effectCallbacks,
                 screenCallbacks = screenCallbacks,
@@ -433,26 +433,24 @@ private fun rememberViewerCodexUsageTargetHandler(
 }
 
 @Composable
-private fun rememberSeriesViewerConfig(shell: TheoriaShell): (ViewerScreenConfig) -> ViewerScreenConfig {
-    val owner = shell.routes.viewer.current ?: return { it }
+private fun rememberSeriesViewerConfig(shell: TheoriaShell, owner: ViewerViewModel, config: ViewerScreenConfig): ViewerScreenConfig {
+    val reader = shell.seriesReader ?: return config
     val session = owner.session.collectAsStateWithLifecycle().value
         ?.takeIf { it.context.streamSource == ViewerStreamSource.SERIES }
-        ?: return { it }
-    LaunchedEffect(owner) {
-        val reader = shell.seriesReader ?: return@LaunchedEffect
-        if (owner.getCloseable<AutoCloseable>(SERIES_READER_KEY) == null) {
-            reader.opened()
-            owner.addCloseable(SERIES_READER_KEY, AutoCloseable(reader::closed))
-        }
+        ?: return config
+    val choices = remember(owner) {
+        owner.getCloseable<SeriesViewerChoices>(SERIES_READER_KEY)
+            ?: SeriesViewerChoices(reader, owner.session, owner.viewModelScope).also { owner.addCloseable(SERIES_READER_KEY, it) }
     }
-    val reading = session.series as? ViewerSeries.Reading
-    val mode by remember(session.context.queryHash, reading != null) {
-        shell.seriesReader?.takeIf { reading != null }?.readingMode(session) ?: emptyFlow()
-    }.collectAsStateWithLifecycle(initialValue = reading?.mode)
-    val modes = mode?.let { chosen -> session.posts.associate { it.id to chosen } }.orEmpty()
-    val marks by remember(session.sessionId) { shell.seriesReader?.stripMarks(session) ?: emptyFlow() }
+    val live by choices.latest.collectAsStateWithLifecycle()
+    val shown = choices.shownFor(session, live)
+    val marks by remember(session.sessionId) { reader.stripMarks(session) }
         .collectAsStateWithLifecycle(initialValue = session.stripMarks)
-    return { it.copy(galleryReadingModes = modes, stripMarks = marks) }
+    return config.copy(
+        galleryReadingModes = shown?.let { chosen -> session.posts.associate { it.id to chosen.mode } }.orEmpty(),
+        pageLayouts = shown?.let { chosen -> session.posts.associate { it.id to chosen.layout } }.orEmpty(),
+        stripMarks = marks,
+    )
 }
 
 private const val SERIES_READER_KEY = "series-reader"
@@ -468,6 +466,7 @@ private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: Pixiv
     subtitleSizePercent = settings.viewer.subtitleSizePercent,
     likedPostIds = shownLikes,
     galleryReadingModes = galleryReadingModes,
+    pageLayouts = galleryPageLayouts,
     creatorBrowsing = creatorBrowsing,
     playbackDiagnosticsEnabled = BuildConfig.BENCHMARK_FIXTURES_ENABLED,
 )
@@ -573,6 +572,13 @@ private fun viewerScreenCallbacks(shell: TheoriaShell, search: SearchScope, work
             val session = shell.routes.viewer.current?.session?.value
             if (session?.context?.streamSource == ViewerStreamSource.SERIES) shell.seriesReader?.setReadingMode(session, mode)
             else shell.data.galleryReadingModes.set(postId, mode)
+        }
+    },
+    onPageLayoutSelected = { postId, layout ->
+        shell.scope.launch {
+            val session = shell.routes.viewer.current?.session?.value
+            if (session?.context?.streamSource == ViewerStreamSource.SERIES) shell.seriesReader?.setPageLayout(session, layout)
+            else shell.data.galleryReadingModes.setLayout(postId, layout)
         }
     },
     onVisiblePostChanged = workflow::recordVisiblePost,

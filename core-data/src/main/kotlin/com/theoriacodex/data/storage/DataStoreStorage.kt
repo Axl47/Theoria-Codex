@@ -14,6 +14,8 @@ import java.io.OutputStream
 import java.nio.charset.CharacterCodingException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -22,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -120,6 +124,7 @@ internal class JsonDataStore<T>(
     private val store: DataStore<T>,
     private val file: File,
     private val storeJob: Job,
+    private val storage: CoroutineContext,
     private val releaseTimeout: Duration,
     private val canonical: (T) -> T = { it },
 ) : AsynchronousStore, StateCell<T> {
@@ -136,14 +141,20 @@ internal class JsonDataStore<T>(
     }
 
     override suspend fun awaitReady() {
-        check(storeJob.isActive) { "${file.name} is closed" }
+        checkOpen()
         if (status.value.phase != DurableStorePhase.READY) open()
+    }
+
+    private suspend fun checkOpen() {
+        if (storeJob.isActive) return
+        currentCoroutineContext().ensureActive()
+        error("${file.name} is closed")
     }
 
     private suspend fun open() = opening.withLock {
         if (status.value.phase == DurableStorePhase.READY) return@withLock
         runCatchingExceptionsPreservingCancellation {
-            check(storeJob.isActive) { "${file.name} is closed" }
+            checkOpen()
             lease.acquire(releaseTimeout)
             whileOpen { store.data.first() }
         }.onFailure { failure ->
@@ -156,7 +167,7 @@ internal class JsonDataStore<T>(
     suspend fun update(transform: suspend (T) -> T): T {
         awaitReady()
         return whileOpen {
-            store.updateDataInBackground { current ->
+            store.updateDataInBackground(storage) { current ->
                 val next = transform(current)
                 if (next == current) current else canonical(next)
             }
@@ -238,7 +249,8 @@ internal fun <S : Any, T : Any> openDecodedJsonDataStore(
                 file
             },
         )
-    return JsonDataStore(store, file, storeJob, releaseTimeout, canonical)
+    val storage = scope.coroutineContext[ContinuationInterceptor] ?: Dispatchers.IO
+    return JsonDataStore(store, file, storeJob, storage, releaseTimeout, canonical)
 }
 
 internal object FileLeases {

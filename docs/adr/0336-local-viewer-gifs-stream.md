@@ -26,7 +26,8 @@ is first drawn; a neighbouring page indexes one frame and reports ready only onc
 later frame is damaged plays up to that frame, then shows the loading state while `Movie` or Coil takes over,
 where before `Movie` took it from the start. A playing local GIF keeps its load and file handle until the page
 leaves, so deleting the saved copy meanwhile does not stop it. A `content://` GIF still holds its bytes in memory
-while it plays.
+while it plays. Viewer prefetch reports a saved GIF warm by its file length instead of decoding it through Coil,
+whose cache the player never reads.
 
 ## Applies to
 
@@ -40,3 +41,4 @@ while it plays.
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerGifHandOverTest.kt`: `a local GIF the streaming decoder rejects shows the loading preview and spinner until the complete-file decoder paints its first frame, then removes both (ADR 0238, 0336)`
 - `feature-viewer/src/androidTest/kotlin/com/theoriacodex/app/viewer/ViewerGifPlayerDeviceTest.kt`: `aSavedLoopingGifPlaysAndLoopsAtThePaceMovieGaveIt_adr_0336`, `aSavedPlayOnceGifFinishesOnceAndOnItsLastFrame_adr_0336`, `aSavedGifsFinalFrameWithAZeroDelayIsStillDrawn_adr_0336`, `aSavedGifsFinalFrameWithNoGraphicControlBlockIsStillDrawn_adr_0336`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLocalGifTest.kt`: `a content GIF plays on the streaming decoder and never reaches the fallback (ADR 0336)`, `a content GIF past the limits and a missing file are refused before any decoder opens them (ADR 0336)`, `a saved GIF the streaming decoder rejects reaches the fallback with its whole file (ADR 0336)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerLocalGifPrefetchTest.kt`: `a saved GIF the player streams from its file is reported warm by its length and never decoded by Coil (ADR 0336)`

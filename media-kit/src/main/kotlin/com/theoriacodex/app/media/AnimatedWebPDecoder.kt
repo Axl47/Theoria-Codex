@@ -1,6 +1,9 @@
 package com.theoriacodex.app.media
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.scale
 import coil.ImageLoader
@@ -13,6 +16,8 @@ import coil.size.Scale
 import coil.request.Options
 import com.github.penfeizhou.animation.loader.ByteBufferLoader
 import com.github.penfeizhou.animation.webp.WebPDrawable
+import com.github.penfeizhou.animation.webp.decode.AnimationFrame
+import com.github.penfeizhou.animation.webp.io.WebPWriter
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -59,15 +64,22 @@ class AnimatedWebPDecoder(
         when (mode) {
             AnimatedWebPDecodeMode.ANIMATED,
             AnimatedWebPDecodeMode.CONTROLLABLE,
-            -> DecodeResult(drawable = webPDrawable, isSampled = false)
+            -> {
+                try {
+                    webPDrawable.firstFrame(probeSampleSize(header)).recycle()
+                } catch (error: Throwable) {
+                    webPDrawable.stop()
+                    throw error
+                }
+                DecodeResult(drawable = webPDrawable, isSampled = false)
+            }
             AnimatedWebPDecodeMode.STATIC_FIRST_FRAME -> decodeFirstFrame(webPDrawable)
         }
     }
 
     private fun decodeFirstFrame(drawable: WebPDrawable): DecodeResult {
         val frame = try {
-            drawable.frameSeqDecoder.getFrameBitmap(0)
-                ?: throw IOException("Animated WebP did not decode a first frame")
+            drawable.firstFrame(sampleSize = 1)
         } finally {
             drawable.stop()
         }
@@ -127,6 +139,23 @@ data class AnimatedWebPHeader(
     val decodedArgbBytes: Long
         get() = width.toLong() * height.toLong() * ARGB_BYTES_PER_PIXEL
 }
+
+private fun WebPDrawable.firstFrame(sampleSize: Int): Bitmap {
+    val frame = frameSeqDecoder.getFrame(0) as? AnimationFrame
+        ?: throw UndecodableImageException("Animated WebP holds no animation frame")
+    val bounds = frameSeqDecoder.bounds
+    val canvas = createBitmap(maxOf(1, bounds.width() / sampleSize), maxOf(1, bounds.height() / sampleSize))
+    val decoded = frame.draw(Canvas(canvas), Paint(Paint.ANTI_ALIAS_FLAG), sampleSize, null, WebPWriter())
+    if (decoded == null) {
+        canvas.recycle()
+        throw UndecodableImageException("Animated WebP first frame did not decode")
+    }
+    decoded.recycle()
+    return canvas
+}
+
+private fun probeSampleSize(header: AnimatedWebPHeader): Int =
+    Integer.highestOneBit(maxOf(1, minOf(header.width, header.height) / PROBE_SHORT_SIDE_PX))
 
 internal fun animatedWebPByteBufferLoader(buffer: ByteBuffer): ByteBufferLoader {
     return object : ByteBufferLoader() {
@@ -243,3 +272,4 @@ private const val WEBP_CANVAS_WIDTH_OFFSET = 24
 private const val WEBP_CANVAS_HEIGHT_OFFSET = 27
 private const val WEBP_ANIMATION_FLAG = 0x02
 private const val ARGB_BYTES_PER_PIXEL = 4L
+private const val PROBE_SHORT_SIDE_PX = 64

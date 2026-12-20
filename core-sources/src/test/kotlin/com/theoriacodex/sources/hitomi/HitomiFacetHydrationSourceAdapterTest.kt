@@ -188,6 +188,18 @@ internal class HitomiFacetHydrationSourceAdapterTest : HitomiSourceAdapterTestFi
     }
 
     @Test
+    fun `each page carries its own file's size (ADR 0345)`() = runTest {
+        val http = RoutingHitomiHttpClient().apply {
+            textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = fixture("gg-shape.js")
+            galleryBodies[4_042_375] = fixture("gallery-4042375.js").replace("\"name\":\"01.webp\",\"height\":1920", "\"name\":\"01.webp\",\"height\":3000")
+        }
+        val post = requireNotNull(HitomiSourceAdapter(httpClient = http, mediaUrlResolver = HitomiMediaUrlResolver(http)).resolvePost(PostId(SourceKey.HITOMI, "4042375")))
+
+        assertEquals(1080 to 3000, post.media[0].width to post.media[0].height)
+        assertEquals(1080 to 1920, post.media[1].width to post.media[1].height)
+    }
+
+    @Test
     fun `an animated gallery flags only its animated files, and a still cover keeps a thumbnail card (ADR 0043)`() = runTest {
         val http = RoutingHitomiHttpClient().apply {
             textRoutes[HitomiMediaUrlResolver.GG_CONFIGURATION_URL] = fixture("gg-shape.js")

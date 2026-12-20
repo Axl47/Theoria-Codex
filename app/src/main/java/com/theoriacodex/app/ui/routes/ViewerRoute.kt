@@ -170,6 +170,7 @@ internal fun ViewerRoute(
     effectCallbacks: ViewerRouteEffectCallbacks,
     screenCallbacks: ViewerScreenCallbacks,
     onOwnerChanged: (ViewerViewModel?) -> Unit = {},
+    seriesConfig: @Composable (ViewerViewModel, ViewerScreenConfig) -> ViewerScreenConfig = { _, base -> base },
     level: ViewerLevel = ViewerLevel.Root,
     returnEntryId: String? = null,
 ) {
@@ -222,7 +223,7 @@ internal fun ViewerRoute(
         uiState = viewerState,
         chrome = viewerChrome,
         host = rememberViewerScreenHost(viewerOwner, durationOwner.takeUnless { seriesSession }, screenCallbacks, latestDependencies, latestEffectCallbacks, routeScope),
-        config = config,
+        config = seriesConfig(viewerOwner, config),
         saveToCodexQuery = activeSession?.saveQuery,
         saveFromForYou = activeSession?.context?.streamSource == ViewerStreamSource.FOR_YOU,
         canLoadMoreFromSource = activeSession?.liveSearchBinding == true && sourceState?.canLoadMore == true,
@@ -312,6 +313,7 @@ private fun rememberViewerScreenHost(
         },
         onOpenCreatorFallback = callbacks.onOpenCreatorFallback,
         onGalleryReadingModeSelected = callbacks.onGalleryReadingModeSelected,
+        onPageLayoutSelected = callbacks.onPageLayoutSelected,
         onRequestMediaRecovery = object : ViewerMediaRecoveryRequest {
             override fun ask(post: Post, failedMedia: ImageRef) {
                 routeScope.launch { recoverAndApplyMedia(viewerOwner, post, failedMedia, latestEffectCallbacks.value) }
