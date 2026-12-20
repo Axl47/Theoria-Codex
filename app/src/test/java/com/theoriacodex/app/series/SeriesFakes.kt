@@ -13,6 +13,7 @@ import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.withProgress
 import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
@@ -66,6 +67,7 @@ internal class StoredOnly(stored: StoredSeries, private var entries: List<Stored
     override suspend fun setFollowed(id: SeriesId, followed: Boolean) = Unit
     override suspend fun moveSeries(from: SeriesId, to: Series, entries: List<SeriesEntry>) = false
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
+    override suspend fun setPageLayout(id: SeriesId, layout: PageLayout) = Unit
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
     override suspend fun setPreferredGroup(id: SeriesId, group: String?) = Unit
     override suspend fun setChaptersShareFirstPage(id: SeriesId) = stored.update { it.copy(chaptersShareFirstPage = true) }

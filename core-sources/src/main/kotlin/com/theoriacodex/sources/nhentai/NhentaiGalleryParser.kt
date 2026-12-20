@@ -149,12 +149,15 @@ private fun parseNhentaiPages(pages: List<JsonElement>, mediaId: String): List<I
         val ext = imageExtension(path?.substringAfterLast('.') ?: page.get("t").asStringOrNull())
         val url = sourceImageUrl(NHENTAI_IMAGES_BASE, path)
             ?: "$NHENTAI_IMAGES_BASE/galleries/$mediaId/${index + 1}.$ext"
+        val size = page.imageSize()
         ImageRef(
             url = url,
             localPath = null,
             mime = mimeFromFileExt(ext),
             thumbnailUrl = sourceImageUrl(NHENTAI_THUMBS_BASE, page.get("thumbnail").asStringOrNull())
                 ?: "$NHENTAI_THUMBS_BASE/galleries/$mediaId/${index + 1}t.$ext",
+            width = size?.first,
+            height = size?.second,
         )
     }
 }
