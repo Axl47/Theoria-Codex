@@ -60,7 +60,7 @@ class MediaBufferingBenchmarkTest {
         assumeTrue("Pass -e mediaBench true to run the media benchmark", arguments.getString("mediaBench") == "true")
         check(context.packageName == "com.theoriacodex.debug")
         val media = File(context.cacheDir, "media-bench")
-        check(File(media, "long_1.mp4").isFile) { "Push the benchmark media with scripts/media_bench_device.py" }
+        check(File(media, longClip(1)).isFile) { "Push the benchmark media with scripts/media_bench_device.py" }
         server = BenchMediaServer.fromArguments(media, arguments)
     }
 
@@ -125,7 +125,7 @@ class MediaBufferingBenchmarkTest {
             infrastructure.viewerVideoPlayerPool.recycle(lease)
         }
         val cached = clips.map { infrastructure.cachedBytes(it, headers) }
-        val returned = context.videoPlaybackInfrastructure().returnToFeed(clips, surfaces, headers)
+        val returned = infrastructure.returnToFeed(clips, surfaces, headers)
         window.hide()
         surfaces.forEach(BenchSurface::close)
         val clip = end.path("/clip_1.mp4")
@@ -359,7 +359,7 @@ class MediaBufferingBenchmarkTest {
         onMain { viewer.markShown(1) }
         delay(arguments.getString("mediaBenchSwipeWatchMs")?.toLong() ?: SWIPE_WATCH_MS)
         val watchPeak = watchMemory.stop()
-        val watchStalls = onMain { current.first.rebufferCount to current.first.rebufferMs }
+        val watchStalls = onMain { current.first.rebufferCount to current.first.rebufferMsAt(SystemClock.elapsedRealtime()) }
 
         val beforeSwipe = serverStats()
         val swipeStarted = SystemClock.elapsedRealtime()

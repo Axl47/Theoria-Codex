@@ -24,6 +24,7 @@ the local, gitignored `.docs/exec/media-buffering-metrics.json` as one round ent
 Use --extra mediaBenchLargeClips=true for 90 s feed clips instead of 15 s and
 --extra feedEnterDwellMs=2000 to scroll after two seconds even on a prefetch miss. feedPrefetchedEnter jumps the
 grid by one row; --extra feedEnterBy=drag moves it by a touch drag instead.
+--long-mbps 16 plays the Viewer scenarios' 90 s clips at 16 Mbps; each bitrate keeps its own media folder.
 
 The opt-in feedBitrateSweep watches one and six real cards for 20 seconds per bitrate. Select the shared link
 with --extra bitrateConditions=shared or a 1.25x per-connection cap with --extra bitrateConditions=fit.
@@ -134,9 +135,9 @@ METRICS = {
     "swipe_ttff_ms": ("ms", "swipe start to the neighbour video's first frame (three 90 s videos, 20 s on the middle one)"),
     "swipe_time_to_playing_ms": ("ms", "swipe start until the neighbour video plays"),
     "swipe_rebuffer_count": ("count", "rebuffers in the 3 s after the swipe"),
-    "swipe_watch_peak_heap_delta_mb": ("MB", "peak Java plus native heap growth while the middle video plays for 20 s"),
-    "swipe_watch_rebuffer_count": ("count", "rebuffers while the middle video plays for 20 s"),
-    "swipe_watch_rebuffer_ms": ("ms", "time spent in those rebuffers"),
+    "swipe_watch_peak_heap_delta_mb": ("MB", "peak Java plus native heap growth while the middle video plays for the watch period"),
+    "swipe_watch_rebuffer_count": ("count", "rebuffers while the middle video plays for the watch period"),
+    "swipe_watch_rebuffer_ms": ("ms", "time spent in those rebuffers, counting one still running at the end"),
     "swipe_target_bytes_before_mb": ("MB", "bytes of the swiped-to video downloaded before the swipe (prefetch)"),
     "swipe_unvisited_neighbour_mb": ("MB", "bytes of the neighbour never visited"),
     "swipe_session_mb": ("MB", "bytes of all three videos over the swipe session"),
@@ -877,6 +878,8 @@ def command_run(args: argparse.Namespace) -> None:
     variants = {name: Path(path) for name, path in (item.split("=", 1) for item in args.variant)}
     variant_extras: dict[str, dict[str, str]] = {name: {} for name in variants or {"current": None}}
     shared_extras = list(args.extra)
+    if long_clip_dir(args.long_mbps) and "mediaBenchLargeClips=true" in shared_extras:
+        raise SystemExit("--long-mbps changes only the Viewer scenarios' clips; feed scenarios with large clips stay at 4 Mbps")
     if long_clip_dir(args.long_mbps):
         shared_extras.append(f"mediaBenchLongDir={long_clip_dir(args.long_mbps)}")
     for item in shared_extras:
@@ -993,7 +996,7 @@ def main() -> None:
     run_parser.add_argument("--connection-mbps", type=float, default=0.0, help="cap on each connection; 0 is uncapped")
     run_parser.add_argument("--hoster-delay-ms", type=int, default=1500, help="hlsDelayedHoster's extra time to first byte")
     run_parser.add_argument("--long-mbps", type=float, default=DEFAULT_LONG_MBPS,
-                            help="bitrate of the 90 s clips the Viewer scenarios play (viewerSeekAndScrub, viewerSwipe, ...)")
+                            help="bitrate of the 90 s clips the Viewer scenarios play (viewerHttpHosts, viewerSeekAndScrub, viewerInstantDrag, viewerSwipe); not feed or cold-start clips")
     run_parser.add_argument("--swipe-watch-ms", type=int, help="how long viewerSwipe plays the middle video (default 20000)")
     run_parser.add_argument("--variant-extra", action="append", default=[], metavar="NAME=KEY=VALUE",
                             help="an instrumentation argument for one variant, e.g. head-instant=gifMotionStart=INSTANT "
