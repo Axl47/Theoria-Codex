@@ -164,6 +164,7 @@ private fun ForYouGrid(
                         onLongPress = { onLongPress(post) },
                         showWatchHistory = true,
                         showSourceBadge = true,
+                        recoverPostMedia = config.support.recoverPostMedia,
                     )
                 },
             )

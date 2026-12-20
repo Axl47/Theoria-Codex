@@ -166,8 +166,7 @@ abstract class AppJourneyFixture {
     }
 
     protected fun coldGraphRelaunch(beforeLaunch: () -> Unit = {}) {
-        scenario.close()
-        JourneyTestActivity.fixtureContainer = null
+        closeApp()
         io { container.shutdown() }
         openGraph()
         beforeLaunch()
@@ -376,11 +375,19 @@ abstract class AppJourneyFixture {
     protected fun watchTimes(): String =
         "watched " + watchedPosts().joinToString { "${it.post.id.sourcePostId} at ${it.viewedAtEpochMs}" }
 
-    private fun closeFixture() {
+    private fun closeApp() {
         if (::scenario.isInitialized) scenario.close()
         JourneyTestActivity.fixtureContainer = null
-        if (::container.isInitialized) io { container.shutdown() }
-        scope.cancel()
-        if (::directory.isInitialized) directory.deleteRecursively()
+        compose.waitForIdle()
+    }
+
+    private fun closeFixture() {
+        try {
+            closeApp()
+        } finally {
+            if (::container.isInitialized) io { container.shutdown() }
+            scope.cancel()
+            if (::directory.isInitialized) directory.deleteRecursively()
+        }
     }
 }

@@ -93,7 +93,7 @@ class LiveLatencyBenchmarkTest {
     private suspend fun container(): TheoriaAppContainer = (context as TheoriaAppContainerOwner).awaitAppContainer()
 
     private suspend fun clearDisposableCaches(container: TheoriaAppContainer) =
-        MediaCacheMaintenance(context, container.data.cacheRepository, container.sources.pixivUgoiraClient).clear()
+        MediaCacheMaintenance(context, container.data.cacheRepository, container.sources.pixivUgoiraClient, container.data.clearFirstPages).clear()
 
     private suspend fun measureSource(id: String): JSONObject = withContext(Dispatchers.IO) {
         val container = container()

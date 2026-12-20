@@ -43,6 +43,7 @@ internal fun SearchScrollRestorationEffect(
     }
     LaunchedEffect(gridState) {
         gridState.interactionSource.interactions.filterIsInstance<DragInteraction.Start>().collect {
+            dispatch(SearchAction.ScrollDragged)
             currentRestoration?.let { supersedeScrollRequest(it, dispatch) }
         }
     }

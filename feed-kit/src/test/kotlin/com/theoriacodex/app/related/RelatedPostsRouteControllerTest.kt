@@ -173,12 +173,12 @@ class RelatedPostsRouteControllerTest {
 
 private object SuspendingRelatedLoader : RelatedPostsLoading {
     override fun supports(source: SourceKey): Boolean = true
-    override suspend fun load(seed: PostId): List<Post> = awaitCancellation()
+    override suspend fun load(seed: Post): List<Post> = awaitCancellation()
 }
 
 private object CancelledDependencyRelatedLoader : RelatedPostsLoading {
     override fun supports(source: SourceKey): Boolean = true
-    override suspend fun load(seed: PostId): List<Post> = throw CancellationException("upstream call cancelled")
+    override suspend fun load(seed: Post): List<Post> = throw CancellationException("upstream call cancelled")
 }
 
 private class SequencedRelatedLoader(
@@ -186,8 +186,8 @@ private class SequencedRelatedLoader(
 ) : RelatedPostsLoading {
     val requests = mutableListOf<PostId>()
     override fun supports(source: SourceKey): Boolean = true
-    override suspend fun load(seed: PostId): List<Post> {
-        requests += seed
-        return results[seed].orEmpty()
+    override suspend fun load(seed: Post): List<Post> {
+        requests += seed.id
+        return results[seed.id].orEmpty()
     }
 }

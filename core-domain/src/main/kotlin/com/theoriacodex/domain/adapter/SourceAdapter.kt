@@ -86,7 +86,6 @@ sealed interface DurationMetadataSourceResult {
         }
     }
 
-    data class AuthoritativeMedia(val media: ImageRef) : DurationMetadataSourceResult
     data object Unsupported : DurationMetadataSourceResult
     data object RetryableFailure : DurationMetadataSourceResult
 }
