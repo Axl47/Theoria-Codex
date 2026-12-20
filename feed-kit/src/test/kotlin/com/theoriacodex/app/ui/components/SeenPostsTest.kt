@@ -168,7 +168,7 @@ class SeenPostsTest {
 
         compose.runOnIdle { copies = mapOf(posts[2].id to setOf(copy)) }
         compose.waitForIdle()
-        compose.runOnIdle { copies = mapOf(posts[2].id to setOf(copy)) }
+        compose.runOnIdle { copies = mapOf(posts[2].id to setOf(copy), posts[0].id to setOf(PostId(posts[0].id.source, "other"))) }
 
         compose.runOnIdle { assertEquals(listOf(posts[2].id, posts[2].id), written.toList()) }
     }

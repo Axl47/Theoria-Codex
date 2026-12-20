@@ -143,6 +143,7 @@ fun CodexDetailScreen(
     onFabRestoreStateChange: (FeedFabRestoreState) -> Unit = {},
     newPostIds: Set<PostId> = emptySet(),
     unreadPostIds: Set<PostId> = newPostIds,
+    copies: Map<PostId, Set<PostId>> = emptyMap(),
     related: RelatedShelfBinding? = null,
     onSearchSites: ((SourceKey, Query) -> Unit)? = null,
     tagSheetRequested: Boolean = false,
@@ -206,7 +207,7 @@ fun CodexDetailScreen(
             padding, codexId, codexName, posts, feed, related, viewFilters.isActive || (smart == null && tagFilter.selected.isNotEmpty()), chips, customHeader, customFiltersActive,
             editSelection, { editSelection = it }, newPostIds, load.failure == null && (loading || !tagFilter.ready || feedPosts == null), gridState,
             pixivUgoiraClient, resolvePostById, durations, onOpenViewer, { overlays.actionPost = it }, load.failure ?: emptyMessage ?: phraseSearch?.emptyMessage, headerActions, onBack,
-            onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove }, liveOwner, onNewPostsSeen, unreadPostIds, load.failure != null, { covered() || overlays.covers() || (tagFilter.known && tagFilter.sheet != null) },
+            onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove }, liveOwner, onNewPostsSeen, unreadPostIds, copies, load.failure != null, { covered() || overlays.covers() || (tagFilter.known && tagFilter.sheet != null) },
         )
     }
     overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
@@ -306,6 +307,7 @@ private fun CodexDetailBody(
     liveOwner: LiveCodexFeedOwner?,
     onNewPostsSeen: (suspend (Set<PostId>) -> Unit)?,
     unreadPostIds: Set<PostId>,
+    copies: Map<PostId, Set<PostId>>,
     readFailed: Boolean,
     covered: () -> Boolean,
 ) {
@@ -341,7 +343,7 @@ private fun CodexDetailBody(
                 onEditSelectionChange, onOpenPostActions, emptyMessage, related,
             )
         }
-        onNewPostsSeen?.let { SeenPostsEffect(gridState, unreadPostIds, it, codexId, covered = covered) }
+        onNewPostsSeen?.let { SeenPostsEffect(gridState, unreadPostIds, it, codexId, copies, covered) }
         if (liveOwner == null) {
             grid()
         } else {

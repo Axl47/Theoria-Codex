@@ -257,6 +257,7 @@ private fun CodexDetailContent(
             onNewPostsSeen = newPosts?.onSeen,
             covered = shell::coversCollection,
             unreadPostIds = remember(newPosts, state.posts) { newPosts?.among(state.posts).orEmpty() },
+            copies = state.copies,
             newPostIds = state.newPostIds,
             related = liveOwner?.let { owner -> rememberRelatedShelfBinding(shell, owner.relatedState, owner.related) },
             customFilters = virtualUi?.filters,
