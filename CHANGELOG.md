@@ -5,7 +5,6 @@
 ### Added
 
 - Reading a series or gallery in landscape can show two pages side by side: pick Two pages, or Cover alone to start the pairs at page two, in the page overview. Wide and moving pages stay on their own.
-- Reading a series in landscape can show two pages side by side: pick Two pages, or Cover alone to start the pairs at page two, in the page overview. Wide and moving pages stay on their own.
 - Library's Followed and Searches shelves open on the posts they showed last time, while new posts load. Once loaded, the new posts replace them. If you have already scrolled the row, the posts you were looking at stay in place and the new ones come after them.
 - A page between chapters names the one you finished and the next one, says when chapter numbers are missing between them, and says when there is no next chapter.
 - Hide watched in a creator page's Filters hides the posts you have already watched.
@@ -100,6 +99,7 @@
 
 ### Fixed
 
+- A series chapter keeps the page layout and reading mode you picked when you come back to it from a creator page or another post, or after switching dark mode, instead of showing the old one for a moment.
 - Similar in Library shows each saved translation of a gallery instead of hiding the ones that share its cover, and cleaning a Codex no longer offers translations as duplicates of each other.
 - An animated WebP whose cached copy was damaged no longer stays blank in grids and the Viewer: it downloads again the next time it loads.
 - Opening a Pixiv post that has been deleted says the post was not found, instead of "Temporary error. Try again."
@@ -117,6 +117,7 @@
 - An Animated search, in Search or a saved search, no longer drops an animated post because a still copy of the same picture was found first and then hidden.
 - Search: seeing or opening a card now also clears the new copies of the same picture folded into it, so a saved search opened from the Inbox no longer keeps counting posts you saw.
 - Search, Followed and Searches: a card you already scrolled past no longer turns new again when another copy of its picture loads later; that copy counts as seen too.
+- Followed and Searches: a card whose picture you already saw as a copy on another site this session no longer shows as new; its Inbox count clears once you scroll past it.
 - Search no longer shows a second card for a picture already on screen when a later page, or a search you reopen, lists another copy of it.
 - Searches: an Animated saved search no longer drops an animated post because a still copy of the same picture was found first and then hidden.
 - A GIF downloading over several connections no longer fails when the network drops them all at once.
