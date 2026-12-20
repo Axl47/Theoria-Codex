@@ -15,6 +15,7 @@ import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
 import com.theoriacodex.domain.series.Series
@@ -485,6 +486,7 @@ internal class Restored(stored: StoredSeries, entries: List<StoredSeriesEntry>) 
         followChanges++
     }
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
+    override suspend fun setPageLayout(id: SeriesId, layout: PageLayout) = Unit
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
     override suspend fun setPreferredGroup(id: SeriesId, group: String?) {
         storedFlow.value = storedFlow.value?.copy(preferredGroup = group)

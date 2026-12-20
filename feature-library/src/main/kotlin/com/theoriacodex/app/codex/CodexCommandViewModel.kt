@@ -13,6 +13,7 @@ import com.theoriacodex.app.ui.undo.UndoAnchor
 import com.theoriacodex.app.ui.undo.UndoLifetime
 import com.theoriacodex.app.ui.undo.UndoOffer
 import com.theoriacodex.app.ui.undo.UndoSlot
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
@@ -117,7 +118,7 @@ class CodexCommandViewModel(
     fun reorder(ids: List<String>, anchor: UndoAnchor = CodexUndoAnchors.Library) = submit(CodexCommand.Reorder(ids.toList()), anchor)
 
     fun delete(id: String, profileId: String, anchor: UndoAnchor = CodexUndoAnchors.Library, name: String? = null) {
-        if (id == likesCodexIdForProfile(profileId)) return submit(CodexCommand.ClearLikes(profileId), anchor)
+        if (id == ProfileLibraryIds.likes(profileId)) return submit(CodexCommand.ClearLikes(profileId), anchor)
         deletions.remove(id, name?.let { "Deleted $it" } ?: "Deleted Codex", UndoLifetime.UntilLeft)
     }
 

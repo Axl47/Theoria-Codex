@@ -24,6 +24,7 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
@@ -141,6 +142,8 @@ class SeriesReaderTest {
         suspend fun mode(stored: StoredSeries) = (reader(stored).session(id, "/c1")?.series as ViewerSeries.Reading).mode
         assertEquals(GalleryReadingMode.VERTICAL, mode(webtoon))
         assertEquals(GalleryReadingMode.LEFT_TO_RIGHT, mode(webtoon.copy(readingMode = GalleryReadingMode.LEFT_TO_RIGHT)))
+        val paired = reader(webtoon.copy(pageLayout = PageLayout.SPREAD)).session(id, "/c1")?.series as ViewerSeries.Reading
+        assertEquals(PageLayout.SPREAD, paired.pageLayout)
     }
 
     @Test fun `a session names each chapter and the numbers missing before it, not ones the source lists (ADR 0312)`() = runTest {

@@ -26,15 +26,31 @@ class HostRateLimitHoldTest {
     private val now = AtomicLong(START)
     private val tracker = HostOutageTracker(clock = now::get, outageMs = FLOOR)
 
-    private fun holdAfter(retryAfter: String?): Long? {
-        val fresh = HostOutageTracker(clock = now::get, outageMs = FLOOR)
+    private fun holdAfter(retryAfter: String?, ownSite: Boolean = false): Long? {
+        val fresh = HostOutageTracker(clock = now::get, outageMs = FLOOR, ownsSite = { ownSite })
         fresh.recordResponse("https://site.test/", 429, retryAfter?.let { mapOf("Retry-After" to listOf(it)) } ?: emptyMap())
         return fresh.rateLimits()["site.test"]?.minus(now.get())
     }
 
     private fun httpDate(epochMs: Long) = DateTimeFormatter.RFC_1123_DATE_TIME.format(Instant.ofEpochMilli(epochMs).atOffset(ZoneOffset.UTC))
 
-    @Test fun `Retry-After is read as seconds or a date, never shorter than the floor or longer than an hour (ADR 0315)`() {
+    @Test fun `a source's own site is held as long as a short Retry-After asks, and only its hold covers subdomains, asked once per 429 (ADR 0050)`() {
+        assertEquals(listOf(5_000L, FLOOR, FLOOR, HOUR), listOf("5", "0", null, "86400").map { holdAfter(it, ownSite = true) })
+
+        val asked = mutableListOf<String>()
+        val outages = HostOutageTracker(clock = now::get, outageMs = FLOOR, ownsSite = { asked += it; it == "mangadex.org" })
+        outages.recordResponse("https://www.google.com/search", 429, emptyMap())
+        outages.recordResponse("https://mangadex.org/", 429, emptyMap())
+        assertEquals(
+            listOf(true, true, false, true, true),
+            listOf("https://google.com/", "https://www.google.com/", "https://drive.google.com/", "https://mangadex.org/", "https://api.mangadex.org/")
+                .map(outages::isRateLimited),
+        )
+        assertEquals(listOf(true, false), listOf("https://google.com/", "https://drive.google.com/").map(outages::isSiteRateLimited))
+        assertEquals(listOf("google.com", "mangadex.org"), asked)
+    }
+
+    @Test fun `Retry-After is read as seconds or a date, never shorter than the floor for a shared host or longer than an hour (ADR 0315)`() {
         assertEquals(FLOOR, holdAfter(null))
         assertEquals(FLOOR, holdAfter("soon"))
         assertEquals(FLOOR, holdAfter("-30"))
@@ -89,7 +105,7 @@ class HostRateLimitHoldTest {
                 0, 1 -> {
                     val seconds = listOf(null, 0L, 30L, 300L, 1_800L, 7_200L).random(random)
                     tracker.recordResponse("https://$host/x", 429, seconds?.let { mapOf("Retry-After" to listOf("$it")) } ?: emptyMap())
-                    model.merge(host, now.get() + maxOf(FLOOR, minOf(HOUR, (seconds ?: 0L) * 1_000L)), ::maxOf)
+                    model.merge(host, now.get() + (seconds?.takeIf { it > 0L }?.let { minOf(HOUR, it * 1_000L) } ?: FLOOR), ::maxOf)
                 }
                 2 -> {
                     val until = now.get() + random.nextLong(-HOUR, 3 * HOUR)

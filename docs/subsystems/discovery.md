@@ -37,7 +37,7 @@ compare and describe saved pictures.
    `ForYouMix` with the remembered cards leading, applies the lane dials and asks every lane for its first page.
 5. Pages arrive through `ForYouCoordinator.loadPage`. Posts that need a picture check wait in `MixLane.unvetted`
    until `vet` has the tagger look at them; the rest join their lane's buffer.
-6. `nextBatch` deals the next cards by lane weight, the first deal after a Codex lane opens. Every swipe steers its lane (`DeckSteering.after`), is logged as
+6. `nextBatch` deals the next cards by lane weight, the first deal once every Codex lane has opened and has a card that passed its picture check, has none left to check, cannot look, or 4 s pass. Every swipe steers its lane (`DeckSteering.after`), is logged as
    a verdict, and a like or save asks for up to `INJECTED` similar posts, creator posts filling the rest (focus: on return).
 7. A pill or a Mix lane pushes a trail level (`fork`, `focusLane`); `popTo` returns and resumes the level below.
 
@@ -163,8 +163,8 @@ compare and describe saved pictures.
   picture signatures settles. [0278](../adr/0278-picture-signatures-carry-a-revision.md)
 - Copies of one picture are one match that carries its copies, so a filter such as Animated only can show the copy it
   admits. [0245](../adr/0245-library-likeness.md)
-- A near copy needs the near-copy likeness and, when both posts have a hash, a close hash; Codex cleaning never
-  removes a post on likeness and never names a post without a hash. [0245](../adr/0245-library-likeness.md)
+- A near copy needs the near-copy likeness and a close hash when both have one; a gallery is never a copy in Similar
+  or cleaning, and cleaning never removes on likeness or names a post without a hash. [0245](../adr/0245-library-likeness.md)
 - Likeness reads the Library of the scope its caller passes, never the profile active during the scan.
   [0245](../adr/0245-library-likeness.md)
 - Picture hashes match Python's imagehash, and flat pictures get none. [0075](../adr/0075-perceptual-hash.md)
