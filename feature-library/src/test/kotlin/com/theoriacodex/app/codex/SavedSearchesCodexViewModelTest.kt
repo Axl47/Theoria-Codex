@@ -2,7 +2,7 @@ package com.theoriacodex.app.codex
 
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.search.TestAdapter
-import com.theoriacodex.app.search.TestRegistry
+import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.app.search.testSearchCoordinator
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.AppSettings
@@ -439,7 +439,7 @@ class SavedSearchesCodexViewModelTest {
         Dispatchers.setMain(dispatcher)
         val store = ViewModelStore()
         try {
-            val coordinator = testSearchCoordinator(TestRegistry(adapters), queryRepository = queries,
+            val coordinator = testSearchCoordinator(FakeRegistry(adapters), queryRepository = queries,
                 recentsRepository = recents, statisticsRepository = statistics, computationDispatcher = dispatcher)
             val owner = SavedSearchesCodexViewModel(SavedSearchFeedLoader(coordinator, dispatcher), InMemoryCacheRepository(), keptPage = keptPage)
             store.put("owner", owner)

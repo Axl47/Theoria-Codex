@@ -184,6 +184,42 @@ class LibraryLikenessTest {
             }
         }
 
+    @Test fun `translations of one gallery that share a cover are never offered as copies of each other or of a cover repost (ADR 0245)`() =
+        runTest {
+            val cover = hash("97b750923ceb3ffd")
+            signatures.codex("target", "english", cover, vector(1f, 0f))
+            signatures.codex("target", "repost", cover xor 0b1L, vector(1f, 0f))
+            signatures.codex("other", "chinese", cover xor 0b10L, vector(1f, 0f))
+            signatures.codex("other", "korean", cover xor 0x3FFL, vector(1f, 0f))
+            signatures.codex("other", "repost-copy", cover xor 0b11L, vector(1f, 0f))
+            signatures.galleries += listOf("english", "chinese", "korean").map(::id)
+
+            assertEquals(setOf(id("repost")), engine().copyCandidates(MAIN, "target", setOf("other")).getValue("other"))
+            signatures.galleries += id("repost-copy")
+            assertEquals(emptySet<PostId>(), engine().copyCandidates(MAIN, "target", setOf("other")).getValue("other"))
+        }
+
+    @Test fun `similar shows each translation of a gallery on its own, and a gallery seed hides none of them (ADR 0245)`() =
+        runTest {
+            signatures.stored[id("english")] = StoredSignature(hash = 0L, analysed = true, embedding = vector(1f, 0f, 0f))
+            signatures.library("chinese", 1L, vector(0.99f, 0.01f, 0f))
+            signatures.library("korean", 2L, vector(0.98f, 0.02f, 0f))
+            signatures.library("repost", 3L, vector(0.985f, 0.015f, 0f))
+            signatures.library("repost-copy", 7L, vector(0.96f, 0.04f, 0f))
+            signatures.stored[id("single")] = StoredSignature(hash = 0L, analysed = true, embedding = vector(1f, 0f, 0f))
+            signatures.galleries += listOf("english", "chinese", "korean").map(::id)
+            suspend fun similar(seed: String) = (engine().similar(post(seed), LIBRARY, 10, analyse = false, exclude = emptySet()) as LikenessSearch.Found)
+                .matches.map { it.postId.sourcePostId to it.copies.map(PostId::sourcePostId) }
+
+            val byStorage = listOf("chinese" to emptyList(), "repost" to listOf("repost-copy"), "korean" to emptyList())
+            assertEquals(byStorage, similar("english"))
+            assertEquals(listOf("chinese" to emptyList<String>(), "korean" to emptyList()), similar("single"))
+            signatures.stored[id("listed")] = StoredSignature(hash = 0L, analysed = true, embedding = vector(1f, 0f, 0f))
+            val listedGallery = post("listed").copy(mediaCount = 2)
+            assertEquals(byStorage, (engine().similar(listedGallery, LIBRARY, 10, analyse = false, exclude = emptySet()) as LikenessSearch.Found)
+                .matches.map { it.postId.sourcePostId to it.copies.map(PostId::sourcePostId) })
+        }
+
     @Test fun `save likeness reads one post's own picture, analysing only when allowed, and several posts by the mean of what is known (ADR 0245)`() =
         runTest {
             signatures.codex("a", "x", null, vector(1f, 0f))
@@ -283,4 +319,8 @@ internal class FakeLibrarySignatures : LibrarySignatures {
         rows.take(limit).let { taken -> SignaturePage(taken, taken.takeIf { it.size == limit }?.last()?.let(rowId)) }
 
     override suspend fun signature(postId: PostId, modelId: String): StoredSignature? = stored[postId]
+
+    val galleries = HashSet<PostId>()
+
+    override suspend fun isGallery(postId: PostId): Boolean = postId in galleries
 }

@@ -178,7 +178,8 @@ read back, recovered and carried between installs.
 
 - `ApplicationDataReadiness` lives for the process: it does no work until started, every caller shares one attempt,
   and a failed attempt runs again only on Retry.
-- DataStore transforms run on the IO dispatcher (`updateDataInBackground`) and still obey the caller's cancellation.
+- DataStore transforms run on their store scope's dispatcher, IO in the app (`updateDataInBackground`), and still obey
+  the caller's cancellation.
 - The application scope parents the app's stores and is never closed; any other owner closes the stores it opens.
 - Each write-behind cell runs its reads, updates and flushes on its own single-threaded queue off the main thread,
   and its updates cannot be cancelled.

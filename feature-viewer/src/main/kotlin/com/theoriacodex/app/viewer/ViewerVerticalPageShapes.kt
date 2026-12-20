@@ -34,6 +34,9 @@ internal class VerticalPageShapes(fallback: Float) {
         if (width > 0 && height > 0 && !known(index)) state(index).floatValue = width.toFloat() / height
     }
 
+    fun declared(refs: List<ImageRef>) =
+        refs.forEachIndexed { index, ref -> measured(index, ref.width ?: 0, ref.height ?: 0) }
+
     fun painted(index: Int, width: Float, height: Float) {
         if (width <= 0f || height <= 0f) return
         state(index).floatValue = width / height
@@ -49,6 +52,7 @@ internal fun VerticalPageSizes(post: Post, pages: List<ViewerMediaState>, select
     val refs = remember(pages) { pages.map { it.ref } }
     val centre by rememberUpdatedState(selected)
     LaunchedEffect(shapes, post, refs) {
+        shapes.declared(refs)
         val locations = withContext(Dispatchers.IO) { refs.map { ref -> viewerPageLocations(post, ref) } }
         val untried = locations.indices.toMutableSet()
         suspend fun read(indices: List<Int>) {

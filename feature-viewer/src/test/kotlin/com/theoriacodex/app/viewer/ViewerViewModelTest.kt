@@ -679,7 +679,7 @@ class ViewerViewModelTest {
 
         assertTrue(refreshStarted.isCompleted)
         assertEquals("stale-video", owner.state.value.currentPage?.post?.id?.sourcePostId)
-        assertTrue(owner.state.value.currentMedia?.displayLocation?.endsWith("stale-video.mp4") == true)
+        assertTrue(owner.state.value.currentMedia?.ref?.url?.endsWith("stale-video.mp4") == true)
         owner.clearSession()
     }
 }

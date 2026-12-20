@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -50,6 +51,30 @@ class DataStoreDispatchTest {
             releaseStorage.countDown()
             callerJob.cancel()
             callerScheduler.advanceUntilIdle()
+            try {
+                repository.close()
+            } finally {
+                storageScope.cancel()
+                storageDispatcher.close()
+            }
+        }
+    }
+
+    @Test
+    fun `a store writes on its scope's dispatcher, not on its caller's (ADR 0032)`() = runBlocking {
+        var storageThread: Thread? = null
+        val storageDispatcher = Executors.newSingleThreadExecutor { task -> Thread(task).also { storageThread = it } }.asCoroutineDispatcher()
+        val storageScope = CoroutineScope(SupervisorJob() + storageDispatcher)
+        val repository = DataStoreSettingsRepository(temporary.newFolder(), storageScope)
+        var writer: Thread? = null
+        try {
+            repository.awaitReady()
+            repository.updateSettings { current ->
+                writer = Thread.currentThread()
+                current.copy(cache = current.cache.copy(downloadsOverMetered = !current.cache.downloadsOverMetered))
+            }
+            assertSame(storageThread, writer)
+        } finally {
             try {
                 repository.close()
             } finally {

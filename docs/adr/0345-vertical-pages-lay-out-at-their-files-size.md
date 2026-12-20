@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 
-A vertical-reader page that has not painted has no shape, so it borrowed the latest known shape or the post's (ADR 0179), and the column moved when it painted. Most pages a reader meets are already on the device before they paint: downloaded chapters, pages read before, and the six the reader prefetches ahead and three behind. Source metadata gives per-page sizes only on nhentai and Hitomi, and neither the domain model nor stored posts carry a size per page.
+A vertical-reader page that has not painted has no shape, so it borrowed the latest known shape or the post's (ADR 0179), and the column moved when it painted. Most pages a reader meets are already on the device before they paint: downloaded chapters, pages read before, and the six the reader prefetches ahead and three behind. Source metadata gives per-page sizes only on nhentai and Hitomi.
 
 ## Decision
 
@@ -13,7 +13,7 @@ A vertical-reader page that has not painted has no shape, so it borrowed the lat
 - `VerticalPageShapes` holds one shape per page, by index: a painted picture's shape always wins, a file's size counts only while nothing has painted, and a page with neither borrows the latest painted shape (else the post's) and keeps it until it learns its own (ADR 0179). The post's preview standing in for a page that failed is not that page's picture, so it does not set the page's shape. Shapes stay keyed by index, not by `ImageRef`, so a page whose URL recovery swaps keeps its shape while it reloads. A page whose size is known counts as sized for restoring and reporting the reader's place inside it (ADR 0192).
 - A page not yet on disk still borrows; it learns its size within about a second of its file landing while it is in the prefetch window, or when it paints, whichever comes first.
 - `buildViewerPageRequest` stays (ADR 0120): its decode bounds keep a tall strip inside the GPU's edge and 64 MiB whatever its layout, pages not yet on disk still lay out at a borrowed shape, and the prefetched bitmap must be the one the page shows.
-- Per-page sizes from nhentai and Hitomi are not wired: their pages are sized from disk like every other source's, and carrying them would add fields to `ImageRef` and to stored posts for two sources.
+- A page whose media declares its size (`ImageRef.width` and `height`, both or neither) lays out at it from its first frame, before any read, and the post's stored copy keeps it. The gallery seeds those sizes when it builds its shapes and again whenever its pages change, so a size that arrives with a later copy of the post is taken too. The rule follows the media, not the source: today nhentai pages and Hitomi files declare sizes, while Pixiv's `meta_pages`, and Mihon extension pages give none, so those pages are sized from disk; single-image posts (boorus, Iwara, KVS sites, Custom Sites) already lay out at the post's own size. A source's later copy of a page without a size keeps the stored size only while it names the same file.
 
 ## Consequences
 
@@ -25,10 +25,17 @@ A page that paints from a file the device already has no longer moves the column
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVerticalPageShapes.kt`: `VerticalPageShapes`, `VerticalPageSizes`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGallery.kt`: `ViewerVerticalGallery`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerImageRenderer.kt`: `ViewerImageRenderer`
+- `core-data/src/main/kotlin/com/theoriacodex/data/storage/PostStorageRecords.kt`: `ImageRefStorageRecord`
+- `core-data/src/main/kotlin/com/theoriacodex/data/repository/PostMergePolicy.kt`: `mergeSparsePost`
+- `core-sources/src/main/kotlin/com/theoriacodex/sources/nhentai/NhentaiGalleryParser.kt`: `parseNhentaiGallery`
+- `core-sources/src/main/kotlin/com/theoriacodex/sources/hitomi/HitomiPostMapper.kt`: `HitomiPostMapper`
 
 ## Guarded by
 
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/ViewerImageSizeTest.kt`: `a local page's size is read from its file in every form the app names it (ADR 0345)`, `a downloaded page's size is read from the disk cache, and a page not downloaded has none (ADR 0345)`, `a rotated, unreadable or missing file has no size (ADR 0345)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/VerticalPageShapesTest.kt`: `a painted shape always wins, a file's size counts only before it, and unknown pages borrow the latest painted one (ADR 0345)`
-- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `pages lay out at their files' sizes before painting, so painting moves nothing (ADR 0345)`, `a page whose file lands while the reader stays put is sized before it paints (ADR 0345)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `pages lay out at their files' sizes before painting, so painting moves nothing (ADR 0345)`, `a page whose file lands while the reader stays put is sized before it paints (ADR 0345)`, `a page whose media declares its size lays out at it from the first frame, with no file to read (ADR 0345)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/storage/PostStorageRecordsTest.kt`: `a page's size is stored when both edges are known, and absent in older files (ADR 0345)`, `a page without a size keeps the stored one only while it names the same file (ADR 0345)`
+- `core-sources/src/test/kotlin/com/theoriacodex/sources/nhentai/NhentaiGalleryParserTest.kt`: `each page carries its own size, and a page without one has none (ADR 0345)`
+- `core-sources/src/test/kotlin/com/theoriacodex/sources/hitomi/HitomiFacetHydrationSourceAdapterTest.kt`: `each page carries its own file's size (ADR 0345)`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerPageSizeJourneyTest.kt`: `aPageKeepsItsPlaceWhilePagesAboveItPaint_adr_0345`
