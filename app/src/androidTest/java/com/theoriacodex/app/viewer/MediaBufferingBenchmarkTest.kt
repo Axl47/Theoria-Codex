@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import android.os.SystemClock
 import androidx.lifecycle.SavedStateHandle
-import androidx.media3.common.Player
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import coil.imageLoader
@@ -53,6 +52,8 @@ class MediaBufferingBenchmarkTest {
     private val nonce = UUID.randomUUID().toString().take(8)
     private val headers = SourceKey.GELBOORU.requestHeaders()
     private lateinit var server: BenchMediaServer
+    private val longClips = arguments.getString("mediaBenchLongDir").orEmpty()
+    private val swipeVideos = listOf(longClip(2), longClip(1), longClip(3))
 
     @Before
     fun startServer() {
@@ -124,7 +125,7 @@ class MediaBufferingBenchmarkTest {
             infrastructure.viewerVideoPlayerPool.recycle(lease)
         }
         val cached = clips.map { infrastructure.cachedBytes(it, headers) }
-        val returned = returnToFeed(clips, surfaces)
+        val returned = context.videoPlaybackInfrastructure().returnToFeed(clips, surfaces, headers)
         window.hide()
         surfaces.forEach(BenchSurface::close)
         val clip = end.path("/clip_1.mp4")
@@ -165,7 +166,7 @@ class MediaBufferingBenchmarkTest {
         for (host in listOf(VideoHost.IGNORED, VideoHost.SHIFTED)) {
             server.close()
             server = BenchMediaServer.fromArguments(root, arguments, videoHost = host)
-            val location = url("long_1.mp4")
+            val location = url(longClip(1))
             val key = host.name.lowercase()
             BenchSurface().use { surface ->
                 val (probe, lease) = onMain { viewerProbe(location, surface, play = true) }
@@ -174,7 +175,7 @@ class MediaBufferingBenchmarkTest {
                     probe.awaitPlaying()
                     val started = SystemClock.elapsedRealtime()
                     val ms = withTimeoutOrNull(PLAYER_TIMEOUT_MS) { probe.seekAndAwaitPlaying(HTTP_SEEK_MS) }
-                    val responses = server.timeline("/long_1.mp4", started)
+                    val responses = server.timeline("/${longClip(1)}", started)
                     delay(500)
                     val playing = onMain { probe.player.isPlaying && probe.player.currentPosition >= HTTP_SEEK_MS + 250 }
                     metrics.put("viewer_http_${key}_seek_ms", ms ?: -1)
@@ -194,7 +195,7 @@ class MediaBufferingBenchmarkTest {
 
     @Test
     fun viewerSeekAndScrub() = runBlocking {
-        val video = url("long_1.mp4")
+        val video = url(longClip(1))
         val infrastructure = context.videoPlaybackInfrastructure()
         warmUpVideo()
         resetServer()
@@ -250,8 +251,8 @@ class MediaBufferingBenchmarkTest {
         val dragEvents = JSONArray(
             (firstDrag + secondDrag + thirdDrag).map { "${it.movedAt - scrubStartedAt}->${it.publishedAt - scrubStartedAt}" },
         )
-        val scrubTimeline = server.timeline("/long_1.mp4", scrubStartedAt)
-        val seekTimeline = server.timeline("/long_1.mp4", probe.attachedAt)
+        val scrubTimeline = server.timeline("/${longClip(1)}", scrubStartedAt)
+        val seekTimeline = server.timeline("/${longClip(1)}", probe.attachedAt)
         val (seekEvents, stalls) = onMain { JSONArray(probe.seekEvents.map(::JSONArray)) to (probe.rebufferCount to probe.rebufferMs) }
         val stallLog = onMain { JSONArray(probe.stalls) }
         val end = serverStats()
@@ -262,7 +263,7 @@ class MediaBufferingBenchmarkTest {
         }
         surface.close()
         infrastructure.removeCached(video, headers)
-        val path = end.path("/long_1.mp4")
+        val path = end.path("/${longClip(1)}")
         report(
             "viewerSeekAndScrub",
             JSONObject()
@@ -278,7 +279,10 @@ class MediaBufferingBenchmarkTest {
                 .put("scrub_frames_ms", JSONArray(scrubFrames))
                 .put(
                     "scrub_bytes_mb",
-                    megabytes(checkNotNull(afterScrub).path("/long_1.mp4").optLong("bytes") - beforeScrub.path("/long_1.mp4").optLong("bytes")),
+                    megabytes(
+                        checkNotNull(afterScrub).path("/${longClip(1)}").optLong("bytes") -
+                            beforeScrub.path("/${longClip(1)}").optLong("bytes"),
+                    ),
                 )
                 .put("seek_after_scrub_ms", releaseSeek)
                 .put("scrub_second_drag_first_frame_ms", secondDrag.first().elapsedMs)
@@ -299,14 +303,14 @@ class MediaBufferingBenchmarkTest {
 
     @Test
     fun viewerInstantDrag() = runBlocking {
-        val video = url("long_1.mp4")
+        val video = url(longClip(1))
         warmUpVideo()
         resetServer()
         val surface = BenchSurface()
         val frames = FrameTimes()
         val (probe, lease) = onMain { viewerProbe(video, surface, play = true).also { (probe, _) -> frames.attach(probe.player) } }
         probe.awaitPlaying()
-        val metrics = instantDrags(probe.player, frames) { serverStats().path("/long_1.mp4").optLong("bytes") }
+        val metrics = instantDrags(probe.player, frames) { serverStats().path("/${longClip(1)}").optLong("bytes") }
         val end = serverStats()
         onMain {
             frames.detach(probe.player)
@@ -320,7 +324,7 @@ class MediaBufferingBenchmarkTest {
 
     @Test
     fun viewerSwipe() = runBlocking {
-        val videos = SWIPE_VIDEOS.map { name -> ImageRef(url(name), null, "video/mp4") }
+        val videos = swipeVideos.map { name -> ImageRef(url(name), null, "video/mp4") }
         val post = Post(
             id = PostId(SourceKey.NHENTAI, "media-bench-swipe-$nonce"), preview = videos[1], full = videos[1],
             media = videos, pageUrl = null, width = 1920, height = 1080, canonicalTags = emptyList(),
@@ -339,6 +343,7 @@ class MediaBufferingBenchmarkTest {
             scopeOverride = scope,
         )
         scope.launch { viewer.effects.collect { } }
+        val watchMemory = MemorySampler(scope)
         val surfaces = List(2) { BenchSurface() }
         val current = onMain {
             viewer.replaceSession(
@@ -353,6 +358,9 @@ class MediaBufferingBenchmarkTest {
         current.first.awaitFirstFrame()
         onMain { viewer.markShown(1) }
         delay(arguments.getString("mediaBenchSwipeWatchMs")?.toLong() ?: SWIPE_WATCH_MS)
+        val watchPeak = watchMemory.stop()
+        val watchStalls = onMain { current.first.rebufferCount to current.first.rebufferMs }
+
         val beforeSwipe = serverStats()
         val swipeStarted = SystemClock.elapsedRealtime()
         val target = onMain {
@@ -379,14 +387,17 @@ class MediaBufferingBenchmarkTest {
         scope.cancel()
         surfaces.forEach(BenchSurface::close)
         videos.forEach { infrastructure.removeCached(requireNotNull(it.url), swipeHeaders) }
-        val bytes = SWIPE_VIDEOS.map { end.path("/$it").optLong("bytes") }
+        val bytes = swipeVideos.map { end.path("/$it").optLong("bytes") }
         report(
             "viewerSwipe",
             JSONObject()
                 .put("swipe_ttff_ms", swipeFirstFrame)
                 .put("swipe_time_to_playing_ms", swipePlaying)
                 .put("swipe_rebuffer_count", target.first.rebufferCount)
-                .put("swipe_target_bytes_before_mb", megabytes(beforeSwipe.path("/${SWIPE_VIDEOS[2]}").optLong("bytes")))
+                .put("swipe_watch_peak_heap_delta_mb", megabytes(watchPeak.peakBytes - watchPeak.baselineBytes))
+                .put("swipe_watch_rebuffer_count", watchStalls.first)
+                .put("swipe_watch_rebuffer_ms", watchStalls.second)
+                .put("swipe_target_bytes_before_mb", megabytes(beforeSwipe.path("/${swipeVideos[2]}").optLong("bytes")))
                 .put("swipe_unvisited_neighbour_mb", megabytes(bytes[0]))
                 .put("swipe_session_mb", megabytes(bytes.sum()))
                 .put("server", end.json),
@@ -578,45 +589,6 @@ class MediaBufferingBenchmarkTest {
         )
     }
 
-    private suspend fun returnToFeed(clips: List<String>, surfaces: List<BenchSurface>): Pair<Long, Long> {
-        val infrastructure = context.videoPlaybackInfrastructure()
-        val returnedAt = SystemClock.elapsedRealtime()
-        val cards = onMain {
-            clips.mapIndexed { index, clip ->
-                val lease = infrastructure.feedPreviewPlayerPool.acquire(clip, headers)
-                PlayerProbe(lease.player, surfaces[index].surface).also { probe ->
-                    probe.attach()
-                    lease.player.playWhenReady = true
-                } to lease
-            }
-        }
-        cards.forEach { (probe, _) -> probe.awaitPlaying() }
-        val allPlaying = SystemClock.elapsedRealtime() - returnedAt
-        val reopened = onMain {
-            val lease = infrastructure.viewerVideoPlayerPool.acquire(VideoPlaybackRequest(clips[1], headers))
-            infrastructure.viewerVideoPlayerPool.recycle(lease)
-            cards.forEach { (probe, _) -> check(probe.player.playbackState == Player.STATE_IDLE) { "Feed player kept loading" } }
-            SystemClock.elapsedRealtime()
-        }
-        val resumed = onMain {
-            cards.mapIndexed { index, (probe, lease) ->
-                probe.detach()
-                PlayerProbe(probe.player, surfaces[index].surface).also { resumedProbe ->
-                    resumedProbe.attach()
-                    infrastructure.feedPreviewPlayerPool.resume(lease)
-                    lease.player.playWhenReady = true
-                }
-            }
-        }
-        resumed.forEach { it.awaitPlaying() }
-        val resumedAfter = SystemClock.elapsedRealtime() - reopened
-        onMain {
-            resumed.forEach(PlayerProbe::detach)
-            cards.forEach { (_, lease) -> infrastructure.feedPreviewPlayerPool.recycle(lease, retainBinding = true) }
-        }
-        return allPlaying to resumedAfter
-    }
-
     private fun viewerProbe(
         location: String,
         surface: BenchSurface,
@@ -659,6 +631,8 @@ class MediaBufferingBenchmarkTest {
         infrastructure.removeCached(location, headers)
     }
 
+    private fun longClip(index: Int) = "${longClips}long_$index.mp4"
+
     private fun url(path: String) = "${server.baseUrl}/$path?run=$nonce"
 
     private fun resetServer() = server.reset()
@@ -680,7 +654,6 @@ private val SCRUB_FRACTIONS = listOf(0.40, 0.72, 0.93)
 private const val SECOND_DRAG_FRACTION = 0.10
 
 private const val COLD_RELEASE_FRACTION = 0.46
-private val SWIPE_VIDEOS = listOf("long_2.mp4", "long_1.mp4", "long_3.mp4")
 private const val SWIPE_WATCH_MS = 20_000L
 private const val SWIPE_SETTLE_MS = 300L
 private const val SWIPE_AFTER_MS = 3_000L
