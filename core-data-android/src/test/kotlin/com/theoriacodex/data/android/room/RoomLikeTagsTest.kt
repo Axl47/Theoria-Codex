@@ -3,6 +3,8 @@ package com.theoriacodex.data.android.room
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.theoriacodex.data.repository.BackupLibrary
+import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -63,6 +65,25 @@ class RoomLikeTagsTest {
         repository.restoreClearedLikes(requireNotNull(cleared.undo))
 
         assertEquals(listOf("sky", "cloud"), likedTags())
+    }
+
+    @Test
+    fun `a backup merge brings a short Like in with its post's tags (ADR 0349)`() = runTest {
+        val short = LikedPost(PROFILE, PostId(SOURCE, POST_ID), likedAtEpochMs = 1L, tags = listOf("sky"))
+
+        RoomProfileBackupStore(database).merge(BackupLibrary(emptyList(), emptyList(), listOf(tagged("sky", "cloud")), listOf(short)))
+
+        assertEquals(listOf("sky", "cloud"), likedTags())
+    }
+
+    @Test
+    fun `a Like row whose tags cannot be read is rewritten with its post's tags, not left to fail writes (ADR 0349)`() = runTest {
+        like(tagged("sky", "cloud"))
+        database.codexLikesDao().updateLikeTags(PROFILE, SOURCE.id, POST_ID, "not json")
+
+        repository.updatePost(tagged("sky", "cloud", "sun"))
+
+        assertEquals(listOf("sky", "cloud", "sun"), likedTags())
     }
 
     private suspend fun like(post: Post) {

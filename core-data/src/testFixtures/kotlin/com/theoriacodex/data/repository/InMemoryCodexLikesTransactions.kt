@@ -79,7 +79,7 @@ class InMemoryCodexLikesTransactions(
         val automaticMembershipsBefore = eligibleAutomaticCodexIds.associateWith { automaticCodexId ->
             codices.observeCodexItems(automaticCodexId).first().any { item -> item.postId == post.id }
         }
-        val nowLiked = likes.toggleLike(profileId, post.id, CodexLikesPolicy.learnedLikeTags(tags, codices.getPost(post.id) ?: post))
+        val nowLiked = likes.toggleLike(profileId, post.id, CodexLikesPolicy.learnedLikeTags(CodexLikesPolicy.learnedLikeTags(tags, codices.getPost(post.id)), post))
         if (nowLiked) {
             codices.addItem(codex.codexId, post)
             eligibleAutomaticCodexIds.forEach { automaticCodexId ->
@@ -135,8 +135,10 @@ class InMemoryCodexLikesTransactions(
         likes.restoreLikes(learned(snapshot.likes, snapshot.posts))
     }
 
-    private fun learned(likes: List<LikedPost>, posts: List<Post>): List<LikedPost> {
-        val stored = posts.associateBy(Post::id)
-        return likes.map { it.copy(tags = CodexLikesPolicy.learnedLikeTags(it.tags, stored[it.postId])) }
+    private suspend fun learned(likes: List<LikedPost>, posts: List<Post>): List<LikedPost> {
+        val snapshot = posts.associateBy(Post::id)
+        return likes.map { like ->
+            like.copy(tags = CodexLikesPolicy.learnedLikeTags(CodexLikesPolicy.learnedLikeTags(like.tags, snapshot[like.postId]), codices.getPost(like.postId)))
+        }
     }
 }

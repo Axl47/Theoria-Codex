@@ -18,14 +18,15 @@ internal fun LikedPost.toEntity() = LikedPostEntity(
 
 internal fun LikedPostEntity.toLikedPostOrNull(): LikedPost? {
     val postId = toPostIdOrNull() ?: return null
-    val tags = runCatching { LikedTagsCodec.decode(tagsJson) }.getOrDefault(emptyList())
     return LikedPost(
         profileId = profileId,
         postId = postId,
         likedAtEpochMs = likedAtEpochMs,
-        tags = CodexLikesPolicy.normalizeLikedTags(tags),
+        tags = CodexLikesPolicy.normalizeLikedTags(likedTags()),
     )
 }
+
+internal fun LikedPostEntity.likedTags(): List<String> = runCatching { LikedTagsCodec.decode(tagsJson) }.getOrDefault(emptyList())
 
 internal fun CodexEntity.toDomain(automaticTagEntities: List<CodexAutomaticTagEntity> = emptyList()): Codex {
     return Codex(

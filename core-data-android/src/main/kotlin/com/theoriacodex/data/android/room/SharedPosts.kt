@@ -20,8 +20,9 @@ internal class SharedPosts(database: TheoriaRoomDatabase) {
 
     fun insertIfMissing(post: Post): Boolean {
         journal.record(post.id.source.id, post.id.sourcePostId)
-        val inserted = dao.insertPost(PostEntity(post.id.source.id, post.id.sourcePostId, LocalPostPayloadCodec.encode(post))) != -1L
-        if (inserted) teachLikes(post)
+        val row = PostEntity(post.id.source.id, post.id.sourcePostId, LocalPostPayloadCodec.encode(post))
+        val inserted = dao.insertPost(row) != -1L
+        if (inserted) teachLikes(LocalPostPayloadCodec.decode(row))
         return inserted
     }
 
@@ -65,7 +66,7 @@ internal class SharedPosts(database: TheoriaRoomDatabase) {
 
     private fun teachLikes(post: Post) {
         dao.likesOfPost(post.id.source.id, post.id.sourcePostId).forEach { like ->
-            val kept = LikedTagsCodec.decode(like.tagsJson)
+            val kept = like.likedTags()
             val learned = CodexLikesPolicy.learnedLikeTags(kept, post)
             if (learned != kept) dao.updateLikeTags(like.profileId, like.source, like.sourcePostId, LikedTagsCodec.encode(learned))
         }

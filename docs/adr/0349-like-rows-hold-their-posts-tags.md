@@ -14,7 +14,9 @@ Likes saved before full training tags ([0088](0088-training-tags.md)) kept only 
 
 ## Consequences
 
-A Like row only gains tags: a stored copy that later loses a tag leaves it in the row, and the read-time merge already counted it as well. A post write checks the post's Like rows through their `(source, source_post_id)` index and rewrites only rows that gain a tag. A Like that comes back through a restore gets the stored copy's tags even if its snapshot was short.
+A Like row only gains tags: a stored copy that later loses a tag leaves it in the row, and the read-time merge already counted it as well. A post write checks the post's Like rows through their `(source, source_post_id)` index and rewrites only rows that gain a tag. A Like that comes back through a restore gets the stored copy's tags even if its snapshot was short. A row whose tags cannot be read counts as empty, as reads already treat it, so it never fails the write. `scripts/check_architecture.py` (`like_rows_are_written_through_shared_posts`) keeps Like row writes inside `SharedPosts`.
+
+The row learns tags even when its post is in none of the profile's Codices, where the read-time merge does not look, and it may hold two spellings of one tag (`blue_hair`, `blue hair`). So the switch to reading rows alone must keep deduplicating by `normalizeMatchToken`, and should call `tasteTags` instead of the `trainingTagsFor` alias so the two cannot drift.
 
 ## Applies to
 
@@ -25,4 +27,4 @@ A Like row only gains tags: a stored copy that later loses a tag leaves it in th
 
 ## Guarded by
 
-- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLikeTagsTest.kt`: `a Like keeps every tag of the post's stored copy, each spelling kept (ADR 0349)`, `a liked post's stored copy gaining tags teaches its Like (ADR 0349)`, `undoing a Likes clear brings a short legacy Like back with its stored copy's tags (ADR 0349)`
+- `core-data-android/src/test/kotlin/com/theoriacodex/data/android/room/RoomLikeTagsTest.kt`: `a Like keeps every tag of the post's stored copy, each spelling kept (ADR 0349)`, `a liked post's stored copy gaining tags teaches its Like (ADR 0349)`, `undoing a Likes clear brings a short legacy Like back with its stored copy's tags (ADR 0349)`, `a backup merge brings a short Like in with its post's tags (ADR 0349)`, `a Like row whose tags cannot be read is rewritten with its post's tags, not left to fail writes (ADR 0349)`

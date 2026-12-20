@@ -655,6 +655,23 @@ def post_rows_are_written_through_shared_posts() -> list[str]:
     )
 
 
+LIKE_ROW_WRITE = re.compile(r"(?:\bdao|codexLikesDao\(\))\s*\.\s*(?:insertLike|updateLikeTags)\s*\(")
+LIKE_ROW_WRITERS: dict[str, int | None] = {
+    "core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/SharedPosts.kt": 2,
+    # Seeds a legacy Like into a throwaway database no Library snapshot reads.
+    "app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/ReleaseDataAcceptanceActivity.kt": 1,
+}
+
+
+@rule
+def like_rows_are_written_through_shared_posts() -> list[str]:
+    return confined(
+        LIKE_ROW_WRITE, LIKE_ROW_WRITERS,
+        "writes Like rows past SharedPosts, so a Like can miss its stored post's tags "
+        "(docs/adr/0349-like-rows-hold-their-posts-tags.md)",
+    )
+
+
 FEED_COMPUTATION_OVERRIDE = re.compile(r"\bLocalFeedComputationContext\s*(?:\.\s*)?provides")
 
 
