@@ -27,6 +27,7 @@ Parity depends on which shapes are known, so a chapter resumed in the middle can
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/GalleryReadingModeRepositoryTest.kt`: `a page layout is kept beside the reading mode without setting one (ADR 0328)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `turning back onto a pair that then splits keeps the page next to where the reader came from (ADR 0328)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `a swipe moves by a pair, the wide page stays alone and the label names the pair (ADR 0328)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `the label names the pair on the first frame, before the pager is registered (ADR 0328)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `pages stay paired under the finger until the turn ends (ADR 0328)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `a page that has failed stays single after a retry and a refreshed address (ADR 0328)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerSpreadTest.kt`: `a cover standing in for a gallery passes no facts to the real first page (ADR 0328)`
