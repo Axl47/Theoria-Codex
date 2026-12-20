@@ -96,7 +96,6 @@ class FirstPageStore(
         const val FOLLOWED_SHELF_FILE_NAME = "followed_shelf.json"
         const val SAVED_SEARCHES_SHELF_FILE_NAME = "saved_searches_shelf.json"
         const val SHELF_MAX_AGE_MS = 24L * 60 * 60 * 1000
-        val FILE_NAMES = listOf(SEARCH_FILE_NAME, FOR_YOU_FILE_NAME, FOLLOWED_SHELF_FILE_NAME, SAVED_SEARCHES_SHELF_FILE_NAME)
         private const val MAX_POSTS = 60
         private const val CURRENT_VERSION = 2
         private const val COMMENT_HINT = "commentHint"

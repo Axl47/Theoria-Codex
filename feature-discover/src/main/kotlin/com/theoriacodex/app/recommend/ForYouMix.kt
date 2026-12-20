@@ -105,6 +105,8 @@ internal class ForYouMix(
 
     val origins = mutableMapOf<PostId, DeckOrigin>()
 
+    var replan = Replan.Idle
+
     private var short: Int? = null
 
     val wanted: Boolean get() = short != 0
@@ -125,7 +127,10 @@ internal class ForYouMix(
         seen(post.id) || post.id in dealt || copiesOf(post).any { seen(it) || it in dealt }
 
     fun deal(size: Int, seen: (PostId) -> Boolean) {
-        if (!ready) return
+        if (!ready) {
+            short = null
+            return
+        }
         val batch = nextBatch(
             lanes.map { DeckLane(it.origin, it.buffer) }, steering, { seen(it) || it in dealt }, size,
             baseWeight = { baseWeights[it] ?: 1.0 }, copiesOf = copiesOf,
@@ -146,21 +151,22 @@ internal class ForYouMix(
         val shown = all.filterNot { hidden(it.lane) }
         if (shown == lanes) return
         lanes = shown
+        if (shown.isEmpty()) short = null
         steering = steering.keeping(shown.mapTo(mutableSetOf()) { it.origin.laneId })
     }
 
-    fun addLanes(plan: List<ForYouLane>): Boolean {
+    fun addLanes(plan: List<ForYouLane>, off: (ForYouLane) -> Boolean): Boolean {
         val known = all.mapTo(mutableSetOf()) { it.lane.id }
         val fresh = plan.filter { known.add(it.id) }
         val every = all.map(MixLane::lane) + fresh
-        val added = fresh.map { lane -> MixLane(lane, lane.labelAmong(every)) }
-        all = all + added
-        lanes = lanes + added
-        return added.isNotEmpty()
+        all = all + fresh.map { lane -> MixLane(lane, lane.labelAmong(every)) }
+        val before = lanes
+        hideLanes(off)
+        return fresh.isNotEmpty() || lanes != before
     }
 
     fun keepWaiting(shown: (Post) -> Boolean) {
-        lanes.forEach { it.keep(shown) }
+        all.forEach { it.keep(shown) }
         steering = steering.copy(pending = steering.pending.filter { shown(it.post) })
     }
 
@@ -178,13 +184,14 @@ internal class ForYouMix(
 
     fun snapshot(): TriageFeedSnapshot {
         val loading = lanes.any { it.loading }
+        val stranded = if (lanes.isEmpty()) replan else Replan.Idle
         val buffered = steering.pending.isNotEmpty() || lanes.any { it.buffer.isNotEmpty() }
         val vetting = lanes.any { it.unvetted.isNotEmpty() }
         return TriageFeedSnapshot(
             posts = released,
-            canLoadMore = buffered || vetting || lanes.any { it.cursor != null },
-            loadingMore = if (ready) wanted && (loading || vetting) else lanes.any { !it.opened },
-            pageFailed = ready && wanted && !loading && !buffered && !vetting && lanes.any { it.failed },
+            canLoadMore = buffered || vetting || lanes.any { it.cursor != null } || stranded != Replan.Idle,
+            loadingMore = stranded == Replan.Planning || if (ready) wanted && (loading || vetting) else lanes.any { !it.opened },
+            pageFailed = stranded == Replan.Failed || ready && wanted && !loading && !buffered && !vetting && lanes.any { it.failed },
         )
     }
 
@@ -192,6 +199,8 @@ internal class ForYouMix(
         const val LOW_WATER = 6
     }
 }
+
+internal enum class Replan { Idle, Planning, Failed }
 
 private fun ForYouLane.labelAmong(lanes: List<ForYouLane>): String {
     val twins = lanes.filter { it.label == label }

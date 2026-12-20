@@ -10,7 +10,9 @@ import com.theoriacodex.app.series.SeriesSourceResultsDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
 import com.theoriacodex.domain.model.PageLayout
+import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.emptyFlow
+import com.theoriacodex.app.ui.components.LocalPostMenuActions
 import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.feedDurations
 import androidx.activity.compose.BackHandler
@@ -244,7 +246,7 @@ private fun CodexDetailContent(
     )
     val liveOwner = state.followedOwner ?: state.savedSearchOwner
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
-    val newPosts = rememberCollectionNewPostsSeen(shell.data, codexId)
+    val newPosts = rememberCollectionNewPostsSeen(shell.data, codexId, state.copies)
     ProvidePostActions(toggleLike = liveOwner?.let { shell.relatedLikeAction(it.related) }) {
         CodexDetailScreen(
             codexId = codexId,
@@ -270,7 +272,7 @@ private fun CodexDetailContent(
             pixivUgoiraClient = shell.sources.pixivUgoiraClient,
             durations = durationOwner.feedDurations(durationStates, state.resolveUnknownAnimatedDurations),
             resolvePostById = { postId -> shell.viewerRouteWorkflow.resolvePost(postId, ViewerStreamSource.CODEX) },
-            onOpenViewer = { posts, index, filters -> shell.openCodexViewer(codexId, posts, index, filters) },
+            onOpenViewer = { posts, index, filters -> shell.openCodexViewer(codexId, posts, index, filters, state.copies) },
             onRemovePosts = { posts -> commands.remove(codexId, state.items, posts) },
             onAddPostsToAnotherCodex = { posts -> shell.pendingSave.request(posts, excludedCodexId = codexId) },
             onSavePostToDevice = { post ->
@@ -388,7 +390,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: NavBackStackEntry) {
                     viewerQueue = shell.features.viewerQueue,
                     restoreSession = workflow::restoreSession,
                 ),
-                config = forSeries(state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient)),
+                config = forSeries(state.browsing.viewerScreenConfig(shell.sources.pixivUgoiraClient, LocalPostMenuActions.current.likedPostIds.value)),
                 liveSourceState = viewerLiveSourceState(state, shell.pendingLikePostIds[state.browsing.activeProfile.profileId].orEmpty()),
                 effectCallbacks = effectCallbacks,
                 screenCallbacks = screenCallbacks,
@@ -460,7 +462,7 @@ private fun rememberSeriesViewerConfig(shell: TheoriaShell): (ViewerScreenConfig
 
 private const val SERIES_READER_KEY = "series-reader"
 
-private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: PixivUgoiraClient) = ViewerScreenConfig(
+private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: PixivUgoiraClient, shownLikes: Set<PostId>) = ViewerScreenConfig(
     playbackMode = settings.viewer.playbackMode,
     videoQuality = settings.viewer.videoQuality,
     pixivUgoiraClient = pixivUgoiraClient,
@@ -469,7 +471,7 @@ private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: Pixiv
     orientationLock = settings.viewer.orientationLock,
     commentOrder = settings.viewer.commentOrder,
     subtitleSizePercent = settings.viewer.subtitleSizePercent,
-    likedPostIds = likedPostIds,
+    likedPostIds = shownLikes,
     galleryReadingModes = galleryReadingModes,
     pageLayouts = galleryPageLayouts,
     creatorBrowsing = creatorBrowsing,
@@ -478,7 +480,7 @@ private fun BrowsingDestinationState.viewerScreenConfig(pixivUgoiraClient: Pixiv
 
 private fun viewerLiveSourceState(
     state: ViewerDestinationState,
-    pendingLikes: Set<com.theoriacodex.domain.model.PostId>,
+    pendingLikes: Set<PostId>,
 ) = ViewerRouteLiveSourceState(
     feeds = state.feeds.mapValues { (_, feed) -> feed.copy(retainedLikedPostIds = feed.retainedLikedPostIds + pendingLikes) },
     likedPostIds = state.browsing.likedPostIds,

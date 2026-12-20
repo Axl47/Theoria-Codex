@@ -15,10 +15,11 @@ import com.theoriacodex.data.repository.SeriesYearActivity
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.carryProgress
+import com.theoriacodex.data.repository.changesGrouping
 import com.theoriacodex.data.repository.chapterArrivals
 import com.theoriacodex.data.repository.continueChapter
 import com.theoriacodex.data.repository.groupLabel
-import com.theoriacodex.data.repository.release
+import com.theoriacodex.data.repository.movedEntries
 import com.theoriacodex.data.repository.unitInput
 import com.theoriacodex.data.repository.withProgress
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -151,11 +152,12 @@ class RoomSeriesRepository(
         val listed = current.mapTo(HashSet()) { it.address }
         val known = dao.allEntries(id.source.id, id.address).map(SeriesEntryEntity::toStored).associateBy { it.entry.address }
         val unlisted = known.values.filter { it.entry.address !in listed }
-        val moved = movedEntries(current.partition { it.address in known }, unlisted.filter { it.sourceOrder != SERIES_ENTRY_MOVED_ORDER })
+        val regrouped = changesGrouping(known.values.filter { it.sourceOrder >= 0 }, current)
+        val moved = movedEntries(current, known, unlisted.filter { it.sourceOrder != SERIES_ENTRY_MOVED_ORDER })
         val before = known.filterKeys { it in listed } + moved
         val arrivals = chapterArrivals(stored, current, before, unlisted.filter { it !in moved.values })
         val announced = when {
-            before.isNotEmpty() -> arrivals.chapters
+            before.isNotEmpty() && !regrouped -> arrivals.chapters
             known.isEmpty() -> datedAfterFollowing(stored, arrivals.chapters)
             else -> emptyList()
         }
@@ -304,16 +306,6 @@ private fun StoredSeriesEntry.withReadState(targets: Set<String>?, read: Boolean
     if (targets != null && entry.address !in targets) return null
     val next = if (read) copy(read = true) else copy(read = false, position = 0)
     return next.takeIf { it != this }
-}
-
-private fun movedEntries(listed: Pair<List<SeriesEntry>, List<SeriesEntry>>, dropped: List<StoredSeriesEntry>): Map<String, StoredSeriesEntry> {
-    val (kept, added) = listed
-    val taken = kept.mapNotNullTo(HashSet()) { it.release }
-    val droppedBy = dropped.groupBy { it.entry.release }
-    return added.groupBy { it.release }.mapNotNull { (release, entries) ->
-        val before = droppedBy[release]?.singleOrNull()
-        if (release == null || release in taken || before == null) null else entries.singleOrNull()?.let { it.address to before }
-    }.toMap()
 }
 
 private fun datedAfterFollowing(stored: StoredSeries, chapters: List<List<SeriesEntry>>): List<List<SeriesEntry>> {

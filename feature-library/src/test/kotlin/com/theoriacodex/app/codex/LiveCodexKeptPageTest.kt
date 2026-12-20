@@ -1,6 +1,6 @@
 package com.theoriacodex.app.codex
 
-import com.theoriacodex.app.search.state.CachedFirstPage
+import com.theoriacodex.app.feed.CachedFirstPage
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FirstPageStore
 import com.theoriacodex.domain.model.Post
