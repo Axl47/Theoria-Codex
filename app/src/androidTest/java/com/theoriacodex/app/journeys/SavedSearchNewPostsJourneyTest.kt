@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
 import com.theoriacodex.app.library.librarySectionTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -129,6 +130,57 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         }
         pressSystemBack()
         waitFor("closing the sheet shows the card and counts it as seen") { io { newPosts().marks.getValue(saved.id).newPostIds.isEmpty() } }
+    }
+
+    @Test
+    fun theCardOfTwoNewCopiesOfOneFileIsOneNewCardAndSeeingItClearsBoth() {
+        val (fresh, copy) = foldedPair()
+        val saved = savedWithMarks { shown -> NewPostMarks(shown, listOf(fresh, copy).map { it.id.markKey() } + shown, System.currentTimeMillis()) }
+        waitFor("the Searches shelf counts the file once") { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isNotEmpty() }
+        activate(compose.onNodeWithText("Searches"))
+        waitFor("Searches shows one card for the file") { inCollection() && (shows(fresh.id) != shows(copy.id)) }
+        waitFor("that card carries the one marker") { newCards() == 1 }
+        waitFor("seeing the card clears both copies") { io { newPosts().marks.getValue(saved).newPostIds.isEmpty() } }
+    }
+
+    @Test
+    fun aCardWhoseFileWasSeenInAnotherCopyIsNotNew() {
+        val (fresh, copy) = foldedPair()
+        val belowFold = uploads[2].id.markKey()
+        val saved = savedWithMarks { shown ->
+            val latest = listOf(fresh, copy).map { it.id.markKey() } + shown
+            NewPostMarks(shown - belowFold + copy.id.markKey(), latest, System.currentTimeMillis())
+        }
+        waitFor("the shelf counts only the post below the fold") {
+            (shows(fresh.id) || shows(copy.id)) && compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isNotEmpty()
+        }
+        activate(compose.onNodeWithText("Searches"))
+        waitFor("Searches shows the file's card") { inCollection() && (shows(fresh.id) || shows(copy.id)) }
+        val fileCardNew = hasStateDescription("New") and (hasTestTag(searchCardTestTag(fresh.id)) or hasTestTag(searchCardTestTag(copy.id)))
+        check(compose.onAllNodes(fileCardNew, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            "a card whose file was seen in another copy is marked new"
+        }
+        waitFor("seeing the card clears the copy still counted new") {
+            io { newPosts().marks.getValue(saved).newPostIds == listOf(belowFold) }
+        }
+    }
+
+    private fun foldedPair(): Pair<Post, Post> {
+        val fresh = uploads.last().copy(id = PostId(SourceKey.PIXIV, "fold-new"), createdAtEpochMs = 10_000L, contentHash = "e".repeat(32))
+        val copy = fresh.copy(id = PostId(SourceKey.PIXIV, "fold-new-copy"), createdAtEpochMs = 9_999L)
+        uploads.addAll(0, listOf(fresh, copy))
+        return fresh to copy
+    }
+
+    private fun savedWithMarks(marks: (List<String>) -> NewPostMarks): String {
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }
+        val shown = uploads.drop(2).take(20).map { it.id.markKey() }
+        io { container.data.uiRestoreRepository.updateSavedSearchNewPosts { it.copy(marks = mapOf(saved.id to marks(shown))) } }
+        library(LibrarySection.Saved)
+        return saved.id
     }
 
     private fun newCards() = compose.onAllNodes(hasStateDescription("New") and hasTestTagPrefix("search_card_"), useUnmergedTree = true)

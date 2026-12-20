@@ -145,7 +145,7 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - The look-ahead fetches one card at a time, only while every feed player is idle and no stronger admission step waits,
   and otherwise only warms the next two cards' connections. [0311](../adr/0311-next-row-connection-warm-up.md) Leaving
   the grid, opening the Viewer or a metered network cancels feed prefetch and warm-ups, not the Viewer's own prefetch.
-  [0263](../adr/0263-feed-video-lookahead-prefetch.md) [0275](../adr/0275-speculative-video-transfers.md)
+  Of all these, only a visible card or a press reaches a rate-limited host. [0263](../adr/0263-feed-video-lookahead-prefetch.md) [0275](../adr/0275-speculative-video-transfers.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
 - A warm-up is one single-byte range request on playback's own client, capped in flight and per origin (the next row's
   only by the look-ahead), and ends with the press, grid or Viewer request that asked for it.
   [0229](../adr/0229-video-start-warm-up-tail-and-stand-in-hold.md) [0275](../adr/0275-speculative-video-transfers.md)
