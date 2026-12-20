@@ -5,6 +5,7 @@ import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.tags.autoSaveTags
 import com.theoriacodex.domain.tags.sourceTagKey
+import com.theoriacodex.domain.tags.tasteTags
 
 object CodexLikesPolicy {
     fun resolveUniqueCodexName(
@@ -38,6 +39,9 @@ object CodexLikesPolicy {
             .distinctBy(String::lowercase)
             .toList()
     }
+
+    fun learnedLikeTags(tags: List<String>, stored: Post?): List<String> =
+        normalizeLikedTags(tags + stored?.let(::tasteTags).orEmpty())
 
     fun normalizeAutomaticTags(tags: List<CodexAutomaticTag>): List<CodexAutomaticTag> {
         val normalized = tags

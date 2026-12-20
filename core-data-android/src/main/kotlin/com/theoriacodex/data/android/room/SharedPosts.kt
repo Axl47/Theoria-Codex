@@ -4,7 +4,6 @@ import com.theoriacodex.data.repository.CodexLikesPolicy
 import com.theoriacodex.data.repository.mergeSparsePost
 import com.theoriacodex.data.storage.PostStorageCodec
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.tags.tasteTags
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
@@ -65,11 +64,9 @@ internal class SharedPosts(database: TheoriaRoomDatabase) {
     }
 
     private fun teachLikes(post: Post) {
-        val tags = tasteTags(post)
-        if (tags.isEmpty()) return
         dao.likesOfPost(post.id.source.id, post.id.sourcePostId).forEach { like ->
             val kept = LikedTagsCodec.decode(like.tagsJson)
-            val learned = CodexLikesPolicy.normalizeLikedTags(kept + tags)
+            val learned = CodexLikesPolicy.learnedLikeTags(kept, post)
             if (learned != kept) dao.updateLikeTags(like.profileId, like.source, like.sourcePostId, LikedTagsCodec.encode(learned))
         }
     }

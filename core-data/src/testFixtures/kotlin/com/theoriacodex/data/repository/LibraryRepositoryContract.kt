@@ -514,7 +514,7 @@ abstract class LibraryRepositoryContract {
         assertTrue(repository.observeCodices().first().isEmpty())
 
         assertEquals(CodexLikeSyncResult(nowLiked = true, membershipChanged = true), toggle(" main ", listOf(" Tag ", "tag", "Other")))
-        assertEquals(listOf("Tag", "Other"), likes.observeLikes("main").first().single().tags)
+        assertEquals(listOf("Tag", "Other", "landscape"), likes.observeLikes("main").first().single().tags)
         assertEquals(setOf(post.id), likes.observeLikedPostIds("main").first())
         assertTrue(likes.observeLikedPostIds("other").first().isEmpty())
         assertEquals(listOf(post), repository.observeCodexPosts("system_likes_codex", CodexSortMode.NEWEST_SAVED).first())

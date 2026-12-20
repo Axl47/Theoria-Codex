@@ -24,7 +24,7 @@ class InMemoryCodexLikesTransactions(
     override suspend fun restoreCleanedCodex(snapshot: CodexCleaningSnapshot) {
         check(codices.observeCodex(snapshot.request.targetId).first() != null)
         codices.restoreItems(snapshot.items, snapshot.posts)
-        likes.restoreLikes(snapshot.likes)
+        likes.restoreLikes(learned(snapshot.likes, snapshot.posts))
     }
 
     override suspend fun removeProfileLibrary(profileId: String) {
@@ -79,7 +79,7 @@ class InMemoryCodexLikesTransactions(
         val automaticMembershipsBefore = eligibleAutomaticCodexIds.associateWith { automaticCodexId ->
             codices.observeCodexItems(automaticCodexId).first().any { item -> item.postId == post.id }
         }
-        val nowLiked = likes.toggleLike(profileId, post.id, tags)
+        val nowLiked = likes.toggleLike(profileId, post.id, CodexLikesPolicy.learnedLikeTags(tags, codices.getPost(post.id) ?: post))
         if (nowLiked) {
             codices.addItem(codex.codexId, post)
             eligibleAutomaticCodexIds.forEach { automaticCodexId ->
@@ -132,6 +132,11 @@ class InMemoryCodexLikesTransactions(
 
     override suspend fun restoreClearedLikes(snapshot: ClearedLikesSnapshot) {
         codices.restoreItems(snapshot.items, snapshot.posts)
-        likes.restoreLikes(snapshot.likes)
+        likes.restoreLikes(learned(snapshot.likes, snapshot.posts))
+    }
+
+    private fun learned(likes: List<LikedPost>, posts: List<Post>): List<LikedPost> {
+        val stored = posts.associateBy(Post::id)
+        return likes.map { it.copy(tags = CodexLikesPolicy.learnedLikeTags(it.tags, stored[it.postId])) }
     }
 }
