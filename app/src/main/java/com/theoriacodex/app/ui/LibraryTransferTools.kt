@@ -75,7 +75,7 @@ internal fun rememberLibraryTransferTools(
         BackupViewModel(ProfileBackupActions(container.workflows.profileBackup), AndroidBackupDocuments(context.contentResolver))
     }
     val maintenance = remember(container) {
-        MediaCacheMaintenance(context, container.data.cacheRepository, container.sources.pixivUgoiraClient)
+        MediaCacheMaintenance(context, container.data.cacheRepository, container.sources.pixivUgoiraClient, container.data.clearFirstPages)
     }
     val offline = viewModel<OfflineStorageViewModel>(key = "offline-storage",
         factory = OfflineStorageViewModel.factory(

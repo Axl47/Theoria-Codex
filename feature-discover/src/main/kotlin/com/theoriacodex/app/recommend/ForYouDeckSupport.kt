@@ -3,6 +3,7 @@ package com.theoriacodex.app.recommend
 import com.theoriacodex.app.triage.TriageFeed
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.flow.map
 
@@ -13,9 +14,10 @@ internal data class PlanInputs(
     val hidden: List<ForYouBlacklistEntry>,
     val media: ForYouMedia,
     val codex: CodexLaneSeed?,
+    val snoozed: Set<ForYouLaneDialKey>,
 )
 
-internal fun ForYouFeedRequest.planInputs() = PlanInputs(settings.activeProfileId, blocked(), media, codex)
+internal fun ForYouFeedRequest.planInputs() = PlanInputs(settings.activeProfileId, blocked(), media, codex, snoozed)
 
 internal fun ForYouFeedRequest.offers(post: Post): Boolean =
     post.id.source in plannedSources

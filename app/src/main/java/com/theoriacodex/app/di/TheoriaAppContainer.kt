@@ -40,6 +40,8 @@ import com.theoriacodex.app.recommend.shareTagAffinityInputs
 import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.comments.CommentsLoading
 import com.theoriacodex.app.related.RelatedPostsLoader
+import com.theoriacodex.app.search.TagCountCoordinator
+import com.theoriacodex.domain.tags.sourceAutocompletePrefix
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.loadSeedTagSuggestions
@@ -198,6 +200,7 @@ data class DataDependencies(
     val viewedNewPosts: MutableStateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap()),
     val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
     val keptShelves: KeptShelfPages = KeptShelfPages(),
+    val clearFirstPages: suspend () -> Unit = {},
 ) {
     suspend fun flushPendingWrites() = writeBehind.flushAll()
 }
@@ -564,6 +567,11 @@ internal class DefaultTheoriaAppContainer(
         visualSignatures = visualSignatures,
         writeBehind = writeBehind,
         keptShelves = keptShelves,
+        clearFirstPages = {
+            searchFirstPage.clear()
+            forYouDeck.clear()
+            keptShelves.clear()
+        },
     )
 
     private val postResolutions = PostResolutionFlights()
@@ -619,7 +627,13 @@ internal class DefaultTheoriaAppContainer(
             deckWritable = { !profileWriteGuard.isRetired(it) },
         ),
         tagAffinity = tagAffinity,
-        relatedPosts = RelatedPostsLoader(sourceRegistry, data.fileMirrors),
+        relatedPosts = RelatedPostsLoader(
+            sourceRegistry,
+            data.fileMirrors,
+            TagCountCoordinator(sourceRegistry, tagSuggestionStore, ::sourceAutocompletePrefix),
+            pictures.tagger,
+            postResolutions,
+        ),
         comments = CommentsLoader(sourceRegistry),
         creatorProfile = CreatorProfileCoordinator(registry = sourceRegistry,
             follows = com.theoriacodex.data.repository.CreatorFollowsRepository(settingsRepository),
