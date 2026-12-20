@@ -2,6 +2,7 @@ package com.theoriacodex.app.series
 
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.ViewerSession
+import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.PageLayout
 import kotlinx.coroutines.CoroutineScope
@@ -27,8 +28,15 @@ internal class SeriesViewerChoices(
         .flatMapLatest { session -> session?.let(reader::choices) ?: emptyFlow() }
         .stateIn(scope, SharingStarted.Eagerly, sessions.value?.seriesChoices())
 
+    private var shownSession: ViewerSession? = null
+
     init {
         reader.opened()
+    }
+
+    fun sessionShown(current: ViewerSession?): ViewerSession? {
+        if (current != null) shownSession = current.takeIf { it.context.streamSource == ViewerStreamSource.SERIES }
+        return shownSession
     }
 
     fun shownFor(session: ViewerSession, live: SeriesChoices?): SeriesChoices? =

@@ -208,7 +208,7 @@ private fun CreatorSeenPosts(
     covered: () -> Boolean,
 ) {
     onNewPostsSeen?.let { seen ->
-        SeenPostsEffect(gridState, newPostIds, seen, creatorGroupKey(state.members), covered)
+        SeenPostsEffect(gridState, newPostIds, seen, creatorGroupKey(state.members), state.copies, covered)
     }
 }
 

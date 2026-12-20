@@ -169,6 +169,20 @@ class SeriesReaderTest {
         choices.close()
     }
 
+    @Test
+    fun `a closing series viewer keeps its choices until another stream replaces it`() = runTest {
+        val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(id, "Title")), listOf(chapter)), sources = { error("No extension may load") }))
+        val session = checkNotNull(reader.session(id, "/c1"))
+        val choices = SeriesViewerChoices(reader, MutableStateFlow(session), backgroundScope)
+        val search = session.copy(context = session.context.copy(streamSource = ViewerStreamSource.SEARCH))
+
+        assertEquals(session, choices.sessionShown(session))
+        assertEquals(session, choices.sessionShown(null))
+        assertEquals(null, choices.sessionShown(search))
+        assertEquals(null, choices.sessionShown(null))
+        choices.close()
+    }
+
     @Test fun `a session names each chapter and the numbers missing before it, not ones the source lists (ADR 0312)`() = runTest {
         fun chapter(number: Int, order: Int, group: String = "a") = StoredSeriesEntry(
             SeriesEntry("/c$number$group", "Ch. $number", number = number.toFloat(), translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0,

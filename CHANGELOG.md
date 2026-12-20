@@ -99,6 +99,7 @@
 
 ### Fixed
 
+- Closing a series chapter no longer splits its two-page spreads or flips a right-to-left chapter while it slides away.
 - A series chapter keeps the page layout and reading mode you picked when you come back to it from a creator page or another post, or after switching dark mode, instead of showing the old one for a moment.
 - Similar in Library shows each saved translation of a gallery instead of hiding the ones that share its cover, and cleaning a Codex no longer offers translations as duplicates of each other.
 - An animated WebP whose cached copy was damaged no longer stays blank in grids and the Viewer: it downloads again the next time it loads.
@@ -113,6 +114,7 @@
 - A Pixiv animation paused while Pixiv says "too many requests" now starts by itself once the wait is over, without scrolling away and back.
 - Searches: swiping through a saved search's new posts now also clears the copies of the same picture that the search had folded into each card, so they no longer stay new.
 - Followed and Searches: when several copies of one picture are new, they show as one new post, counted once, and seeing it, opening it or swiping it clears every copy. A post whose picture you already saw in another copy no longer shows as new.
+- Creator pages: seeing or opening a post that stands for several copies of one picture now clears every copy, so the others no longer stay new in the Inbox and Library.
 - An Animated search, in Search or a saved search, no longer drops an animated post because a still copy of the same picture was found first and then hidden.
 - Search: seeing or opening a card now also clears the new copies of the same picture folded into it, so a saved search opened from the Inbox no longer keeps counting posts you saw.
 - Search, Followed and Searches: a card you already scrolled past no longer turns new again when another copy of its picture loads later; that copy counts as seen too.

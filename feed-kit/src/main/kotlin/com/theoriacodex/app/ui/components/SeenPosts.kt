@@ -21,6 +21,7 @@ fun SeenPostsEffect(
     tracked: Set<PostId>,
     onSeen: suspend (Set<PostId>) -> Unit,
     visit: Any?,
+    copies: Map<PostId, Set<PostId>> = emptyMap(),
     covered: () -> Boolean = { false },
 ) {
     val tabShown = LocalTabShown.current
@@ -28,29 +29,31 @@ fun SeenPostsEffect(
     val byKey = remember(tracked) { tracked.associateBy(::feedPostItemKey) }
     val targets by rememberUpdatedState(byKey)
     val report by rememberUpdatedState(onSeen)
+    val standsFor by rememberUpdatedState(copies)
     val memory = viewModel(key = "seen-posts") { SeenPostsMemory() }
     LaunchedEffect(grid, memory, visit) {
         val shown = memory.of(visit)
-        val reported = mutableSetOf<PostId>()
+        val reported = mutableMapOf<PostId, Set<PostId>>()
         val pending = mutableSetOf<PostId>()
         suspend fun flush() {
             if (pending.isEmpty()) return
             val batch = pending.toSet()
             pending.clear()
-            reported += batch.filter { feedPostItemKey(it) in targets }
+            batch.filter { feedPostItemKey(it) in targets }.forEach { reported[it] = standsFor[it].orEmpty() }
             withContext(NonCancellable) { report(batch) }
         }
         try {
             snapshotFlow {
                 val current = targets
-                if (!tabShown() || hidden()) Triple(false, null, current)
-                else Triple(grid.isScrollInProgress, grid.layoutInfo.mostlyVisibleKeys(), current)
+                val record = standsFor
+                if (!tabShown() || hidden()) SeenFrame(false, null, current, record)
+                else SeenFrame(grid.isScrollInProgress, grid.layoutInfo.mostlyVisibleKeys(), current, record)
             }
-                .collect { (scrolling, visible, tracking) ->
-                    reported.retainAll { feedPostItemKey(it) in tracking }
+                .collect { (scrolling, visible, tracking, record) ->
+                    reported.entries.removeAll { (id, had) -> feedPostItemKey(id) !in tracking || record[id].orEmpty() != had }
                     if (visible != null) {
                         shown.addAll(visible)
-                        pending += tracking.filterKeys(shown::contains).values - reported
+                        pending += tracking.filterKeys(shown::contains).values.filterNot(reported::containsKey)
                     }
                     if (!scrolling) flush()
                 }
@@ -59,6 +62,13 @@ fun SeenPostsEffect(
         }
     }
 }
+
+private data class SeenFrame(
+    val scrolling: Boolean,
+    val visible: Set<Any>?,
+    val tracking: Map<String, PostId>,
+    val copies: Map<PostId, Set<PostId>>,
+)
 
 private class SeenPostsMemory : ViewModel() {
     private var visit: Any? = Unvisited
