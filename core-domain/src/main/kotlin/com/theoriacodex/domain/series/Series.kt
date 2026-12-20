@@ -57,6 +57,16 @@ data class SeriesEntry(
 
 val SeriesEntry.title: String get() = season?.let { "$it · $name" } ?: name
 
+private const val SEASON_SEPARATOR = "\n"
+
+fun seasonalAddress(seasonAddress: String, episodeAddress: String): String = seasonAddress + SEASON_SEPARATOR + episodeAddress
+
+val SeriesEntry.inSeason: Boolean get() = SEASON_SEPARATOR in address
+
+val SeriesEntry.seasonAddress: String? get() = address.takeIf { inSeason }?.substringBefore(SEASON_SEPARATOR)
+
+val SeriesEntry.addressInSeason: String get() = address.substringAfter(SEASON_SEPARATOR)
+
 const val MAX_MEMO_LENGTH = 8_192
 
 data class SeriesEntries(val entries: List<SeriesEntry>, val seriesMemo: String? = null, val partial: Boolean = false) {

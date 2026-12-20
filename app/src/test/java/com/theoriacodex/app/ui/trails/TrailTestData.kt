@@ -22,6 +22,6 @@ internal object TrailTestData {
 
     fun related(supported: Set<SourceKey> = emptySet(), load: (PostId) -> List<Post> = { emptyList() }) = object : RelatedPostsLoading {
         override fun supports(source: SourceKey) = source in supported
-        override suspend fun load(seed: PostId) = load(seed)
+        override suspend fun load(seed: Post) = load(seed.id)
     }
 }

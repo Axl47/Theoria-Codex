@@ -40,7 +40,14 @@ data class ForYouLaneDialKey(val source: SourceKey, val tag: String) {
     }
 }
 
-data class ForYouLaneDials(val showLess: Set<ForYouLaneDialKey> = emptySet())
+data class ForYouLaneDials(
+    val showLess: Set<ForYouLaneDialKey> = emptySet(),
+    val snoozed: Map<ForYouLaneDialKey, Long> = emptyMap(),
+) {
+    val isEmpty: Boolean get() = showLess.isEmpty() && snoozed.isEmpty()
+
+    fun snoozedOn(epochDay: Long): Set<ForYouLaneDialKey> = snoozed.filterValues { it == epochDay }.keys
+}
 
 interface ForYouLaneDialsRepository {
     fun observe(profileId: String): Flow<ForYouLaneDials>
@@ -106,7 +113,7 @@ internal class CellForYouLaneDialsRepository(
         cell.update { profiles ->
             if (isRetired(profileId)) return@update profiles
             val changed = profiles + (profileId to transform(profiles[profileId] ?: ForYouLaneDials()))
-            changed.filterValues { it.showLess.isNotEmpty() }
+            changed.filterValues { !it.isEmpty }
         }
     }
 
@@ -132,6 +139,14 @@ internal data class ForYouLaneDialsFile(
 @Serializable
 internal data class ForYouLaneDialsRecord(
     @SerialName("showLess") val showLess: List<ForYouLaneDialRecord> = emptyList(),
+    @SerialName("snoozed") val snoozed: List<ForYouLaneSnoozeRecord> = emptyList(),
+)
+
+@Serializable
+internal data class ForYouLaneSnoozeRecord(
+    @SerialName("source") val source: String,
+    @SerialName("tag") val tag: String,
+    @SerialName("epochDay") val epochDay: Long = 0L,
 )
 
 @Serializable
@@ -158,8 +173,11 @@ internal object VersionedLaneDialsFile : KSerializer<ForYouLaneDialsFile> {
 
 internal fun decodeLaneDials(file: ForYouLaneDialsFile): Map<String, ForYouLaneDials> {
     return file.profiles.mapValues { (_, record) ->
-        ForYouLaneDials(showLess = record.showLess.mapNotNullTo(mutableSetOf()) { dialKey(it.source, it.tag) })
-    }.filterValues { it.showLess.isNotEmpty() }
+        ForYouLaneDials(
+            showLess = record.showLess.mapNotNullTo(mutableSetOf()) { dialKey(it.source, it.tag) },
+            snoozed = record.snoozed.mapNotNull { snooze -> dialKey(snooze.source, snooze.tag)?.let { it to snooze.epochDay } }.toMap(),
+        )
+    }.filterValues { !it.isEmpty }
 }
 
 private fun dialKey(source: String, tag: String): ForYouLaneDialKey? =
@@ -169,6 +187,8 @@ private fun encodeLaneDials(profiles: Map<String, ForYouLaneDials>) = ForYouLane
     profiles = profiles.toSortedMap().mapValues { (_, dials) ->
         ForYouLaneDialsRecord(
             showLess = dials.showLess.sortedWith(KEY_ORDER).map { ForYouLaneDialRecord(it.source.id, it.tag) },
+            snoozed = dials.snoozed.entries.sortedWith(compareBy(KEY_ORDER) { it.key })
+                .map { (key, day) -> ForYouLaneSnoozeRecord(key.source.id, key.tag, day) },
         )
     },
 )
