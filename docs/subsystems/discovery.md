@@ -163,8 +163,8 @@ compare and describe saved pictures.
   picture signatures settles. [0278](../adr/0278-picture-signatures-carry-a-revision.md)
 - Copies of one picture are one match that carries its copies, so a filter such as Animated only can show the copy it
   admits. [0245](../adr/0245-library-likeness.md)
-- A near copy needs the near-copy likeness and, when both posts have a hash, a close hash; Codex cleaning never
-  removes a post on likeness and never names a post without a hash. [0245](../adr/0245-library-likeness.md)
+- A near copy needs the near-copy likeness and a close hash when both have one; a gallery is never a copy in Similar
+  or cleaning, and cleaning never removes on likeness or names a post without a hash. [0245](../adr/0245-library-likeness.md)
 - Likeness reads the Library of the scope its caller passes, never the profile active during the scan.
   [0245](../adr/0245-library-likeness.md)
 - Picture hashes match Python's imagehash, and flat pictures get none. [0075](../adr/0075-perceptual-hash.md)
