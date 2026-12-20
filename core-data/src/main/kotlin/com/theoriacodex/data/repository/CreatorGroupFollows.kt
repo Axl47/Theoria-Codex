@@ -63,7 +63,7 @@ suspend fun CreatorFollowsRepository.markShownMembers(
     settings.updateSettings { current ->
         val marked = current.followedCreators.map { follow ->
             val ids = shownIds[follow.creator.followKey()]
-            if (ids == null || follow.seenPostIds.containsAll(ids)) follow else follow.withMarks(follow.marks.including(ids))
+            if (ids == null || follow.marks.userSeenPostIds.containsAll(ids)) follow else follow.withMarks(follow.marks.including(ids))
         }
         if (marked == current.followedCreators) current else current.copy(followedCreators = marked)
     }
