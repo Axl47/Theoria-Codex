@@ -56,6 +56,7 @@
 
 ### Changed
 
+- A source that asks you to wait a few seconds after too many requests is tried again after those seconds, not ten minutes. Too many requests to a shared site such as Google no longer holds back other Google sites an extension uses.
 - A heart on Search, Creator, History, Saved or Codex cards, or in the Viewer, now fills the moment you tap it, as it already did in For You, and the post's hold menu shows the same state at the same moment.
 - Series whose extension no repo lists are grouped under their source's name in Missing extensions, also after the extension is removed. Importing a Mihon or Anikku backup names the sources it lists.
 - Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
