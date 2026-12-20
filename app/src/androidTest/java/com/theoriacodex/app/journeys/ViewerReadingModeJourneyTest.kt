@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
@@ -65,6 +66,33 @@ class ViewerReadingModeJourneyTest : AppJourneyFixture() {
             compose.onNodeWithContentDescription("Page 2 of $PAGES").isDisplayed()
         }
     }
+
+    @Test
+    fun aFeedGalleryKeepsTwoPagesThroughARelaunch() {
+        openGallery()
+        showControlsInLandscape()
+        activate(compose.onNodeWithContentDescription("Open media overview"))
+        val spread = compose.onNodeWithText("Two pages")
+        waitFor("landscape offers a gallery two pages") { spread.isDisplayed() }
+        activate(spread)
+        activate(compose.onNodeWithContentDescription("Close media overview"))
+        waitFor("the first two pages are shown together") { pairShown() }
+
+        coldGraphRelaunch()
+        showGallery()
+        showControlsInLandscape()
+        waitFor("the pair is kept after a relaunch") { pairShown() }
+    }
+
+    private fun showControlsInLandscape() {
+        waitFor("the Viewer is open") { controlsShown() }
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        compose.waitForIdle()
+        if (!controlsShown()) tapAt(CENTRE)
+        waitFor("the controls show") { controlsShown() }
+    }
+
+    private fun pairShown() = compose.onNodeWithText("1–2 / $PAGES", substring = true, useUnmergedTree = true).isDisplayed()
 
     private fun controlsShown() = compose.onNodeWithContentDescription("Back").isDisplayed()
 

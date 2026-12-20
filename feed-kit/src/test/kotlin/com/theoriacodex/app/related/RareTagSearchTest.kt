@@ -2,7 +2,7 @@ package com.theoriacodex.app.related
 
 import com.theoriacodex.app.search.RecordingTagStore
 import com.theoriacodex.app.search.TagCountCoordinator
-import com.theoriacodex.app.search.TestRegistry
+import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedSearchSourceAdapter
@@ -142,7 +142,7 @@ class RareTagSearchTest {
         val searching = SearchingAdapter(emptyMap()) { (1..6).map { post("r$it") } }
         val plain = object : SourceAdapter by searching {}
         val store = RecordingTagStore().apply { put(SourceKey.DANBOORU, listOf(TagSuggestion("rare_dress", "trending", 9_000_000))) }
-        val registry = TestRegistry(listOf(plain))
+        val registry = FakeRegistry(listOf(plain))
         val pictures = object : PictureTags by PictureTags.None {
             override val library = MutableStateFlow(PredictedTagIndex(baseRates = mapOf("1girl" to 0.4, "red eyes" to 0.1, "rare dress" to 0.01)))
         }
@@ -162,7 +162,7 @@ class RareTagSearchTest {
             override suspend fun autocompleteFaceted(prefix: String, scope: FacetedSearchScope, limit: Int) =
                 listOf(FacetedTagSuggestion("hakurei_reimu", SearchFacet.CHARACTER, count = 40))
         }
-        val registry = TestRegistry(listOf(faceted))
+        val registry = FakeRegistry(listOf(faceted))
         val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore(), { _, tag -> tag }))
 
         loader.load(typed(SourceKey.HITOMI))
@@ -207,7 +207,7 @@ class RareTagSearchTest {
     }
 
     private fun loader(adapter: SearchingAdapter, pictures: PictureTags = PictureTags.None): RelatedPostsLoader {
-        val registry = TestRegistry(listOf(adapter))
+        val registry = FakeRegistry(listOf(adapter))
         return RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore(), { _, tag -> tag }), pictures = pictures)
     }
 

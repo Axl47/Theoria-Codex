@@ -17,11 +17,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.codex.profileScopedCodexId
 import com.theoriacodex.app.recommend.FOR_YOU_VIEW_OPTIONS_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_VIEW_TOGGLE_TAG
 import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
@@ -48,7 +48,7 @@ class ForYouPostActionsJourneyTest : AppJourneyFixture() {
         compose.onNode(grid, useUnmergedTree = true).performScrollToNode(hasText("More like this"))
         compose.onNodeWithText("More like this").assertIsDisplayed()
         assertEquals(setOf(first.id), io { container.data.likesRepository.observeLikedPostIds("profile-main").first() })
-        assertEquals(listOf(first.id), io { container.content.observeCodexItems(likesCodexIdForProfile("profile-main")).first().map { it.postId } })
+        assertEquals(listOf(first.id), io { container.content.observeCodexItems(ProfileLibraryIds.likes("profile-main")).first().map { it.postId } })
         assertEquals(rootsBeforeLike, container.registry.requests.count { it.pageToken == null })
         assertTrue(io { container.data.recentsRepository.observeSearches().first() }.isEmpty())
         compose.onNodeWithText("Dismiss").performClick()

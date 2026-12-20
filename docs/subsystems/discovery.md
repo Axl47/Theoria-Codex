@@ -37,7 +37,7 @@ compare and describe saved pictures.
    `ForYouMix` with the remembered cards leading, applies the lane dials and asks every lane for its first page.
 5. Pages arrive through `ForYouCoordinator.loadPage`. Posts that need a picture check wait in `MixLane.unvetted`
    until `vet` has the tagger look at them; the rest join their lane's buffer.
-6. `nextBatch` deals the next cards by lane weight, the first deal after a Codex lane opens. Every swipe steers its lane (`DeckSteering.after`), is logged as
+6. `nextBatch` deals the next cards by lane weight, the first deal once every Codex lane has opened and has a card that passed its picture check, has none left to check, cannot look, or 4 s pass. Every swipe steers its lane (`DeckSteering.after`), is logged as
    a verdict, and a like or save asks for up to `INJECTED` similar posts, creator posts filling the rest (focus: on return).
 7. A pill or a Mix lane pushes a trail level (`fork`, `focusLane`); `popTo` returns and resumes the level below.
 
@@ -87,8 +87,8 @@ compare and describe saved pictures.
 
 ### For You Mix
 
-- A Mix takes lanes in turn across sources, at most six awake. `hidesSeed` is the one rule for which lanes a hidden tag
-  hides. [0133](../adr/0133-for-you-lanes-and-deals.md)
+- A Mix takes lanes in turn across sources, at most six awake, then one for the most-kept faded interest not hidden or
+  snoozed. `hidesSeed` is the one hidden-tag rule. [0133](../adr/0133-for-you-lanes-and-deals.md) [0348](../adr/0348-for-you-rediscovers-one-faded-interest.md)
 - Dealing is a deterministic weighted round-robin, and a short deal is owed to the next cards that arrive.
   [0070](../adr/0070-for-you-deck-steering.md) [0133](../adr/0133-for-you-lanes-and-deals.md)
 - Steering lives in memory and follows this session's swipes only. Show less is the one lasting weight: per profile,
@@ -97,7 +97,7 @@ compare and describe saved pictures.
 - A change of profile, source, sort, media choice or runnable sources starts a fresh Mix; a hidden-tag change
   prunes or restores lanes and keeps the levels and Undo. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
 - A plan is installed only if it was computed from the current `PlanInputs`. [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
-- A lane snoozed for today is planned switched off until the local date changes; `laneOff` picks the dealing lanes,
+- A lane snoozed for today (but not the rediscovery) is planned off until the local date changes; `laneOff` picks the dealing lanes,
   dealt cards are never pulled, and a Mix left without awake lanes takes a fresh plan's. [0347](../adr/0347-for-you-lane-snooze-is-a-deal-time-exclusion.md)
 - A post decided on any level, or a copy of it, is never dealt again this session, and liked or saved posts are
   never dealt. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
@@ -163,8 +163,8 @@ compare and describe saved pictures.
   picture signatures settles. [0278](../adr/0278-picture-signatures-carry-a-revision.md)
 - Copies of one picture are one match that carries its copies, so a filter such as Animated only can show the copy it
   admits. [0245](../adr/0245-library-likeness.md)
-- A near copy needs the near-copy likeness and, when both posts have a hash, a close hash; Codex cleaning never
-  removes a post on likeness and never names a post without a hash. [0245](../adr/0245-library-likeness.md)
+- A near copy needs the near-copy likeness and a close hash when both have one; a gallery is never a copy in Similar
+  or cleaning, and cleaning never removes on likeness or names a post without a hash. [0245](../adr/0245-library-likeness.md)
 - Likeness reads the Library of the scope its caller passes, never the profile active during the scan.
   [0245](../adr/0245-library-likeness.md)
 - Picture hashes match Python's imagehash, and flat pictures get none. [0075](../adr/0075-perceptual-hash.md)
@@ -225,7 +225,7 @@ compare and describe saved pictures.
   `launchDetails`, `newSinceVisitBoundary`, `CreatorProfileCoordinator`, `SOURCE_TIMEOUT_MS`,
   `FollowedCreatorsSheet`, `LinkedProfilesSheet`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/recommend/`: `TagAffinityInputs`, `TagAffinityInputs.agedTo`,
-  `SharedTagAffinity`, `shareTagAffinityInputs`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`,
+  `SharedTagAffinity`, `shareTagAffinityInputs`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`, `ForYouInterestPicker.fadedInterest`,
   `nextBatch`, `DeckSteering.after`, `trainingTagsFor`, `recencyWeight`, `codexLaneSeed`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/creator/`, `triage/TriageRules.kt`, `media/PerceptualHash.kt`:
   `loadMergedCreatorPage`, `CreatorUiState`, `creatorQueryHash`, `hiddenBy`, `needsPictureCheck`, `hideCandidates`,

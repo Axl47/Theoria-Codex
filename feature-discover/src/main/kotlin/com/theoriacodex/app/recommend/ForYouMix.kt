@@ -32,6 +32,8 @@ internal class MixLane(val lane: ForYouLane, label: String = lane.label) {
     var vets = 0
         private set
 
+    val settled: Boolean get() = opened && (buffer.isNotEmpty() || unvetted.isEmpty())
+
     val failed: Boolean get() = status?.state == SourceRunState.FAILED
     val canPage: Boolean get() = cursor != null && !failed && !loading
 
@@ -117,7 +119,15 @@ internal class ForYouMix(
 
     fun freshFirst(): List<Post> = released.drop(leadCount) + released.take(leadCount)
 
-    val ready: Boolean get() = lanes.any { it.opened } && (released.isNotEmpty() || lanes.none { it.lane.codexId != null && !it.opened })
+    private var holds = true
+
+    private val holding: Boolean get() = holds && released.isEmpty() && lanes.any(::holdsBack)
+
+    private fun holdsBack(lane: MixLane) = lane.lane.codexId != null && !lane.settled
+
+    fun stopHolding(): Boolean = holding.also { holds = false }
+
+    val ready: Boolean get() = lanes.any { it.opened } && !holding
 
     val opening: Boolean get() = lanes.any { !it.opened }
 
@@ -174,7 +184,7 @@ internal class ForYouMix(
 
     fun nextToVet(lookAhead: Int): Pair<MixLane, Post>? =
         lanes.filter { it.unvetted.isNotEmpty() && (wanted || it.buffer.size < lookAhead) }
-            .minWithOrNull(compareBy({ it.buffer.size }, { it.vets }))?.let { it to it.unvetted.first() }
+            .minWithOrNull(compareBy({ !(holding && holdsBack(it)) }, { it.buffer.size }, { it.vets }))?.let { it to it.unvetted.first() }
 
     fun revet(needLook: (Post) -> Boolean) = all.forEach { it.revet(needLook) }
 
@@ -190,7 +200,7 @@ internal class ForYouMix(
         return TriageFeedSnapshot(
             posts = released,
             canLoadMore = buffered || vetting || lanes.any { it.cursor != null } || stranded != Replan.Idle,
-            loadingMore = stranded == Replan.Planning || if (ready) wanted && (loading || vetting) else lanes.any { !it.opened },
+            loadingMore = stranded == Replan.Planning || if (ready) wanted && (loading || vetting) else holding || lanes.any { !it.opened },
             pageFailed = stranded == Replan.Failed || ready && wanted && !loading && !buffered && !vetting && lanes.any { it.failed },
         )
     }

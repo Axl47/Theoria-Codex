@@ -287,3 +287,46 @@ private const val MEMORY_SAMPLE_MS = 50L
 private const val SURFACE_WIDTH = 1920
 private const val SURFACE_HEIGHT = 1080
 private const val SURFACE_IMAGES = 4
+
+internal suspend fun VideoPlaybackInfrastructure.returnToFeed(
+    clips: List<String>,
+    surfaces: List<BenchSurface>,
+    headers: Map<String, String>,
+): Pair<Long, Long> {
+    val infrastructure = this
+    val returnedAt = SystemClock.elapsedRealtime()
+    val cards = withContext(Dispatchers.Main) {
+        clips.mapIndexed { index, clip ->
+            val lease = infrastructure.feedPreviewPlayerPool.acquire(clip, headers)
+            PlayerProbe(lease.player, surfaces[index].surface).also { probe ->
+                probe.attach()
+                lease.player.playWhenReady = true
+            } to lease
+        }
+    }
+    cards.forEach { (probe, _) -> probe.awaitPlaying() }
+    val allPlaying = SystemClock.elapsedRealtime() - returnedAt
+    val reopened = withContext(Dispatchers.Main) {
+        val lease = infrastructure.viewerVideoPlayerPool.acquire(VideoPlaybackRequest(clips[1], headers))
+        infrastructure.viewerVideoPlayerPool.recycle(lease)
+        cards.forEach { (probe, _) -> check(probe.player.playbackState == Player.STATE_IDLE) { "Feed player kept loading" } }
+        SystemClock.elapsedRealtime()
+    }
+    val resumed = withContext(Dispatchers.Main) {
+        cards.mapIndexed { index, (probe, lease) ->
+            probe.detach()
+            PlayerProbe(probe.player, surfaces[index].surface).also { resumedProbe ->
+                resumedProbe.attach()
+                infrastructure.feedPreviewPlayerPool.resume(lease)
+                lease.player.playWhenReady = true
+            }
+        }
+    }
+    resumed.forEach { it.awaitPlaying() }
+    val resumedAfter = SystemClock.elapsedRealtime() - reopened
+    withContext(Dispatchers.Main) {
+        resumed.forEach(PlayerProbe::detach)
+        cards.forEach { (_, lease) -> infrastructure.feedPreviewPlayerPool.recycle(lease, retainBinding = true) }
+    }
+    return allPlaying to resumedAfter
+}

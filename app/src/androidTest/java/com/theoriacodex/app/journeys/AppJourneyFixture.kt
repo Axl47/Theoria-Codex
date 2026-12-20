@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.IdlingResource
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -378,7 +379,17 @@ abstract class AppJourneyFixture {
     private fun closeApp() {
         if (::scenario.isInitialized) scenario.close()
         JourneyTestActivity.fixtureContainer = null
-        compose.waitForIdle()
+        if (!::container.isInitialized) return
+        val graph = container
+        val stores = object : IdlingResource {
+            override val isIdleNow: Boolean get() = graph.storesIdle
+        }
+        compose.registerIdlingResource(stores)
+        try {
+            compose.waitForIdle()
+        } finally {
+            compose.unregisterIdlingResource(stores)
+        }
     }
 
     private fun closeFixture() {

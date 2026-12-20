@@ -2,7 +2,8 @@ package com.theoriacodex.app.codex
 
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.search.TestAdapter
-import com.theoriacodex.app.search.TestRegistry
+import com.theoriacodex.app.search.keptByMedia
+import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.app.search.testSearchCoordinator
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.AppSettings
@@ -27,12 +28,14 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -439,7 +442,9 @@ class SavedSearchesCodexViewModelTest {
         Dispatchers.setMain(dispatcher)
         val store = ViewModelStore()
         try {
-            val coordinator = testSearchCoordinator(TestRegistry(adapters), queryRepository = queries,
+            val coordinator = testSearchCoordinator(FakeRegistry(adapters) {
+                UnifiedSearchOrchestrator(it, providerContext = EmptyCoroutineContext, keptByMedia = List<Post>::keptByMedia)
+            }, queryRepository = queries,
                 recentsRepository = recents, statisticsRepository = statistics, computationDispatcher = dispatcher)
             val owner = SavedSearchesCodexViewModel(SavedSearchFeedLoader(coordinator, dispatcher), InMemoryCacheRepository(), keptPage = keptPage)
             store.put("owner", owner)
