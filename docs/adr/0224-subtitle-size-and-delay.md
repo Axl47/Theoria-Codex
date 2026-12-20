@@ -49,9 +49,10 @@ the text renderer reads at most one second ahead of the position it is given.
   server-side ad insertion transitions, does not apply, since no source uses it.
 - Next item: when the next playlist item has subtitles too (ADR 0228, 0343), Media3 would hand them to the running
   renderer in place, and the renderer keeps the last item's cues on screen, and for sideloaded files its decoder,
-  until they run out. `DelayedTextRenderer` therefore reports its stream as final, so ExoPlayer waits for it to end
-  (by the playback clock, as above), turns it off at the boundary and on again for the next item, which clears every
-  cue as a seek into the next episode would. It also reports an item read to its end once playback, not its own
+  until they run out. `DelayedTextRenderer` therefore reports its stream as final, so at every period boundary, a
+  loop's restart included, ExoPlayer waits for it to end (by the playback clock, as above), turns it off and on again
+  for what follows, which clears every cue as a seek into the next episode would; under a positive delay the last
+  delay's worth of cues is dropped there, as it is at an episode's end. It also reports an item read to its end once playback, not its own
   clock, is within the second of the end the renderer reads ahead, so a delay never holds the player at the boundary.
 - Subtitles inside an HLS stream: a subtitle rendition loads in its own loader within the one HLS period, so in a Viewer
   player (`InStreamSubtitleDelaySource`) that rendition alone is started one video-playlist target duration before `playback − delay`,
