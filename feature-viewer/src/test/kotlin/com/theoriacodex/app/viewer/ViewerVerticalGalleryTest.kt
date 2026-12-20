@@ -566,6 +566,15 @@ class ViewerVerticalGalleryTest {
         assertEquals(0, state.value.currentPage?.selectedMediaIndex)
     }
 
+    @Test fun `a page whose media declares its size lays out at it from the first frame, with no file to read (ADR 0345)`() {
+        val declared = gallery.copy(media = gallery.media.mapIndexed { index, ref -> ref.copy(width = 600, height = 200 * (index + 1)) })
+        state.value = createViewerUiState(ViewerSessionIdentity("declared"), listOf(declared, next))
+        installGatedLoader(width = 10, height = 10)
+        show()
+        val sizes = (1..2).map { compose.onNodeWithContentDescription("Page $it").fetchSemanticsNode().size }
+        assertEquals(listOf(true, true), sizes.mapIndexed { index, size -> abs(size.height - size.width * (index + 1) / 3) <= 1 })
+    }
+
     @Test fun `the selected page offers TalkBack the gallery's zoom and information`() {
         show()
         fun zoomLabels() = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode()
