@@ -69,6 +69,7 @@ internal class ViewerEpisodeStreams(
     val ask: suspend () -> ViewerMediaRecovery,
     val fallBack: (label: String) -> Unit,
     val next: ViewerNextEpisode? = null,
+    val held: (label: String) -> Boolean = { false },
 )
 
 internal class ViewerVideoRecovery(
@@ -76,7 +77,7 @@ internal class ViewerVideoRecovery(
     private val episode: ViewerEpisodeStreams? = null,
     private val playingLabel: String? = null,
     loadStartedAtMs: Long = System.currentTimeMillis(),
-    private val currentLabels: () -> List<String>? = { episode?.labels },
+    private val current: () -> ViewerEpisodeStreams? = { episode },
 ) {
     private var retriedDecoder = false
     private var openedWithAsk = false
@@ -132,7 +133,8 @@ internal class ViewerVideoRecovery(
         playingLabel?.let(attempts.failedStreams::add)
         val playingPicked = playingLabel != null && playingLabel == episode.pickedLabel
         if (playingPicked || attempts.fallbacks >= VIEWER_MAX_STREAM_FALLBACKS) return ViewerRecoveryDecision.Fail
-        val next = (currentLabels() ?: episode.labels).firstOrNull { it !in attempts.failedStreams } ?: return ViewerRecoveryDecision.Fail
+        val streams = current() ?: episode
+        val next = streams.labels.firstOrNull { it !in attempts.failedStreams && !streams.held(it) } ?: return ViewerRecoveryDecision.Fail
         attempts.fallbacks += 1
         return ViewerRecoveryDecision.FallBack(next)
     }

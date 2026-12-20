@@ -87,8 +87,8 @@ compare and describe saved pictures.
 
 ### For You Mix
 
-- A Mix takes lanes in turn across sources, at most six awake. `hidesSeed` is the one rule for which lanes a hidden tag
-  hides. [0133](../adr/0133-for-you-lanes-and-deals.md)
+- A Mix takes lanes in turn across sources, at most six awake, then one for the most-kept faded interest not hidden or
+  snoozed. `hidesSeed` is the one hidden-tag rule. [0133](../adr/0133-for-you-lanes-and-deals.md) [0348](../adr/0348-for-you-rediscovers-one-faded-interest.md)
 - Dealing is a deterministic weighted round-robin, and a short deal is owed to the next cards that arrive.
   [0070](../adr/0070-for-you-deck-steering.md) [0133](../adr/0133-for-you-lanes-and-deals.md)
 - Steering lives in memory and follows this session's swipes only. Show less is the one lasting weight: per profile,
@@ -97,7 +97,7 @@ compare and describe saved pictures.
 - A change of profile, source, sort, media choice or runnable sources starts a fresh Mix; a hidden-tag change
   prunes or restores lanes and keeps the levels and Undo. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
 - A plan is installed only if it was computed from the current `PlanInputs`. [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
-- A lane snoozed for today is planned switched off until the local date changes; `laneOff` picks the dealing lanes,
+- A lane snoozed for today (but not the rediscovery) is planned off until the local date changes; `laneOff` picks the dealing lanes,
   dealt cards are never pulled, and a Mix left without awake lanes takes a fresh plan's. [0347](../adr/0347-for-you-lane-snooze-is-a-deal-time-exclusion.md)
 - A post decided on any level, or a copy of it, is never dealt again this session, and liked or saved posts are
   never dealt. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
@@ -225,7 +225,7 @@ compare and describe saved pictures.
   `launchDetails`, `newSinceVisitBoundary`, `CreatorProfileCoordinator`, `SOURCE_TIMEOUT_MS`,
   `FollowedCreatorsSheet`, `LinkedProfilesSheet`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/recommend/`: `TagAffinityInputs`, `TagAffinityInputs.agedTo`,
-  `SharedTagAffinity`, `shareTagAffinityInputs`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`,
+  `SharedTagAffinity`, `shareTagAffinityInputs`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`, `ForYouInterestPicker.fadedInterest`,
   `nextBatch`, `DeckSteering.after`, `trainingTagsFor`, `recencyWeight`, `codexLaneSeed`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/creator/`, `triage/TriageRules.kt`, `media/PerceptualHash.kt`:
   `loadMergedCreatorPage`, `CreatorUiState`, `creatorQueryHash`, `hiddenBy`, `needsPictureCheck`, `hideCandidates`,
