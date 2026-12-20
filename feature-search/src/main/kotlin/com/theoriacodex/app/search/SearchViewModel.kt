@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.search.state.appliedHistoryEntry
-import com.theoriacodex.app.search.state.CachedFirstPage
+import com.theoriacodex.app.feed.CachedFirstPage
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchDraftReducer
 import com.theoriacodex.app.search.state.SearchDraftReduction
@@ -203,6 +203,7 @@ class SearchViewModel internal constructor(
             }
 
             is SearchAction.ScrollChanged -> persistScroll(action)
+            SearchAction.ScrollDragged -> reduce(SearchStateChange.CachedFirstPageScrolled)
 
             is SearchAction.ScrollRestorationApplied -> reduce(
                 SearchStateChange.ScrollRestorationApplied(action.requestId),

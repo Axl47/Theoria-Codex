@@ -117,6 +117,8 @@ internal data class CodexDetailDestinationState(
     val followAliases: List<List<com.theoriacodex.domain.model.CreatorProfile>> = emptyList(),
     val loading: Boolean = false,
     val newPostIds: Set<PostId> = emptySet(),
+    val newCardCount: Int = 0,
+    val copies: Map<PostId, Set<PostId>> = emptyMap(),
 )
 
 internal data class SaveToCodexDestinationState(
@@ -287,7 +289,7 @@ internal fun CodexDetailDestinationStateBoundary(
         return
     }
     if (codexId == com.theoriacodex.app.codex.FOLLOWED_CODEX_ID) {
-        FollowedCodexBoundary(data, sources, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, content)
+        FollowedCodexBoundary(data, sources, features, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, content)
         return
     }
     val flows = rememberCodexContentFlows()
