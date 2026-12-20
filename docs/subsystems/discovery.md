@@ -37,7 +37,7 @@ compare and describe saved pictures.
    `ForYouMix` with the remembered cards leading, applies the lane dials and asks every lane for its first page.
 5. Pages arrive through `ForYouCoordinator.loadPage`. Posts that need a picture check wait in `MixLane.unvetted`
    until `vet` has the tagger look at them; the rest join their lane's buffer.
-6. `nextBatch` deals the next cards by lane weight, the first deal after a Codex lane opens. Every swipe steers its lane (`DeckSteering.after`), is logged as
+6. `nextBatch` deals the next cards by lane weight, the first deal once every Codex lane has opened and has a card that passed its picture check, has none left to check, cannot look, or 4 s pass. Every swipe steers its lane (`DeckSteering.after`), is logged as
    a verdict, and a like or save asks for up to `INJECTED` similar posts, creator posts filling the rest (focus: on return).
 7. A pill or a Mix lane pushes a trail level (`fork`, `focusLane`); `popTo` returns and resumes the level below.
 
