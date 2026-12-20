@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer.state
 
 import com.theoriacodex.app.viewer.EpisodeClipRange
 import com.theoriacodex.app.viewer.EpisodeClipTracks
-
 import com.theoriacodex.app.viewer.PlaybackTrackChoice
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post

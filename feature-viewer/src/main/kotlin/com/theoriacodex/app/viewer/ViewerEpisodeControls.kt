@@ -70,6 +70,7 @@ import com.theoriacodex.domain.model.MediaStream
 @Stable
 internal class ViewerActiveTracks {
     private var player: ExoPlayer? = null
+    private var following: Player.Listener? = null
     private var loadingOwner: Any? = null
     var tracks by mutableStateOf(PlaybackTracks())
         private set
@@ -84,17 +85,19 @@ internal class ViewerActiveTracks {
         }
 
     fun follow(player: ExoPlayer): AutoCloseable {
-        this.player = player
-        apply(player)
         val listener = object : Player.Listener {
             override fun onTracksChanged(changed: Tracks) {
-                if (this@ViewerActiveTracks.player === player) apply(player)
+                if (following === this) apply(player)
             }
         }
+        following = listener
+        this.player = player
+        apply(player)
         player.addListener(listener)
         return AutoCloseable {
             player.removeListener(listener)
-            if (this.player === player) {
+            if (following === listener) {
+                following = null
                 this.player = null
                 tracks = PlaybackTracks()
             }

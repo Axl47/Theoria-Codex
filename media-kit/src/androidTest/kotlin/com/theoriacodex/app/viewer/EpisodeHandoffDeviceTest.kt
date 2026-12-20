@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import com.theoriacodex.domain.model.MediaTrack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -157,6 +158,71 @@ class EpisodeHandoffDeviceTest {
             }
         }
     }
+
+    @Test
+    fun aRolledOnEpisodeShowsItsOwnInStreamSubtitlesAndNeverTheLastOnesCue_adr_0224() {
+        StreamFixtureServer(streamFixtureRoutes(instrumentation.context.assets) + inStreamEpisodes()).use { server ->
+            fun inStream(name: String) =
+                VideoPlaybackRequest("${server.base}/$name/master.m3u8", STREAM_FIXTURE_HEADERS, mime = "application/vnd.apple.mpegurl", cache = false)
+            val next = inStream("ep2")
+            val shown = mutableListOf<String>()
+            var onSecond = false
+            val first = onMain {
+                pool.acquire(inStream("ep1"), loop = false).also { lease ->
+                    val player = lease.player
+                    player.chooseTracks(PlaybackTrackChoice(subtitle = PlaybackTrackChoice.Subtitle.Labelled("English")))
+                    player.addListener(object : Player.Listener {
+                        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                            onSecond = onSecond || reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                        }
+
+                        override fun onCues(cueGroup: CueGroup) {
+                            shown += (if (onSecond) "second:" else "first:") + cueGroup.cues.joinToString { it.text.toString() }
+                        }
+                    })
+                    pool.queueNext(lease, next, rollsOn = true)
+                    player.play()
+                }
+            }
+            awaitOnMain(timeoutMs = 30_000L) { onSecond || first.player.playerError != null }
+            val claimed = onMain {
+                assertNull(first.player.playerError)
+                pool.recycle(first)
+                pool.acquire(next, loop = false)
+            }
+            awaitOnMain { claimed.player.currentPosition >= 2_500L || claimed.player.playerError != null }
+            val between = onMain { claimed.player.currentCues.cues.joinToString { it.text.toString() } }
+            awaitOnMain { claimed.player.currentPosition >= 3_700L || claimed.player.playerError != null }
+            onMain {
+                assertNull(claimed.player.playerError)
+                val own = claimed.player.currentCues.cues.joinToString { it.text.toString() }
+                Log.i(DEVICE_LOG_TAG, "in-stream cues across the roll-on: $shown; at 2.5 s '$between'; at 3.7 s '$own'")
+                assertTrue(claimed === first)
+                assertTrue("the last episode's cue was never up: $shown", "first:one" in shown)
+                assertEquals(shown.toString(), "", between)
+                assertEquals(shown.toString(), "two", own)
+                pool.recycle(claimed)
+            }
+        }
+    }
+
+    private fun inStreamEpisodes(): Map<String, FixtureRoute> = mapOf("ep1" to ("00:00:01.000 --> 00:00:10.000" to "one"), "ep2" to ("00:00:01.500 --> 00:00:03.000" to "two"))
+        .flatMap { (name, cue) ->
+            listOf(
+                "/$name/master.m3u8" to textRoute(
+                    "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English\",LANGUAGE=\"en\",DEFAULT=NO,AUTOSELECT=YES,URI=\"subs.m3u8\"\n" +
+                        "#EXT-X-STREAM-INF:BANDWIDTH=60000,RESOLUTION=160x90,SUBTITLES=\"subs\"\n/hls/video.m3u8\n",
+                ),
+                "/$name/subs.m3u8" to textRoute(
+                    "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n" +
+                        "#EXTINF:2.000000,\ns0.vtt\n#EXTINF:2.000000,\ns1.vtt\n#EXT-X-ENDLIST\n",
+                ),
+                "/$name/s0.vtt" to textRoute("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:126000,LOCAL:00:00:00.000\n\n"),
+                "/$name/s1.vtt" to textRoute("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:306000,LOCAL:00:00:00.000\n\n${cue.first}\n${cue.second}\n"),
+            )
+        }.toMap()
+
+    private fun textRoute(text: String) = FixtureRoute.Body(text.toByteArray())
 
     private fun Player.chosenLabels() = playbackTracks().let { tracks ->
         "${tracks.subtitles.firstOrNull { it.selected }?.label}/${tracks.audio.firstOrNull { it.selected }?.label}"
