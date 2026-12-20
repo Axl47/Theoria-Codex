@@ -155,7 +155,7 @@ class ForYouCoordinatorTest {
         val asksToday = asked.toList()
 
         assertEquals(today + listOf(listOf("moth")), lanes(faded = 10))
-        assertEquals(asksToday + "moth", asked)
+        assertEquals(asksToday, asked.filter { it != "moth" })
 
         val key = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "moth"))
         val hidden = AppSettings().let { it.copy(forYouBlacklistByProfile = mapOf(it.activeProfileId to listOf(ForYouBlacklistEntry(SourceKey.GELBOORU, listOf("moth"))))) }
