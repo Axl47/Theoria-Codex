@@ -28,7 +28,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
-import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.showJourney
 import com.theoriacodex.app.fixtures.tearDownJourney
@@ -38,6 +37,7 @@ import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.TheoriaAppContent
 import com.theoriacodex.app.ui.components.SEARCH_FEED_FAB_CONTEXT
 import com.theoriacodex.data.repository.FeedFabRestoreState
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Query
@@ -133,7 +133,7 @@ class HideLikedRelatedPostsJourneyTest {
         }
         compose.waitUntilSettled(10_000) {
             runBlocking(Dispatchers.IO) {
-                post.id in graph.content.observeSavedPostIds(setOf(likesCodexIdForProfile("profile-main"))).first()
+                post.id in graph.content.observeSavedPostIds(setOf(ProfileLibraryIds.likes("profile-main"))).first()
             }
         }
         if (fullscreen) {

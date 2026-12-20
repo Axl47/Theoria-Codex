@@ -116,9 +116,8 @@ read back, recovered and carried between installs.
   only an intent's rename is promised to survive a power loss. [0032](../adr/0032-datastore-open-and-recovery.md)
 - `AsynchronousStore.close` returns once DataStore released the file, and a store opened on a file still releasing
   waits up to `DATASTORE_CLOSE_TIMEOUT`. [0335](../adr/0335-datastores-own-their-lifetime.md)
-- Reading positions and gallery reading modes (with page layouts, in the same file) refuse any version but 1 and
-  skip one unreadable entry; a cached first page is disposable and dropped whole when its file or shape does not
-  match. [0021](../adr/0021-local-state-files.md)
+- Reading positions and gallery reading modes and layouts refuse any version but 1 and skip one unreadable entry;
+  a cached first page is disposable and dropped whole when its file or shape does not match. [0021](../adr/0021-local-state-files.md)
 - Repositories keep their rules over a `StateCell`, so in-memory fakes and durable stores run one code path, and
   `LibraryRepositoryContract` holds the fakes to Room. [0035](../adr/0035-repository-state-cells.md)
 
@@ -178,7 +177,8 @@ read back, recovered and carried between installs.
 
 - `ApplicationDataReadiness` lives for the process: it does no work until started, every caller shares one attempt,
   and a failed attempt runs again only on Retry.
-- DataStore transforms run on the IO dispatcher (`updateDataInBackground`) and still obey the caller's cancellation.
+- DataStore transforms run on their store scope's dispatcher, IO in the app (`updateDataInBackground`), and still obey
+  the caller's cancellation.
 - The application scope parents the app's stores and is never closed; any other owner closes the stores it opens.
 - Each write-behind cell runs its reads, updates and flushes on its own single-threaded queue off the main thread,
   and its updates cannot be cancelled.

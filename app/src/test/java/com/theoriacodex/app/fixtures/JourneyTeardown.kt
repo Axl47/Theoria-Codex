@@ -3,6 +3,7 @@ package com.theoriacodex.app.fixtures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.IdlingResource
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.lifecycle.ViewModelStoreOwner
@@ -26,7 +27,19 @@ internal fun ComposeContentTestRule.showJourney(content: @Composable () -> Unit)
 internal fun ComposeTestRule.tearDownJourney(graph: JourneyAppContainer, scope: CoroutineScope, hideApp: () -> Unit) {
     mainClock.autoAdvance = true
     runOnIdle(hideApp)
-    waitForIdle()
+    waitForIdle(graph)
     runBlocking(Dispatchers.IO) { graph.shutdown() }
     scope.cancel()
+}
+
+internal fun ComposeTestRule.waitForIdle(graph: JourneyAppContainer) {
+    val stores = object : IdlingResource {
+        override val isIdleNow: Boolean get() = graph.storesIdle
+    }
+    registerIdlingResource(stores)
+    try {
+        waitForIdle()
+    } finally {
+        unregisterIdlingResource(stores)
+    }
 }
