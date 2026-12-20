@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -335,15 +337,18 @@ class PixivUgoiraClientTest {
 
     @Test
     fun `a load that shows no frame by the deadline fails without caching (ADR 0112)`() = runIo {
-        var decodeStarted = false
-        val client = temporaryFolder.fixtureClient(timeoutMs = 300L, decode = { _, _, _, _ ->
-            decodeStarted = true
-            awaitCancellation()
-        })
+        val decodeStarted = CompletableDeferred<Unit>()
+        val client = temporaryFolder.fixtureClient(
+            decode = { _, _, _, _ ->
+                decodeStarted.complete(Unit)
+                awaitCancellation()
+            },
+            firstFrameDeadline = { decodeStarted.await() },
+        )
 
         val result = client.load("timeout", UgoiraSizeBucket.CARD)
 
-        assertTrue(decodeStarted)
+        assertTrue(decodeStarted.isCompleted)
         assertTrue(result.exceptionOrNull() is IOException)
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("timed out"))
         assertNull(client.cached("timeout", UgoiraSizeBucket.CARD))
@@ -352,11 +357,25 @@ class PixivUgoiraClientTest {
     @Test
     fun `frames already playing outlive the loading deadline and finish decoding (ADR 0112)`() = runIo {
         val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
-        val client = temporaryFolder.fixtureClient(timeoutMs = 300L, decode = { _, _, _, publish ->
-            publish(UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50)), listOf(50, 50)))
-            delay(900L)
-            UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50), UgoiraFrame(bitmap, 50)))
-        })
+        val deadlineStarted = CompletableDeferred<Unit>()
+        val firstShown = CompletableDeferred<Unit>()
+        val deadlinePassed = CompletableDeferred<Unit>()
+        val client = temporaryFolder.fixtureClient(
+            decode = { _, _, _, publish ->
+                deadlineStarted.await()
+                publish(UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50)), listOf(50, 50)))
+                firstShown.complete(Unit)
+                deadlinePassed.await()
+                UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50), UgoiraFrame(bitmap, 50)))
+            },
+            firstFrameDeadline = {
+                deadlineStarted.complete(Unit)
+                withContext(NonCancellable) {
+                    firstShown.await()
+                    deadlinePassed.complete(Unit)
+                }
+            },
+        )
 
         val updates = client.observeLoad("slow", UgoiraSizeBucket.CARD).toList()
 

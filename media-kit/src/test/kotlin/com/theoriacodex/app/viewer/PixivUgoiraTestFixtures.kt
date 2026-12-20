@@ -50,6 +50,7 @@ internal fun TemporaryFolder.fixtureClient(
     idleTimeoutMs: Long = UGOIRA_IDLE_TIMEOUT_MS,
     trickleMs: Long = 120_000L,
     outages: HostOutageTracker? = null,
+    firstFrameDeadline: suspend () -> Unit = { delay(timeoutMs) },
 ) = PixivUgoiraClient(
     credentialsProvider = credentials,
     httpClient = httpClient,
@@ -67,6 +68,7 @@ internal fun TemporaryFolder.fixtureClient(
     idleTimeoutMs = idleTimeoutMs,
     trickleMs = trickleMs,
     outages = outages,
+    firstFrameDeadline = firstFrameDeadline,
 )
 
 internal fun fixtureMetadata(frames: String, zipUrl: String = FIXTURE_ZIP_URL) = TextResponse(
