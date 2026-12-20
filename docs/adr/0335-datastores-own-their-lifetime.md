@@ -23,9 +23,10 @@ and then waited out its timeout.
   registration order, so it fires after DataStore's release and after every write the store started has finished.
   The wait is bounded at `DATASTORE_CLOSE_TIMEOUT` and a timeout is an `IllegalStateException` naming the file.
   Closing again returns at once, and closing from the scope the store was opened in cancels only the store. An
-  open, read or write after closing, or an open or write the close cuts short while its caller is still active,
-  fails with "is closed" (an `IllegalStateException`, recorded as `FAILED` when a close cuts an open short) instead of
-  passing DataStore's cancellation to a caller nobody cancelled.
+  open, read or write after closing, or an open or write the close cuts short, fails with "is closed" (an
+  `IllegalStateException`, recorded as `FAILED` when a close cuts an open short) when its caller is still active,
+  instead of passing DataStore's cancellation to a caller nobody cancelled. A caller that is already cancelled gets
+  its own cancellation, so work a closing screen or view model cancelled stays quiet.
 - `FileLeases` holds, per absolute normalized path, the store that currently holds the file. A store takes the slot at
   its first open, under its open lock, just before DataStore claims the file, so a store that was built and never
   opened holds nothing. While another store holds the slot, the opener waits on IO until that store's close signal
@@ -64,6 +65,6 @@ does.
 
 ## Guarded by
 
-- `core-data/src/test/kotlin/com/theoriacodex/data/storage/DataStoreLeaseTest.kt`: `a reopen while the last store is still releasing waits for it and then reads what it wrote (ADR 0335)`, `a reopen at any moment of the last store's close never collides and keeps every write it acknowledged (ADR 0335)`, `a reopen fails with a clear error when the last store on its file never closes (ADR 0335)`, `a store that was built but never opened does not hold its file (ADR 0335)`, `a store whose open gave up waiting or was cancelled does not hold its file for the stores after it (ADR 0335)`, `closing a store twice is harmless, opening or using it after fails clearly, and the file reopens with its value (ADR 0335)`, `a store closed while its open waits fails to open with a clear error instead of its caller's cancellation (ADR 0335)`, `closing a store from the scope it was opened in neither hangs nor cancels that scope (ADR 0335)`, `closing a store whose write never ends fails instead of hanging (ADR 0335)`, `DataStore lets go of a file before completion handlers registered after the store was built run (ADR 0335)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/storage/DataStoreLeaseTest.kt`: `a reopen while the last store is still releasing waits for it and then reads what it wrote (ADR 0335)`, `a reopen at any moment of the last store's close never collides and keeps every write it acknowledged (ADR 0335)`, `a reopen fails with a clear error when the last store on its file never closes (ADR 0335)`, `a store that was built but never opened does not hold its file (ADR 0335)`, `a store whose open gave up waiting or was cancelled does not hold its file for the stores after it (ADR 0335)`, `closing a store twice is harmless, opening or using it after fails clearly, and the file reopens with its value (ADR 0335)`, `a caller cancelled before it reaches a closed store gets its own cancellation, not "is closed" (ADR 0335)`, `a store closed while its open waits fails to open with a clear error instead of its caller's cancellation (ADR 0335)`, `closing a store from the scope it was opened in neither hangs nor cancels that scope (ADR 0335)`, `closing a store whose write never ends fails instead of hanging (ADR 0335)`, `DataStore lets go of a file before completion handlers registered after the store was built run (ADR 0335)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/StatisticsWriteBehindTest.kt`: `closing a statistics store writes the revisions still waiting and leaves its scheduled write nothing to do (ADR 0335)`
 - Left to prose: that the path is spelled one way for every store of a file; a store reached through a symlink would skip the wait and meet DataStore's own error instead.
