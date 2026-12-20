@@ -9,7 +9,7 @@ import kotlin.random.Random
 
 data class ForYouInterest(val tags: List<String>)
 
-data class Rediscovery(val tag: String, val strength: Double)
+data class FadedInterest(val tag: String, val strength: Double)
 
 object ForYouInterests {
     fun prepare(
@@ -47,7 +47,7 @@ object ForYouInterests {
                 evidence != null -> leads[tag] = evidence
                 here.informative && token in provided -> guesses[tag] = here.score
             }
-            if (judged && here.proven && token !in affinity.explicit) affinity.keptCount(source, token)?.let { faded[tag] = it }
+            if (judged && here.proven && token !in affinity.explicit) affinity.fadedKeptCount(source, token)?.let { faded[tag] = it }
         }
         val documentsByLead = HashMap<String, MutableList<Int>>()
         normalized.forEachIndexed { index, document ->
@@ -56,10 +56,11 @@ object ForYouInterests {
         return ForYouInterestPicker(leads, guesses, documentsByLead.mapValues { it.value.toIntArray() }, faded)
     }
 
-    private fun TagAffinityInputs.keptCount(source: SourceKey, token: String): Int? {
+    private fun TagAffinityInputs.fadedKeptCount(source: SourceKey, token: String): Int? {
         val kept = keptByTag[source]?.get(token) ?: return null
-        val everywhere = keptByTag.values.sumOf { it[token] ?: 0 }
-        return kept.takeIf { (keptInterest[token] ?: 0.0) < everywhere * FADED_SHARE }
+        val keptEverywhere = keptByTag.values.sumOf { it[token] ?: 0 }
+        val recentEverywhere = keptRecency.values.sumOf { it[token] ?: 0.0 }
+        return kept.takeIf { recentEverywhere < keptEverywhere * FADED_MEAN_WEIGHT }
     }
 }
 
@@ -89,10 +90,10 @@ class ForYouInterestPicker internal constructor(
         return chosen
     }
 
-    fun faded(skip: (String) -> Boolean, random: Random? = null): Rediscovery? = fadedLeads.entries
+    fun fadedInterest(skip: (String) -> Boolean, random: Random? = null): FadedInterest? = fadedLeads.entries
         .filterNot { skip(it.key) }
-        .map { (tag, kept) -> Rediscovery(tag, kept * (1.0 + (random?.nextDouble(-JITTER, JITTER) ?: 0.0))) }
-        .maxByOrNull(Rediscovery::strength)
+        .map { (tag, kept) -> FadedInterest(tag, kept * (1.0 + (random?.nextDouble(-JITTER, JITTER) ?: 0.0))) }
+        .maxByOrNull(FadedInterest::strength)
 
     private fun count(tag: String): Int = documentsByLead[tag]?.size ?: 0
 

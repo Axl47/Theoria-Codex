@@ -41,16 +41,16 @@ class ForYouInterestsTest {
 
     @Test fun `a tag kept often long ago is offered as faded, and one kept lately, here or on another source, or chosen is not (ADR 0348)`() {
         val kept = mapOf("moth" to 10, "miku" to 10, "tree" to 10)
+        val recency = mapOf("moth" to 1.0, "miku" to 10.0, "tree" to 1.0)
         val affinity = history(SourceKey.GELBOORU, kept, watched = kept.mapValues { 2L })
-            .copy(keptInterest = mapOf("moth" to 1.0, "miku" to 10.0, "tree" to 1.0), standing = setOf("tree"))
+            .copy(keptRecency = mapOf(SourceKey.GELBOORU to recency), standing = setOf("tree"))
         val picker = ForYouInterests.prepare(SourceKey.GELBOORU, emptyList(), affinity)
 
-        assertEquals("moth", picker.faded({ false })?.tag)
-        assertNull(picker.faded({ it == "moth" }))
+        assertEquals("moth", picker.fadedInterest({ false })?.tag)
+        assertNull(picker.fadedInterest({ it == "moth" }))
 
         val movedOn = affinity.merge(history(SourceKey.DANBOORU, mapOf("moth" to 10), watched = mapOf("moth" to 2L)))
-            .copy(keptInterest = affinity.keptInterest + ("moth" to 11.0))
-        assertNull(ForYouInterests.prepare(SourceKey.GELBOORU, emptyList(), movedOn).faded({ false }))
+        assertNull(ForYouInterests.prepare(SourceKey.GELBOORU, emptyList(), movedOn).fadedInterest({ false }))
     }
 
     @Test fun `lanes rank by lift, skip watched-everywhere, unlifted and image-text tags, and explore a guess (ADR 0071)`() {

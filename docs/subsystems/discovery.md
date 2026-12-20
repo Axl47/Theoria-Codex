@@ -97,7 +97,7 @@ compare and describe saved pictures.
 - A change of profile, source, sort, media choice or runnable sources starts a fresh Mix; a hidden-tag change
   prunes or restores lanes and keeps the levels and Undo. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
 - A plan is installed only if it was computed from the current `PlanInputs`. [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
-- A lane snoozed for today is planned switched off until the local date changes; `laneOff` picks the dealing lanes,
+- A lane snoozed for today (but not the rediscovery) is planned off until the local date changes; `laneOff` picks the dealing lanes,
   dealt cards are never pulled, and a Mix left without awake lanes takes a fresh plan's. [0347](../adr/0347-for-you-lane-snooze-is-a-deal-time-exclusion.md)
 - A post decided on any level, or a copy of it, is never dealt again this session, and liked or saved posts are
   never dealt. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
@@ -225,7 +225,7 @@ compare and describe saved pictures.
   `launchDetails`, `newSinceVisitBoundary`, `CreatorProfileCoordinator`, `SOURCE_TIMEOUT_MS`,
   `FollowedCreatorsSheet`, `LinkedProfilesSheet`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/recommend/`: `TagAffinityInputs`, `TagAffinityInputs.agedTo`,
-  `SharedTagAffinity`, `shareTagAffinityInputs`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`, `ForYouInterestPicker.faded`,
+  `SharedTagAffinity`, `shareTagAffinityInputs`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`, `ForYouInterestPicker.fadedInterest`,
   `nextBatch`, `DeckSteering.after`, `trainingTagsFor`, `recencyWeight`, `codexLaneSeed`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/creator/`, `triage/TriageRules.kt`, `media/PerceptualHash.kt`:
   `loadMergedCreatorPage`, `CreatorUiState`, `creatorQueryHash`, `hiddenBy`, `needsPictureCheck`, `hideCandidates`,

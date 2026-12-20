@@ -1,7 +1,5 @@
 package com.theoriacodex.app.journeys
 
-import android.os.SystemClock
-import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -43,16 +41,11 @@ class ForYouRediscoverJourneyTest : AppJourneyFixture() {
     private fun openMix(mothLikedDaysAgo: Long): Set<String> {
         seedHistory(mothLikedDaysAgo)
         launch()
-        val started = SystemClock.elapsedRealtime()
         tab("For You")
         waitFor("a card is dealt", timeoutMillis = 20_000) { compose.onAllNodesWithTag(FOR_YOU_ORIGIN_TAG).fetchSemanticsNodes().isNotEmpty() }
-        val firstCardMs = SystemClock.elapsedRealtime() - started
         activate(compose.onNodeWithTag(FOR_YOU_FILTERS_TAG))
         waitFor("the Mix lists its lanes", timeoutMillis = 15_000) { mixLanes().size >= 4 }
-        val lanes = mixLanes()
-        val requests = container.registry.requests.toList()
-        Log.i("ForYouRediscover", "moth=${mothLikedDaysAgo}d firstCardMs=$firstCardMs lanes=$lanes requests=${requests.size} $requests")
-        return lanes
+        return mixLanes()
     }
 
     private fun seedHistory(mothLikedDaysAgo: Long) = io {

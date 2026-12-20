@@ -12,6 +12,6 @@ fun recencyWeight(ageMs: Long): Double = 0.5.pow(ageMs.coerceAtLeast(0L).toDoubl
 
 internal val MIN_EXPLICIT_SEARCH_WEIGHT = recencyWeight(2 * HALF_LIFE_MS)
 
-internal val FADED_SHARE = recencyWeight(2 * HALF_LIFE_MS)
+internal val FADED_MEAN_WEIGHT = MIN_EXPLICIT_SEARCH_WEIGHT
 
 internal fun LocalDate.startEpochMs(): Long = toEpochDay() * DAY_MS

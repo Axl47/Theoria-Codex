@@ -140,7 +140,7 @@ class ForYouCoordinatorTest {
         assertEquals(listOf<String?>("sky"), service.lanes(request(service).copy(codex = codex)).clouds())
     }
 
-    @Test fun `a faded interest adds one lane after the current ones, and one hidden, snoozed today or never kept changes nothing, not even a request (ADR 0348)`() = runTest {
+    @Test fun `a faded interest adds one lane after the current ones, and one hidden or snoozed today changes nothing, not even a count read (ADR 0348)`() = runTest {
         val asked = mutableListOf<String>()
         val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
             override fun getCount(source: SourceKey, tag: String): Int? = null.also { asked += tag }
@@ -327,7 +327,6 @@ private fun fadedHistory(source: SourceKey, vararg faded: Pair<String, Int>): Ta
     return TagAffinityInputs(
         watchedByTag = mapOf(source to kept.mapValues { 2L }), watchedBySource = mapOf(source to 100L),
         keptByTag = mapOf(source to kept), keptBySource = mapOf(source to 60),
-        keptInterest = recency,
         keptRecency = mapOf(source to recency),
     )
 }
@@ -335,5 +334,4 @@ private fun fadedHistory(source: SourceKey, vararg faded: Pair<String, Int>): Ta
 private fun TagAffinityInputs.merge(other: TagAffinityInputs) = copy(
     watchedByTag = watchedByTag + other.watchedByTag, watchedBySource = watchedBySource + other.watchedBySource,
     keptByTag = keptByTag + other.keptByTag, keptBySource = keptBySource + other.keptBySource, keptRecency = keptRecency + other.keptRecency,
-    keptInterest = (keptInterest.keys + other.keptInterest.keys).associateWith { (keptInterest[it] ?: 0.0) + (other.keptInterest[it] ?: 0.0) },
 )
