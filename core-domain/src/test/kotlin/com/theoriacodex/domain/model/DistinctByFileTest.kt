@@ -71,7 +71,7 @@ class DistinctByFileTest {
             post(SourceKey.GELBOORU, "7", HASH_B),
         )
 
-        assertEquals(listOf("1", "2", "3", "6"), shown.plusDistinctFiles(incoming).map { it.id.sourcePostId })
+        assertEquals(listOf("1", "2", "3", "6"), shown.plusFiles(emptyList(), incoming).kept.map { it.id.sourcePostId })
     }
 
     @Test
@@ -149,7 +149,7 @@ class DistinctByFileTest {
 
         assertEquals(listOf("1", "2", "3", "4", "5"), groups.kept.map { it.id.sourcePostId })
         assertTrue(groups.folded.isEmpty())
-        assertEquals(listOf(english, chinese), listOf(english).plusDistinctFiles(listOf(chinese, english)))
+        assertEquals(listOf(english, chinese), listOf(english).plusFiles(emptyList(), listOf(chinese, english)).kept)
     }
 
     @Test
@@ -175,8 +175,8 @@ class DistinctByFileTest {
         val shownRepost = post(SourceKey.GELBOORU, "4", picture = PICTURE)
 
         assertEquals(listOf(english, coverRepost, chinese), listOf(english, coverRepost, chinese).distinctByFile())
-        assertEquals(listOf(shownRepost, english), listOf(shownRepost).plusDistinctFiles(listOf(english)))
-        assertEquals(listOf(english, shownRepost), listOf(english).plusDistinctFiles(listOf(shownRepost)))
+        assertEquals(listOf(shownRepost, english), listOf(shownRepost).plusFiles(emptyList(), listOf(english)).kept)
+        assertEquals(listOf(english, shownRepost), listOf(english).plusFiles(emptyList(), listOf(shownRepost)).kept)
         val samePageFile = post(SourceKey.DANBOORU, "5", HASH_A, picture = PICTURE xor 0xFFFFL)
         val folded = listOf(samePageFile, english.copy(contentHash = HASH_A), coverRepost).groupedByFile()
         assertEquals(listOf(samePageFile, coverRepost), folded.kept)
@@ -190,7 +190,7 @@ class DistinctByFileTest {
         val repostCopy = post(SourceKey.GELBOORU, "4", picture = PICTURE xor 0b11L)
         val cachedCards = listOf(english)
 
-        val refreshed = cachedCards.plusDistinctFiles(listOf(english, chinese, repost, repostCopy))
+        val refreshed = cachedCards.plusFiles(emptyList(), listOf(english, chinese, repost, repostCopy)).kept
 
         assertEquals(listOf(english, chinese, repost), refreshed)
         assertEquals(refreshed, (cachedCards + chinese + repost + repostCopy).distinctByFile())

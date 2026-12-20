@@ -31,6 +31,12 @@ import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.tearDownJourney
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.search.SearchVisibilityFilters
+import com.theoriacodex.app.search.state.SearchUiState
+import com.theoriacodex.app.search.state.SearchRestorationUiState
+import com.theoriacodex.app.search.state.SearchQueryUiState
+import com.theoriacodex.app.search.state.SearchContentUiState
+import com.theoriacodex.app.search.SearchScreen
+import com.theoriacodex.app.related.testRelatedShelf
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.components.FeedDurations
@@ -222,6 +228,36 @@ class NewPostMarkersTest {
         compose.onNodeWithText("new: none").assertExists()
     }
 
+    @Test
+    fun `scrolling a Search card clears every copy the search folded into it, wherever it is new (ADR 0019, 0248)`() {
+        val data = graph.data
+        val card = posts[0]
+        val copies = mapOf(card.id to setOf(posts[1].id))
+        runBlocking {
+            val id = saveSearch()
+            data.uiRestoreRepository.updateSavedSearchNewPosts {
+                SavedSearchNewPosts(marks = mapOf(id to NewPostMarks(latestPostIds = listOf(posts[1].id.markKey()), checkedAtEpochMs = 1)))
+            }
+        }
+        val state = SearchUiState(
+            query = SearchQueryUiState(appliedQueryHash = "query"),
+            content = SearchContentUiState(results = listOf(card), hasExecutedSearch = true, copies = copies),
+            restoration = SearchRestorationUiState.Restored(),
+        )
+        compose.setContent {
+            if (show.value) {
+                val seen = rememberNewPostsSeen(data)
+                val newPosts = remember(seen) { seen.forCopies(state.content.copies) }
+                SearchScreen(
+                    state = state, related = testRelatedShelf(), onAction = {}, resolvePostById = { null },
+                    recoverPostMedia = { _, _ -> null },
+                    newPostIds = remember(newPosts) { newPosts.among(state.content.results) }, onNewPostsSeen = newPosts.onSeen,
+                )
+            }
+        }
+        awaitLiveNewPosts(data)
+    }
+
     private suspend fun saveSearch(): String {
         val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
         return graph.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)).id
@@ -243,7 +279,7 @@ class NewPostMarkersTest {
         val feed = rememberFeedView("new-post-markers", cards, SearchVisibilityFilters(), FeedDurations.NONE, RelatedPostsUiState.Idle)
         val grid = rememberLazyStaggeredGridState()
         val newPosts = requireNotNull(rememberCollectionNewPostsSeen(data, SAVED_SEARCHES_CODEX_ID, copies))
-        SeenPostsEffect(grid, remember(newPosts) { newPosts.among(cards) }, newPosts.onSeen)
+        SeenPostsEffect(grid, remember(newPosts) { newPosts.among(cards) }, newPosts.onSeen, SAVED_SEARCHES_CODEX_ID)
         Column {
             Text("new: " + cards.filter { it.id in marks.newCards(cards.map(Post::id)) }.joinToString { it.id.sourcePostId }.ifEmpty { "none" })
             FeedGrid(feed, grid, footerMessage = null, modifier = Modifier.width(400.dp).height(500.dp), shelf = {}) { _, _ ->

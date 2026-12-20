@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.ui.LocalTabShown
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.NonCancellable
@@ -18,6 +20,7 @@ fun SeenPostsEffect(
     grid: LazyStaggeredGridState,
     tracked: Set<PostId>,
     onSeen: suspend (Set<PostId>) -> Unit,
+    visit: Any?,
     covered: () -> Boolean = { false },
 ) {
     val tabShown = LocalTabShown.current
@@ -25,7 +28,9 @@ fun SeenPostsEffect(
     val byKey = remember(tracked) { tracked.associateBy(::feedPostItemKey) }
     val targets by rememberUpdatedState(byKey)
     val report by rememberUpdatedState(onSeen)
-    LaunchedEffect(grid) {
+    val memory = viewModel(key = "seen-posts") { SeenPostsMemory() }
+    LaunchedEffect(grid, memory, visit) {
+        val shown = memory.of(visit)
         val reported = mutableSetOf<PostId>()
         val pending = mutableSetOf<PostId>()
         suspend fun flush() {
@@ -38,18 +43,36 @@ fun SeenPostsEffect(
         try {
             snapshotFlow {
                 val current = targets
-                if (current.isEmpty() || !tabShown() || hidden()) Triple(false, emptySet<PostId>(), current.keys)
-                else Triple(grid.isScrollInProgress, grid.layoutInfo.mostlyVisibleKeys().mapNotNullTo(mutableSetOf()) { current[it] }, current.keys)
+                if (!tabShown() || hidden()) Triple(false, null, current)
+                else Triple(grid.isScrollInProgress, grid.layoutInfo.mostlyVisibleKeys(), current)
             }
-                .collect { (scrolling, seen, tracking) ->
+                .collect { (scrolling, visible, tracking) ->
                     reported.retainAll { feedPostItemKey(it) in tracking }
-                    pending += seen - reported
+                    if (visible != null) {
+                        shown.addAll(visible)
+                        pending += tracking.filterKeys(shown::contains).values - reported
+                    }
                     if (!scrolling) flush()
                 }
         } finally {
             flush()
         }
     }
+}
+
+private class SeenPostsMemory : ViewModel() {
+    private var visit: Any? = Unvisited
+    private val shown = mutableSetOf<Any>()
+
+    fun of(next: Any?): MutableSet<Any> {
+        if (next != visit) {
+            visit = next
+            shown.clear()
+        }
+        return shown
+    }
+
+    private object Unvisited
 }
 
 internal fun LazyStaggeredGridLayoutInfo.mostlyVisibleKeys(): Set<Any> = visibleItemsInfo.filter { item ->

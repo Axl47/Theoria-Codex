@@ -69,7 +69,7 @@ internal class SearchRequestRunner(
             current.execution.activeRequestId != null ||
             !current.content.hasExecutedSearch ||
             (current.hasPendingChanges && !keepsDraft) ||
-            current.content.results.isNotEmpty()
+            current.content.holdsPages
         ) {
             return
         }
@@ -164,7 +164,7 @@ internal class SearchRequestRunner(
 
     private fun rememberFirstPage(result: SearchExecutionResult) {
         if (result is SearchExecutionResult.Success && result.posts.isNotEmpty()) {
-            scope.launch { executionService.rememberFirstPage(result.executionKey, result.posts) }
+            scope.launch { executionService.rememberFirstPage(result.executionKey, result.posts + result.folded) }
         }
     }
 

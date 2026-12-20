@@ -79,6 +79,9 @@ internal class NewPostsSeen(
         return posts.mapNotNullTo(mutableSetOf()) { post -> post.id.takeIf { cards.tracked(it) || it.source in sources } }
     }
 
+    fun forCopies(record: Map<PostId, Set<PostId>>): NewPostsSeen =
+        if (record == copies) this else NewPostsSeen(keys, members, suppliers, record, mark)
+
     fun forMembers(shown: List<CreatorProfile>, suppliedBy: Map<PostId, Set<String>>? = null): NewPostsSeen {
         val shownKeys = shown.mapTo(mutableSetOf(), CreatorProfile::followKey)
         val bound = members.filter { it.followKey() in shownKeys }
@@ -116,8 +119,8 @@ private suspend fun DataDependencies.markKeysSeen(keys: Set<String>) {
     uiRestoreRepository.markSavedSearchPostsSeen(keys)
 }
 
-internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: ViewerSession?) {
-    val keys = setOf(post.id).withCopies(session?.foldedCopies.orEmpty()).mapTo(mutableSetOf(), PostId::markKey)
+internal suspend fun DataDependencies.markViewedNewPost(post: Post, session: ViewerSession?, feedCopies: Map<PostId, Set<PostId>> = emptyMap()) {
+    val keys = setOf(post.id).withCopies(session?.foldedCopies.orEmpty()).withCopies(feedCopies).mapTo(mutableSetOf(), PostId::markKey)
     newPostsCollection(session?.context)?.let { collection ->
         viewedNewPosts.update { viewed -> viewed + (collection to viewed[collection].orEmpty() + keys) }
     }

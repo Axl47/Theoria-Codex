@@ -112,6 +112,10 @@
 - A Pixiv animation paused while Pixiv says "too many requests" now starts by itself once the wait is over, without scrolling away and back.
 - Searches: swiping through a saved search's new posts now also clears the copies of the same picture that the search had folded into each card, so they no longer stay new.
 - Followed and Searches: when several copies of one picture are new, they show as one new post, counted once, and seeing it, opening it or swiping it clears every copy. A post whose picture you already saw in another copy no longer shows as new.
+- An Animated search, in Search or a saved search, no longer drops an animated post because a still copy of the same picture was found first and then hidden.
+- Search: seeing or opening a card now also clears the new copies of the same picture folded into it, so a saved search opened from the Inbox no longer keeps counting posts you saw.
+- Search, Followed and Searches: a card you already scrolled past no longer turns new again when another copy of its picture loads later; that copy counts as seen too.
+- Search no longer shows a second card for a picture already on screen when a later page, or a search you reopen, lists another copy of it.
 - Searches: an Animated saved search no longer drops an animated post because a still copy of the same picture was found first and then hidden.
 - A GIF downloading over several connections no longer fails when the network drops them all at once.
 - A profile's Likes Codex no longer offers Rename, which the next like silently undid. Renaming the profile renames it.

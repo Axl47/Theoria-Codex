@@ -278,7 +278,7 @@ internal class ViewerRouteWorkflow(
         session: ViewerSession?,
     ) = withContext(NonCancellable) {
         recordings.withLock {
-            data.markViewedNewPost(post, session)
+            data.markViewedNewPost(post, session, session?.let { feedOwner(it.context.streamSource)?.viewerFeed?.copies }.orEmpty())
             if (recordSeriesPage(post, viewedMediaNumber, session)) return@withLock
             val activeProfileId = runCatchingPreservingCancellation {
                 data.settingsRepository.observeSettings().first().activeProfileId
