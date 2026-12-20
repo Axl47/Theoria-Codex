@@ -46,6 +46,9 @@ internal fun unitsOf(page: ViewerPageState?): ViewerUnits = viewerUnits(page?.me
 internal fun viewerUnits(page: ViewerPageState, layout: PageLayout): ViewerUnits =
     viewerUnits(page.media.size, layout) { pairable(page.media[it]) }
 
+internal fun ViewerScreenConfig.shownUnits(page: ViewerPageState, series: ViewerSeries?, landscape: Boolean): ViewerUnits =
+    viewerUnits(page, shownPageLayout(page, series, landscape))
+
 internal fun ViewerScreenConfig.shownPageLayout(page: ViewerPageState, series: ViewerSeries?, landscape: Boolean): PageLayout =
     pageLayouts[page.post.id]?.takeIf { spreadsApply(page, series, landscape) } ?: PageLayout.SINGLE
 

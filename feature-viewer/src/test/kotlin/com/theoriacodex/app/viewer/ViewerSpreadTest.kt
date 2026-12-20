@@ -50,6 +50,13 @@ class ViewerSpreadTest {
     private val id = PostId(SourceKey.NHENTAI, "spreads")
 
     @Test
+    fun `the label names the pair on the first frame, before the pager is registered (ADR 0328)`() {
+        compose.mainClock.autoAdvance = false
+        show(widths = listOf(40, 40), layout = PageLayout.SPREAD)
+        assertTrue(compose.onAllNodesWithText("1–2 / 2", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
     fun `a swipe moves by a pair, the wide page stays alone and the label names the pair (ADR 0328)`() {
         show(widths = listOf(40, 40, 120, 40, 40), layout = PageLayout.SPREAD)
         assertShown(selected = 0, label = "1–2 / 5")
@@ -288,6 +295,7 @@ class ViewerSpreadTest {
         )
         val session = ViewerSession(listOf(post), ViewerLaunchContext("query", 0, ViewerStreamSource.SEARCH, 0), sessionId = "spreads", series = series)
         state = ViewerTestState(reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state)
+        state.onAction(ViewerAction.SetChromeVisible(true))
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
@@ -303,7 +311,6 @@ class ViewerSpreadTest {
                 )
             }
         }
-        compose.runOnIdle { state.onAction(ViewerAction.SetChromeVisible(true)) }
         settle()
     }
 }
