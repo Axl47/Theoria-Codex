@@ -103,7 +103,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - Every stream server is asked at once, within `SERVER_LIMIT_MS` each and `LIST_LIMIT_MS` for the list, and
   downloads resolve through the same lookup as playback. [0055](../adr/0055-aniyomi-stream-resolution.md)
 - Only the extension's details decide whether an anime has seasons. A seasonal episode's address is its season's,
-  `SEASON_SEPARATOR` and its own, and entries pair only within one season. [0256](../adr/0256-anime-seasons.md)
+  a line feed and its own (`seasonalAddress`), and entries pair only within one season unless grouping changes. [0256](../adr/0256-anime-seasons.md)
 
 ### Stored series
 
@@ -111,8 +111,8 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   changes nothing. A refresh writes only the entries that changed. [0015](../adr/0015-series-entry-storage.md)
   [0287](../adr/0287-followed-checks-read-one-projection.md)
 - A listing reports new entries only against a stored list it matches, or on a first listing those dated after the
-  follow; otherwise it is a baseline. A new address continues a dropped entry only when its release is unambiguous,
-  and refreshes of one source store in fetch order. [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
+  follow, else (or when its addresses change grouping) it is a baseline. A new address continues a dropped entry
+  only when its release, or across groupings its address in a season, is unambiguous; one source stores in order. [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
 - Memos are stored as the source gave them and handed back; one over `MAX_MEMO_LENGTH` is stored empty. A listing
   without a memo keeps the stored one, an empty memo clears it, and details only add.
   [0064](../adr/0064-extension-source-state.md)
@@ -219,16 +219,16 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/`: `ExtensionCatalog`, `ExtensionCatalog.installFrom`,
   `ExtensionRegistry`, `ExtensionLoader`, `ExtensionPackages`, `ExtensionHealth`, `extensionClient`, `ExtensionCalls`,
   `ExtensionCalls.calling`, `ExtensionWork.limited`, `CALL_LIMIT_MS`, `HostServices.calls`, `HostServices.detached`,
-  `ExtensionImages`, `MihonImages`, `MihonSeriesSource`, `AniyomiSeriesSource`, `SEASON_SEPARATOR`, `AniyomiStreams`,
+  `ExtensionImages`, `MihonImages`, `MihonSeriesSource`, `AniyomiSeriesSource`, `AniyomiStreams`,
   `SERVER_LIMIT_MS`, `LIST_LIMIT_MS`, `FilePreferences`, `SourceSettings`
 - `extension-host/src/main/kotlin/eu/kanade/tachiyomi/`, `extension-host/src/main/kotlin/androidx/preference/`,
   `extension-host/src/main/kotlin/uy/kohesive/injekt/`: `HttpSource`, `AnimeHttpSource`, `CloudflareInterceptor`,
   `sourceId`, `Preference`, `Injekt`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/series/`: `ExtensionChoices.owners`, `ExtensionRepos`,
-  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`, `missingChapters`
+  `SeriesSource`, `SeriesEntry`, `UnsupportedEntriesException`, `MAX_MEMO_LENGTH`, `seriesKind`, `missingChapters`, `seasonalAddress`
 - `core-domain/src/main/kotlin/com/theoriacodex/domain/links/`: `TheoriaShareLinks`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/`: `SeriesRepository`, `checkFollowed`, `checkVerdict`,
-  `checkWait`, `SeriesCheckFacts`, `chapterArrivals`, `carryProgress`, `readingChapters`, `SeriesShelfRepository`,
+  `checkWait`, `SeriesCheckFacts`, `chapterArrivals`, `movedEntries`, `carryProgress`, `readingChapters`, `SeriesShelfRepository`,
   `decodeTachiyomiBackup`, `SeriesDownloads`, `MAX_HOLDS`, `MAX_HELD`, `EpisodeDownloads`, `EpisodeTracks`,
   `PartialSave`, `offlineEntryMedia`, `SeriesTransport`, `NewPostMarks`
 - `core-data/src/main/kotlin/com/theoriacodex/data/checks/`: `UnitAlerts`, `UnitAlerts.announce`, `seriesUnits`

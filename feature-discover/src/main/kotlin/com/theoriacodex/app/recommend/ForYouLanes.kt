@@ -4,7 +4,7 @@ import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.app.source.inPresentationOrder
-import com.theoriacodex.data.repository.ForYouBlacklistEntry
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.coroutines.mapConcurrent
@@ -36,22 +36,25 @@ internal class ForYouLanesLoader(
         val sources = request.plannedSources.inPresentationOrder()
         val profile = request.settings.activeProfileId
         val blocked = request.blocked()
-        val codex = codexLanes(request.codex, sources, blocked, request)
+        val hidden = { source: SourceKey, tags: List<String> -> blocked.hidesSeed(source, tags) }
+        val asleep = { seed: LaneSeed -> seed.tags.matchesDial(seed.source, request.snoozed) }
+        val codex = codexLanes(request.codex, sources, hidden, request)
         val owned = codex.mapTo(mutableSetOf()) { it.queryKey() }
-        val interests = interestSeeds(sources, profile, blocked)
-        val seeds = interests.ifEmpty { trendingSeeds(sources, blocked) }
-        val planned = seeds.filterNot { LaneKey(it.source, it.tags.mapTo(mutableSetOf(), ::normalizeMatchToken)) in owned }
-            .inTurnBySource().take(LANE_LIMIT).map { (source, tags) -> lane(source, tags, request) }
-        codex + planned
+        val free = { seed: LaneSeed -> LaneKey(seed.source, seed.tags.mapTo(mutableSetOf(), ::normalizeMatchToken)) !in owned }
+        val (dozing, interests) = interestSeeds(sources, profile, hidden, request.snoozed).filter(free).partition(asleep)
+        val (dozingTrend, trending) =
+            if (interests.isEmpty()) trendingSeeds(sources, hidden, asleep).filter(free).partition(asleep) else Pair(emptyList(), emptyList())
+        val awake = interests.ifEmpty { trending }.inTurnBySource().take(LANE_LIMIT)
+        codex + (awake + dozing + dozingTrend).distinct().map { (source, tags) -> lane(source, tags, request) }
     }
 
     private suspend fun codexLanes(
         seed: CodexLaneSeed?,
         sources: List<SourceKey>,
-        blocked: List<ForYouBlacklistEntry>,
+        hidden: (SourceKey, List<String>) -> Boolean,
         request: ForYouFeedRequest,
     ): List<ForYouLane> {
-        val wanted = seed?.lanes.orEmpty().filter { it.source in sources && !blocked.hidesSeed(it.source, listOf(it.tag)) }
+        val wanted = seed?.lanes.orEmpty().filter { it.source in sources && !hidden(it.source, listOf(it.tag)) }
         val providerCounts = wanted.groupBy({ it.source }, { it.tag }).entries.toList()
             .mapConcurrent { (source, tags) -> source to counts.fetch(source, tags) }.toMap()
         return wanted.filter { providerCounts[it.source]?.get(it.tag) != 0 }
@@ -61,17 +64,23 @@ internal class ForYouLanesLoader(
     private suspend fun interestSeeds(
         sources: List<SourceKey>,
         profile: String,
-        blocked: List<ForYouBlacklistEntry>,
+        hidden: (SourceKey, List<String>) -> Boolean,
+        snoozed: Set<ForYouLaneDialKey>,
     ): List<LaneSeed> {
         val affinity = tagAffinity(profile).agedTo(clock())
         if (affinity.liked.isEmpty() && affinity.keptBySource.isEmpty() && affinity.explicit.isEmpty()) return emptyList()
         val training = crossSourceTraining(affinity.liked, store)
         return sources.mapConcurrent { source ->
-            availableInterests(source, training, affinity).map { LaneSeed(source, it.tags) }
-        }.flatten().filterNot { blocked.hidesSeed(it.source, it.tags) }
+            availableInterests(source, training, affinity, snoozed).map { LaneSeed(source, it.tags) }
+        }.flatten().filterNot { hidden(it.source, it.tags) }
     }
 
-    private suspend fun availableInterests(source: SourceKey, training: CrossSourceTraining, affinity: TagAffinityInputs): List<ForYouInterest> {
+    private suspend fun availableInterests(
+        source: SourceKey,
+        training: CrossSourceTraining,
+        affinity: TagAffinityInputs,
+        snoozed: Set<ForYouLaneDialKey>,
+    ): List<ForYouInterest> {
         val documents = training.documentsFor(source)
         val translate = { tag: String, into: SourceKey -> training.translate(tag, source, into) }
         val affinity = affinity.respellChosen { training.spellSaved(it, source) }
@@ -80,21 +89,30 @@ internal class ForYouLanesLoader(
         }.toMap()
         val picker = ForYouInterests.prepare(source, documents, affinity, translate, pictured)
         var unavailable = emptySet<String>()
+        val dozing = mutableListOf<ForYouInterest>()
         for (round in 1..AVAILABILITY_ROUNDS) {
-            val interests = picker.pick(unavailable, random())
-            val providerCounts = counts.fetch(source, interests.flatMap { it.tags })
-            val missing = interests.flatMap { it.tags }.filterTo(mutableSetOf()) { providerCounts[it] == 0 }
-            if (missing.isEmpty() || round == AVAILABILITY_ROUNDS) return interests.filter { it.tags.none(missing::contains) }
-            unavailable += missing
+            val (asleep, awake) = picker.pick(unavailable, random()).partition { it.tags.matchesDial(source, snoozed) }
+            dozing += asleep
+            val providerCounts = counts.fetch(source, awake.flatMap { it.tags })
+            val missing = awake.flatMap { it.tags }.filterTo(mutableSetOf()) { providerCounts[it] == 0 }
+            if ((missing.isEmpty() && asleep.isEmpty()) || round == AVAILABILITY_ROUNDS) {
+                return awake.filter { it.tags.none(missing::contains) } + dozing.distinctBy { it.tags }
+            }
+            unavailable += missing + asleep.flatMap { it.tags }.filter { listOf(it).matchesDial(source, snoozed) }
         }
         return emptyList()
     }
 
-    private suspend fun trendingSeeds(sources: List<SourceKey>, blocked: List<ForYouBlacklistEntry>): List<LaneSeed> =
-        sources.mapConcurrent { source ->
-            trendingTags(source).filterNot { isFileTag(normalizeMatchToken(it)) }.map { LaneSeed(source, listOf(it)) }
-                .filterNot { blocked.hidesSeed(it.source, it.tags) }.take(TRENDING_LANES_PER_SOURCE)
-        }.flatten()
+    private suspend fun trendingSeeds(
+        sources: List<SourceKey>,
+        hidden: (SourceKey, List<String>) -> Boolean,
+        asleep: (LaneSeed) -> Boolean,
+    ): List<LaneSeed> = sources.mapConcurrent { source ->
+        val seeds = trendingTags(source).filterNot { isFileTag(normalizeMatchToken(it)) }.map { LaneSeed(source, listOf(it)) }
+            .filterNot { hidden(it.source, it.tags) }
+        var awake = 0
+        seeds.takeWhile { seed -> awake < TRENDING_LANES_PER_SOURCE && (asleep(seed) || ++awake > 0) }
+    }.flatten()
 
     private suspend fun trendingTags(source: SourceKey): List<String> {
         store.awaitLoaded()
