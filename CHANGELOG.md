@@ -99,6 +99,7 @@
 
 ### Fixed
 
+- Closing a series chapter no longer splits its two-page spreads or flips a right-to-left chapter while it slides away.
 - A series chapter keeps the page layout and reading mode you picked when you come back to it from a creator page or another post, or after switching dark mode, instead of showing the old one for a moment.
 - Similar in Library shows each saved translation of a gallery instead of hiding the ones that share its cover, and cleaning a Codex no longer offers translations as duplicates of each other.
 - An animated WebP whose cached copy was damaged no longer stays blank in grids and the Viewer: it downloads again the next time it loads.
