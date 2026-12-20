@@ -26,6 +26,7 @@ import com.theoriacodex.sources.common.parseXml
 import com.theoriacodex.sources.common.requireSitePageLink
 import com.theoriacodex.sources.common.sitePageLink
 import com.theoriacodex.domain.encoding.percentEncode
+import com.theoriacodex.domain.encoding.toQueryString
 import com.theoriacodex.sources.common.sourceCall
 import com.theoriacodex.sources.common.stringValue
 import com.theoriacodex.sources.media.inferMimeFromUrl
@@ -123,7 +124,7 @@ class KvsVideoSourceAdapter(
         prefixes.forEach { prefix ->
             if (suggestions.size >= limit) return@forEach
             runCatchingPreservingCancellation {
-                request("$baseUrl/tags_json.php?id=true&advanced_search=true&q=${prefix.percentEncode()}")
+                request("$baseUrl/tags_json.php?" + tagQuery(prefix))
             }.getOrNull()
                 ?.let { body -> parseTagSuggestionsFromSelect2(body, "trending") }
                 ?.forEach { suggestion ->
@@ -139,7 +140,7 @@ class KvsVideoSourceAdapter(
         val normalized = prefix.trim()
         if (normalized.isBlank() || limit <= 0) return@sourceCall emptyList()
         runCatchingPreservingCancellation {
-            request("$baseUrl/tags_json.php?id=true&advanced_search=true&q=${normalized.percentEncode()}")
+            request("$baseUrl/tags_json.php?" + tagQuery(normalized))
         }.map { body ->
             parseTagSuggestionsFromSelect2(body, "tag").take(limit)
         }.getOrDefault(emptyList())
@@ -221,6 +222,9 @@ class KvsVideoSourceAdapter(
             nextPageToken = null,
         )
     }
+
+    private fun tagQuery(text: String): String =
+        mapOf("id" to "true", "advanced_search" to "true", "q" to text).toQueryString()
 
     private fun searchUrl(queryText: String): String = "$baseUrl/search/${queryText.percentEncode()}/"
 

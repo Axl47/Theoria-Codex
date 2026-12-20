@@ -38,6 +38,7 @@ import com.theoriacodex.domain.model.SourceKey
 internal fun FollowedCodexBoundary(
     data: DataDependencies,
     sources: SourceDependencies,
+    features: FeatureDependencies,
     settings: AppSettings,
     filters: FeedFabRestoreState,
     sort: CodexSortMode,
@@ -47,7 +48,9 @@ internal fun FollowedCodexBoundary(
 ) {
     val owner = viewModel<FollowedCodexViewModel>(
         viewModelStoreOwner = savedCodexSessionOwner(),
-        factory = FollowedCodexViewModel.factory(sources.registry, data.cacheRepository, data.fileMirrors, data.keptShelves.followed),
+        factory = FollowedCodexViewModel.factory(
+            sources.registry, data.cacheRepository, features.relatedPosts, data.fileMirrors, data.keptShelves.followed,
+        ),
     )
     val selected = remember(settings.followedCreators, filters.followedSources, filters.followedAuthors) {
         selectFollowedCreators(settings.followedCreators, filters.followedSources.toSet(), filters.followedAuthors.toSet())
