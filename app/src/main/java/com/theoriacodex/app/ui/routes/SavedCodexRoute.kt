@@ -55,8 +55,8 @@ import com.theoriacodex.app.codex.newFirst
 import com.theoriacodex.app.ui.components.newPostsLabel
 import com.theoriacodex.app.ui.rememberSavedNewPosts
 import com.theoriacodex.app.ui.ReportLaunchContent
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.followedUnitCount
-import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.codex.savedCollectionFilters
 import com.theoriacodex.app.codex.savedCodexChildren
 import com.theoriacodex.app.codex.visibility
@@ -109,7 +109,7 @@ internal fun SavedCodexRoute(
     val settings = browsingMetadataOwner(data).state.collectAsStateWithLifecycle().value?.settings ?: return
     val searches = rememberRetained("saved-searches") { data.savedSearches.observeSavedSearches() }.value ?: return
     val profileId = settings.activeRecommendationProfile().profileId
-    val likesId = likesCodexIdForProfile(profileId)
+    val likesId = ProfileLibraryIds.likes(profileId)
     val likesCount = rememberRetained("likes:$profileId") { data.likesRepository.observeLikedPostIds(profileId) }.value?.size ?: return
     val counts = mapOf(likesId to likesCount, FOLLOWED_CODEX_ID to settings.followedUnitCount(), SAVED_SEARCHES_CODEX_ID to searches.size)
     val news = rememberSavedNewPosts(data)
