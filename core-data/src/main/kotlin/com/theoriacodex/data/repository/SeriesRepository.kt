@@ -135,6 +135,8 @@ interface SeriesRepository {
 
     suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode)
 
+    suspend fun setPageLayout(id: SeriesId, layout: PageLayout)
+
     suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean)
 
     suspend fun setPreferredGroup(id: SeriesId, group: String?)

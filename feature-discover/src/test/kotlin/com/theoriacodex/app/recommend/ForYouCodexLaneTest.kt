@@ -29,7 +29,9 @@ class ForYouCodexLaneTest {
     private val profile = AppSettings().activeProfileId
     private val codexLaneId = "codex:fox:${DECK_SOURCE.id}:x"
 
-    @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    private val main = UnconfinedTestDispatcher()
+
+    @Before fun setUp() = Dispatchers.setMain(main)
 
     private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -161,6 +163,40 @@ class ForYouCodexLaneTest {
         lanes.release("x")
 
         assertEquals("x", owner.posts.first().lane())
+    }
+
+    @Test fun `the first cards wait for the launched Codex lane's picture checks (ADR 0249)`() {
+        val pictures = FakePictureTags().apply { held = CompletableDeferred() }
+        val owner = tagged(pictures)
+        assertTrue(owner.posts.isEmpty())
+        assertTrue(owner.levels.value.last().feed.value.loadingMore)
+
+        pictures.release()
+
+        assertEquals("x", owner.posts.first().lane())
+    }
+
+    @Test fun `Codex lanes whose pictures cannot be looked at do not hold the deck back (ADR 0249)`() {
+        val owner = tagged(FakePictureTags().apply { blind = true }, tags = listOf("x", "y"))
+
+        assertEquals(listOf(RICH), owner.posts.lanes().distinct())
+    }
+
+    @Test fun `a Codex lane's slow picture checks hold the first cards for a few seconds at most (ADR 0249)`() {
+        val owner = tagged(FakePictureTags().apply { held = CompletableDeferred() }, tags = listOf("x", "y"))
+        main.scheduler.advanceTimeBy(CODEX_HOLD_MS - 1)
+        assertTrue(owner.posts.isEmpty())
+
+        main.scheduler.advanceTimeBy(2)
+
+        assertEquals(listOf(RICH), owner.posts.lanes().distinct())
+    }
+
+    private fun tagged(pictures: FakePictureTags, tags: List<String> = listOf("x")): ForYouDeckViewModel {
+        val seed = CodexLaneSeed(profile, "fox", "Foxes", tags.map { CodexLaneTag(DECK_SOURCE, it) })
+        val rich = FakeForYouEngine(listOf(RICH)).apply { pendingSeed = seed }
+        return ForYouDeckViewModel(RememberingEngine(rich), deckWiring(writeScope, trails, pictures = pictures))
+            .also { it.synchronize(deckEnvironment(hiding("hidden"))) }
     }
 
     @Test fun `a Codex lane that fails to open does not hold the deck back`() {

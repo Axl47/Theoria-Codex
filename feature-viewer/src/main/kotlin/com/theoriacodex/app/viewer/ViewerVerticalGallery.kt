@@ -150,7 +150,9 @@ internal fun ViewerVerticalGallery(
         onDispose { if (screen.verticalGalleries[post.id] === gallery) screen.verticalGalleries.remove(post.id) }
     }
     val fallbackShape = remember(post.id) { viewerAspectRatio(post) ?: DEFAULT_PAGE_SHAPE }
-    val shapes = remember(post.id, pageState.hasPendingGalleryMedia()) { VerticalPageShapes(fallbackShape) }
+    val shapes = remember(post.id, pageState.hasPendingGalleryMedia()) {
+        VerticalPageShapes(fallbackShape).apply { declared(pages.map { it.ref }) }
+    }
     VerticalPageSizes(post, pages, pageState.targetMediaIndex, shapes)
     VerticalGalleryEffects(post, pageState, gallery, isCurrentPost, frame.uiState.series is ViewerSeries.Reading, shapes::known, screen, host)
     val session = frame.uiState.session

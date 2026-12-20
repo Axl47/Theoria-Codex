@@ -135,6 +135,7 @@ private class ViewerLoadControl : DefaultLoadControl(
 class VideoPlaybackInfrastructure(
     context: Context,
     httpClient: OkHttpClient = OkHttpClient(),
+    private val rateLimited: (url: String) -> Boolean = { false },
 ) {
     val feedPositionHandoff = FeedVideoPositionHandoff()
     private val appContext = context.applicationContext
@@ -168,6 +169,8 @@ class VideoPlaybackInfrastructure(
     init {
         FeedVideoLookahead(transfers, MediaAdmission.shared, feedLoad.idle)
     }
+
+    fun isRateLimited(url: String): Boolean = rateLimited(url)
 
     internal fun onViewerStreamAcquired() {
         transfers.viewer(playing = true)

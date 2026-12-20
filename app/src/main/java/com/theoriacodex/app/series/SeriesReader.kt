@@ -22,6 +22,7 @@ import com.theoriacodex.data.repository.resumePositionMs
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -91,7 +92,8 @@ internal class SeriesReader(private val series: SeriesDependencies) {
                     entry.resumePageOffset()?.let { postId(entry) to ViewerPageFraction(entry.resumePageIndex(), it) }
                 }.toMap() - setOfNotNull(picked)
                 ViewerSession(
-                    posts, context, initialMediaIndices = resume, series = ViewerSeries.Reading(stored.readingModeOrGuess(), fractions, viewerChapters(id.source, entries, listed)),
+                    posts, context, initialMediaIndices = resume,
+                    series = ViewerSeries.Reading(stored.readingModeOrGuess(), fractions, viewerChapters(id.source, entries, listed), stored.pageLayout ?: PageLayout.SINGLE),
                     stripMarks = marks,
                 )
             }
@@ -192,6 +194,10 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         seriesIdOf(session.context.queryHash)?.let { series.repository.setReadingMode(it, mode) }
     }
 
+    suspend fun setPageLayout(session: ViewerSession, layout: PageLayout) {
+        seriesIdOf(session.context.queryHash)?.let { series.repository.setPageLayout(it, layout) }
+    }
+
     fun stripMarks(session: ViewerSession): Flow<Map<PostId, ViewerStripMark>> {
         if (session.series !is ViewerSeries.Reading) return emptyFlow()
         val id = seriesIdOf(session.context.queryHash) ?: return emptyFlow()
@@ -205,6 +211,11 @@ internal class SeriesReader(private val series: SeriesDependencies) {
     fun readingMode(session: ViewerSession): Flow<GalleryReadingMode> {
         val id = seriesIdOf(session.context.queryHash) ?: return emptyFlow()
         return series.repository.observeSeries(id).mapNotNull { it?.readingModeOrGuess() }
+    }
+
+    fun pageLayout(session: ViewerSession): Flow<PageLayout> {
+        val id = seriesIdOf(session.context.queryHash) ?: return emptyFlow()
+        return series.repository.observeSeries(id).mapNotNull { row -> row?.let { it.pageLayout ?: PageLayout.SINGLE } }
     }
 
     private fun failureKinds(error: Throwable): String = generateSequence(error) { it.cause }.take(MAX_CAUSES).joinToString(" < ") { cause ->

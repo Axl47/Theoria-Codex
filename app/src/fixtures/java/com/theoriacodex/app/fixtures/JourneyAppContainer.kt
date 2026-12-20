@@ -116,7 +116,9 @@ class JourneyAppContainer(
     val database = TheoriaRoomDatabase.create(appContext, storageDirectory.resolve("journey.db").absolutePath)
     private val profileWriteGuard = ProfileLibraryWriteGuard()
     val content = RoomCodexLikesRepository(database, writeGuard = profileWriteGuard)
-    private val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val storeWork = CountingDispatcher(Dispatchers.IO)
+    val storesIdle: Boolean get() = storeWork.idle
+    private val storeScope = CoroutineScope(SupervisorJob() + storeWork)
     val settings = DataStoreSettingsRepository(storageDirectory, storeScope, profileWriteGuard = profileWriteGuard)
     private val restore = DataStoreUiRestoreRepository(storageDirectory, storeScope)
     private val statistics = DataStoreStatisticsRepository(

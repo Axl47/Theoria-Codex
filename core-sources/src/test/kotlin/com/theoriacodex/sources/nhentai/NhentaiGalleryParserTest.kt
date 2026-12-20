@@ -41,6 +41,17 @@ class NhentaiGalleryParserTest {
         assertEquals(250 to 353, gallerySize(thumbnailSized))
     }
 
+    @Test
+    fun `each page carries its own size, and a page without one has none (ADR 0345)`() {
+        val json = """
+            {"id":1,"media_id":"9","pages":[{"number":1,"path":"galleries/9/1.webp","width":800,"height":1200},
+             {"number":2,"path":"galleries/9/2.webp","w":800,"h":5000},{"number":3,"path":"galleries/9/3.webp"}]}
+        """
+        val pages = requireNotNull(parseNhentaiGallery(Json.parseToJsonElement(json).jsonObject)).media
+
+        assertEquals(listOf(800 to 1200, 800 to 5000, null to null), pages.map { it.width to it.height })
+    }
+
     private fun gallerySize(json: String): Pair<Int?, Int?> {
         val post = requireNotNull(parseNhentaiGallery(Json.parseToJsonElement(json).jsonObject))
         return post.width to post.height

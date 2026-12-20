@@ -75,6 +75,10 @@ class StreamedViewerGif internal constructor(
     @Volatile
     private var fileComplete = false
 
+    @Volatile
+    internal var indexRefused = false
+        private set
+
     val partial: Boolean get() = published.value?.complete != true && !fileComplete
 
     private var releasedUntilMs = Long.MAX_VALUE
@@ -99,6 +103,9 @@ class StreamedViewerGif internal constructor(
             }
         } catch (_: SpoolRestartedException) {
             return
+        } catch (failure: GifDecodeException) {
+            indexRefused = true
+            throw failure
         }
         if (frames.frameCount == 0) return
         val progress = GifMotionProgress(frames.durationMs, frames.frameCount, frames.indexedBytes, view.totalLength, rate.bytesPerSecond, frames.complete)

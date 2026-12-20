@@ -28,17 +28,17 @@ import org.robolectric.annotation.Config
 class InStreamSubtitleDelayTest {
     @Test
     fun `subtitles start a segment before the delay behind or ahead of playback but never across an HLS discontinuity (ADR 0224)`() {
-        assertEquals(7_000_000L, subtitleStartUs(10_000_000L, 3_000_000L, VodPlaylist(0L, emptyList())))
-        assertEquals(16_000_000L, subtitleStartUs(10_000_000L, -6_000_000L, VodPlaylist(0L, emptyList())))
-        assertEquals(0L, subtitleStartUs(1_000_000L, 3_000_000L, VodPlaylist(0L, emptyList())))
-        assertEquals(5_000_000L, subtitleStartUs(10_000_000L, 3_000_000L, VodPlaylist(2_000_000L, emptyList())))
-        assertEquals(8_000_000L, subtitleStartUs(10_000_000L, 0L, VodPlaylist(2_000_000L, emptyList())))
-        assertEquals(11_000_000L, subtitleStartUs(11_000_000L, 3_000_000L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
-        assertEquals(13_000_000L, subtitleStartUs(13_000_000L, 3_000_000L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
-        assertEquals(12_000_000L, subtitleStartUs(15_000_000L, 3_000_000L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
-        assertEquals(13_000_000L, subtitleStartUs(15_000_000L, 4_000_000L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
-        assertEquals(11_000_000L, subtitleStartUs(11_000_000L, 0L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
-        assertEquals(9_000_000L, subtitleStartUs(8_000_000L, -3_000_000L, VodPlaylist(2_000_000L, listOf(10_000_000L))))
+        assertEquals(7_000_000L, subtitleStartUs(10_000_000L, 3_000_000L, VodSegments(0L, emptyList())))
+        assertEquals(16_000_000L, subtitleStartUs(10_000_000L, -6_000_000L, VodSegments(0L, emptyList())))
+        assertEquals(0L, subtitleStartUs(1_000_000L, 3_000_000L, VodSegments(0L, emptyList())))
+        assertEquals(5_000_000L, subtitleStartUs(10_000_000L, 3_000_000L, VodSegments(2_000_000L, emptyList())))
+        assertEquals(8_000_000L, subtitleStartUs(10_000_000L, 0L, VodSegments(2_000_000L, emptyList())))
+        assertEquals(11_000_000L, subtitleStartUs(11_000_000L, 3_000_000L, VodSegments(2_000_000L, listOf(10_000_000L))))
+        assertEquals(13_000_000L, subtitleStartUs(13_000_000L, 3_000_000L, VodSegments(2_000_000L, listOf(10_000_000L))))
+        assertEquals(12_000_000L, subtitleStartUs(15_000_000L, 3_000_000L, VodSegments(2_000_000L, listOf(10_000_000L))))
+        assertEquals(13_000_000L, subtitleStartUs(15_000_000L, 4_000_000L, VodSegments(2_000_000L, listOf(10_000_000L))))
+        assertEquals(11_000_000L, subtitleStartUs(11_000_000L, 0L, VodSegments(2_000_000L, listOf(10_000_000L))))
+        assertEquals(9_000_000L, subtitleStartUs(8_000_000L, -3_000_000L, VodSegments(2_000_000L, listOf(10_000_000L))))
         assertEquals(10_000_000L, subtitleStartUs(10_000_000L, 3_000_000L, null))
     }
 
@@ -201,7 +201,7 @@ class InStreamSubtitleDelayTest {
 
     private companion object {
         const val SEEDS = 40
-        val PLAYLIST = VodPlaylist(2_000_000L, emptyList())
+        val PLAYLIST = VodSegments(2_000_000L, emptyList())
         const val STEPS = 200
         const val SLOTS = 3
         const val TEXT_SLOT = 2

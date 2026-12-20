@@ -5,6 +5,7 @@ import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.newViewerPosts
 import com.theoriacodex.app.viewer.viewerOverviewAvailable
+import com.theoriacodex.app.viewer.viewerPageLocation
 import com.theoriacodex.app.media.isAnimatedImageMediaRef
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isPixivUgoiraMedia
@@ -81,12 +82,11 @@ fun Post.toViewerPageState(
 
 fun ImageRef.toViewerMediaState(post: Post, mediaIndex: Int): ViewerMediaState {
     val kind = viewerMediaKind(post, this)
-    val location = bestViewerLocation()
     return ViewerMediaState(
         key = ViewerMediaKey(postId = post.id, mediaIndex = mediaIndex),
         ref = copy(progressiveUrls = progressiveUrls.toList()),
         kind = kind,
-        displayLocation = location,
+        displayLocation = viewerPageLocation(post, this, kind),
     )
 }
 
@@ -701,13 +701,6 @@ private fun overviewFor(
 ): ViewerOverviewState {
     val available = viewerOverviewAvailable(page, series)
     return ViewerOverviewState(visible = visible && available, available = available)
-}
-
-private fun ImageRef.bestViewerLocation(): String? {
-    return localPath?.takeIf(String::isNotBlank)
-        ?: progressiveUrls.firstOrNull(String::isNotBlank)
-        ?: url?.takeIf(String::isNotBlank)
-        ?: fallbackUrls.firstOrNull(String::isNotBlank)
 }
 
 private fun ImageRef.isWebP(): Boolean {

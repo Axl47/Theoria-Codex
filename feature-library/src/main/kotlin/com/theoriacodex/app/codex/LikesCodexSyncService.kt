@@ -61,7 +61,7 @@ class LikesCodexSyncService constructor(
         post: Post,
         trainingTags: List<String>,
     ): LikeToggleOutcome {
-        val systemCodexId = likesCodexIdForProfile(profile.profileId)
+        val systemCodexId = ProfileLibraryIds.likes(profile.profileId)
         val automaticCodexIds = codexRepository.observeCodices().first()
             .asSequence()
             .filter { codex ->
@@ -83,21 +83,17 @@ class LikesCodexSyncService constructor(
     suspend fun clearProfile(profileId: String): ClearedLikesSnapshot? =
         transactions.clearLikesAndLikedMemberships(
             profileId = profileId,
-            systemCodexId = likesCodexIdForProfile(profileId),
+            systemCodexId = ProfileLibraryIds.likes(profileId),
         ).undo
 
     suspend fun restoreClearedLikes(snapshot: ClearedLikesSnapshot) = transactions.restoreClearedLikes(snapshot)
 
     suspend fun ensureProfileCodex(profile: RecommendationProfile): String {
-        val codexId = likesCodexIdForProfile(profile.profileId)
+        val codexId = ProfileLibraryIds.likes(profile.profileId)
         val recorded = codexRepository.observeCodex(codexId).first()?.name?.let(ProfileLibraryIds::profileNameFromLikes)
         if (profile.hasItsDefaultName() && recorded != null) return codexId
         return codexRepository.ensureCodex(codexId, ProfileLibraryIds.likesName(profile.name)).codexId
     }
-}
-
-fun likesCodexIdForProfile(profileId: String): String {
-    return ProfileLibraryIds.likes(profileId)
 }
 
 fun profileScopedCodexId(

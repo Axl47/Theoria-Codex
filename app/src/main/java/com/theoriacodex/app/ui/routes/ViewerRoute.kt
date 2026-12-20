@@ -312,6 +312,7 @@ private fun rememberViewerScreenHost(
         },
         onOpenCreatorFallback = callbacks.onOpenCreatorFallback,
         onGalleryReadingModeSelected = callbacks.onGalleryReadingModeSelected,
+        onPageLayoutSelected = callbacks.onPageLayoutSelected,
         onRequestMediaRecovery = object : ViewerMediaRecoveryRequest {
             override fun ask(post: Post, failedMedia: ImageRef) {
                 routeScope.launch { recoverAndApplyMedia(viewerOwner, post, failedMedia, latestEffectCallbacks.value) }
