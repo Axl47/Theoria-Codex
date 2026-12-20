@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -208,14 +209,12 @@ internal class SeriesReader(private val series: SeriesDependencies) {
         }
     }
 
-    fun readingMode(session: ViewerSession): Flow<GalleryReadingMode> {
-        val id = seriesIdOf(session.context.queryHash) ?: return emptyFlow()
-        return series.repository.observeSeries(id).mapNotNull { it?.readingModeOrGuess() }
-    }
-
-    fun pageLayout(session: ViewerSession): Flow<PageLayout> {
-        val id = seriesIdOf(session.context.queryHash) ?: return emptyFlow()
-        return series.repository.observeSeries(id).mapNotNull { row -> row?.let { it.pageLayout ?: PageLayout.SINGLE } }
+    fun choices(session: ViewerSession): Flow<SeriesChoices> {
+        val seed = session.seriesChoices() ?: return emptyFlow()
+        val id = seriesIdOf(session.context.queryHash) ?: return flowOf(seed)
+        return series.repository.observeSeries(id)
+            .mapNotNull { row -> row?.let { seed.copy(mode = it.readingModeOrGuess(), layout = it.pageLayout ?: PageLayout.SINGLE) } }
+            .onStart { emit(seed) }
     }
 
     private fun failureKinds(error: Throwable): String = generateSequence(error) { it.cause }.take(MAX_CAUSES).joinToString(" < ") { cause ->

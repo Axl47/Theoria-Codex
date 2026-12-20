@@ -29,6 +29,19 @@ class CardMarksInvariantTest {
     }
 
     @Test
+    fun `a card whose file was seen as another post known elsewhere is not new, and its own mark stays (ADR 0248)`() {
+        val card = repositoryTestPost("card")
+        val elsewhere = repositoryTestPost("elsewhere", source = SourceKey.DANBOORU)
+        val news = setOf(card.id.markKey())
+        val cards = CardMarks(emptyMap(), news, setOf(elsewhere.id.markKey()), mapOf(card.id to setOf(elsewhere.id)))
+
+        assertTrue(cards.tracked(card.id))
+        assertFalse(cards.isNew(card.id))
+        assertEquals(0, cards.newCount(listOf(card.id)))
+        assertTrue(CardMarks(emptyMap(), news, emptySet(), mapOf(card.id to setOf(elsewhere.id))).isNew(card.id))
+    }
+
+    @Test
     fun `one new card per file with a new copy and none seen, and clearing a card clears every copy (ADR 0248)`() {
         repeat(400) { seed ->
             val random = Random(seed)
