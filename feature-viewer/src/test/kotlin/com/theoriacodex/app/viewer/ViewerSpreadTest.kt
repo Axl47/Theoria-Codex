@@ -198,11 +198,12 @@ class ViewerSpreadTest {
     }
 
     @Test
-    fun `a gallery outside a series offers no page layout yet (ADR 0328)`() {
+    fun `a gallery outside a series offers the page layout too (ADR 0328)`() {
         show(widths = listOf(40, 40), layout = PageLayout.SINGLE)
         compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
-        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Two pages").assertDoesNotExist()
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Two pages").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").performClick()
+        compose.runOnIdle { assertEquals(listOf(PageLayout.SPREAD), chosen) }
     }
 
     @Test
@@ -230,6 +231,14 @@ class ViewerSpreadTest {
         show(widths = listOf(40, 40), layout = PageLayout.SPREAD, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
         assertShown(selected = 0, label = "1 / 2")
         compose.onNodeWithContentDescription("spreads, page 2").assertDoesNotExist()
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a gallery with no two images side by side offers no page layout (ADR 0328)`() {
+        show(widths = listOf(40, 40, 40), layout = PageLayout.SINGLE, videos = setOf(1))
         compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Two pages").assertDoesNotExist()
@@ -265,12 +274,13 @@ class ViewerSpreadTest {
 
     private fun show(
         widths: List<Int>, layout: PageLayout, mode: GalleryReadingMode = GalleryReadingMode.LEFT_TO_RIGHT, series: ViewerSeries? = null,
+        videos: Set<Int> = emptySet(),
     ) {
         val folder = ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
         val pages = widths.mapIndexed { index, width ->
             val file = File(folder, "spread-$index-$width.png")
             file.outputStream().use { Bitmap.createBitmap(width, 60, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
-            ImageRef(null, file.path, "image/png")
+            ImageRef(null, file.path, if (index in videos) "video/mp4" else "image/png")
         }
         val post = Post(
             id = id, preview = pages.first(), full = pages.first(), pageUrl = null, width = 40, height = 60,

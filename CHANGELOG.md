@@ -4,6 +4,7 @@
 
 ### Added
 
+- Reading a series or gallery in landscape can show two pages side by side: pick Two pages, or Cover alone to start the pairs at page two, in the page overview. Wide and moving pages stay on their own.
 - Reading a series in landscape can show two pages side by side: pick Two pages, or Cover alone to start the pairs at page two, in the page overview. Wide and moving pages stay on their own.
 - Library's Followed and Searches shelves open on the posts they showed last time, while new posts load. Once loaded, the new posts replace them. If you have already scrolled the row, the posts you were looking at stay in place and the new ones come after them.
 - A page between chapters names the one you finished and the next one, says when chapter numbers are missing between them, and says when there is no next chapter.
