@@ -87,8 +87,8 @@ compare and describe saved pictures.
 
 ### For You Mix
 
-- A Mix takes lanes in turn across sources, at most six awake. `hidesSeed` is the one rule for which lanes a hidden tag
-  hides. [0133](../adr/0133-for-you-lanes-and-deals.md)
+- A Mix takes lanes in turn across sources, at most six awake, then one for the most-kept faded interest the user has
+  not sent away. `hidesSeed` rules hidden tags. [0133](../adr/0133-for-you-lanes-and-deals.md) [0348](../adr/0348-for-you-rediscovers-one-faded-interest.md)
 - Dealing is a deterministic weighted round-robin, and a short deal is owed to the next cards that arrive.
   [0070](../adr/0070-for-you-deck-steering.md) [0133](../adr/0133-for-you-lanes-and-deals.md)
 - Steering lives in memory and follows this session's swipes only. Show less is the one lasting weight: per profile,
@@ -225,7 +225,7 @@ compare and describe saved pictures.
   `launchDetails`, `newSinceVisitBoundary`, `CreatorProfileCoordinator`, `SOURCE_TIMEOUT_MS`,
   `FollowedCreatorsSheet`, `LinkedProfilesSheet`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/recommend/`: `TagAffinityInputs`, `TagAffinityInputs.agedTo`,
-  `SharedTagAffinity`, `shareTagAffinityInputs`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`,
+  `SharedTagAffinity`, `shareTagAffinityInputs`, `ForYouInterests.prepare`, `ForYouInterestPicker.pick`, `ForYouInterestPicker.faded`,
   `nextBatch`, `DeckSteering.after`, `trainingTagsFor`, `recencyWeight`, `codexLaneSeed`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/creator/`, `triage/TriageRules.kt`, `media/PerceptualHash.kt`:
   `loadMergedCreatorPage`, `CreatorUiState`, `creatorQueryHash`, `hiddenBy`, `needsPictureCheck`, `hideCandidates`,

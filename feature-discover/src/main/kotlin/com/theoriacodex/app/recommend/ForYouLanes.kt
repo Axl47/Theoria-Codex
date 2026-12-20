@@ -41,11 +41,16 @@ internal class ForYouLanesLoader(
         val codex = codexLanes(request.codex, sources, hidden, request)
         val owned = codex.mapTo(mutableSetOf()) { it.queryKey() }
         val free = { seed: LaneSeed -> LaneKey(seed.source, seed.tags.mapTo(mutableSetOf(), ::normalizeMatchToken)) !in owned }
-        val (dozing, interests) = interestSeeds(sources, profile, hidden, request.snoozed).filter(free).partition(asleep)
+        val sentAway = request.snoozed + request.showLess
+        val turnedDown = { seed: LaneSeed -> hidden(seed.source, seed.tags) || seed.tags.matchesDial(seed.source, sentAway) }
+        val (seeds, faded) = interestSeeds(sources, profile, hidden, request.snoozed, turnedDown)
+        val (dozing, interests) = seeds.filter(free).partition(asleep)
         val (dozingTrend, trending) =
             if (interests.isEmpty()) trendingSeeds(sources, hidden, asleep).filter(free).partition(asleep) else Pair(emptyList(), emptyList())
         val awake = interests.ifEmpty { trending }.inTurnBySource().take(LANE_LIMIT)
-        codex + (awake + dozing + dozingTrend).distinct().map { (source, tags) -> lane(source, tags, request) }
+        val rediscovered = faded.filter(free).filterNot(awake::contains).take(1)
+            .filter { (source, tags) -> counts.fetch(source, tags)[tags.single()] != 0 }
+        codex + (awake + rediscovered + dozing + dozingTrend).distinct().map { (source, tags) -> lane(source, tags, request) }
     }
 
     private suspend fun codexLanes(
@@ -66,13 +71,15 @@ internal class ForYouLanesLoader(
         profile: String,
         hidden: (SourceKey, List<String>) -> Boolean,
         snoozed: Set<ForYouLaneDialKey>,
-    ): List<LaneSeed> {
+        turnedDown: (LaneSeed) -> Boolean,
+    ): Pair<List<LaneSeed>, List<LaneSeed>> {
         val affinity = tagAffinity(profile).agedTo(clock())
-        if (affinity.liked.isEmpty() && affinity.keptBySource.isEmpty() && affinity.explicit.isEmpty()) return emptyList()
+        if (affinity.liked.isEmpty() && affinity.keptBySource.isEmpty() && affinity.explicit.isEmpty()) return Pair(emptyList(), emptyList())
         val training = crossSourceTraining(affinity.liked, store)
-        return sources.mapConcurrent { source ->
-            availableInterests(source, training, affinity, snoozed).map { LaneSeed(source, it.tags) }
-        }.flatten().filterNot { hidden(it.source, it.tags) }
+        val picks = sources.mapConcurrent { source -> availableInterests(source, training, affinity, snoozed, turnedDown) }
+        val seeds = picks.flatMap { it.first }.filterNot { hidden(it.source, it.tags) }
+        val faded = picks.mapNotNull { it.second }.sortedByDescending { it.second }.map { it.first }
+        return Pair(seeds, faded)
     }
 
     private suspend fun availableInterests(
@@ -80,7 +87,8 @@ internal class ForYouLanesLoader(
         training: CrossSourceTraining,
         affinity: TagAffinityInputs,
         snoozed: Set<ForYouLaneDialKey>,
-    ): List<ForYouInterest> {
+        turnedDown: (LaneSeed) -> Boolean,
+    ): Pair<List<LaneSeed>, Pair<LaneSeed, Double>?> {
         val documents = training.documentsFor(source)
         val translate = { tag: String, into: SourceKey -> training.translate(tag, source, into) }
         val affinity = affinity.respellChosen { training.spellSaved(it, source) }
@@ -96,11 +104,14 @@ internal class ForYouLanesLoader(
             val providerCounts = counts.fetch(source, awake.flatMap { it.tags })
             val missing = awake.flatMap { it.tags }.filterTo(mutableSetOf()) { providerCounts[it] == 0 }
             if ((missing.isEmpty() && asleep.isEmpty()) || round == AVAILABILITY_ROUNDS) {
-                return awake.filter { it.tags.none(missing::contains) } + dozing.distinctBy { it.tags }
+                val picked = awake.filter { it.tags.none(missing::contains) } + dozing.distinctBy { it.tags }
+                val taken = unavailable + missing + picked.flatMap { it.tags }
+                val faded = picker.faded({ it in taken || turnedDown(LaneSeed(source, listOf(it))) }, random())
+                return Pair(picked.map { LaneSeed(source, it.tags) }, faded?.let { LaneSeed(source, listOf(it.tag)) to it.strength })
             }
             unavailable += missing + asleep.flatMap { it.tags }.filter { listOf(it).matchesDial(source, snoozed) }
         }
-        return emptyList()
+        return Pair(emptyList(), null)
     }
 
     private suspend fun trendingSeeds(

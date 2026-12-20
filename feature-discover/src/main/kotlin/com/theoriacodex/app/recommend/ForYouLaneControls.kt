@@ -43,6 +43,8 @@ internal class ForYouLaneControls(
 
     fun snoozed(): Set<ForYouLaneDialKey> = dials.snoozedOn(today())
 
+    fun showLess(): Set<ForYouLaneDialKey> = dials.showLess
+
     fun snooze(profileId: String, lane: ForYouLane) = write(profileId) { dials, today -> dials.copy(snoozed = dials.snoozed + (lane.anchor() to today)) }
 
     fun showLess(profileId: String, lane: ForYouLane) = write(profileId) { dials, _ -> dials.copy(showLess = dials.showLess + lane.anchor()) }
