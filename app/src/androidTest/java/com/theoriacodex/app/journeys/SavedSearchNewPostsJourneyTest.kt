@@ -211,6 +211,25 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         check(shows(fresh.id) != shows(copy.id)) { "Search shows a second card for the file" }
     }
 
+    @Test
+    fun aCreatorPageCardForTwoNewCopiesClearsBothOnceSeen() {
+        val (fresh, copy) = foldedPair()
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        openCreatorPage("journey:creator-copies")
+        waitFor("the creator page is open") { compose.onAllNodesWithText("Follow").fetchSemanticsNodes().isNotEmpty() }
+        waitFor("the creator page shows one card for the file") { shows(fresh.id) && !shows(copy.id) }
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }
+        val shown = uploads.drop(2).take(20).map { it.id.markKey() }
+        val copies = listOf(fresh, copy).map { it.id.markKey() }
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts {
+                it.copy(marks = mapOf(saved.id to NewPostMarks(shown, copies + shown, System.currentTimeMillis())))
+            }
+        }
+        waitFor("seeing the card on the creator page clears both copies") { io { newPosts().marks.getValue(saved.id).newPostIds.isEmpty() } }
+    }
+
     private suspend fun savedSearchUnread() =
         container.observeUnits().first().units.filter { it.kind == CheckUnitKind.SEARCH }.sumOf { it.unread }
 

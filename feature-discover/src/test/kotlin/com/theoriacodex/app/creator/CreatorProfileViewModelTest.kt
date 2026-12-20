@@ -86,6 +86,20 @@ class CreatorProfileViewModelTest {
     }
 
     @Test
+    fun `the Viewer reads which copies each creator card stands for, so viewing a card clears every copy (ADR 0248)`() = runTest {
+        val card = testPost(sourcePostId = "card").copy(contentHash = FILE)
+        val copy = testPost(sourcePostId = "copy").copy(contentHash = FILE)
+        val engine = FakeCreatorRouteEngine().apply { openResults = listOf(card, copy) }
+        val viewModel = CreatorProfileViewModel(engine, SavedStateHandle(), coroutineScope = this)
+
+        viewModel.onAction(CreatorAction.OpenCreator(creator(SourceKey.PIXIV, "artist")))
+        advanceUntilIdle()
+
+        assertEquals(listOf(card), viewModel.viewerFeed.results)
+        assertEquals(mapOf(card.id to setOf(copy.id)), viewModel.viewerFeed.copies)
+    }
+
+    @Test
     fun `opening a replacement creator owns new identity and saved inputs`() = runTest {
         val first = creator(SourceKey.PIXIV, "first")
         val replacement = creator(SourceKey.IWARA, "second")
@@ -396,4 +410,8 @@ class CreatorProfileViewModelTest {
 
     private fun savedCreator(creator: CreatorProfile): SavedStateHandle =
         SavedStateHandle(mapOf(CreatorProfileViewModel.KEY_CREATOR to ArrayList(encodeCreatorNavigationIdentity(creator))))
+
+    private companion object {
+        const val FILE = "0123456789abcdef0123456789abcdef"
+    }
 }
