@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.theoriacodex.app.post.FileMirrorIndex
-import com.theoriacodex.app.related.RelatedPostsLoader
 import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
 import com.theoriacodex.data.repository.CodexSortMode
@@ -103,11 +102,14 @@ class FollowedCodexViewModel(
     }
 
     companion object {
-        fun factory(registry: SourceAdapterRegistry, cacheRepository: CacheRepository, fileMirrors: FileMirrorIndex, keptPage: KeptShelfPage) =
-            viewModelFactory {
-                initializer {
-                    FollowedCodexViewModel(registry, cacheRepository, RelatedPostsLoader(registry, fileMirrors), fileMirrors, keptPage = keptPage)
-                }
-            }
+        fun factory(
+            registry: SourceAdapterRegistry,
+            cacheRepository: CacheRepository,
+            related: RelatedPostsLoading,
+            fileMirrors: FileMirrorIndex,
+            keptPage: KeptShelfPage,
+        ) = viewModelFactory {
+            initializer { FollowedCodexViewModel(registry, cacheRepository, related, fileMirrors, keptPage = keptPage) }
+        }
     }
 }

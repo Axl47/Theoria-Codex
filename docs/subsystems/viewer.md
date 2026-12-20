@@ -66,8 +66,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   direction-lock rules. [0168](../adr/0168-viewer-gesture-recognizer.md)
 - A release at 400 dp/s or more goes where it moves, a slower one commits past the commit fraction, and selection
   commits when the settle ends or a press catches it. [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md)
-- A vertical gallery selects only on scrolls the reader makes; the Viewer's own moves are instant.
-  [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md)
+- A vertical gallery selects only on scrolls the reader makes; the Viewer's own moves are instant; a page lays out at its file's
+  size once on the device. [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md) [0345](../adr/0345-vertical-pages-lay-out-at-their-files-size.md)
 - An edge tap turns only a still page of a series chapter or multi-page gallery read horizontally, along the swipe's
   path (`ViewerSwipeController.turn`); still means the last decoded rendition does not animate. [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
 - A paged chapter ends on one transition page the selection never enters; it records and prefetches nothing.
