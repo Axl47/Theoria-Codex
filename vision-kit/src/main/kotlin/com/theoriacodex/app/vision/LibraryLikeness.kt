@@ -60,11 +60,6 @@ class LibraryLikeness(
         trusted.sortedWith(COPIES_FIRST).map { it.copy }
     }
 
-    override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int): Map<String, List<Float>> =
-        withContext(dispatcher) {
-            PictureVector.of(embedding)?.let { codexScores(it, modelId, codexIds, perCodex) }.orEmpty()
-        }
-
     override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>> =
         withContext(dispatcher) {
             if (!ready.value || posts.isEmpty() || codexIds.isEmpty()) return@withContext emptyMap()

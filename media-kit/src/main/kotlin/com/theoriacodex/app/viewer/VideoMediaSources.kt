@@ -115,7 +115,7 @@ internal class StreamMediaSourceFactory(
     private val subtitleDelay: SubtitleDelayClock? = null,
 ) : MediaSource.Factory {
     private var drmSessionManagerProvider: DrmSessionManagerProvider? = null
-    private var loadErrorHandlingPolicy: LoadErrorHandlingPolicy? = null
+    private var loadErrorHandlingPolicy: LoadErrorHandlingPolicy = StopsAtRateLimit()
 
     private val dashSources by lazy(LazyThreadSafetyMode.NONE) {
         DashMediaSource.Factory(dataSourceFactory).apply { subtitleDelay?.let { setCompositeSequenceableLoaderFactory(SubtitleTimeLoaders(it)) } }
@@ -146,7 +146,7 @@ internal class StreamMediaSourceFactory(
                     .setMimeType(subtitleMimeType(track.url) ?: MimeTypes.TEXT_UNKNOWN)
                     .setLabel(track.label)
                     .build()
-                subtitleSources.apply { loadErrorHandlingPolicy?.let(::setLoadErrorHandlingPolicy) }
+                subtitleSources.apply { setLoadErrorHandlingPolicy(loadErrorHandlingPolicy) }
                     .createMediaSource(subtitleConfiguration, C.TIME_UNSET)
             }.toTypedArray(),
         )
@@ -156,7 +156,7 @@ internal class StreamMediaSourceFactory(
         apply { drmSessionManagerProvider = provider }
 
     override fun setLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy): MediaSource.Factory =
-        apply { loadErrorHandlingPolicy = policy }
+        apply { loadErrorHandlingPolicy = StopsAtRateLimit(policy) }
 
     override fun getSupportedTypes(): IntArray = intArrayOf(C.CONTENT_TYPE_HLS, C.CONTENT_TYPE_DASH, C.CONTENT_TYPE_OTHER)
 
@@ -174,7 +174,7 @@ internal class StreamMediaSourceFactory(
             }
         }
         drmSessionManagerProvider?.let(factory::setDrmSessionManagerProvider)
-        loadErrorHandlingPolicy?.let(factory::setLoadErrorHandlingPolicy)
+        factory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
         val source = factory.createMediaSource(mediaItem)
         return if (type in SEGMENTED_STREAMS && subtitleDelay != null) InStreamSubtitleDelaySource(source, subtitleDelay) else source
     }

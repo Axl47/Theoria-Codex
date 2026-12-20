@@ -20,7 +20,7 @@ internal sealed interface ViewerRecoveryDecision {
 }
 
 internal sealed interface ViewerRecoveryEvent {
-    data class PlayerError(val errorCode: Int, val positionMs: Long = 0L) : ViewerRecoveryEvent
+    data class PlayerError(val errorCode: Int, val positionMs: Long = 0L, val rateLimited: Boolean = false) : ViewerRecoveryEvent
 
     data object NothingNew : ViewerRecoveryEvent
 }
@@ -120,7 +120,7 @@ internal class ViewerVideoRecovery(
         return when {
             isRetryableDecoderError(error.errorCode) && !retriedDecoder -> ViewerRecoveryDecision.RetryInPlace.also { retriedDecoder = true }
             attempts == null -> ViewerRecoveryDecision.Fail
-            error.errorCode.renewable() && (attempts.played || linksOld) && attempts.askSpentAtMs == null ->
+            error.errorCode.renewable() && !error.rateLimited && (attempts.played || linksOld) && attempts.askSpentAtMs == null ->
                 ViewerRecoveryDecision.AskForFreshLinks.also { attempts.askSpentAtMs = error.positionMs }
             else -> fallBack()
         }

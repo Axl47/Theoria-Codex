@@ -53,6 +53,7 @@ class ForYouPostActionsJourneyTest : AppJourneyFixture() {
         assertTrue(io { container.data.recentsRepository.observeSearches().first() }.isEmpty())
         compose.onNodeWithText("Dismiss").performClick()
         longPress(compose.onNodeWithTag(card))
+        waitFor("the hold menu reads the heart's like") { compose.onAllNodesWithText("Liked").fetchSemanticsNodes().isNotEmpty() }
         activate(compose.onNodeWithText("Save to Codex"))
         saveToCodex("FYP saved")
         waitFor("collection holds a saved post") { io { container.content.observeCodexItems(collection.codexId).first().isNotEmpty() } }

@@ -12,6 +12,10 @@ import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesPage
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.UnsupportedEntriesException
+import com.theoriacodex.domain.series.addressInSeason
+import com.theoriacodex.domain.series.inSeason
+import com.theoriacodex.domain.series.seasonAddress
+import com.theoriacodex.domain.series.seasonalAddress
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.FetchType
@@ -59,28 +63,31 @@ class AniyomiSeriesSource internal constructor(
         val anime = listedAnime[series.id.address]?.takeIf { it.initialized } ?: opened(series).first
         if (anime.fetch_type != FetchType.Seasons) return SeriesEntries(calls.calling { episodes(series, anime, season = null) }.listed())
         val seasons = calls.calling { source.getSeasonList(anime) }
-        if (seasons.any { it.fetch_type == FetchType.Seasons }) throw UnsupportedEntriesException(SEASONS_UNSUPPORTED)
         val labels = uniqueLabels(seasons.map { runCatching { it.title }.getOrDefault("") }) { "Season $it" }
         val failures = mutableListOf<Throwable>()
         val entries = seasons.zip(labels).sortedByDescending { it.first.season_number }.flatMap { (season, label) ->
             runCatchingExceptionsPreservingCancellation {
+                if (season.fetch_type == FetchType.Seasons) throw UnsupportedEntriesException(SEASONS_UNSUPPORTED)
                 calls.calling {
                     check(season.url.isNotBlank()) { "A season has no address" }
                     episodes(series, season, label)
                 }.listed()
             }.getOrElse { error ->
                 failures += error
-                val prefix = runCatching { season.url }.getOrNull()?.takeIf(String::isNotBlank)?.plus(SEASON_SEPARATOR) ?: return@getOrElse emptyList()
-                stored.filter { it.address.startsWith(prefix) }.map { it.copy(season = label) }
+                val address = runCatching { season.url }.getOrNull()?.takeIf(String::isNotBlank) ?: return@getOrElse emptyList()
+                stored.filter { it.seasonAddress == address }.map { it.copy(season = label) }
             }
         }
-        if (seasons.isNotEmpty() && failures.size == seasons.size) failures.mostUseful()?.let { throw it }
+        val turning = stored.isNotEmpty() && stored.none(SeriesEntry::inSeason)
+        if (seasons.isNotEmpty() && (failures.size == seasons.size || turning && failures.isNotEmpty())) {
+            failures.sortedBy { it is UnsupportedEntriesException }.mostUseful()?.let { throw it }
+        }
         return SeriesEntries(entries, partial = failures.isNotEmpty())
     }
 
     private suspend fun episodes(series: Series, anime: SAnime, season: String?): List<Pair<SEpisode, SeriesEntry>> =
         source.getEpisodeList(anime).map { episode ->
-            val address = season?.let { anime.url + SEASON_SEPARATOR + episode.url } ?: episode.url
+            val address = season?.let { seasonalAddress(anime.url, episode.url) } ?: episode.url
             episode to extensionEntry(series.title, address, episode.name, episode.episode_number, episode.scanlator, episode.date_upload).copy(season = season)
         }
 
@@ -93,7 +100,7 @@ class AniyomiSeriesSource internal constructor(
 
     override fun mediaUpdates(entry: SeriesEntry): Flow<EntryMedia> = calls.flowing {
         val episode = listedEpisodes[entry.address] ?: SEpisode.create().apply {
-            url = entry.address.substringAfter(SEASON_SEPARATOR)
+            url = entry.addressInSeason
             name = entry.name
             entry.number?.let { episode_number = it }
             scanlator = entry.translatorGroup
@@ -147,6 +154,5 @@ class AniyomiSeriesSource internal constructor(
 
     internal companion object {
         const val SEASONS_UNSUPPORTED = "Seasons aren't supported yet"
-        const val SEASON_SEPARATOR = "\n"
     }
 }

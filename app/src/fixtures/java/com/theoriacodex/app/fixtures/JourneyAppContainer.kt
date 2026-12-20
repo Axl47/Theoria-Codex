@@ -1,6 +1,7 @@
 package com.theoriacodex.app.fixtures
 
 import android.content.Context
+import com.theoriacodex.app.codex.KeptShelfPages
 import com.theoriacodex.app.codex.LikesCodexSyncService
 import com.theoriacodex.app.codex.transfer.CodexTransferService
 import com.theoriacodex.app.creator.CreatorProfileCoordinator
@@ -161,6 +162,7 @@ class JourneyAppContainer(
         visualSignatures = RoomVisualSignatureRepository(database),
         writeBehind = writeBehind,
         fileMirrors = fileMirrors,
+        keptShelves = KeptShelfPages.stored(storageDirectory) { !profileWriteGuard.isRetired(it) },
     )
     override val sources = SourceDependencies(
         accounts, auth, PixivPkceController(auth, accounts, InMemoryPixivPkceSessionStore()),

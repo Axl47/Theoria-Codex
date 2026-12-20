@@ -12,16 +12,21 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.Source
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 
 @Immutable
-class PostMenuActions(
+data class PostMenuActions(
     val openOriginalPost: (url: String) -> Unit = {},
     val openInBrowser: (url: String) -> Unit = {},
     val findOnOtherSites: (Post) -> (() -> Unit)? = { null },
@@ -39,6 +44,19 @@ class PostMenuActions(
 )
 
 val LocalPostMenuActions = staticCompositionLocalOf { PostMenuActions() }
+
+@Composable
+fun ProvidePostActions(
+    toggleLike: ((Post) -> Unit)? = null,
+    saveToCodex: ((Post) -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val app = LocalPostMenuActions.current
+    val like by rememberUpdatedState(toggleLike ?: app.toggleLike)
+    val save by rememberUpdatedState(saveToCodex ?: app.saveToCodex)
+    val screen = remember(app) { app.copy(toggleLike = { post -> like(post) }, saveToCodex = { post -> save(post) }) }
+    CompositionLocalProvider(LocalPostMenuActions provides screen, content = content)
+}
 
 class PostMenuAction(val label: String, val icon: ImageVector, val run: () -> Unit)
 

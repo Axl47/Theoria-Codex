@@ -71,7 +71,7 @@ class OfflineCollectionJourneyTest : AppJourneyFixture() {
         }
         io {
             MediaCacheMaintenance(InstrumentationRegistry.getInstrumentation().targetContext, container.data.cacheRepository,
-                container.sources.pixivUgoiraClient).clear()
+                container.sources.pixivUgoiraClient, container.data.clearFirstPages).clear()
         }
         assertTrue(localPaths.all { File(it).isFile })
         coldGraphRelaunch()

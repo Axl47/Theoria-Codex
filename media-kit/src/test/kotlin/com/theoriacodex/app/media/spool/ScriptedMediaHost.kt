@@ -89,6 +89,8 @@ internal class ScriptedMediaHost(
 
     @Volatile var status: Int? = null
 
+    @Volatile var statusFor: (Request) -> Int? = { null }
+
     @Volatile var truncateAt: Int? = null
 
     @Volatile var ignoresCancel = false
@@ -127,7 +129,7 @@ internal class ScriptedMediaHost(
         val redirected = redirect(request, rangeIndex)
         val answered = redirected?.let { request.newBuilder().url(it.url).build() } ?: request
         val (published, tag) = synchronized(this) { bytes to etag }
-        status?.let { code -> return response(answered, call, code, ByteArray(0), Pacing(), tag = tag) }
+        (statusFor(request) ?: status)?.let { code -> return response(answered, call, code, ByteArray(0), Pacing(), tag = tag) }
         val stall = synchronized(this) { (stalls > 0).also { if (it) stalls-- } }
         val pacing = if (stall) Pacing(stallAt = stallAfter, readTimeoutMs = readTimeoutMs) else Pacing()
         val range = request.header("Range")?.removePrefix("bytes=")?.split('-')?.map(String::toInt)

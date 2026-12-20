@@ -119,7 +119,7 @@ class WrappedRecapScreenTest {
         var shown by mutableStateOf(recap(coverage = WrappedCoverage.Since(LocalDate.of(2026, 11, 2))))
         compose.setContent {
             MaterialTheme {
-                val environment = rememberFeedCardEnvironment(null, emptySet(), emptyMap(), FeedDurations.NONE, null)
+                val environment = rememberFeedCardEnvironment(null, emptyMap(), FeedDurations.NONE, showCardLike = false)
                 WrappedRecapScreen(shown, environment, { _, _ -> }, {}, {}, onBack = {})
             }
         }
@@ -192,7 +192,7 @@ class WrappedRecapScreenTest {
     ) {
         compose.setContent {
             MaterialTheme {
-                val environment = rememberFeedCardEnvironment(null, emptySet(), emptyMap(), FeedDurations.NONE, null)
+                val environment = rememberFeedCardEnvironment(null, emptyMap(), FeedDurations.NONE, showCardLike = false)
                 WrappedRecapScreen(recap, environment, onOpenPosts, onOpenCreator, onCompareYear, onBack = {}, canOpenCreator = canOpenCreator)
             }
         }

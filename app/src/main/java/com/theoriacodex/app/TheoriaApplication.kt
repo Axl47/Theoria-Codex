@@ -14,7 +14,6 @@ import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import com.theoriacodex.app.network.AndroidBrowserCookieStore
 import com.theoriacodex.app.customsites.SiteCookieBridge
-import com.theoriacodex.app.customsites.SiteCookieBridgeOwner
 import com.theoriacodex.app.di.DefaultTheoriaAppContainer
 import com.theoriacodex.app.di.persistRateLimits
 import com.theoriacodex.app.di.StartupFeedPrefetch
@@ -63,13 +62,12 @@ class TheoriaApplication :
     TheoriaAppContainerOwner,
     AppHttpClientsOwner,
     VideoPlaybackInfrastructureOwner,
-    SiteCookieBridgeOwner,
     MediaNetworkOwner {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var readiness: ApplicationDataReadiness<TheoriaAppContainer>
     private var initializingContainer: DefaultTheoriaAppContainer? = null
 
-    override val siteCookieBridge = SiteCookieBridge(AndroidBrowserCookieStore)
+    val siteCookieBridge = SiteCookieBridge(AndroidBrowserCookieStore)
 
     private val networkMonitor = lazy { NetworkMonitor(this) }
 

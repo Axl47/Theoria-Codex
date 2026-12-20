@@ -8,7 +8,6 @@ import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.data.repository.InMemoryLikesRepository
 import com.theoriacodex.data.repository.InMemorySettingsRepository
 import com.theoriacodex.data.repository.InMemoryStatisticsRepository
-import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
 import com.theoriacodex.data.storage.CorruptionRecovery
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.credentials.UserApiKey
@@ -18,7 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 
 fun kotlinx.coroutines.test.TestScope.settingsOwner(
     settingsRepository: com.theoriacodex.data.repository.SettingsRepository = InMemorySettingsRepository(),
-    uiRestoreRepository: com.theoriacodex.data.repository.UiRestoreRepository = InMemoryUiRestoreRepository(),
     accounts: FakeSettingsAccountGateway = FakeSettingsAccountGateway(),
     recoveredStores: StateFlow<List<CorruptionRecovery>> = MutableStateFlow(emptyList()),
     availableSources: StateFlow<Set<SourceKey>> = MutableStateFlow(setOf(SourceKey.PIXIV)),
@@ -31,7 +29,6 @@ fun kotlinx.coroutines.test.TestScope.settingsOwner(
         dependencies = SettingsOwnerDependencies(
             settingsRepository = settingsRepository,
             cacheRepository = InMemoryCacheRepository(),
-            uiRestoreRepository = uiRestoreRepository,
             likesRepository = likesRepository,
             codexRepository = codexRepository,
             statisticsRepository = statisticsRepository,

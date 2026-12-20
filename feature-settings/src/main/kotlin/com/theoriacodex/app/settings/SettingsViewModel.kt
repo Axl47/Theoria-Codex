@@ -21,7 +21,7 @@ import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.StatisticsRepository
-import com.theoriacodex.data.repository.UiRestoreRepository
+import com.theoriacodex.data.repository.renameProfileAndLikes
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.data.storage.CorruptionRecovery
@@ -141,7 +141,6 @@ class DefaultSettingsProfileMutations(
 data class SettingsOwnerDependencies(
     val settingsRepository: SettingsRepository,
     val cacheRepository: CacheRepository,
-    val uiRestoreRepository: UiRestoreRepository,
     val likesRepository: LikesRepository,
     val codexRepository: CodexRepository,
     val statisticsRepository: StatisticsRepository,
@@ -273,7 +272,9 @@ class SettingsViewModel(
             }
             is SettingsAction.AddProfile -> addProfile(action.name)
             is SettingsAction.RenameProfile -> launchMutation {
-                dependencies.settingsRepository.renameRecommendationProfile(action.profileId, action.name)
+                profileMutationMutex.withLock {
+                    dependencies.settingsRepository.renameProfileAndLikes(dependencies.codexRepository, action.profileId, action.name)
+                }
             }
             is SettingsAction.RequestRemoveProfile -> updateState { copy(profileDeleteTargetId = action.profileId) }
             SettingsAction.DismissRemoveProfile -> updateState { copy(profileDeleteTargetId = null) }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 class ModelHolder<M : AutoCloseable>(
     private val scope: CoroutineScope,
     private val idleMs: Long = IDLE_MS,
+    private val onClose: () -> Unit = {},
     private val open: () -> M,
 ) {
     private val lock = Mutex()
@@ -64,9 +65,10 @@ class ModelHolder<M : AutoCloseable>(
     }
 
     private fun closeModel() {
-        val open = model ?: return
+        val open = model
         model = null
-        runCatching { open.close() }.onFailure { Diagnostics.report("vision", "A model could not be closed", it) }
+        open?.let { runCatching { it.close() }.onFailure { Diagnostics.report("vision", "A model could not be closed", it) } }
+        onClose()
     }
 
     private companion object {

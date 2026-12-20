@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolPolicy
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.heldHost
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
 import java.io.File
 import java.io.IOException
@@ -14,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
@@ -24,6 +28,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -332,15 +337,18 @@ class PixivUgoiraClientTest {
 
     @Test
     fun `a load that shows no frame by the deadline fails without caching (ADR 0112)`() = runIo {
-        var decodeStarted = false
-        val client = temporaryFolder.fixtureClient(timeoutMs = 300L, decode = { _, _, _, _ ->
-            decodeStarted = true
-            awaitCancellation()
-        })
+        val decodeStarted = CompletableDeferred<Unit>()
+        val client = temporaryFolder.fixtureClient(
+            decode = { _, _, _, _ ->
+                decodeStarted.complete(Unit)
+                awaitCancellation()
+            },
+            firstFrameDeadline = { decodeStarted.await() },
+        )
 
         val result = client.load("timeout", UgoiraSizeBucket.CARD)
 
-        assertTrue(decodeStarted)
+        assertTrue(decodeStarted.isCompleted)
         assertTrue(result.exceptionOrNull() is IOException)
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("timed out"))
         assertNull(client.cached("timeout", UgoiraSizeBucket.CARD))
@@ -349,11 +357,25 @@ class PixivUgoiraClientTest {
     @Test
     fun `frames already playing outlive the loading deadline and finish decoding (ADR 0112)`() = runIo {
         val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
-        val client = temporaryFolder.fixtureClient(timeoutMs = 300L, decode = { _, _, _, publish ->
-            publish(UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50)), listOf(50, 50)))
-            delay(900L)
-            UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50), UgoiraFrame(bitmap, 50)))
-        })
+        val deadlineStarted = CompletableDeferred<Unit>()
+        val firstShown = CompletableDeferred<Unit>()
+        val deadlinePassed = CompletableDeferred<Unit>()
+        val client = temporaryFolder.fixtureClient(
+            decode = { _, _, _, publish ->
+                deadlineStarted.await()
+                publish(UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50)), listOf(50, 50)))
+                firstShown.complete(Unit)
+                deadlinePassed.await()
+                UgoiraPlayback(listOf(UgoiraFrame(bitmap, 50), UgoiraFrame(bitmap, 50)))
+            },
+            firstFrameDeadline = {
+                deadlineStarted.complete(Unit)
+                withContext(NonCancellable) {
+                    firstShown.await()
+                    deadlinePassed.complete(Unit)
+                }
+            },
+        )
 
         val updates = client.observeLoad("slow", UgoiraSizeBucket.CARD).toList()
 
@@ -399,6 +421,23 @@ class PixivUgoiraClientTest {
 
         assertTrue(client.load("retry", UgoiraSizeBucket.CARD).isFailure)
         assertTrue(calls.get() > 1)
+    }
+
+    @Test
+    fun `a card whose frame list is held is refused once without a retry, then starts by itself once the hold lifts (ADR 0112)`() = runIo {
+        val outages = HostOutageTracker().apply { record("https://app-api.pixiv.net/", HostOutageKind.RATE_LIMITED, holdMs = 300) }
+        val asks = AtomicInteger()
+        val client = temporaryFolder.fixtureClient(outages = outages, metadataFetcher = { _, _ ->
+            asks.incrementAndGet()
+            outages.ensureNotRateLimited("https://app-api.pixiv.net/v1/ugoira/metadata")
+            fixtureMetadata(framesJson("0001.png"))
+        })
+
+        val results = client.observeLoad("held", UgoiraSizeBucket.CARD).toList()
+
+        assertEquals(listOf("app-api.pixiv.net", null), results.map { it.exceptionOrNull()?.heldHost })
+        assertTrue(results.last().getOrThrow().isComplete)
+        assertEquals(2, asks.get())
     }
 
     @Test
@@ -493,7 +532,7 @@ class PixivUgoiraClientTest {
     @Test
     fun `a moved archive is asked for again at its new address, and a gone one still fails (ADR 0112)`() = runIo {
         fun movedHost() = ScriptedMediaHost(frameZip("0001.png")).apply {
-            onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
+            statusFor = { request -> 404.takeIf { request.url.encodedPath == "/old.zip" } }
         }
         fun listedAt(zip: String) = fixtureMetadata(framesJson("0001.png"), "https://example.test/$zip.zip").body
         val fetches = AtomicInteger()
@@ -526,7 +565,7 @@ class PixivUgoiraClientTest {
         val random = kotlin.random.Random(1069)
         repeat(8) { round ->
             val host = ScriptedMediaHost(frameZip("0001.png")).apply {
-                onRequest = { request, _ -> status = if (request.url.encodedPath == "/old.zip") 404 else null }
+                statusFor = { request -> 404.takeIf { request.url.encodedPath == "/old.zip" } }
             }
             val cache = PixivUgoiraMetadataCache().apply {
                 put("raced", fixtureMetadata(framesJson("0001.png"), "https://example.test/old.zip").body)

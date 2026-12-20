@@ -15,7 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.theoriacodex.app.ui.components.TheoriaBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,7 +52,7 @@ internal fun CodexCleaningSheet(
     val comparisons = codexCleaningComparisons(target, codices)
     val selectedExisting = selected.intersect(comparisons.mapTo(mutableSetOf(), Codex::codexId))
     val removing = codexCleaningRemovalCount(selectedExisting, matches)
-    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = null) {
+    TheoriaBottomSheet(onDismissRequest = onDismiss, dragHandle = null) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

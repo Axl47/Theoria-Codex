@@ -100,8 +100,14 @@ fun postTagTerms(post: Post): List<SearchTerm> {
 
 private const val NO_SERIES_PLACEHOLDER = "original"
 
-fun Post.seriesTitleTerms(): Set<SearchTerm> = taxonomy
-    .filter { term -> (term.facet == SearchFacet.SERIES || term.namesSeries) && !term.value.trim().equals(NO_SERIES_PLACEHOLDER, ignoreCase = true) }
+fun isSeriesPlaceholder(value: String): Boolean = value.trim().equals(NO_SERIES_PLACEHOLDER, ignoreCase = true)
+
+fun Post.seriesTitleTerms(typedSeries: Set<String> = emptySet()): Set<SearchTerm> = taxonomy
+    .filter { term ->
+        val value = term.value.trim()
+        (term.facet == SearchFacet.SERIES || term.namesSeries || term.facet == SearchFacet.TAG && value in typedSeries) &&
+            !isSeriesPlaceholder(value)
+    }
     .mapNotNullTo(HashSet()) { term -> term.toSearchTerm().normalizedPostTermOrNull() }
 
 fun SearchTerm.normalizedPostTermOrNull(): SearchTerm? {

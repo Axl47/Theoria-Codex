@@ -66,8 +66,6 @@ internal class ForYouRouteCallbacks(
     val onOpenSourceAccounts: () -> Unit,
     val onShowMessage: (String) -> Unit,
     val onSelectProfile: (profileId: String) -> Unit,
-    val onToggleLike: (Post) -> Unit,
-    val onRequestSaveToCodex: (Post) -> Unit,
     val onGoToSearch: () -> Unit,
 )
 
@@ -108,12 +106,11 @@ internal fun ForYouRoute(
         resolveInBackground = config.resolveUnknownAnimatedDurations,
     )
     val durations = duration.owner.feedDurations(duration.states, config.resolveUnknownAnimatedDurations)
-    val liked = remember(config.marks.liked, config.marks.pendingLikes) { config.marks.liked + config.marks.pendingLikes }
-    val environment = rememberFeedCardEnvironment(
-        services.pixivUgoiraClient, liked, emptyMap(), durations, callbacks.onToggleLike, owner::resolvePost,
-    )
+    val environment = rememberFeedCardEnvironment(services.pixivUgoiraClient, emptyMap(), durations, owner::resolvePost)
     val support = remember(environment, owner, services.recoverPostMedia) {
-        TriageCardSupport(environment, resolvePostById = owner::resolvePost, recoverPostMedia = services.recoverPostMedia)
+        TriageCardSupport(environment, resolvePostById = owner::resolvePost) { post, failed ->
+            services.recoverPostMedia(post, failed)?.also(owner::rememberResolvedPost)
+        }
     }
     val related = rememberFeedRelatedShelf(viewerFeed.relatedPosts, owner.related) { posts, index ->
         viewerFeed.relatedPosts.requestOrNull?.let { request -> callbacks.onOpenRelated(request.seed, posts, index) }
@@ -173,9 +170,7 @@ private fun rememberDeckCallbacks(
             onOpenPost = { level, post, scrollOffsetHint -> current.onOpenPost(level, post, scrollOffsetHint) },
             onPlayPost = { level, post, owns -> current.onPlayPost(level, post, owns) },
             onPickCodex = { post, onPick -> current.onPickCodex(post, onPick) },
-            onRequestSaveToCodex = { current.onRequestSaveToCodex(it) },
             onSaveSearch = { current.onSaveSearch(it) },
-            onToggleLike = { current.onToggleLike(it) },
             onOpenSourceAccounts = { current.onOpenSourceAccounts() },
             onGoToSearch = { current.onGoToSearch() },
         )
