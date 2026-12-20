@@ -241,7 +241,9 @@ private fun BoxScope.ViewerTopBarOverlay(
     val selection = frame.selection
     ViewerChromeVisibility(frame.chromeStage.value >= VIEWER_CHROME_STAGE_TOP_BAR, Modifier.align(Alignment.TopCenter).then(fadesWhileScrubbing)) {
         val (title, subtitle) = frame.uiState.series.topBarTitles(selection.post)
-        val indexLabel = viewerIndexLabel(selection.mediaIndex, selection.mediaItems.size, screen.mediaPagers[selection.post.id]?.units)
+        val units = screen.mediaPagers[selection.post.id]?.units
+            ?: frame.uiState.currentPage?.takeIf { it.post.id == selection.post.id }?.let { config.shownUnits(it, frame.uiState.series, frame.isLandscape) }
+        val indexLabel = viewerIndexLabel(selection.mediaIndex, selection.mediaItems.size, units)
         val shownTrail = trail.takeUnless { frame.mediaOverviewVisible }
         ViewerChrome(
             source = title,
