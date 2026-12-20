@@ -323,15 +323,17 @@ private val CURRENT = listOf("cloud", "river", "stone", "tree", "leaf", "moss")
 
 private fun fadedHistory(source: SourceKey, vararg faded: Pair<String, Int>): TagAffinityInputs {
     val kept = CURRENT.associateWith { 5 } + faded
+    val recency = CURRENT.associateWith { 5.0 } + faded.map { it.first to 1.0 }
     return TagAffinityInputs(
         watchedByTag = mapOf(source to kept.mapValues { 2L }), watchedBySource = mapOf(source to 100L),
         keptByTag = mapOf(source to kept), keptBySource = mapOf(source to 60),
-        keptInterest = CURRENT.associateWith { 5.0 } + faded.map { it.first to 1.0 },
+        keptInterest = recency,
+        keptRecency = mapOf(source to recency),
     )
 }
 
 private fun TagAffinityInputs.merge(other: TagAffinityInputs) = copy(
     watchedByTag = watchedByTag + other.watchedByTag, watchedBySource = watchedBySource + other.watchedBySource,
-    keptByTag = keptByTag + other.keptByTag, keptBySource = keptBySource + other.keptBySource,
+    keptByTag = keptByTag + other.keptByTag, keptBySource = keptBySource + other.keptBySource, keptRecency = keptRecency + other.keptRecency,
     keptInterest = (keptInterest.keys + other.keptInterest.keys).associateWith { (keptInterest[it] ?: 0.0) + (other.keptInterest[it] ?: 0.0) },
 )
