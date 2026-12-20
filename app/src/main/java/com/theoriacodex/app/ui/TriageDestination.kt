@@ -200,7 +200,7 @@ private fun SearchScope.triageQuery(request: TriageRequest): Query? =
         ?.takeIf { request.source == ViewerStreamSource.SEARCH && it.appliedQueryHash == request.feedKey }?.applied
 
 private fun TheoriaShell.openTriagePost(request: TriageRequest, seed: TriageSeed, query: Query?, posts: List<Post>, index: Int, search: SearchScope) {
-    request.codexId?.let { codexId -> return openCodexViewer(codexId, posts, index, seed.filters) }
+    request.codexId?.let { codexId -> return openCodexViewer(codexId, posts, index, seed.filters, seed.copies) }
     val context = ViewerLaunchContext(request.feedKey, index, request.source, scrollOffsetHint = 0)
     scope.launch {
         openFeedViewer(

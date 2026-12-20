@@ -17,8 +17,8 @@ import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.groupedByFile
-import com.theoriacodex.app.search.state.CachedFirstPage
-import com.theoriacodex.app.search.state.withPictureHashOf
+import com.theoriacodex.app.feed.CachedFirstPage
+import com.theoriacodex.app.feed.withPictureHashOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

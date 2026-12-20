@@ -1,5 +1,8 @@
 package com.theoriacodex.app.media
 
+import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimitInterceptor
+import com.theoriacodex.sources.http.isRateLimitHold
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
@@ -8,6 +11,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import okio.BufferedSource
 import org.junit.Assert.assertEquals
@@ -29,6 +33,23 @@ class OfflineMediaAcquisitionTest {
         assertTrue(output.readBytes().contentEquals(PNG_BYTES))
         assertEquals("https://provider.test/", server.request?.header("Referer"))
         assertEquals("identity", server.request?.header("Accept-Encoding"))
+    }
+
+    @Test
+    fun `an offline save answered 429 holds its host, and the next save there is refused before it is sent (ADR 0050)`() = runTest {
+        val outages = HostOutageTracker()
+        var sent = 0
+        val client = OkHttpClient.Builder().addInterceptor(RateLimitInterceptor(outages)).addInterceptor { chain ->
+            sent++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(429).message("").body("".toResponseBody()).build()
+        }.build()
+
+        val failures = List(2) { index ->
+            runCatching { downloadMediaFile("https://example.test/$index.png", emptyMap(), temporary.newFile(), client = client) }.exceptionOrNull()
+        }
+
+        assertTrue(failures.all { it?.isRateLimitHold == true })
+        assertEquals(1, sent)
     }
 
     @Test
