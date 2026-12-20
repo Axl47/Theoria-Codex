@@ -122,8 +122,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A decoder error retries in place once, an episode stream asks for fresh links once per ask, and a load falls back
   at most three times, never off a stream picked by hand (`ViewerVideoRecovery`).
   [0167](../adr/0167-viewer-episode-playback.md)
-- The user's track choice applies to every followed episode player; only Off turns subtitles off.
-  [0167](../adr/0167-viewer-episode-playback.md)
+- The user's track choice applies to every followed episode player, and to each item as it is prepared, so a queued
+  episode starts on it; only Off turns subtitles off. [0167](../adr/0167-viewer-episode-playback.md) [0343](../adr/0343-track-choice-applies-as-items-are-prepared.md)
 - The media session belongs to the current Viewer: play and pause only, no repeat or item moves, closed below started.
   [0167](../adr/0167-viewer-episode-playback.md) [0228](../adr/0228-episode-fast-start.md)
 - Scrub previews come from a paused video-only player, only for single-file progressive streams.
@@ -145,7 +145,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0167](../adr/0167-viewer-episode-playback.md)
 - Streams join as they resolve; a joining server keeps the player, fresh links replace it (`ViewerVideoKey`).
   [0228](../adr/0228-episode-fast-start.md)
-- The next episode buffers in the current player's playlist only when it has no saved position; the player rolls on into it only when the reducer would advance to it and no track has to be chosen first (`rollsOn`), the old page stops reading a player past its own item (`playsNextEpisode`), and the next page claims it within 2 s (`ViewerEpisodeHandoff`). [0228](../adr/0228-episode-fast-start.md)
+- The next episode buffers in the current player's playlist only when it has no saved position; the player rolls on into it only when the reducer would advance to it (`rollsOn`), the old page stops reading a player past its own item (`playsNextEpisode`), and the next page claims it within 2 s (`ViewerEpisodeHandoff`). [0228](../adr/0228-episode-fast-start.md)
 - Subtitle size is a saved setting; the delay lasts the session and shifts only subtitles: the text renderer's clock,
   and, for a subtitle rendition inside an HLS stream, where that rendition loads from.
   [0224](../adr/0224-subtitle-size-and-delay.md)

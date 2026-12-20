@@ -1,15 +1,14 @@
 package com.theoriacodex.app.viewer.state
 
 import com.theoriacodex.app.viewer.ViewerSeries
-import com.theoriacodex.app.viewer.rollsOn
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
-import com.theoriacodex.domain.model.MediaTrack
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,13 +35,8 @@ class ViewerRollOnRuleTest {
             assertEquals(case, ended.currentMedia?.key?.takeIf { it != current.key }, playing.completionTarget())
         }
         val second = checkNotNull(act(watching, ViewerAction.SelectPage(1)).currentMedia).key
-        val stream = MediaStream("https://example.test/e2.m3u8", "Main")
-        assertTrue(watching.rollsOn(into = second, stream))
-        assertFalse("swiped away in the last second", act(watching, ViewerAction.SelectPage(2)).rollsOn(into = second, stream))
-        assertFalse(act(watching, ViewerAction.ChooseAudio("Japanese")).rollsOn(into = second, stream))
-        assertFalse(act(watching, ViewerAction.ChooseSubtitle(ViewerSubtitleChoice.Track("English"))).rollsOn(into = second, stream))
-        assertTrue(act(watching, ViewerAction.ChooseSubtitle(ViewerSubtitleChoice.Off)).rollsOn(into = second, stream))
-        assertFalse(watching.rollsOn(into = second, stream.copy(audioTracks = listOf(MediaTrack("https://example.test/e2-ja.m4a", "Japanese")))))
+        assertEquals(second, watching.completionTarget())
+        assertNotEquals("swiped away in the last second", second, act(watching, ViewerAction.SelectPage(2)).completionTarget())
     }
 
     @Test fun `once the player has rolled on, the Viewer follows it to the next episode and keeps it paused or playing, or ends where there is none (ADR 0228)`() {

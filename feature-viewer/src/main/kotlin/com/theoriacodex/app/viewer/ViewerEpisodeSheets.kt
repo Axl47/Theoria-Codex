@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.components.ExpandedBottomSheet
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerPanel
-import com.theoriacodex.app.viewer.state.ViewerSubtitleChoice
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.SubtitleTuning
 
@@ -102,7 +101,7 @@ private fun ViewerSubtitleSheet(
             label = "Off",
             selected = active == null,
             tag = "$VIEWER_EPISODE_SUBTITLES_TAG:Off",
-            onClick = { if (active == null) onDismiss() else onAction(ViewerAction.ChooseSubtitle(ViewerSubtitleChoice.Off)) },
+            onClick = { if (active == null) onDismiss() else onAction(ViewerAction.ChooseSubtitle(PlaybackTrackChoice.Subtitle.Off)) },
         )
         HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         subtitles.forEach { track ->
@@ -110,7 +109,7 @@ private fun ViewerSubtitleSheet(
                 label = track.label,
                 selected = track.selected,
                 tag = "$VIEWER_EPISODE_SUBTITLES_TAG:${track.label}",
-                onClick = { if (track.selected) onDismiss() else onAction(ViewerAction.ChooseSubtitle(ViewerSubtitleChoice.Track(track.label))) },
+                onClick = { if (track.selected) onDismiss() else onAction(ViewerAction.ChooseSubtitle(PlaybackTrackChoice.Subtitle.Labelled(track.label))) },
             )
         }
         if (active != null) {

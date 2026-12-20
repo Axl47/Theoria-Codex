@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer.state
 import com.theoriacodex.app.viewer.EpisodeClipRange
 import com.theoriacodex.app.viewer.EpisodeClipTracks
 
+import com.theoriacodex.app.viewer.PlaybackTrackChoice
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.app.viewer.ViewerSeries
@@ -67,7 +68,7 @@ sealed interface ViewerAction {
     data class SetPlaybackRate(val rate: Float) : ViewerAction
     data class ChooseStream(val label: String) : ViewerAction
     data class FallBackToStream(val media: ViewerMediaKey, val label: String) : ViewerAction
-    data class ChooseSubtitle(val choice: ViewerSubtitleChoice) : ViewerAction
+    data class ChooseSubtitle(val choice: PlaybackTrackChoice.Subtitle) : ViewerAction
     data class ChooseAudio(val label: String) : ViewerAction
     data class AdjustSubtitleDelay(val adjustment: SubtitleAdjustment) : ViewerAction
     data class SetLocked(val locked: Boolean) : ViewerAction

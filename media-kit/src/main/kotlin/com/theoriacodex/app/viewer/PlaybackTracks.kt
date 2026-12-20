@@ -5,7 +5,8 @@ package com.theoriacodex.app.viewer
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
+import androidx.media3.common.TrackGroup
+import androidx.media3.exoplayer.ExoPlayer
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.MediaTrack
 import com.theoriacodex.domain.model.SubtitleTuning
@@ -72,29 +73,35 @@ fun Player.selectAudio(id: String) {
     trackSelectionParameters = trackSelectionParameters.buildUpon().setOverrideForType(override).build()
 }
 
-internal fun Player.clearTrackChoices() {
+internal fun ExoPlayer.clearTrackChoices() {
+    chooseTracks(null)
     trackSelectionParameters = trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
 }
 
 private const val TRACK_ID_SEPARATOR = '/'
 
 private fun Player.tracksOf(type: Int): List<PlaybackTrack> {
+    val separate = separateAudioLabels()?.labels
     val tracks = currentTracks.groups.filter { it.type == type }.flatMap { group ->
-        val separateIndex = separateAudioIndex(group)
-        val separateLabel = separateIndex?.let { index -> separateAudioLabels()?.labels?.get(index) }
-        val sideloadIndex = separateIndex ?: sideloadedSubtitleIndex(group)
+        val trackGroup = group.mediaTrackGroup
+        val sideloadIndex = separateAudioIndex(trackGroup, separate) ?: sideloadedSubtitleIndex(trackGroup, separate)
         (0 until group.length).filter(group::isTrackSupported).map { track ->
-            val format = group.getTrackFormat(track)
             PlaybackTrack(
-                id = "${group.mediaTrackGroup.id}$TRACK_ID_SEPARATOR$track",
-                label = separateLabel ?: format.label ?: format.language ?: "",
+                id = "${trackGroup.id}$TRACK_ID_SEPARATOR$track",
+                label = trackLabel(trackGroup, track, separate),
                 selected = group.isTrackSelected(track),
                 sideloadIndex = sideloadIndex,
             )
         }
     }
-    return tracks.zip(uniqueLabels(tracks.map { it.label }) { "Track $it" }) { track, label -> track.copy(label = label) }
+    return tracks.zip(uniqueTrackLabels(tracks.map { it.label })) { track, label -> track.copy(label = label) }
 }
+
+internal fun trackLabel(group: TrackGroup, track: Int, separateAudio: List<String>?): String =
+    separateAudioIndex(group, separateAudio)?.let { separateAudio?.getOrNull(it) }
+        ?: group.getFormat(track).let { it.label ?: it.language } ?: ""
+
+internal fun uniqueTrackLabels(labels: List<String>): List<String> = uniqueLabels(labels) { "Track $it" }
 
 private fun Player.overrideFor(type: Int, id: String): TrackSelectionOverride? {
     if (TRACK_ID_SEPARATOR !in id) return null
@@ -106,17 +113,17 @@ private fun Player.overrideFor(type: Int, id: String): TrackSelectionOverride? {
 
 private fun Player.separateAudioLabels(): SeparateAudioLabels? = currentMediaItem?.localConfiguration?.tag as? SeparateAudioLabels
 
-private fun Player.sideloadedSubtitleIndex(group: Tracks.Group): Int? {
+private fun sideloadedSubtitleIndex(group: TrackGroup, separateAudio: List<String>?): Int? {
     if (group.type != C.TRACK_TYPE_TEXT) return null
     val child = mergedChildIndex(group) ?: return null
-    return (child - 1 - (separateAudioLabels()?.labels?.size ?: 0)).takeIf { it >= 0 }
+    return (child - 1 - (separateAudio?.size ?: 0)).takeIf { it >= 0 }
 }
 
-private fun mergedChildIndex(group: Tracks.Group): Int? = group.mediaTrackGroup.id.substringBefore(':', "").toIntOrNull()
+private fun mergedChildIndex(group: TrackGroup): Int? = group.id.substringBefore(':', "").toIntOrNull()
 
-internal fun Player.separateAudioIndex(group: Tracks.Group): Int? {
+internal fun separateAudioIndex(group: TrackGroup, separateAudio: List<String>?): Int? {
     if (group.type != C.TRACK_TYPE_AUDIO) return null
-    val count = separateAudioLabels()?.labels?.size ?: return null
+    val count = separateAudio?.size ?: return null
     val child = mergedChildIndex(group) ?: return null
     return (child - 1).takeIf { it in 0 until count }
 }

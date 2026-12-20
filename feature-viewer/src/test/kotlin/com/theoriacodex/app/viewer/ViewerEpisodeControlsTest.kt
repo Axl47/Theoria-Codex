@@ -45,7 +45,6 @@ import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerEpisodeChoice
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
-import com.theoriacodex.app.viewer.state.ViewerSubtitleChoice
 import com.theoriacodex.app.viewer.state.createViewerUiState
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
@@ -91,10 +90,10 @@ class ViewerEpisodeControlsTest {
         compose.onNodeWithContentDescription("Subtitles").performClick()
         compose.onNodeWithText("Subtitles").assertExists()
         compose.onNodeWithTag("$VIEWER_EPISODE_SUBTITLES_TAG:Off").performClick()
-        awaitState { state.value.controls.episode.subtitle == ViewerSubtitleChoice.Off }
+        awaitState { state.value.controls.episode.subtitle == PlaybackTrackChoice.Subtitle.Off }
         compose.onNodeWithContentDescription("Subtitles").performClick()
         compose.onNodeWithTag("$VIEWER_EPISODE_SUBTITLES_TAG:Signs").performClick()
-        awaitState { state.value.controls.episode.subtitle == ViewerSubtitleChoice.Track("Signs") }
+        awaitState { state.value.controls.episode.subtitle == PlaybackTrackChoice.Subtitle.Labelled("Signs") }
     }
 
     @Test fun `the subtitle sheet offers size and delay only while a track is on, and opens their panel (ADR 0224)`() {

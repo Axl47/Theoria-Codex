@@ -114,11 +114,11 @@ fun ExoPlayer.setSubtitleDelay(delayMs: Long) {
     renderer.requestedDelayMs = delayMs
     createMessage(renderer).setType(MSG_SET_SUBTITLE_DELAY).setPayload(Util.msToUs(delayMs)).send()
     val loaded = playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING
-    val selector = trackSelector as? SubtitleReloadingTrackSelector ?: return
+    val selector = trackSelector as? PlaybackTrackSelector ?: return
     if (loaded && currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT)) createMessage { _, _ -> selector.reloadText() }.setLooper(playbackLooper).send()
 }
 
-internal class SubtitleReloadingTrackSelector private constructor(
+internal open class SubtitleReloadingTrackSelector private constructor(
     context: Context,
     private val selections: TextReloadingSelectionFactory,
 ) : DefaultTrackSelector(context, selections) {

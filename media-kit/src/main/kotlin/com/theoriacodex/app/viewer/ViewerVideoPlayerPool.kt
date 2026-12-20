@@ -9,10 +9,7 @@ import android.os.Trace
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ScrubbingModeParameters
 import androidx.media3.exoplayer.SeekParameters
@@ -32,7 +29,6 @@ class ViewerVideoPlayerPool(
         clock = clock,
         createResource = ::createPlayer,
     )
-    private val separateAudio = HashMap<VideoPlayerLease, FirstSeparateAudio>()
     private val cleanup = object : Runnable {
         override fun run() {
             if (infrastructure.feedPreviewPlayerPool.activePlayerCount() == 0) {
@@ -53,8 +49,6 @@ class ViewerVideoPlayerPool(
         infrastructure.onViewerStreamAcquired()
         if (claimed != null) {
             claimed.player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            separateAudio.remove(claimed)?.let(claimed.player::removeListener)
-            watchSeparateAudio(claimed, claimed.player.currentMediaItem)
             return claimed
         }
         val lease = slots.acquire(playback)
@@ -67,7 +61,6 @@ class ViewerVideoPlayerPool(
             player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             player.prepare()
         }
-        watchSeparateAudio(playerLease, request.mediaItem)
         publishCounters()
         scheduleCleanup()
         return playerLease
@@ -76,12 +69,6 @@ class ViewerVideoPlayerPool(
     fun queueNext(lease: VideoPlayerLease, next: VideoPlaybackRequest?, rollsOn: Boolean) {
         checkMainThread()
         if (slots.isActive(lease.slotLease)) episodes.queue(lease, next, rollsOn)
-    }
-
-    private fun watchSeparateAudio(lease: VideoPlayerLease, item: MediaItem?) {
-        if (item?.localConfiguration?.tag is SeparateAudioLabels) {
-            separateAudio[lease] = FirstSeparateAudio(lease.player).also(lease.player::addListener)
-        }
     }
 
     fun recycle(lease: VideoPlayerLease) {
@@ -103,7 +90,6 @@ class ViewerVideoPlayerPool(
             lease.player.pause()
             lease.player.stop()
             lease.player.clearMediaItems()
-            separateAudio.remove(lease)?.let(lease.player::removeListener)
             resetForNextUse(lease.player)
         }
         slots.recycle(lease.slotLease, retainBinding = false)
@@ -164,14 +150,3 @@ private val VIEWER_SCRUBBING = ScrubbingModeParameters.DEFAULT.buildUpon()
     .setFractionalSeekTolerance(SCRUB_SNAP_FRACTION, 0.0)
     .setDisabledTrackTypes(ScrubbingModeParameters.DEFAULT.disabledTrackTypes + C.TRACK_TYPE_TEXT)
     .build()
-
-private class FirstSeparateAudio(private val player: Player) : Player.Listener {
-    override fun onTracksChanged(tracks: Tracks) {
-        val group = tracks.groups.firstOrNull { player.separateAudioIndex(it) == 0 } ?: return
-        player.removeListener(this)
-        val parameters = player.trackSelectionParameters
-        if (tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.mediaTrackGroup in parameters.overrides }) return
-        val track = (0 until group.length).firstOrNull(group::isTrackSupported) ?: return
-        player.trackSelectionParameters = parameters.buildUpon().setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track)).build()
-    }
-}

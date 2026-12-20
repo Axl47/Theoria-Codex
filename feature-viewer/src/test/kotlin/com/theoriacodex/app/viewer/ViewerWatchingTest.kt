@@ -12,7 +12,6 @@ import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerResolutionStatus
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
-import com.theoriacodex.app.viewer.state.ViewerSubtitleChoice
 import com.theoriacodex.app.viewer.state.createViewerUiState
 import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -33,7 +32,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Locale
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewerWatchingTest {
@@ -231,8 +229,8 @@ class ViewerWatchingTest {
         assertTrue(state.controls.playback.playing)
         assertNull(state.controls.panel)
         assertEquals("720p · B", state.controls.episode.streamLabel)
-        state = reduceViewerState(state, ViewerAction.ChooseSubtitle(ViewerSubtitleChoice.Track("English"))).state
-        assertEquals(ViewerEpisodeChoice("720p · B", ViewerSubtitleChoice.Track("English"), episodeStreams = state.controls.episode.episodeStreams), state.controls.episode)
+        state = reduceViewerState(state, ViewerAction.ChooseSubtitle(PlaybackTrackChoice.Subtitle.Labelled("English"))).state
+        assertEquals(ViewerEpisodeChoice("720p · B", PlaybackTrackChoice.Subtitle.Labelled("English"), episodeStreams = state.controls.episode.episodeStreams), state.controls.episode)
     }
 
     @Test
@@ -271,47 +269,6 @@ class ViewerWatchingTest {
         assertTrue(passiveProgress(series = null))
         assertFalse(passiveProgress(ViewerSeries.Watching()))
     }
-
-    @Test
-    fun `the next player gets the subtitles and audio chosen on the last, by label`() {
-        val choice = ViewerEpisodeChoice(subtitle = ViewerSubtitleChoice.Track("English"), audioLabel = "Japanese")
-        val next = PlaybackTracks(
-            subtitles = listOf(PlaybackTrack("0:1/0", "Español", selected = false), PlaybackTrack("0:2/0", "English", selected = false)),
-            audio = listOf(PlaybackTrack("1:0/0", "English", selected = true), PlaybackTrack("2:0/0", "Japanese", selected = false)),
-        )
-        assertEquals(listOf(ViewerTrackChange.Subtitle("0:2/0"), ViewerTrackChange.Audio("2:0/0")), choice.trackChanges(next))
-        val applied = next.copy(
-            subtitles = next.subtitles.map { it.copy(selected = it.label == "English") },
-            audio = next.audio.map { it.copy(selected = it.label == "Japanese") },
-        )
-        assertEquals(emptyList<ViewerTrackChange>(), choice.trackChanges(applied))
-        assertEquals(emptyList<ViewerTrackChange>(), ViewerEpisodeChoice(audioLabel = "Korean").trackChanges(applied))
-        val defaulted = next.copy(subtitles = next.subtitles.map { it.copy(selected = it.label == "Español") })
-        assertEquals(listOf(ViewerTrackChange.Subtitle(null)), ViewerEpisodeChoice(subtitle = ViewerSubtitleChoice.Off).trackChanges(defaulted))
-    }
-
-    @Test
-    fun `with no choice, the subtitle in the device's language shows, else the first, unless Media3 shows one`() {
-        fun subtitles(vararg labels: String) = PlaybackTracks(subtitles = labels.mapIndexed { index, label -> PlaybackTrack("$index:/0", label, selected = false) })
-        val none = ViewerEpisodeChoice()
-        assertEquals(listOf(ViewerTrackChange.Subtitle("1:/0")), none.trackChanges(subtitles("Signs", "English [CC]"), Locale.US))
-        assertEquals(listOf(ViewerTrackChange.Subtitle("2:/0")), none.trackChanges(subtitles("English", "Signs", "ESPAÑOL"), Locale.forLanguageTag("es-PR")))
-        assertEquals(listOf(ViewerTrackChange.Subtitle("1:/0")), none.trackChanges(subtitles("Signs", "pt-BR", "Portugal"), Locale.forLanguageTag("pt")))
-        assertEquals(listOf(ViewerTrackChange.Subtitle("0:/0")), none.trackChanges(subtitles("Signs", "Englishman"), Locale.US))
-        val shownByMedia3 = PlaybackTracks(subtitles = listOf(PlaybackTrack("0:/0", "English", selected = false), PlaybackTrack("subtitle:0/0", "Signs", selected = true)))
-        assertEquals(emptyList<ViewerTrackChange>(), none.trackChanges(shownByMedia3, Locale.US))
-        assertEquals(emptyList<ViewerTrackChange>(), ViewerEpisodeChoice(subtitle = ViewerSubtitleChoice.Off).trackChanges(subtitles("English"), Locale.US))
-    }
-
-    @Test
-    fun `a chosen subtitle the next episode lacks shows its default instead of none`() {
-        val english = ViewerEpisodeChoice(subtitle = ViewerSubtitleChoice.Track("English"))
-        val next = PlaybackTracks(subtitles = listOf(PlaybackTrack("0:/0", "Español", selected = false), PlaybackTrack("1:/0", "English [CC]", selected = false)))
-        assertEquals(listOf(ViewerTrackChange.Subtitle("1:/0")), english.trackChanges(next, Locale.US))
-        val later = PlaybackTracks(subtitles = listOf(PlaybackTrack("0:/0", "English [CC]", selected = true), PlaybackTrack("1:/0", "English", selected = false)))
-        assertEquals(listOf(ViewerTrackChange.Subtitle("1:/0")), english.trackChanges(later, Locale.US))
-    }
-
 
     @Test
     fun `playback is reported every ten seconds while playing and once when it stops, never without a duration`() = runTest {

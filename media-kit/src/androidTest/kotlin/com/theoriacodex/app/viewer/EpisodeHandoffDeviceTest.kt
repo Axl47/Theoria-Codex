@@ -5,6 +5,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import com.theoriacodex.domain.model.MediaTrack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -109,6 +111,55 @@ class EpisodeHandoffDeviceTest {
             lease.player.removeListener(started)
             Boundary(playingAt - endedAt, server.paths().size - asked, lease.player === firstPlayer, keptPlaying).also { pool.recycle(lease) }
         }
+    }
+
+    @Test
+    fun anEpisodeWithAChosenSubtitleAndAudioRollsOnIntoTheNextAlreadyOnThem_adr_0343() {
+        StreamFixtureServer(streamFixtureRoutes(instrumentation.context.assets)).use { server ->
+            fun chosen(token: Int) = server.episode(token).copy(
+                subtitles = listOf(MediaTrack("${server.base}/subtitles/en.vtt", "English"), MediaTrack("${server.base}/subtitles/en.vtt", "Signs")),
+                audioTracks = listOf(MediaTrack("${server.base}/hls/audio", "Japanese"), MediaTrack("${server.base}/hls/audio", "English")),
+            )
+            val next = chosen(2)
+            val reports = mutableListOf<String>()
+            var onSecond = false
+            val first = onMain {
+                pool.acquire(chosen(1), loop = false).also { lease ->
+                    val player = lease.player
+                    player.chooseTracks(PlaybackTrackChoice(subtitle = PlaybackTrackChoice.Subtitle.Labelled("Signs"), audioLabel = "English"))
+                    player.addListener(object : Player.Listener {
+                        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                            onSecond = onSecond || reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                        }
+
+                        override fun onTracksChanged(tracks: Tracks) {
+                            if (onSecond && !tracks.isEmpty) reports += player.chosenLabels()
+                        }
+                    })
+                    pool.queueNext(lease, next, rollsOn = true)
+                    player.play()
+                }
+            }
+            awaitOnMain(timeoutMs = 30_000L) { reports.isNotEmpty() || first.player.playerError != null }
+            val claimed = onMain {
+                assertNull(first.player.playerError)
+                pool.recycle(first)
+                pool.acquire(next, loop = false)
+            }
+            awaitOnMain { claimed.player.currentPosition >= 1_000L || claimed.player.playerError != null }
+            onMain {
+                assertNull(claimed.player.playerError)
+                reports += claimed.player.chosenLabels()
+                Log.i(DEVICE_LOG_TAG, "rolled on with chosen tracks: same_player=${claimed === first} reports=$reports")
+                assertTrue(claimed === first)
+                assertEquals(reports.toString(), listOf("Signs/English"), reports.distinct())
+                pool.recycle(claimed)
+            }
+        }
+    }
+
+    private fun Player.chosenLabels() = playbackTracks().let { tracks ->
+        "${tracks.subtitles.firstOrNull { it.selected }?.label}/${tracks.audio.firstOrNull { it.selected }?.label}"
     }
 
     private fun StreamFixtureServer.episode(token: Int) =

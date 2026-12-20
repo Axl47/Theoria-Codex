@@ -61,16 +61,15 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.ExoPlayer
 import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerEpisodeChoice
 import com.theoriacodex.app.viewer.state.ViewerPanel
-import com.theoriacodex.app.viewer.state.ViewerSubtitleChoice
 import com.theoriacodex.domain.model.MediaStream
-import java.util.Locale
 
 @Stable
 internal class ViewerActiveTracks {
-    private var player: Player? = null
+    private var player: ExoPlayer? = null
     private var loadingOwner: Any? = null
     var tracks by mutableStateOf(PlaybackTracks())
         private set
@@ -84,7 +83,7 @@ internal class ViewerActiveTracks {
             player?.let(::apply)
         }
 
-    fun follow(player: Player): AutoCloseable {
+    fun follow(player: ExoPlayer): AutoCloseable {
         this.player = player
         apply(player)
         val listener = object : Player.Listener {
@@ -113,39 +112,16 @@ internal class ViewerActiveTracks {
         }
     }
 
-    private fun apply(player: Player) {
-        val offered = player.playbackTracks()
-        tracks = offered
-        choice.trackChanges(offered).forEach { change ->
-            when (change) {
-                is ViewerTrackChange.Subtitle -> player.selectSubtitle(change.id)
-                is ViewerTrackChange.Audio -> player.selectAudio(change.id)
-            }
-        }
+    private fun apply(player: ExoPlayer) {
+        tracks = player.playbackTracks()
+        player.chooseTracks(PlaybackTrackChoice(choice.subtitle, choice.audioLabel))
     }
-}
-
-internal sealed interface ViewerTrackChange {
-    data class Subtitle(val id: String?) : ViewerTrackChange
-    data class Audio(val id: String) : ViewerTrackChange
-}
-
-internal fun ViewerEpisodeChoice.trackChanges(tracks: PlaybackTracks, locale: Locale = Locale.getDefault()): List<ViewerTrackChange> = buildList {
-    val subtitles = tracks.subtitles
-    if (subtitle == ViewerSubtitleChoice.Off) {
-        if (subtitles.any { it.selected }) add(ViewerTrackChange.Subtitle(null))
-    } else {
-        val chosen = (subtitle as? ViewerSubtitleChoice.Track)?.let { subtitles.labelled(it.label) }
-        val shown = chosen ?: subtitles.firstOrNull { it.selected } ?: subtitles.defaultSubtitle(locale)
-        shown?.takeUnless { it.selected }?.let { add(ViewerTrackChange.Subtitle(it.id)) }
-    }
-    audioLabel?.let { label -> tracks.audio.labelled(label)?.takeUnless { it.selected }?.let { add(ViewerTrackChange.Audio(it.id)) } }
 }
 
 internal val LocalViewerActiveTracks = staticCompositionLocalOf<ViewerActiveTracks?> { null }
 
 @Composable
-internal fun FollowViewerActiveTracks(player: Player?, active: Boolean, loading: Boolean = false) {
+internal fun FollowViewerActiveTracks(player: ExoPlayer?, active: Boolean, loading: Boolean = false) {
     val activeTracks = LocalViewerActiveTracks.current ?: return
     val loadingToken = remember { Any() }
     DisposableEffect(activeTracks, player, active) {
@@ -442,14 +418,6 @@ private fun ViewerTrackButton(icon: ImageVector, description: String, selectedLa
         Icon(icon, contentDescription = description, tint = tint)
     }
 }
-
-internal fun List<PlaybackTrack>.defaultSubtitle(locale: Locale): PlaybackTrack? {
-    val names = listOf(locale.getDisplayLanguage(Locale.ENGLISH), locale.getDisplayLanguage(locale), locale.language).filter(String::isNotBlank)
-    val language = Regex(names.joinToString("|", "(?<!\\p{L})(?:", ")(?!\\p{L})") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
-    return firstOrNull { language.containsMatchIn(it.label) } ?: firstOrNull()
-}
-
-private fun List<PlaybackTrack>.labelled(label: String): PlaybackTrack? = firstOrNull { it.label == label }
 
 internal val VIEWER_EPISODE_CONTROLS_HEIGHT = 48.dp
 internal const val VIEWER_EPISODE_CONTROLS_TAG = "viewer-episode-controls"

@@ -8,7 +8,7 @@ Series episodes play as long videos with their own controls in the screen's chro
 
 ## Decision
 
-- `ViewerActiveTracks` follows the episode player on screen and publishes its tracks and loading state to the chrome. Every followed player gets the user's `ViewerEpisodeChoice` as its tracks arrive, so subtitles need no re-enabling per stream, recovery or episode. `trackChanges` changes only what a player does not already play: audio the episode does not offer keeps its own; subtitles not offered, or none chosen, show what Media3 picked, else `defaultSubtitle` (the first track whose label names the locale's language, in English, in itself or by its code, as a whole word ignoring case; else the first); only Off turns subtitles off.
+- `ViewerActiveTracks` follows the episode player on screen and publishes its tracks and loading state to the chrome. Every followed player gets the user's `ViewerEpisodeChoice` as a `PlaybackTrackChoice`, so subtitles need no re-enabling per stream, recovery or episode; its track selector applies it to each item (ADR 0343): audio the episode does not offer keeps its own; subtitles not offered, or none chosen, show what Media3 picked, else the first track whose label names the locale's language, in English, in itself or by its code, as a whole word ignoring case; else the first; only Off turns subtitles off.
 - Loading is published separately from track following, so buffering flips never re-apply track choices and loading publishes even while the player is null. `publishLoading` is guarded by an owner token so a stale dispose never clears a newer page's state.
 - Only episodes offer tracks: the screen provides `ViewerActiveTracks` while a series is watched, and no other video's player is followed. An episode always plays on to the next, so it offers no playback-mode choice, and an episode never loops. It also ends when it pauses at the end of its own item with the next episode queued behind it (`ViewerStartedPlayback`, ADR 0228), which counts as completion like the end of the stream.
 - Center controls keep touch targets tight so double-tapping around them still zooms. The stream button keeps one accessibility node described `Stream` whose text and state both name its label, matching TalkBack and the live anime viewer tests; its tag and clickable come before `clearAndSetSemantics` so click actions and the test tag remain.
@@ -32,7 +32,7 @@ New players for episodes must be followed through `FollowViewerActiveTracks`. Ch
 
 ## Applies to
 
-- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerEpisodeControls.kt`: `ViewerActiveTracks`, `trackChanges`, `defaultSubtitle`, `FollowViewerActiveTracks`, `ViewerEpisodeCenterControls`, `ViewerStreamButton`
+- `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerEpisodeControls.kt`: `ViewerActiveTracks`, `FollowViewerActiveTracks`, `ViewerEpisodeCenterControls`, `ViewerStreamButton`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPlaybackProgress.kt`: `reportPlaybackProgress`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerPostPager.kt`: `episodeProgress`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerScreenBindings.kt`: `ViewerScreenHost.onPlaybackProgress`
