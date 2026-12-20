@@ -39,6 +39,31 @@ class PostStorageRecordsTest {
     }
 
     @Test
+    fun `a page's size is stored when both edges are known, and absent in older files (ADR 0345)`() {
+        val sized = samplePost().copy(media = listOf(ImageRef("https://example.com/1.webp", null, "image/webp", width = 800, height = 5000)))
+        val json = DurableJson.encodeToString(PostStorageCodec.encode(sized))
+        assertTrue(json, "\"width\":800" in json && "\"height\":5000" in json)
+        assertEquals(sized, PostStorageCodec.decode(DurableJson.decodeFromString<PostStorageRecord>(json)))
+        val older = json.replace(",\"width\":800", "").replace(",\"height\":5000", "")
+        assertEquals(null to null, PostStorageCodec.decode(DurableJson.decodeFromString<PostStorageRecord>(older))?.media?.single()?.let { it.width to it.height })
+        val half = json.replace(",\"height\":5000", "")
+        assertEquals(null to null, PostStorageCodec.decode(DurableJson.decodeFromString<PostStorageRecord>(half))?.media?.single()?.let { it.width to it.height })
+    }
+
+    @Test
+    fun `a page without a size keeps the stored one only while it names the same file (ADR 0345)`() {
+        val stored = ImageRef("https://example.com/1.webp", null, "image/webp", width = 800, height = 5000)
+        val post = samplePost().copy(media = listOf(stored))
+        val unsized = stored.copy(width = null, height = null)
+
+        assertEquals(stored, mergeSparsePost(existing = post, incoming = post.copy(media = listOf(unsized))).media.single())
+        val moved = unsized.copy(url = "https://example.com/other.webp")
+        assertEquals(moved, mergeSparsePost(existing = post, incoming = post.copy(media = listOf(moved))).media.single())
+        val resized = stored.copy(width = 400, height = 600)
+        assertEquals(resized, mergeSparsePost(existing = post, incoming = post.copy(media = listOf(resized))).media.single())
+    }
+
+    @Test
     fun `a media label is stored when set, omitted when null, and absent in older files (ADR 0038)`() {
         val post = samplePost()
         val labelled = post.copy(media = listOf(ImageRef(null, "/o/0", "text/vtt", label = "en")))

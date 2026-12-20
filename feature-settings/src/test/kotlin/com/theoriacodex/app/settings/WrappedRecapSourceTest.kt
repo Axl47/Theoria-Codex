@@ -15,6 +15,7 @@ import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.UsageDurationDelta
 import com.theoriacodex.domain.model.CodexItem
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
@@ -194,6 +195,7 @@ private class ReadTimestampsSeriesRepository(private val timestamps: Flow<List<L
     override suspend fun storeEntries(id: SeriesId, entries: List<SeriesEntry>, seriesMemo: String?) = emptyList<SeriesEntry>()
     override suspend fun setFollowed(id: SeriesId, followed: Boolean) = Unit
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
+    override suspend fun setPageLayout(id: SeriesId, layout: PageLayout) = Unit
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
     override suspend fun setPreferredGroup(id: SeriesId, group: String?) = Unit
     override suspend fun setChaptersShareFirstPage(id: SeriesId) = Unit

@@ -6,6 +6,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -44,6 +46,7 @@ class ViewerSpreadTest {
 
     private lateinit var state: ViewerTestState
     private val read = mutableListOf<Int>()
+    private val chosen = mutableListOf<PageLayout>()
     private val id = PostId(SourceKey.NHENTAI, "spreads")
 
     @Test
@@ -185,6 +188,53 @@ class ViewerSpreadTest {
         }
     }
 
+    @Test
+    fun `a series read in landscape offers the page layout in its overview (ADR 0328)`() {
+        show(widths = listOf(40, 40), layout = PageLayout.SINGLE, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Two pages").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Cover alone").performClick()
+        compose.runOnIdle { assertEquals(listOf(PageLayout.SPREAD_COVER_ALONE), chosen) }
+    }
+
+    @Test
+    fun `a gallery outside a series offers no page layout yet (ADR 0328)`() {
+        show(widths = listOf(40, 40), layout = PageLayout.SINGLE)
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").assertDoesNotExist()
+    }
+
+    @Test
+    fun `vertical reading offers no page layout (ADR 0328)`() {
+        show(
+            widths = listOf(40, 40), layout = PageLayout.SPREAD, mode = GalleryReadingMode.VERTICAL,
+            series = ViewerSeries.Reading(GalleryReadingMode.VERTICAL),
+        )
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Vertical").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a chapter of one page offers no page layout (ADR 0328)`() {
+        show(widths = listOf(40), layout = PageLayout.SPREAD, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h800dp-port-mdpi")
+    fun `portrait keeps a saved spread single and offers no layout (ADR 0328)`() {
+        show(widths = listOf(40, 40), layout = PageLayout.SPREAD, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
+        assertShown(selected = 0, label = "1 / 2")
+        compose.onNodeWithContentDescription("spreads, page 2").assertDoesNotExist()
+        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Two pages").assertDoesNotExist()
+    }
+
     private fun fail(page: Int) {
         compose.runOnIdle {
             val key = ViewerMediaKey(id, page)
@@ -213,7 +263,9 @@ class ViewerSpreadTest {
         compose.waitForIdle()
     }
 
-    private fun show(widths: List<Int>, layout: PageLayout, mode: GalleryReadingMode = GalleryReadingMode.LEFT_TO_RIGHT) {
+    private fun show(
+        widths: List<Int>, layout: PageLayout, mode: GalleryReadingMode = GalleryReadingMode.LEFT_TO_RIGHT, series: ViewerSeries? = null,
+    ) {
         val folder = ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
         val pages = widths.mapIndexed { index, width ->
             val file = File(folder, "spread-$index-$width.png")
@@ -224,14 +276,17 @@ class ViewerSpreadTest {
             id = id, preview = pages.first(), full = pages.first(), pageUrl = null, width = 40, height = 60,
             canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null, media = pages,
         )
-        val session = ViewerSession(listOf(post), ViewerLaunchContext("query", 0, ViewerStreamSource.SEARCH, 0), sessionId = "spreads")
+        val session = ViewerSession(listOf(post), ViewerLaunchContext("query", 0, ViewerStreamSource.SEARCH, 0), sessionId = "spreads", series = series)
         state = ViewerTestState(reduceViewerState(ViewerUiState.Empty, session.toReplaceViewerSessionAction()).state)
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
                     uiState = state.value,
                     chrome = state.chrome,
-                    host = ViewerScreenHost(onAction = state::onAction, onVisibleMediaChanged = { _, viewed, _ -> read += viewed }),
+                    host = ViewerScreenHost(
+                        onAction = state::onAction, onVisibleMediaChanged = { _, viewed, _ -> read += viewed },
+                        onPageLayoutSelected = { _, picked -> chosen += picked },
+                    ),
                     config = ViewerScreenConfig(
                         galleryReadingModes = mapOf(id to mode), pageLayouts = mapOf(id to layout),
                     ),

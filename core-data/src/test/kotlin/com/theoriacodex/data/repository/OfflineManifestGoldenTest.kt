@@ -57,6 +57,7 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             golden("kotlinx-video.json") to videoManifest(),
             golden("kotlinx-labelled.json") to labelledManifest(),
             golden("kotlinx-stand-in.json") to standInManifest(),
+            golden("kotlinx-page-size.json") to pageSizeManifest(),
             golden("kotlinx-series-tag.json") to seriesTagManifest(),
             golden("kotlinx-animated-cover.json") to animatedCoverManifest(),
         )
@@ -118,6 +119,20 @@ internal class OfflineManifestGoldenTest : FileBackedRepositoryTestFixture() {
             ),
         )
         return OfflineManifest(3, listing, listing, listOf("codex:a"), emptyList())
+    }
+
+    private fun pageSizeManifest(): OfflineManifest {
+        val sized = PostStorageCodec.encode(
+            Post(
+                id = PostId(SourceKey.NHENTAI, "14"),
+                preview = ImageRef("https://example.test/14.jpg", null, "image/jpeg"),
+                full = null, media = listOf(ImageRef("https://example.test/14/1.webp", null, "image/webp", width = 1280, height = 1810)),
+                pageUrl = "https://example.test/g/14", width = null, height = null,
+                canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+                title = "Sized pages",
+            ),
+        )
+        return OfflineManifest(3, sized, sized, listOf("codex:a"), emptyList())
     }
 
     private fun animatedCoverManifest(): OfflineManifest {
