@@ -40,17 +40,17 @@ internal class ForYouLanesLoader(
         val asleep = { seed: LaneSeed -> seed.tags.matchesDial(seed.source, request.snoozed) }
         val codex = codexLanes(request.codex, sources, hidden, request)
         val owned = codex.mapTo(mutableSetOf()) { it.queryKey() }
-        val free = { seed: LaneSeed -> LaneKey(seed.source, seed.tags.mapTo(mutableSetOf(), ::normalizeMatchToken)) !in owned }
-        val sentAway = request.snoozed + request.showLess
-        val turnedDown = { seed: LaneSeed -> hidden(seed.source, seed.tags) || seed.tags.matchesDial(seed.source, sentAway) }
-        val (seeds, faded) = interestSeeds(sources, profile, hidden, request.snoozed, turnedDown)
-        val (dozing, interests) = seeds.filter(free).partition(asleep)
+        val free = { seed: LaneSeed -> seed.key() !in owned }
+        val plans = interestSeeds(sources, profile, hidden, request.snoozed)
+        val (dozing, interests) = plans.flatMap(SourcePlan::seeds).filter(free).partition(asleep)
         val (dozingTrend, trending) =
             if (interests.isEmpty()) trendingSeeds(sources, hidden, asleep).filter(free).partition(asleep) else Pair(emptyList(), emptyList())
         val awake = interests.ifEmpty { trending }.inTurnBySource().take(LANE_LIMIT)
-        val rediscovered = faded.filter(free).filterNot(awake::contains).take(1)
+        val awakeKeys = awake.mapTo(mutableSetOf()) { it.key() }
+        val rediscovered = plans.mapNotNull(SourcePlan::rediscovery).sortedByDescending(Pair<LaneSeed, Double>::second).map { it.first }
+            .filter { free(it) && it.key() !in awakeKeys }.take(1)
             .filter { (source, tags) -> counts.fetch(source, tags)[tags.single()] != 0 }
-        codex + (awake + rediscovered + dozing + dozingTrend).distinct().map { (source, tags) -> lane(source, tags, request) }
+        codex + (awake + rediscovered + dozing + dozingTrend).distinctBy { it.key() }.map { (source, tags) -> lane(source, tags, request) }
     }
 
     private suspend fun codexLanes(
@@ -71,15 +71,11 @@ internal class ForYouLanesLoader(
         profile: String,
         hidden: (SourceKey, List<String>) -> Boolean,
         snoozed: Set<ForYouLaneDialKey>,
-        turnedDown: (LaneSeed) -> Boolean,
-    ): Pair<List<LaneSeed>, List<LaneSeed>> {
+    ): List<SourcePlan> {
         val affinity = tagAffinity(profile).agedTo(clock())
-        if (affinity.liked.isEmpty() && affinity.keptBySource.isEmpty() && affinity.explicit.isEmpty()) return Pair(emptyList(), emptyList())
+        if (affinity.liked.isEmpty() && affinity.keptBySource.isEmpty() && affinity.explicit.isEmpty()) return emptyList()
         val training = crossSourceTraining(affinity.liked, store)
-        val picks = sources.mapConcurrent { source -> availableInterests(source, training, affinity, snoozed, turnedDown) }
-        val seeds = picks.flatMap { it.first }.filterNot { hidden(it.source, it.tags) }
-        val faded = picks.mapNotNull { it.second }.sortedByDescending { it.second }.map { it.first }
-        return Pair(seeds, faded)
+        return sources.mapConcurrent { source -> availableInterests(source, training, affinity, snoozed, hidden) }
     }
 
     private suspend fun availableInterests(
@@ -87,8 +83,8 @@ internal class ForYouLanesLoader(
         training: CrossSourceTraining,
         affinity: TagAffinityInputs,
         snoozed: Set<ForYouLaneDialKey>,
-        turnedDown: (LaneSeed) -> Boolean,
-    ): Pair<List<LaneSeed>, Pair<LaneSeed, Double>?> {
+        hidden: (SourceKey, List<String>) -> Boolean,
+    ): SourcePlan {
         val documents = training.documentsFor(source)
         val translate = { tag: String, into: SourceKey -> training.translate(tag, source, into) }
         val affinity = affinity.respellChosen { training.spellSaved(it, source) }
@@ -106,12 +102,14 @@ internal class ForYouLanesLoader(
             if ((missing.isEmpty() && asleep.isEmpty()) || round == AVAILABILITY_ROUNDS) {
                 val picked = awake.filter { it.tags.none(missing::contains) } + dozing.distinctBy { it.tags }
                 val taken = unavailable + missing + picked.flatMap { it.tags }
-                val faded = picker.faded({ it in taken || turnedDown(LaneSeed(source, listOf(it))) }, random())
-                return Pair(picked.map { LaneSeed(source, it.tags) }, faded?.let { LaneSeed(source, listOf(it.tag)) to it.strength })
+                val sentAway = { tag: String -> listOf(tag).let { hidden(source, it) || it.matchesDial(source, snoozed) } }
+                val faded = picker.faded({ it in taken || sentAway(it) || store.getCount(source, it) == 0 }, random())
+                val seeds = picked.map { LaneSeed(source, it.tags) }.filterNot { hidden(it.source, it.tags) }
+                return SourcePlan(seeds, faded?.let { LaneSeed(source, listOf(it.tag)) to it.strength })
             }
             unavailable += missing + asleep.flatMap { it.tags }.filter { listOf(it).matchesDial(source, snoozed) }
         }
-        return Pair(emptyList(), null)
+        return SourcePlan(emptyList(), null)
     }
 
     private suspend fun trendingSeeds(
@@ -152,7 +150,11 @@ internal class ForYouLanesLoader(
     }
 }
 
-private data class LaneSeed(val source: SourceKey, val tags: List<String>)
+private data class LaneSeed(val source: SourceKey, val tags: List<String>) {
+    fun key() = LaneKey(source, tags.mapTo(mutableSetOf(), ::normalizeMatchToken))
+}
+
+private data class SourcePlan(val seeds: List<LaneSeed>, val rediscovery: Pair<LaneSeed, Double>?)
 
 internal data class LaneKey(val source: SourceKey, val tags: Set<String>)
 

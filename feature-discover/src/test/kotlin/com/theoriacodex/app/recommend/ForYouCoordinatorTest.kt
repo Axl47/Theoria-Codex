@@ -140,7 +140,7 @@ class ForYouCoordinatorTest {
         assertEquals(listOf<String?>("sky"), service.lanes(request(service).copy(codex = codex)).clouds())
     }
 
-    @Test fun `a faded interest adds one lane after the current ones, and one sent away or never kept changes nothing, not even a request (ADR 0348)`() = runTest {
+    @Test fun `a faded interest adds one lane after the current ones, and one hidden, snoozed today or never kept changes nothing, not even a request (ADR 0348)`() = runTest {
         val asked = mutableListOf<String>()
         val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
             override fun getCount(source: SourceKey, tag: String): Int? = null.also { asked += tag }
@@ -163,22 +163,22 @@ class ForYouCoordinatorTest {
         assertEquals(asksToday, asked)
         assertEquals(today, lanes(faded = 10) { it.copy(snoozed = key) })
         assertEquals(asksToday, asked)
-        assertEquals(today, lanes(faded = 10) { it.copy(showLess = key) })
-        assertEquals(asksToday, asked)
     }
 
-    @Test fun `of faded interests on several sources only the most kept one is rediscovered, and not when its source has no posts for it (ADR 0348)`() = runTest {
-        val affinity = fadedHistory(SourceKey.GELBOORU, "moth" to 10).merge(fadedHistory(SourceKey.DANBOORU, "fern" to 20))
+    @Test fun `of faded interests on several sources only the most kept one is rediscovered, and one known to have no posts gives way to the next (ADR 0348)`() = runTest {
+        val affinity = fadedHistory(SourceKey.GELBOORU, "moth" to 10).merge(fadedHistory(SourceKey.DANBOORU, "fern" to 20, "reed" to 15))
         val registry = registryOf(FakeAdapter(SourceKey.GELBOORU), FakeAdapter(SourceKey.DANBOORU))
-        val service = testForYouCoordinator(registry, tagAffinity = affinity)
-        val faded = service.lanes(request(service)).filter { it.tags.single() in setOf("moth", "fern") }
-        assertEquals(listOf(SourceKey.DANBOORU to listOf("fern")), faded.map { it.source to it.tags })
-
-        val empty = object : TagSuggestionStore by NoOpTagSuggestionStore {
-            override fun getCount(source: SourceKey, tag: String): Int? = 0.takeIf { tag == "fern" }
+        suspend fun rediscovered(zero: Set<String>): List<Pair<SourceKey, String>> {
+            val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
+                override fun getCount(source: SourceKey, tag: String): Int? = 0.takeIf { tag in zero }
+            }
+            val service = testForYouCoordinator(registry, tagSuggestionStore = store, tagAffinity = affinity)
+            return service.lanes(request(service)).filter { it.tags.single() in setOf("moth", "fern", "reed") }.map { it.source to it.tags.single() }
         }
-        val none = testForYouCoordinator(registry, tagSuggestionStore = empty, tagAffinity = affinity)
-        assertTrue(none.lanes(request(none)).none { it.tags.single() in setOf("moth", "fern") })
+
+        assertEquals(listOf(SourceKey.DANBOORU to "fern"), rediscovered(zero = emptySet()))
+        assertEquals(listOf(SourceKey.DANBOORU to "reed"), rediscovered(zero = setOf("fern")))
+        assertEquals(listOf(SourceKey.GELBOORU to "moth"), rediscovered(zero = setOf("fern", "reed")))
     }
 
     @Test fun `a profile with nothing but the device's saved searches starts from trending lanes (ADR 0297)`() = runTest {
@@ -326,11 +326,12 @@ private fun fadedHistory(source: SourceKey, vararg faded: Pair<String, Int>): Ta
     return TagAffinityInputs(
         watchedByTag = mapOf(source to kept.mapValues { 2L }), watchedBySource = mapOf(source to 100L),
         keptByTag = mapOf(source to kept), keptBySource = mapOf(source to 60),
-        keptRecency = mapOf(source to CURRENT.associateWith { 5.0 } + faded.map { it.first to 1.0 }),
+        keptInterest = CURRENT.associateWith { 5.0 } + faded.map { it.first to 1.0 },
     )
 }
 
 private fun TagAffinityInputs.merge(other: TagAffinityInputs) = copy(
     watchedByTag = watchedByTag + other.watchedByTag, watchedBySource = watchedBySource + other.watchedBySource,
-    keptByTag = keptByTag + other.keptByTag, keptBySource = keptBySource + other.keptBySource, keptRecency = keptRecency + other.keptRecency,
+    keptByTag = keptByTag + other.keptByTag, keptBySource = keptBySource + other.keptBySource,
+    keptInterest = (keptInterest.keys + other.keptInterest.keys).associateWith { (keptInterest[it] ?: 0.0) + (other.keptInterest[it] ?: 0.0) },
 )

@@ -20,7 +20,6 @@ data class ForYouFeedRequest(
     val media: ForYouMedia = ForYouMedia.Any,
     val codex: CodexLaneSeed? = null,
     val snoozed: Set<ForYouLaneDialKey> = emptySet(),
-    val showLess: Set<ForYouLaneDialKey> = emptySet(),
 ) {
     internal val plannedSources = availableSources.filter { selectedSources.isEmpty() || it in selectedSources }
 }

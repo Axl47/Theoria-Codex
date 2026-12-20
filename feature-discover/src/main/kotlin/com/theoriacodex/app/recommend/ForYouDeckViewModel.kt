@@ -326,7 +326,7 @@ class ForYouDeckViewModel(
     private fun request(): ForYouFeedRequest? {
         val inputs = inputs ?: return null
         val settings = settings ?: return null
-        return ForYouFeedRequest(settings, inputs.sources, inputs.selected, inputs.sort, inputs.media, codexSeed, controls.snoozed(), controls.showLess())
+        return ForYouFeedRequest(settings, inputs.sources, inputs.selected, inputs.sort, inputs.media, codexSeed, controls.snoozed())
     }
 
     fun retrySource(source: SourceKey? = null) {

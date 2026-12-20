@@ -8,14 +8,15 @@ Interest lanes rank tags by recency-weighted evidence (60-day half-life, ADR 024
 
 ## Decision
 
-- A tag is faded on a source when the source has judged history, the tag is proven there by the profile's own kept posts (likes and Codex saves; not a standing or searched tag, a picture guess or a translation from another source), and its recency-weighted kept mass is below `recencyWeight` of two half-lives times its kept count, so its kept posts are on average older than about four months. Old searches do not qualify: they carry no count of how strong the interest was and already lapse out of the explicit set. Undated saves weigh as fresh, so they never fade.
-- Each source's picker offers its faded tag with the most kept posts (jittered like ordinary picks), skipping tags its ordinary pick took or tried and any tag the user sent away: hidden, snoozed today or turned down with Show less. Show less is a plan input to the loader for this reason only; it still does not trigger a re-plan.
-- Across sources the candidate with the most kept posts is checked against its source's tag count, as an ordinary lane is, and if the source has posts for it, it joins the plan as one more single-tag lane after the awake interest or trending lanes. It is not tried again with another candidate. A Codex lane that owns the same query takes precedence.
+- A tag is faded on a source when the source has judged history, the tag is proven there by the profile's own kept posts (likes and Codex saves; not a standing or searched tag, a picture guess or a translation from another source), and the profile's recency-weighted kept mass for the tag, counted across every source, is below `recencyWeight` of two half-lives times its kept count across every source, so its kept posts are on average older than about four months. A tag still kept lately on another source with the same spelling is therefore not faded. Old searches do not qualify: they carry no count of how strong the interest was and already lapse out of the explicit set. Undated saves weigh as fresh, so they never fade.
+- Each source's picker offers its faded tag with the most kept posts on that source (jittered like ordinary picks), skipping tags its ordinary pick took or tried, tags the user hid or snoozed today, and tags the tag-count store already knows have no posts there.
+- Show less does not exclude a tag. It means the same on this lane as on every other one: the lane stays at a quarter of the weight. Hiding or snoozing is how the user gets rid of a tag. Show less stays out of the plan inputs (ADR 0249).
+- Across sources the candidate with the most kept posts is checked against its source's tag count, as an ordinary lane is, and if the source has posts for it, it joins the plan as one more single-tag lane after the awake interest or trending lanes. A zero answer is cached by the store, so the next plan skips that tag and offers the next one. A Codex lane that owns the same query takes precedence.
 - The lane is an ordinary `ForYouLane`: no label, no flag, weight 1, and the lane dials, snooze, hidden tags and the remembered deck treat it like any other.
 
 ## Consequences
 
-When nothing has faded, or every faded tag was sent away, the plan and its requests are exactly what they were before. Otherwise the Mix has one more lane, about a seventh of the deals beside six current lanes, and deck load makes at most one more tag-count lookup. A turned-down tag never comes back as a rediscovery, but a rediscovery planned before a Show less stays in that Mix at the Show less weight until the next plan.
+When nothing has faded, or every faded tag is hidden or snoozed, the plan and its requests are exactly what they were before. Otherwise the Mix has one more lane, about a seventh of the deals beside six current lanes, and deck load makes at most one more tag-count lookup, after the other sources' lookups. A tag dropped from a source's picks by the six-lane cut is not rediscovered in that plan. Unhiding a tag whose lane was the rediscovery while another plan chose a different one can leave two rediscovered lanes in that Mix until the next plan.
 
 ## Applies to
 
@@ -25,5 +26,5 @@ When nothing has faded, or every faded tag was sent away, the plan and its reque
 
 ## Guarded by
 
-- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/ForYouInterestsTest.kt`: `a tag kept often long ago is offered as faded, and one kept lately or chosen is not (ADR 0348)`
-- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouCoordinatorTest.kt`: `a faded interest adds one lane after the current ones, and one sent away or never kept changes nothing, not even a request (ADR 0348)`, `of faded interests on several sources only the most kept one is rediscovered, and not when its source has no posts for it (ADR 0348)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/recommend/ForYouInterestsTest.kt`: `a tag kept often long ago is offered as faded, and one kept lately, here or on another source, or chosen is not (ADR 0348)`
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouCoordinatorTest.kt`: `a faded interest adds one lane after the current ones, and one hidden, snoozed today or never kept changes nothing, not even a request (ADR 0348)`, `of faded interests on several sources only the most kept one is rediscovered, and one known to have no posts gives way to the next (ADR 0348)`

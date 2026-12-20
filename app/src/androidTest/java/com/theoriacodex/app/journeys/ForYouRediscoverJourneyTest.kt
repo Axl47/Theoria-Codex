@@ -1,5 +1,7 @@
 package com.theoriacodex.app.journeys
 
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -7,10 +9,12 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import com.theoriacodex.app.recommend.FOR_YOU_FILTERS_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_MIX_LANE_TAG_PREFIX
+import com.theoriacodex.app.recommend.FOR_YOU_ORIGIN_TAG
 import com.theoriacodex.data.android.room.LikedPostEntity
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,22 +30,39 @@ class ForYouRediscoverJourneyTest : AppJourneyFixture() {
 
     @Test
     fun aTagLikedLongAgoGetsItsOwnLaneInTheMix() {
-        seedHistory()
-        launch()
-        tab("For You")
-        waitFor("the Mix filter is offered", timeoutMillis = 20_000) { compose.onAllNodesWithTag(FOR_YOU_FILTERS_TAG).fetchSemanticsNodes().isNotEmpty() }
-        activate(compose.onNodeWithTag(FOR_YOU_FILTERS_TAG))
-        waitFor("the Mix includes a lane for the tag liked long ago", timeoutMillis = 15_000) { "moth" in mixLanes() }
-        assertTrue("faded tag sits beside ordinary lanes: ${mixLanes()}", mixLanes().any { it in recent })
+        val lanes = openMix(mothLikedDaysAgo = 365)
+        assertTrue("faded tag sits beside ordinary lanes: $lanes", "moth" in lanes && lanes.count { it in recent } == 4)
     }
 
-    private fun seedHistory() = io {
+    @Test
+    fun withNothingFadedTheMixHasNoExtraLane() {
+        val lanes = openMix(mothLikedDaysAgo = 0)
+        assertEquals("ordinary lanes only: $lanes", 4, lanes.size)
+    }
+
+    private fun openMix(mothLikedDaysAgo: Long): Set<String> {
+        seedHistory(mothLikedDaysAgo)
+        launch()
+        val started = SystemClock.elapsedRealtime()
+        tab("For You")
+        waitFor("a card is dealt", timeoutMillis = 20_000) { compose.onAllNodesWithTag(FOR_YOU_ORIGIN_TAG).fetchSemanticsNodes().isNotEmpty() }
+        val firstCardMs = SystemClock.elapsedRealtime() - started
+        activate(compose.onNodeWithTag(FOR_YOU_FILTERS_TAG))
+        waitFor("the Mix lists its lanes", timeoutMillis = 15_000) { mixLanes().size >= 4 }
+        val lanes = mixLanes()
+        val requests = container.registry.requests.toList()
+        Log.i("ForYouRediscover", "moth=${mothLikedDaysAgo}d firstCardMs=$firstCardMs lanes=$lanes requests=${requests.size} $requests")
+        return lanes
+    }
+
+    private fun seedHistory(mothLikedDaysAgo: Long) = io {
         val now = System.currentTimeMillis()
-        val yearAgo = now - 365L * 24 * 60 * 60 * 1000
+        val mothAt = now - mothLikedDaysAgo * 24 * 60 * 60 * 1000
         val dao = container.database.codexLikesDao()
         repeat(24) { index ->
             val tag = if (index < 18) recent[index % recent.size] else "moth"
-            dao.insertLike(LikedPostEntity(DEFAULT_MAIN_PROFILE_ID, SourceKey.GELBOORU.id, "liked-$index", if (index < 18) now else yearAgo, "[\"$tag\"]"))
+            val likedAt = if (index < 18) now else mothAt
+            dao.insertLike(LikedPostEntity(DEFAULT_MAIN_PROFILE_ID, SourceKey.GELBOORU.id, "liked-$index", likedAt, "[\"$tag\"]"))
         }
         repeat(24) { container.data.statisticsRepository.recordWatchedPost(DEFAULT_MAIN_PROFILE_ID, SourceKey.GELBOORU, setOf("watched")) }
     }

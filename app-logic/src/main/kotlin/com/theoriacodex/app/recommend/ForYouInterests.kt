@@ -58,8 +58,8 @@ object ForYouInterests {
 
     private fun TagAffinityInputs.keptCount(source: SourceKey, token: String): Int? {
         val kept = keptByTag[source]?.get(token) ?: return null
-        val recent = keptRecency[source]?.get(token) ?: 0.0
-        return kept.takeIf { recent < kept * FADED_SHARE }
+        val everywhere = keptByTag.values.sumOf { it[token] ?: 0 }
+        return kept.takeIf { (keptInterest[token] ?: 0.0) < everywhere * FADED_SHARE }
     }
 }
 
@@ -67,7 +67,7 @@ class ForYouInterestPicker internal constructor(
     private val leads: Map<String, TagAffinity>,
     private val guesses: Map<String, Double>,
     private val documentsByLead: Map<String, IntArray>,
-    private val faded: Map<String, Int> = emptyMap(),
+    private val fadedLeads: Map<String, Int>,
 ) {
     fun pick(unavailable: Set<String> = emptySet(), random: Random? = null, maxInterests: Int = 4): List<ForYouInterest> {
         val scores = LinkedHashMap<String, Double>()
@@ -89,7 +89,7 @@ class ForYouInterestPicker internal constructor(
         return chosen
     }
 
-    fun faded(skip: (String) -> Boolean, random: Random? = null): Rediscovery? = faded.entries
+    fun faded(skip: (String) -> Boolean, random: Random? = null): Rediscovery? = fadedLeads.entries
         .filterNot { skip(it.key) }
         .map { (tag, kept) -> Rediscovery(tag, kept * (1.0 + (random?.nextDouble(-JITTER, JITTER) ?: 0.0))) }
         .maxByOrNull(Rediscovery::strength)
