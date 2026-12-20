@@ -80,7 +80,7 @@ class StrandedProfileStartupTest {
 
             assertEquals(listOf("Me", "Art"), profiles.map { it.name })
             assertEquals(listOf("Likes (Me)", "Likes (Art)"), container.data.codexRepository.observeCodices().first()
-                .filter { it.codexId.startsWith(ProfileLibraryIds.LIKES_PREFIX) }.map { it.name })
+                .filter { ProfileLibraryIds.isLikes(it.codexId) }.map { it.name })
         }
 
     private fun startAfterSettingsReset(

@@ -124,6 +124,12 @@ fun contentHashOrNull(raw: String?): String? =
 val Post.listsStandIn: Boolean
     get() = media.any(ImageRef::isStandIn)
 
+val Post.isGallery: Boolean
+    get() = (mediaCount ?: media.size) > 1 || galleryLengthUnknown
+
+val Post.pictureToMatch: Long?
+    get() = pictureHash?.takeUnless { isGallery }
+
 val Post.fileHash: String?
     get() = contentHash ?: fileUrls().firstNotNullOfOrNull(::md5InUrlPath)
 
@@ -157,6 +163,8 @@ fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
 
 class FileGroups(val kept: List<Post>, val folded: List<Post>, val copies: Map<PostId, Set<PostId>>)
 
+fun Set<PostId>.withCopies(copies: Map<PostId, Set<PostId>>): Set<PostId> = this + flatMap { copies[it].orEmpty() }
+
 fun Iterable<Post>.groupedByFile(): FileGroups {
     val sieve = FileSieve()
     val kept = filter(sieve::admit)
@@ -178,10 +186,10 @@ private class FileSieve {
 
     fun admit(post: Post): Boolean {
         if (!ids.add(post.id)) return false
-        val owner = post.contentHash?.let(owners::get) ?: post.pictureHash?.let { pictures.matches(it).firstOrNull() }
+        val owner = post.contentHash?.let(owners::get) ?: post.pictureToMatch?.let { pictures.matches(it).firstOrNull() }
         if (owner != null) {
             post.contentHash?.let { owners.putIfAbsent(it, owner) }
-            post.pictureHash?.let { pictures.add(owner, it) }
+            post.pictureToMatch?.let { pictures.add(owner, it) }
             copies.getOrPut(owner) { LinkedHashSet() } += post.id
             folded += post
             return false
@@ -193,7 +201,7 @@ private class FileSieve {
     fun remember(post: Post) {
         ids += post.id
         post.contentHash?.let { owners.putIfAbsent(it, post.id) }
-        post.pictureHash?.let { pictures.add(post.id, it) }
+        post.pictureToMatch?.let { pictures.add(post.id, it) }
     }
 }
 

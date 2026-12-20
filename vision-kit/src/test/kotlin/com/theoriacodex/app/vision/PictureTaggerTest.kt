@@ -23,7 +23,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -176,6 +178,51 @@ class PictureTaggerTest {
         joinAll(deleting, reconciling)
 
         assertEquals(1, signatures.cleared)
+    }
+
+    @Test
+    fun `releasing the model stops a look whose caller left, so it never loads the model again (ADR 0135)`() = runBlocking {
+        val words = "tag_id,name,category,count\n1,solo,0,10\n".toByteArray()
+        val spec = VisualModelSpec("orphan-test-1", "orphan test", "https://models.test/", listOf(
+            ModelFile(VisualModelSpec.WD_MODEL.name, 1, "unchecked"),
+            ModelFile(VisualModelSpec.WD_VOCABULARY.name, words.size.toLong(), "unchecked"),
+        ))
+        val placing = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
+        placing.file(VisualModelSpec.WD_MODEL).apply { parentFile!!.mkdirs() }.writeBytes(byteArrayOf(0))
+        placing.file(VisualModelSpec.WD_VOCABULARY).writeBytes(words)
+        val opened = AtomicInteger()
+        val reading = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val picture = CompletableDeferred<Bitmap>()
+        val gated = object : PictureSource by Stills() {
+            override suspend fun still(post: Post): Bitmap {
+                reading.complete(Unit)
+                var read = false
+                try {
+                    return picture.await().also { read = true }
+                } finally {
+                    if (!read) stopped.complete(Unit)
+                }
+            }
+        }
+        val store = VisualModelStore(spec, folder.root, OkHttpClient(), scope) { }
+        val tagger = PictureTagger(store, EmptySignatures, gated, scope, openModel = { _, _ ->
+            opened.incrementAndGet()
+            object : PictureModel {
+                override fun analyze(picture: Bitmap) = PictureAnalysis(floatArrayOf(1f), floatArrayOf(1f))
+                override fun close() = Unit
+            }
+        })
+        val caller = launch(Dispatchers.Default) { tagger.analyze(stillPost("left")) }
+        reading.await()
+        caller.cancelAndJoin()
+
+        tagger.release()
+        withTimeout(5_000) { stopped.await() }
+        picture.complete(Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888))
+
+        assertEquals(0, opened.get())
+        assertNull(tagger.remembered(stillPost("left").id))
     }
 
     private class Stills(private val picture: Bitmap? = null) : PictureSource {
