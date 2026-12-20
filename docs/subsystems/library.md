@@ -35,7 +35,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
    check is stale, stamping each as attempted when its request starts (`claimCheck`, `SavedSearchNewPostsChecker`).
 2. The check stores each one's latest and seen ids (`NewPostMarks`); a first check sets the baseline, but posts since a follow stay new.
 3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
-   mark a card new when a copy in it is new and none, nor a site copy it mirrors, was seen (`CardMarks`), even if listed first.
+   mark a card new when a copy in it is new and none, nor a site copy it mirrors, was seen (`CardMarks`); a post another unit only listed when it began does not count as seen.
 4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing it (`markViewedNewPost`) or a triage decision
    marks it and its copies seen, in Followed and in every saved search at once.
 

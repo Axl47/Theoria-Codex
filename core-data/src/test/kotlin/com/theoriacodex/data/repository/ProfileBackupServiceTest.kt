@@ -101,7 +101,7 @@ class ProfileBackupServiceTest {
         assertEquals(statistics.watchedTagFloors, codec.decode(codec.encode(plain.copy(statistics = statistics))).statistics?.watchedTagFloors)
     }
 
-    @Test fun `a follow's baseline posts survive a backup without raising its version, and an older backup restores none (ADR 0019)`() {
+    @Test fun `a follow's baseline posts survive a backup without raising its version, and an older backup restores none (ADR 0019, 0024)`() {
         val plain = backup()
         val follow = plain.settings.followedCreators.single()
             .copy(seenPostIds = listOf("1", "2"), latestPostIds = listOf("3", "2", "1"), baselinePostIds = listOf("1"))
