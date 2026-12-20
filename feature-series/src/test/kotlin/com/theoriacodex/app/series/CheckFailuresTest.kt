@@ -42,7 +42,7 @@ class CheckFailuresTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun theFailureCardOpensTheListRetriesAGroupAndDismisses_adr_0220() {
+    fun theFailureCardOpensTheListRetriesAGroupAndDismisses_adr_0331() {
         val reachable = failure("/a")
         val limited = failure("/b", reason = SourceFailureReason.RATE_LIMITED)
         val content = SeriesTabState(libraryLoaded = true).content(listOf(reachable, limited).map { FollowedSeries(it.series, unreadCount = 0) })
@@ -69,7 +69,7 @@ class CheckFailuresTest {
     }
 
     @Test
-    fun aFailedSeriesWithAnotherSourceOfItsKindOffersSwitchSource_adr_0220() {
+    fun aFailedSeriesWithAnotherSourceOfItsKindOffersSwitchSource_adr_0331() {
         val stuck = failure("/a")
         val sources = listOf(FakeSeriesSource("custom_mihon_1", "Ink Harbor", "en", count = 1), FakeSeriesSource("custom_mihon_3", "Paper Lantern", "en", count = 1))
         val content = SeriesTabState(sources = sources, libraryLoaded = true).content(listOf(FollowedSeries(stuck.series, unreadCount = 0)))
@@ -92,7 +92,7 @@ class CheckFailuresTest {
     }
 
     @Test
-    fun aCheckThatFinishesWithTheCardOffScreenOffersToScrollToIt_adr_0220() {
+    fun aCheckThatFinishesWithTheCardOffScreenOffersToScrollToIt_adr_0331() {
         val stuck = failure("/a")
         val followed = listOf(FollowedSeries(stuck.series, unreadCount = 0)) + (1..40).map { FollowedSeries(failure("/s$it").series, unreadCount = 0) }
         val content = SeriesTabState(libraryLoaded = true).content(followed)

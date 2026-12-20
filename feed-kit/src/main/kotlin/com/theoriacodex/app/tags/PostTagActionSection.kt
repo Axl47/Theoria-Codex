@@ -68,6 +68,7 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.isSavedTag
 import com.theoriacodex.domain.tags.savedTagKeys
+import com.theoriacodex.domain.tags.seriesTitleTerms
 
 class PostTagSheetExtras(
     val tagsInitiallyCollapsed: Boolean,
@@ -103,7 +104,7 @@ fun PostTagActionSection(
     val selection = remember(post.id.source, draft) {
         PostTagSelection(post.id.source, draft?.includeTerms.orEmpty(), draft?.excludeTerms.orEmpty())
     }
-    val countOf = rememberPostTagCounts(post, termGroups, tagVideoCountProvider, fetchTagVideoCounts)
+    val counts = rememberPostTagCounts(post, termGroups, tagVideoCountProvider, fetchTagVideoCounts)
     var targetTerm by remember(post.id) { mutableStateOf<SearchTerm?>(null) }
     var pendingSwitch by remember(post.id) { mutableStateOf<PendingSourceSwitch?>(null) }
     var expandedGroups by remember(post.id) { mutableStateOf(emptySet<String>()) }
@@ -125,13 +126,14 @@ fun PostTagActionSection(
         onConfirmSwitch = { pendingSwitch = it },
         extras = sheetExtras,
         findSeries = LocalSeriesTitleSearch.current,
+        seriesTerms = counts.seriesTerms,
     )
 
     Column(Modifier.fillMaxWidth()) {
         val listState = rememberLazyListState(
             initialFirstVisibleItemIndex = if (sheetExtras?.scrollToAfterTags == true && collapsed) AFTER_FOLDED_TAGS_INDEX else 0,
         )
-        val chip = rememberTagChip(editor, translations, countOf, onFavoriteTagLongPress)
+        val chip = rememberTagChip(editor, translations, counts.countOf, onFavoriteTagLongPress)
         val keyIndex = remember { LazyListKeyIndex() }
         sheetExtras?.scrollToKey?.let { key -> ScrollToKeyEffect(key, listState, keyIndex) }
         LazyColumn(
@@ -187,7 +189,7 @@ private fun rememberPostTagCounts(
     termGroups: List<PostActionTermGroup>,
     tagVideoCountProvider: (SourceKey, String) -> Int?,
     fetchTagVideoCounts: suspend (SourceKey, List<String>) -> Map<String, Int?>,
-): (SearchTerm) -> Int? {
+): PostTagCountView {
     val terms = remember(termGroups) { termGroups.flatMap(PostActionTermGroup::terms) }
     val generalTags = remember(terms) {
         terms.filter(SearchTerm::isGeneralTag).map(SearchTerm::value).distinct()
@@ -196,10 +198,15 @@ private fun rememberPostTagCounts(
     val generalCounts = remember(suppliedCounts) {
         suppliedCounts.filterKeys(SearchTerm::isGeneralTag).mapKeys { it.key.value }
     }
-    val tagVideoCounts = rememberTagCounts(post.id.source, generalTags, tagVideoCountProvider, fetchTagVideoCounts, generalCounts)
+    val tagVideoCounts = rememberTagCounts(
+        post.id.source, generalTags, tagVideoCountProvider, fetchTagVideoCounts, generalCounts, LocalPostTagCounts.current.namesSeries,
+    )
     val typedCounts = rememberSearchTermCounts(post.id.source, terms, suppliedCounts)
-    return { term -> if (term.isGeneralTag) tagVideoCounts[term.value] else typedCounts[term] }
+    val seriesTerms = remember(post.taxonomy, tagVideoCounts.namesSeries) { post.seriesTitleTerms(tagVideoCounts.namesSeries) }
+    return PostTagCountView({ term -> if (term.isGeneralTag) tagVideoCounts.counts[term.value] else typedCounts[term] }, seriesTerms)
 }
+
+private class PostTagCountView(val countOf: (SearchTerm) -> Int?, val seriesTerms: Set<SearchTerm>)
 
 private class PendingSourceSwitch(val term: SearchTerm, val excluded: Boolean, val lost: List<SearchTerm>) {
     fun message(source: SourceKey): String {
@@ -232,6 +239,7 @@ private class PostTagEditor(
     val onConfirmSwitch: (PendingSourceSwitch) -> Unit,
     private val extras: PostTagSheetExtras?,
     private val findSeries: ((String) -> Unit)?,
+    private val seriesTerms: Set<SearchTerm>,
 ) {
     val onFork: ((SearchTerm) -> Unit)? get() = extras?.onFork
 
@@ -262,7 +270,7 @@ private class PostTagEditor(
     fun canTap(term: SearchTerm): Boolean = targetGroup == null || selection.chipState(term) != TagChipState.NONE ||
         draft?.let { SearchDraftReducer.postTermForGroup(it, post.id.source, targetGroup, term) } != null
 
-    fun hasSeriesActions(term: SearchTerm): Boolean = seriesTitleActions(term, findSeries).isNotEmpty()
+    fun hasSeriesActions(term: SearchTerm): Boolean = seriesTitleActions(term, seriesTerms, findSeries).isNotEmpty()
 
     fun alternateActions(term: SearchTerm): List<TagChipAction> {
         val name = searchTermChipLabel(term, excluded = false)
@@ -277,7 +285,7 @@ private class PostTagEditor(
                 },
             )
         }
-        return stateActions + seriesTitleActions(term, findSeries)
+        return stateActions + seriesTitleActions(term, seriesTerms, findSeries)
     }
 }
 
@@ -309,8 +317,9 @@ private fun PostTagChip(
         TagForkChip(name, postTagChipLabel(term.value, translation), shownCount, compact, active, icon, "saved".takeIf { saved }, moves) { fork(term) }
         return
     }
-    val alternateActions = editor.alternateActions(term)
     val opensMenu = editor.hasSeriesActions(term)
+    val saveInMenu = toggleSaved?.takeIf { opensMenu }?.let { TagChipAction(savedLabel.orEmpty(), it) }
+    val alternateActions = editor.alternateActions(term) + listOfNotNull(saveInMenu)
     var menuOpen by remember { mutableStateOf(false) }
     Box {
         TagPickerChip(
@@ -343,7 +352,7 @@ fun FavoriteTagActionGrid(
     onRenameTag: ((FavoriteTagEntry) -> Unit)? = null,
 ) {
     val singleTags = remember(entries) { entries.mapNotNull { it.tags.singleOrNull() } }
-    val tagVideoCounts = rememberTagCounts(source, singleTags, tagVideoCountProvider, fetchTagVideoCounts)
+    val tagVideoCounts = rememberTagCounts(source, singleTags, tagVideoCountProvider, fetchTagVideoCounts).counts
 
     if (entries.isEmpty()) {
         Text(
@@ -386,17 +395,27 @@ fun FavoriteTagActionGrid(
 @Composable
 private fun rememberTagCounts(source: SourceKey, tags: List<String>,
     cached: (SourceKey, String) -> Int?, fetch: suspend (SourceKey, List<String>) -> Map<String, Int?>,
-    supplied: Map<String, Int> = emptyMap()): Map<String, Int?> {
+    supplied: Map<String, Int> = emptyMap(), namesSeries: (SourceKey, String) -> Boolean? = { _, _ -> false }): TagCounts {
     var counts by remember(source, tags, supplied) { mutableStateOf<Map<String, Int?>>(supplied) }
+    var series by remember(source) { mutableStateOf(emptySet<String>()) }
     val currentCached by rememberUpdatedState(cached)
     val currentFetch by rememberUpdatedState(fetch)
+    val currentSeries by rememberUpdatedState(namesSeries)
     LaunchedEffect(source, tags, supplied) {
-        counts = withContext(Dispatchers.Default) { tags.associateWith { supplied[it] ?: currentCached(source, it) } }
-        val missing = tags.filter { counts[it] == null }
-        if (missing.isNotEmpty()) counts = counts + withContext(Dispatchers.IO) { currentFetch(source, missing) }
+        val readSeries = suspend { withContext(Dispatchers.Default) { tags.filterTo(HashSet()) { currentSeries(source, it) == true } } }
+        val known = withContext(Dispatchers.Default) { tags.associateWith { supplied[it] ?: currentCached(source, it) } }
+        counts = known
+        series = readSeries()
+        val missing = tags.filter { known[it] == null || supplied[it] == null && currentSeries(source, it) == null }
+        if (missing.isEmpty()) return@LaunchedEffect
+        val fetched = withContext(Dispatchers.IO) { currentFetch(source, missing) }
+        counts = known + missing.associateWith { fetched[it] ?: known[it] }
+        series = readSeries()
     }
-    return counts
+    return TagCounts(counts, series)
 }
+
+private class TagCounts(val counts: Map<String, Int?>, val namesSeries: Set<String>)
 
 private fun LazyListScope.postTagGroupLabel(label: String) {
     item(key = "group:$label", contentType = "group") {

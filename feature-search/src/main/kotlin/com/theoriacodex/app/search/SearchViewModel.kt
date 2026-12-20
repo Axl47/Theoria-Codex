@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.search.state.appliedHistoryEntry
-import com.theoriacodex.app.search.state.CachedFirstPage
+import com.theoriacodex.app.feed.CachedFirstPage
 import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchDraftReducer
 import com.theoriacodex.app.search.state.SearchDraftReduction
@@ -203,6 +203,7 @@ class SearchViewModel internal constructor(
             }
 
             is SearchAction.ScrollChanged -> persistScroll(action)
+            SearchAction.ScrollDragged -> reduce(SearchStateChange.CachedFirstPageScrolled)
 
             is SearchAction.ScrollRestorationApplied -> reduce(
                 SearchStateChange.ScrollRestorationApplied(action.requestId),
@@ -512,14 +513,9 @@ class SearchViewModel internal constructor(
                 val environmentChanged = latestEnvironmentSettings?.let { settings ->
                     reconcileEnvironment(settings, scheduleRetry = false)
                 } == true
-                val restoredQuery = restoreSavedDraft(savedDraft)
+                restoreSavedDraft(savedDraft)
                 val scroll = persistence.restoredScroll(mutableState.value.query)
-                reduce(
-                    SearchStateChange.RestorationCompleted(
-                        restoredQuery = restoredQuery,
-                        scrollState = scroll,
-                    ),
-                )
+                reduce(SearchStateChange.RestorationCompleted(scrollState = scroll))
                 persistDraftQuery()
                 suggestionRefresh.refreshTrending()
                 val pendingSearch = pendingRootSearch.also { pendingRootSearch = null }
@@ -530,24 +526,19 @@ class SearchViewModel internal constructor(
                 } else {
                     requests.resumeSearchIfNeeded(keepsDraft = true)
                 }
-            }.onFailure { error ->
-                reduce(
-                    SearchStateChange.RestorationFailed(
-                        error.message ?: "Could not restore Search",
-                    ),
-                )
+            }.onFailure {
+                reduce(SearchStateChange.RestorationFailed)
             }
         }
     }
 
-    private fun restoreSavedDraft(saved: SavedSearchDraft?): Boolean {
-        if (saved == null) return false
+    private fun restoreSavedDraft(saved: SavedSearchDraft?) {
+        if (saved == null) return
         val reduction = SearchDraftReducer.restoreDraft(mutableState.value, saved.query)
         val query = reduction.state.query
         val scope = saved.sourceScope ?: query.draftSourceScope
-        if (!reduction.accepted || !query.availableSources.containsAll(scope.explicitSources)) return false
+        if (!reduction.accepted || !query.availableSources.containsAll(scope.explicitSources)) return
         mutableState.value = reduction.state.copy(query = query.copy(draftSourceScope = scope))
-        return true
     }
 
     private fun persistScroll(action: SearchAction.ScrollChanged) {

@@ -15,6 +15,7 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.query.QueryHash
+import com.theoriacodex.data.repository.SearchScrollState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,7 +30,7 @@ class SearchRequestReducerTest {
         val state = SearchUiState(
             content = SearchContentUiState(
                 results = listOf(existing),
-                error = SearchErrorUiState("old", SearchRequestKind.RETRY, retryable = true),
+                error = SearchErrorUiState("old", SearchRequestKind.RETRY),
             ),
         )
         val submitted = query("new")
@@ -154,7 +155,7 @@ class SearchRequestReducerTest {
         assertTrue(failed.content.results.isEmpty())
         assertEquals(listOf(status), failed.content.statuses)
         assertFalse(failed.content.canLoadMore)
-        assertEquals(SearchErrorUiState("offline", SearchRequestKind.REPLACE, retryable = true), failed.content.error)
+        assertEquals(SearchErrorUiState("offline", SearchRequestKind.REPLACE), failed.content.error)
         assertEquals(answer.continuation, failed.execution.continuation)
         assertNull(failed.execution.activeRequestId)
     }
@@ -217,7 +218,6 @@ class SearchRequestReducerTest {
         assertEquals(listOf(existing), failed.content.results)
         assertEquals("network unavailable", failed.content.error?.message)
         assertEquals(SearchRequestKind.RETRY, failed.content.error?.requestKind)
-        assertTrue(failed.content.error?.retryable == true)
         assertNull(failed.execution.activeRequestId)
     }
 
@@ -297,6 +297,43 @@ class SearchRequestReducerTest {
             assertEquals(mode.toString(), kept, scrolled.query.appliedByMode)
             assertEquals(mode.toString(), kept, cancelled.query.appliedByMode)
         }
+    }
+
+    @Test
+    fun `fresh posts that replace an unscrolled cached page return the grid to the top, a scrolled one stays (ADR 0082)`() {
+        val request = root(9L, query("resumed"), SearchRequestKind.RETRY)
+        val painted = SearchUiState(restoration = SearchRestorationUiState.Restored())
+            .reduce(SearchStateChange.BeginRequest(request))
+            .reduce(SearchStateChange.ShowCachedFirstPage(9L, listOf(post("cached"))))
+        val fresh = success(request, listOf(post("newest"), post("cached")))
+
+        val replaced = painted.reduce(SearchStateChange.RootResult(9L, fresh)).restoration as SearchRestorationUiState.Restored
+        val kept = painted.reduce(SearchStateChange.CachedFirstPageScrolled)
+            .reduce(SearchStateChange.RootResult(9L, fresh)).restoration as SearchRestorationUiState.Restored
+
+        assertTrue(replaced.resetToTop)
+        assertEquals(SearchScrollState(0, 0), replaced.scrollState)
+        assertNull(kept.scrollState)
+    }
+
+    @Test
+    fun `fresh posts leave a restore that is moving or has moved the grid alone (ADR 0082)`() {
+        val request = root(9L, query("resumed"), SearchRequestKind.RETRY)
+        val saved = SearchScrollState(30, 12)
+        val painted = SearchUiState(restoration = SearchRestorationUiState.Restored(scrollState = saved, scrollRequestId = 1L))
+            .reduce(SearchStateChange.BeginRequest(request))
+            .reduce(SearchStateChange.ShowCachedFirstPage(9L, listOf(post("cached"))))
+
+        val answered = painted.reduce(SearchStateChange.RootResult(9L, success(request, listOf(post("newest"), post("cached")))))
+            .restoration as SearchRestorationUiState.Restored
+
+        assertEquals(saved, answered.scrollState)
+        assertEquals(1L, answered.scrollRequestId)
+
+        val arrived = painted.reduce(SearchStateChange.ScrollRestorationApplied(1L))
+            .reduce(SearchStateChange.RootResult(9L, success(request, listOf(post("newest"), post("cached")))))
+        assertNull((arrived.restoration as SearchRestorationUiState.Restored).scrollState)
+        assertEquals(listOf("cached", "newest"), arrived.content.results.map { it.id.sourcePostId })
     }
 
     @Test

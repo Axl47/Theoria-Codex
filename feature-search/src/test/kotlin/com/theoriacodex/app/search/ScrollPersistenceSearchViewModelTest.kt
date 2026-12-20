@@ -269,7 +269,6 @@ internal class ScrollPersistenceSearchViewModelTest : SearchViewModelTestFixture
             val restored = recreated.state.value.restoration
             assertEquals(
                 SearchRestorationUiState.Restored(
-                    restoredQuery = false,
                     scrollState = SearchScrollState(4, 19),
                     scrollRequestId = 1L,
                 ),
@@ -303,7 +302,6 @@ internal class ScrollPersistenceSearchViewModelTest : SearchViewModelTestFixture
 
             assertEquals(
                 SearchRestorationUiState.Restored(
-                    restoredQuery = false,
                     scrollState = null,
                     scrollRequestId = 1L,
                 ),

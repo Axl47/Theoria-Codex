@@ -3,7 +3,7 @@ package com.theoriacodex.sources.http
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
-import com.theoriacodex.domain.encoding.percentEncode
+import com.theoriacodex.domain.encoding.toQueryString
 import java.util.TreeMap
 import java.util.concurrent.TimeUnit
 import okhttp3.Dispatcher
@@ -26,7 +26,7 @@ class DefaultSourceHttpClient(
     okHttpClient: OkHttpClient = defaultSourceOkHttpClient,
 ) : SourceHttpClient {
     private val retryPolicy = SourceRetryPolicy(maxRetries, retryBaseDelayMs)
-    private val transport = httpTransport(okHttpClient, connectTimeoutMs, readTimeoutMs, followRedirects = true)
+    private val transport = httpTransport(okHttpClient, connectTimeoutMs, readTimeoutMs, followRedirects = true, outages)
 
     override suspend fun get(
         url: String,
@@ -72,7 +72,7 @@ class DefaultSourceHttpClient(
         form: Map<String, String>,
         headers: Map<String, String>,
     ): SourceHttpResponse {
-        val encodedForm = encodeForm(form)
+        val encodedForm = form.toQueryString()
         val normalizedHeaders = if ("Content-Type" in headers) {
             headers
         } else {
@@ -158,12 +158,14 @@ internal fun httpTransport(
     connectTimeoutMs: Int,
     readTimeoutMs: Int,
     followRedirects: Boolean,
+    outages: HostOutageTracker? = null,
 ): suspend (HttpRequestSpec) -> SourceByteResponse {
     val client = okHttpClient.newBuilder()
         .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
         .followRedirects(followRedirects)
         .followSslRedirects(false)
+        .apply { outages?.let { holdingRateLimits(it) } }
         .build()
     return { spec -> client.newCall(spec.toRequest()).await { response -> response.toSourceResponse(spec.maxBodyBytes) } }
 }
@@ -226,11 +228,5 @@ private fun InputStream.readBoundedBytes(maxBodyBytes: Int): ByteArray {
 internal fun buildUrl(base: String, query: Map<String, String>): String {
     if (query.isEmpty()) return base
     val separator = if ("?" in base) "&" else "?"
-    return base + separator + encodeForm(query)
-}
-
-private fun encodeForm(values: Map<String, String>): String {
-    return values.entries.joinToString("&") { (key, value) ->
-        "${key.percentEncode()}=${value.percentEncode()}"
-    }
+    return base + separator + query.toQueryString()
 }

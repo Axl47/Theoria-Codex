@@ -28,9 +28,6 @@ fun statisticsPostPromotions(statistics: LifetimeStatistics): Set<StatisticsPost
         ).flatMap { (list, posts) -> posts.map { StatisticsPostPromotion(codexId, list, it.key) } }
     }
 
-fun promotedStatisticsPostKeys(statistics: LifetimeStatistics): Set<String> =
-    statisticsPostPromotions(statistics).mapTo(linkedSetOf()) { it.postKey }
-
 fun statisticsPostPromotions(profiles: Map<String, ProfileStatisticsSnapshot>): Set<StatisticsPostPromotion> =
     profiles.values.flatMapTo(linkedSetOf()) { profile ->
         (listOf(profile.lifetime) + profile.years.values.map(YearlyStatistics::statistics)).flatMap(::statisticsPostPromotions)

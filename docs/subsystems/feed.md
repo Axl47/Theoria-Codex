@@ -9,8 +9,8 @@ pools are [media.md](media.md); the paged Viewer is [viewer.md](viewer.md).
 
 - Feed paging and merging: page demand, each source's continuation token, the merged post list (`FeedPageDemand`,
   `FeedCursor`, `mergeFeedPosts`).
-- Which posts are the same post: dedup by ID, MD5 and picture hash, and the session index of copies across sites
-  (`distinctByFile`, `FileMirrorIndex`, `PreviewPictureHasher`).
+- Which posts are the same post: dedup by ID, MD5 and picture hash, and the cross-site copy index (`distinctByFile`,
+  `FileMirrorIndex`, `PreviewPictureHasher`).
 - The pipeline every grid runs: duration reveal, mark and visibility filters, related shelves, and the state it
   keeps while the Viewer covers the feed (`rememberFeedView`, `FeedRetainedState`).
 - Feed cards: visibility, motion, and when a card leases a player and gives it back (`SearchResultCard`,
@@ -20,8 +20,7 @@ pools are [media.md](media.md); the paged Viewer is [viewer.md](viewer.md).
 - The composer sheet, the omnibox, and tag suggestions and their store (`FileBackedTagSuggestionStore`).
 - The Triage deck, card lift and post tag sheets (`TriageDeck`, `LiftController`, `PostTagEditor`).
 - Not owned: source adapters ([sources.md](sources.md)); Codices, likes and saved searches ([library.md](library.md));
-  For You ([discovery.md](discovery.md)); navigation ([shell.md](shell.md)); stored formats
-  ([persistence.md](persistence.md)).
+  For You ([discovery.md](discovery.md)); navigation ([shell.md](shell.md)); stored formats ([persistence.md](persistence.md)).
 
 ## Flow
 
@@ -56,14 +55,14 @@ A Triage deck:
 
 ### Identity, paging and merging
 
-- A file or picture shows once: posts dedup by ID, then MD5, then a picture hash within 4 bits; a match hides a
-  post, never deletes one. [0006](../adr/0006-post-identity-and-dedup.md)
+- A file or picture shows once: posts dedup by ID, then MD5, then a picture hash within 4 bits, which never folds a
+  gallery; a match hides a post, never deletes one. [0006](../adr/0006-post-identity-and-dedup.md)
 - Merging keeps accepted order: new IDs append, fresher payloads replace in place, and a new ID whose file the feed
   already shows from another site is left out. [0069](../adr/0069-feed-paging.md)
 - A picture hash comes from the card's own still preview within one shared listing wait; a late hash never reaches
   the listing that missed it, so no card on screen collapses. [0111](../adr/0111-picture-hashing.md)
-- Copies across sites are grouped in memory from hashes learned this session and never persisted; listed posts are
-  bounded, library and history posts stay for the session. [0125](../adr/0125-file-mirror-index.md)
+- Copies across sites are grouped in memory from hashes learned this session, never by a gallery's picture, and
+  never persisted; listed posts are bounded, library and history posts stay for the session. [0125](../adr/0125-file-mirror-index.md)
 - Automatic draining stops at a page bound; a saved place loads past it until the place is present or the source
   runs out. [0069](../adr/0069-feed-paging.md)
 - A page request is acknowledged only by its route owner's settled generation, never by repeated viewport
@@ -74,12 +73,12 @@ A Triage deck:
 - Provider calls parse pages off the main thread; first answers publish early and later sources append below, so
   cards on screen never move. [0011](../adr/0011-unified-search-orchestration.md)
 - A term-capped source gets only the leading terms; a source without server-side grouping gets one request per
-  alternative of the smallest "or" group, matched and merged locally.
-  [0011](../adr/0011-unified-search-orchestration.md)
+  alternative of the smallest "or" group, matched and merged locally. [0011](../adr/0011-unified-search-orchestration.md)
+- Similar without related posts searches a post's two rarest telling tags. [0344](../adr/0344-similar-searches-rare-tags.md)
 - Out-of-range posts drop before merging, and posts whose details cannot be parsed drop during hydration, so
   unverified tags never reach local filters. [0011](../adr/0011-unified-search-orchestration.md)
-- `SearchCoordinator` owns provider access, durable writes and bounded caches, never route jobs, queries, results
-  or UI state; overlapping resolves of one post share one request. [0128](../adr/0128-search-service-rules.md)
+- `SearchCoordinator` owns provider access, durable writes and bounded caches, never route jobs, queries, results or
+  UI state; overlapping resolves of one post share one request. [0128](../adr/0128-search-service-rules.md)
 
 ### Search runs
 
@@ -97,8 +96,8 @@ A Triage deck:
   [0139](../adr/0139-search-live-run-and-settlement.md)
 - A deliberate drag, opening a post, Reset or tab reselect closes the open restore request; the grid is the user's from
   then on. [0081](../adr/0081-search-history-and-scroll-restoration.md)
-- When the cached first page holds the saved anchor, the grid opens there at its first layout; otherwise posts on
-  screen play and a jump follows once the anchor loads. A finished refresh alone never repeats a jump.
+- A cached first page holding the saved anchor opens there at first layout; otherwise posts on screen play and a jump
+  follows once the anchor loads. A refresh never repeats a jump; one replacing an unscrolled cached page returns to the top. [0082](../adr/0082-search-request-lifecycle.md)
   [0081](../adr/0081-search-history-and-scroll-restoration.md)
   [0269](../adr/0269-cold-start-first-screen-video-prefetch-and-head-adoption.md)
 - The saved anchor is written only for a restored grid with no open request, from the canonical projection, so
@@ -133,7 +132,7 @@ A Triage deck:
 
 ### Cards and autoplay
 
-- Every visible animated or video card autoplays. Media is visible while placed and partly inside both its feed
+- Every visible animated or video card autoplays, except a Pixiv animation whose frame list waits out a rate limit ([0112](../adr/0112-pixiv-ugoira-playback.md)). Media is visible while placed and partly inside both its feed
   viewport and the window. [0216](../adr/0216-feed-cards-skip-parent-passes.md) [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md)
 - Card video uses TextureView, not SurfaceView. [0307](../adr/0307-feed-cards-stay-on-textureview.md)
 - While a card's video plays in a feed that stands still, the window asks for 60 Hz until any input or another window takes focus. [0317](../adr/0317-standing-feed-asks-for-60-hz.md)
@@ -150,6 +149,7 @@ A Triage deck:
   card. [0216](../adr/0216-feed-cards-skip-parent-passes.md)
 - Hot state reaches cards through stable holders, and cards read the current feed at tap time.
   [0124](../adr/0124-feed-pipeline-and-grid.md) [0140](../adr/0140-search-results-notices-and-recovery.md)
+- A card's heart and its hold menu like, save and read likes from one screen context, `ProvidePostActions`. [0341](../adr/0341-one-post-action-context-per-screen.md)
 
 ### Viewer round trip
 
@@ -226,11 +226,11 @@ A Triage deck:
   `DurationFilterReadiness.kt`: `DurationReveal`, `DurationDemandScheduler`, `DurationFilterReadiness`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/related/`: `RelatedFeedProjection`, `RelatedPostsUiState`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/search/`: `SearchCoordinator`, `SearchResultCard`,
-  `FeedCardGate`, `FeedCardGate.canStartImmediately`, `rememberCarriedFilter`, `SeenTagRecorder`,
-  `SearchSuggestionCoordinator`
+  `FeedCardGate`, `FeedCardGate.canStartImmediately`, `rememberCarriedFilter`, `SeenTagRecorder`, `SearchSuggestionCoordinator`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/ui/components/`: `rememberFeedView`, `AdaptivePostGrid`,
   `FeedMotion`, `ProvideFeedMotion`, `FeedViewport`, `FeedCardEnvironment`, `FeedFailureTile`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/post/FileMirrorIndex.kt`: `FileMirrorIndex`
+- `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/components/PostMenuActions.kt`: `ProvidePostActions`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/related/`: `RelatedPostsRouteController`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/triage/`: `TriageDeck`, `TriageDeck.decide`, `TriageDeckViewModel`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/lift/`: `LiftSession`, `LiftOverlay`

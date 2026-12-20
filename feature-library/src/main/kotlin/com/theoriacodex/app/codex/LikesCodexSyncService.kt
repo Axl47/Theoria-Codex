@@ -9,6 +9,7 @@ import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecommendationProfile
+import com.theoriacodex.data.repository.hasItsDefaultName
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.util.UUID
@@ -88,10 +89,10 @@ class LikesCodexSyncService constructor(
     suspend fun restoreClearedLikes(snapshot: ClearedLikesSnapshot) = transactions.restoreClearedLikes(snapshot)
 
     suspend fun ensureProfileCodex(profile: RecommendationProfile): String {
-        return codexRepository.ensureCodex(
-            codexId = likesCodexIdForProfile(profile.profileId),
-            name = ProfileLibraryIds.likesName(profile.name),
-        ).codexId
+        val codexId = likesCodexIdForProfile(profile.profileId)
+        val recorded = codexRepository.observeCodex(codexId).first()?.name?.let(ProfileLibraryIds::profileNameFromLikes)
+        if (profile.hasItsDefaultName() && recorded != null) return codexId
+        return codexRepository.ensureCodex(codexId, ProfileLibraryIds.likesName(profile.name)).codexId
     }
 }
 
@@ -103,5 +104,3 @@ fun profileScopedCodexId(
     profileId: String,
     uniqueId: String = UUID.randomUUID().toString(),
 ): String = ProfileLibraryIds.codex(profileId, uniqueId)
-
-internal const val LIKES_CODEX_ID_PREFIX = ProfileLibraryIds.LIKES_PREFIX

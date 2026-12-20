@@ -5,6 +5,8 @@
 ### Added
 
 - Reading a series or gallery in landscape can show two pages side by side: pick Two pages, or Cover alone to start the pairs at page two, in the page overview. Wide and moving pages stay on their own.
+- Reading a series in landscape can show two pages side by side: pick Two pages, or Cover alone to start the pairs at page two, in the page overview. Wide and moving pages stay on their own.
+- Library's Followed and Searches shelves open on the posts they showed last time, while new posts load. Once loaded, the new posts replace them. If you have already scrolled the row, the posts you were looking at stay in place and the new ones come after them.
 - A page between chapters names the one you finished and the next one, says when chapter numbers are missing between them, and says when there is no next chapter.
 - Hide watched in a creator page's Filters hides the posts you have already watched.
 - Choose the languages you read under Languages on the Extensions page. Get extensions shows them as your languages, and extensions you turn on from then on start with them on; the ones already on keep theirs.
@@ -17,11 +19,12 @@
 - Smart Codices: tap Save while filtering in Library search to keep those filters as a Codex that fills itself. Posts that match the tags, Picture Tags, creator, source, language, animated-only or full-color filters join it as you like, save and tag them, offline too, and it opens in the Viewer like any Codex.
 - Smart Codex of look-alikes in a post's menu on Library and Codex grids makes a Smart Codex of the saved posts whose pictures look most like that one, once picture analysis is set up.
 - Change a Smart Codex's rule from its own page: its tag chips and Filters edit the rule directly, and the Look-alikes chip removes the picture match. Smart Codices are marked on their Library tile, are kept in backups, and are never offered as save targets or for Remove, Clean, Share, Download or offline copies.
-- Hold a series tag on a post (Hitomi and nhentai label them) and choose Find … in Series to search your installed manga and anime extensions for it.
+- Hold a series tag on a post (series tags on Hitomi and nhentai, copyright tags on Danbooru- and Gelbooru-style sites) and choose Find … in Series to search your installed manga and anime extensions for it. On Danbooru- and Gelbooru-style sites, Save for those tags is in the same menu.
 - Find art in a series page's menu opens Search across your sites with the series title typed in, so its suggestions show the right series tag.
 - Look up in a chapter's or episode's info sheet sends the page on screen or the current frame to the same on-device look-up as a shared image: copies already in your Library, and searches by its predicted tags. The picture never leaves your phone.
 - For You now favours what you did lately: likes, saves and searches fade over about two months, so a tag liked three times lately now scores higher than one liked ten times six months ago. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
 - Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, without hiding the tag. It applies to the cards still to come.
+- Snooze for today, in a For You lane's menu, stops that lane until tomorrow without hiding a tag. Cards it already dealt stay, and For You goes on with your other interests, or with popular tags when none are left.
 - Stills only in For You's Filters shows pictures without animation, next to Animated only.
 - More like this Codex, in any Codex's actions, on the Followed and Searches pages and as More like this behind ⋮ on their Saved shelves, starts a For You lane from the tags of the posts it shows, ordered by how much their pictures look alike when it is a saved Codex.
 - Tap the Viewer title to revisit earlier trail steps. Save search and Open in Search sit beside the title. Back from Search returns to the same trail or series page.
@@ -32,6 +35,9 @@
 - Search your whole Library at once from the search icon in Library › Codices: every saved and liked post of the active profile, filtered by tags, creator, source and animated-only, offline.
 - Filtering a Codex by tags also matches its posts' on-device Picture Tags, Pixiv's English tag translations and creator names, so sparsely tagged or Japanese-only Pixiv, Iwara and Custom Site posts can be found with English words.
 - Similar in Library: open the saved posts that look most like the one you're viewing, across every source, from the info sheet's More menu or by holding the Similar chip on a Trail.
+- Similar and More like this now work on every source, Custom Sites included: where a source has no related posts of its own, they search for the post's rarest tags. When the Similar chip finds nothing online, fails, takes too long or you're offline, it opens your closest saved look-alikes instead, once picture analysis is set up. A picture that hasn't been analysed yet may need a connection first.
+- When a like or save in For You finds fewer than two similar posts, posts from the same creator make up the difference.
+- Swipe through a Saved shelf's new posts with the swipe button in its heading, and use Sort unfiled on the Likes page to file liked posts that are in no Codex, with suggested Codices as drop targets. Both reuse Swipe, with Undo.
 - The Similar chip now appears on every source once picture analysis is set up. When a source has no online Similar posts, or they fail to load, take too long or you're offline, it opens your closest saved look-alikes instead. A picture that hasn't been analysed yet may need a connection first.
 - Swipe through a Saved shelf's new posts with the swipe button in its heading, and use Sort unfiled on the Likes page to file liked posts that are in no Codex, with suggested Codices as drop targets. Both reuse Swipe, with Undo. Swiping a like left there leaves it unfiled; it is not offered again until only such likes remain.
 - Library reopens your last section even when there are new posts. History shows up to three galleries, chapters or episodes in progress from the past two weeks. Hide one without losing your place, or tap it to resume.
@@ -40,7 +46,7 @@
 - An episode download cut off by a lost connection, an expired link or the app closing picks up where it stopped instead of starting over, unless the source changed the file. What is already downloaded counts in the Offline total, and is deleted when you cancel the download.
 - Downloaded episodes keep every audio track and the subtitles built into the stream, not only separate subtitle files, so you can switch between them offline. An episode whose sound is a separate track can now be downloaded.
 - An anime you follow can download its new episodes by itself, on Wi-Fi and other unmetered networks: turn on Download new episodes in its page's download menu. A download you start always goes first, and an episode it interrupts continues afterwards from where it stopped.
-- Anime whose extension splits them into seasons now open instead of saying seasons aren't supported. The episode list's header names the season and switches between them, each season keeps its own episode progress under one follow, and the download menu acts on the season you're viewing.
+- Anime whose extension splits them into seasons now open instead of saying seasons aren't supported. The episode list's header names the season and switches between them, each season keeps its own episode progress under one follow, and the download menu acts on the season you're viewing. Anime you were already following keep what you watched when their extension starts listing seasons, as long as it keeps each episode's address; their downloaded episodes don't carry over.
 - Shelves for followed series: hold a series in Following, or use ⋮ › Shelves on its page, to put it on your own shelves or make a new one, then tap the shelf's chip in Following to see only its series; hold a chip to rename or delete it. Shelves are kept in backups.
 - Importing a Mihon, TachiyomiJ2K, Aniyomi or Anikku backup turns its categories into shelves.
 - When a chapter is released by several groups, pick the group you prefer under Group in a Series page's Sort & filter: the list then shows one copy of each chapter, and Continue, downloads and the reader use that group's copy.
@@ -51,6 +57,8 @@
 
 ### Changed
 
+- A heart on Search, Creator, History, Saved or Codex cards, or in the Viewer, now fills the moment you tap it, as it already did in For You, and the post's hold menu shows the same state at the same moment.
+- Series whose extension no repo lists are grouped under their source's name in Missing extensions, also after the extension is removed. Importing a Mihon or Anikku backup names the sources it lists.
 - Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
 - Tapping a source in the Series tab's search opens its results as their own screen without the bottom bar, like genre results. Back returns to the search, and the results are kept if Android closes the app in the background.
 - With many downloaded chapters or posts, opening the Viewer right after launch no longer waits for the app to re-check every download, and the Offline total, Codex offline rings and Series download states show at once.
@@ -90,6 +98,43 @@
 
 ### Fixed
 
+- An offline save stopped by a site limiting requests says so, instead of asking you to check your connection.
+- Translations of one nhentai or Hitomi gallery that share a cover each get their own card, and liking, saving or watching one no longer marks the others. A gallery listed on both sites now shows twice.
+- Pages in vertical reading no longer jump as the pages above them load, when those pages are already on your phone: downloaded chapters, pages you have read before, and the pages loaded ahead of you.
+- A For You card whose picture moved keeps its new address, so after a relaunch it shows without failing first.
+- A Pixiv animation paused while Pixiv says "too many requests" now starts by itself once the wait is over, without scrolling away and back.
+- Searches: swiping through a saved search's new posts now also clears the copies of the same picture that the search had folded into each card, so they no longer stay new.
+- Followed and Searches: when several copies of one picture are new, they show as one new post, counted once, and seeing it, opening it or swiping it clears every copy. A post whose picture you already saw in another copy no longer shows as new.
+- Searches: an Animated saved search no longer drops an animated post because a still copy of the same picture was found first and then hidden.
+- A GIF downloading over several connections no longer fails when the network drops them all at once.
+- A profile's Likes Codex no longer offers Rename, which the next like silently undid. Renaming the profile renames it.
+- Opening or saving a saved video post again from search no longer replaces its saved video with the site's short preview clip.
+- Saving a video from the Viewer before its full version has loaded saves the full video, not the short preview clip some sites list in its place.
+- Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.
+- A video whose site answers "too many requests" is asked again at most once; the Viewer then switches to another stream when there is one.
+- In For You, a post's hold menu no longer shows it unliked while the like you just tapped is still being saved, and a heart you just unliked no longer stays filled until the change is saved.
+- An anime whose extension lists one season inside another no longer refuses to open with "Seasons aren't supported yet": its other seasons list and play.
+- Locking the app, or a theme or window change, while a Pixiv sign-in is finishing no longer breaks it.
+- Settings no longer offers to connect Pixiv again while a sign-in is still finishing.
+- A failed Pixiv sign-in stays visible in Settings instead of turning into "Not connected" after you unlock.
+- A post saved for offline just before the phone lost power no longer comes back as a broken copy.
+- With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch it on while the download runs or after it has finished. On some Android 17 versions, Android keeps the notices of earlier downloads: the finished one says only Download but still opens the file, and the ongoing download notice can keep the last file name.
+- With App Lock on, text you copy, such as tags and links, is hidden in Android's clipboard preview.
+- With App Lock on, text you select and copy in a search box or any other text field is hidden in Android's clipboard preview too.
+- A creator page you left on Favorites reopens on Favorites, at the same spot, when Android closed the app in the background, instead of switching to Uploads.
+- A page of linked creators reopens as the whole group, at the same spot, when Android closed the app in the background, instead of briefly showing one creator and loading twice.
+- Chapter and episode downloads now wait for a site that answered "too many requests" before asking it again, instead of retrying at once.
+- A Pixiv sign-in that is finishing is no longer lost when you open a link or share a file before it completes.
+- Sharing a picture into the app no longer brings up an update offer over the lookup.
+- A link still opening no longer appears after you have opened something newer while the app was locked or in the background.
+- Adding a repo or installing an extension when the phone cannot save it now says "Not saved. Try again." instead of "Couldn't reach it", and a failed install no longer leaves the extension installed but off.
+- After a seek in an episode, a long subtitle line that is still on screen, such as a sign or a song lyric, now shows right away instead of the subtitles staying blank until the next line.
+- Play and More like this on a Codex that can't be read now say so, instead of doing nothing or saying it lacks tags.
+- When your Library can't be read, the Library and Smart Codices say so instead of looking empty, and show your posts again as soon as a retry reads them, without restarting the app.
+- A Pixiv animation whose offline copy is damaged plays again by downloading it, instead of failing every time.
+- When an episode ends, the next one now plays from what already loaded in the background instead of loading again.
+- A GIF whose connection drops for a moment keeps trying for over a second instead of failing within milliseconds.
+- A quick double tap on a series or on a source's search results in the Series tab opens it once, so one Back returns.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
 - A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
 - Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.
@@ -101,7 +146,6 @@
 - When your Library can't be read, the Library and Smart Codices say so instead of looking empty, and show your posts again as soon as a retry reads them, without restarting the app.
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
 - Video lengths and Library picture tagging stop asking a site that answered "too many requests" until its wait is over; tagging picks those videos up afterwards without counting them as failed.
-- With App Lock on, a download you start no longer leaves an Android notification that opens the file without unlocking.
 - With a length filter on, a feed no longer stops loading more posts when it is handed the same results again.
 - A change on the Extensions page or a series' missing-extension sheet (turning an extension on or off, its languages, your reading languages, a source's setting, removing a repo or uninstalling) is no longer lost when you leave while it is still saving. One that cannot be saved says "Change not saved" and is left as it was, instead of closing the app or showing a setting that is gone after a restart.
 - A series page keeps its scroll position when you go back to it after Android closed the app in the background.
@@ -110,6 +154,7 @@
 - Restoring a backup with "Also apply global preferences" now also restores "Delete finished downloads". When the backup has it on, chapters and episodes finished on this phone or in the backup are deleted the next time the app starts or you close the reader, keeping the last one opened in each series.
 - Subtitle delay now works for subtitles that come inside an episode's stream, downloaded episodes included: after a seek, a delay change or a subtitle track switch, the lines that began within the delay are no longer skipped, and a delay that shows subtitles earlier no longer shows them late or drops them right after a seek.
 - If the settings file is damaged and reset, profiles that still hold Codices or likes come back, instead of disappearing and making backups fail.
+- After such a reset, a renamed Main or Alt profile comes back under its own name instead of Main or Alt, and its Likes Codex keeps that name.
 - A feed card whose post turns out to be a video while it is on screen, or a saved video that lists its type but no address, now looks up its video and plays like it does in the Viewer.
 - In the Viewer, the videos next to the one you are watching now play in full quality once Wi-Fi returns, instead of staying on Data saver.
 - Saved GIFs, and GIFs that could not be streamed, no longer skip a frame that has no display time, such as the last one.

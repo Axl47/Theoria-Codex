@@ -29,6 +29,7 @@ data class ViewerSession(
     val stripMarks: Map<com.theoriacodex.domain.model.PostId, ViewerStripMark> = emptyMap(),
     val startsChannel: Boolean = false,
     val mediaLookup: MediaLookupSources = MediaLookupSources.None,
+    val foldedCopies: Map<PostId, Set<PostId>> = emptyMap(),
 )
 
 data class ViewerPageFraction(val page: Int, val fraction: Float)

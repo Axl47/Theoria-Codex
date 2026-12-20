@@ -7,12 +7,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.theoriacodex.app.post.FileMirrorIndex
-import com.theoriacodex.app.related.RelatedPostsLoader
 import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.CacheRepository
 import com.theoriacodex.data.repository.FollowedCreator
+import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.adapter.CreatorPostsSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.model.Post
@@ -28,17 +28,21 @@ class FollowedCodexViewModel(
     relatedPostsLoader: RelatedPostsLoading = UnsupportedRelatedPostsLoader,
     private val fileMirrors: FileMirrorIndex = FileMirrorIndex(),
     private val providerContext: CoroutineContext = Dispatchers.Default,
+    keptPage: KeptShelfPage = KeptShelfPage.None,
 ) : ViewModel(), LiveCodexFeedOwner {
     private val feed = LiveCodexFeedController<CreatorBranch>(viewModelScope,
         fetch = { branch, _ -> fetch(branch) },
         cacheCover = { post -> cacheRepository.cacheNamedThumbnail(FOLLOWED_CODEX_ID, post) },
         relatedPostsLoader = relatedPostsLoader,
+        keptPage = keptPage,
+        learnKept = fileMirrors::learn,
     )
     override val state = feed.state
     override val relatedState = feed.relatedState
     override val related = feed.related
     private var follows: List<FollowedCreator> = emptyList()
     private var availableSources: Set<SourceKey>? = null
+    private var profileId: String? = null
 
     fun synchronize(
         selected: List<FollowedCreator>,
@@ -46,14 +50,19 @@ class FollowedCodexViewModel(
         sort: CodexSortMode = CodexSortMode.NEWEST_SAVED,
         usage: Map<String, CodexUsage> = emptyMap(),
         durations: Map<PostId, Long> = emptyMap(),
+        profileId: String? = null,
     ) {
         feed.updateSort(sort, usage, durations)
         val identity = selected.map { it.membershipId to it.creator }
-        if (identity == follows.map { it.membershipId to it.creator } && available == availableSources) return
+        if (identity == follows.map { it.membershipId to it.creator } && available == availableSources && profileId == this.profileId) return
         follows = selected
         availableSources = available
-        feed.reset(follows.map(::CreatorBranch))
+        this.profileId = profileId
+        val key = profileId?.let { KeptShelfKey.of(it, selected.map { follow -> "${follow.membershipId}\t${follow.creator.followKey()}" }) }
+        feed.reset(follows.map(::CreatorBranch), key) { it.id.source in available }
     }
+
+    override fun keptScrolled() = feed.keptScrolled()
 
     override fun refresh() = feed.reload(follows.map(::CreatorBranch))
     override fun loadMore() = feed.loadMore()
@@ -93,8 +102,14 @@ class FollowedCodexViewModel(
     }
 
     companion object {
-        fun factory(registry: SourceAdapterRegistry, cacheRepository: CacheRepository, fileMirrors: FileMirrorIndex) = viewModelFactory {
-            initializer { FollowedCodexViewModel(registry, cacheRepository, RelatedPostsLoader(registry, fileMirrors), fileMirrors) }
+        fun factory(
+            registry: SourceAdapterRegistry,
+            cacheRepository: CacheRepository,
+            related: RelatedPostsLoading,
+            fileMirrors: FileMirrorIndex,
+            keptPage: KeptShelfPage,
+        ) = viewModelFactory {
+            initializer { FollowedCodexViewModel(registry, cacheRepository, related, fileMirrors, keptPage = keptPage) }
         }
     }
 }

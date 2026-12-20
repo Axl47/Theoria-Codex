@@ -23,7 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.theoriacodex.app.media.MediaRequestFactory
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.statistics.CodexPostStatistic
 import com.theoriacodex.app.statistics.CodexStatisticsSummary
@@ -127,7 +128,7 @@ fun StatsScreen(
     when {
         open != null -> {
             val environment = rememberFeedCardEnvironment(
-                actions.pixivUgoiraClient, emptySet(), emptyMap(), FeedDurations.NONE, null, resolvePostById = actions.resolveLivePost,
+                actions.pixivUgoiraClient, emptyMap(), FeedDurations.NONE, resolvePostById = actions.resolveLivePost, showCardLike = false,
             )
             val openPosts = rememberPostsOpener(actions.openPosts)
             WrappedRecapScreen(
@@ -178,7 +179,7 @@ private fun StatsFileActions(onAction: (SettingsAction) -> Unit) {
 
 @Composable
 private fun CompareYearDialog(year: Int, onShare: () -> Unit, onCompare: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Compare $year") },
         text = {
@@ -504,7 +505,8 @@ internal fun rememberStatsPostThumbnail(key: String, retainedPath: String?, load
     }
     return remember(retainedPath, loaded, context) {
         retainedPath?.let(::File) ?: loaded?.let { post ->
-            post.preview.localPath?.let(::File) ?: post.preview.url?.let {
+            val still = post.stillPreview
+            still.localPath?.let(::File) ?: still.url?.let {
                 MediaRequestFactory.imageRequest(context, it, post.id.source, crossfade = false, staticAnimatedWebPFrame = true)
             }
         }

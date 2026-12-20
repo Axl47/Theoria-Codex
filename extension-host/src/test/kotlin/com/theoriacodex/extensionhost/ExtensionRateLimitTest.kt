@@ -1,5 +1,6 @@
 package com.theoriacodex.extensionhost
 
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.standingDownWhileHeld
 import com.sun.net.httpserver.HttpServer
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.sources.http.ChallengeBrowsers
@@ -18,6 +19,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExtensionRateLimitTest {
@@ -109,6 +111,16 @@ class ExtensionRateLimitTest {
         assertEquals(429, answer.use { it.code })
         assertEquals(1, hits.get())
         assertEquals(HostOutage(HostOutageKind.RATE_LIMITED, 1_000L + 1_800_000L), outages.outages.value["127.0.0.1"])
+    }
+
+    @Test fun `a picture call made for a download, which stands down, is refused before connecting to a held host (ADR 0050)`() {
+        outages.recordResponse("$base/api", 429, emptyMap())
+        val caller = OkHttpClient().newCall(Request.Builder().url("$base/caller").standingDownWhileHeld().build())
+
+        val refused = runCatching { client.newCall(Request.Builder().url("$base/later/page.jpg").build()).fetchPictureFor(caller) }.exceptionOrNull()
+
+        assertTrue(refused.toString(), refused is HostUnavailableException && refused.kind == HostOutageKind.RATE_LIMITED)
+        assertEquals(0, hits.get())
     }
 
     @Test fun `a rate limit wrapped by an extension still reads as rate limited (ADR 0050)`() {

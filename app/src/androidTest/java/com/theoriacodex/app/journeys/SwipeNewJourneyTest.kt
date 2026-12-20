@@ -61,7 +61,10 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
             }
         }
         library(LibrarySection.Saved)
-        waitFor("Followed shows its two unread marks") { compose.onAllNodesWithText("2 new").fetchSemanticsNodes().isNotEmpty() }
+        waitFor("Followed counts the file both profiles posted once") {
+            compose.onAllNodesWithText("2 new").fetchSemanticsNodes().isEmpty() &&
+                compose.onNodeWithContentDescription("Swipe new posts in Followed").isDisplayed()
+        }
         activate(compose.onNodeWithContentDescription("Swipe new posts in Followed"))
         val deck = compose.onNodeWithTag("triage-deck")
         waitFor("the deck is displayed") { deck.isDisplayed() }
@@ -74,7 +77,7 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
             }
         }
         pressSystemBack()
-        waitFor("Followed no longer counts anything new") { compose.onAllNodesWithText("2 new").fetchSemanticsNodes().isEmpty() }
+        waitFor("Followed no longer counts anything new") { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
@@ -102,6 +105,37 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
 
         deck.performTouchInput { swipeLeft() }
         waitFor("the swiped post is no longer new") {
+            io { container.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks.getValue(saved.id).newPostIds.isEmpty() }
+        }
+    }
+
+    @Test
+    fun swipingTheNewCardOfASavedSearchAlsoClearsTheCopyItsResultsFoldedIntoIt() {
+        val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) {
+            io { saved.id in container.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks }
+        }
+        val fresh = uploads.last().copy(id = PostId(SourceKey.PIXIV, "swipe-new"), createdAtEpochMs = 10_000L, contentHash = "f".repeat(32))
+        val copy = fresh.copy(id = PostId(SourceKey.PIXIV, "swipe-new-copy"), createdAtEpochMs = 9_999L)
+        val shown = uploads.take(20).map { it.id.markKey() }
+        uploads.addAll(0, listOf(fresh, copy))
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts { state ->
+                val latest = listOf(fresh, copy).map { it.id.markKey() } + shown
+                state.copy(marks = mapOf(saved.id to NewPostMarks(shown, latest, System.currentTimeMillis())))
+            }
+        }
+        library(LibrarySection.Saved)
+        waitFor("the Searches shelf counts the folded file once") { compose.onAllNodesWithText("1 new").fetchSemanticsNodes().isNotEmpty() }
+        waitFor("the swipe button is displayed") { compose.onNodeWithContentDescription("Swipe new posts in Searches").isDisplayed() }
+        activate(compose.onNodeWithContentDescription("Swipe new posts in Searches"))
+        val deck = compose.onNodeWithTag("triage-deck")
+        waitFor("the deck is displayed") { deck.isDisplayed() }
+
+        deck.performTouchInput { swipeLeft() }
+        waitFor("neither copy of the file is still new") {
             io { container.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks.getValue(saved.id).newPostIds.isEmpty() }
         }
     }

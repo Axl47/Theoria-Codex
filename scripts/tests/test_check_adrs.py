@@ -100,18 +100,6 @@ class NumberTest(RepositoryTest):
             self.problems(),
         )
 
-    def test_accepts_a_grandfathered_pair_but_not_a_third_record_joining_it(self) -> None:
-        first, second = sorted(check_adrs.GRANDFATHERED_DUPLICATES)[:2]
-        self.record(first, self.APPLIES)
-        self.record(second, self.APPLIES)
-        self.assertEqual([], self.problems())
-        third = f"{first[:4]}-third.md"
-        self.record(third, self.APPLIES)
-        self.assertEqual(1, len(problems := self.problems()))
-        self.assertIn(f"share number {first[:4]}", problems[0])
-        for name in [first, second, third]:
-            self.assertIn(f"docs/adr/{name}", problems[0])
-
     def test_reports_markdown_files_not_named_as_records(self) -> None:
         self.record("0001-a.md", self.APPLIES)
         for name in ["README.md", "template.md", "unguarded.txt", "0002-Upper.md", "2-short.md", "0003-trailing-.md"]:

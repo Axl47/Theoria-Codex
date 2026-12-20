@@ -73,7 +73,10 @@ class LibrarySimilarTrailTest {
                 id to post(id.sourcePostId).copy(canonicalTags = if (index % 2 == 0) listOf("animated") else emptyList())
             }
             val likeness = FakeLikeness(LikenessSearch.Found(saved.keys.map { LibraryMatch(it, 0.9f) } + LibraryMatch(PostId(SourceKey.PIXIV, "gone"), 0.8f)))
-            val mirrors = FileMirrorIndex().apply { learnPictures(mapOf(seed.id to 7L, PostId(SourceKey.PIXIV, "p1") to 7L)) }
+            val mirrors = FileMirrorIndex().apply {
+                learnPictures(mapOf(seed.id to 7L, PostId(SourceKey.PIXIV, "p1") to 7L))
+                learn(listOf(seed, saved.getValue(PostId(SourceKey.PIXIV, "p1"))), stored = true)
+            }
 
             val all = librarySimilarTrailPager(likeness, seed, scope, libraryTrailFilters(SearchVisibilityFilters()), saved::get, mirrors).next()
             val animated = librarySimilarTrailPager(likeness, seed, scope, SearchVisibilityFilters(animatedOnly = true), saved::get, FileMirrorIndex()).next().posts
@@ -141,8 +144,6 @@ class LibrarySimilarTrailTest {
         }
 
         override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?): List<LibraryCopy> = emptyList()
-
-        override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) = emptyMap<String, List<Float>>()
 
         override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) = emptyMap<String, Set<PostId>>()
 

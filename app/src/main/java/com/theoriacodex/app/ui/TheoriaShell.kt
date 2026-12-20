@@ -57,6 +57,7 @@ import com.theoriacodex.app.post.PostMutationViewModel
 import com.theoriacodex.app.recents.RecentsClearWorkflow
 import com.theoriacodex.app.recents.SavedSearchViewModel
 import com.theoriacodex.app.recommend.ForYouDeckViewModel
+import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.LikeToggleOutcome
 import com.theoriacodex.app.related.ViewerFeedOwner
 import com.theoriacodex.app.search.SearchViewModel
@@ -319,7 +320,7 @@ internal class TheoriaShell(
     val pendingSave: PendingCodexSave,
     val overlays: ShellOverlays,
     savedSearches: State<List<SavedSearchEntry>>,
-    pendingLikePostIds: State<Map<String, Set<PostId>>>,
+    likeTargets: State<Map<String, Map<PostId, Boolean>>>,
     pendingCreatorProfile: MutableState<CreatorProfile?>,
 ) {
     val data = container.data
@@ -344,7 +345,8 @@ internal class TheoriaShell(
         }
     }
     val savedSearches by savedSearches
-    val pendingLikePostIds by pendingLikePostIds
+    val likeTargets by likeTargets
+    val pendingLikePostIds: Map<String, Set<PostId>> get() = likeTargets.mapValues { (_, targets) -> targets.keys }
     var pendingCreatorProfile by pendingCreatorProfile
     val creatorOpening = CreatorOpeningWorkflow(sources.registry)
     private val fileCopies = FileCopyLookup(sources.registry, data.fileMirrors::copiesOf)
@@ -458,6 +460,10 @@ internal class TheoriaShell(
         owners.postMutations.like(profile, post) { outcome ->
             if (owners.settings.state.value.activeProfile.profileId == profile.profileId) onCommitted(outcome)
         }
+    }
+
+    fun relatedLikeAction(related: RelatedPostsRouteController): (Post) -> Unit = { post ->
+        toggleLikeAndSyncCodex(post) { outcome -> related.onLikeCommitted(post, outcome) }
     }
 
     fun feedLikeAction(source: ViewerStreamSource, search: SearchScope = currentSearch): (Post) -> Unit {
@@ -755,7 +761,7 @@ internal fun rememberTheoriaShell(
         if (uri != null) ShellDeliveries(appShellOwner, owners.codexImports).openPicked(uri.toString())
     }
     val savedSearches = owners.savedSearches.savedSearches.collectAsStateWithLifecycle()
-    val pendingLikePostIds = owners.postMutations.pendingLikePostIds.collectAsStateWithLifecycle()
+    val likeTargets = owners.postMutations.likeTargets.collectAsStateWithLifecycle()
     val homeTabRoute = rememberSaveable { mutableStateOf(restoredHomeTab(container.data.homeTabs.lastTab).route) }
     val pendingCreatorProfile = rememberSaveable(stateSaver = CreatorProfileStateSaver) { mutableStateOf<CreatorProfile?>(null) }
     val pagerState = rememberPagerState(initialPage = restoredHomeTab(homeTabRoute.value).ordinal) { TopLevelDestination.entries.size }
@@ -766,7 +772,7 @@ internal fun rememberTheoriaShell(
     return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, navigation) {
         TheoriaShell(
             container, viewerSessions, appShellOwner, appContext, scope, snackbarHostState, registry, transfers, owners,
-            codexImportLauncher, routes, navigation, pendingSave, overlays, savedSearches, pendingLikePostIds, pendingCreatorProfile,
+            codexImportLauncher, routes, navigation, pendingSave, overlays, savedSearches, likeTargets, pendingCreatorProfile,
         )
     }
 }

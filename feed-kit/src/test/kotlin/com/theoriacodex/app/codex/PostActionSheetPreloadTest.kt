@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import com.theoriacodex.app.search.state.emptySearchQuery
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.components.PostActionSheet
+import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
@@ -49,9 +50,9 @@ class PostActionSheetPreloadTest {
             }
             CompositionLocalProvider(LocalCodexSaveRelevanceLoader provides loader) {
                 MaterialTheme {
-                    PostActionSheet(post = post, onDismiss = {},
-                        onSaveToCodex = { saves++ }, saveToCodexQuery = query,
-                        tagContent = {})
+                    ProvidePostActions(saveToCodex = { saves++ }) {
+                        PostActionSheet(post = post, onDismiss = {}, saveToCodexQuery = query, tagContent = {})
+                    }
                 }
             }
         }

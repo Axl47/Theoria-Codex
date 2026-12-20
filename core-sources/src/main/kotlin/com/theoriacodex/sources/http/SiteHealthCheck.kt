@@ -11,7 +11,7 @@ class SiteHealthCheck internal constructor(
     private val transport: suspend (HttpRequestSpec) -> SourceByteResponse,
 ) {
     constructor(tracker: HostOutageTracker, okHttpClient: OkHttpClient = defaultSourceOkHttpClient) :
-        this(tracker, httpTransport(okHttpClient, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, followRedirects = true))
+        this(tracker, httpTransport(okHttpClient, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, followRedirects = true, tracker))
 
     suspend fun check(url: String, headers: Map<String, String>, countChallenges: Boolean): Unit = sourceCall {
         if (tracker.isSiteRateLimited(url)) return@sourceCall
@@ -33,6 +33,7 @@ class SiteHealthCheck internal constructor(
 
     suspend fun clearsChallenge(url: String, headers: Map<String, String>): Boolean = sourceCall {
         val response = runCatchingPreservingCancellation { fetch(url, headers) }.getOrElse { error ->
+            if (error.isRateLimitHold) return@sourceCall false
             if (error is IOException) throw error
             return@sourceCall true
         }

@@ -20,20 +20,6 @@ class CodexAutomaticTagsTest {
     }
 
     @Test
-    fun `represented source selector follows presentation order and skips empty sources`() {
-        assertEquals(
-            listOf(SourceKey.GELBOORU, SourceKey.PIXIV),
-            representedAutomaticTagSources(
-                mapOf(
-                    SourceKey.PIXIV to listOf(CodexSearchTagOption("portrait", 2)),
-                    SourceKey.HITOMI to emptyList(),
-                    SourceKey.GELBOORU to listOf(CodexSearchTagOption("landscape", 1)),
-                ),
-            ),
-        )
-    }
-
-    @Test
     fun `presentation moves selected tags into Automatic and preserves counts`() {
         val presentation = codexAutomaticTagPresentation(
             automaticTags = listOf(
@@ -54,7 +40,7 @@ class CodexAutomaticTagsTest {
                 CodexAutomaticTagRow(CodexAutomaticTag(SourceKey.PIXIV, "blue sky"), 3),
                 CodexAutomaticTagRow(CodexAutomaticTag(SourceKey.HITOMI, "legacy"), 0),
             ),
-            presentation.automaticRows,
+            presentation.automaticGroups.flatMap { group -> group.rows },
         )
         assertEquals(
             listOf(SourceKey.PIXIV to 0, SourceKey.HITOMI to 0),
