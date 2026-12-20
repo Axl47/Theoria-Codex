@@ -1,6 +1,8 @@
 package com.theoriacodex.app.journeys
 
+import android.app.UiAutomation
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import androidx.test.platform.app.InstrumentationRegistry
 import com.theoriacodex.app.fixtures.series.FixtureSeries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -101,14 +104,34 @@ class SeriesReaderJourneyTest : SeriesJourneyFixture() {
         scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitFor("the pair shows") { pairShown() }
 
-        compose.mainClock.autoAdvance = false
-        try {
-            scenario.recreate()
-            compose.waitForIdle()
-            assertTrue("the rebuilt reader's first frame is paired", pairShown())
-        } finally {
-            compose.mainClock.autoAdvance = true
+        heldInLandscape {
+            compose.mainClock.autoAdvance = false
+            try {
+                scenario.recreate()
+                compose.waitForIdle()
+                assertTrue("the rebuilt reader's first frame is paired", pairShown())
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            waitFor("the rebuilt reader stays paired in landscape") { pairShown() && landscape() }
         }
+    }
+
+    private fun heldInLandscape(body: () -> Unit) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.setRotation(UiAutomation.ROTATION_FREEZE_90)
+        try {
+            body()
+        } finally {
+            automation.setRotation(UiAutomation.ROTATION_FREEZE_0)
+            automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+        }
+    }
+
+    private fun landscape(): Boolean {
+        var landscape = false
+        scenario.onActivity { landscape = it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        return landscape
     }
 
     private fun pairShown() = compose.onAllNodesWithText("1–2 / 4", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

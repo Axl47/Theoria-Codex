@@ -339,7 +339,7 @@ private fun ViewerNavigationEffects(
     val windowWidth = LocalWindowInfo.current.containerSize.width
     val episode = uiState.controls.episode
     val metered by rememberMediaNetworkMetered()
-    val currentUnits = uiState.currentPage?.let { viewerUnits(it, config.shownPageLayout(it, uiState.series, frame.isLandscape)) }
+    val currentUnits = uiState.currentPage?.let { config.shownUnits(it, uiState.series, frame.isLandscape) }
     LaunchedEffect(currentUnits, posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, frame.isLandscape, episode.streamLabel, episode.episodeStreams, metered) {
         val targetKey = swipeLoadTarget?.let { target ->
             pages.getOrNull(target.postIndex)?.media?.getOrNull(target.mediaIndex)?.key
