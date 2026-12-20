@@ -137,6 +137,19 @@ class CreatorFollowsRepositoryTest {
         assertEquals(1, follow.newPostCount)
     }
 
+    @Test fun `cards the profile shows after a follow leave its baseline, and undo restores the follow as it was then (ADR 0019)`() = runTest {
+        val repository = CreatorFollowsRepository(InMemorySettingsRepository())
+        repository.follow(creator, listOf(post("on screen"), post("below")))
+
+        repository.markShownMembers(listOf(creator), listOf(PostId(creator.source, "on screen")))
+        val follow = repository.observe().first().single()
+        repository.restore(requireNotNull(repository.unfollow(listOf(creator))))
+
+        assertEquals(listOf("below"), follow.baselinePostIds)
+        assertEquals(listOf("on screen"), follow.marks.userSeenPostIds)
+        assertEquals(listOf(follow), repository.observe().first())
+    }
+
     @Test fun `restore puts the removed record back in place unless the creator was followed again (ADR 0019)`() = runTest {
         val repository = CreatorFollowsRepository(InMemorySettingsRepository())
         val other = creator.copy(profileId = "7", uploadsQuery = "user:7")

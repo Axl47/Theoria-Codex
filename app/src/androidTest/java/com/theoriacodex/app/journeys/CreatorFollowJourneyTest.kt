@@ -26,6 +26,8 @@ class CreatorFollowJourneyTest : AppJourneyFixture() {
         openCreatorPage()
         activate(compose.onNodeWithText("Follow"))
         waitFor("one creator is followed") { follows().size == 1 }
+        waitFor("the cards on screen count as seen for the follow") { follows().single().marks.userSeenPostIds.isNotEmpty() }
+        compose.waitForIdle()
         val followed = follows().single()
 
         activate(compose.onNodeWithText("Following"))
