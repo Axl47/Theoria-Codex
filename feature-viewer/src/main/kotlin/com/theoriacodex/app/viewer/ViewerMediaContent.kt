@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
@@ -45,6 +46,7 @@ internal fun ViewerMediaContent(
             loadingPreview = { ViewerLoadingPreview(post, media) },
         )
         ViewerMediaKind.VIDEO -> {
+            val context = LocalContext.current
             val demand = rememberViewerMediaDemand(key, controls.isActive, controls.isPreloading, videoOptions.resolution)
             if (rememberStandInClipHold(post, media, videoOptions.resolution.pending, controls.isActive || controls.isPreloading)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
                 media = media, postId = post.id, sourceKey = post.id.source, demand = demand,
@@ -62,6 +64,7 @@ internal fun ViewerMediaContent(
                         ask = { onRequestMediaRecovery?.recoverStreams(post, media) ?: ViewerMediaRecovery.NOTHING_NEW },
                         fallBack = options.fallBack,
                         next = options.next,
+                        held = { label -> media.streams.firstOrNull { it.label == label }?.url?.let { context.videoPlaybackInfrastructureOrNull()?.isRateLimited(it) } == true },
                     )
                 },
                 subtitleTuning = videoOptions.subtitleTuning,

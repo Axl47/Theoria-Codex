@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.components.SheetHeader
 import com.theoriacodex.data.repository.CodexLibrarySort
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.domain.model.Codex
 
@@ -172,7 +173,7 @@ private fun SaveToCodexSheetContent(
 ) {
     var searchText by rememberSaveable { mutableStateOf("") }
     var sortByRelevance by rememberSaveable { mutableStateOf(true) }
-    val likesId = selectedProfile?.profileId?.let(::likesCodexIdForProfile)
+    val likesId = selectedProfile?.profileId?.let(ProfileLibraryIds::likes)
     val pickableCodices = remember(selectedCodices, likesId) { selectedCodices.filterNot { it.codexId == likesId } }
     val rootCodices = remember(pickableCodices, librarySort, codexItemCounts, libraryUsage) {
         sortCodicesForLibrary(pickableCodices, librarySort, codexItemCounts, likesCodexId = null, libraryUsage)

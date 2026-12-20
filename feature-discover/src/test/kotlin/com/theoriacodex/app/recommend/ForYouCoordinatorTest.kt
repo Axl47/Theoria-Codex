@@ -140,6 +140,47 @@ class ForYouCoordinatorTest {
         assertEquals(listOf<String?>("sky"), service.lanes(request(service).copy(codex = codex)).clouds())
     }
 
+    @Test fun `a faded interest adds one lane after the current ones, and one hidden or snoozed today changes nothing, not even a count read (ADR 0348)`() = runTest {
+        val asked = mutableListOf<String>()
+        val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
+            override fun getCount(source: SourceKey, tag: String): Int? = null.also { asked += tag }
+        }
+        suspend fun lanes(faded: Int?, settings: AppSettings = AppSettings(), dials: (ForYouFeedRequest) -> ForYouFeedRequest = { it }): List<List<String>> {
+            val affinity = faded?.let { fadedHistory(SourceKey.GELBOORU, "moth" to it) } ?: fadedHistory(SourceKey.GELBOORU)
+            val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), tagSuggestionStore = store, tagAffinity = affinity)
+            asked.clear()
+            return service.lanes(dials(request(service, settings))).map { it.tags }
+        }
+        val today = lanes(faded = null)
+        val asksToday = asked.toList()
+
+        assertEquals(today + listOf(listOf("moth")), lanes(faded = 10))
+        assertEquals(asksToday, asked.filter { it != "moth" })
+
+        val key = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "moth"))
+        val hidden = AppSettings().let { it.copy(forYouBlacklistByProfile = mapOf(it.activeProfileId to listOf(ForYouBlacklistEntry(SourceKey.GELBOORU, listOf("moth"))))) }
+        assertEquals(today, lanes(faded = 10, hidden))
+        assertEquals(asksToday, asked)
+        assertEquals(today, lanes(faded = 10) { it.copy(snoozed = key) })
+        assertEquals(asksToday, asked)
+    }
+
+    @Test fun `of faded interests on several sources only the most kept one is rediscovered, and one known to have no posts gives way to the next (ADR 0348)`() = runTest {
+        val affinity = fadedHistory(SourceKey.GELBOORU, "moth" to 10).merge(fadedHistory(SourceKey.DANBOORU, "fern" to 20, "reed" to 15))
+        val registry = registryOf(FakeAdapter(SourceKey.GELBOORU), FakeAdapter(SourceKey.DANBOORU))
+        suspend fun rediscovered(zero: Set<String>): List<Pair<SourceKey, String>> {
+            val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
+                override fun getCount(source: SourceKey, tag: String): Int? = 0.takeIf { tag in zero }
+            }
+            val service = testForYouCoordinator(registry, tagSuggestionStore = store, tagAffinity = affinity)
+            return service.lanes(request(service)).filter { it.tags.single() in setOf("moth", "fern", "reed") }.map { it.source to it.tags.single() }
+        }
+
+        assertEquals(listOf(SourceKey.DANBOORU to "fern"), rediscovered(zero = emptySet()))
+        assertEquals(listOf(SourceKey.DANBOORU to "reed"), rediscovered(zero = setOf("fern")))
+        assertEquals(listOf(SourceKey.GELBOORU to "moth"), rediscovered(zero = setOf("fern", "reed")))
+    }
+
     @Test fun `a profile with nothing but the device's saved searches starts from trending lanes (ADR 0297)`() = runTest {
         val adapter = FakeAdapter(SourceKey.GELBOORU).apply { trendingCandidates = listOf(TagSuggestion("sky", "tag", null)) }
         val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null)
@@ -277,3 +318,20 @@ class ForYouCoordinatorTest {
         val PROFILE = AppSettings().activeProfileId
     }
 }
+
+private val CURRENT = listOf("cloud", "river", "stone", "tree", "leaf", "moss")
+
+private fun fadedHistory(source: SourceKey, vararg faded: Pair<String, Int>): TagAffinityInputs {
+    val kept = CURRENT.associateWith { 5 } + faded
+    val recency = CURRENT.associateWith { 5.0 } + faded.map { it.first to 1.0 }
+    return TagAffinityInputs(
+        watchedByTag = mapOf(source to kept.mapValues { 2L }), watchedBySource = mapOf(source to 100L),
+        keptByTag = mapOf(source to kept), keptBySource = mapOf(source to 60),
+        keptRecency = mapOf(source to recency),
+    )
+}
+
+private fun TagAffinityInputs.merge(other: TagAffinityInputs) = copy(
+    watchedByTag = watchedByTag + other.watchedByTag, watchedBySource = watchedBySource + other.watchedBySource,
+    keptByTag = keptByTag + other.keptByTag, keptBySource = keptBySource + other.keptBySource, keptRecency = keptRecency + other.keptRecency,
+)

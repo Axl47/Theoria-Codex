@@ -73,7 +73,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A paged chapter ends on one transition page the selection never enters; it records and prefetches nothing.
   [0312](../adr/0312-a-transition-page-ends-each-chapter.md)
 - Reading mode is the gallery's, else the global one; one page reads left to right except a series' one-page
-  chapter; Vertical needs still pages (`readingModeOf`). [0173](../adr/0173-viewer-reading-modes-and-navigation.md)
+  chapter; Vertical needs still pages (`readingModeOf`). Page layout is the series'. [0173](../adr/0173-viewer-reading-modes-and-navigation.md), [0328](../adr/0328-spreads-pair-only-still-portrait-pages.md)
 - One predicate decides whether a post has an overview (`viewerOverviewAvailable`), for dock and reducer alike.
   [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
 - A change of post eases the strip's slot widths and centering together; the page scrubber turns the page once,
@@ -99,7 +99,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 
 ### Lookups and prefetch
 
-- Prefetch warms the page's own request; only neighbours one page away are decoded into memory.
+- Prefetch warms the page's own request at the location the page reads first; only neighbours one page away are decoded into memory.
   [0170](../adr/0170-viewer-image-loading-and-prefetch.md)
 - Speculative work (prefetch, neighbour lookups, first comment pages) waits for the first media to show, or 1.5 s.
   [0170](../adr/0170-viewer-image-loading-and-prefetch.md) [0076](../adr/0076-post-comments-controller.md)
@@ -147,7 +147,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0228](../adr/0228-episode-fast-start.md)
 - The next episode buffers in the current player's playlist only when it has no saved position; the player rolls on into it only when the reducer would advance to it (`rollsOn`), the old page stops reading a player past its own item (`playsNextEpisode`), and the next page claims it within 2 s (`ViewerEpisodeHandoff`). [0228](../adr/0228-episode-fast-start.md)
 - Subtitle size is a saved setting; the delay lasts the session and shifts only subtitles: the text renderer's clock,
-  and, for a subtitle rendition inside an HLS stream, where that rendition loads from.
+  and, for a subtitle rendition inside an HLS or DASH stream, where that rendition loads from.
   [0224](../adr/0224-subtitle-size-and-delay.md)
 
 ### Play Next, Channel and queue

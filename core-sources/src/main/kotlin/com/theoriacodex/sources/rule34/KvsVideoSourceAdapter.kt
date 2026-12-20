@@ -319,7 +319,7 @@ class KvsVideoSourceAdapter(
     }
 
     private suspend fun request(url: String): String =
-        httpClient.getCheckedOrNull(baseUrl, url, RULE34_BROWSER_HEADERS + ("Referer" to "$baseUrl/")).orEmpty()
+        httpClient.getCheckedOrNull(baseUrl.removePrefix("https://"), url, RULE34_BROWSER_HEADERS + ("Referer" to "$baseUrl/")).orEmpty()
 }
 
 private fun decodeDataParameters(raw: String): String {

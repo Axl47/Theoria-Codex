@@ -9,6 +9,7 @@ import com.theoriacodex.app.series.sharedSeriesArguments
 import com.theoriacodex.app.series.SeriesSourceResultsDestination
 import com.theoriacodex.app.series.SeriesPageDestination
 import com.theoriacodex.app.series.shareSeriesEntry
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.emptyFlow
 import com.theoriacodex.app.ui.components.LocalPostMenuActions
@@ -450,9 +451,13 @@ private fun rememberSeriesViewerConfig(shell: TheoriaShell): (ViewerScreenConfig
         shell.seriesReader?.takeIf { reading != null }?.readingMode(session) ?: emptyFlow()
     }.collectAsStateWithLifecycle(initialValue = reading?.mode)
     val modes = mode?.let { chosen -> session.posts.associate { it.id to chosen } }.orEmpty()
+    val layout by remember(session.context.queryHash, reading != null) {
+        shell.seriesReader?.takeIf { reading != null }?.pageLayout(session) ?: emptyFlow()
+    }.collectAsStateWithLifecycle(initialValue = reading?.pageLayout ?: PageLayout.SINGLE)
+    val layouts = session.posts.associate { it.id to layout }
     val marks by remember(session.sessionId) { shell.seriesReader?.stripMarks(session) ?: emptyFlow() }
         .collectAsStateWithLifecycle(initialValue = session.stripMarks)
-    return { it.copy(galleryReadingModes = modes, stripMarks = marks) }
+    return { it.copy(galleryReadingModes = modes, pageLayouts = layouts, stripMarks = marks) }
 }
 
 private const val SERIES_READER_KEY = "series-reader"
@@ -573,6 +578,12 @@ private fun viewerScreenCallbacks(shell: TheoriaShell, search: SearchScope, work
             val session = shell.routes.viewer.current?.session?.value
             if (session?.context?.streamSource == ViewerStreamSource.SERIES) shell.seriesReader?.setReadingMode(session, mode)
             else shell.data.galleryReadingModes.set(postId, mode)
+        }
+    },
+    onPageLayoutSelected = { _, layout ->
+        shell.scope.launch {
+            val session = shell.routes.viewer.current?.session?.value ?: return@launch
+            shell.seriesReader?.setPageLayout(session, layout)
         }
     },
     onVisiblePostChanged = workflow::recordVisiblePost,

@@ -158,6 +158,10 @@ data class ImageRefStorageRecord(
     val label: String? = null,
     @SerialName("isStandIn")
     val isStandIn: Boolean? = null,
+    @SerialName("width")
+    val width: Int? = null,
+    @SerialName("height")
+    val height: Int? = null,
 )
 
 object PostStorageCodec {
@@ -279,6 +283,8 @@ object PostStorageCodec {
             thumbnailUrl = ref.thumbnailUrl,
             label = ref.label,
             isStandIn = ref.isStandIn.takeIf { it },
+            width = ref.width,
+            height = ref.height,
         )
     }
 
@@ -305,6 +311,7 @@ object PostStorageCodec {
 }
 
 private fun ImageRefStorageRecord.toDomain(source: SourceKey): ImageRef {
+    val sized = (width ?: 0) > 0 && (height ?: 0) > 0
     return ImageRef(
         url = url,
         localPath = localPath,
@@ -316,6 +323,8 @@ private fun ImageRefStorageRecord.toDomain(source: SourceKey): ImageRef {
         fallbackUrls = fallbackUrls.orEmpty(),
         label = label,
         isStandIn = isStandIn == true,
+        width = width.takeIf { sized },
+        height = height.takeIf { sized },
     ).legacyCopiesIf(fallbackUrls == null, source)
 }
 

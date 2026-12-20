@@ -105,7 +105,7 @@ internal fun ViewerVideoPlayer(
     }
     val key = ViewerVideoKey.of(ViewerMediaLoad(mediaKey, controls.loadGeneration), media, streamLabel, episode?.linksResolvedAtMs, playback)
     val latestEpisode = rememberUpdatedState(episode)
-    val recovery = remember(key) { ViewerVideoRecovery(key.load, episode, key.label, currentLabels = { latestEpisode.value?.labels }) }
+    val recovery = remember(key) { ViewerVideoRecovery(key.load, episode, key.label, current = { latestEpisode.value }) }
     val state = remember(key) { ViewerVideoState(recovery.opening(startMs), startMs) }
     val start = remember(mediaKey, positions) { ViewerVideoStart({ positions.position(mediaKey) }) { at, duration -> positions.settledStart(mediaKey, at, duration) } }
     val clipReturn = remember(mediaKey) { ViewerClipReturnPosition() }
