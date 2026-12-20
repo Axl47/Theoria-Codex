@@ -31,6 +31,11 @@ abstract class SeriesJourneyFixture : AppJourneyFixture() {
             io { checkNotNull(container.series).repository.recordProgress(FixtureSeries.manga.id, chapter.address, page.toLong(), chapter.pages.toLong(), null) }
         }
         openFixtureSeriesPage()
+        openListedChapter(number, group)
+    }
+
+    protected fun openListedChapter(number: Int, group: String? = null) {
+        val chapter = FixtureSeries.chapter(number, group)
         val matcher = hasText(chapter.name) and hasText(chapter.group, substring = true) and hasClickAction()
         val row = compose.onNode(matcher)
         waitFor("the series page lists ${chapter.name} from ${chapter.group}") { row.isDisplayed() || scrolledTo(matcher) }

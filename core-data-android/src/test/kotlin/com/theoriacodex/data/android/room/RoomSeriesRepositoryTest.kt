@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.data.repository.EntryProgressRestore
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
@@ -185,6 +186,7 @@ class RoomSeriesRepositoryTest {
         repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
         repository.setFollowed(id, true)
         repository.setReadingMode(id, GalleryReadingMode.VERTICAL)
+        repository.setPageLayout(id, PageLayout.SPREAD_COVER_ALONE)
         repository.setChaptersShareFirstPage(id)
         repository.recordProgress(id, "/c/2", position = 2, length = 2)
         assertEquals(1, repository.observeFollowed().first().single().unreadCount)
@@ -196,6 +198,7 @@ class RoomSeriesRepositoryTest {
         assertEquals("Renamed", stored.series.title)
         assertTrue(stored.followed)
         assertEquals(GalleryReadingMode.VERTICAL, stored.readingMode)
+        assertEquals(PageLayout.SPREAD_COVER_ALONE, stored.pageLayout)
         assertTrue(stored.chaptersShareFirstPage)
         assertEquals("/c/2", stored.lastOpenedEntry)
         val entries = repository.entries(id)
