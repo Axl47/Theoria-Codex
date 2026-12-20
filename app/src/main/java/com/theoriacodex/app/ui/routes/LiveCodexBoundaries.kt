@@ -150,7 +150,11 @@ private fun LiveCodexBoundary(
     val saved = remember(followMarks, searches, searchMarks) {
         savedMarks(settings.followedCreators, searches.mapNotNull { searchMarks.marks[it.id] })
     }
-    val cards = rememberCardMarks(data, codex.codexId, feed.copies, saved, live = followNewMarks)
+    val links = data.fileMirrors.links.collectAsStateWithLifecycle().value
+    val mirrors = remember(posts, links) {
+        posts.associate { it.id to data.fileMirrors.copiesOf(it) - it.id }.filterValues { it.isNotEmpty() }
+    }
+    val cards = rememberCardMarks(data, codex.codexId, feed.copies, saved, mirrors, live = followNewMarks)
     val ids = remember(posts) { posts.map { it.id } }
     val newPostIds = remember(ids, cards) { cards.newCards(ids) }
     val settled = ids.isNotEmpty() || !feed.loading && feed.loadedAtEpochMs != null

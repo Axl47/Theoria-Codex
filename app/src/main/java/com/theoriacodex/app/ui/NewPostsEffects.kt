@@ -135,12 +135,15 @@ internal fun rememberCardMarks(
     codexId: String,
     copies: Map<PostId, Set<PostId>>,
     marks: SavedMarks,
+    mirrors: Map<PostId, Set<PostId>> = emptyMap(),
     live: Boolean = false,
 ): CardMarks {
-    if (live) return remember(codexId, copies, marks) { CardMarks(copies, marks.news[codexId].orEmpty(), marks.seen) }
+    if (live) return remember(codexId, copies, marks, mirrors) { CardMarks(copies, marks.news[codexId].orEmpty(), marks.seen, mirrors) }
     val opened = viewModel(key = "opened-new-posts:$codexId") { OpenedNewPosts(marks) }.marks
     val viewed = data.viewedNewPosts.collectAsStateWithLifecycle().value[codexId].orEmpty()
-    return remember(codexId, copies, opened, viewed) { CardMarks(copies, opened.news[codexId].orEmpty(), opened.seen + viewed) }
+    return remember(codexId, copies, opened, viewed, mirrors) {
+        CardMarks(copies, opened.news[codexId].orEmpty(), opened.seen + viewed, mirrors)
+    }
 }
 
 internal fun newPostsCollection(context: ViewerLaunchContext?): String? = statisticsCodexId(context)?.takeIf { it in newPostCodexIds }
