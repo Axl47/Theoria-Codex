@@ -4,6 +4,7 @@ import com.theoriacodex.app.codex.retryingLibraryRead
 import androidx.compose.runtime.Composable
 import com.theoriacodex.app.ui.components.FeedMarks
 import com.theoriacodex.domain.adapter.CreatorBrowsing
+import com.theoriacodex.domain.model.PageLayout
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -80,6 +81,7 @@ internal data class BrowsingDestinationState(
     val savedPostIds: Set<PostId>,
     val watchedPostIds: Set<PostId>,
     val galleryReadingModes: Map<PostId, GalleryReadingMode> = emptyMap(),
+    val galleryPageLayouts: Map<PostId, PageLayout> = emptyMap(),
 ) {
     fun feedMarks(pendingLikes: Set<PostId> = emptySet()) = FeedMarks(likedPostIds, savedPostIds, watchedPostIds, pendingLikes)
 }
@@ -172,6 +174,7 @@ internal fun BrowsingDestinationStateBoundary(
         savedPostIds = metadata.savedPostIds,
         watchedPostIds = metadata.watchedPostIds,
         galleryReadingModes = metadata.galleryReadingModes,
+        galleryPageLayouts = metadata.galleryPageLayouts,
     ))
 }
 

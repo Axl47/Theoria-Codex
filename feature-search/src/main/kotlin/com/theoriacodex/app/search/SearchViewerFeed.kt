@@ -49,4 +49,5 @@ internal fun SearchUiState.viewerFeed() = ViewerFeedSnapshot(
     pageFailed = !loadingMore && content.error?.requestKind == SearchRequestKind.PAGE,
     retainedLikedPostIds = relatedPosts.retainedLikedPostIds,
     relatedPosts = relatedPosts,
+    copies = content.copies,
 )

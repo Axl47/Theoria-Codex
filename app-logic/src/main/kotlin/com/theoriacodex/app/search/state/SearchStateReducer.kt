@@ -14,8 +14,9 @@ import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.model.distinctByFile
-import com.theoriacodex.domain.model.plusDistinctFiles
+import com.theoriacodex.domain.model.FileGroups
+import com.theoriacodex.domain.model.groupedByFile
+import com.theoriacodex.domain.model.plusFiles
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.query.QueryHash
 
@@ -246,7 +247,7 @@ object SearchStateReducer {
         return when (result) {
             is SearchExecutionResult.Success -> {
                 val published = state.withPublishedResults(
-                    applied, request.refreshed(state.content.results, result.posts), result.statuses,
+                    applied, request.refreshed(state.content, result.posts + result.folded), result.statuses,
                     canLoadMore = result.continuation.canLoadMore,
                 )
                 val completed = published.copy(
@@ -270,7 +271,8 @@ object SearchStateReducer {
         if (request == null || !state.showsPartialResults(change.requestId, change.result)) return SearchReduction(state)
         val result = change.result
         val published = state.withPublishedResults(
-            AppliedSearch(result.query, result.sourceScope, result.executionKey), result.posts, result.statuses,
+            AppliedSearch(result.query, result.sourceScope, result.executionKey),
+            (result.posts + result.folded).groupedByFile(), result.statuses,
             canLoadMore = false,
         )
         return SearchReduction(published.withRequest(request.copy(shownQuery = result.query)))
@@ -283,7 +285,8 @@ object SearchStateReducer {
         val request = state.activeRequest(change.requestId)
         if (request == null || change.posts.isEmpty()) return SearchReduction(state)
         val published = state.withPublishedResults(
-            AppliedSearch(request.query, request.sourceScope, request.executionKey), change.posts, emptyList(),
+            AppliedSearch(request.query, request.sourceScope, request.executionKey),
+            change.posts.groupedByFile(), emptyList(),
             canLoadMore = false,
             recordForMode = false,
         )
@@ -298,22 +301,21 @@ object SearchStateReducer {
         return SearchReduction(state.withRequest(request.copy(cachedFirstPage = CachedFirstPage.SCROLLED)))
     }
 
-    private fun SearchRequest.refreshed(shown: List<Post>, fresh: List<Post>): List<Post> {
-        if (cachedFirstPage != CachedFirstPage.SCROLLED) return fresh
+    private fun SearchRequest.refreshed(shown: SearchContentUiState, fresh: List<Post>): FileGroups {
+        if (cachedFirstPage != CachedFirstPage.SCROLLED) return fresh.groupedByFile()
         val freshById = fresh.associateBy(Post::id)
-        return shown.map { post -> freshById[post.id]?.withPictureHashOf(post) ?: post }.plusDistinctFiles(fresh)
+        return shown.results.map { post -> freshById[post.id]?.withPictureHashOf(post) ?: post }.plusFiles(shown.folded, fresh)
     }
 
     private fun SearchUiState.withPublishedResults(
         applied: AppliedSearch,
-        results: List<Post>,
+        files: FileGroups,
         statuses: List<SourceRunStatus>,
         canLoadMore: Boolean,
         recordForMode: Boolean = true,
     ): SearchUiState = copy(
         query = query.withApplied(applied, execution.submittedQuery, recordForMode),
-        content = content.copy(
-            results = results.toList(),
+        content = content.withFiles(files).copy(
             statuses = statuses.toList(),
             canLoadMore = canLoadMore,
             hasExecutedSearch = true,
@@ -347,8 +349,9 @@ object SearchStateReducer {
         return when (result) {
             is SearchPageResult.Success -> SearchReduction(
                 state.copy(
-                    content = state.content.copy(
-                        results = state.content.results.plusDistinctFiles(result.posts),
+                    content = state.content.withFiles(
+                        state.content.results.plusFiles(state.content.folded, result.posts + result.folded),
+                    ).copy(
                         statuses = mergeFeedStatuses(state.content.statuses, result.statuses),
                         canLoadMore = result.continuation.canLoadMore,
                         error = null,
@@ -385,8 +388,7 @@ object SearchStateReducer {
         val queryState = if (applied == null) query else query.withApplied(applied, execution.submittedQuery)
         return copy(
             query = queryState,
-            content = content.copy(
-                results = if (queryState.appliedQueryHash != query.appliedQueryHash) emptyList() else content.results,
+            content = (if (queryState.appliedQueryHash != query.appliedQueryHash) content.withoutFiles() else content).copy(
                 statuses = if (request.isPage && statuses.isNotEmpty()) {
                     mergeFeedStatuses(content.statuses, statuses)
                 } else {

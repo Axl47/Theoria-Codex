@@ -388,7 +388,7 @@ private fun pageLayoutChoice(
 ): ViewerPageLayoutChoice? {
     val page = frame.navigation.pages[frame.navigation.currentIndex]
     val series = frame.uiState.series
-    if (series !is ViewerSeries.Reading || page.media.size < 2 || !config.spreadsApply(page, series, frame.isLandscape)) return null
+    if (!config.spreadsApply(page, series, frame.isLandscape)) return null
     return ViewerPageLayoutChoice(config.pageLayouts[page.post.id] ?: PageLayout.SINGLE) { layout ->
         host.onPageLayoutSelected(page.post.id, layout)
         controls.markPassiveInteraction()

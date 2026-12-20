@@ -250,7 +250,7 @@ private fun RetryVerifiedSources(
     val next = verified.firstOrNull()
     LaunchedEffect(busy, next) {
         if (busy || next == null) return@LaunchedEffect
-        if (state.content.results.isEmpty()) {
+        if (!state.content.holdsPages) {
             verified.clear()
             retrySearch()
         } else {
