@@ -1,5 +1,6 @@
 package com.theoriacodex.app.search
 
+import com.theoriacodex.app.feed.CachedFirstPage
 import com.theoriacodex.app.search.state.SearchRequest
 import com.theoriacodex.app.search.state.SearchRequestKind
 import com.theoriacodex.app.search.state.SearchSourceScope

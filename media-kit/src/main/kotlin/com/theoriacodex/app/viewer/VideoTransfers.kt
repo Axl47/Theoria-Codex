@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.standingDownWhileHeld
 import java.io.InterruptedIOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -16,14 +17,23 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Request
 
 internal val VideoPlaybackRequest.transferKey get() = videoCacheKey(location, headers)
 
 private fun VideoPlaybackRequest.frozen() = copy(headers = headers.toMap())
 
-internal enum class VideoDemand(val warmOnly: Boolean = false) {
-    VISIBLE, LOOKAHEAD, NEXT_ROW_WARM(warmOnly = true), PRESS(warmOnly = true), VIEWER, VIEWER_WARM(warmOnly = true)
+internal enum class VideoDemand(val warmOnly: Boolean = false, val standsDownWhileHeld: Boolean = true) {
+    VISIBLE(standsDownWhileHeld = false),
+    LOOKAHEAD,
+    NEXT_ROW_WARM(warmOnly = true),
+    PRESS(warmOnly = true, standsDownWhileHeld = false),
+    VIEWER,
+    VIEWER_WARM(warmOnly = true),
 }
+
+internal fun Request.Builder.standingDownFor(transfer: VideoTransfers.Transfer?): Request.Builder =
+    apply { if (transfer?.reason?.standsDownWhileHeld == true) standingDownWhileHeld() }
 
 class FeedVideoWindow internal constructor(private val transfers: VideoTransfers) {
     internal var visible: List<VideoPlaybackRequest>? = null

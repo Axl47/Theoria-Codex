@@ -51,6 +51,7 @@ import com.theoriacodex.app.ui.components.label
 import com.theoriacodex.app.ui.components.labelOf
 import com.theoriacodex.data.repository.CodexPostSortKey
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.next
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
@@ -171,7 +172,7 @@ private val TagKeysSaver = Saver<MutableState<List<String>>, ArrayList<String>>(
 
 @Composable
 internal fun rememberCodexTriageAction(codexId: String, real: Boolean, seed: TriageSeed): (() -> Unit)? {
-    val mode = if (codexId.startsWith(LIKES_CODEX_ID_PREFIX)) TriageMode.Browse else TriageMode.RemoveFromCodex()
+    val mode = if (ProfileLibraryIds.isLikes(codexId)) TriageMode.Browse else TriageMode.RemoveFromCodex()
     val request = TriageRequest.codex(codexId, mode)
     return rememberTriageAction(request.source, request.feedKey.takeIf { real }, seed, request.mode)
 }
@@ -181,7 +182,7 @@ internal fun rememberSortUnfiledAction(codexId: String, likes: List<Post>): (() 
     val opener = LocalTriageOpener.current
     val filed = LocalCodexPostIds.current.value
     val unfiled = remember(codexId, likes, filed) {
-        if (codexId.startsWith(LIKES_CODEX_ID_PREFIX)) unfiledLikes(likes, filed) else emptyList()
+        if (ProfileLibraryIds.isLikes(codexId)) unfiledLikes(likes, filed) else emptyList()
     }
     return remember(opener, codexId, unfiled) {
         if (opener === TriageOpener.None || unfiled.isEmpty()) null

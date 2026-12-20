@@ -65,9 +65,11 @@ class PictureTagger(
 ) : PictureTags, PictureIndex {
     private val vocabularyLock = Mutex()
     private var vocabulary: TagVocabulary? = null
-    private val holder = ModelHolder(scope) { openModel(store.file(VisualModelSpec.WD_MODEL), checkNotNull(vocabulary).size) }
-    private val session = SessionAnalyses()
     private val looks = SharedFlights<PostId, PictureResult>(scope)
+    private val holder = ModelHolder(scope, onClose = looks::cancelOrphans) {
+        openModel(store.file(VisualModelSpec.WD_MODEL), checkNotNull(vocabulary).size)
+    }
+    private val session = SessionAnalyses()
 
     private val commits = Mutex()
     private val storedTags = StoredPictureTags(signatures)
@@ -182,7 +184,7 @@ class PictureTagger(
 
     @OptIn(VisionCommit::class)
     suspend fun forget() = commits.withLock {
-        holder.release()
+        release()
         vocabularyLock.withLock { vocabulary = null }
         session.clear()
         clearStoredVision()
@@ -264,8 +266,8 @@ class PictureTagger(
         }.getOrElse { error ->
             Diagnostics.report("vision", "The picture tagger could not read a picture", error)
             if (error is ModelLoadFailed) {
-                holder.release()
                 store.intact(installation)
+                holder.release()
             }
             if (error is InputUnreadable && vocabulary != null && ready.value) PictureResult.Unanalysable else PictureResult.Unavailable
         }

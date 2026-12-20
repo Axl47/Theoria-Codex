@@ -38,7 +38,7 @@ compare and describe saved pictures.
 5. Pages arrive through `ForYouCoordinator.loadPage`. Posts that need a picture check wait in `MixLane.unvetted`
    until `vet` has the tagger look at them; the rest join their lane's buffer.
 6. `nextBatch` deals the next cards by lane weight, the first deal after a Codex lane opens. Every swipe steers its lane (`DeckSteering.after`), is logged as
-   a verdict, and a like or save asks for up to `INJECTED` similar or creator posts (a focus asks on return).
+   a verdict, and a like or save asks for up to `INJECTED` similar posts, creator posts filling the rest (focus: on return).
 7. A pill or a Mix lane pushes a trail level (`fork`, `focusLane`); `popTo` returns and resumes the level below.
 
 ### Library pictures
@@ -87,7 +87,7 @@ compare and describe saved pictures.
 
 ### For You Mix
 
-- A Mix takes lanes in turn across sources, at most six. `hidesSeed` is the one rule for which lanes a hidden tag
+- A Mix takes lanes in turn across sources, at most six awake. `hidesSeed` is the one rule for which lanes a hidden tag
   hides. [0133](../adr/0133-for-you-lanes-and-deals.md)
 - Dealing is a deterministic weighted round-robin, and a short deal is owed to the next cards that arrive.
   [0070](../adr/0070-for-you-deck-steering.md) [0133](../adr/0133-for-you-lanes-and-deals.md)
@@ -96,12 +96,12 @@ compare and describe saved pictures.
   [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
 - A change of profile, source, sort, media choice or runnable sources starts a fresh Mix; a hidden-tag change
   prunes or restores lanes and keeps the levels and Undo. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
-- A plan is installed only if it was computed from the current `PlanInputs`.
-  [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
+- A plan is installed only if it was computed from the current `PlanInputs`. [0249](../adr/0249-for-you-follows-recent-activity-and-the-lanes-you-tune.md)
+- A lane snoozed for today is planned switched off until the local date changes; `laneOff` picks the dealing lanes,
+  dealt cards are never pulled, and a Mix left without awake lanes takes a fresh plan's. [0347](../adr/0347-for-you-lane-snooze-is-a-deal-time-exclusion.md)
 - A post decided on any level, or a copy of it, is never dealt again this session, and liked or saved posts are
   never dealt. [0134](../adr/0134-for-you-mix-owner-and-levels.md)
-- The Mix leaves out posts skipped in the last 30 days; trails still show them.
-  [0209](../adr/0209-for-you-recent-skips.md)
+- The Mix leaves out posts skipped in the last 30 days; trails still show them. [0209](../adr/0209-for-you-recent-skips.md)
 - Verdict writes run in order under one mutex, so an Undo never lands ahead of its swipe.
   [0134](../adr/0134-for-you-mix-owner-and-levels.md)
 - While the tagger is ready and a hidden tag could catch a post, a sparsely tagged post is never dealt before its
@@ -178,10 +178,10 @@ compare and describe saved pictures.
 - Lane planning runs on a computation dispatcher; a like's similar posts are fetched off the main thread.
 - `SharedTagAffinity` lives in a scope started by its first reader and follows profile switches.
 - `PictureTagger`, `VisualModelStore` and `LibraryLikeness` belong to the application container and outlive every
-  screen. `ModelHolder` closes a model after 10 idle seconds or on `release`; a model removal, once started, finishes
+  screen. `ModelHolder` closes a model after 10 idle seconds, a failed run or on `release`; a model removal, once started, finishes
   even if its caller is cancelled.
-- A shared look outlives the vetting loop that began it. `LibraryJobService` runs each job on a background scope
-  and reads pictures on its own; `onStopJob` cancels the run, and the next run resumes where it stopped.
+- A shared look outlives the vetting loop that began it, until the model closes. `LibraryJobService` runs each
+  job on a background scope and reads pictures on its own; `onStopJob` cancels the run, and the next resumes there.
 - Creator page requests run off the main thread within `SOURCE_TIMEOUT_MS`; post resolution is shared with the Viewer.
 
 ## Saved data
@@ -191,7 +191,7 @@ compare and describe saved pictures.
 - For You verdicts are a per-profile Room table; only the recent-skip read uses them.
 - The remembered deck is one cache file per install (`FirstPageStore`), cleared with the cache or any profile's
   removal.
-- Lane dials are a per-profile file, not backed up (`ForYouLaneDialsRepository`).
+- Lane dials (Show less and today's snoozes) are a per-profile file, not backed up (`ForYouLaneDialsRepository`).
 - Linked creator groups live in settings; a profile backup is written as version 7 only when groups exist.
 - Model files live in no-backup storage and download again.
 - Steering, this session's analyses and a pending Codex seed are in memory only.
@@ -219,7 +219,7 @@ compare and describe saved pictures.
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/`: `ForYouDeckViewModel`,
   `ForYouDeckViewModel.synchronize`, `rebuild`, `settledPlan`, `install`, `paintLastDeck`, `readSkips`, `vet`,
   `fork`, `focusLane`, `popTo`, `INJECTED`, `ForYouMix`, `MixLane.unvetted`, `ForYouLanesLoader.load`, `LANE_LIMIT`,
-  `hidesSeed`, `PlanInputs`, `ForYouCoordinator.loadPage`, `ForYouDeckWiring.writeScope`, `ForYouVerdictLog`,
+  `hidesSeed`, `PlanInputs`, `laneOff`, `ForYouCoordinator.loadPage`, `ForYouDeckWiring.writeScope`, `ForYouVerdictLog`,
   `ForYouLaneControls`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/creator/`: `CreatorProfileViewModel`, `snapshotSeen`,
   `launchDetails`, `newSinceVisitBoundary`, `CreatorProfileCoordinator`, `SOURCE_TIMEOUT_MS`,

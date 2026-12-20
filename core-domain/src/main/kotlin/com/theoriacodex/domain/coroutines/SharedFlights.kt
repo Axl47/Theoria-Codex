@@ -11,7 +11,7 @@ import kotlinx.coroutines.job
 import kotlin.coroutines.CoroutineContext
 
 class SharedFlights<K : Any, V>(private val owner: CoroutineScope? = null) {
-    private class Flight<V>(val request: Deferred<V>, var waiters: Int)
+    private class Flight<V>(val request: Deferred<V>, var waiters: Int, var cancelWhenLeft: Boolean = false)
 
     private val lock = Any()
     private val flights = mutableMapOf<K, Flight<V>>()
@@ -28,12 +28,20 @@ class SharedFlights<K : Any, V>(private val owner: CoroutineScope? = null) {
         } finally {
             synchronized(lock) {
                 flight.waiters -= 1
-                if (flight.waiters == 0 && owner == null) {
+                if (flight.waiters == 0 && (owner == null || flight.cancelWhenLeft)) {
                     if (flights[key] === flight) flights.remove(key)
                     flight.request.cancel()
                 }
             }
         }
+    }
+
+    fun cancelOrphans() {
+        val orphans = synchronized(lock) {
+            flights.values.forEach { it.cancelWhenLeft = true }
+            flights.values.filter { it.waiters == 0 }.also { flights.values.removeAll { it.waiters == 0 } }
+        }
+        orphans.forEach { it.request.cancel() }
     }
 
     private fun startFlight(key: K, context: CoroutineContext, fetch: suspend () -> V): Flight<V> {
