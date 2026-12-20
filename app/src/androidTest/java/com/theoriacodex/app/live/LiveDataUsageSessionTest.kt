@@ -62,7 +62,7 @@ class LiveDataUsageSessionTest {
 
     private fun clearDisposableMediaCaches() = runBlocking {
         val container = (context as TheoriaAppContainerOwner).awaitAppContainer()
-        MediaCacheMaintenance(context, container.data.cacheRepository, container.sources.pixivUgoiraClient).clear()
+        MediaCacheMaintenance(context, container.data.cacheRepository, container.sources.pixivUgoiraClient, container.data.clearFirstPages).clear()
     }
 
     private fun browse(destination: String) {

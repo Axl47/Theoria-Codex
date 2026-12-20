@@ -1,7 +1,5 @@
 package com.theoriacodex.data.checks
 
-import com.theoriacodex.domain.model.SourceKey
-
 @JvmInline
 value class CheckUnitId(val value: String) {
     override fun toString(): String = value
@@ -9,7 +7,7 @@ value class CheckUnitId(val value: String) {
 
 enum class CheckUnitKind { SERIES, CREATOR, SEARCH }
 
-data class CheckMember(val key: String, val source: SourceKey?)
+data class CheckMember(val key: String)
 
 data class CheckedUnit(
     val id: CheckUnitId,

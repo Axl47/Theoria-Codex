@@ -8,6 +8,8 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.VideoQuality
 import com.theoriacodex.domain.model.VideoVariant
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostUnavailableException
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -64,6 +66,19 @@ class OfflineMediaCoordinatorTest {
         coordinator.clear()
         assertEquals(0, store.snapshot.value!!.postCount)
         assertTrue(coordinator.jobs.value.isEmpty())
+    }
+
+    @Test
+    fun `a save stopped by a site's rate limit says so instead of blaming the connection (ADR 0050)`() = runTest {
+        val coordinator = OfflineMediaCoordinator(
+            OfflineMediaStore(temporary.newFolder(), ioDispatcher = StandardTestDispatcher(testScheduler)), backgroundScope, { it },
+            { it.media }, { _, _, _ -> throw HostUnavailableException("cdn.example", HostOutageKind.RATE_LIMITED) },
+        )
+
+        coordinator.makeAvailableOffline("limited", listOf(post("held")))
+        val job = coordinator.jobs.first { it["limited"]?.isRunning == false }.getValue("limited")
+
+        assertEquals("Some posts could not be saved because a site is limiting requests. Retry later.", job.failureMessage)
     }
 
     @Test

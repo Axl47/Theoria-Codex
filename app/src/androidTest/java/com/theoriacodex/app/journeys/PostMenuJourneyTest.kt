@@ -3,6 +3,7 @@ package com.theoriacodex.app.journeys
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDisplayed
@@ -26,7 +27,7 @@ import org.junit.Test
 
 class PostMenuJourneyTest : AppJourneyFixture() {
     @Test
-    fun searchCreatorProfileAndSavedHoldMenusOfferTheSameRowsAndAgreeWithTheHearts() {
+    fun searchCreatorProfileAndSavedHoldMenusOfferTheSameRowsAndAgreeWithTheHeartsAndTheViewer() {
         val post = posts.getValue(SourceKey.PIXIV).first()
         val card = compose.onNodeWithTag(searchCardTestTag(post.id))
         io {
@@ -52,6 +53,14 @@ class PostMenuJourneyTest : AppJourneyFixture() {
         assertSharedRows("Like")
         activate(compose.onAllNodesWithText("Like").onFirst())
         waitFor("the post is liked again") { liked() == setOf(post.id) }
+        activate(card)
+        waitFor("the Viewer heart reads the like") { viewerHeart("Unlike post").isDisplayed() }
+        activate(viewerHeart("Unlike post"))
+        waitFor("the Viewer heart unliked it") { liked().isEmpty() && viewerHeart("Like post").isDisplayed() }
+        activate(viewerHeart("Like post"))
+        waitFor("the Viewer heart liked it again") { liked() == setOf(post.id) && viewerHeart("Unlike post").isDisplayed() }
+        back()
+        waitFor("the Search heart reads the Viewer's like") { heartReads(post.id, "Liked") }
         longPress(card)
         assertSharedRows("Liked")
 
@@ -92,6 +101,9 @@ class PostMenuJourneyTest : AppJourneyFixture() {
         back()
         waitFor("the hold menu ${if (linksCreator) "links" else "leaves out"} the creator") { hasCreatorLink() == linksCreator }
     }
+
+    private fun viewerHeart(label: String) =
+        compose.onNode(hasContentDescription(label) and hasClickAction() and hasAnyAncestor(hasTestTag("viewer-dock")))
 
     private fun hasCreatorLink() = compose.onAllNodesWithContentDescription(CREATOR_LINK).fetchSemanticsNodes().isNotEmpty()
 
