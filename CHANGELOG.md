@@ -99,6 +99,8 @@
 
 - Similar in Library shows each saved translation of a gallery instead of hiding the ones that share its cover, and cleaning a Codex no longer offers translations as duplicates of each other.
 - An animated WebP whose cached copy was damaged no longer stays blank in grids and the Viewer: it downloads again the next time it loads.
+- Opening a Pixiv post that has been deleted says the post was not found, instead of "Temporary error. Try again."
+- Errors from rule34video and rule34gen name the site instead of showing its full web address.
 - An offline save stopped by a site limiting requests says so, instead of asking you to check your connection.
 - Translations of one nhentai or Hitomi gallery that share a cover each get their own card, and liking, saving or watching one no longer marks the others. A gallery listed on both sites now shows twice.
 - Pages in vertical reading no longer jump as the pages above them load, when those pages are already on your phone: downloaded chapters, pages you have read before, and the pages loaded ahead of you.
