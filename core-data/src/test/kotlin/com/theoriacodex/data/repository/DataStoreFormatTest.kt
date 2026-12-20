@@ -57,6 +57,13 @@ class DataStoreFormatTest {
             golden("settings-follow-baseline.json") to SettingsDataStoreFile(
                 settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", baselineAtEpochMs = 12L))),
             ),
+            golden("settings-follow-baseline-ids.json") to SettingsDataStoreFile(
+                settings = SettingsStoreRecord(
+                    followedCreators = listOf(
+                        FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", seenPostIds = listOf("1"), baselinePostIds = listOf("1")),
+                    ),
+                ),
+            ),
             golden("settings-follow-time.json") to SettingsDataStoreFile(
                 settings = SettingsStoreRecord(followedCreators = listOf(FollowedCreatorRecord("PIXIV", uploadsQuery = "user:1", membershipId = "m", followedAtEpochMs = 11L))),
             ),
@@ -105,6 +112,13 @@ class DataStoreFormatTest {
             ),
             golden("ui-restore-search-baseline.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(savedSearchNewPosts = SavedSearchNewPosts(marks = mapOf("saved" to NewPostMarks(latestPostIds = listOf("PIXIV:1"), baselineAtEpochMs = 9L)))),
+            ),
+            golden("ui-restore-search-baseline-ids.json") to UiRestoreDataStoreFile(
+                state = UiRestoreStoreRecord(
+                    savedSearchNewPosts = SavedSearchNewPosts(
+                        marks = mapOf("saved" to NewPostMarks(listOf("PIXIV:1"), listOf("PIXIV:2", "PIXIV:1"), baselinePostIds = listOf("PIXIV:1"))),
+                    ),
+                ),
             ),
             golden("ui-restore-search-queries.json") to UiRestoreDataStoreFile(
                 state = UiRestoreStoreRecord(savedSearchNewPosts = SavedSearchNewPosts(queries = mapOf("saved" to "SEARCH||query"))),

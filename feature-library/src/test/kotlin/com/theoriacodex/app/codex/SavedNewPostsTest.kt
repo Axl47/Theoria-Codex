@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.data.repository.CardMarks
 import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.domain.model.CreatorProfile
@@ -32,6 +33,24 @@ class SavedNewPostsTest {
     @Test fun `seen marks join each follow's seen posts, keyed by its source, with each search's (ADR 0248)`() {
         val key = { id: String -> testPost(SourceKey.PIXIV, id).id.markKey() }
         val marks = savedMarks(listOf(follow(listOf("a"), listOf("b", "a"))), listOf(NewPostMarks(listOf("s:x"), listOf("s:y", "s:x"))))
+
+        assertEquals(setOf(key("a"), "s:x"), marks.seen)
+        assertEquals(mapOf(FOLLOWED_CODEX_ID to setOf(key("b")), SAVED_SEARCHES_CODEX_ID to setOf("s:y")), marks.news)
+    }
+
+    @Test fun `a post new for a follow stays new when a saved search only listed it at its first check (ADR 0248)`() {
+        val post = testPost(SourceKey.PIXIV, "x").id
+        val search = NewPostMarks().checked(listOf(post.markKey()), 1L)
+        val marks = savedMarks(listOf(follow(emptyList(), listOf("x"))), listOf(search))
+
+        assertTrue(CardMarks(emptyMap(), marks.news.getValue(FOLLOWED_CODEX_ID), marks.seen).isNew(post))
+    }
+
+    @Test fun `posts only listed when a follow or search began are not seen marks (ADR 0248)`() {
+        val key = { id: String -> testPost(SourceKey.PIXIV, id).id.markKey() }
+        val follow = follow(listOf("a", "listed"), listOf("b", "a", "listed")).copy(baselinePostIds = listOf("listed"))
+        val search = NewPostMarks(listOf("s:x", "s:listed"), listOf("s:y", "s:x", "s:listed"), baselinePostIds = listOf("s:listed"))
+        val marks = savedMarks(listOf(follow), listOf(search))
 
         assertEquals(setOf(key("a"), "s:x"), marks.seen)
         assertEquals(mapOf(FOLLOWED_CODEX_ID to setOf(key("b")), SAVED_SEARCHES_CODEX_ID to setOf("s:y")), marks.news)
