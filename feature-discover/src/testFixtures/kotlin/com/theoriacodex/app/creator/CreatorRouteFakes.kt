@@ -62,8 +62,8 @@ class FakeCreatorRouteEngine : CreatorRouteEngine {
 class CreatorRelatedLoader(private val results: suspend () -> List<Post>) : RelatedPostsLoading {
     val requests = mutableListOf<PostId>()
     override fun supports(source: SourceKey): Boolean = source == SourceKey.PIXIV
-    override suspend fun load(seed: PostId): List<Post> {
-        requests += seed
+    override suspend fun load(seed: Post): List<Post> {
+        requests += seed.id
         return results()
     }
 }

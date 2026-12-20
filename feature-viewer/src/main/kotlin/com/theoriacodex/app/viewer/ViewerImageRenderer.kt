@@ -90,6 +90,7 @@ internal fun ViewerImageRenderer(
         }
     }
     ViewerImageUpgrade(candidates, state, post.id.source, imageSession, pageWidthPx)
+    val ownPaint = onPainted.takeUnless { candidate?.previewFallback == true }
     val onReady = { state.ready(location, imageSession, events, previewFallback = candidate?.previewFallback == true) }
     val onError = { error: Throwable -> state.failed(error, post, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -117,7 +118,7 @@ internal fun ViewerImageRenderer(
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
                             decoded(it.result.drawable)
-                            onPainted?.invoke(it.painter.intrinsicSize, it.result)
+                            ownPaint?.invoke(it.painter.intrinsicSize, it.result)
                             onReady()
                         },
                         onError = { onError(it.result.throwable) },

@@ -7,8 +7,6 @@ import com.theoriacodex.app.viewer.clearViewerGifCache
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
 import com.theoriacodex.app.viewer.viewerGifCacheBytes
 import com.theoriacodex.data.repository.CacheRepository
-import com.theoriacodex.data.repository.FirstPageStore
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -18,6 +16,7 @@ class MediaCacheMaintenance(
     private val context: Context,
     private val cache: CacheRepository,
     private val ugoira: PixivUgoiraClient,
+    private val clearFirstPages: suspend () -> Unit,
 ) {
     suspend fun snapshot(): DisposableMediaCacheSnapshot {
         val legacy = cache.observeSnapshot().first()
@@ -33,8 +32,8 @@ class MediaCacheMaintenance(
         withContext(Dispatchers.IO) {
             context.imageLoader.diskCache?.clear()
             context.imageLoader.memoryCache?.clear()
-            FirstPageStore.FILE_NAMES.forEach { File(context.cacheDir, it).delete() }
         }
+        clearFirstPages()
         cache.clearThumbnailCache()
         cache.clearFullImageCache()
         context.videoPlaybackInfrastructure().clearDisposableCache()

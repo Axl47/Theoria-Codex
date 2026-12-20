@@ -1,5 +1,6 @@
 package com.theoriacodex.app.search.state
 
+import com.theoriacodex.app.feed.CachedFirstPage
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.search.SearchContinuation
 import com.theoriacodex.app.search.SearchTermLimitNotice
@@ -223,14 +224,6 @@ data class SearchRequest(
     val isPage: Boolean get() = kind == SearchRequestKind.PAGE
 }
 
-enum class CachedFirstPage {
-    NONE,
-
-    SHOWN,
-
-    SCROLLED,
-}
-
 enum class SearchRequestKind {
     INITIAL,
     REPLACE,
@@ -329,6 +322,7 @@ sealed interface SearchAction {
         val firstVisibleItemIndex: Int,
         val firstVisibleItemOffsetPx: Int,
     ) : SearchAction
+    data object ScrollDragged : SearchAction
 
     data class ScrollRestorationApplied(
         val requestId: Long,

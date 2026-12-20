@@ -5,6 +5,7 @@ import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.InMemoryLikesRepository
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.RecentSearchEntry
@@ -94,6 +95,49 @@ class ForYouCoordinatorTest {
         val service = testForYouCoordinator(registryOf(warm), likesRepository = liked(SourceKey.GELBOORU, "cloud"))
         assertEquals(listOf(listOf("cloud")), service.lanes(request(service)).map { it.tags })
         assertEquals(0, warm.trendingRequests)
+    }
+
+    @Test fun `a snoozed interest gives its place to the next one and stays planned to wake, and with every interest snoozed trending leads (ADR 0347)`() = runTest {
+        val liked = listOf("cloud", "river", "stone", "tree", "leaf", "moss", "fern")
+        val adapter = FakeAdapter(SourceKey.GELBOORU).apply {
+            trendingCandidates = listOf("cloud", "sky", "sea").map { TagSuggestion(it, "tag", null) }
+        }
+        val service = testForYouCoordinator(registryOf(adapter), likesRepository = liked(SourceKey.GELBOORU, *liked.toTypedArray()))
+        fun key(tag: String) = ForYouLaneDialKey.of(SourceKey.GELBOORU, tag)
+        val awake = service.lanes(request(service)).map { it.tags.single() }
+        val first = awake.first()
+
+        val one = service.lanes(request(service).copy(snoozed = setOf(key(first)))).map { it.tags.single() }
+        assertTrue(first in one)
+        assertTrue((one - awake.toSet()).isNotEmpty())
+        assertEquals(0, adapter.trendingRequests)
+
+        val every = service.lanes(request(service).copy(snoozed = liked.mapTo(mutableSetOf(), ::key))).map { it.tags.single() }
+        assertEquals(listOf("sky", "sea"), every.filterNot(liked::contains))
+        assertEquals(liked.toSet(), every.filter(liked::contains).toSet())
+    }
+
+    @Test fun `snoozing an interest's partner tag leaves its other tag free to lead a lane (ADR 0347)`() = runTest {
+        val likes = InMemoryLikesRepository().apply {
+            repeat(4) { toggleLike(PROFILE, PostId(SourceKey.GELBOORU, "pair-$it"), listOf("cat", "smile")) }
+        }
+        val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = likes)
+        assertTrue(service.lanes(request(service)).any { it.tags.toSet() == setOf("cat", "smile") })
+
+        val lanes = service.lanes(request(service).copy(snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "smile"))))
+
+        assertTrue(lanes.any { it.tags == listOf("cat") })
+    }
+
+    @Test fun `a snoozed Codex lane stays planned so it wakes owning its query, and its interest twin is never planned (ADR 0347)`() = runTest {
+        val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = liked(SourceKey.GELBOORU, "cloud", "river"))
+        val codex = CodexLaneSeed(PROFILE, "sky", "Skies", listOf(CodexLaneTag(SourceKey.GELBOORU, "cloud")))
+        fun List<ForYouLane>.clouds() = filter { "cloud" in it.tags }.map { it.codexId }
+
+        val snoozed = service.lanes(request(service).copy(codex = codex, snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "cloud"))))
+        assertEquals(listOf<String?>("sky"), snoozed.clouds())
+        assertTrue(snoozed.any { "river" in it.tags })
+        assertEquals(listOf<String?>("sky"), service.lanes(request(service).copy(codex = codex)).clouds())
     }
 
     @Test fun `a profile with nothing but the device's saved searches starts from trending lanes (ADR 0297)`() = runTest {
