@@ -98,6 +98,40 @@ class SmartCodexJourneyTest : AppJourneyFixture() {
     }
 
     @Test
+    fun aConditionOnlyTheRuleHoldsCanBeUndoneAfterOneTapRemovesIt() {
+        val before = SmartCodexRule(tags = listOf("gone"), source = SourceKey.DANBOORU, lookAlike = pixiv[0].id)
+        val smartId = io {
+            container.content.ensureCodex(profileScopedCodexId(DEFAULT_MAIN_PROFILE_ID, "hand"), "Hand")
+                .also { container.content.addItems(it.codexId, pixiv.take(6)) }
+            container.data.codexRepository.createSmartCodex(DEFAULT_MAIN_PROFILE_ID, "Similar", before).codexId
+        }
+        launch()
+        library(LibrarySection.Codices)
+        activate(compose.onNodeWithText("Similar"))
+
+        activate(compose.onNodeWithText("Look-alikes"))
+        waitFor("the chip drops the picture from the stored rule") { storedRule(smartId) == before.copy(lookAlike = null) }
+        activate(compose.onNodeWithText("Undo"))
+        waitFor("Undo puts the picture back") { storedRule(smartId) == before }
+
+        activate(compose.onNodeWithText("gone"))
+        val row = compose.onNode(hasText("gone") and hasText("0"))
+        waitFor("the tag sheet lists the rule's tag") { row.isDisplayed() }
+        activate(row)
+        waitFor("the tag leaves the stored rule") { storedRule(smartId) == before.copy(tags = emptyList()) }
+        activate(compose.onAllNodesWithText("Undo")[1])
+        waitFor("Undo in the sheet puts the tag back") { storedRule(smartId) == before }
+        waitFor("the tag is listed again") { row.isDisplayed() }
+        pressSystemBack()
+
+        activate(compose.onNodeWithContentDescription("Filter and sort"))
+        activate(compose.onNode(hasText("All") and hasAnyAncestor(hasTestTag("codex-filter-scroll"))))
+        waitFor("the source leaves the stored rule") { storedRule(smartId) == before.copy(source = null) }
+        activate(compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("codex-filter-scroll"))))
+        waitFor("Undo puts the source back") { storedRule(smartId) == before }
+    }
+
+    @Test
     fun aBooruCreatorIsListedOnceInTheTagFilter() {
         val drawn = pixiv.take(2).map { post ->
             post.copy(

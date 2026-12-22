@@ -618,7 +618,7 @@ abstract class LibraryRepositoryContract {
     }
 
     @Test
-    fun `a rule edit is refused for a Codex without a rule and drops the look-alike anchor on request`() = runTest {
+    fun `a rule edit is refused for a Codex without a rule and drops and restores the look-alike anchor on request`() = runTest {
         val repository = createCodexRepository()
         val plain = repository.createCodex("Plain")
         val smart = repository.createSmartCodex("profile-main", "Smart", SmartCodexRule(lookAlike = PostId(SourceKey.PIXIV, "7")))
@@ -626,8 +626,10 @@ abstract class LibraryRepositoryContract {
         assertFalse(repository.editSmartRule(plain.codexId, SmartRuleEdit.AddTag("cat")))
         assertFalse(repository.editSmartRule("missing", SmartRuleEdit.AddTag("cat")))
         assertNull(repository.observeCodex(plain.codexId).first()!!.smartRule)
-        assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.RemoveLookAlike))
+        assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.SetLookAlike(null)))
         assertEquals(SmartRule.Readable(SmartCodexRule()), repository.observeCodex(smart.codexId).first()!!.smartRule)
+        assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.SetLookAlike(PostId(SourceKey.PIXIV, "7"))))
+        assertEquals(smart.smartRule, repository.observeCodex(smart.codexId).first()!!.smartRule)
     }
 
     @Test
