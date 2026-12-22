@@ -153,8 +153,8 @@ A Triage deck:
 
 ### Viewer round trip
 
-- Feed state (duration projection, computed frames, grid state) outlives the Viewer covering it, and a late post
-  stays where it landed. [0106](../adr/0106-feed-state-retained-across-viewer.md)
+- Feed state (duration projection, computed frames, grid state) outlives the Viewer covering it, a late post stays
+  put, and a returning grid measures twice to drop its earlier cards. [0106](../adr/0106-feed-state-retained-across-viewer.md)
 - Returning scrolls only as far as the originating card needs to be fully visible, by relative scrolls rather than a
   jump. A grid that does not hold the post scrolls to the feed post that stands for it, and no card is targeted.
   [0131](../adr/0131-viewer-return-scrolling.md)

@@ -88,6 +88,7 @@
 
 ### Fixed
 
+- Opening and closing many posts from the same spot in a feed no longer uses more memory each time.
 - Search, For You and creator pages keep loading as you scroll after a page that failed is retried, instead of stopping after one more page.
 - A Search refresh that fails keeps your posts on screen with the error above them, instead of replacing them with the error.
 - Refreshing Search from the top shows the newest posts, instead of leaving them hidden above the first card you were on. If you have scrolled, you stay where you are.

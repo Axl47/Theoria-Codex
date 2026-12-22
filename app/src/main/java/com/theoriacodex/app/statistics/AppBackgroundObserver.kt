@@ -9,6 +9,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import java.util.Collections
 import java.util.WeakHashMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal class AppBackgroundObserver(
@@ -17,7 +18,9 @@ internal class AppBackgroundObserver(
     private val autoBackup: AutoBackupWorkflow?,
     private val scope: CoroutineScope,
 ) : DefaultLifecycleObserver {
-    override fun onStart(owner: LifecycleOwner) = usage.onForeground()
+    override fun onStart(owner: LifecycleOwner) {
+        if (scope.isActive) usage.onForeground() else owner.lifecycle.removeObserver(this)
+    }
 
     override fun onStop(owner: LifecycleOwner) {
         usage.onBackground()
