@@ -99,6 +99,9 @@
 
 ### Fixed
 
+- Search, For You and creator pages keep loading as you scroll after a page that failed is retried, instead of stopping after one more page.
+- A Search refresh that fails keeps your posts on screen with the error above them, instead of replacing them with the error.
+- Refreshing Search from the top shows the newest posts, instead of leaving them hidden above the first card you were on. If you have scrolled, you stay where you are.
 - Closing a series chapter no longer splits its two-page spreads or flips a right-to-left chapter while it slides away.
 - A series chapter keeps the page layout and reading mode you picked when you come back to it from a creator page or another post, or after switching dark mode, instead of showing the old one for a moment.
 - Similar in Library shows each saved translation of a gallery instead of hiding the ones that share its cover, and cleaning a Codex no longer offers translations as duplicates of each other.

@@ -150,6 +150,7 @@ object SearchStateReducer {
         scrollState: SearchScrollState,
         resetToTop: Boolean = false,
         keepLiveGrid: Boolean = false,
+        onlyFromTop: Boolean = false,
     ): SearchReduction {
         val restored = state.restoration as? SearchRestorationUiState.Restored
             ?: return SearchReduction(state)
@@ -161,9 +162,20 @@ object SearchStateReducer {
                     scrollRequestId = restored.scrollRequestId + 1L,
                     resetToTop = resetToTop,
                     keepLiveGrid = keepLiveGrid,
+                    onlyFromTop = onlyFromTop,
                 ),
             ),
         )
+    }
+
+    private fun SearchUiState.showingNewest(shownBefore: SearchUiState, request: SearchRequest): SearchReduction {
+        if (request.cachedFirstPage == CachedFirstPage.SHOWN && restoration.leavesGridFree()) {
+            return requestScrollPosition(this, SearchScrollState(0, 0), resetToTop = true)
+        }
+        val refreshesShownPosts = request.kind == SearchRequestKind.RETRY &&
+            request.cachedFirstPage == CachedFirstPage.NONE && shownBefore.content.results.isNotEmpty()
+        if (!refreshesShownPosts || !restoration.allowsScrollPersistence) return SearchReduction(this)
+        return requestScrollPosition(this, SearchScrollState(0, 0), resetToTop = true, onlyFromTop = true)
     }
 
     private fun applyScrollRestoration(
@@ -180,7 +192,7 @@ object SearchStateReducer {
 
     private fun SearchUiState.withScrollRequestClosed(): SearchUiState {
         val restored = restoration as? SearchRestorationUiState.Restored ?: return this
-        return copy(restoration = restored.copy(scrollState = null, resetToTop = false, keepLiveGrid = false))
+        return copy(restoration = restored.copy(scrollState = null, resetToTop = false, keepLiveGrid = false, onlyFromTop = false))
     }
 
     fun play(state: SearchUiState, action: SearchAction.PlayResults): SearchReduction {
@@ -253,11 +265,7 @@ object SearchStateReducer {
                 val completed = published.copy(
                     execution = published.execution.completed(request.id).copy(continuation = result.continuation),
                 )
-                if (request.cachedFirstPage == CachedFirstPage.SHOWN && completed.restoration.leavesGridFree()) {
-                    requestScrollPosition(completed, SearchScrollState(0, 0), resetToTop = true)
-                } else {
-                    SearchReduction(completed)
-                }
+                completed.showingNewest(shownBefore = state, request)
             }
 
             is SearchExecutionResult.Failure -> SearchReduction(
@@ -275,7 +283,7 @@ object SearchStateReducer {
             (result.posts + result.folded).groupedByFile(), result.statuses,
             canLoadMore = false,
         )
-        return SearchReduction(published.withRequest(request.copy(shownQuery = result.query)))
+        return published.withRequest(request.copy(shownQuery = result.query)).showingNewest(shownBefore = state, request)
     }
 
     private fun showCachedFirstPage(

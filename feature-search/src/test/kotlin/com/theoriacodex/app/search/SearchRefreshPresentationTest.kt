@@ -19,10 +19,15 @@ import com.theoriacodex.app.search.state.SearchAction
 import com.theoriacodex.app.search.state.SearchExecutionUiState
 import com.theoriacodex.app.search.state.SearchRequest
 import com.theoriacodex.app.search.state.SearchRequestKind
+import com.theoriacodex.app.search.state.SearchStateChange
+import com.theoriacodex.app.search.state.SearchStateReducer
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.orchestration.SourceRunState
+import com.theoriacodex.domain.orchestration.SourceRunStatus
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -55,6 +60,36 @@ class SearchRefreshPresentationTest {
         card.assertIsDisplayed()
         assertEquals(originalNode, card.fetchSemanticsNode().id)
         compose.onNodeWithText("Page failed").assertIsDisplayed()
+        compose.onNodeWithText("Retry").performClick()
+        assertEquals(SearchAction.Retry, actions.last())
+    }
+
+    @Test
+    fun `a failed refresh keeps the loaded posts on screen under one message with Retry (ADR 0082)`() {
+        val post = testPost(SourceKey.PIXIV, "refresh-failure").copy(
+            preview = ImageRef(null, "/nonexistent/preview.jpg", "image/jpeg"), full = null, media = emptyList(),
+        )
+        val shown = SearchUiState(content = SearchContentUiState(results = listOf(post), hasExecutedSearch = true))
+        val request = SearchRequest(1, SearchRequestKind.RETRY, shown.query.applied, executionKey = shown.query.appliedQueryHash)
+        val state = mutableStateOf(shown)
+        val actions = mutableListOf<SearchAction>()
+        compose.setContent {
+            MaterialTheme { Box(Modifier.size(400.dp, 700.dp)) {
+                SearchScreen(state.value, testRelatedShelf(), actions::add,
+                    resolvePostById = { null }, recoverPostMedia = { _, _ -> null })
+            } }
+        }
+        compose.runOnIdle {
+            state.value = SearchStateReducer.reduce(state.value, SearchStateChange.BeginRequest(request)).state
+            state.value = SearchStateReducer.reduce(state.value, SearchStateChange.RootResult(1, SearchExecutionResult.Failure(
+                request.executionKey, request.query, request.sourceScope,
+                listOf(SourceRunStatus(SourceKey.PIXIV, SourceRunState.FAILED, failureReason = SourceFailureReason.AUTH_REQUIRED, errorMessage = "Offline")), "Offline",
+            ))).state
+        }
+
+        compose.onNodeWithTag(searchCardTestTag(post.id)).assertIsDisplayed()
+        compose.onNodeWithText("Offline").assertIsDisplayed()
+        compose.onNodeWithText("Source account required").assertDoesNotExist()
         compose.onNodeWithText("Retry").performClick()
         assertEquals(SearchAction.Retry, actions.last())
     }

@@ -66,7 +66,7 @@ A Triage deck:
 - Automatic draining stops at a page bound; a saved place loads past it until the place is present or the source
   runs out. [0069](../adr/0069-feed-paging.md)
 - A page request is acknowledged only by its route owner's settled generation, never by repeated viewport
-  callbacks. [0069](../adr/0069-feed-paging.md)
+  callbacks. A failed page stops scrolling from asking again until a later page completes. [0069](../adr/0069-feed-paging.md)
 
 ### Unified search
 
@@ -88,8 +88,8 @@ A Triage deck:
   effects. [0139](../adr/0139-search-live-run-and-settlement.md)
 - A search is its query and source scope (`searchExecutionKey`); an answer is admitted only with the in-flight
   request's id and key. [0080](../adr/0080-search-execution-and-cache.md)
-- Results on screen stay until the next search's results replace them; a failed page keeps its continuation so
-  Retry repeats it. [0082](../adr/0082-search-request-lifecycle.md)
+- Results on screen stay until the next search's results replace them, any failure above them; a failed page keeps its
+  continuation for Retry. [0082](../adr/0082-search-request-lifecycle.md) [0140](../adr/0140-search-results-notices-and-recovery.md)
 - History holds settled searches only; one replaced before it settles leaves no trace.
   [0081](../adr/0081-search-history-and-scroll-restoration.md) [0139](../adr/0139-search-live-run-and-settlement.md)
 - A search asked for from outside Search waits for restoration, since restoration replaces the draft.
@@ -97,7 +97,7 @@ A Triage deck:
 - A deliberate drag, opening a post, Reset or tab reselect closes the open restore request; the grid is the user's from
   then on. [0081](../adr/0081-search-history-and-scroll-restoration.md)
 - A cached first page holding the saved anchor opens there at first layout; otherwise posts on screen play and a jump
-  follows once the anchor loads. A refresh never repeats a jump; one replacing an unscrolled cached page returns to the top. [0082](../adr/0082-search-request-lifecycle.md)
+  follows once the anchor loads. A refresh never repeats a jump; one replacing an unscrolled cached page, or shown posts while the grid is at the top, returns to the top. [0082](../adr/0082-search-request-lifecycle.md)
   [0081](../adr/0081-search-history-and-scroll-restoration.md)
   [0269](../adr/0269-cold-start-first-screen-video-prefetch-and-head-adoption.md)
 - The saved anchor is written only for a restored grid with no open request, from the canonical projection, so

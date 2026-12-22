@@ -245,6 +245,7 @@ sealed interface SearchRestorationUiState {
         val scrollRequestId: Long = 0L,
         val resetToTop: Boolean = false,
         val keepLiveGrid: Boolean = false,
+        val onlyFromTop: Boolean = false,
     ) : SearchRestorationUiState
 
     data object Failed : SearchRestorationUiState
