@@ -196,6 +196,25 @@ class ViewerChannelRulesTest {
         assertEquals(1, failed.currentPageIndex)
     }
 
+    @Test fun `a pair stays five seconds from when both its pages are on screen, then leaves whole (ADR 0259)`() {
+        var state = channel(post("a", IMAGE, IMAGE, IMAGE), post("b", IMAGE)).ready()
+        now = 3_000L
+        state = state.act(ViewerAction.ReadThrough(identity, state.pages[0].post.id, ViewerReadThrough(selected = 0, last = 1)))
+        assertEquals(ViewerDeadline(state.visit, 8_000L, ViewerDeadlineReason.STILL), state.channelDeadline())
+        now = 8_000L
+        state = state.due()
+        assertEquals(0 to 2, state.currentPageIndex to state.currentPage?.selectedMediaIndex)
+        state = state.ready()
+        now = 13_000L
+        assertEquals(1, state.due().currentPageIndex)
+    }
+
+    @Test fun `a pair whose second page never came moves onto that page (ADR 0259)`() {
+        val state = channel(post("a", IMAGE, IMAGE, IMAGE)).ready()
+        now = 5_000L
+        assertEquals(1, state.due().currentPage?.selectedMediaIndex)
+    }
+
     @Test fun `the user always wins - pause, dismiss and a new session stop it, a hidden Viewer has no deadline (ADR 0259)`() {
         val state = channel(post("a", GIF), post("b", IMAGE)).ready()
         assertFalse(state.act(ViewerAction.Pause).controls.slideshow)

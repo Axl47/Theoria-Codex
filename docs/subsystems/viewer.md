@@ -159,7 +159,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A move backwards or a run of failures holds Play Next until a forward move; a pause stops its clock until the user
   resumes. [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
 - An advance has one deadline at a time, tied to a visit; a panel or a finger down suspends it, and a Channel stops
-  when the user acts. [0259](../adr/0259-viewer-channel-advance-rules.md)
+  when the user acts; the press that stops it does nothing else. A spread is one stay. [0259](../adr/0259-viewer-channel-advance-rules.md)
   [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
 - The queue is one in-memory list per app run and profile, shown and reordered in Up next and consumed only by the
   Viewer on top; a played post keeps its place, and the feed goes on after it.
