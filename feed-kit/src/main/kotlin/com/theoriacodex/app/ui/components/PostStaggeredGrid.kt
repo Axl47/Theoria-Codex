@@ -1,6 +1,7 @@
 package com.theoriacodex.app.ui.components
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import com.theoriacodex.app.ui.adaptiveFeedColumns
@@ -19,9 +20,18 @@ import com.theoriacodex.app.viewer.ViewerReturnShelfId
 import com.theoriacodex.app.viewer.ViewerReturnGridEffect
 import com.theoriacodex.app.viewer.rememberViewerReturnGridId
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -157,6 +167,7 @@ fun AdaptivePostGrid(
     ViewerReturnGridEffect(gridId, postIds, state, shelfIds)
     FeedLaneJumpLogger(gridId, state)
     val viewport = rememberFeedViewport()
+    val measurePadding = rememberReturningGridPadding(state)
     CompositionLocalProvider(LocalViewerReturnGrid provides gridId, LocalFeedViewport provides viewport) {
         ProvideFeedMotion(state) {
             val prefetchVisible = rememberFeedVisibleVideoPrefetch(posts, state)
@@ -165,6 +176,7 @@ fun AdaptivePostGrid(
                     columns = StaggeredGridCells.Fixed(adaptiveFeedColumns(maxWidth.value)),
                     state = state,
                     modifier = Modifier.fillMaxSize().layoutBounds(viewport.bounds).onPlaced { prefetchVisible() },
+                    contentPadding = measurePadding,
                     verticalItemSpacing = 6.dp,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     content = content,
@@ -172,4 +184,27 @@ fun AdaptivePostGrid(
             }
         }
     }
+}
+
+@Composable
+private fun rememberReturningGridPadding(state: LazyStaggeredGridState): PaddingValues {
+    val padding = remember(state) { RemeasuringPadding() }
+    val returning = remember(state) { Snapshot.withoutReadObservation { state.layoutInfo.totalItemsCount > 0 } }
+    LaunchedEffect(padding, returning) {
+        if (!returning) return@LaunchedEffect
+        withFrameNanos {}
+        padding.remeasure()
+    }
+    return padding
+}
+
+@Stable
+private class RemeasuringPadding : PaddingValues by PaddingValues(0.dp) {
+    private var top by mutableStateOf(0.dp, neverEqualPolicy())
+
+    fun remeasure() {
+        top = 0.dp
+    }
+
+    override fun calculateTopPadding(): Dp = top
 }
