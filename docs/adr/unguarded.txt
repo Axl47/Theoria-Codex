@@ -23,7 +23,6 @@
 0133-for-you-lanes-and-deals.md
 0137-search-composer-sheet-and-bar-gestures.md
 0138-search-composer-tag-editing.md
-0139-search-live-run-and-settlement.md
 0140-search-results-notices-and-recovery.md
 0141-tag-suggestion-store.md
 0142-codex-collection-source-reads.md

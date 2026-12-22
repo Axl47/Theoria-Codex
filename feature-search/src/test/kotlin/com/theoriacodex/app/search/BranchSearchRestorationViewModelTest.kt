@@ -8,6 +8,7 @@ import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.InMemoryQueryRepository
 import com.theoriacodex.data.repository.InMemoryUiRestoreRepository
 import com.theoriacodex.data.repository.SearchScrollState
+import com.theoriacodex.data.repository.UiRestoreRepository
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
@@ -115,5 +116,74 @@ internal class BranchSearchRestorationViewModelTest : SearchViewModelTestFixture
             assertEquals(listOf("opening", "evening"), recreated.state.value.query.draft.includeTags)
             assertEquals(listOf("opening"), recreated.state.value.query.applied.includeTags)
             assertTrue(recreated.state.value.content.results.isNotEmpty())
+        }
+
+    @Test fun `tags picked before Search is restored join the saved search and the draft not yet searched (ADR 0139)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            for (searchesAtOnce in listOf(false, true)) {
+                val state = SavedStateHandle()
+                val queries = InMemoryQueryRepository()
+                val adapter = ViewModelSearchAdapter()
+                val first = viewModel(adapter, state, queryRepository = queries)
+                restore(first)
+                first.onAction(SearchAction.ApplyHistoricalQuery(opening.query))
+                advanceUntilIdle()
+                first.onAction(SearchAction.StageDraftEdit(SearchAction.AddIncludeTerm(SearchTerm("evening"))))
+                val before = adapter.searchCount
+
+                val reopened = viewModel(adapter, state, queryRepository = queries)
+                reopened.onAction(SearchAction.AddIncludeTerm(SearchTerm("blue")))
+                if (searchesAtOnce) reopened.onAction(SearchAction.ApplyDraft)
+                reopened.onAction(SearchAction.Resume)
+                reopened.onAction(SearchAction.Restore)
+                advanceUntilIdle()
+
+                val query = reopened.state.value.query
+                assertEquals(listOf("opening", "evening", "blue"), query.draft.includeTags)
+                assertEquals(query.draft, query.applied)
+                assertEquals(before + 1, adapter.searchCount)
+            }
+        }
+
+    @Test fun `a tag staged before Search is restored keeps the draft not yet searched and waits for Search (ADR 0139)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val state = SavedStateHandle()
+            val queries = InMemoryQueryRepository()
+            val first = viewModel(ViewModelSearchAdapter(), state, queryRepository = queries)
+            restore(first)
+            first.onAction(SearchAction.ApplyHistoricalQuery(opening.query))
+            advanceUntilIdle()
+
+            val reopened = viewModel(ViewModelSearchAdapter(), state, queryRepository = queries)
+            reopened.onAction(SearchAction.StageDraftEdit(SearchAction.AddIncludeTerm(SearchTerm("blue"))))
+            restore(reopened)
+            assertEquals(listOf("opening", "blue"), reopened.state.value.query.draft.includeTags)
+            assertEquals(listOf("opening"), reopened.state.value.query.applied.includeTags)
+
+            reopened.onAction(SearchAction.Resume)
+            advanceUntilIdle()
+            assertEquals(listOf("opening", "blue"), reopened.state.value.query.applied.includeTags)
+        }
+
+    @Test fun `every tag picked while a cold start restores Search joins the saved search (ADR 0139)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val queries = InMemoryQueryRepository()
+            val first = viewModel(ViewModelSearchAdapter(), queryRepository = queries)
+            restore(first)
+            first.onAction(SearchAction.ApplyHistoricalQuery(opening.query))
+            advanceUntilIdle()
+
+            lateinit var reopened: SearchViewModel
+            val restores = object : UiRestoreRepository by InMemoryUiRestoreRepository() {
+                override suspend fun getSearchScrollState(queryHash: String): SearchScrollState? {
+                    reopened.onAction(SearchAction.AddIncludeTerm(SearchTerm("wide")))
+                    return null
+                }
+            }
+            reopened = viewModel(ViewModelSearchAdapter(), queryRepository = queries, uiRestoreRepository = restores)
+            reopened.onAction(SearchAction.AddIncludeTerm(SearchTerm("blue")))
+            restore(reopened)
+
+            assertEquals(listOf("opening", "blue", "wide"), reopened.state.value.query.applied.includeTags)
         }
 }

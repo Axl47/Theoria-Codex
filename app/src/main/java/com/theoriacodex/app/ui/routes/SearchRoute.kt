@@ -106,6 +106,16 @@ internal class SearchRouteResumeObserver(
 }
 
 @Composable
+internal fun searchRouteOwner(
+    coordinator: SearchCoordinator,
+    relatedPostsLoader: RelatedPostsLoading,
+    initial: SearchAction? = null,
+): SearchViewModel = viewModel(
+    key = SEARCH_ROUTE_OWNER_KEY,
+    factory = searchViewModelFactory(coordinator, relatedPostsLoader, LocalNetworkOnline.current, initial),
+)
+
+@Composable
 internal fun SearchRoute(
     coordinator: SearchCoordinator,
     relatedPostsLoader: RelatedPostsLoading,
@@ -118,10 +128,7 @@ internal fun SearchRoute(
     initial: SearchAction? = null,
     onOwnerAvailable: (SearchViewModel) -> Unit = {},
 ) {
-    val owner = viewModel<SearchViewModel>(
-        key = SEARCH_ROUTE_OWNER_KEY,
-        factory = searchViewModelFactory(coordinator, relatedPostsLoader, LocalNetworkOnline.current, initial),
-    )
+    val owner = searchRouteOwner(coordinator, relatedPostsLoader, initial)
     val state by owner.state.collectAsStateWithLifecycle()
     val durationPosts = remember(state.content.results, state.relatedPosts) {
         (state.content.results + state.relatedPosts.loadedPosts).distinctBy(Post::id)
