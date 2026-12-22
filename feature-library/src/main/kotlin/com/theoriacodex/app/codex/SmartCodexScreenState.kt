@@ -34,25 +34,25 @@ internal class SmartRuleUndo(
     private val latestRule: () -> SmartCodexRule?,
     private val offerUndo: (String, () -> Unit) -> Unit,
 ) {
-    fun cleared(label: String, edits: List<SmartRuleEdit>, restoreView: () -> Unit = {}) = offer(label, edits, restoreView) { true }
+    fun cleared(label: String, edits: List<SmartRuleEdit>, restoreView: () -> Unit = {}) = offer(label, edits, restoreView) { _, _ -> true }
 
-    fun changed(label: String, edits: List<SmartRuleEdit>, tags: List<CodexTag> = emptyList()) = offer(label, edits) { !it.staysOnOffer(tags) }
+    fun changed(label: String, edits: List<SmartRuleEdit>, tags: List<CodexTag> = emptyList()) = offer(label, edits) { restore, after -> !restore.staysOnOffer(after, tags) }
 
-    private fun offer(label: String, edits: List<SmartRuleEdit>, restoreView: () -> Unit = {}, needsUndo: (SmartRuleEdit) -> Boolean) {
+    private fun offer(label: String, edits: List<SmartRuleEdit>, restoreView: () -> Unit = {}, needsUndo: (SmartRuleEdit, SmartCodexRule) -> Boolean) {
         val before = smart.rule ?: return
         val after = edits.fold(before, SmartCodexRule::apply)
-        if (before.restores(after, current = after).none(needsUndo)) return
+        if (before.restores(after, current = after).none { needsUndo(it, after) }) return
         offerUndo(label) {
             restoreView()
             before.restores(after, current = latestRule() ?: after).forEach(smart.onEdit)
         }
     }
 
-    private fun SmartRuleEdit.staysOnOffer(tags: List<CodexTag>): Boolean = when (this) {
+    private fun SmartRuleEdit.staysOnOffer(after: SmartCodexRule, tags: List<CodexTag>): Boolean = when (this) {
         is SmartRuleEdit.AddTag -> aliases.currentTagKey(key).let { current -> tags.any { it.key == current } }
         is SmartRuleEdit.SetAnimatedOnly -> true
         is SmartRuleEdit.SetSource -> source in library.sources
-        is SmartRuleEdit.SetLanguage -> library.language
+        is SmartRuleEdit.SetLanguage -> library.language || after.language != CodexLanguageFilter.ANY
         is SmartRuleEdit.SetFullColorOnly -> library.fullColor
         is SmartRuleEdit.SetLookAlike, is SmartRuleEdit.RemoveTag -> false
     }

@@ -58,7 +58,7 @@ internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> U
                 TagFilterField(text, filter.onDraftChange, Modifier.weight(1f).focusRequester(focus), onSearch = applyPhrase.takeIf { phraseSearch != null })
                 onSearchSites?.let { search -> TextButton(onClick = search) { Text("Search sites") } }
             }
-            undo?.let { UndoRow(it, Modifier.padding(horizontal = 16.dp)) }
+            undo?.let { UndoRow(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
             CodexTagFilterList(shown, filter, emptyText = if (tags.isEmpty()) "No tags" else "No matching tags", phrase, applyPhrase)
         }
     }

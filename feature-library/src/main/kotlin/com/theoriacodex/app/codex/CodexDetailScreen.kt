@@ -210,7 +210,7 @@ fun CodexDetailScreen(
         )
     }
     overlays.FilterSheet(codexId, filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
-    CodexTagSheets(tagFilter, codexName, availableSources, onSearchSites, phraseSearch?.takeIf { it.ready }, posts.takeUnless { loading && it.isEmpty() }, CodexUndoAnchors.detail(codexId))
+    CodexTagSheets(tagFilter, codexName, availableSources, onSearchSites, phraseSearch?.takeIf { it.ready }, posts.takeUnless { loading && it.isEmpty() }, CodexUndoAnchors.detail(codexId).takeIf { smart != null })
     val sheetActions = CodexPostSheetActions(
         onGoToSearch, onSavePostToDevice, { onAddPostsToAnotherCodex(listOf(it)) },
         { post: Post -> onRemovePosts(listOf(post)) }.takeIf { canRemove }, related?.let { shelf -> shelf.controller::show },

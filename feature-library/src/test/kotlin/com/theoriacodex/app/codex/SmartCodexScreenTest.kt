@@ -183,14 +183,15 @@ class SmartCodexScreenTest {
     }
 
     @Test fun `a condition that stays on offer has no Undo (ADR 0257)`() {
-        val stored = renderEditable(SmartCodexRule(tags = listOf("landscape"), animatedOnly = true, source = SourceKey.PIXIV))
+        val stored = renderEditable(SmartCodexRule(tags = listOf("landscape"), animatedOnly = true, source = SourceKey.PIXIV, language = CodexLanguageFilter.ENGLISH))
         toggleInTagSheet("landscape", count = 1)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         openFilters()
         compose.onNodeWithText("Animated only").performClick()
         compose.onNode(hasText("All") and isSelectable()).performScrollTo().performClick()
+        compose.onNodeWithText("Japanese").performScrollTo().performClick()
 
-        assertEquals(SmartCodexRule(), stored())
+        assertEquals(SmartCodexRule(language = CodexLanguageFilter.JAPANESE), stored())
         compose.onAllNodesWithText("Undo").assertCountEquals(0)
     }
 
