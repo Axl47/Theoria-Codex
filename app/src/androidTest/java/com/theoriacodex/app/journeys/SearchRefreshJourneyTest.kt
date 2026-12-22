@@ -1,8 +1,6 @@
 package com.theoriacodex.app.journeys
 
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -59,10 +57,7 @@ class SearchRefreshJourneyTest : AppJourneyFixture() {
         activate(compose.onNodeWithText("Retry"))
         waitFor("Retry loads the second page") { asked("20") == 2 && !compose.onNodeWithText("Retry").isDisplayed() }
         scrollUntil("the third page loads by scrolling") { asked("40") == 1 }
-        scrollUntil("a third-page post is in view") {
-            compose.onAllNodesWithTag(searchCardTestTag(uploads[45].id)).fetchSemanticsNodes().isNotEmpty()
-        }
-        card(uploads[45].id).assertIsDisplayed()
+        scrollUntil("a third-page post is in view") { card(uploads[45].id).isDisplayed() }
     }
 
     private fun card(id: PostId) = compose.onNodeWithTag(searchCardTestTag(id))
