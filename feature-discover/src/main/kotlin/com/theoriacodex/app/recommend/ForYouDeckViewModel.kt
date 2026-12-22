@@ -282,6 +282,8 @@ class ForYouDeckViewModel(
         controls.weigh(built)
         mix = built
         lastKept = request.deckKey() to leading
+        val holdsForCodex = lanes.any { it.codexId != null }
+        if (holdsForCodex) built.openingSorts = workScope.launch { delay(CODEX_SORT_MS) }
         opening = true
         refill(built)
         opening = false
@@ -289,7 +291,7 @@ class ForYouDeckViewModel(
         openingAsks.values.forEach { post -> askForMore(built, post) }
         openingAsks.clear()
         vetting.vet(built)
-        if (lanes.any { it.codexId != null }) workScope.launch {
+        if (holdsForCodex) workScope.launch {
             delay(CODEX_HOLD_MS)
             if (mix === built && built.stopHolding()) makeUp(built)
         }
@@ -461,7 +463,8 @@ class ForYouDeckViewModel(
         workScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val page = runCatchingPreservingCancellation { engine.loadPage(cursor, setOf(lane.lane.source)) }
             val ordered = lane.lane.tasteOrdered(
-                wiring.likeness, page.getOrNull()?.items.orEmpty().filter(::shows), eligible = { !mix.passesOver(it, ::isKnown) },
+                wiring.likeness, page.getOrNull()?.items.orEmpty().filter(::shows), mix::awaitSortLimit,
+                eligible = { !mix.passesOver(it, ::isKnown) },
             )
             if (this@ForYouDeckViewModel.mix !== mix) return@launch
             lane.loading = false
@@ -750,3 +753,4 @@ class ForYouDeckViewModel(
 
 internal const val LEVEL_ID_PREFIX = "for_you:"
 internal const val CODEX_HOLD_MS = 4_000L
+internal const val CODEX_SORT_MS = 3_000L
