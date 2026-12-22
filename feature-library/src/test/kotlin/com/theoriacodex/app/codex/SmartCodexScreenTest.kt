@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.undo.LocalUndoSlot
 import com.theoriacodex.app.ui.undo.UndoSlot
 import com.theoriacodex.data.repository.CodexSortMode
@@ -121,7 +123,7 @@ class SmartCodexScreenTest {
         compose.onNodeWithText("Cleared tags").assertExists()
         assertEquals(SmartCodexRule(), stored())
 
-        compose.onNodeWithContentDescription("Filter and sort", substring = true, useUnmergedTree = true).performClick()
+        openFilters()
         compose.onNodeWithText("Animated only").performClick()
         compose.onAllNodesWithText("Undo")[0].performClick()
 
@@ -133,13 +135,74 @@ class SmartCodexScreenTest {
             tags = listOf("fox"), animatedOnly = true, source = SourceKey.DANBOORU, language = CodexLanguageFilter.ENGLISH, fullColorOnly = true,
         )
         val stored = renderEditable(before)
-        compose.onNodeWithContentDescription("Filter and sort", substring = true, useUnmergedTree = true).performClick()
+        openFilters()
         compose.onNodeWithText("Reset").performClick()
         compose.onAllNodesWithText("Cleared filters")[0].assertExists()
         compose.onNode(hasContentDescription("Pixiv") and isSelectable()).performScrollTo().performClick()
         compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("codex-filter-scroll"))).performScrollTo().performClick()
 
         assertEquals(before.copy(source = SourceKey.PIXIV), stored())
+    }
+
+    @Test fun `Undo after the Look-alikes chip puts its picture back and keeps an edit made since (ADR 0257)`() {
+        val stored = renderEditable(SmartCodexRule(tags = listOf("fox"), lookAlike = post.id))
+        compose.onNodeWithText("Look-alikes").performClick()
+        compose.onNodeWithText("Removed look-alikes").assertExists()
+        assertEquals(SmartCodexRule(tags = listOf("fox")), stored())
+
+        openFilters()
+        compose.onNodeWithText("Animated only").performClick()
+        compose.onAllNodesWithText("Undo")[0].performClick()
+
+        assertEquals(SmartCodexRule(tags = listOf("fox"), animatedOnly = true, lookAlike = post.id), stored())
+    }
+
+    @Test fun `a filter the Library no longer offers can be undone after one tap removes it (ADR 0257)`() {
+        val before = SmartCodexRule(source = SourceKey.DANBOORU, language = CodexLanguageFilter.ENGLISH, fullColorOnly = true)
+        val stored = renderEditable(before)
+        openFilters()
+        listOf(
+            (hasContentDescription("Pixiv") and isSelectable()) to before.copy(source = SourceKey.PIXIV),
+            hasText("Any") to before.copy(language = CodexLanguageFilter.ANY),
+            (hasText("Full color") and hasAnyAncestor(hasTestTag("codex-filter-scroll"))) to before.copy(fullColorOnly = false),
+        ).forEach { (control, removed) ->
+            compose.onNode(control).performScrollTo().performClick()
+            assertEquals(removed, stored())
+            compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("codex-filter-scroll"))).performScrollTo().performClick()
+            assertEquals(before, stored())
+        }
+    }
+
+    @Test fun `a tag the Library no longer holds can be undone in the tag sheet after one tap removes it (ADR 0257)`() {
+        val stored = renderEditable(SmartCodexRule(tags = listOf("gone")))
+        toggleInTagSheet("gone", count = 0)
+        assertEquals(SmartCodexRule(), stored())
+
+        compose.onAllNodesWithText("Undo")[1].performClick()
+        assertEquals(SmartCodexRule(tags = listOf("gone")), stored())
+    }
+
+    @Test fun `a condition that stays on offer has no Undo (ADR 0257)`() {
+        val stored = renderEditable(SmartCodexRule(tags = listOf("landscape"), animatedOnly = true, source = SourceKey.PIXIV, language = CodexLanguageFilter.ENGLISH))
+        toggleInTagSheet("landscape", count = 1)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        openFilters()
+        compose.onNodeWithText("Animated only").performClick()
+        compose.onNode(hasText("All") and isSelectable()).performScrollTo().performClick()
+        compose.onNodeWithText("Japanese").performScrollTo().performClick()
+
+        assertEquals(SmartCodexRule(language = CodexLanguageFilter.JAPANESE), stored())
+        compose.onAllNodesWithText("Undo").assertCountEquals(0)
+    }
+
+    private fun openFilters() =
+        compose.onNodeWithContentDescription("Filter and sort", substring = true, useUnmergedTree = true).performClick()
+
+    private fun toggleInTagSheet(tag: String, count: Int) {
+        val row = hasText(tag) and hasText("$count")
+        compose.onNodeWithText(tag).performClick()
+        compose.waitUntilSettled(5_000) { compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(row).performClick()
     }
 
     private fun openPostSheet() {
@@ -157,7 +220,7 @@ class SmartCodexScreenTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
         compose.onNodeWithText("Look-alikes").performClick()
-        compose.runOnIdle { assertEquals(listOf(SmartRuleEdit.RemoveLookAlike), edits) }
+        compose.runOnIdle { assertEquals(listOf(SmartRuleEdit.SetLookAlike(null)), edits) }
     }
 
     @Test fun `a Smart Codex whose anchor left the Library still offers the chip that drops it (ADR 0257)`() {
@@ -165,7 +228,7 @@ class SmartCodexScreenTest {
         render(smart = CodexSmartMode(SmartCodexRule(lookAlike = post.id), listOf(post)) { edits += it }, posts = emptyList())
 
         compose.onNodeWithText("Look-alikes").performClick()
-        compose.runOnIdle { assertEquals(listOf(SmartRuleEdit.RemoveLookAlike), edits) }
+        compose.runOnIdle { assertEquals(listOf(SmartRuleEdit.SetLookAlike(null)), edits) }
     }
 
     @Test fun `Save is hidden while no filter is active`() {

@@ -28,6 +28,8 @@ import com.theoriacodex.app.tags.compactTagCount
 import com.theoriacodex.app.tags.normalizedTagFilterText
 import com.theoriacodex.app.tags.tagChipChunks
 import com.theoriacodex.app.ui.components.ExpandedBottomSheet
+import com.theoriacodex.app.ui.undo.UndoAnchor
+import com.theoriacodex.app.ui.undo.UndoRow
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
@@ -35,7 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> Unit)?, phraseSearch: PhraseSearch? = null, onDismiss: () -> Unit) {
+internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> Unit)?, phraseSearch: PhraseSearch? = null, undo: UndoAnchor? = null, onDismiss: () -> Unit) {
     val text = filter.draft
     val normalized = text.normalizedTagFilterText()
     val tags = remember(filter.index, filter.selected) { filter.tags }
@@ -56,6 +58,7 @@ internal fun CodexTagFilterSheet(filter: CodexTagFilter, onSearchSites: (() -> U
                 TagFilterField(text, filter.onDraftChange, Modifier.weight(1f).focusRequester(focus), onSearch = applyPhrase.takeIf { phraseSearch != null })
                 onSearchSites?.let { search -> TextButton(onClick = search) { Text("Search sites") } }
             }
+            undo?.let { UndoRow(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
             CodexTagFilterList(shown, filter, emptyText = if (tags.isEmpty()) "No tags" else "No matching tags", phrase, applyPhrase)
         }
     }
@@ -108,12 +111,13 @@ internal fun CodexTagSheets(
     onSearch: ((SourceKey, Query) -> Unit)?,
     phraseSearch: PhraseSearch? = null,
     memberPosts: List<Post>? = filter.posts,
+    undo: UndoAnchor? = null,
 ) {
     val onSheetChange = filter.onSheetChange
     when (filter.sheet.takeIf { filter.known }) {
         null -> Unit
         CodexTagSheet.Filter ->
-            CodexTagFilterSheet(filter, onSearch?.let { { onSheetChange(CodexTagSheet.SearchSites) } }, phraseSearch) { onSheetChange(null) }
+            CodexTagFilterSheet(filter, onSearch?.let { { onSheetChange(CodexTagSheet.SearchSites) } }, phraseSearch, undo) { onSheetChange(null) }
         CodexTagSheet.SearchSites -> {
             val search = onSearch ?: return
             val source = filter.index?.source
