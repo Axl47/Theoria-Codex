@@ -55,7 +55,7 @@ class SavedSearchNewPostsChecker(
     }
 }
 
-internal fun SavedSearchEntry.newestFirst() =
+fun SavedSearchEntry.newestFirst() =
     copy(search = search.copy(query = search.query.copy(sort = SortMode.NEWEST)))
 
 suspend fun UiRestoreRepository.markSavedSearchPostsSeen(shown: Set<String>) {

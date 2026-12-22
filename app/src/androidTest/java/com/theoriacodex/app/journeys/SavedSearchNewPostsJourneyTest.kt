@@ -212,6 +212,29 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
     }
 
     @Test
+    fun anInboxRowOpensItsSavedSearchNewestFirstAndLeavesTheSavedSortAlone() {
+        val query = Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(listOf(SearchTerm("landscape"))).copy(sort = SortMode.TOP)
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        waitFor("the launch new-posts check finishes", timeoutMillis = 15_000) { io { saved.id in newPosts().marks } }
+        val fresh = uploads.first().id.markKey()
+        io {
+            container.data.uiRestoreRepository.updateSavedSearchNewPosts {
+                it.copy(marks = mapOf(saved.id to NewPostMarks(emptyList(), listOf(fresh), System.currentTimeMillis())))
+            }
+        }
+        library(LibrarySection.Saved)
+        activate(compose.onNodeWithContentDescription("Inbox"))
+        activate(compose.onNode(hasText("Landscapes") and hasText("Saved search") and hasClickAction()))
+
+        waitFor("seeing the new post clears the row") { io { savedSearchUnread() == 0 } }
+        check(container.registry.requests.none { it.query.sort == SortMode.TOP }) { "the Inbox opened the search in its saved sort" }
+        check(io { container.data.savedSearches.observeSavedSearches().first() }.single().search.query.sort == SortMode.TOP) {
+            "opening from the Inbox changed the saved search"
+        }
+    }
+
+    @Test
     fun aCreatorPageCardForTwoNewCopiesClearsBothOnceSeen() {
         val (fresh, copy) = foldedPair()
         val query = Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null)

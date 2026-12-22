@@ -4,9 +4,11 @@ import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import com.theoriacodex.app.library.LibrarySection
+import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.data.repository.FollowedCreator
 import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.repository.RecentSearchEntry
@@ -138,5 +140,56 @@ class SwipeNewJourneyTest : AppJourneyFixture() {
         waitFor("neither copy of the file is still new") {
             io { container.data.uiRestoreRepository.observeSavedSearchNewPosts().first().marks.getValue(saved.id).newPostIds.isEmpty() }
         }
+    }
+
+    @Test
+    fun swipingASearchToACardItsGridNeverShowedClearsThatCardAndItsFoldedCopy() {
+        val (target, copy) = foldedPairBelowTheFold()
+        openRecentSearch("swipe:search")
+        swipePastTheFoldClears(target, copy, "Filter and sort")
+    }
+
+    @Test
+    fun swipingACreatorPageToACardItsGridNeverShowedClearsThatCardAndItsFoldedCopy() {
+        val (target, copy) = foldedPairBelowTheFold()
+        openCreatorPage("swipe:creator")
+        waitFor("the creator page is open") { compose.onAllNodesWithText("Follow").fetchSemanticsNodes().isNotEmpty() }
+        swipePastTheFoldClears(target, copy, "Filter creator uploads")
+    }
+
+    private fun foldedPairBelowTheFold(): Pair<Post, Post> {
+        val target = uploads[BELOW_THE_FOLD]
+        val copy = target.copy(id = PostId(SourceKey.PIXIV, "below-fold-copy"))
+        uploads.add(BELOW_THE_FOLD + 1, copy)
+        return target to copy
+    }
+
+    private fun swipePastTheFoldClears(target: Post, copy: Post, filters: String) {
+        val first = compose.onNodeWithTag(searchCardTestTag(uploads.first().id))
+        waitFor("the grid shows its first card") { first.isDisplayed() }
+        val unread = listOf(target.id, copy.id)
+        io {
+            container.data.settingsRepository.updateSettings { current ->
+                val creator = requireNotNull(target.creatorProfile)
+                current.copy(followedCreators = listOf(FollowedCreator(creator, "a", latestPostIds = unread.map(PostId::sourcePostId), checkedAtEpochMs = System.currentTimeMillis())))
+            }
+        }
+        suspend fun followedUnread() = container.data.settingsRepository.observeSettings().first().followedCreators.single().newPostIds
+
+        activate(compose.onNodeWithContentDescription(filters))
+        activate(compose.onNodeWithText("Swipe"))
+        val deck = compose.onNodeWithTag("triage-deck")
+        waitFor("the deck is displayed") { deck.isDisplayed() }
+        val unreadInDeck = io { followedUnread() }
+        check(unreadInDeck == unread) { "only $unreadInDeck was still new when the deck opened" }
+        repeat(BELOW_THE_FOLD + 1) { decided ->
+            waitFor("card ${decided + 1} is up") { compose.onNodeWithText("${decided + 1} / ", substring = true).isDisplayed() }
+            deck.performTouchInput { swipeLeft() }
+        }
+        waitFor("neither copy of the decided card is still new") { io { followedUnread().isEmpty() } }
+    }
+
+    private companion object {
+        const val BELOW_THE_FOLD = 11
     }
 }

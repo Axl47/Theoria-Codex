@@ -23,6 +23,7 @@ import com.theoriacodex.app.codex.ChosenCodex
 import com.theoriacodex.app.codex.LocalNewCodexOpener
 import com.theoriacodex.app.codex.LocalQuickSave
 import com.theoriacodex.app.codex.NewCodexOpener
+import com.theoriacodex.app.creator.CreatorProfileViewModel
 import com.theoriacodex.app.triage.TriageCardSupport
 import com.theoriacodex.app.triage.TriageChoice
 import com.theoriacodex.app.triage.TriageDecisionEvent
@@ -121,7 +122,7 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
         TriageDeckViewModel(
             feed, ShellTriageActions(shell), quickSave, query, handOff.viewModelScope, shell.triageRemoval(request),
             pictures = shell.features.pictureTags,
-            onDecision = shell.onTriageDecision(request, seed, handOff),
+            onDecision = shell.onTriageDecision(request, seed, handOff, search),
         )
     }
     val deck by owner.deck.state.collectAsStateWithLifecycle()
@@ -161,8 +162,13 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
     }
 }
 
-private fun TheoriaShell.onTriageDecision(request: TriageRequest, seed: TriageSeed, handOff: TriageHandOffViewModel): (TriageDecisionEvent) -> Unit {
-    val markSeen = markSeenOnDecision(request, seed, handOff.viewModelScope)
+private fun TheoriaShell.onTriageDecision(
+    request: TriageRequest,
+    seed: TriageSeed,
+    handOff: TriageHandOffViewModel,
+    search: SearchScope,
+): (TriageDecisionEvent) -> Unit {
+    val markSeen = markSeenOnDecision(request, seed, handOff.viewModelScope, search)
     if (!seed.leavesSkippedUnfiled) return markSeen
     val leave = leaveSkippedUnfiled(handOff.viewModelScope, handOff.unfiledMarksTurn, requireNotNull(request.codexId), data.uiRestoreRepository)
     return { event ->
@@ -171,9 +177,20 @@ private fun TheoriaShell.onTriageDecision(request: TriageRequest, seed: TriageSe
     }
 }
 
-private fun TheoriaShell.markSeenOnDecision(request: TriageRequest, seed: TriageSeed, scope: CoroutineScope): (TriageDecisionEvent) -> Unit {
-    val markSeen = request.codexId?.let { newPostsDecisionHandler(data, it, seed.copies) } ?: return {}
-    return markDecidedPosts(scope, markSeen)
+private fun TheoriaShell.markSeenOnDecision(
+    request: TriageRequest,
+    seed: TriageSeed,
+    scope: CoroutineScope,
+    search: SearchScope,
+): (TriageDecisionEvent) -> Unit {
+    val codexId = request.codexId
+    val markSeen = if (codexId != null) newPostsDecisionHandler(data, codexId, seed.copies) else feedDecisionHandler(request, search)
+    return markDecidedPosts(scope, markSeen ?: return {})
+}
+
+private fun TheoriaShell.feedDecisionHandler(request: TriageRequest, search: SearchScope): (suspend (Set<PostId>) -> Unit)? {
+    val feed = routes.feed(request.source, search) ?: return null
+    return { decided -> data.markFeedPostsSeen(decided, feed.viewerFeed.copies, (feed as? CreatorProfileViewModel)?.state?.value) }
 }
 
 private fun TheoriaShell.triageCallbacks(
