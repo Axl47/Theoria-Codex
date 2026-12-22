@@ -3,6 +3,8 @@ package com.theoriacodex.app.codex
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostTaxonomyTerm
+import com.theoriacodex.domain.model.SearchFacet
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -50,5 +52,45 @@ class CodexCreatorKeysTest {
             post("7", CreatorProfile(SourceKey.GELBOORU, "aoi")),
         )
         assertEquals(listOf(2, 1), CodexTagIndex(CodexSourceTags(bare, emptyList())).tags.map { it.count })
+    }
+
+    private val carol = CreatorProfile(SourceKey.DANBOORU, "carol fixture", profileId = "carol_fixture", uploadsQuery = "carol_fixture")
+
+    private fun tagged(id: String, source: SourceKey, term: PostTaxonomyTerm, creator: CreatorProfile? = null): Post =
+        testPost(source = source, sourcePostId = id, canonicalTags = emptyList(), taxonomy = listOf(term), authorName = null)
+            .copy(creatorProfiles = listOfNotNull(creator))
+
+    @Test fun `a creator whose artist tag is on their posts is listed once, under the tag, and their creator key still matches (ADR 0279)`() {
+        val drawn = tagged("8", SourceKey.DANBOORU, PostTaxonomyTerm("carol_fixture"), carol)
+        val elsewhere = tagged("9", SourceKey.GELBOORU, PostTaxonomyTerm("carol_fixture"))
+        val posts = listOf(drawn, elsewhere, post("10", mika))
+        val index = CodexTagIndex(CodexSourceTags(posts))
+        val creatorKey = "creator:${SourceKey.DANBOORU.id}:carol_fixture"
+
+        assertEquals(listOf("carol_fixture" to 2, "Mika" to 1), index.tags.map { it.tag to it.count })
+        assertEquals(listOf("carol_fixture", "Mika"), index.chipTags.map { it.tag })
+        assertEquals(listOf(drawn), index.filter(posts, listOf(creatorKey)))
+        assertEquals(listOf(CodexTag("carol fixture", creatorKey, 1)), index.missing(listOf(creatorKey)))
+    }
+
+    @Test fun `an artist stays listed beside a general tag of the same name (ADR 0279)`() {
+        val fox = CreatorProfile(SourceKey.NHENTAI, "fox", profileId = "fox", uploadsQuery = "artist:fox")
+        val drawn = tagged("8", SourceKey.NHENTAI, PostTaxonomyTerm("fox", SearchFacet.ARTIST, "artist"), fox)
+        val about = tagged("9", SourceKey.NHENTAI, PostTaxonomyTerm("fox", sourceNamespace = "tag"))
+
+        assertEquals(listOf("fox" to 1), CodexTagIndex(CodexSourceTags(listOf(drawn))).tags.map { it.tag to it.count })
+        assertEquals(listOf("fox" to 2, "fox" to 1), CodexTagIndex(CodexSourceTags(listOf(drawn, about))).tags.map { it.tag to it.count })
+
+        val own = about.copy(creatorProfiles = listOf(fox))
+        val linked = CodexSourceTags(listOf(drawn, own, post("10", mika)), listOf(listOf(fox, mika)))
+        assertEquals(listOf("fox" to 3, "fox" to 2), CodexTagIndex(linked).tags.map { it.tag to it.count })
+    }
+
+    @Test fun `a linked creator with posts beyond their artist tag is listed once, as the creator (ADR 0279)`() {
+        val drawn = tagged("8", SourceKey.DANBOORU, PostTaxonomyTerm("carol_fixture"), carol)
+        val posts = listOf(drawn, post("9", mika))
+
+        val tags = CodexTagIndex(CodexSourceTags(posts, listOf(listOf(carol, mika)))).tags
+        assertEquals(listOf("carol fixture" to 2), tags.map { it.tag to it.count })
     }
 }

@@ -29,6 +29,7 @@ internal class CodexDetailOverlays {
 
 @Composable
 internal fun CodexDetailOverlays.FilterSheet(
+    codexId: String,
     filters: CodexCollectionFilters,
     sourceOptions: List<SourceKey>,
     supportsLanguage: Boolean,
@@ -40,7 +41,7 @@ internal fun CodexDetailOverlays.FilterSheet(
     if (!filterSheet) return
     CodexFilterSheet(
         filters, sourceOptions, supportsLanguage, supportsFullColor, onFiltersChange, onReset, { filterSheet = false },
-        customFilters?.let { content -> ({ content { filterSheet = false } }) },
+        customFilters?.let { content -> ({ content { filterSheet = false } }) }, CodexUndoAnchors.detail(codexId),
     )
 }
 
