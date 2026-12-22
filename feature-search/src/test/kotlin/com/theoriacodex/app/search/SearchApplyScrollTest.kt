@@ -31,6 +31,7 @@ import com.theoriacodex.app.search.state.SearchRestorationUiState
 import com.theoriacodex.app.search.state.SearchStateChange
 import com.theoriacodex.app.search.state.SearchStateReducer
 import com.theoriacodex.app.search.state.SearchUiState
+import com.theoriacodex.app.search.state.allowsScrollPersistence
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.SearchScrollState
@@ -191,6 +192,41 @@ class SearchApplyScrollTest {
         compose.onNodeWithTag(searchCardTestTag(newer.first().id)).assertIsDisplayed()
     }
 
+    @Test fun `a refresh at the top shows the newest first, also when its first answer is partial (ADR 0082)`() {
+        val shown = resetPosts(false)
+        val newer = (0..5).map { testPost(sourcePostId = "newer-$it") }
+        for (partialFirst in listOf(false, true)) {
+            val launch = shownSearch(shown)
+            launch.refresh()
+            if (partialFirst) {
+                compose.runOnIdle { launch.answerPartially(newer + shown.take(10)) }
+                compose.onNodeWithTag(searchCardTestTag(newer.first().id)).assertIsDisplayed()
+            }
+            compose.runOnIdle { launch.answer(newer + shown) }
+
+            compose.onNodeWithTag(searchCardTestTag(newer.first().id)).assertIsDisplayed()
+            compose.runOnIdle { assertTrue(launch.state.value.restoration.allowsScrollPersistence) }
+        }
+    }
+
+    @Test fun `a refresh never moves a user who had scrolled or scrolls while it runs (ADR 0082)`() {
+        val shown = resetPosts(false)
+        val newer = (0..5).map { testPost(sourcePostId = "newer-$it") }
+        for (scrollsWhileRunning in listOf(false, true)) {
+            val launch = shownSearch(shown)
+            if (scrollsWhileRunning) launch.refresh()
+            grid().performScrollToIndex(20)
+            if (!scrollsWhileRunning) launch.refresh()
+            val card = compose.onNodeWithTag(searchCardTestTag(shown[20].id))
+            val top = card.fetchSemanticsNode().boundsInRoot.top
+            compose.runOnIdle { launch.answer(newer + shown) }
+
+            card.assertIsDisplayed()
+            assertEquals(top, card.fetchSemanticsNode().boundsInRoot.top, 1f)
+            compose.runOnIdle { assertTrue(launch.state.value.restoration.allowsScrollPersistence) }
+        }
+    }
+
     @Test fun `a press begun on a cached card before the swap opens that post, not the one moved under it (ADR 0082)`() {
         val cached = resetPosts(false)
         val newer = (0..1).map { testPost(sourcePostId = "newer-$it") }
@@ -230,25 +266,57 @@ class SearchApplyScrollTest {
         fun reduce(change: SearchStateChange) {
             state.value = SearchStateReducer.reduce(state.value, change).state
         }
-        fun answer(posts: List<com.theoriacodex.domain.model.Post>) {
+        fun refresh() = compose.runOnIdle {
             val current = state.value
-            val active = checkNotNull(current.execution.request)
-            reduce(SearchStateChange.RootResult(active.id, SearchExecutionResult.Success(
-                executionKey = active.executionKey,
-                query = current.query.applied,
-                sourceScope = current.query.appliedSourceScope,
-                posts = posts,
-                statuses = emptyList(),
-                continuation = current.lastPage(),
+            reduce(SearchStateChange.BeginRequest(SearchRequest(
+                (current.execution.lastCompletedRequestId ?: 0L) + 1L, SearchRequestKind.RETRY, current.query.applied,
             )))
         }
+        fun answerPartially(posts: List<com.theoriacodex.domain.model.Post>) =
+            reduce(SearchStateChange.PartialResult(checkNotNull(state.value.execution.activeRequestId), success(posts)))
+        fun answer(posts: List<com.theoriacodex.domain.model.Post>) =
+            reduce(SearchStateChange.RootResult(checkNotNull(state.value.execution.activeRequestId), success(posts)))
+        private fun success(posts: List<com.theoriacodex.domain.model.Post>) = SearchExecutionResult.Success(
+            executionKey = checkNotNull(state.value.execution.request).executionKey,
+            query = state.value.query.applied,
+            sourceScope = state.value.query.appliedSourceScope,
+            posts = posts,
+            statuses = emptyList(),
+            continuation = state.value.lastPage(),
+        )
     }
+
+    private val shownLaunch by lazy {
+        CachedLaunch(mutableStateOf(SearchUiState(restoration = SearchRestorationUiState.Restored()))).also(::setLaunchContent)
+    }
+
+    private fun shownSearch(posts: List<com.theoriacodex.domain.model.Post>): CachedLaunch = shownLaunch.also { launch ->
+        compose.runOnIdle {
+            val query = launch.state.value.query
+            launch.state.value = SearchUiState(
+                query = query.copy(appliedQueryHash = com.theoriacodex.domain.query.QueryHash.from(query.applied)),
+                content = SearchContentUiState(results = posts, hasExecutedSearch = true),
+                restoration = SearchRestorationUiState.Restored(),
+            )
+        }
+        grid().performScrollToIndex(0)
+    }
+
+    private fun grid() = compose.onNode(
+        hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+        useUnmergedTree = true,
+    )
 
     private fun launchOnCachedPage(cached: List<com.theoriacodex.domain.model.Post>): CachedLaunch {
         val launch = CachedLaunch(mutableStateOf(SearchUiState(restoration = SearchRestorationUiState.Restored())))
         val request = SearchRequest(1L, SearchRequestKind.RETRY, launch.state.value.query.draft)
         launch.reduce(SearchStateChange.BeginRequest(request))
         launch.reduce(SearchStateChange.ShowCachedFirstPage(1L, cached))
+        setLaunchContent(launch)
+        return launch
+    }
+
+    private fun setLaunchContent(launch: CachedLaunch) {
         setSearchContent(launch.state, animatedOnly = false) { action ->
             when (action) {
                 is SearchAction.ScrollRestorationApplied -> launch.reduce(SearchStateChange.ScrollRestorationApplied(action.requestId))
@@ -257,7 +325,6 @@ class SearchApplyScrollTest {
                 else -> Unit
             }
         }
-        return launch
     }
 
     private fun setSearchContent(

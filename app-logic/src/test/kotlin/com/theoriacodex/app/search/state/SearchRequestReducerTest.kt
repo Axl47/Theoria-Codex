@@ -317,6 +317,20 @@ class SearchRequestReducerTest {
     }
 
     @Test
+    fun `a refresh that replaces shown posts asks for the top once, from its first answer (ADR 0082)`() {
+        val request = root(9L, query("shown"), SearchRequestKind.RETRY)
+        val content = SearchContentUiState(results = listOf(post("old")), hasExecutedSearch = true)
+        val shown = SearchUiState(content = content, restoration = SearchRestorationUiState.Restored())
+            .reduce(SearchStateChange.BeginRequest(request))
+        val answer = SearchStateChange.RootResult(9L, success(request, listOf(post("newest"), post("old"))))
+        val top = SearchRestorationUiState.Restored(SearchScrollState(0, 0), 1L, resetToTop = true, onlyFromTop = true)
+        val partial = shown.reduce(SearchStateChange.PartialResult(9L, success(request, listOf(post("newest")))))
+        for (state in listOf(partial, partial.reduce(answer), shown.reduce(answer))) assertEquals(top, state.restoration)
+        assertEquals(shown.restoration, shown.reduce(SearchStateChange.RequestFailed(9L, "offline")).restoration)
+        assertEquals(shown.restoration, shown.copy(content = SearchContentUiState()).reduce(answer).restoration)
+    }
+
+    @Test
     fun `fresh posts leave a restore that is moving or has moved the grid alone (ADR 0082)`() {
         val request = root(9L, query("resumed"), SearchRequestKind.RETRY)
         val saved = SearchScrollState(30, 12)
