@@ -3,6 +3,7 @@ package com.theoriacodex.app.journeys
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
@@ -17,6 +18,10 @@ import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.PostTaxonomyTerm
+import com.theoriacodex.domain.model.SmartCodexRule
 import com.theoriacodex.domain.model.SmartRule
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
@@ -48,9 +53,25 @@ class SmartCodexJourneyTest : AppJourneyFixture() {
 
         activate(compose.onNodeWithContentDescription("Clear tags"))
         waitFor("clearing the rule's tag widens it to the whole Library") { compose.onNodeWithText("6 posts").isDisplayed() }
+        activate(compose.onNodeWithText("Undo"))
+        waitFor("Undo puts the rule's tag back") { compose.onNodeWithText("3 posts").isDisplayed() }
+
+        activate(compose.onNodeWithContentDescription("Clear tags"))
+        waitFor("the tag can be cleared again") { compose.onNodeWithText("6 posts").isDisplayed() }
         waitFor("the cleared tag is written to the stored rule") {
-            (io { container.content.observeCodex(smartId).first() }?.smartRule as? SmartRule.Readable)?.rule?.tags?.isEmpty() == true
+            storedRule(smartId)?.tags?.isEmpty() == true
         }
+
+        activate(compose.onNodeWithContentDescription("Filter and sort"))
+        activate(compose.onNodeWithText("Animated only"))
+        waitFor("the filter joins the stored rule") { storedRule(smartId)?.animatedOnly == true }
+        activate(compose.onNodeWithText("Reset"))
+        waitFor("Reset empties the stored filter") { storedRule(smartId)?.animatedOnly == false }
+        activate(compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("codex-filter-scroll"))))
+        waitFor("Undo puts the filter back") { storedRule(smartId)?.animatedOnly == true }
+        activate(compose.onNodeWithText("Reset"))
+        waitFor("the filter can be reset again") { storedRule(smartId)?.animatedOnly == false }
+        pressSystemBack()
 
         io { container.content.addItems(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID), listOf(pixiv[10])) }
         waitFor("a like joins the Smart Codex without a network") { compose.onNodeWithText("7 posts").isDisplayed() }
@@ -75,6 +96,29 @@ class SmartCodexJourneyTest : AppJourneyFixture() {
         waitFor("the post menu opens") { compose.onAllNodes(isPopup()).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(0, compose.onAllNodesWithText("Remove from Codex").fetchSemanticsNodes().size)
     }
+
+    @Test
+    fun aBooruCreatorIsListedOnceInTheTagFilter() {
+        val drawn = pixiv.take(2).map { post ->
+            post.copy(
+                id = PostId(SourceKey.DANBOORU, post.id.sourcePostId),
+                canonicalTags = listOf("carol_fixture"), rawTags = listOf("carol_fixture"), taxonomy = listOf(PostTaxonomyTerm("carol_fixture")),
+                creatorProfiles = listOf(CreatorProfile(SourceKey.DANBOORU, "carol fixture", "carol_fixture", uploadsQuery = "carol_fixture")),
+            )
+        }
+        io {
+            container.content.ensureCodex(profileScopedCodexId(DEFAULT_MAIN_PROFILE_ID, "hand"), "Hand")
+                .also { container.content.addItems(it.codexId, drawn + pixiv[2]) }
+        }
+        launch()
+        library(LibrarySection.Codices)
+        activate(compose.onNodeWithContentDescription("Search Library"))
+        waitFor("the artist tag is listed") { compose.onAllNodes(hasText("carol_fixture") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, compose.onAllNodesWithText("carol fixture").fetchSemanticsNodes().size)
+    }
+
+    private fun storedRule(id: String): SmartCodexRule? =
+        (io { container.content.observeCodex(id).first() }?.smartRule as? SmartRule.Readable)?.rule
 
     private fun smartCodexId(): String {
         var id: String? = null

@@ -76,7 +76,7 @@ internal class CodexDetailChips(
 
 class CodexActionChip(val key: String, val label: String, val icon: ImageVector, val onClick: () -> Unit, val closes: Boolean = false)
 
-internal class CodexTagSelection(val selected: List<String>, val onChange: (List<String>) -> Unit)
+internal class CodexTagSelection(val selected: List<String>, val onClear: () -> Unit, val onChange: (List<String>) -> Unit)
 
 internal class CodexTagFilter(
     val index: CodexTagIndex?,
@@ -90,6 +90,7 @@ internal class CodexTagFilter(
     val posts: List<Post>? = null,
     val draft: String = "",
     val onDraftChange: (String) -> Unit = {},
+    val onClear: () -> Unit = { onSelectedChange(emptyList()) },
 ) {
     val known: Boolean get() = index != null
     val ready: Boolean get() = known || selected.isEmpty()
@@ -146,7 +147,7 @@ internal fun rememberCodexTagFilter(
     }
     return CodexTagFilter(
         index, keys, bound?.onChange ?: { transient = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
-        searchLabel, openFocused, posts, draft, { draft = it },
+        searchLabel, openFocused, posts, draft, { draft = it }, bound?.onClear ?: { transient = emptyList() },
     )
 }
 
@@ -271,7 +272,7 @@ private fun CodexTagFilterChip(filter: CodexTagFilter) {
             },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, Modifier.size(18.dp)) },
         )
-        IconButton(onClick = { filter.onSelectedChange(emptyList()) }) {
+        IconButton(onClick = filter.onClear) {
             Icon(Icons.Default.Close, contentDescription = "Clear tags", Modifier.size(18.dp))
         }
     }

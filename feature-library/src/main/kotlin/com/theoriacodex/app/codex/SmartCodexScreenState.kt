@@ -4,9 +4,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.theoriacodex.app.ui.undo.LocalUndoSlot
+import com.theoriacodex.app.ui.undo.UndoOffer
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.domain.model.CodexLanguageFilter
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SmartCodexRule
 import com.theoriacodex.domain.model.SmartRuleEdit
@@ -19,6 +23,55 @@ import kotlinx.coroutines.flow.StateFlow
 class CodexSmartMode(val rule: SmartCodexRule?, val library: List<Post>, val onEdit: (SmartRuleEdit) -> Unit)
 
 class SmartCodexEntries(val offerSave: Boolean, val lookAlikesReady: Boolean, val onCreate: (SmartCodexRule, String) -> Unit)
+
+@Composable
+internal fun rememberRuleUndo(codexId: String): (String, () -> Unit) -> Unit {
+    val slot = LocalUndoSlot.current
+    return { label, restore -> slot.offer(slot.scope, UndoOffer(label, CodexUndoAnchors.detail(codexId)) { restore() }) }
+}
+
+internal fun CodexSmartMode.tagSelection(aliases: List<List<CreatorProfile>>, offerUndo: (String, () -> Unit) -> Unit): CodexTagSelection {
+    val stored = rule?.tags.orEmpty()
+    val shown = stored.map(aliases::currentTagKey).distinct()
+    val clear = {
+        stored.forEach { onEdit(SmartRuleEdit.RemoveTag(it)) }
+        offerUndo("Cleared tags") { stored.forEach { onEdit(SmartRuleEdit.AddTag(it)) } }
+    }
+    return CodexTagSelection(shown, clear) { next ->
+        val removed = shown - next.toSet()
+        stored.filter { aliases.currentTagKey(it) in removed }.forEach { onEdit(SmartRuleEdit.RemoveTag(it)) }
+        (next - shown.toSet()).forEach { onEdit(SmartRuleEdit.AddTag(it)) }
+    }
+}
+
+@Composable
+internal fun CodexSmartMode?.resetWithUndo(
+    codexId: String,
+    view: FeedFabRestoreState,
+    onViewChange: (FeedFabRestoreState) -> Unit,
+    reset: () -> Unit,
+): () -> Unit {
+    val offerUndo = rememberRuleUndo(codexId)
+    val latestRule by rememberUpdatedState(this?.rule)
+    val latestView by rememberUpdatedState(view)
+    val changeView by rememberUpdatedState(onViewChange)
+    val before = this?.rule?.takeIf { it.filterRestores(SmartCodexRule()).isNotEmpty() } ?: return reset
+    return {
+        reset()
+        offerUndo("Cleared filters") {
+            val chosenSince = latestRule ?: before
+            if (latestView.withViewDefaults() == latestView) changeView(latestView.withDurations(view))
+            before.filterRestores(chosenSince).forEach(onEdit)
+        }
+    }
+}
+
+private fun SmartCodexRule.filterRestores(current: SmartCodexRule): List<SmartRuleEdit> = listOfNotNull(
+    SmartRuleEdit.SetAnimatedOnly(true).takeIf { animatedOnly },
+    SmartRuleEdit.SetSource(source).takeIf { source != null && (current.source == null || current.source == source) },
+    SmartRuleEdit.SetLanguage(language).takeIf { language != CodexLanguageFilter.ANY && (current.language == CodexLanguageFilter.ANY || current.language == language) },
+    SmartRuleEdit.SetFullColorOnly(true).takeIf { fullColorOnly },
+)
 
 internal data class SmartCodexDraft(val rule: SmartCodexRule, val name: String)
 

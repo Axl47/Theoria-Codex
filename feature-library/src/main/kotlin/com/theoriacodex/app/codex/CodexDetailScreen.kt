@@ -69,7 +69,9 @@ import com.theoriacodex.app.ui.components.FeedEmptyTile
 import com.theoriacodex.app.ui.components.FeedFilterFab
 import com.theoriacodex.app.ui.components.FeedFilterSheet
 import com.theoriacodex.app.triage.triageSeed
+import com.theoriacodex.app.ui.undo.UndoAnchor
 import com.theoriacodex.app.ui.undo.UndoPill
+import com.theoriacodex.app.ui.undo.UndoRow
 import com.theoriacodex.app.ui.components.FeedScrollSignal
 import com.theoriacodex.app.ui.components.DurationRouteEnvironmentEffect
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
@@ -78,7 +80,6 @@ import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.PixivUgoiraClient
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.FeedFabRestoreState
-import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -168,7 +169,7 @@ fun CodexDetailScreen(
     val filters = remember(fabRestoreState) { fabRestoreState.savedCollectionFilters() }
     val tagFilter = rememberCodexTagFilter(
         codexId, optionPosts.takeUnless { loading && it.isEmpty() }, predictedTags, "Search ${codexName.orEmpty()}".trim(), editSelection.active,
-        tagSheetRequested, smart?.tagSelection(LocalCodexCreatorAliases.current), onTagSheetRequestHandled,
+        tagSheetRequested, smart?.tagSelection(LocalCodexCreatorAliases.current, rememberRuleUndo(codexId)), onTagSheetRequestHandled,
     )
     val feed = rememberCodexDetailFeed(
         codexId, feedPosts.orEmpty(), filters, durations, related, sortMode, tagFilter.index, tagFilter.selected.takeIf { smart == null }.orEmpty(),
@@ -179,7 +180,7 @@ fun CodexDetailScreen(
     CodexFeedEffects(feed, sortMode, durations, gridState, phraseSearch?.revision ?: 0, feedPosts != null)
     if (codexName == null) return CodexUnavailable(loading, onBack)
     val filterScroll = rememberFeedScrollSignal()
-    val resetAll = { onFabRestoreStateChange(FeedFabRestoreState(sortMode = sortMode.name)) }
+    val resetAll = smart.resetWithUndo(codexId, fabRestoreState, onFabRestoreStateChange) { onFabRestoreStateChange(FeedFabRestoreState(sortMode = sortMode.name)) }
     val resetView = smart.viewReset(resetAll) { onFabRestoreStateChange(fabRestoreState.withViewDefaults()) }
     val canRemove = smart == null && customHeader == null
     val viewFilters = if (smart == null) filters else CodexCollectionFilters(animatedDurationRange = filters.animatedDurationRange)
@@ -210,7 +211,7 @@ fun CodexDetailScreen(
             onAddPostsToAnotherCodex, onRemovePosts.takeIf { canRemove }, liveOwner, onNewPostsSeen, unreadPostIds, copies, load.failure != null, { covered() || overlays.covers() || (tagFilter.known && tagFilter.sheet != null) },
         )
     }
-    overlays.FilterSheet(filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
+    overlays.FilterSheet(codexId, filters, options.sources, options.language, options.fullColor, applyFilters, resetAll, customFilters)
     CodexTagSheets(tagFilter, codexName, availableSources, onSearchSites, phraseSearch?.takeIf { it.ready }, posts.takeUnless { loading && it.isEmpty() })
     val sheetActions = CodexPostSheetActions(
         onGoToSearch, onSavePostToDevice, { onAddPostsToAnotherCodex(listOf(it)) },
@@ -422,20 +423,10 @@ internal fun rememberCodexDetailFeed(
     )
 }
 
-private fun FeedFabRestoreState.withViewDefaults() = withDurations(FeedFabRestoreState())
+internal fun FeedFabRestoreState.withViewDefaults() = withDurations(FeedFabRestoreState())
 
-private fun FeedFabRestoreState.withDurations(from: FeedFabRestoreState) =
+internal fun FeedFabRestoreState.withDurations(from: FeedFabRestoreState) =
     copy(durationMinBucket = from.durationMinBucket, durationMaxBucket = from.durationMaxBucket)
-
-private fun CodexSmartMode.tagSelection(aliases: List<List<CreatorProfile>>): CodexTagSelection {
-    val stored = rule?.tags.orEmpty()
-    val shown = stored.map(aliases::currentTagKey).distinct()
-    return CodexTagSelection(shown) { next ->
-        val removed = shown - next.toSet()
-        stored.filter { aliases.currentTagKey(it) in removed }.forEach { onEdit(SmartRuleEdit.RemoveTag(it)) }
-        (next - shown.toSet()).forEach { onEdit(SmartRuleEdit.AddTag(it)) }
-    }
-}
 
 private fun CodexSmartMode.lookAlikeChip(): CodexActionChip? = rule?.lookAlike?.let {
     CodexActionChip("look-alikes", "Look-alikes", Icons.Default.ImageSearch, { onEdit(SmartRuleEdit.RemoveLookAlike) }, closes = true)
@@ -596,8 +587,10 @@ internal fun CodexFilterSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
     followedFilters: (@Composable () -> Unit)? = null,
+    undo: UndoAnchor? = null,
 ) {
     FeedFilterSheet(onDismiss = onDismiss, onReset = onReset, modifier = Modifier.testTag("codex-filter-scroll")) {
+        undo?.let { UndoRow(it) }
         FilterSection("Show") {
             FilterChoiceChip("Animated only", filters.animatedOnly) {
                 onFiltersChange(filters.copy(animatedOnly = !filters.animatedOnly))
