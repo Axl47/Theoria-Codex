@@ -56,6 +56,7 @@ import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.vision.PictureLikeness
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -115,6 +116,8 @@ abstract class AppJourneyFixture {
 
     protected open val withSeries: Boolean = false
 
+    protected open val pictureLikeness: PictureLikeness = PictureLikeness.None
+
     protected open fun customizePost(index: Int, post: Post): Post = post
 
     protected fun solidImage(name: String, color: Int): ImageRef {
@@ -161,6 +164,7 @@ abstract class AppJourneyFixture {
             JourneyAppContainer(
                 context, directory, posts, scope, pageSize = 20, providerShapedSources = providerShapedSources,
                 episodeVideo = if (withSeries) File(checkNotNull(assetVideo("resume-clip.mp4", "series-episode").localPath)) else null,
+                pictureLikeness = pictureLikeness,
             )
                 .also { it.awaitReady() }
         }

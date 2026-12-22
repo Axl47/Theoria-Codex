@@ -74,6 +74,7 @@ import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.android.room.RoomProfileBackupStore
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.sources.http.SourceHttpClient
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import java.io.File
@@ -100,6 +101,7 @@ class JourneyAppContainer(
     private val feed: UpdateFeedClient = NoUpdateFeed,
     updaterEnabled: Boolean = false,
     episodeVideo: File? = null,
+    pictureLikeness: PictureLikeness = PictureLikeness.None,
 ) : TheoriaAppContainer, AutoCloseable {
     private val appContext = context.applicationContext
     private val ownerJob = SupervisorJob(scope.coroutineContext[Job])
@@ -193,6 +195,7 @@ class JourneyAppContainer(
         offlineMedia = offline,
         postDownloads = appPostDownloads(appContext, storageDirectory.resolve("download_jobs.json"), ownerScope, settings, sources,
             ready::await),
+        pictureLikeness = pictureLikeness,
     )
     override val workflows = WorkflowDependencies(
         com.theoriacodex.app.codex.CodexCleaningService(content),
