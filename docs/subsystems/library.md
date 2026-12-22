@@ -91,7 +91,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - A rule this build did not write reads as unreadable and is kept as stored, never widened.
   [0257](../adr/0257-smart-codices-as-live-library-views.md)
 - Each rule edit changes one field of the latest stored rule, written in send order from the app scope; the screen
-  shows only the stored rule. [0257](../adr/0257-smart-codices-as-live-library-views.md)
+  shows only the stored rule. Clear tags and Reset offer Undo, which never overwrites a later edit. [0257](../adr/0257-smart-codices-as-live-library-views.md)
 
 ### Saving
 
@@ -138,8 +138,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 ### Filtering and Library search
 
 - Tag filter keys cover source tags, their translations, creators and confident Picture Tags, and chosen keys are never
-  pruned. [0244](../adr/0244-library-search-and-picture-tag-filtering.md)
-  [0143](../adr/0143-codex-detail-filtering-and-selection.md)
+  pruned. A creator is listed once. [0279](../adr/0279-one-tag-identity.md)
+  [0244](../adr/0244-library-search-and-picture-tag-filtering.md) [0143](../adr/0143-codex-detail-filtering-and-selection.md)
 - Library search covers the profile's whole Library, likes included, and is never a Codex: no removal and no Codex
   statistics. [0244](../adr/0244-library-search-and-picture-tag-filtering.md)
 - One Search chip leads every Codex screen's chips and opens that screen's own tag search (`CodexSearchChip`). Search

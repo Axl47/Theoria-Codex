@@ -3,31 +3,45 @@ package com.theoriacodex.app.codex
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.app.ui.undo.LocalUndoSlot
+import com.theoriacodex.app.ui.undo.UndoSlot
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.FeedFabRestoreState
+import com.theoriacodex.domain.model.CodexLanguageFilter
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SmartCodexRule
 import com.theoriacodex.domain.model.SmartRuleEdit
+import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.apply
 import com.theoriacodex.domain.vision.LibraryMatch
 import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.vision.LikenessSearch
 import com.theoriacodex.domain.vision.PictureLikeness
 import com.theoriacodex.domain.vision.PredictedTag
 import com.theoriacodex.domain.vision.PredictedTagIndex
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -72,6 +86,60 @@ class SmartCodexScreenTest {
                 )
             }
         }
+    }
+
+    private fun renderEditable(initial: SmartCodexRule): () -> SmartCodexRule {
+        var rule by mutableStateOf(initial)
+        var view by mutableStateOf(FeedFabRestoreState(durationMinBucket = 2))
+        val undo = UndoSlot(CoroutineScope(Dispatchers.Main))
+        compose.setContent {
+            val onEdit = { edit: SmartRuleEdit -> rule = rule.apply(edit) }
+            CompositionLocalProvider(LocalUndoSlot provides undo) {
+                MaterialTheme {
+                    CodexDetailScreen(
+                        codexId = "codex",
+                        codexName = "Codex", posts = listOf(post), sortMode = CodexSortMode.NEWEST_SAVED,
+                        availableSources = setOf(SourceKey.PIXIV),
+                        onOpenViewer = { _, _, _ -> }, onAddPostsToAnotherCodex = {}, onRemovePosts = {}, onSavePostToDevice = {},
+                        onBack = {},
+                        fabRestoreState = view.withSmartRule(rule),
+                        onFabRestoreStateChange = { updated ->
+                            updated.smartFilterEdits(rule).forEach(onEdit)
+                            view = updated.smartViewState()
+                        },
+                        smart = CodexSmartMode(rule, listOf(post), onEdit),
+                    )
+                }
+            }
+        }
+        return { compose.runOnIdle { rule.also { assertEquals(2, view.durationMinBucket) } } }
+    }
+
+    @Test fun `Undo after Clear tags puts back exactly the rule's tags and keeps an edit made since (ADR 0257)`() {
+        val stored = renderEditable(SmartCodexRule(tags = listOf("fox", "rain")))
+        compose.onNodeWithContentDescription("Clear tags").performClick()
+        compose.onNodeWithText("Cleared tags").assertExists()
+        assertEquals(SmartCodexRule(), stored())
+
+        compose.onNodeWithContentDescription("Filter and sort", substring = true, useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Animated only").performClick()
+        compose.onAllNodesWithText("Undo")[0].performClick()
+
+        assertEquals(SmartCodexRule(tags = listOf("fox", "rain"), animatedOnly = true), stored())
+    }
+
+    @Test fun `Undo after Reset puts back the rule's filters but not over a filter chosen since (ADR 0257)`() {
+        val before = SmartCodexRule(
+            tags = listOf("fox"), animatedOnly = true, source = SourceKey.DANBOORU, language = CodexLanguageFilter.ENGLISH, fullColorOnly = true,
+        )
+        val stored = renderEditable(before)
+        compose.onNodeWithContentDescription("Filter and sort", substring = true, useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Reset").performClick()
+        compose.onAllNodesWithText("Cleared filters")[0].assertExists()
+        compose.onNode(hasContentDescription("Pixiv") and isSelectable()).performScrollTo().performClick()
+        compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("codex-filter-scroll"))).performScrollTo().performClick()
+
+        assertEquals(before.copy(source = SourceKey.PIXIV), stored())
     }
 
     private fun openPostSheet() {
