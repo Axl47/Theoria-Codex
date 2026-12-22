@@ -11,9 +11,8 @@
 - Choose the languages you read under Languages on the Extensions page. Get extensions shows them as your languages, and extensions you turn on from then on start with them on; the ones already on keep theirs.
 - Check on Wi-Fi only, under Check for updates in Settings, holds the background check for series, followed creators and saved searches until you are on an unmetered network.
 - Tap the left or right edge of a multi-page post to turn its page, as in series chapters. On moving pages a tap still shows or hides the controls.
-- Play next and Add to queue are in the post menu. Open Up next to change the order or remove posts. The Viewer thumbnails follow the queue, including posts from other sources. The queue lasts until the app closes.
-- Play in a Codex's actions, in a For You lane's menu, or when you hold a saved search, plays it hands-free: stills stay for five seconds, GIFs, animated WebP and ugoira loop for at least five seconds, and videos play through, every page of a multi-page post included. Anything that can't play is skipped, and it keeps going in picture-in-picture. Pausing, pressing the picture, swiping or Back stops it.
-- Holding a saved search's chip in Search offers Play too.
+- Play next and Add to queue are in the post menu. Open Up next to change the order or remove posts. The Viewer thumbnails follow the queue, including posts from other sources; after it, the Viewer goes on with your feed. The queue lasts until the app closes.
+- Play in a Codex's actions, in a For You lane's menu, or when you hold a saved search or its chip in Search, plays it hands-free: stills stay for five seconds, GIFs, animated WebP and Pixiv animations loop for at least five seconds, and videos play through, every page of a multi-page post included. Anything that can't play is skipped, and it keeps going in picture-in-picture. Pausing, pressing the picture, swiping or Back stops it.
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 - Smart Codices: tap Save while filtering in Library search to keep those filters as a Codex that fills itself. Posts that match the tags, Picture Tags, creator, source, language, animated-only or full-color filters join it as you like, save and tag them, offline too, and it opens in the Viewer like any Codex.
 - Smart Codex of look-alikes in a post's menu on Library and Codex grids makes a Smart Codex of the saved posts whose pictures look most like that one, once picture analysis is set up.
@@ -22,7 +21,7 @@
 - Find art in a series page's menu opens Search across your sites with the series title typed in, so its suggestions show the right series tag.
 - Look up in a chapter's or episode's info sheet sends the page on screen or the current frame to the same on-device look-up as a shared image: copies already in your Library, and searches by its predicted tags. The picture never leaves your phone.
 - For You now favours what you did lately: likes, saves and searches fade over about two months, so a tag liked three times lately now scores higher than one liked ten times six months ago. Two things can still blur it: undated saves, and the random variety that can swap two close interests.
-- Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, without hiding the tag. It applies to the cards still to come.
+- Hold a lane's pill or its chip in Filters to see less of it until you say otherwise, without hiding the tag; its chip in Filters then shows a mark. It applies to the cards still to come.
 - Snooze for today, in a For You lane's menu, stops that lane until tomorrow without hiding a tag. Cards it already dealt stay, and For You goes on with your other interests, or with popular tags when none are left.
 - For You adds a lane for an interest you liked or saved often months ago but not lately, with new posts for it. Hide its tag to stop it.
 - Stills only in For You's Filters shows pictures without animation, next to Animated only.
@@ -31,18 +30,16 @@
 - Choose Select several to search a group of sites without changing your defaults. If only some sites respond, tap the source count to retry the ones that failed.
 - Followed creators and saved searches are now checked in the background together with your series, and the Inbox button in Library › Saved lists everything new in one place, with a single "New posts" notification for creators and searches.
 - Share an image from any app to Theoria Codex, or use Search by image in Search, to see the copies already saved in your Library and search every site, or one, using the picture's predicted tags. The image never leaves your phone; only the tags you pick are searched.
-- Share a Custom Site from its page in Settings → Sites as a Theoria link; opening it on another device fills in the add form so you can check and add the site, without ever sending your API key or headers.
+- Share a Custom Site from its page in Settings → Sites & accounts as a Theoria link; opening it on another device fills in the add form so you can check and add the site, without ever sending your API key or headers.
 - Search your whole Library at once from the search icon in Library › Codices: every saved and liked post of the active profile, filtered by tags, creator, source and animated-only, offline.
 - Filtering a Codex by tags also matches its posts' on-device Picture Tags, Pixiv's English tag translations and creator names, so sparsely tagged or Japanese-only Pixiv, Iwara and Custom Site posts can be found with English words.
-- Similar in Library: open the saved posts that look most like the one you're viewing, across every source, from the info sheet's More menu or by holding the Similar chip on a Trail.
+- Similar in Library: open the saved posts that look most like the one you're viewing, across every source, from the info sheet's More menu or by holding the Similar chip on a Trail. Each saved translation of a gallery is shown.
 - Similar and More like this now work on every source, Custom Sites included: where a source has no related posts of its own, they search for the post's rarest tags. When the Similar chip finds nothing online, fails, takes too long or you're offline, it opens your closest saved look-alikes instead, once picture analysis is set up. A picture that hasn't been analysed yet may need a connection first.
 - When a like or save in For You finds fewer than two similar posts, posts from the same creator make up the difference.
-- Swipe through a Saved shelf's new posts with the swipe button in its heading, and use Sort unfiled on the Likes page to file liked posts that are in no Codex, with suggested Codices as drop targets. Both reuse Swipe, with Undo.
-- The Similar chip now appears on every source once picture analysis is set up. When a source has no online Similar posts, or they fail to load, take too long or you're offline, it opens your closest saved look-alikes instead. A picture that hasn't been analysed yet may need a connection first.
 - Swipe through a Saved shelf's new posts with the swipe button in its heading, and use Sort unfiled on the Likes page to file liked posts that are in no Codex, with suggested Codices as drop targets. Both reuse Swipe, with Undo. Swiping a like left there leaves it unfiled; it is not offered again until only such likes remain.
 - Library reopens your last section even when there are new posts. History shows up to three galleries, chapters or episodes in progress from the past two weeks. Hide one without losing your place, or tap it to resume.
-- Link a creator's profiles across sources from ⋮ › Linked profiles on a Creator page. A linked creator opens one page with their posts from every profile, follows and unfollows as one, and shows as one entry in Followed with one new-post count. Unlinking separates the profiles again, and links are kept in backups. The Share icon on a Creator page moved into the same ⋮ menu.
-- Download anime episodes from the Series page, the Following tab's hold menu and the download menu (Next 5 unwatched, All unwatched, All), at your Download quality, with the subtitle files the source offers. If one of the source's streams is down, the next one is used. A downloaded episode plays offline, even with its extension disabled, shows in Library › Offline storage as episodes offline, and counts in the storage chart.
+- Link a creator's profiles across sources from ⋮ › Linked profiles on a Creator page. A linked creator opens one page with their posts from every profile, newest first, follows and unfollows as one, and shows as one entry in Followed with one new-post count. Unlinking separates the profiles again, and links are kept in backups. The Share icon on a Creator page moved into the same ⋮ menu.
+- Download anime episodes from the Series page, the Following tab's hold menu and the download menu (Next 5 unwatched, All unwatched, All), at your Download quality, with the subtitle files the source offers. If one of the source's streams is down, the next one is used. A downloaded episode plays offline, even with its extension disabled, shows under Offline in Library as episodes offline, and counts in the storage chart. Switching the anime's source deletes its downloaded episodes, after a warning.
 - An episode download cut off by a lost connection, an expired link or the app closing picks up where it stopped instead of starting over, unless the source changed the file. What is already downloaded counts in the Offline total, and is deleted when you cancel the download.
 - Downloaded episodes keep every audio track and the subtitles built into the stream, not only separate subtitle files, so you can switch between them offline. An episode whose sound is a separate track can now be downloaded.
 - An anime you follow can download its new episodes by itself, on Wi-Fi and other unmetered networks: turn on Download new episodes in its page's download menu. A download you start always goes first, and an episode it interrupts continues afterwards from where it stopped.
@@ -60,7 +57,6 @@
 - A source that asks you to wait a few seconds after too many requests is tried again after those seconds, not ten minutes. Too many requests to a shared site such as Google no longer holds back other Google sites an extension uses.
 - A heart on Search, Creator, History, Saved or Codex cards, or in the Viewer, now fills the moment you tap it, as it already did in For You, and the post's hold menu shows the same state at the same moment.
 - Series whose extension no repo lists are grouped under their source's name in Missing extensions, also after the extension is removed. Importing a Mihon or Anikku backup names the sources it lists.
-- Linked creators: their shared page now lists every profile's posts newest first, instead of alternating between profiles.
 - Tapping a source in the Series tab's search opens its results as their own screen without the bottom bar, like genre results. Back returns to the search, and the results are kept if Android closes the app in the background.
 - With many downloaded chapters or posts, opening the Viewer right after launch no longer waits for the app to re-check every download, and the Offline total, Codex offline rings and Series download states show at once.
 - A feed standing still while its videos play now refreshes the screen 60 times a second instead of 120, so it does about half the drawing; touching the screen brings back the full rate at once, and videos play as before.
@@ -74,7 +70,6 @@
 - Saving a Pixiv animation as a video finishes faster, with the same picture and timing.
 - Hitomi searches that narrow results with several tags or excluded tags load each page faster.
 - Clearing History while a source filter is active now asks for confirmation before clearing all sources.
-
 - The Viewer's controls and playback menu hide five seconds after your last touch, key press or mouse movement, so they no longer disappear while you use a keyboard or mouse.
 - The Viewer's playback mode that moves to the next post when one ends is now called Next post, so it isn't confused with the new queue.
 - The Settings row that sets how often Theoria checks for new chapters is now Check for updates, under Sources, because it also covers followed creators and saved searches.
@@ -86,16 +81,10 @@
 - When several links, Codex files or shared images arrive before you get to them, such as while App Lock is on, only the latest one opens.
 - Chosen Codex tag filters stay selected when the Codex no longer has a matching post, instead of being silently removed.
 - Save-to-Codex suggestions and the Codex picker now favour Codices whose posts look like the one you're saving, alongside its tags.
-- Cleaning a Codex now finds copies of the same picture in your other Codices even when they come from another site or were re-uploaded at a different size. They appear in Review after the exact matches; Remove still removes only the exact same posts.
+- Cleaning a Codex now finds copies of the same picture in your other Codices even when they come from another site or were re-uploaded at a different size. They appear in Review after the exact matches; Remove still removes only the exact same posts. Translations of one gallery are not offered as duplicates of each other.
 - Download notifications say Downloading, N downloads failed and N downloads waiting for chapters and episodes alike, and their channel in Android's settings is now called Downloads.
-- Switching an anime's source now warns that its downloaded episodes are deleted, as it already did for manga.
-- Delete after reading is now Delete when finished, and also removes downloaded episodes you've watched.
-- When a feed isn't scrolling, such as after opening the app, a tab or new results, its videos and animations start about a fifth of a second sooner, and the last one on screen about a third of a second sooner. While you scroll, they still wait until you settle.
-- Feed videos start sooner when you stop scrolling: once the videos on screen have loaded on fast Wi-Fi, the start of the next few videos in the direction you scroll downloads ahead, and newly visible cards attach and play as soon as the feed settles. Nothing downloads ahead on metered networks or while a fling is moving.
-- Videos in the feed and Viewer start sooner once their first bytes arrive.
-- On Wi-Fi, videos on the first screen of a restored Search feed start loading as the app opens, so their first frames appear sooner after a cold launch.
-- Feed videos start sooner after switching feeds or scrolling, and use less data.
-- On Wi-Fi, videos on screen start sooner when you open a feed or switch feeds.
+- Delete after reading is now Delete finished downloads, and also removes downloaded episodes you've watched.
+- Feed videos and animations start sooner when you open the app, switch feeds or tabs, get new results, or stop scrolling. On Wi-Fi, the videos on the first screen of your last Search start loading as the app opens, and once the videos on screen have loaded, the start of the next few in the direction you scroll downloads ahead. Nothing downloads ahead on metered networks or while a fling is moving. Videos in the Viewer start sooner too, once their first bytes arrive.
 
 ### Fixed
 
@@ -103,30 +92,23 @@
 - A Search refresh that fails keeps your posts on screen with the error above them, instead of replacing them with the error.
 - Refreshing Search from the top shows the newest posts, instead of leaving them hidden above the first card you were on. If you have scrolled, you stay where you are.
 - After reopening the app on For You or Library, a tag you pick in a post's menu lights up, joins your last search and can be searched right away, instead of doing nothing there and replacing that search later.
-- Closing a series chapter no longer splits its two-page spreads or flips a right-to-left chapter while it slides away.
-- A series chapter keeps the page layout and reading mode you picked when you come back to it from a creator page or another post, or after switching dark mode, instead of showing the old one for a moment.
-- Similar in Library shows each saved translation of a gallery instead of hiding the ones that share its cover, and cleaning a Codex no longer offers translations as duplicates of each other.
+- Closing a right-to-left series chapter no longer flips it while it slides away.
+- A series chapter keeps the reading mode you picked when you come back to it from a creator page or another post, or after switching dark mode, instead of showing the old one for a moment.
 - An animated WebP whose cached copy was damaged no longer stays blank in grids and the Viewer: it downloads again the next time it loads.
 - Opening a Pixiv post that has been deleted says the post was not found, instead of "Temporary error. Try again."
 - Errors from rule34video and rule34gen name the site instead of showing its full web address.
-- DASH subtitles no longer skip the lines that began within the subtitle delay after a seek.
 - An offline save stopped by a site limiting requests says so, instead of asking you to check your connection.
 - Translations of one nhentai or Hitomi gallery that share a cover each get their own card, and liking, saving or watching one no longer marks the others. A gallery listed on both sites now shows twice.
 - Pages in vertical reading no longer jump as the pages above them load, when those pages are already on your phone: downloaded chapters, pages you have read before, and the pages loaded ahead of you.
 - nhentai and Hitomi galleries in vertical reading hold their place from the start, before their pages download.
 - A For You card whose picture moved keeps its new address, so after a relaunch it shows without failing first.
 - A Pixiv animation paused while Pixiv says "too many requests" now starts by itself once the wait is over, without scrolling away and back.
-- Searches: swiping through a saved search's new posts now also clears the copies of the same picture that the search had folded into each card, so they no longer stay new.
 - Followed and Searches: when several copies of one picture are new, they show as one new post, counted once, and seeing it, opening it or swiping it clears every copy. A post whose picture you already saw in another copy no longer shows as new.
 - Search and creator pages: swiping through their posts now clears the New mark of each post you decide, also when you had not scrolled to it.
-- Creator pages: seeing or opening a post that stands for several copies of one picture now clears every copy, so the others no longer stay new in the Inbox and Library.
+- Search and creator pages: seeing or opening a card that stands for several copies of one picture now clears the New mark of every copy, so the others no longer stay new in the Inbox and Library, and a saved search no longer keeps counting posts you saw.
 - An Animated search, in Search or a saved search, no longer drops an animated post because a still copy of the same picture was found first and then hidden.
-- Search: seeing or opening a card now also clears the new copies of the same picture folded into it, so a saved search opened from the Inbox no longer keeps counting posts you saw.
-- Search, Followed and Searches: a card you already scrolled past no longer turns new again when another copy of its picture loads later; that copy counts as seen too.
 - Followed and Searches: a card whose picture you already saw as a copy on another site this session no longer shows as new; its Inbox count clears once you scroll past it.
-- Followed and Searches: a new post no longer loses its New badge because another follow or saved search listed it when it began.
 - Search no longer shows a second card for a picture already on screen when a later page, or a search you reopen, lists another copy of it.
-- Searches: an Animated saved search no longer drops an animated post because a still copy of the same picture was found first and then hidden.
 - A GIF downloading over several connections no longer fails when the network drops them all at once.
 - A profile's Likes Codex no longer offers Rename, which the next like silently undid. Renaming the profile renames it.
 - Opening or saving a saved video post again from search no longer replaces its saved video with the site's short preview clip.
@@ -134,92 +116,70 @@
 - Clearing the media cache no longer reports success when a Pixiv animation's saved frame list could not be deleted.
 - A video whose site answers "too many requests" is asked again at most once; the Viewer then switches to another stream when there is one.
 - In For You, a post's hold menu no longer shows it unliked while the like you just tapped is still being saved, and a heart you just unliked no longer stays filled until the change is saved.
-- More like this Codex: the first cards come from the Codex also when its posts wait a few seconds for a picture check because of hidden tags.
 - A For You like that fails to save after you switch profiles no longer undoes the new profile's choice on the same post.
-- An anime whose extension lists one season inside another no longer refuses to open with "Seasons aren't supported yet": its other seasons list and play.
 - Locking the app, or a theme or window change, while a Pixiv sign-in is finishing no longer breaks it.
 - Settings no longer offers to connect Pixiv again while a sign-in is still finishing.
 - A failed Pixiv sign-in stays visible in Settings instead of turning into "Not connected" after you unlock.
 - A post saved for offline just before the phone lost power no longer comes back as a broken copy.
 - With App Lock on, a download no longer leaves an Android notification that opens the file without unlocking, whether you start it with the lock on or switch it on while the download runs or after it has finished. On some Android 17 versions, Android keeps the notices of earlier downloads: the finished one says only Download but still opens the file, and the ongoing download notice can keep the last file name.
-- With App Lock on, text you copy, such as tags and links, is hidden in Android's clipboard preview.
-- With App Lock on, text you select and copy in a search box or any other text field is hidden in Android's clipboard preview too.
+- With App Lock on, text you copy, such as tags and links or a selection in a search box or any other text field, is hidden in Android's clipboard preview.
 - A creator page you left on Favorites reopens on Favorites, at the same spot, when Android closed the app in the background, instead of switching to Uploads.
-- A page of linked creators reopens as the whole group, at the same spot, when Android closed the app in the background, instead of briefly showing one creator and loading twice.
 - Chapter and episode downloads now wait for a site that answered "too many requests" before asking it again, instead of retrying at once.
 - A Pixiv sign-in that is finishing is no longer lost when you open a link or share a file before it completes.
-- Sharing a picture into the app no longer brings up an update offer over the lookup.
 - A link still opening no longer appears after you have opened something newer while the app was locked or in the background.
 - Adding a repo or installing an extension when the phone cannot save it now says "Not saved. Try again." instead of "Couldn't reach it", and a failed install no longer leaves the extension installed but off.
 - After a seek in an episode, a long subtitle line that is still on screen, such as a sign or a song lyric, now shows right away instead of the subtitles staying blank until the next line.
-- Play and More like this on a Codex that can't be read now say so, instead of doing nothing or saying it lacks tags.
-- When your Library can't be read, the Library and Smart Codices say so instead of looking empty, and show your posts again as soon as a retry reads them, without restarting the app.
+- When your Library can't be read, it says so instead of looking empty, and shows your posts again as soon as a retry reads them, without restarting the app.
 - A Pixiv animation whose offline copy is damaged plays again by downloading it, instead of failing every time.
 - When an episode ends, the next one now plays from what already loaded in the background instead of loading again.
 - A GIF whose connection drops for a moment keeps trying for over a second instead of failing within milliseconds.
-- A quick double tap on a series or on a source's search results in the Series tab opens it once, so one Back returns.
+- A quick double tap on a series in the Series tab opens it once, so one Back returns.
 - When a post's lookup fails and its picture falls back to the small preview, the Viewer keeps showing the lookup error instead of hiding it behind the preview.
-- A GIF or Pixiv animation from a host that drops every connection after a few bytes now fails after a few tries instead of retrying without end.
+- A GIF or Pixiv animation from a host that drops every connection after a few bytes, or sends only a few bytes at a time, now fails instead of loading forever.
 - Adding or retesting a custom site that answers "too many requests" now says so and waits before asking it again, instead of trying every site type and calling it an error.
 - Saving a Pixiv animation as a video works when its offline copy is damaged: it downloads the animation again for the video instead of failing on every retry. The offline copy is left as it is.
 - Saving a Pixiv animation as a video no longer waits indefinitely on a download that has stopped: after two minutes without new data it says the animation stopped downloading.
 - Saving a large Pixiv animation for offline use on a slow connection no longer fails after two minutes while it is still downloading.
-- Saving a Pixiv animation as a video no longer waits indefinitely on a very slow download: after two minutes it stops and says the animation took too long to download.
 - An extension setting that takes too long to change now says "Change not saved", and its settings no longer disappear from its page after a slow change.
-- When your Library can't be read, the Library and Smart Codices say so instead of looking empty, and show your posts again as soon as a retry reads them, without restarting the app.
 - Manga and anime extensions now stop asking a site that answered "too many requests" until its wait is over, like the built-in sources, instead of asking again at once.
 - Video lengths and Library picture tagging stop asking a site that answered "too many requests" until its wait is over; tagging picks those videos up afterwards without counting them as failed.
 - With a length filter on, a feed no longer stops loading more posts when it is handed the same results again.
-- A change on the Extensions page or a series' missing-extension sheet (turning an extension on or off, its languages, your reading languages, a source's setting, removing a repo or uninstalling) is no longer lost when you leave while it is still saving. One that cannot be saved says "Change not saved" and is left as it was, instead of closing the app or showing a setting that is gone after a restart.
+- A change on the Extensions page or a series' missing-extension sheet (turning an extension on or off, its languages, a source's setting, removing a repo or uninstalling) is no longer lost when you leave while it is still saving. One that cannot be saved says "Change not saved" and is left as it was, instead of closing the app or showing a setting that is gone after a restart.
 - A series page keeps its scroll position when you go back to it after Android closed the app in the background.
 - Returning to the Series tab, for example through a title search, no longer shows the new search text or listing choice above the previous results for a moment.
-- Linked creators on the same site: browsing their shared page no longer records one profile's posts as seen for the other, which could later bring that profile's older posts back as new.
 - Restoring a backup with "Also apply global preferences" now also restores "Delete finished downloads". When the backup has it on, chapters and episodes finished on this phone or in the backup are deleted the next time the app starts or you close the reader, keeping the last one opened in each series.
 - Subtitle delay now works for subtitles that come inside an episode's stream, downloaded episodes included: after a seek, a delay change or a subtitle track switch, the lines that began within the delay are no longer skipped, and a delay that shows subtitles earlier no longer shows them late or drops them right after a seek.
 - If the settings file is damaged and reset, profiles that still hold Codices or likes come back, instead of disappearing and making backups fail.
 - After such a reset, a renamed Main or Alt profile comes back under its own name instead of Main or Alt, and its Likes Codex keeps that name.
 - A feed card whose post turns out to be a video while it is on screen, or a saved video that lists its type but no address, now looks up its video and plays like it does in the Viewer.
-- In the Viewer, the videos next to the one you are watching now play in full quality once Wi-Fi returns, instead of staying on Data saver.
+- After you return to Wi-Fi, videos in feeds and the ones next to the video you are watching in the Viewer play in the higher quality the next time they start, instead of staying on Data saver.
 - Saved GIFs, and GIFs that could not be streamed, no longer skip a frame that has no display time, such as the last one.
-- Sharing an episode of an anime split into seasons now opens that episode at the shared time, instead of only the series page.
-- Leaving a GIF or video before it finished downloading no longer sometimes evicts another cached file, which then had to be downloaded again.
 - A GIF or video reopened right after leaving it keeps its place in the download queue instead of waiting behind other preloads.
 - Hitomi galleries with an animated cover show their thumbnail right away and then start playing, instead of staying blank until the whole animation loads.
-- A GIF or Pixiv animation whose download only crawls along a few bytes at a time now fails instead of loading forever.
 - A GIF set to play once, play the next or run in a slideshow no longer moves on before its last frame has appeared.
-- Pausing or resuming a GIF that only the last-resort player can show no longer blanks it for a moment.
-- Pausing or restarting a play-once GIF in that last-resort player no longer counts as finishing it, so the app no longer moves on by itself.
-- A link you opened just before sharing a picture to Theoria Codex no longer opens underneath the picture, or comes back after you unlock or reopen the app.
+- Pausing or resuming a GIF that only the Viewer's fallback player can show no longer blanks it for a moment, and pausing or restarting one set to play once no longer counts as finishing it.
 - A Pixiv animation edited on Pixiv while the app is open now plays, exports and saves offline instead of failing until the app restarts.
 - Followed and Searches: a post that turns new while a sheet covers the grid now stays new until you close the sheet and see it.
 - Closing the app just as you save an edited saved search no longer leaves the old search's new-post count on it.
 - Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
-- Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
+- Saving a search you already saved no longer adds a second copy, even when History lists it with its sites in another order, and History and Search mark it as saved. Saving it again from the search bar offers its saved name instead of renaming it to its tags. Duplicates you already have stay.
 - Very tall comic strips stay sharp in vertical reading instead of going blurry, and large pictures stay sharp there when you zoom in.
 - Back from picture-in-picture, the Viewer's rotate and rotation-lock buttons fade in with the other controls instead of appearing at once.
-- Opening a GIF or ugoira again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
+- Opening a GIF or Pixiv animation again right after leaving it no longer pauses for up to a quarter second before it carries on loading.
 - Posts a followed creator publishes after you follow them now show as new, even when the first checks of that source fail, on sources that give post dates.
 - With a large Library, the Save button in the Viewer suggests a Codex for the first post you open about twice as fast, once the app has been running for a few seconds.
 - Leaving a large GIF while it is still jumping to another moment no longer makes the next GIF wait for that jump before it appears.
 - Opening a file from another app no longer freezes Theoria Codex while that app is slow to answer.
-- Saved and liked posts whose preview failed to load are tried again for Picture Tags, look-alikes and Search by description a day later, while charging on Wi-Fi, instead of only after the Library next changed.
-- Closing the app just as you save an edited saved search no longer leaves the old search's new-post count on it.
-- Restoring a backup over an edited saved search no longer keeps the edited search's new-post count on the restored one.
-- Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
+- Saved and liked posts whose preview failed to load are tried again for Picture Tags and look-alikes a day later, while charging on Wi-Fi, instead of only after the Library next changed.
 - A site that answered "too many requests" is still left alone after Android closes the app in the background, until its wait is over, instead of being asked again as soon as the app reopens.
-- Saving a search that is already saved, from the search bar, now offers its saved name instead of renaming it to its tags.
-- More like this Codex: the first cards now come from the Codex instead of your usual interests.
-- More like this Codex says when For You's sources leave the Codex out, instead of "Not enough tags to match".
-- For You: a lane you set to Show less now has its own mark in Filters, and TalkBack says so, instead of looking like one cooled by skips.
 - Importing a backup from an older Aniyomi now brings its extension repos and names the anime sources you're missing.
 - With App Lock on, sharing a saved clip from its notification now asks for your fingerprint or screen lock first.
 - When you open a post from a search, the Save button in the Viewer suggests a Codex sooner: matching the search against a large Library takes less than half as long.
 - Saving a Pixiv animation as MP4 no longer reports success if the file’s index could not be written.
 - Long Pixiv animations can be saved as MP4. Saving one of more than about 140 frames, or fewer at high resolution, used to fail.
-- Videos in feeds go back to the higher quality the next time they start after you return to Wi-Fi, instead of staying on the data-saver version until scrolled away and reloaded.
 - A video card that hits a passing video decoder error now starts playing again instead of staying on its still picture.
 - Posts brought back with Undo keep their picture tags and look-alike matches, instead of being downloaded and analysed again.
-- A Codex, Library search, Followed and Searches no longer flash "0" posts in their header while the length filter catches up with a changed list.
+- A Codex, Followed and Searches no longer flash "0" posts in their header while the length filter catches up with a changed list.
 - Adding a site no longer fails when one of the checks gets an answer too large to read.
 - Custom Sites whose redirects contain spaces or other unencoded characters load instead of failing.
 - Rule34Video posts and posts on similar video sites whose page lists very long titles or tags load instead of failing.
@@ -229,33 +189,20 @@
 - Reading a series, a chapter whose cover fails to load is no longer looked up a second time while its pages are still on the way.
 - Dragging the timeline of a video that can't be previewed, such as a long WebM file without a length, says so at once instead of spinning for six seconds.
 - Seeing a new post in the Followed or Searches grid now clears its New mark in both, instead of leaving it new in the other one.
-- Saving a search you already saved now renames that one, even when History lists it with its sites in another order, and History and Search mark it as saved. Duplicates you already have stay.
-- A broken animated WebP thumbnail is downloaded again the next time you see it, instead of staying broken until the app’s image cache dropped it.
 - Hitomi searches that exclude Japanese, or that combine the doujinshi type with another tag, show results again instead of failing.
 - New Hitomi searches no longer show newly uploaded galleries that have an excluded tag, or miss new ones with a second tag, after the app has been open for a while.
 - The tag sheet on Danbooru and AIBooru posts, and on Danbooru-type sites you added, now shows post counts almost at once. On posts with many tags the counts could be missing the first time.
 - After the phone's clock was set back, automatic backup could stop, or delete the backup it had just saved. It could also stop after one backup timed out.
 - Settings could show Pixiv as not connected right after you signed in.
-- Playing a queued post while you browse More like this no longer reorders your feed: the next swipe goes on from the post you opened it on. Before, it could go back to posts you had already passed.
-- More like this on a feed post you played from the queue goes on with your feed afterwards. Before, the Viewer could stop at the last related post.
 - TalkBack now reads a failed search's error aloud when it appears. Before, only For You and creator pages did.
 - Closing a post you opened from a creator's page and going Back again at once no longer shows the first Viewer without its controls or ignores the next Back.
 - Pressing Back twice quickly in a Viewer that has no card to return to now goes back two screens. Before, the second press was lost. A Back pressed while the Viewer closes for a search, a creator's page or another post now also waits until it is gone.
-- In the Viewer, a post that failed to load while you were swiping to it now shows its error, with Retry when it can be tried again, instead of loading forever. A Channel skips such a post at once instead of waiting 30 seconds.
-- More like this on a queued post from another feed shows the related posts right after that post, and the Viewer then goes on with your feed from where you were. Before, the rest of your feed could no longer be reached by swiping.
-- While you browse More like this from a queued post, the Viewer thumbnails show the posts still waiting in your queue right after that post, instead of after the first post of your feed.
-- A queued post from another feed that your feed later loads now takes its place in your feed and stays there. Before, it could disappear from the Viewer once it left the queue.
-- Back from a queued post or a More like this post that isn't in the feed you came from now leaves that feed at the post you were on before it. Before, the feed stayed where it was when you opened the Viewer.
-- In a Channel, a GIF that can't play but whose preview picture loads now moves on after five seconds like any picture, instead of waiting two minutes.
-- Play Next skips a clip that can't play instead of stopping on it, waits while a panel is open, and stops the last clip at its first frame.
-- A feed video could get stuck starting if its background download stalled.
-- The feed could keep downloading videos after you opened the Viewer or switched to a metered network.
+- In the Viewer, a post that failed to load while you were swiping to it now shows its error, with Retry when it can be tried again, instead of loading forever.
+- Back from a More like this post that isn't in the feed you came from now leaves that feed at the post you were on before it. Before, the feed stayed where it was when you opened the Viewer.
+- Next post skips a clip that can't play instead of stopping on it, waits while a panel is open, and stops the last clip at its first frame.
 - Feed videos could stop loading on sites that send a video in smaller pieces than requested.
 - A feed video could play corrupted frames if a site sent the wrong part of the file.
-- Reopening a filtered Search loads videos at your saved spot, including the page you last viewed in a gallery.
-- Opening a link or returning to another screen no longer starts downloading videos from your last Search.
 - High-bitrate videos in the feed could pause repeatedly or stop playing altogether.
-- Play and More like this Codex on a Codex page act on the posts it shows: they are greyed out when its filters leave nothing, and play what is on screen even if the grid changed while the menu was open.
 - Finishing a chapter from one group no longer leaves another group's copy of the same chapter as next: Continue, the reader's next chapter, Next unread downloads and unread counts treat them as one chapter. New-chapter notices and auto-download still treat another group's copy as new.
 - A link opened while App Lock is on is no longer lost when you return to the app from its icon before unlocking.
 - Importing a Codex file no longer replaces the details of posts you had already saved in other Codices.
@@ -264,10 +211,7 @@
 - Restored Codex source and language filters are no longer cleared while a Codex is still loading.
 - A download on a full phone now fails instead of retrying forever, and its notification says Not enough storage.
 - A download asked for while that series or chapter was being deleted is no longer lost.
-- Play and More like this Codex on a Smart Codex use all of its posts right after the app starts. Before, posts matched by a Picture Tag or as look-alikes could be missing.
-- A Smart Codex of look-alikes now says when picture matching failed, instead of saying it isn't ready yet.
 - A new profile's For You starts from trending tags again, instead of from searches saved in another profile. A saved search shapes a profile's For You once that profile has run it, or has liked or saved a post with its tag.
-- One saved post with a missing save date no longer keeps For You from learning from the rest of your Library.
 - Videos whose file leaves their length unknown or damaged no longer show a made-up duration, such as 49 days.
 - Some WebM videos that showed no duration now show it.
 - The notification for downloads waiting on an extension now appears as soon as that extension is off and goes away as soon as it is back on. Before, it changed only when a download ran, and could stay after the extension was on again.
