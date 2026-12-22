@@ -130,7 +130,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         ViewerAction.ToggleChrome -> ViewerReduction(if (chromeVisible) state.closingChromePanel() else state)
         is ViewerAction.SetChromeVisible -> ViewerReduction(if (chromeVisible && !action.visible) state.closingChromePanel() else state)
         ViewerAction.ToggleOverview -> state.reduceToggleOverview()
-        is ViewerAction.ReadThrough -> state.ifCurrentSession(action.session) { recordReadThrough(action) }
+        is ViewerAction.ReadThrough -> state.ifCurrentSession(action.session) { recordReadThrough(action, nowMs) }
         is ViewerAction.ShowPanel -> ViewerReduction(state.showPanel(action.panel))
         is ViewerAction.HidePanel -> ViewerReduction(state.hidePanel(action.panel))
         is ViewerAction.SetPlaybackMode -> state.withControls(state.controls.copy(playbackMode = action.mode))
@@ -512,7 +512,7 @@ private fun ViewerUiState.queuePosition(order: ViewerUiState): Pair<Int, Int>? {
 
 internal fun ViewerUiState.advanceInQueue(skipsPost: Boolean = false): ViewerReduction? {
     val page = currentPage ?: return null
-    if (!skipsPost && page.selectedMediaIndex < page.media.lastIndex) return selectMedia(page.selectedMediaIndex + 1)
+    if (!skipsPost && page.readThroughIndex < page.media.lastIndex) return selectMedia(page.readThroughIndex + 1)
     val navigation = com.theoriacodex.app.viewer.viewerPostNavigation(this)
     val nextIndex = navigation.sourceIndices.getOrNull(navigation.currentIndex + 1) ?: return null
     return selectPage(nextIndex).state.selectMedia(0)
@@ -577,12 +577,16 @@ internal fun ViewerUiState.requestResolution(session: ViewerSessionIdentity, pos
     )
 }
 
-private fun ViewerUiState.recordReadThrough(action: ViewerAction.ReadThrough): ViewerUiState = copy(
-    pages = pages.map { page ->
-        val further = action.read.selected == page.selectedMediaIndex && action.read.last in page.readThroughIndex + 1..page.media.lastIndex
-        if (page.post.id == action.postId && further) page.copy(readThrough = action.read) else page
-    },
-)
+private fun ViewerUiState.recordReadThrough(action: ViewerAction.ReadThrough, nowMs: Long): ViewerUiState {
+    val recorded = copy(
+        pages = pages.map { page ->
+            val further = action.read.selected == page.selectedMediaIndex && action.read.last in page.readThroughIndex + 1..page.media.lastIndex
+            if (page.post.id == action.postId && further) page.copy(readThrough = action.read) else page
+        },
+    )
+    if (recorded.currentPage?.readThrough == currentPage?.readThrough) return recorded
+    return recorded.copy(channel = channel.copy(readyAtMs = nowMs))
+}
 
 private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, recovered: Boolean): ViewerUiState {
     val pageIndex = pages.indexOfFirst { page -> page.post.id == post.id }

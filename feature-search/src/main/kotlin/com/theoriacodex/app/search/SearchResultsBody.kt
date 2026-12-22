@@ -71,7 +71,8 @@ internal fun ColumnScope.SearchResultsBody(
     val tapToClearFocus = Modifier
         .weight(1f)
         .clickable(interactionSource = clearFocusInteraction, indication = null) { inputFocus.clear() }
-    val sourceAuthErrorMessage = remember(state.content.statuses) { buildSourceAuthErrorMessage(state.content.statuses) }
+    val statusesLeft = state.statusesBesideFailure
+    val sourceAuthErrorMessage = remember(statusesLeft) { buildSourceAuthErrorMessage(statusesLeft) }
     val retrySearch = { inputFocus.clear(); onAction(SearchAction.Retry) }
     val issues = LocalSourceHealth.current.issues
     val scope = state.query.appliedSourceScope
@@ -81,7 +82,7 @@ internal fun ColumnScope.SearchResultsBody(
     SourceOutageNotices(outageNotices)
     val failedSources = state.content.statuses.filter { it.state == SourceRunState.FAILED }.map { it.source }
     RetryVerifiedSources(state, failedSources, retrySearch, onAction)
-    state.pageFailure?.let { failure ->
+    state.failureAboveGrid?.let { failure ->
         DismissibleFailure(failure) { dismiss ->
             SearchFailureSurface(failure, state.content.statuses, retrySearch, onDismiss = dismiss)
         }
@@ -90,7 +91,7 @@ internal fun ColumnScope.SearchResultsBody(
     if ((state.replacingResults && !composerOpen) || (state.refreshingAppliedSearch && emptied)) SearchRefreshProgress()
     when {
         state.loading && !state.retainsResultsWhileRefreshing -> FeedLoadingState(modifier = tapToClearFocus.fillMaxWidth())
-        state.content.error != null && state.pageFailure == null -> {
+        state.content.error != null && state.failureAboveGrid == null -> {
             ReportSearchDrawn(state.restoration)
             SearchFailureSurface(requireNotNull(state.content.error), state.content.statuses, retrySearch, tapToClearFocus)
         }
@@ -129,9 +130,10 @@ private fun SearchEmptyResults(
     outageNotices: List<SourceOutageNotice>,
     onRetry: () -> Unit,
 ) {
-    val unannounced = remember(state.content.statuses, outageNotices) {
+    val statusesLeft = state.statusesBesideFailure
+    val unannounced = remember(statusesLeft, outageNotices) {
         val announced = outageNotices.flatMap(SourceOutageNotice::sources)
-        state.content.statuses.filterNot { it.source in announced }
+        statusesLeft.filterNot { it.source in announced }
     }
     val sourceFailureMessage = remember(unannounced) { buildSourceFailureMessage(unannounced) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

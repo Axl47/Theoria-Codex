@@ -270,10 +270,11 @@ internal fun CodexLibraryDestination(
 private fun TheoriaShell.cleaningCopies(): (String, List<String>) -> Flow<Map<String, Set<PostId>>> =
     { targetId, comparisonIds -> observeCodexCleaningCopies(data.codexRepository, features.pictureLikeness, targetId, comparisonIds) }
 
-private fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode =
-    feedFabRestoreRegistry.state(codexFeedFabContext(codexId))?.sortMode
-        ?.let { saved -> CodexSortMode.entries.firstOrNull { it.name == saved } }
-        ?: CodexSortMode.NEWEST_SAVED
+internal fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode {
+    val saved = feedFabRestoreRegistry.state(codexFeedFabContext(codexId)) ?: return CodexSortMode.NEWEST_SAVED
+    if (ProfileLibraryIds.isSmartCodex(codexId)) return librarySort(saved)
+    return CodexSortMode.entries.firstOrNull { it.name == saved.sortMode } ?: CodexSortMode.NEWEST_SAVED
+}
 
 private fun TheoriaShell.codexMembersFor(actionCodexId: String?) =
     codexMembers().takeIf { actionCodexId == null || ProfileLibraryIds.isSmartCodex(actionCodexId) }

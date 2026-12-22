@@ -8,8 +8,11 @@ import com.theoriacodex.app.search.state.SearchRequestKind
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 
-internal val SearchUiState.pageFailure: SearchErrorUiState?
-    get() = content.error?.takeIf { it.requestKind == SearchRequestKind.PAGE && content.holdsPages }
+internal val SearchUiState.failureAboveGrid: SearchErrorUiState?
+    get() = content.error?.takeIf { content.holdsPages }
+
+internal val SearchUiState.statusesBesideFailure: List<SourceRunStatus>
+    get() = if (content.error == null || content.error?.requestKind == SearchRequestKind.PAGE) content.statuses else emptyList()
 
 @Composable
 fun SearchFailureSurface(

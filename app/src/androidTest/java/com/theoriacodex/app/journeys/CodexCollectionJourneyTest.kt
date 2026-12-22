@@ -2,6 +2,7 @@ package com.theoriacodex.app.journeys
 
 import com.theoriacodex.app.library.LibrarySection
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,8 +10,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import com.theoriacodex.app.codex.profileScopedCodexId
 import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.app.ui.components.codexFeedFabContext
+import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
@@ -67,6 +72,31 @@ class CodexCollectionJourneyTest : AppJourneyFixture() {
         assertEquals(original, io { container.content.observeCodexItems(collection.codexId).first() })
         activate(compose.onNodeWithText("Undo"))
         waitFor("Journey collection is listed again after Undo") { compose.onNodeWithText("Journey collection").isDisplayed() }
+    }
+
+    @Test
+    fun playOnATileStartsWithTheFirstPostOfTheCodexsSavedSort() {
+        val collection = io { container.content.ensureCodex(profileScopedCodexId("profile-main", "journey"), "Journey collection") }
+        val saved = posts.getValue(SourceKey.PIXIV).take(3)
+        saved.forEach { post ->
+            io { container.content.addItems(collection.codexId, listOf(post)) }
+            Thread.sleep(5)
+        }
+        io {
+            container.data.uiRestoreRepository.setFeedFabRestoreState(
+                codexFeedFabContext(collection.codexId), FeedFabRestoreState(sortMode = CodexSortMode.OLDEST_SAVED.name),
+            )
+        }
+        launch()
+        library(LibrarySection.Codices)
+        val tile = compose.onNodeWithText("Journey collection")
+        waitFor("the Codex tile is displayed") { tile.isDisplayed() }
+        tile.performTouchInput { longClick() }
+        activate(compose.onNodeWithText("Play"))
+        waitFor("the Viewer plays the posts oldest first", timeoutMillis = 60_000, clockStepMillis = CHANNEL_CLOCK_STEP_MS, diagnostics = ::watchTimes) {
+            watchedPosts().size == saved.size
+        }
+        assertEquals(saved.map { it.id }, watchedPosts().map { it.post.id })
     }
 
     private fun savedCollection(): Codex = io {

@@ -9,6 +9,8 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 internal class MixLane(val lane: ForYouLane, label: String = lane.label) {
     val origin = DeckOrigin.Lane(lane.id, label)
@@ -124,6 +126,13 @@ internal class ForYouMix(
     private val holding: Boolean get() = holds && released.isEmpty() && lanes.any(::holdsBack)
 
     private fun holdsBack(lane: MixLane) = lane.lane.codexId != null && !lane.settled
+
+    var openingSorts: Job? = null
+
+    suspend fun awaitSortLimit() {
+        val opening = openingSorts?.takeIf { released.isEmpty() } ?: return delay(TASTE_BOUND_MS)
+        opening.join()
+    }
 
     fun stopHolding(): Boolean = holding.also { holds = false }
 

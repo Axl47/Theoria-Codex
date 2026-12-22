@@ -13,6 +13,7 @@ Search has no Search button: results follow the query as tags, sources and filte
 - Picking a source (`selectMode`, `toggleTemporarySource`) reschedules only once a search is on screen, waiting or running (`hasCommittedSearch`); before that it only prepares the draft. A Source mix change (`scheduleMixedSearch`) restarts the same wait and drops the root request in flight, so a slider drag ends in one search; before any search has run it only prepares the next one.
 - `ApplyDraft` only settles the search when live search already runs or shows exactly the draft (`showsDraft`). `SettleSearch` runs the waiting draft at once when one was waiting, otherwise settles.
 - A draft edit made over Search is staged (`stageDraftEdit`): it cancels the waiting run and edits the draft without running it behind the other screen. `Resume` then schedules it, through `runAfterRestoration` when the edit was staged before Search first opened so it runs on the restored draft, not the blank one.
+- Tags picked in another screen before Search was restored, staged or not, are held and applied in order once restoration has put the saved draft back (`holdUntilRestored`); applied earlier they would land on the blank draft and overwrite the saved one. After a cold start on another Home tab Search has no owner yet, so the first such tag makes `SearchOwnerForTagEdits` create and restore it, and the tag menu shows the restored search. A tag picked in a Viewer that covers Home waits for Home, so it reads unpicked until then.
 - A search requested from outside Search (Recents, a Codex, a tag from elsewhere) waits for restoration (latest request wins), because restoration would replace its draft and request. The route delivers queued actions, then the first `Resume`, then `Restore`.
 - `SearchSettlement` decides when a live search settles: the composer or the filter sheet closes on it (filters apply live as they change), a post is opened from it, or its results are first scrolled after the search finished. Settling moves it into the route's history and records it in Recents. A search replaced before it settles leaves no trace. A search asked for outright (a saved search, Recents, a tag from elsewhere) settles as soon as its results show; a step through history was settled and recorded before, so it is neither settled nor recorded again.
 - The running search's partial results are kept only for recording: if the search settled on partial results and is cancelled before its final answer, `superseded` records them because they are what the user took. Recording runs under `NonCancellable`, so it finishes even if the user leaves Search.
@@ -29,9 +30,15 @@ Edits are cheap and results stay current without a button, at the cost of a dela
 
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/LiveSearchScheduler.kt`: `LiveSearchDelays`, `LiveSearchScheduler`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSettlement.kt`: `SearchSettlement`
-- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchViewModel.kt`: `scheduleLiveSearch`, `scheduleMixedSearch`, `selectMode`, `stageDraftEdit`, `runAfterRestoration`, `applyDraft`, `commitTagInput`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchViewModel.kt`: `scheduleLiveSearch`, `scheduleMixedSearch`, `selectMode`, `stageDraftEdit`, `runAfterRestoration`, `holdUntilRestored`, `applyHeldEdits`, `applyDraft`, `commitTagInput`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchRequestRunner.kt`: `SearchAcceptance`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchDirectGallery.kt`: `directNhentaiGalleryEffect`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSavedState.kt`: `SearchSavedQueryCodec`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchScreen.kt`: `SearchChromeState`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSourceMix.kt`: `SearchSourceMix`
+- `app/src/main/java/com/theoriacodex/app/ui/TheoriaHomeDestinations.kt`: `SearchOwnerForTagEdits`
+
+## Guarded by
+
+- `feature-search/src/test/kotlin/com/theoriacodex/app/search/BranchSearchRestorationViewModelTest.kt`: `tags picked before Search is restored join the saved search and the draft not yet searched (ADR 0139)`, `a tag staged before Search is restored keeps the draft not yet searched and waits for Search (ADR 0139)`, `every tag picked while a cold start restores Search joins the saved search (ADR 0139)`
+- `app/src/androidTest/java/com/theoriacodex/app/journeys/EarlyTagEditJourneyTest.kt`: `aTagPickedInForYouAfterAColdStartLightsUpAndJoinsTheLastSearch_adr_0139`

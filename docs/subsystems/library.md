@@ -72,7 +72,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   removing there would unlike. [0146](../adr/0146-codex-save-targets.md)
   [0144](../adr/0144-codex-library-commands.md) [0143](../adr/0143-codex-detail-filtering-and-selection.md)
 - Library and detail sorts are stable, pin Likes first in automatic Library sorts, and hold the first frame until
-  counts or usage are known (`awaitingSortInputs`). [0145](../adr/0145-codex-library-sorting-and-reorder.md)
+  counts or usage are known (`awaitingSortInputs`). Play on a tile uses the Codex's saved sort. [0145](../adr/0145-codex-library-sorting-and-reorder.md)
 - Manual reorder is a long-press drag owned by the grid, so a disposed tile never cancels it, and releasing a changed
   order always commits. [0145](../adr/0145-codex-library-sorting-and-reorder.md)
 - Collection reads decode covers and payloads once per change, and full tag projections stay off the browsing path. The
