@@ -198,7 +198,7 @@ class ViewerSpreadTest {
     @Test
     fun `a series read in landscape offers the page layout in its overview (ADR 0328)`() {
         show(widths = listOf(40, 40), layout = PageLayout.SINGLE, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Two pages").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Cover alone").performClick()
         compose.runOnIdle { assertEquals(listOf(PageLayout.SPREAD_COVER_ALONE), chosen) }
@@ -207,7 +207,7 @@ class ViewerSpreadTest {
     @Test
     fun `a gallery outside a series offers the page layout too (ADR 0328)`() {
         show(widths = listOf(40, 40), layout = PageLayout.SINGLE)
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Two pages").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Two pages").performClick()
         compose.runOnIdle { assertEquals(listOf(PageLayout.SPREAD), chosen) }
@@ -219,7 +219,7 @@ class ViewerSpreadTest {
             widths = listOf(40, 40), layout = PageLayout.SPREAD, mode = GalleryReadingMode.VERTICAL,
             series = ViewerSeries.Reading(GalleryReadingMode.VERTICAL),
         )
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Vertical").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Two pages").assertDoesNotExist()
     }
@@ -227,7 +227,7 @@ class ViewerSpreadTest {
     @Test
     fun `a chapter of one page offers no page layout (ADR 0328)`() {
         show(widths = listOf(40), layout = PageLayout.SPREAD, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Two pages").assertDoesNotExist()
     }
@@ -238,7 +238,7 @@ class ViewerSpreadTest {
         show(widths = listOf(40, 40), layout = PageLayout.SPREAD, series = ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
         assertShown(selected = 0, label = "1 / 2")
         compose.onNodeWithContentDescription("spreads, page 2").assertDoesNotExist()
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Two pages").assertDoesNotExist()
     }
@@ -246,7 +246,7 @@ class ViewerSpreadTest {
     @Test
     fun `a gallery with no two images side by side offers no page layout (ADR 0328)`() {
         show(widths = listOf(40, 40, 40), layout = PageLayout.SINGLE, videos = setOf(1))
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.waitUntilSettled(5_000) { compose.onAllNodesWithText("Left to right").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Two pages").assertDoesNotExist()
     }

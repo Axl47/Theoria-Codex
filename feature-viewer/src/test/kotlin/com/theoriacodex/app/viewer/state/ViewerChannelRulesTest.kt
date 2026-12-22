@@ -68,6 +68,65 @@ class ViewerChannelRulesTest {
         assertEquals(1, state.complete(looped = true).currentPageIndex)
     }
 
+    @Test fun `a lookup that returns the file already on screen keeps its five seconds (ADR 0259)`() {
+        val still = post("a", IMAGE)
+        var state = channel(still, post("b", IMAGE)).ready()
+        now = 4_000L
+        state = state.act(ViewerAction.ResolutionCompleted(identity, still.copy(title = "refreshed", media = still.media.map { it.copy(width = 100, height = 200) })))
+        assertEquals(ViewerDeadline(state.visit, 5_000L, ViewerDeadlineReason.STILL), state.channelDeadline())
+        now = 5_000L
+        assertEquals(1, state.due().currentPageIndex)
+    }
+
+    @Test fun `a lookup that returns the clip already playing keeps its length, its replay and its pause (ADR 0259)`() {
+        val clip = post("a", VIDEO)
+        val playing = channel(clip, post("b", IMAGE)).ready().duration(8_000L)
+        val refreshed = playing.act(ViewerAction.ResolutionCompleted(identity, clip.copy(title = "refreshed")))
+        assertEquals(playing.channelDeadline(), refreshed.channelDeadline())
+        assertEquals(playing.controls, refreshed.controls)
+        val paused = playing.act(ViewerAction.Pause)
+        assertEquals(paused.controls, paused.act(ViewerAction.ResolutionCompleted(identity, clip)).controls)
+    }
+
+    @Test fun `a lookup that returns the file that failed keeps its failure`() {
+        val still = post("a", IMAGE)
+        val failed = createViewerUiState(identity, listOf(still)).fail()
+        val refreshed = failed.act(ViewerAction.ResolutionCompleted(identity, still))
+        assertEquals(failed.mediaError, refreshed.mediaError)
+        assertEquals(failed.currentMedia, refreshed.currentMedia)
+        assertNull(failed.act(ViewerAction.ResolutionCompleted(identity, post("a", GIF))).mediaError)
+    }
+
+    @Test fun `a lookup keeps each half of a pair whose file it returns, and loads the half it moved (ADR 0259)`() {
+        val pair = post("a", IMAGE, IMAGE, IMAGE)
+        var state = channel(pair, post("b", IMAGE)).ready()
+        val second = requireNotNull(state.currentPage).media[1]
+        now = 3_000L
+        state = state.act(ViewerAction.MediaReady(identity, second.key, second.loadGeneration))
+            .act(ViewerAction.ReadThrough(identity, pair.id, ViewerReadThrough(selected = 0, last = 1)))
+        now = 4_000L
+        val same = state.act(ViewerAction.ResolutionCompleted(identity, pair.copy(title = "refreshed")))
+        assertEquals(listOf(true, true, false), same.currentPage?.media?.map { it.ready })
+        assertEquals(1, same.currentPage?.readThroughIndex)
+        assertEquals(ViewerDeadline(state.visit, 8_000L, ViewerDeadlineReason.STILL), same.channelDeadline())
+        val moved = state.act(ViewerAction.ResolutionCompleted(identity, pair.copy(media = pair.media.mapIndexed { index, ref -> if (index == 1) ref.copy(url = "https://media.example/moved.jpeg") else ref })))
+        assertEquals(listOf(true, false, false), moved.currentPage?.media?.map { it.ready })
+    }
+
+    @Test fun `a gallery listed short keeps the pages on screen when its lookup adds the rest (ADR 0259)`() {
+        val whole = post("a", IMAGE, IMAGE, IMAGE)
+        val short = whole.copy(media = whole.media.take(2), mediaCount = 3)
+        var state = createViewerUiState(identity, listOf(short), requiresResolution = { true }).act(ViewerAction.SetSlideshow(true)).ready()
+        val second = requireNotNull(state.currentPage).media[1]
+        state = state.act(ViewerAction.MediaReady(identity, second.key, second.loadGeneration))
+            .act(ViewerAction.ReadThrough(identity, short.id, ViewerReadThrough(selected = 0, last = 1)))
+        now = 2_000L
+        state = state.act(ViewerAction.ResolutionCompleted(identity, whole))
+        assertEquals(listOf(true, true, false), state.currentPage?.media?.map { it.ready })
+        assertEquals(1, state.currentPage?.readThroughIndex)
+        assertEquals(ViewerDeadline(state.visit, 5_000L, ViewerDeadlineReason.STILL), state.channelDeadline())
+    }
+
     @Test fun `a renderer that reports loading on its own restart keeps the visit's anchor and leaves at the first end past five seconds (ADR 0259)`() {
         var state = channel(post("a", GIF), post("b", IMAGE)).ready()
         for (end in 1..4) {

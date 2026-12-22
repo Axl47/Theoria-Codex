@@ -222,7 +222,7 @@ class ViewerStateReducerTest {
             ),
         )
 
-        val opened = reduceViewerState(state, ViewerAction.ToggleOverview).state
+        val opened = reduceViewerState(state, ViewerAction.SetOverviewVisible(true)).state
         val selected = reduceViewerState(opened, ViewerAction.SelectMedia(2)).state
 
         assertTrue(opened.overview.visible)
