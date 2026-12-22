@@ -253,7 +253,7 @@ class CodexMembersFlowTest {
         1 -> SmartRuleEdit.RemoveTag(normalizeMatchToken(vocabulary.random(random)))
         2 -> SmartRuleEdit.SetAnimatedOnly(random.nextBoolean())
         3 -> SmartRuleEdit.SetSource(sources.random(random).takeIf { random.nextBoolean() })
-        else -> SmartRuleEdit.RemoveLookAlike
+        else -> SmartRuleEdit.SetLookAlike(null)
     }
 
     private fun creator(index: Int) = CreatorProfile(SourceKey.PIXIV, "artist $index", profileId = "$index")

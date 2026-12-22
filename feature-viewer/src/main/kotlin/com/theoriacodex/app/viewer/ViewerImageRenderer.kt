@@ -91,7 +91,7 @@ internal fun ViewerImageRenderer(
     }
     ViewerImageUpgrade(candidates, state, post.id.source, imageSession, pageWidthPx)
     val ownPaint = onPainted.takeUnless { candidate?.previewFallback == true }
-    val onReady = { state.ready(location, imageSession, events, previewFallback = candidate?.previewFallback == true) }
+    val onReady = rememberReadyReport(state, generation, location) { state.ready(location, imageSession, events, candidate?.previewFallback == true) }
     val onError = { error: Throwable -> state.failed(error, post, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!state.visible) ViewerLoadingPreview(post, media, mediaModifier)
@@ -133,6 +133,17 @@ internal fun ViewerImageRenderer(
             }
         }
     }
+}
+
+@Composable
+private fun rememberReadyReport(state: ViewerImageState, generation: Long, location: String?, onReady: () -> Unit): () -> Unit {
+    var painted by remember(generation) { mutableStateOf<String?>(null) }
+    val report = {
+        painted = location
+        onReady()
+    }
+    LaunchedEffect(state) { if (!state.visible && location != null && location == painted) report() }
+    return report
 }
 
 @Composable

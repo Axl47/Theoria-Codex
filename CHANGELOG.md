@@ -281,6 +281,9 @@
 - Save suggestions learn from a save only when it succeeds, including one you leave before it finishes.
 - Save suggestions on a Viewer brought back after Android closed the app are ranked by your search again.
 - Showing the Viewer's controls now fades every part in place; the slideshow and rotate buttons no longer slide up while the rest fades.
+- Choosing a page in the page overview now closes the overview and shows that page, instead of leaving the overview open.
+- A picture that opened before its post finished loading now sharpens to the full size, instead of staying at the smaller one.
+- A video you paused in the Viewer stays paused when its post finishes loading.
 
 ## [2.3.0] - 2026-12-05
 

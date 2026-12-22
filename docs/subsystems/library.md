@@ -91,7 +91,7 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - A rule this build did not write reads as unreadable and is kept as stored, never widened.
   [0257](../adr/0257-smart-codices-as-live-library-views.md)
 - Each rule edit changes one field of the latest stored rule, written in send order from the app scope; the screen
-  shows only the stored rule. Clear tags and Reset offer Undo, which never overwrites a later edit. [0257](../adr/0257-smart-codices-as-live-library-views.md)
+  shows only the stored rule. A drop that cannot be tapped back has Undo, which keeps later edits. [0257](../adr/0257-smart-codices-as-live-library-views.md)
 
 ### Saving
 
