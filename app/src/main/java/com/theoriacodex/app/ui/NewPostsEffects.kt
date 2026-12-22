@@ -16,6 +16,7 @@ import com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID
 import com.theoriacodex.app.codex.SavedMarks
 import com.theoriacodex.app.codex.markSavedSearchPostsSeen
 import com.theoriacodex.app.codex.savedNewPosts
+import com.theoriacodex.app.creator.state.CreatorUiState
 import com.theoriacodex.app.di.DataDependencies
 import com.theoriacodex.app.statistics.statisticsCodexId
 import com.theoriacodex.app.viewer.ViewerSession
@@ -25,6 +26,7 @@ import com.theoriacodex.data.repository.markShownMembers
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.data.repository.markKey
+import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -58,6 +60,14 @@ internal fun NewPostsCheckEffect(shell: TheoriaShell) {
 
 internal fun newPostsDecisionHandler(data: DataDependencies, codexId: String, copies: Map<PostId, Set<PostId>>): (suspend (Set<PostId>) -> Unit)? =
     if (codexId !in newPostCodexIds) null else { decided -> data.markPostsSeen(decided.withCopies(copies)) }
+
+internal suspend fun DataDependencies.markFeedPostsSeen(decided: Set<PostId>, copies: Map<PostId, Set<PostId>>, creatorPage: CreatorUiState?) {
+    val page = creatorPage?.takeIf { it.selectedFeed == AccountFeed.UPLOADS }
+    val shownKeys = page?.members.orEmpty().mapTo(mutableSetOf(), CreatorProfile::followKey)
+    val followed = if (page == null) emptyList() else settingsRepository.observeSettings().first().followedCreators
+        .map { it.creator }.filter { it.followKey() in shownKeys }
+    markPostsSeen(decided.withCopies(copies), followed, page?.suppliers?.takeIf { page.merged })
+}
 
 private val newPostCodexIds = setOf(FOLLOWED_CODEX_ID, SAVED_SEARCHES_CODEX_ID)
 

@@ -36,8 +36,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 2. The check stores each one's latest and seen ids (`NewPostMarks`); a first check sets the baseline, but posts since a follow stay new.
 3. The Saved section's shelves and the live collections (`LiveCodexFeedController`, retained by `SavedCodexSession`)
    mark a card new when a copy in it is new and none, nor a site copy it mirrors, was seen (`CardMarks`); a post another unit only listed when it began does not count as seen.
-4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing it (`markViewedNewPost`) or a triage decision
-   marks it and its copies seen, in Followed and in every saved search at once.
+4. A card mostly on screen (`SeenPostsEffect`), the Viewer showing it (`markViewedNewPost`) or a deck decision there,
+   in Search or on a creator page marks it and its copies seen, in Followed and in every saved search at once.
 
 ### Keeping offline and downloading
 
@@ -117,9 +117,9 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
 - Each follow and saved search is stamped as attempted when its request starts, so a failed or cancelled check waits
   out the interval, and as checked when its result arrives, so a result landing during a refresh still counts as newer.
   [0019](../adr/0019-followed-and-saved-new-post-marks.md) [0152](../adr/0152-live-saved-collections.md)
-- A new post stays new until its card is mostly on screen with no sheet over it, the Viewer shows it, or a triage
-  decision clears it, each clearing every copy folded into the card; opening a profile or saved search marks nothing. [0019](../adr/0019-followed-and-saved-new-post-marks.md)
-  [0152](../adr/0152-live-saved-collections.md) [0248](../adr/0248-continue-strip-and-swipe-new.md)
+- A new post stays new until its card is mostly on screen with no sheet over it, the Viewer shows it, or a decision in
+  a deck from Followed, Searches, Search or a creator page clears it, each clearing every copy folded into the card.
+  Opening a profile or saved search marks nothing; only an Inbox row opens a saved search newest first, not in its saved sort. [0019](../adr/0019-followed-and-saved-new-post-marks.md) [0152](../adr/0152-live-saved-collections.md) [0248](../adr/0248-continue-strip-and-swipe-new.md)
 - Clearing marks only removes keys, so no stored mark comes back and none a later check adds is dropped.
   [0152](../adr/0152-live-saved-collections.md)
 - Live collections are read-only and append-only: a later page never lands among posts already shown, and shelf posts
