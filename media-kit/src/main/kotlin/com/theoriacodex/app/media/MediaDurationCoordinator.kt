@@ -104,6 +104,13 @@ class MediaDurationCoordinator(
         submitInContext(post, demand)
     }
 
+    suspend fun settledStates(posts: List<Post>): MediaDurationStates = withContext(coordinationContext) {
+        val snapshot = mediaDurationPostSnapshot(posts)
+        val retained = states.value
+        val settled = snapshot.candidatesByKey.keys.mapNotNull { key -> (retained[key] ?: loadStoredState(key))?.let { state -> key to state } }
+        routeDurationStates(snapshot.postsById, snapshot.keysByPostId, settled.toMap())
+    }
+
     private suspend fun submitInContext(post: Post, demand: DurationDemand) {
         require(demand.key.postId == post.id) { "Duration demand key must match its post" }
         traceRecorder.record(DurationTraceEvent.Demand)

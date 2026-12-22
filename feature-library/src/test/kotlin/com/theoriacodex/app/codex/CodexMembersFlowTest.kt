@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.emitAll
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.CodexRepository
+import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.data.repository.LibraryPost
 import com.theoriacodex.data.repository.ProfileLibraryIds
@@ -120,6 +121,17 @@ class CodexMembersFlowTest {
             assertEquals("$rule", tile.coverPosts, posts.take(8))
             assertTrue("$rule", posts.size > 8)
         }
+    }
+
+    @Test fun `a Smart Codex read for its saved sort keeps its members and takes that order`() = runTest {
+        val repository = InMemoryCodexRepository()
+        repository.ensureCodex(likes, "Likes")
+        (0 until 12).forEach { index -> repository.addItems(likes, listOf(post(index))) }
+        val id = repository.createAll(listOf(SmartCodexRule(source = SourceKey.PIXIV))).single()
+        val members = CodexMembers(repository, aliases, pictures, likeness, StandardTestDispatcher(testScheduler))
+        val rows = repository.observeLibrary(ProfileLibraryIds.libraryScope(profile, listOf(likes))).first().filter { it.post.id.source == SourceKey.PIXIV }
+        assertEquals(4, rows.size)
+        assertEquals(libraryPosts(rows, CodexSortMode.OLDEST_SAVED), members.posts(id, CodexSortMode.OLDEST_SAVED))
     }
 
     @Test fun `a Smart Codex opened before the picture tags were first published still gives all its posts (ADR 0257)`() = runTest {

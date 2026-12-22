@@ -8,6 +8,7 @@ import com.theoriacodex.app.source.mediaLookupSources
 import com.theoriacodex.app.viewer.ViewerLaunchTarget
 import com.theoriacodex.app.viewer.ViewerRelatedBinding
 import com.theoriacodex.app.viewer.ViewerSession
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecentPostEntry
 import com.theoriacodex.data.repository.RecentPostSection
 import com.theoriacodex.data.repository.ViewerLaunchContext
@@ -119,7 +120,14 @@ internal class CodexChannel(
 
 internal fun TheoriaShell.playCodex(codexId: String, displayed: List<Post>?) {
     val owns = channelOrigin()
-    CodexChannel(channelStart, codexMembers()::posts, { posts, context -> playChannel(posts, context, owns) }, ::toast).play(codexId, displayed)
+    CodexChannel(channelStart, ::savedOrder, { posts, context -> playChannel(posts, context, owns) }, ::toast).play(codexId, displayed)
+}
+
+private suspend fun TheoriaShell.savedOrder(codexId: String): List<Post> {
+    val statisticsProfileId = ProfileLibraryIds.statisticsOwner(codexId, owners.settings.state.value.activeProfile.profileId)
+    return codexMembers().sortedPosts(
+        codexId, savedCodexSort(codexId), statisticsProfileId, data.statisticsRepository, features.mediaDurationCoordinator,
+    )
 }
 
 internal suspend fun TheoriaShell.playChannel(posts: List<Post>, context: ViewerLaunchContext, owns: () -> Boolean) {
