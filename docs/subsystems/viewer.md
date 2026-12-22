@@ -51,8 +51,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   for it without a second page. [0178](../adr/0178-viewer-session-state-rules.md)
   [0282](../adr/0282-viewer-stream-membership-apart-from-pages.md)
 - A media's load failure stays on that media, selected or not, until it reports ready, Retry runs or another stream is
-  chosen; media that is already ready is never covered by a failed lookup.
-  [0178](../adr/0178-viewer-session-state-rules.md)
+  chosen; media that is already ready is never covered by a failed lookup, and only a changed file starts over after a
+  refresh. [0178](../adr/0178-viewer-session-state-rules.md) [0259](../adr/0259-viewer-channel-advance-rules.md)
 - A cold rebuild is the saved ordered window, never a fresh feed; a live feed extends the session only while it
   shows the launch's query, filtered off the main thread. [0205](../adr/0205-viewer-route-session-and-effects.md)
 - Route effects run in order against the state at delivery, one from another session is dropped (`isCurrentFor`), and

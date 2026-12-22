@@ -129,7 +129,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         is ViewerAction.SelectPage, is ViewerAction.SelectMedia, is ViewerAction.Navigate -> state.movedByUser(state.moveTo(action))
         ViewerAction.ToggleChrome -> ViewerReduction(if (chromeVisible) state.closingChromePanel() else state)
         is ViewerAction.SetChromeVisible -> ViewerReduction(if (chromeVisible && !action.visible) state.closingChromePanel() else state)
-        ViewerAction.ToggleOverview -> state.reduceToggleOverview()
+        is ViewerAction.SetOverviewVisible -> state.setOverviewVisible(action.visible)
         is ViewerAction.ReadThrough -> state.ifCurrentSession(action.session) { recordReadThrough(action, nowMs) }
         is ViewerAction.ShowPanel -> ViewerReduction(state.showPanel(action.panel))
         is ViewerAction.HidePanel -> ViewerReduction(state.hidePanel(action.panel))
@@ -335,12 +335,12 @@ private fun ViewerUiState.includeRelatedPosts(action: ViewerAction.IncludeRelate
     )
 }
 
-private fun ViewerUiState.reduceToggleOverview(): ViewerReduction =
+private fun ViewerUiState.setOverviewVisible(visible: Boolean): ViewerReduction =
     ViewerReduction(
         this.copy(
             controls = controls.copy(panel = controls.panelOutsideChrome()),
             overview = this.overview.copy(
-                visible = this.overview.available && !this.overview.visible,
+                visible = visible && this.overview.available,
             ),
         ),
     )
@@ -601,34 +601,59 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
             resolvedAtMs = resolvedAtMs,
         ),
     )
-    val standIn = previous.hasPendingGalleryMedia() || postMediaIsPreviewStandIn(previous.post)
-    val resolved = if (standIn) fresh else fresh.withPageFacts(previous)
+    val reloads = previous.hasPendingChapterPages(series)
+    val resolved = if (reloads) fresh else fresh.withPageFacts(previous)
     if (previous.receivesLateStreams(resolved, recovered)) return withLateStreams(pageIndex, previous, resolved)
     val replacement = when {
         recovered -> resolved.withLoadGenerationsAfter(previous, step = 0L)
-        previous.hasPendingChapterPages(series) -> resolved.withLoadGenerationsAfter(previous, step = 1L)
+        reloads -> resolved.withLoadGenerationsAfter(previous, step = 1L)
         else -> resolved
     }
     val updatedPages = pages.toMutableList().also { values -> values[pageIndex] = replacement }
     if (pageIndex != currentPageIndex) return copy(pages = updatedPages)
-    val playback = playbackControlsFor(media = replacement.selectedMedia, playbackRate = controls.playback.playbackRate)
+    val selected = replacement.selectedMedia
+    val sameFile = !reloads && selected != null && previous.selectedMedia?.let(selected::loadsSameFileAs) == true
+    val playback = playbackControlsFor(media = selected, playbackRate = controls.playback.playbackRate)
     return copy(
         pages = updatedPages,
         controls = controls.copy(
-            playback = if (recovered && playback.available) controls.playback.copy(available = true) else playback,
+            playback = when {
+                sameFile && mediaError == selected.failure -> controls.playback
+                recovered && playback.available -> controls.playback.copy(available = true)
+                else -> playback
+            },
         ),
         overview = overviewFor(replacement, series, visible = overview.visible),
-        mediaError = null,
-        channel = channel.copy(readyAtMs = null),
+        mediaError = selected?.failure,
+        channel = if (sameFile) channel else channel.copy(readyAtMs = null),
     )
 }
 
-private fun ViewerPageState.withPageFacts(previous: ViewerPageState): ViewerPageState = copy(
-    readThrough = previous.readThrough?.takeIf { it.last <= media.lastIndex },
-    media = media.map { media ->
-        previous.media.firstOrNull { it.key == media.key }?.let { media.copy(shape = it.shape, everFailed = it.everFailed) } ?: media
-    },
-)
+private fun ViewerPageState.withPageFacts(previous: ViewerPageState): ViewerPageState {
+    val standIn = previous.hasPendingGalleryMedia() || postMediaIsPreviewStandIn(previous.post)
+    val shown = previous.media.associateBy { it.key }
+    fun keepsFile(media: ViewerMediaState) = shown[media.key]?.let(media::loadsSameFileAs) == true
+    return copy(
+        readThrough = previous.readThrough?.takeIf { read ->
+            read.last <= media.lastIndex && (!standIn || media.subList(read.selected, read.last + 1).all(::keepsFile))
+        },
+        media = media.map { media ->
+            val before = shown[media.key]
+            when {
+                before == null -> media
+                keepsFile(media) -> before.copy(ref = media.ref, displayLocation = media.displayLocation)
+                standIn -> media
+                else -> media.copy(shape = before.shape, everFailed = before.everFailed)
+            }
+        },
+    )
+}
+
+private fun ViewerMediaState.loadsSameFileAs(other: ViewerMediaState): Boolean = key == other.key && kind == other.kind && when (kind) {
+    ViewerMediaKind.UGOIRA -> true
+    ViewerMediaKind.VIDEO -> ref.url == other.ref.url && ref.localPath == other.ref.localPath && ref.streams == other.ref.streams
+    else -> displayLocation == other.displayLocation
+}
 
 private fun ViewerPageState.withLoadGenerationsAfter(previous: ViewerPageState, step: Long): ViewerPageState = copy(
     media = media.map { media ->

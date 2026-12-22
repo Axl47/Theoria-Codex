@@ -108,9 +108,7 @@ internal class ViewerControls(
         onAction(if (open) ViewerAction.ShowPanel(panel) else ViewerAction.HidePanel(panel))
     }
 
-    fun setOverviewVisible(visible: Boolean) {
-        if (visible != overviewVisible) onAction(ViewerAction.ToggleOverview)
-    }
+    fun setOverviewVisible(visible: Boolean) = onAction(ViewerAction.SetOverviewVisible(visible))
 
     fun stopSlideshow() {
         onAction(ViewerAction.SetSlideshow(false))

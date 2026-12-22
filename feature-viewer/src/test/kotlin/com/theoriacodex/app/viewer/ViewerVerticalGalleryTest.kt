@@ -464,9 +464,9 @@ class ViewerVerticalGalleryTest {
         compose.waitForIdle()
         val before = pagePosition()
         assertTrue("scrolled past page 1: $before", before.first > 1)
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.onNodeWithText("Vertical").assertIsDisplayed()
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(false)) }
         compose.waitForIdle()
         assertEquals(before, pagePosition())
     }
@@ -600,7 +600,7 @@ class ViewerVerticalGalleryTest {
 
     @Test fun `the overview switches a gallery's reading mode`() {
         val chosen = mutableListOf<Pair<PostId, GalleryReadingMode>>()
-        state.onAction(ViewerAction.ToggleOverview)
+        state.onAction(ViewerAction.SetOverviewVisible(true))
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
@@ -622,7 +622,7 @@ class ViewerVerticalGalleryTest {
     @Test fun `a gallery with animated pages offers no vertical mode`() {
         val animated = gallery.copy(media = listOf(page, page.copy(localPath = "/missing/clip.mp4", mime = "video/mp4")))
         state.value = reduceViewerState(
-            createViewerUiState(ViewerSessionIdentity("animated"), listOf(animated)), ViewerAction.ToggleOverview,
+            createViewerUiState(ViewerSessionIdentity("animated"), listOf(animated)), ViewerAction.SetOverviewVisible(true),
         ).state
         compose.setContent {
             MaterialTheme { ViewerScreen(uiState = state.value, chrome = state.chrome, host = ViewerScreenHost(onAction = {})) }

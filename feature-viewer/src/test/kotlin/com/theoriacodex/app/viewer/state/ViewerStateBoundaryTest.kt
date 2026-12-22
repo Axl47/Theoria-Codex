@@ -111,7 +111,7 @@ class ViewerStateBoundaryTest {
     @Test
     fun `preparing to dismiss pauses and closes every surface, and navigating lands on a page's media in one step`() {
         val gallery = post("g", listOf(ref("video/mp4", "1.mp4"), ref("image/jpeg", "2.jpg")))
-        val open = created(gallery).act(ViewerAction.Play).act(ViewerAction.ToggleOverview)
+        val open = created(gallery).act(ViewerAction.Play).act(ViewerAction.SetOverviewVisible(true))
             .act(ViewerAction.ShowPanel(ViewerPanel.INFO))
         val prepared = open.act(ViewerAction.PrepareDismiss)
         assertFalse(prepared.controls.playback.playing)
@@ -167,10 +167,10 @@ class ViewerStateBoundaryTest {
         assertTrue(controls(ref("image/png", "a.png", animated = true)).controls.playback.available)
         assertFalse(controls(ref(null, "a.bin")).controls.playback.available)
         val single = controls(ref("image/jpeg", "1.jpg"))
-        assertEquals(single, single.act(ViewerAction.ToggleOverview))
+        assertEquals(single, single.act(ViewerAction.SetOverviewVisible(true)))
         val pair = controls(ref("image/jpeg", "1.jpg"), ref("image/jpeg", "2.jpg"))
-        assertEquals(ViewerOverviewState(visible = true, available = true), pair.act(ViewerAction.ToggleOverview).overview)
-        assertFalse(pair.act(ViewerAction.ToggleOverview).act(ViewerAction.ToggleOverview).overview.visible)
+        assertEquals(ViewerOverviewState(visible = true, available = true), pair.act(ViewerAction.SetOverviewVisible(true)).overview)
+        assertFalse(pair.act(ViewerAction.SetOverviewVisible(true)).act(ViewerAction.SetOverviewVisible(false)).overview.visible)
     }
 
     @Test
@@ -232,7 +232,7 @@ class ViewerStateBoundaryTest {
         val loading = createViewerUiState(
             session, listOf(a, b), requiresResolution = { true }, initialMediaIndices = mapOf(a.id to 3),
         ).let { it.copy(mediaError = ViewerMediaError.Fatal(null, "old")) }
-            .act(ViewerAction.ToggleOverview)
+            .act(ViewerAction.SetOverviewVisible(true))
         assertEquals(3, loading.pages[0].pendingMediaIndex)
         val resolvedB = loading.act(ViewerAction.ResolutionCompleted(session, b.copy(media = b.media + b.media)))
         assertEquals(2, resolvedB.pages[1].media.size)
