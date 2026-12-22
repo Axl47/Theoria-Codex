@@ -56,6 +56,16 @@ class ViewerReadingModeJourneyTest : AppJourneyFixture() {
     }
 
     @Test
+    fun choosingAPageInTheOverviewOpensItAndClosesTheOverview() {
+        openGallery()
+        activate(compose.onNodeWithContentDescription("Open media overview"))
+        activate(compose.onNodeWithText("3"))
+        waitFor("the chosen page is shown without the overview") {
+            compose.onNodeWithContentDescription("Page 3 of $PAGES").isDisplayed() && compose.onNodeWithContentDescription("Open media overview").isDisplayed()
+        }
+    }
+
+    @Test
     fun aTapOnTheEdgeOfAFeedGalleryTurnsItsPage() {
         openGallery()
         waitFor("the Viewer shows its controls") { controlsShown() }

@@ -28,6 +28,7 @@ class JourneySourceRegistry(
     val requests = CopyOnWriteArrayList<Request>()
     @Volatile var failingSources: Set<SourceKey> = emptySet()
     @Volatile var creatorPostsGate: CompletableDeferred<Unit>? = null
+    @Volatile var resolveGate: CompletableDeferred<Unit>? = null
     val resolveRequests = CopyOnWriteArrayList<PostId>()
     private val adapters: Map<SourceKey, SourceAdapter> = postsBySource.mapValues { (source, posts) ->
         providerShaped[source]?.adapter(source) ?: FixtureAdapter(source, posts)
@@ -63,6 +64,7 @@ class JourneySourceRegistry(
         override suspend fun relatedPosts(seed: PostId, limit: Int) = posts.filterNot { it.id == seed }.take(limit)
         override suspend fun resolvePost(id: PostId): Post? {
             resolveRequests += id
+            resolveGate?.await()
             return posts.firstOrNull { it.id == id }
         }
         override suspend fun trendingTags(limit: Int) = suggestions().take(limit)
