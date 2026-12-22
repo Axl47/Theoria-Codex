@@ -11,7 +11,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -25,6 +31,7 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import java.lang.ref.WeakReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -94,6 +101,40 @@ class FeedGridVisibilityTest {
         assertEquals(emptySet<PostId>(), reported)
     }
 
+    @Test fun `a feed that comes back again and again lets go of the cards it drew on earlier visits (ADR 0106)`() {
+        var shown by mutableStateOf(true)
+        val visits = mutableListOf<WeakReference<Any>>()
+        compose.setContent {
+            MaterialTheme {
+                LookaheadScope {
+                    if (shown) {
+                        val visit = remember { Any().also { visits += WeakReference(it) } }
+                        AdaptivePostGrid(posts, grid, Modifier.size(400.dp, 600.dp)) {
+                            items(posts, key = { it.id.sourcePostId }) { post ->
+                                SearchResultCard(post, pixivUgoiraClient = null, onClick = {}, modifier = Modifier.onPlaced { visit.hashCode() })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        repeat(VISITS - 1) {
+            compose.runOnIdle { shown = false }
+            compose.runOnIdle { shown = true }
+        }
+        compose.waitForIdle()
+        assertEquals(VISITS, visits.size)
+
+        val held = { visits.count { it.get() != null } }
+        repeat(GC_ATTEMPTS) {
+            if (held() > SHOWN_AND_PREVIOUS_VISIT) {
+                System.gc()
+                Thread.sleep(GC_WAIT_MS)
+            }
+        }
+        assertTrue("${held()} of $VISITS visits are still in memory", held() <= SHOWN_AND_PREVIOUS_VISIT)
+    }
+
     private fun assertReportsMatchScreen() {
         compose.waitForIdle()
         val shown = posts.filter(::mediaShown).map(Post::id).toSet()
@@ -105,5 +146,12 @@ class FeedGridVisibilityTest {
         val tag = searchMediaTestTag(post.id)
         return compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() &&
             compose.onNodeWithTag(tag, useUnmergedTree = true).isDisplayed()
+    }
+
+    private companion object {
+        const val VISITS = 8
+        const val SHOWN_AND_PREVIOUS_VISIT = 2
+        const val GC_ATTEMPTS = 20
+        const val GC_WAIT_MS = 50L
     }
 }

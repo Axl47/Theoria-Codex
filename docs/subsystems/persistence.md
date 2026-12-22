@@ -187,7 +187,7 @@ read back, recovered and carried between installs.
 - Restore and profile removal each run behind their own lock and, once admitted, without cancellation.
 - `AppUsageTracker` and the statistics thumbnail work (`ThumbnailStatisticsRepository`) live for the process;
   `BackupViewModel` belongs to the activity, so a running backup job survives UI recreation.
-- `AppBackgroundObserver` is attached once per container and never removed; on process stop it records usage,
+- `AppBackgroundObserver` is attached once per container for the container's life; on process stop it records usage,
   flushes, then starts the daily backup.
 
 ## Saved data
