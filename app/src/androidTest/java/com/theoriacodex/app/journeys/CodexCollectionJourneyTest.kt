@@ -1,5 +1,9 @@
 package com.theoriacodex.app.journeys
 
+import android.graphics.Color
+import android.os.SystemClock
+import android.util.Log
+import com.theoriacodex.app.DEVICE_WAITS_TAG
 import com.theoriacodex.app.library.LibrarySection
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.longClick
@@ -17,12 +21,21 @@ import com.theoriacodex.app.ui.components.codexFeedFabContext
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.domain.model.Codex
+import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CodexCollectionJourneyTest : AppJourneyFixture() {
+    override fun customizePost(index: Int, post: Post): Post {
+        if (post.id.source != SourceKey.GELBOORU) return post
+        val still = solidPoster("remote-$index", Color.HSVToColor(floatArrayOf(index * 40f % 360f, 0.6f, 0.9f)))
+        return post.copy(preview = still, full = still, media = listOf(still))
+    }
+
     @Test
     fun renameInPlaceAndBulkRemovalUndoReachDurableMemberships() {
         val collection = savedCollection()
@@ -76,17 +89,7 @@ class CodexCollectionJourneyTest : AppJourneyFixture() {
 
     @Test
     fun playOnATileStartsWithTheFirstPostOfTheCodexsSavedSort() {
-        val collection = io { container.content.ensureCodex(profileScopedCodexId("profile-main", "journey"), "Journey collection") }
-        val saved = posts.getValue(SourceKey.PIXIV).take(3)
-        saved.forEach { post ->
-            io { container.content.addItems(collection.codexId, listOf(post)) }
-            Thread.sleep(5)
-        }
-        io {
-            container.data.uiRestoreRepository.setFeedFabRestoreState(
-                codexFeedFabContext(collection.codexId), FeedFabRestoreState(sortMode = CodexSortMode.OLDEST_SAVED.name),
-            )
-        }
+        val saved = collectionSortedOldestFirst(SourceKey.PIXIV)
         launch()
         library(LibrarySection.Codices)
         val tile = compose.onNodeWithText("Journey collection")
@@ -99,8 +102,52 @@ class CodexCollectionJourneyTest : AppJourneyFixture() {
         assertEquals(saved.map { it.id }, watchedPosts().map { it.post.id })
     }
 
+    @Test
+    fun playGivesItsFirstStillFiveSecondsWhenItsDetailsArriveAfterThePicture_adr_0259() {
+        val saved = collectionSortedOldestFirst(SourceKey.GELBOORU)
+        val details = CompletableDeferred<Unit>()
+        container.registry.resolveGate = details
+        launch()
+        library(LibrarySection.Codices)
+        activate(compose.onNodeWithText("Journey collection"))
+        activate(compose.onNodeWithContentDescription("More"))
+        activate(compose.onNodeWithText("Play"))
+        waitFor("the first post is on screen and its details are asked for", clockStepMillis = CHANNEL_CLOCK_STEP_MS) {
+            watchedPosts().map { it.post.id } == listOf(saved.first().id) && saved.first().id in container.registry.resolveRequests
+        }
+        val paintedBy = SystemClock.elapsedRealtime() + PAINT_MS
+        waitFor("the first picture has had time to paint", clockStepMillis = CHANNEL_CLOCK_STEP_MS) { SystemClock.elapsedRealtime() >= paintedBy }
+        details.complete(Unit)
+        waitFor("the slideshow reaches the second post", timeoutMillis = 60_000, clockStepMillis = CHANNEL_CLOCK_STEP_MS, diagnostics = ::watchTimes) {
+            watchedPosts().size == 2
+        }
+        val (first, second) = watchedPosts().map { it.viewedAtEpochMs }
+        Log.i(DEVICE_WAITS_TAG, "the first still stayed ${second - first} ms")
+        assertTrue("the first still leaves after five seconds, not the load limit (${second - first} ms)", second - first < FIRST_STAY_LIMIT_MS)
+    }
+
+    private fun collectionSortedOldestFirst(source: SourceKey): List<Post> {
+        val collection = io { container.content.ensureCodex(profileScopedCodexId("profile-main", "journey"), "Journey collection") }
+        val saved = posts.getValue(source).take(3)
+        saved.forEach { post ->
+            io { container.content.addItems(collection.codexId, listOf(post)) }
+            Thread.sleep(5)
+        }
+        io {
+            container.data.uiRestoreRepository.setFeedFabRestoreState(
+                codexFeedFabContext(collection.codexId), FeedFabRestoreState(sortMode = CodexSortMode.OLDEST_SAVED.name),
+            )
+        }
+        return saved
+    }
+
     private fun savedCollection(): Codex = io {
         container.content.ensureCodex(profileScopedCodexId("profile-main", "journey"), "Journey collection")
             .also { container.content.addItems(it.codexId, posts.getValue(SourceKey.PIXIV).take(3)) }
+    }
+
+    private companion object {
+        const val PAINT_MS = 2_000L
+        const val FIRST_STAY_LIMIT_MS = 20_000L
     }
 }
