@@ -96,15 +96,15 @@ class SeriesReaderJourneyTest : SeriesJourneyFixture() {
     fun aReaderRebuiltAfterPickingTwoPagesIsPairedFromItsFirstFrame() {
         launch()
         openFixtureChapter(number = 1)
-        showControlsInLandscape()
-        activate(compose.onNodeWithContentDescription("Open media overview"))
-        val spread = compose.onNodeWithText("Two pages")
-        waitFor("landscape offers two pages") { spread.isDisplayed() }
-        activate(spread)
-        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        waitFor("the pair shows") { pairShown() }
+        withTheScreenTurnedToLandscape {
+            showControls()
+            activate(compose.onNodeWithContentDescription("Open media overview"))
+            val spread = compose.onNodeWithText("Two pages")
+            waitFor("landscape offers two pages") { spread.isDisplayed() }
+            activate(spread)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("the pair shows") { pairShown() }
 
-        heldInLandscape {
             compose.mainClock.autoAdvance = false
             try {
                 scenario.recreate()
@@ -117,13 +117,13 @@ class SeriesReaderJourneyTest : SeriesJourneyFixture() {
         }
     }
 
-    private fun heldInLandscape(body: () -> Unit) {
+    private fun withTheScreenTurnedToLandscape(body: () -> Unit) {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         automation.setRotation(UiAutomation.ROTATION_FREEZE_90)
         try {
+            waitFor("the screen turns to landscape") { landscape() }
             body()
         } finally {
-            automation.setRotation(UiAutomation.ROTATION_FREEZE_0)
             automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
         }
     }
@@ -139,6 +139,10 @@ class SeriesReaderJourneyTest : SeriesJourneyFixture() {
     private fun showControlsInLandscape() {
         scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         compose.waitForIdle()
+        showControls()
+    }
+
+    private fun showControls() {
         if (!controlsShown()) tapAt(CENTRE)
         waitFor("the controls show") { controlsShown() }
     }
