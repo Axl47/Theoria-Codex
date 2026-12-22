@@ -10,6 +10,7 @@ import com.theoriacodex.app.recommend.FOR_YOU_ORIGIN_TAG
 import com.theoriacodex.data.android.room.LikedPostEntity
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.PictureLikeness
 import java.util.concurrent.atomic.AtomicInteger
@@ -30,7 +31,7 @@ class MoreLikeCodexJourneyTest : AppJourneyFixture() {
     }
 
     override fun customizePost(index: Int, post: Post): Post =
-        if (index < FIRST_MOTH) post else post.copy(canonicalTags = listOf("moth"))
+        if (index < FIRST_MOTH) post else post.copy(canonicalTags = listOf("moth"), taxonomy = listOf(PostTaxonomyTerm("moth")))
 
     @Test
     fun moreLikeThisCodexOpensOnTheCodexWhileItsPicturesAreStillBeingCompared() {
