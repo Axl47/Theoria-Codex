@@ -88,4 +88,8 @@ class ViewerConfirmedTapTest {
         assertEquals(ViewerTapAction.ToggleChrome, confirm(shown, chromeNow = true))
         assertEquals(null, confirm(shown, chromeNow = false))
     }
+
+    @Test fun `a press that made the chrome show does nothing more (ADR 0254)`() {
+        assertEquals(null, confirm(press, chromeNow = true))
+    }
 }
