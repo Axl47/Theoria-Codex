@@ -76,7 +76,7 @@ internal class CodexDetailChips(
 
 class CodexActionChip(val key: String, val label: String, val icon: ImageVector, val onClick: () -> Unit, val closes: Boolean = false)
 
-internal class CodexTagSelection(val selected: List<String>, val onClear: () -> Unit, val onChange: (List<String>) -> Unit)
+internal class CodexTagSelection(val selected: List<String>, val onClear: () -> Unit, val onChange: (List<String>, List<CodexTag>) -> Unit)
 
 internal class CodexTagFilter(
     val index: CodexTagIndex?,
@@ -146,7 +146,7 @@ internal fun rememberCodexTagFilter(
         }
     }
     return CodexTagFilter(
-        index, keys, bound?.onChange ?: { transient = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
+        index, keys, { next -> if (bound == null) transient = next else bound.onChange(next, index?.tags.orEmpty()) }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
         searchLabel, openFocused, posts, draft, { draft = it }, bound?.onClear ?: { transient = emptyList() },
     )
 }
