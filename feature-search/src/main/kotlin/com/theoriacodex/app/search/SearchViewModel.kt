@@ -79,6 +79,7 @@ class SearchViewModel internal constructor(
     private val restoring = SoleJob(viewModelScope)
     private var pendingRootSearch: (() -> Unit)? = null
     private var draftStaged = false
+    private val editsBeforeRestoration = mutableListOf<SearchAction.DraftEdit>()
     private var firstSearchSuperseded = false
     private var latestEnvironmentSettings: AppSettings? = null
     private var runtime: SourceRuntimeSettings? = null
@@ -156,10 +157,7 @@ class SearchViewModel internal constructor(
 
             SearchAction.RedoSearch -> stepHistory(back = false)
 
-            SearchAction.ApplyDraft -> {
-                if (mutableState.value.showsDraft) settlement.settle() else applyDraft()
-                clearSuggestionState()
-            }
+            SearchAction.ApplyDraft -> if (editsBeforeRestoration.isEmpty()) applyShownDraft() else runAfterRestoration(::applyShownDraft)
 
             SearchAction.SettleSearch -> if (liveSearch.cancel()) applyDraft() else settlement.settle()
 
@@ -235,11 +233,33 @@ class SearchViewModel internal constructor(
         requests.runDraft(acceptance = SearchAcceptance.Step(step.target.scrollState))
     }
 
+    private fun applyShownDraft() {
+        if (mutableState.value.showsDraft) settlement.settle() else applyDraft()
+        clearSuggestionState()
+    }
+
     private fun applyDraftAction(action: SearchAction.DraftEdit) {
-        mutateDraft { SearchDraftReducer.edit(it, action) }
+        if (!holdUntilRestored(action)) mutateDraft { SearchDraftReducer.edit(it, action) }
+    }
+
+    private fun holdUntilRestored(edit: SearchAction.DraftEdit): Boolean {
+        val restoration = mutableState.value.restoration
+        val waits = restoration == SearchRestorationUiState.NotStarted || restoration == SearchRestorationUiState.Restoring
+        if (waits) editsBeforeRestoration += edit
+        return waits
+    }
+
+    private fun applyHeldEdits(): Boolean {
+        val edits = editsBeforeRestoration.toList().also { editsBeforeRestoration.clear() }
+        mutableState.value = edits.fold(mutableState.value, SearchDraftReducer::edit)
+        return edits.isNotEmpty()
     }
 
     private fun stageDraftEdit(edit: SearchAction.DraftEdit) {
+        if (holdUntilRestored(edit)) {
+            draftStaged = true
+            return
+        }
         liveSearch.cancel()
         mutableState.value = SearchDraftReducer.edit(mutableState.value, edit)
         persistDraftQuery()
@@ -515,6 +535,7 @@ class SearchViewModel internal constructor(
                 } == true
                 restoreSavedDraft(savedDraft)
                 val scroll = persistence.restoredScroll(mutableState.value.query)
+                val edited = applyHeldEdits()
                 reduce(SearchStateChange.RestorationCompleted(scrollState = scroll))
                 persistDraftQuery()
                 suggestionRefresh.refreshTrending()
@@ -526,6 +547,7 @@ class SearchViewModel internal constructor(
                 } else {
                     requests.resumeSearchIfNeeded(keepsDraft = true)
                 }
+                if (edited && pendingSearch == null && !draftStaged) scheduleLiveSearch()
             }.onFailure {
                 reduce(SearchStateChange.RestorationFailed)
             }

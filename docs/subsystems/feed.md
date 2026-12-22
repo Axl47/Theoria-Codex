@@ -92,7 +92,7 @@ A Triage deck:
   continuation for Retry. [0082](../adr/0082-search-request-lifecycle.md) [0140](../adr/0140-search-results-notices-and-recovery.md)
 - History holds settled searches only; one replaced before it settles leaves no trace.
   [0081](../adr/0081-search-history-and-scroll-restoration.md) [0139](../adr/0139-search-live-run-and-settlement.md)
-- A search asked for from outside Search waits for restoration, since restoration replaces the draft.
+- A search asked for or a tag picked outside Search waits for restoration, since restoration replaces the draft.
   [0139](../adr/0139-search-live-run-and-settlement.md)
 - A deliberate drag, opening a post, Reset or tab reselect closes the open restore request; the grid is the user's from
   then on. [0081](../adr/0081-search-history-and-scroll-restoration.md)

@@ -3,6 +3,7 @@ package com.theoriacodex.app.ui
 import com.theoriacodex.app.ui.components.ProvideFeedMotion
 import com.theoriacodex.app.ui.components.ProvidePostActions
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import com.theoriacodex.app.series.SeriesTabDestination
 import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +32,7 @@ import com.theoriacodex.app.ui.routes.ForYouRouteCallbacks
 import com.theoriacodex.app.ui.routes.ForYouRouteConfig
 import com.theoriacodex.app.ui.routes.ForYouRouteServices
 import com.theoriacodex.app.ui.routes.SearchRoute
+import com.theoriacodex.app.ui.routes.searchRouteOwner
 import com.theoriacodex.app.ui.routes.SearchRouteCallbacks
 import com.theoriacodex.app.ui.routes.SearchRouteConfig
 import com.theoriacodex.app.ui.trails.isTrailSearchSaved
@@ -50,6 +52,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun HomePager(shell: TheoriaShell) {
+    SearchOwnerForTagEdits(shell)
     val pagerState = shell.navigation.pagerState
     val forYouGrid = shell.feedFabRestoreRegistry.state(FOR_YOU_FEED_FAB_CONTEXT)?.grid == true
     ReportsLaunchContent(settledTab = { TopLevelDestination.entries[pagerState.settledPage] }) {
@@ -72,6 +75,17 @@ internal fun HomePager(shell: TheoriaShell) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchOwnerForTagEdits(shell: TheoriaShell) {
+    val search = shell.routes.home
+    if (!search.awaitsOwner) return
+    val owner = searchRouteOwner(shell.features.search, shell.features.relatedPosts)
+    LaunchedEffect(owner) {
+        shell.routes.publishSearch(search, owner)
+        owner.onAction(SearchAction.Restore)
     }
 }
 
