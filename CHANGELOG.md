@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Back inside a group of the source picker, such as R34 or Custom, returns to the list and keeps the sites ticked in Select several. It used to close the picker.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
