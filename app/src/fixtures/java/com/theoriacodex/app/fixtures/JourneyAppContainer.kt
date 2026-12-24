@@ -33,6 +33,7 @@ import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.media.OfflineAwareCacheRepository
 import com.theoriacodex.app.media.OfflineMediaCoordinator
 import com.theoriacodex.app.media.downloadablePages
+import com.theoriacodex.app.media.stillWantedOffline
 import com.theoriacodex.app.media.validateOfflineMediaFile
 import com.theoriacodex.app.recommend.ForYouCoordinator
 import com.theoriacodex.app.recommend.shareTagAffinityInputs
@@ -71,6 +72,7 @@ import com.theoriacodex.data.repository.ProfileBackupService
 import com.theoriacodex.data.repository.ProfileDeletionService
 import com.theoriacodex.data.repository.ProfileLibraryWriteGuard
 import com.theoriacodex.data.repository.OfflineMediaStore
+import com.theoriacodex.data.repository.OfflinePendingJobStore
 import com.theoriacodex.data.android.room.RoomProfileBackupStore
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
@@ -148,6 +150,8 @@ class JourneyAppContainer(
                 validateOfflineMediaFile(output)
             }
         },
+        pendingStore = OfflinePendingJobStore(storageDirectory.resolve("offline-jobs.json")),
+        stillWanted = content::stillWantedOffline,
     )
     private val seriesStack = episodeVideo?.let { FixtureSeriesStack(database, offline.store, ownerScope, storageDirectory, it) }
     override val series: SeriesDependencies? = seriesStack?.dependencies
@@ -236,6 +240,7 @@ class JourneyAppContainer(
         usageTracker.followActiveProfile(settings.observeSettings().map { it.activeProfileId }, ownerScope)
         workflows.profileBackup.recoverPendingRestore()
         workflows.profileDeletion.recoverPendingDeletion()
+        offline.recoverPendingJobs()
         settings.setEnabledSources(registry.availableSources())
         settings.setResolveUnknownAnimatedDurations(false)
         seriesStack?.seed()

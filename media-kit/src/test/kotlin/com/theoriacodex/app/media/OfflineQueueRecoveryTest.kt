@@ -6,6 +6,8 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostUnavailableException
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -65,7 +67,7 @@ class OfflineQueueRecoveryTest {
             pending.save(mapOf("codex:removed" to listOf(post("a").id)))
             val owner = OfflineMediaCoordinator(OfflineMediaStore(directory.resolve("media")), scope,
                 { error("Deleted collection must not resolve") }, { error("Must not select") },
-                { _, _, _ -> error("Must not acquire") }, pendingStore = pending, ownerExists = { false })
+                { _, _, _ -> error("Must not acquire") }, pendingStore = pending, stillWanted = { _, _ -> emptySet() })
             owner.recoverPendingJobs()
             assertEquals(emptyMap<String, OfflineMediaJob>(), owner.jobs.value)
         } finally { scope.cancel(); directory.deleteRecursively() }
@@ -80,7 +82,7 @@ class OfflineQueueRecoveryTest {
             val started = CompletableDeferred<Unit>()
             val owner = OfflineMediaCoordinator(OfflineMediaStore(directory.resolve("media")), scope,
                 { started.complete(Unit); awaitCancellation() }, { it.media }, { _, _, _ -> error("Not resolved") },
-                pendingStore = pending, ownerExists = { kotlinx.coroutines.yield(); true })
+                pendingStore = pending, stillWanted = { _, ids -> kotlinx.coroutines.yield(); ids.toSet() })
             owner.recoverPendingJobs()
             started.await()
             assertEquals(setOf("codex:first", "codex:second"), pending.loadNow().keys)
@@ -134,6 +136,48 @@ class OfflineQueueRecoveryTest {
                 assertEquals(1, media.snapshot.value!!.postCount)
             } finally { scope.cancel(); directory.deleteRecursively() }
         }
+    }
+
+    @Test fun `a failed automatic save keeps its failure through later saves and a restart until Retry saves it (ADR 0110)`() = runTest {
+        val directory = Files.createTempDirectory("offline-failed-save").toFile()
+        val scopes = List(2) { CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)) }
+        try {
+            val queue = OfflinePendingJobStore(directory.resolve("queue.json"))
+            val attempts = mutableListOf<String>()
+            var limited = true
+            fun open(scope: CoroutineScope) = OfflineMediaCoordinator(
+                OfflineMediaStore(directory.resolve("media"), ioDispatcher = StandardTestDispatcher(testScheduler)), scope, { post(it.id.sourcePostId) }, { it.media },
+                { post, _, output ->
+                    attempts += post.id.sourcePostId
+                    if (post.id.sourcePostId == "a" && limited) throw HostUnavailableException("cdn.example", HostOutageKind.RATE_LIMITED)
+                    output.writeText("verified bytes")
+                }, pendingStore = queue,
+            )
+            suspend fun OfflineMediaCoordinator.settled(completed: Int) =
+                jobs.first { it[AUTOMATIC_OFFLINE_OWNER]?.let { job -> !job.isRunning && job.completedPosts == completed } == true }.getValue(AUTOMATIC_OFFLINE_OWNER)
+
+            val first = open(scopes[0])
+            first.saveOnCollectionSave(post("a"))
+            val failed = first.settled(completed = 0)
+            for (later in listOf("b", "c")) {
+                first.saveOnCollectionSave(post(later))
+                val job = first.settled(completed = 1)
+                assertEquals(setOf(post("a").id), job.failedPosts)
+                assertEquals(failed.failureMessage, job.failureMessage)
+            }
+            assertEquals(listOf("a", "b", "c"), attempts)
+            scopes[0].coroutineContext[Job]!!.cancelAndJoin()
+
+            val reopened = open(scopes[1])
+            reopened.recoverPendingJobs()
+            assertEquals(setOf(post("a").id), reopened.settled(completed = 1).failedPosts)
+            reopened.saveOnCollectionSave(post("d"))
+            assertEquals(setOf(post("a").id), reopened.settled(completed = 1).failedPosts)
+            limited = false
+            reopened.retry(AUTOMATIC_OFFLINE_OWNER)
+            assertEquals(emptySet<PostId>(), reopened.settled(completed = 2).failedPosts)
+            assertEquals(4, reopened.store.snapshot.value!!.postCount)
+        } finally { scopes.forEach { it.cancel() }; directory.deleteRecursively() }
     }
 
     private fun OfflinePendingJobStore.loadNow() = runBlocking { load() }
