@@ -164,7 +164,7 @@ internal fun ForYouFilterSheet(
                 .padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Hidden tags", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text("Hidden", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

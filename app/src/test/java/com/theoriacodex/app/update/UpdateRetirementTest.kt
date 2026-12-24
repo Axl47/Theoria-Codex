@@ -142,7 +142,7 @@ class UpdateRetirementTest {
     private fun TestScope.owner(): UpdateTargetOwner {
         val dispatcher = backgroundScope.coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
         return UpdateTargetOwner(
-            files = ApkDownloadManager(FilesContext(temporary.root), LEGACY_APK, harness.transport, io = dispatcher),
+            files = ApkDownloadManager(FilesContext(temporary.root), harness.transport, io = dispatcher),
             validator = harness.validator,
             stateStore = harness.store,
             scope = backgroundScope,
