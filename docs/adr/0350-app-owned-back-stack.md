@@ -62,6 +62,11 @@ nothing waits for a graph. The app now answers for the saved format: renaming a 
 serial name is not. A screen saved by a version on Navigation 2 cannot be read, so the first start after that update
 opens Home.
 
+A covered card may still pause for up to about a second when its clip loops on a device whose decoder is behind: the
+player counts the new round as ready only once its first frame is drawn, and waits for it with the video already loaded.
+The app did not stop it and cannot hurry it, so the device test does not read `isPlaying` at one instant. It fails if a
+player is told to stop, swapped or reset during the slide, and needs both videos to draw new frames part of the way out.
+
 The entry's lifecycle must be created on the main thread, so building or decoding a list off it fails.
 
 ## Applies to
