@@ -391,6 +391,9 @@ android {
         listOf("test", "androidTest").forEach { name ->
             getByName(name).kotlin.directories.add("src/sharedTest/kotlin")
         }
+        listOf("test", "releaseAcceptance").forEach { name ->
+            getByName(name).kotlin.directories.add("src/releaseAcceptance/storedData")
+        }
         getByName("debug").kotlin.directories.add("src/fixtures/java")
         getByName("debug").res.directories.add("src/fixtures/res")
         getByName("benchmarkRelease").kotlin.directories.add("src/fixtures/java")
