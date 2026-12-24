@@ -18,6 +18,7 @@
 - When filters hide the first posts of a search, opening the app shows the newest posts at the top. They used to go below the old ones as if you had scrolled.
 - Back inside a group of the source picker, such as R34 or Custom, returns to the list and keeps the sites ticked in Select several. It used to close the picker.
 - Seeking a video again before it has caught up starts from the new spot at once, instead of first waiting for the earlier spot to answer.
+- Tags on Iwara and rule34.paheal.net no longer show a small number that looked like a post count but was only how often the tag appeared on one page.
 
 ## [2.4.0] - 2026-12-24
 
