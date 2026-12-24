@@ -30,6 +30,8 @@ The host also lets a covered screen run until the transition over it ends, so tw
   Compose state, when one returns (`releaseClosed`).
 - A back gesture that ends after another screen opened over the one it began on closes nothing (`AppBackStack.backFrom`).
   One whose screen has already closed counts for the screen now on top, since a Codex answers Back until it redraws.
+  The screen it began on is the one last drawn, not the one on top when the gesture is first noticed a frame later.
+  Every Back handler that closes a screen asks `backFrom`, and a covered Viewer drops its own (`LocalViewerCovered`).
 - Each entry owns a `SavedStateRegistryOwner` (`EntrySavedState`), saved with the list whether or not it is drawn.
 - `CoveredLifecycle` caps a covered screen at created from the moment another screen opens over it. A screen that is
   arriving is exempt, so the one a back gesture reveals is awake during the preview. A screen that is no longer drawn

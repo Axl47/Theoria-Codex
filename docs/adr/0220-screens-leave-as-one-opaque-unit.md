@@ -44,7 +44,9 @@ under a second root Viewer (Feed, Viewer, creator profile, Viewer) closes into i
 the second one's hold, and a tap that opened nothing never hides an older Viewer's card. A Viewer covered by a full screen, such as a creator profile or a
 series page, or by a trail fork, therefore still closes into its card when the user comes back to it, and a covered
 Viewer removed from the back stack without being shown again lets its card go. An opening cut short, as when a full
-screen covers the Viewer at once, still ends, but only for the origin it opened from (`finishOpening`), and a Viewer rebuilt meanwhile still finishes it.
+screen covers the Viewer at once, still ends, but only for the origin it opened from (`finishOpening`), and a
+Viewer rebuilt meanwhile still finishes it. Only the Viewer that adopted the origin plays it (`openingFor`), so a tap that
+opened nothing cannot move another Viewer.
 
 A return belongs to the entry that began it. `begin` records that entry in `ViewerReturnTransition.returningEntryId`, and
 everything on the Viewer's side asks `requestFor` with its own entry id (`LocalViewerEntryId`, provided around the Viewer
@@ -105,6 +107,7 @@ one that must show what is beneath it would need its own transitions that never 
 - `app/src/test/java/com/theoriacodex/app/ui/ScreenExitFramesTest.kt`: `leaving a screen with the back gesture never blends it with the screen underneath (ADR 0220)`
 - `app/src/test/java/com/theoriacodex/app/ui/ScreenExitFramesTest.kt`: `a back gesture out of the Viewer leaves it in place instead of sliding it like a screen (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `a Viewer opened without a card leaves in one frame when it closes (ADR 0220)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `only the Viewer a tapped card opened plays its opening (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `an opening another composition already ended still reaches fullscreen (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `a card origin belongs only to the launch of the card that was tapped (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `a vertical gallery closing into its card is gone once the backdrop is (ADR 0220)`

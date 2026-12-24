@@ -43,6 +43,7 @@ internal const val VIEWER_RETURN_HOLD_MS = 700
 private const val VIEWER_RETURN_TARGET_WAIT_MS = 300L
 
 val LocalViewerEntryId = staticCompositionLocalOf<String?> { null }
+val LocalViewerCovered = staticCompositionLocalOf { { false } }
 
 @Composable
 fun ViewerReturnLifetime(scope: AnimatedVisibilityScope, holdsExit: () -> Boolean) {
@@ -142,8 +143,9 @@ internal fun Modifier.viewerDismissDrag(drag: ViewerDismissDrag?, returnProgress
 @Composable
 internal fun rememberViewerReturnProgress(): State<Float> {
     val transition = LocalViewerReturnTransition.current
-    val request = transition?.requestFor(LocalViewerEntryId.current)
-    val opened = remember { transition?.origin?.takeIf { transition.openingBounds != null } }
+    val entryId = LocalViewerEntryId.current
+    val request = transition?.requestFor(entryId)
+    val opened = remember { transition?.openingFor(entryId) }
     val progress = remember { Animatable(if (opened != null) 1f else 0f) }
     LaunchedEffect(opened) {
         if (opened == null) return@LaunchedEffect

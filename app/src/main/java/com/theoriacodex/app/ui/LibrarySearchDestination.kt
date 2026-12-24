@@ -46,7 +46,7 @@ import com.theoriacodex.app.ui.routes.rememberRetained
 
 @Composable
 internal fun LibrarySearchDestination(shell: TheoriaShell, entry: BackStackEntry, profileId: String) {
-    BackHandler { shell.backStack.pop() }
+    BackHandler { shell.backStack.backFrom(entry.id) }
     val settings = shell.data.settingsRepository
     val gate = viewModel(key = "library-access-$profileId") { LibraryAccessViewModel(profileId, settings.observeSettings()) }
     val access = gate.access.collectAsStateWithLifecycle().value ?: return

@@ -194,9 +194,11 @@ class NavigationHostTest {
 
     @Test fun `a screen opened during a gesture stays, whether the gesture is cancelled or completed (ADR 0350)`() {
         show()
-        listOf(Kind.SETTINGS, Kind.CODEX).forEach { from ->
-            openedDuringGesture(from) { dispatchOnBackCancelled() }
-            openedDuringGesture(from) { onBackPressed() }
+        listOf(Kind.SETTINGS, Kind.CODEX, Kind.VIEWER).forEach { from ->
+            listOf(true to true, false to true, false to false).forEach { (gestureDrawn, openedDrawn) ->
+                openedDuringGesture(from, gestureDrawn, openedDrawn) { dispatchOnBackCancelled() }
+                openedDuringGesture(from, gestureDrawn, openedDrawn) { onBackPressed() }
+            }
         }
     }
 
@@ -208,20 +210,32 @@ class NavigationHostTest {
         assertEquals(1 to Kind.HOME, host.depth to host.currentKind)
     }
 
-    private fun openedDuringGesture(from: Kind, end: OnBackPressedDispatcher.() -> Unit) {
-        step { host.open(from) }
+    private fun openedDuringGesture(from: Kind, gestureDrawn: Boolean, openedDrawn: Boolean, end: OnBackPressedDispatcher.() -> Unit) {
+        step { if (from == Kind.VIEWER) screens.openViewer("a") else host.open(from) }
+        val below = host.currentId
+        val timing = "$from, gesture drawn: $gestureDrawn, opened screen drawn: $openedDrawn"
         compose.mainClock.autoAdvance = false
-        gesture(0.2f, 0.5f)
-        compose.waitForIdle()
-        assertEquals(if (from == Kind.CODEX) 1 else 2, screens.drawn.size)
-        compose.runOnUiThread { host.open(Kind.CREATOR) }
-        compose.mainClock.advanceTimeBy(50)
+        if (gestureDrawn) {
+            gesture(0.2f, 0.5f)
+            compose.waitForIdle()
+            assertEquals(if (from == Kind.SETTINGS) 2 else 1, screens.drawn.size)
+        }
+        compose.runOnUiThread {
+            if (!gestureDrawn) compose.activity.onBackPressedDispatcher.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT))
+            host.open(Kind.CREATOR)
+        }
+        if (openedDrawn) {
+            Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(50)
+        }
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.end() }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        assertEquals("$from", 3 to Kind.CREATOR, host.depth to host.currentKind)
+        assertEquals(timing, 3 to Kind.CREATOR, host.depth to host.currentKind)
         assertEquals(setOf(host.currentId), screens.drawn)
-        repeat(2) { step { host.back() } }
+        step { host.back() }
+        assertEquals(timing, below, host.currentId)
+        step { host.back() }
     }
 
     @Test fun `a completed gesture closes a screen once and keeps the one underneath`() {

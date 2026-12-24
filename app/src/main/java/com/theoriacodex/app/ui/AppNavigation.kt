@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
@@ -61,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.ui.motion.TheoriaMotion
+import com.theoriacodex.app.viewer.LocalViewerCovered
 import com.theoriacodex.app.ui.trails.isTrailLevel
 import com.theoriacodex.app.ui.trails.viewerForkFadeIn
 import com.theoriacodex.app.ui.trails.viewerForkFadeOut
@@ -187,9 +189,14 @@ internal fun TheoriaScreenHost(
 @Composable
 private fun CloseScreenOnBack(stack: AppBackStack, scenes: SceneState<BackStackEntry>, gesture: NavigationEventState<SceneInfo<BackStackEntry>>) {
     val swiping = gesture.transitionState is NavigationEventTransitionState.InProgress
-    val swiped = remember(swiping) { stack.current.id.takeIf { swiping } }
-    NavigationBackHandler(scenes, gesture) { stack.backFrom(swiped) }
+    val shown = stack.current.id
+    val lastShown = remember { LastShown(shown) }
+    val swiped = remember(swiping) { lastShown.id.takeIf { swiping } }
+    SideEffect { lastShown.id = shown }
+    NavigationBackHandler(scenes, gesture) { stack.backFrom(swiped ?: shown) }
 }
+
+private class LastShown(var id: String)
 
 private class SavedValuesDecorator : NavEntryDecorator<BackStackEntry>(
     decorate = { entry ->
@@ -212,7 +219,8 @@ private fun ScreenFrame(stack: AppBackStack, entry: BackStackEntry, sharedScope:
     val background = Modifier.background(MaterialTheme.colorScheme.background)
     when (val screen = entry.screen) {
         AppScreen.Viewer -> key(entry.revision) {
-            CompositionLocalProvider(LocalViewerEntryId provides entry.id) {
+            val covered = remember(stack, entry) { { stack.covers(entry.id) } }
+            CompositionLocalProvider(LocalViewerEntryId provides entry.id, LocalViewerCovered provides covered) {
                 ViewerReturnLifetime(LocalNavAnimatedContentScope.current) { stack.current.screen != AppScreen.Viewer && !entry.isTrailLevel() }
                 Box(inset, propagateMinConstraints = true) { content() }
             }

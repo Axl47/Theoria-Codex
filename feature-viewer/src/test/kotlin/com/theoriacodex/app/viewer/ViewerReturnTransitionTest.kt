@@ -388,6 +388,14 @@ class ViewerReturnTransitionTest {
         assertNull(launched.request)
     }
 
+    @Test fun `only the Viewer a tapped card opened plays its opening (ADR 0220)`() {
+        val transition = ViewerReturnTransition()
+        transition.openedFrom("feed", Rect(20f, 200f, 220f, 500f), post = postId)
+        assertNull(transition.openingFor("already open"))
+        transition.adopt("opened")
+        assertEquals(transition.origin, transition.openingFor("opened"))
+    }
+
     @Test fun `an opening another composition already ended still reaches fullscreen (ADR 0220)`() {
         val transition = ViewerReturnTransition()
         transition.openedFrom("feed", Rect(20f, 200f, 220f, 500f), post = postId)
