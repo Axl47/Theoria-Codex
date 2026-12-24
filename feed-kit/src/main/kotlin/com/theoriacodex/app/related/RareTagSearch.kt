@@ -8,6 +8,7 @@ import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.coroutines.mapConcurrent
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.MediaFilter
@@ -95,7 +96,9 @@ internal class RareTagSearch(
         if (terms.isEmpty()) read?.exceptionOrNull()?.let { throw it }
         if (terms.size <= 1) return terms
         val counts = counts(adapter, post, terms)
-        val (counted, uncounted) = terms.partition { counts[it.key()] != null }
+        val (counted, uncounted) = terms
+            .filterNot { it.isGeneralTag && tagCounts.kind(post.id.source, it.value) in UNTELLING_KINDS }
+            .partition { counts[it.key()] != null }
         val (tiny, usable) = counted.filter { counts.getValue(it.key()) > 1 }.partition { counts.getValue(it.key()) < FILLING_COUNT }
         val ordered = usable.sortedBy { counts.getValue(it.key()) } +
             tiny.sortedByDescending { counts.getValue(it.key()) } +
@@ -116,7 +119,7 @@ internal class RareTagSearch(
         val (generalCounts, typedCounts) = coroutineScope {
             val counting = async {
                 if (general.isEmpty() || adapter !is TagCountLookupSourceAdapter) emptyMap() else {
-                    tagCounts.fetch(post.id.source, general.map(SearchTerm::value))
+                    tagCounts.fetch(post.id.source, general.map(SearchTerm::value), withKinds = true)
                 }
             }
             val typedCounting = if (typed.isEmpty()) emptyMap() else tagCounts.fetchTerms(post.id.source, typed)
@@ -151,5 +154,6 @@ internal class RareTagSearch(
         const val FILLING_COUNT = 10
         val FACET_ORDER = listOf(SearchFacet.CHARACTER, SearchFacet.TAG, SearchFacet.SERIES)
         val TELLING_FACETS = FACET_ORDER.toSet()
+        val UNTELLING_KINDS = setOf(TagKind.ARTIST, TagKind.META)
     }
 }

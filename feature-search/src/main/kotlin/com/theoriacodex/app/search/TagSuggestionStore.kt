@@ -8,6 +8,7 @@ import com.theoriacodex.data.storage.WriteBehind
 import com.theoriacodex.data.storage.writeBehindSaves
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
@@ -98,15 +99,15 @@ class FileBackedTagSuggestionStore(
     override fun getCount(source: SourceKey, tag: String): Int? =
         factsBySource[source]?.get(sourceTagKey(source, tag))?.count
 
-    override fun namesSeries(source: SourceKey, tag: String): Boolean? =
-        factsBySource[source]?.get(sourceTagKey(source, tag))?.namesSeries
+    override fun kind(source: SourceKey, tag: String): TagKind? =
+        factsBySource[source]?.get(sourceTagKey(source, tag))?.kind
 
     private fun indexFacts(source: SourceKey, entries: List<CachedSuggestion>): Map<String, TagFacts> =
-        entries.filter { it.isRecommendationTag && (it.count != null || it.namesSeries != null) }.fold(HashMap()) { facts, entry ->
+        entries.filter { it.isRecommendationTag && (it.count != null || it.kind != null) }.fold(HashMap()) { facts, entry ->
             val native = entry.sourceNamespace?.takeUnless { it == "tag" }?.let { "$it:${entry.text}" } ?: entry.text
             facts.apply {
-                merge(sourceTagKey(source, native), TagFacts(entry.count, entry.namesSeries)) { newer, older ->
-                    TagFacts(newer.count ?: older.count, newer.namesSeries ?: older.namesSeries)
+                merge(sourceTagKey(source, native), TagFacts(entry.count, entry.kind)) { newer, older ->
+                    TagFacts(newer.count ?: older.count, newer.kind ?: older.kind)
                 }
             }
         }
@@ -474,11 +475,11 @@ internal data class TagStoreEntry(
     val alternateText: String? = null,
     @SerialName("origins")
     val origins: List<String>? = null,
-    @SerialName("namesSeries")
-    val namesSeries: Boolean? = null,
+    @SerialName("kind")
+    val kind: String? = null,
 )
 
-private data class TagFacts(val count: Int?, val namesSeries: Boolean?)
+private data class TagFacts(val count: Int?, val kind: TagKind?)
 
 private data class CachedSuggestion(
     val text: String,
@@ -488,7 +489,7 @@ private data class CachedSuggestion(
     val count: Int?,
     val alternateText: String?,
     val origins: Set<TagSuggestionOrigin>,
-    val namesSeries: Boolean? = null,
+    val kind: TagKind? = null,
 ) {
     val normalizedText = normalizeMatchToken(text)
     val normalizedAlternate = alternateText?.let(::normalizeMatchToken)
@@ -513,7 +514,7 @@ private data class CachedSuggestion(
             type = type,
             count = count,
             alternateText = alternateText,
-            namesSeries = namesSeries,
+            kind = kind,
         )
     }
 
@@ -536,7 +537,7 @@ private data class CachedSuggestion(
             count = count,
             alternateText = alternateText,
             origins = origins.map(TagSuggestionOrigin::name).sorted(),
-            namesSeries = namesSeries,
+            kind = kind?.name,
         )
     }
 
@@ -555,7 +556,7 @@ private data class CachedSuggestion(
                 count = suggestion.count,
                 alternateText = suggestion.alternateText,
                 origins = setOf(origin),
-                namesSeries = suggestion.namesSeries,
+                kind = suggestion.kind,
             )
         }
 
@@ -595,7 +596,7 @@ private data class CachedSuggestion(
                     }
                     .toSet()
                     .ifEmpty { setOf(inferredOrigin(entry.type)) },
-                namesSeries = entry.namesSeries,
+                kind = TagKind.entries.firstOrNull { it.name == entry.kind },
             )
         }
 
@@ -607,7 +608,7 @@ private data class CachedSuggestion(
             count: Int?,
             alternateText: String?,
             origins: Set<TagSuggestionOrigin>,
-            namesSeries: Boolean? = null,
+            kind: TagKind? = null,
         ): CachedSuggestion? {
             val normalizedText = text.trim().takeIf(String::isNotBlank) ?: return null
             return CachedSuggestion(
@@ -625,7 +626,7 @@ private data class CachedSuggestion(
                         alternate.isNotBlank() && !alternate.equals(normalizedText, ignoreCase = true)
                     },
                 origins = origins,
-                namesSeries = namesSeries,
+                kind = kind,
             )
         }
     }
@@ -668,7 +669,7 @@ private fun mergeByIdentity(
                 count = maxCount(previous.count, suggestion.count),
                 alternateText = previous.alternateText ?: suggestion.alternateText,
                 origins = previous.origins + suggestion.origins,
-                namesSeries = previous.namesSeries ?: suggestion.namesSeries,
+                kind = previous.kind ?: suggestion.kind,
             )
         }
     }

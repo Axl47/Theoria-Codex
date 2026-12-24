@@ -13,7 +13,8 @@ included, had no Similar at all. Each of them can search its own tags.
 `RareTagSearch`: the post's two rarest general, character or series tags, its stored predictions among them, searched
 newest first within the source's term limit through the shared single-source search. A listing post with no tags at
 all is read in full first, through the shared post resolutions. The post's named creators, file and image-text tags,
-the `original` series placeholder and predictions the tagger finds on most pictures are left out.
+the `original` series placeholder and predictions the tagger finds on most pictures are left out, and so is any tag the source's count answer files under
+artists or upkeep (`TagKind.ARTIST`, `TagKind.META`).
 
 Counts come from the post itself, from the source's tag-count lookup for general tags, and, on a source with typed
 search, from its typed lookup for character, series and namespaced tags, so typed counts never enter the plain tag
@@ -32,10 +33,10 @@ Similar already gave.
 ## Consequences
 
 A new source gets Similar from `search` alone; tag counts make its choice better. Asking costs up to three searches,
-a count lookup (one request per tag on sources that count through autocomplete, bounded by the lookup's timeout, which
+a count lookup (one request per tag on sources without a batch tag list, bounded by the lookup's timeout, which
 keeps the counts that arrived), and
-for a post without tags one post read and possibly a tagger look. An artist that a source lists as a plain tag is not
-recognised as the creator. The search does not filter by media kind, so For You in Animated mode relies on the
+for a post without tags one post read and possibly a tagger look. An artist that a source lists as a plain tag is
+recognised only where its count answer gives a kind: Danbooru and Gelbooru sites. The search does not filter by media kind, so For You in Animated mode relies on the
 creator top-up more on image-heavy sources.
 
 Because every registered source now supports Similar, its Similar chip runs the online search first even when the
@@ -51,7 +52,7 @@ opens a related shelf on these sources too.
 
 ## Guarded by
 
-- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a source without related posts searches the two rarest telling tags (ADR 0344)`
+- `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a source without related posts searches the two rarest telling tags (ADR 0344)`, `tags the source files under artists or upkeep are never searched (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a short pair result widens to each tag alone (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a one term source searches single tags only (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `every tag is counted however many the post has (ADR 0344)`
@@ -62,5 +63,6 @@ opens a related shelf on these sources too.
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `typed tags are counted by their own lookup, never the plain tag store (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a character on a source without typed search is counted as a plain tag (ADR 0344)`
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/related/RareTagSearchTest.kt`: `a tagless post whose read fails reports the failure (ADR 0344)`
+- `core-sources/src/test/kotlin/com/theoriacodex/sources/danbooru/DanbooruSourceAdapterTest.kt`: `tag counts carry the category the site files each tag under (ADR 0041, 0344)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouAskForMoreTest.kt`: `a short Similar list is topped up from the creator (ADR 0344)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouAskForMoreTest.kt`: `the creator top-up skips a copy of the Similar card (ADR 0344)`

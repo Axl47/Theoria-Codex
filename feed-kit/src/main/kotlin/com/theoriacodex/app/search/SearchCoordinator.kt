@@ -31,6 +31,7 @@ import com.theoriacodex.domain.adapter.FacetedSearchSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.adapter.UnifiedQueryTranslatingSourceAdapter
 import com.theoriacodex.domain.model.ImageRef
@@ -469,10 +470,10 @@ class SearchCoordinator(
         tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.getCount(source, it) }
 
     fun tagNamesSeries(source: SourceKey, tag: String): Boolean? =
-        tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.namesSeries(source, it) }
+        tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.kind(source, it) }?.let { it == TagKind.SERIES }
 
     suspend fun fetchTagVideoCounts(source: SourceKey, tags: List<String>): Map<String, Int?> =
-        tagCounts.fetch(source, tags, withSeriesTypes = true)
+        tagCounts.fetch(source, tags, withKinds = true)
 
     suspend fun fetchSearchTermCounts(source: SourceKey, terms: List<SearchTerm>): Map<SearchTerm, Int?> =
         tagCounts.fetchTerms(source, terms)

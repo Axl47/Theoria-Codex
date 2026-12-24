@@ -13,6 +13,8 @@
 - When a source is slow or fails to answer, a post's tag counts load the next time you open its tags instead of staying blank for a minute.
 - On Hitomi, the rule34video sites and Safebooru-style sites, a post with many tags shows the tag counts that arrived in time instead of none.
 - When Similar has found some posts and its next search is slow, it shows those posts after 12 seconds instead of failing.
+- Similar on Danbooru and on Safebooru-type sites you added no longer turns into the artist's posts, or posts that share only an upkeep tag such as check_commentary.
+- Find in Series also appears for series tags on Safebooru-type sites.
 
 ## [2.4.0] - 2026-12-24
 
