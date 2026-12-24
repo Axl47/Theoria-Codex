@@ -88,7 +88,7 @@ internal fun DownloadRing(progress: State<QueueProgress?>, onClick: () -> Unit) 
 @Composable
 internal fun QueuedDownloads(viewModel: SeriesTabViewModel, onOpenSeries: (SeriesId) -> Unit, onDismiss: () -> Unit) {
     val queue = viewModel.downloadQueue ?: return
-    val runs by remember(queue) { queue.runs.filterNotNull() }.collectAsStateWithLifecycle(initialValue = queue.runs.value)
+    val runs by remember(queue) { queue.runs.filterNotNull() }.collectAsStateWithLifecycle(initialValue = null)
     val progress = queue.progress.collectAsStateWithLifecycle()
     val shown = runs ?: return
     if (shown.isEmpty()) {
