@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Subtitles in episodes sit higher above the bottom of the video. They still move up when the controls show, now without changing size, and signs and songs that a subtitle file places stay where it puts them. Clips you save match.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
