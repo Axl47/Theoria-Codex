@@ -112,7 +112,7 @@ Viewer that reads a series session is [viewer.md](viewer.md); the Room schema an
   [0287](../adr/0287-followed-checks-read-one-projection.md)
 - A listing reports new entries only against a stored list it matches, or on a first listing those dated after the
   follow, else (or when its addresses change grouping) it is a baseline. A new address continues a dropped entry
-  only when its release, or across groupings its address in a season, is unambiguous; one source stores in order. [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md)
+  only when its release, or across groupings its address in a season, is unambiguous, and then answers for the old one; one source stores in order. [0015](../adr/0015-series-entry-storage.md) [0028](../adr/0028-series-storage-and-switching.md) [0256](../adr/0256-anime-seasons.md)
 - Memos are stored as the source gave them and handed back; one over `MAX_MEMO_LENGTH` is stored empty. A listing
   without a memo keeps the stored one, an empty memo clears it, and details only add.
   [0064](../adr/0064-extension-source-state.md)
