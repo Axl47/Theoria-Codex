@@ -1,13 +1,11 @@
 package com.theoriacodex.app.settings.sites
 
+import com.theoriacodex.app.ui.onTop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.settings.SettingsSitesEntry
 import com.theoriacodex.app.settings.builtInAccounts
@@ -27,8 +25,8 @@ internal fun rememberCustomSitesEntry(shell: TheoriaShell, entry: BackStackEntry
         val state by owner.state.collectAsStateWithLifecycle()
         CustomSitesScreen(
             state, accounts, owner::onAction,
-            onOpenBuiltIn = { shell.backStack.push(AppScreen.BuiltInSite(it)) },
-            onBack = { shell.backStack.pop() },
+            onOpenBuiltIn = { source -> shell.backStack.onTop(entry) { push(AppScreen.BuiltInSite(source)) } },
+            onBack = { shell.backStack.onTop(entry) { pop() } },
         )
     }
 }
@@ -39,7 +37,7 @@ internal fun BuiltInSiteDestination(shell: TheoriaShell, entry: BackStackEntry, 
     val state by owner.state.collectAsStateWithLifecycle()
     val settings by shell.owners.settings.state.collectAsStateWithLifecycle()
     val accounts = builtInAccounts(settings.accounts, shell.owners.settings::onAction)
-    BuiltInSiteScreen(state, source, accounts, owner::onAction) { shell.backStack.pop() }
+    BuiltInSiteScreen(state, source, accounts, owner::onAction) { shell.backStack.onTop(entry) { pop() } }
 }
 
 @Composable
@@ -61,12 +59,11 @@ private fun customSites(shell: TheoriaShell, entry: BackStackEntry): CustomSites
     val owner = viewModel(rememberVisitOwner(entry), key = "custom-sites") {
         CustomSitesViewModel(container.customSites, shell.owners.siteChecks, removalScope = container.applicationScope)
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(owner, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    val stack = shell.backStack
+    if (stack.current.id == entry.id) {
+        LaunchedEffect(owner) {
             launch { owner.acceptSetupRequests() }
             owner.formOpenings.collect {
-                val stack = shell.backStack
                 if (stack.current.screen != AppScreen.SiteForm) stack.push(AppScreen.SiteForm)
                 owner.formPageShown(stack.current.id)
             }

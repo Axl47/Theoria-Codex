@@ -62,6 +62,7 @@ fun ExtensionsScreen(
     page: ExtensionsPage = ExtensionsPage(),
     onOpen: (ExtensionsPage) -> Unit = {},
     gone: @Composable () -> Unit = {},
+    onTop: Boolean = true,
     missing: MissingExtensionsActions? = null,
     onShareRepo: ((ExtensionRepo) -> Unit)? = null,
 ) {
@@ -77,7 +78,7 @@ fun ExtensionsScreen(
         page.subpage == ExtensionsSubpage.BROWSE -> BrowsePage(state, viewModel, onBack)
         else -> ExtensionsHome(state, viewModel, onOpen, onBack, missing)
     }
-    ExtensionAnswers(state, viewModel)
+    if (onTop) ExtensionAnswers(state, viewModel)
 }
 
 @Composable

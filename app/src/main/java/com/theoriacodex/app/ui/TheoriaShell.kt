@@ -303,7 +303,8 @@ internal class TheoriaShell(
     val transfers: LibraryTransferTools,
     val owners: ShellOwners,
     val codexImportLauncher: ActivityResultLauncher<Array<String>>,
-    private val statsFileLauncher: ActivityResultLauncher<Array<String>>,
+    val compareStats: () -> Unit,
+    val statsComparisons: StatsComparisons,
     val routes: RouteOwners,
     val navigation: HomeNavigation,
     val pendingSave: PendingCodexSave,
@@ -510,8 +511,6 @@ internal class TheoriaShell(
 
     private fun statsDocument(file: StatsShareFile) =
         ExportDocument("Theoria stats", file.year?.let { "theoria-stats-$it.json" } ?: "theoria-stats.json", encodeStatsShare(file))
-
-    fun compareStats() = statsFileLauncher.launch(STATS_FILE_TYPES)
 
     private suspend fun shareDiagnosticsReport(report: String) {
         if (!shareExportDocument(diagnosticsDocument(report), "text/plain", "Share diagnostics")) toast("Could not share the report")
@@ -739,7 +738,8 @@ internal fun rememberTheoriaShell(
     val codexImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) ShellDeliveries(appShellOwner, owners.codexImports).openPicked(uri.toString())
     }
-    val statsFileLauncher = rememberStatsFilePicker(appContext, scope, owners.settings, backStack)
+    val statsComparisons = viewModel { StatsComparisons() }
+    val compareStats = rememberStatsFilePicker(appContext, statsComparisons, backStack)
     val savedSearches = owners.savedSearches.savedSearches.collectAsStateWithLifecycle()
     val likeTargets = owners.postMutations.likeTargets.collectAsStateWithLifecycle()
     val homeTabRoute = rememberSaveable { mutableStateOf(restoredHomeTab(container.data.homeTabs.lastTab).route) }
@@ -749,10 +749,10 @@ internal fun rememberTheoriaShell(
     val pendingSave = remember { PendingCodexSave(routes.searchSaves) }
     val overlays = remember { ShellOverlays() }
     val navigation = remember(backStack, pagerState) { HomeNavigation(backStack, homeTabRoute, pagerState, scope) }
-    return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, statsFileLauncher, navigation) {
+    return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, statsComparisons, navigation) {
         TheoriaShell(
             container, viewerSessions, appShellOwner, appContext, scope, snackbarHostState, registry, transfers, owners,
-            codexImportLauncher, statsFileLauncher, routes, navigation, pendingSave, overlays, savedSearches, likeTargets, pendingCreatorProfile,
+            codexImportLauncher, compareStats, statsComparisons, routes, navigation, pendingSave, overlays, savedSearches, likeTargets, pendingCreatorProfile,
         )
     }
 }

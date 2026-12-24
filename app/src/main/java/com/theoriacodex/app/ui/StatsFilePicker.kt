@@ -2,43 +2,80 @@ package com.theoriacodex.app.ui
 
 import android.content.Context
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.codex.transfer.readBoundedTextDocument
-import com.theoriacodex.app.settings.SettingsAction
-import com.theoriacodex.app.settings.SettingsLink
 import com.theoriacodex.app.settings.SettingsPage
-import com.theoriacodex.app.settings.SettingsViewModel
 import com.theoriacodex.app.statistics.STATS_SHARE_MAX_BYTES
 import com.theoriacodex.app.statistics.StatsShareFile
 import com.theoriacodex.app.statistics.parseStatsShare
 import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal val STATS_FILE_TYPES = arrayOf("application/json", "application/octet-stream", "text/plain")
+private val STATS_FILE_TYPES = arrayOf("application/json", "application/octet-stream", "text/plain")
+
+internal class StatsComparisons : ViewModel() {
+    class Answer(val askedFrom: String, val file: StatsShareFile?)
+
+    private val mutableAnswer = MutableStateFlow<Answer?>(null)
+    val answer: StateFlow<Answer?> = mutableAnswer
+    private var reading: Job? = null
+    private var chosen: StatsShareFile? = null
+
+    fun read(askedFrom: String, read: suspend () -> StatsShareFile?) {
+        reading?.cancel()
+        mutableAnswer.value = null
+        reading = viewModelScope.launch { mutableAnswer.value = Answer(askedFrom, read()) }
+    }
+
+    fun open(answer: Answer, stack: AppBackStack, onUnreadable: () -> Unit, onEnter: () -> Unit) {
+        mutableAnswer.value = null
+        if (stack.current.id != answer.askedFrom) return
+        if (answer.file == null) return onUnreadable()
+        chosen = answer.file
+        onEnter()
+        stack.push(AppScreen.Settings(SettingsPage.STATS_COMPARE))
+    }
+
+    fun takeChosen(): StatsShareFile? = chosen.also { chosen = null }
+}
+
+internal class ChosenStats(val file: StatsShareFile?) : ViewModel()
 
 @Composable
-internal fun rememberStatsFilePicker(
-    context: Context,
-    scope: CoroutineScope,
-    settings: SettingsViewModel,
-    stack: AppBackStack,
-): ActivityResultLauncher<Array<String>> = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri != null) scope.launch {
-        val file = readStatsFile(context, uri)
-        if (file == null) {
-            Toast.makeText(context, "That isn't a Theoria stats file", Toast.LENGTH_SHORT).show()
-        } else {
-            settings.onAction(SettingsAction.SetStatsComparison(file))
-            stack.openSettingsPage(SettingsLink(SettingsPage.STATS_COMPARE))
+internal fun rememberStatsFilePicker(context: Context, comparisons: StatsComparisons, stack: AppBackStack): () -> Unit {
+    var askedFrom by rememberSaveable { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) comparisons.read(askedFrom) { readStatsFile(context, uri) }
+    }
+    return {
+        askedFrom = stack.current.id
+        picker.launch(STATS_FILE_TYPES)
+    }
+}
+
+@Composable
+internal fun StatsComparisonEffect(shell: TheoriaShell) {
+    LaunchedEffect(shell) {
+        shell.statsComparisons.answer.filterNotNull().collect { answer ->
+            shell.statsComparisons.open(answer, shell.backStack, { shell.toast("That isn't a Theoria stats file") }, shell::enterSettings)
         }
     }
 }

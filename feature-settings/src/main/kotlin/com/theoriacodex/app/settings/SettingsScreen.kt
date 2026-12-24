@@ -81,7 +81,7 @@ fun SettingsScreen(
             onCompare = host.onCompareStats,
         )
         SettingsPage.STATS_SHARE -> StatsSharePage(link.shareYear, state, statistics.profiles, wrapped, host.statsActions, openPost, onBack)
-        SettingsPage.STATS_COMPARE -> state.statsComparison?.let { theirs ->
+        SettingsPage.STATS_COMPARE -> host.comparedStats?.let { theirs ->
             StatsComparePage(theirs, state, activeStatistics, wrapped, host.statsActions, openPost, onBack)
         }
         SettingsPage.DIAGNOSTICS -> host.diagnostics?.let { DiagnosticsPage(it, onBack) }

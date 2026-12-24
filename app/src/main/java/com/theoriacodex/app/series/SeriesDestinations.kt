@@ -1,5 +1,6 @@
 package com.theoriacodex.app.series
 
+import com.theoriacodex.app.ui.onTop
 import com.theoriacodex.app.ui.backstack.AppBackStack
 import com.theoriacodex.app.ui.backstack.visitStart
 import com.theoriacodex.app.ui.rememberVisitOwner
@@ -123,9 +124,10 @@ internal fun ExtensionsDestination(shell: TheoriaShell, entry: BackStackEntry, s
     }
     ExtensionsScreen(
         viewModel,
-        onBack = { shell.backStack.pop() },
+        onBack = { shell.backStack.onTop(entry) { pop() } },
         page = ExtensionsPage(screen.page, screen.extension),
-        onOpen = { shell.openExtensions(it.subpage, it.extension) },
+        onOpen = { page -> shell.backStack.onTop(entry) { openExtensionsPage(page.subpage, page.extension) } },
+        onTop = shell.backStack.current.id == entry.id,
         gone = { LeaveMissingExtension(shell.backStack, entry) },
         missing = missing,
         onShareRepo = shell::shareRepo,

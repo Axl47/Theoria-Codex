@@ -79,6 +79,7 @@ class SettingsHost(
     val onClose: () -> Unit = {},
     val onOpen: (SettingsLink) -> Unit = {},
     val onCompareStats: () -> Unit = {},
+    val comparedStats: StatsShareFile? = null,
 )
 
 class SettingsSeriesEntry(val onOpenExtensions: () -> Unit, val extensionAlerts: ExtensionAlerts = ExtensionAlerts())
@@ -122,11 +123,9 @@ data class SettingsUiState(
     val accounts: SettingsAccountUiState = SettingsAccountUiState(),
     val profileDeleteTargetId: String? = null,
     val recoveredStores: List<CorruptionRecovery> = emptyList(),
-    val statsComparison: StatsShareFile? = null,
 )
 
 sealed interface SettingsAction {
-    data class SetStatsComparison(val file: StatsShareFile) : SettingsAction
     data class SetActiveProfile(val profileId: String) : SettingsAction
     data class AddProfile(val name: String) : SettingsAction
     data class RenameProfile(val profileId: String, val name: String) : SettingsAction

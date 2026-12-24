@@ -218,6 +218,7 @@ internal fun ShellFollowAndSettingsEffects(shell: TheoriaShell) {
     val appContext = shell.appContext
     val owners = shell.owners
     val codexCollection = codexCollectionOwner(shell.data)
+    StatsComparisonEffect(shell)
     CollectRouteEffects(owners.follows.messages) { message -> shell.toast(message) }
     CollectRouteEffects(owners.settings.effects) { effect ->
         when (effect) {

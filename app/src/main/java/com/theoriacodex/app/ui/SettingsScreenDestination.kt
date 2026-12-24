@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.ui.backstack.showsSettings
 import com.theoriacodex.app.ui.backstack.BackStackEntry
 import com.theoriacodex.app.settings.SettingsLink
@@ -22,10 +23,8 @@ import com.theoriacodex.app.ui.routes.SettingsDestinationStateBoundary
 @Composable
 internal fun SettingsScreenDestination(shell: TheoriaShell, entry: BackStackEntry, link: SettingsLink) {
     val owner = shell.owners.settings
-    if (link.page == SettingsPage.STATS_COMPARE) {
-        val settings by owner.state.collectAsStateWithLifecycle()
-        if (settings.statsComparison == null) return LeaveWhenOnTop(shell, entry)
-    }
+    val compared = if (link.page == SettingsPage.STATS_COMPARE) viewModel { ChosenStats(shell.statsComparisons.takeChosen()) }.file else null
+    if (link.page == SettingsPage.STATS_COMPARE && compared == null) return LeaveWhenOnTop(shell, entry)
     SettingsDestinationStateBoundary(
         owner,
         link,
@@ -55,16 +54,21 @@ internal fun SettingsScreenDestination(shell: TheoriaShell, entry: BackStackEntr
             },
             storageTools = { LibraryTransferSettings(shell.transfers) },
             appLock = { AppLockRow() },
-            onClose = { shell.backStack.pop() },
-            onOpen = shell::openSettings,
-            onCompareStats = shell::compareStats,
+            onClose = { shell.backStack.onTop(entry) { pop() } },
+            onOpen = { page -> shell.backStack.onTop(entry) { shell.openSettings(page) } },
+            onCompareStats = shell.compareStats,
+            comparedStats = compared,
         ),
     )
 }
 
 internal fun TheoriaShell.openSettings(link: SettingsLink = SettingsLink()) {
-    if (!backStack.current.screen.showsSettings) owners.settings.onAction(SettingsAction.SettingsEntered)
+    enterSettings()
     backStack.openSettingsPage(link)
+}
+
+internal fun TheoriaShell.enterSettings() {
+    if (!backStack.current.screen.showsSettings) owners.settings.onAction(SettingsAction.SettingsEntered)
 }
 
 internal fun TheoriaShell.openSites() = openSettings(SettingsLink(SettingsPage.SITES))

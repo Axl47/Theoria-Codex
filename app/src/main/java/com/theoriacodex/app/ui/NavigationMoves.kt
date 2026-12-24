@@ -10,6 +10,10 @@ import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.ui.backstack.BackStackEntry
 import com.theoriacodex.domain.series.SeriesId
 
+internal inline fun AppBackStack.onTop(entry: BackStackEntry, move: AppBackStack.() -> Unit) {
+    if (current.id == entry.id) move()
+}
+
 internal fun AppBackStack.closeViewers() {
     popToLast { it != AppScreen.Viewer }
 }

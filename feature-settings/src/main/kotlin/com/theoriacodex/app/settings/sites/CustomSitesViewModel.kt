@@ -210,6 +210,7 @@ class CustomSitesViewModel(
         liveEdits.flush()
         controller.setSetupHost(null)
         formJob?.cancel()
+        formPage = null
         mutableState.update { it.copy(form = form, notice = null) }
         openings.trySend(Unit)
     }
@@ -219,7 +220,7 @@ class CustomSitesViewModel(
     }
 
     fun formPageGone(page: String) {
-        if (formPage === page) closeForm()
+        if (formPage == page) closeForm()
     }
 
     private fun startEdit(sourceId: String, expandKeys: Boolean) {

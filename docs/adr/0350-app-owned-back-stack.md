@@ -42,7 +42,9 @@ The host also lets a covered screen run until the transition over it ends, so tw
   opened from. Pages of one visit (Sites with its built-in sites and form, or an unbroken run of Extensions pages)
   share the ViewModel store of the entry that started it (`visitStart`, `rememberVisitOwner`): a half-typed form, an
   Undo and a loaded list survive moving between them and end with the visit. A shared repo link starts its own visit.
-  A feature module never sees the list; its pages ask to open or close through callbacks.
+  A feature module never sees the list; its pages ask to open or close through callbacks, which count only while
+  the page is on top (`onTop`), so a second tap during a transition does nothing. Shared notices and questions show on
+  the page on top alone.
 - `ScreenFrame` draws the background, the bottom inset, the Viewer's return hold and the Codex morph around every
   screen, so a new screen cannot leave any of them out.
 

@@ -38,6 +38,8 @@ class CustomSiteFormPageTest {
         owner.formOpenings.first()
         owner.formPageShown("first")
         owner.onAction(CustomSitesAction.StartAdd)
+        owner.formPageGone("first")
+        assertNotNull("A page closing before the new form has its own", owner.state.value.form)
         owner.formPageShown("second")
         owner.formPageGone("first")
         assertNotNull(owner.state.value.form)

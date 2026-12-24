@@ -250,7 +250,6 @@ class SettingsViewModel(
 
     private fun handleProfileAction(action: SettingsAction): Boolean {
         when (action) {
-            is SettingsAction.SetStatsComparison -> updateState { copy(statsComparison = action.file) }
             is SettingsAction.SetActiveProfile -> launchMutation {
                 profileMutationMutex.withLock {
                     check(!dependencies.profileMutations.isRemoving(action.profileId)) { "This profile is being removed" }
