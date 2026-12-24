@@ -36,6 +36,7 @@
 - A saved search opened from the Inbox still shows as saved in Search when it was saved with another sort, and saving it again no longer adds a second one.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 - A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
+- The page between chapters no longer says chapters are missing next to an entry that is a whole volume, as MangaDex and Madokami can list.
 - For You no longer stays on "No recommendations yet" the day after you snooze every lane: it plans again when you return.
 - When the lanes left after a snooze run out of posts, For You goes on with other interests instead of ending.
 - Animated only, the length filter and the other feed filters no longer hide a picture when the copy on its card doesn't match but another copy does. The matching copy takes the card's place, in Search, creator pages, the live Codices, the Viewer and Swipe.
