@@ -49,9 +49,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -94,7 +95,7 @@ class SeriesDownloadsScreenshotTest {
         override suspend fun storedEntry(id: SeriesId, address: String) = listedEntry(id, address)
     }
 
-    @After fun stop() = scope.cancel()
+    @After fun stop() = runBlocking { scope.coroutineContext.job.cancelAndJoin() }
 
     @Test fun `series downloads`() {
         show()
