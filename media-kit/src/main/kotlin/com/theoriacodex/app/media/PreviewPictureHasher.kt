@@ -14,6 +14,7 @@ import coil.size.Precision
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.hasSeveralPages
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
@@ -55,7 +56,7 @@ class PreviewPictureHasher(
     @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun annotate(posts: List<Post>, budgetMs: Long = LISTING_BUDGET_MS): List<Post> {
         val pending = posts.withIndex().mapNotNull { (index, post) ->
-            if (post.pictureHash != null) null else postStillImageCandidate(post)?.let { index to flight(it) }
+            if (post.pictureHash != null || post.hasSeveralPages) null else postStillImageCandidate(post)?.let { index to flight(it) }
         }
         if (pending.isEmpty()) return posts
         withTimeoutOrNull(budgetMs) { pending.map { it.second }.awaitAll() }
