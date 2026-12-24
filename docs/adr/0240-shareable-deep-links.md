@@ -37,6 +37,7 @@ Links can gain fields within version 1 because unknown keys are skipped unread; 
 - `core-data-android/src/main/kotlin/com/theoriacodex/data/android/room/RoomSeriesRepository.kt`: `RoomSeriesRepository.storeIfAbsent`, `RoomSeriesRepository.hasAnyProgress`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/ExtensionCalls.kt`: `extensionAcceptsAddress`
 - `extension-host/src/main/kotlin/com/theoriacodex/extensionhost/MihonSeriesSource.kt`, `AniyomiSeriesSource.kt`: `acceptsAddress`
+- `app/src/main/java/com/theoriacodex/app/ui/NavigationMoves.kt`: `openSharedSeriesPage`, `openSharedRepoPage`
 - `app/src/main/java/com/theoriacodex/app/series/SeriesShareLinks.kt`: `seriesShare`, `shareExtensionRepoLink`, `rememberShared`, `openShareLink`, `shareSeriesEntry`, `openSharedSeries`, `openSharedRepo`, `sharedStart`
 - `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `AppRoute.Series`, `AppRoute.SharedSeries`, `AppRoute.Extensions`, `AppRoute.SharedExtensions`
 - `app/src/main/java/com/theoriacodex/app/series/SeriesReader.kt`: `SeriesReader.session`, `SeriesReader.recordPageProgress`, `SeriesReader.recordPlaybackProgress`, `seriesQueryHash`, `isSeriesPeekQueryHash`
