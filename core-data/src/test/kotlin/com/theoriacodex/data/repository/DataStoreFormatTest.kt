@@ -48,7 +48,6 @@ class DataStoreFormatTest {
             favoriteTagsByProfile = mapOf(
                 "profile-main" to listOf(FavoriteTagEntryRecord("GELBOORU", "cat_ears", listOf("cat_ears", "fox_ears"), "Ears")),
             ),
-            providerHealth = listOf(ProviderHealthSnapshotRecord("PIXIV", "DEGRADED", 1L, 2L, "timeout", "slow")),
         )
         val full = SettingsDataStoreFile(settings = settings)
         assertStoredFormat(
