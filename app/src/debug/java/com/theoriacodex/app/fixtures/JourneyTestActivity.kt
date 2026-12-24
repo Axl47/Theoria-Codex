@@ -1,7 +1,6 @@
 package com.theoriacodex.app.fixtures
 
 import androidx.compose.runtime.mutableStateOf
-import android.net.Uri
 import android.Manifest
 import android.os.Bundle
 import android.view.WindowManager
@@ -24,10 +23,11 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.theoriacodex.app.IncomingDelivery
+import com.theoriacodex.app.LatestDelivery
 import com.theoriacodex.app.appshell.AppShellViewModel
 import com.theoriacodex.app.appshell.ViewerSessionRetentionViewModel
 import com.theoriacodex.app.di.TheoriaAppContainer
-import com.theoriacodex.app.imagelookup.IncomingImages
 import com.theoriacodex.app.imagelookup.LookupPicture
 import com.theoriacodex.app.ui.TheoriaAppContent
 import com.theoriacodex.app.viewer.ViewerAutoPictureInPicture
@@ -48,13 +48,13 @@ class JourneyTestActivity : ViewerHostActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val container = checkNotNull(fixtureContainer) { "Install a fixture before launching the journey host" }
-        if (savedInstanceState == null) incomingUri.value = intent?.data
+        if (savedInstanceState == null) intent?.data?.let { LatestDelivery.offer(IncomingDelivery.Link(it)) }
         setContent {
             CompositionLocalProvider(
                 LocalActivityResultRegistryOwner provides declinedNotificationAsks,
                 LocalPictureLookUp provides { png ->
                     lastGrab = png
-                    IncomingImages.offer(LookupPicture.Grabbed(png))
+                    LatestDelivery.offer(IncomingDelivery.Picture(LookupPicture.Grabbed(png)))
                 },
             ) {
                 Box(Modifier.semantics { testTagsAsResourceId = true }) {
@@ -62,15 +62,11 @@ class JourneyTestActivity : ViewerHostActivity() {
                         appContainer = container,
                         viewerSessionOwner = viewModel<ViewerSessionRetentionViewModel>(),
                         appShellOwner = viewModel<AppShellViewModel>(),
-                        incomingUri = incomingUri.value,
-                        onIncomingUriConsumed = { incomingUri.value = null },
                     )
                 }
             }
         }
     }
-
-    private val incomingUri = mutableStateOf<Uri?>(null)
 
     private val declinedNotificationAsks = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {

@@ -1,10 +1,13 @@
 package com.theoriacodex.app.settings.sites
 
 import com.theoriacodex.app.ui.undo.DEFAULT_UNDO_DURATION
+import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.customsites.CustomSiteMutation
+import com.theoriacodex.app.customsites.SitesRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -63,5 +66,29 @@ class CustomSiteFormPageTest {
         saved.complete(CustomSiteMutation.Success)
         runCurrent()
         assertNotNull(owner.state.value.form)
+    }
+
+    @Test fun `a shared site still waiting for a save goes with the visit it reached, a newer one stays (ADR 0243)`() = runTest {
+        controller.onProbe = { supported() }
+        controller.onAdd = { CompletableDeferred<CustomSiteMutation>().await() }
+        fun leaveWhileSaving(meanwhile: () -> Unit) {
+            val visit = ViewModelStore()
+            val owner = owner().also { visit.put("sites", it) }
+            backgroundScope.launch { owner.acceptSetupRequests() }
+            owner.onAction(CustomSitesAction.StartAdd)
+            owner.onAction(CustomSitesAction.SetAddress("safebooru.org"))
+            owner.onAction(CustomSitesAction.Probe)
+            runCurrent()
+            owner.onAction(CustomSitesAction.SaveNew)
+            runCurrent()
+            controller.requestSetup("https://other.example", probe = false)
+            runCurrent()
+            meanwhile()
+            visit.clear()
+        }
+        leaveWhileSaving {}
+        assertNull(controller.setupRequest.value)
+        leaveWhileSaving { controller.requestSetup("https://latest.example", probe = false) }
+        assertEquals("https://latest.example", (controller.setupRequest.value as SitesRequest.Add).address)
     }
 }

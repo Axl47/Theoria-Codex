@@ -9,9 +9,15 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import com.theoriacodex.app.IncomingDelivery
+import com.theoriacodex.app.LatestDelivery
 import com.theoriacodex.app.checks.observeUnits
 import com.theoriacodex.app.fixtures.series.FixtureSeries
+import com.theoriacodex.app.library.LIBRARY_SETTINGS_TAG
 import com.theoriacodex.app.library.LibrarySection
+import com.theoriacodex.app.series.SeriesLink
 import com.theoriacodex.data.checks.CheckUnitKind
 import com.theoriacodex.data.checks.UnitAlert
 import com.theoriacodex.data.checks.seriesUnitId
@@ -25,6 +31,7 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class InboxSectionsJourneyTest : SeriesJourneyFixture() {
@@ -61,6 +68,44 @@ class InboxSectionsJourneyTest : SeriesJourneyFixture() {
         }
         activate(compose.onNode(heading("Skipped (1)")))
         waitFor("a skipped row says what it is") { compose.onNode(row(FixtureSeries.ANIME_TITLE) and hasText("Anime")).isDisplayed() }
+    }
+
+    @Test
+    fun aNotificationOpensTheInboxOnceFromAnyScreen_adr_0250() {
+        val query = Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(listOf(SearchTerm("landscape")))
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        fillInbox(saved.id)
+        openSettings()
+        waitFor("Settings covers Library") { compose.onNodeWithText("Recommendation profile").isDisplayed() }
+
+        LatestDelivery.offer(IncomingDelivery.Inbox())
+        waitFor("the Inbox opens over Library") { state("Searches (1)") == "Expanded" }
+        assertNull(LatestDelivery.waiting.value)
+
+        scenario.recreate()
+        waitFor("the Inbox stays open") { state("Searches (1)") == "Expanded" }
+        pressSystemBack()
+        waitFor("Back closes it for good") { state("Searches (1)") == null && compose.onNodeWithTag(LIBRARY_SETTINGS_TAG).isDisplayed() }
+    }
+
+    @Test
+    fun aSeriesNotificationTappedAfterTheInboxOneOpensAlone_adr_0246() {
+        val query = Query.newest(SourceKey.PIXIV).withIncludeTermsAsRequired(listOf(SearchTerm("landscape")))
+        val saved = io { container.data.savedSearches.save("Landscapes", RecentSearchEntry(query, "landscapes", 1)) }
+        launch()
+        fillInbox(saved.id)
+        library(LibrarySection.Saved)
+        compose.runOnUiThread {
+            LatestDelivery.offer(IncomingDelivery.Inbox())
+            LatestDelivery.offer(IncomingDelivery.Series(SeriesLink(FixtureSeries.anime.id)))
+        }
+        waitFor("the series page opens") { compose.onNodeWithText(FixtureSeries.EPISODE_NAME).isDisplayed() }
+        assertNull(LatestDelivery.waiting.value)
+        pressSystemBack()
+        waitFor("Back returns to Library with no Inbox") {
+            compose.onNodeWithTag(LIBRARY_SETTINGS_TAG).isDisplayed() && state("Followed (1)") == null
+        }
     }
 
     private fun fillInbox(savedSearch: String) {

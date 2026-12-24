@@ -21,7 +21,7 @@ class UgoiraHoldProbeTest {
         outages.record(FRAME_LIST, HostOutageKind.RATE_LIMITED, holdMs = HOLD)
         val asked = mutableListOf<Pair<String, Long>>()
         val probe = UgoiraHoldProbe()
-        fun card(name: String, onScreen: Boolean) = probe.reloadingAfterHolds(outages, flowOf(onScreen)) {
+        fun card(name: String, onScreen: Boolean) = probe.reloadingAfterHolds(listOf(outages), flowOf(onScreen)) {
             flow {
                 emit(
                     runCatching {
@@ -54,7 +54,7 @@ class UgoiraHoldProbeTest {
         outages.record(FRAME_LIST, HostOutageKind.RATE_LIMITED, holdMs = HOLD)
         val asked = mutableListOf<Pair<String, Long>>()
         val probe = UgoiraHoldProbe()
-        fun card(name: String) = probe.reloadingAfterHolds(outages, flowOf(true)) {
+        fun card(name: String) = probe.reloadingAfterHolds(listOf(outages), flowOf(true)) {
             flow {
                 emit(
                     runCatching {

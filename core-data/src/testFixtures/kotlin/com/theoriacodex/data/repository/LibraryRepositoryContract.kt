@@ -510,16 +510,16 @@ abstract class LibraryRepositoryContract {
         suspend fun toggle(profileId: String, tags: List<String> = emptyList()) =
             transactions.toggleLikeAndSyncSystemCodex(profileId, "system_likes_codex", "Likes", post, tags)
 
-        assertEquals(CodexLikeSyncResult(nowLiked = false, membershipChanged = false), toggle("  "))
+        assertFalse(toggle("  "))
         assertTrue(repository.observeCodices().first().isEmpty())
 
-        assertEquals(CodexLikeSyncResult(nowLiked = true, membershipChanged = true), toggle(" main ", listOf(" Tag ", "tag", "Other")))
+        assertTrue(toggle(" main ", listOf(" Tag ", "tag", "Other")))
         assertEquals(listOf("Tag", "Other"), likes.observeLikes("main").first().single().tags)
         assertEquals(setOf(post.id), likes.observeLikedPostIds("main").first())
         assertTrue(likes.observeLikedPostIds("other").first().isEmpty())
         assertEquals(listOf(post), repository.observeCodexPosts("system_likes_codex", CodexSortMode.NEWEST_SAVED).first())
 
-        assertEquals(CodexLikeSyncResult(nowLiked = false, membershipChanged = true), toggle("main"))
+        assertFalse(toggle("main"))
         assertTrue(likes.observeLikes("main").first().isEmpty())
         assertTrue(repository.observeCodexItems("system_likes_codex").first().isEmpty())
         assertNull(repository.getPost(post.id))
@@ -539,13 +539,11 @@ abstract class LibraryRepositoryContract {
 
         val cleared = transactions.clearLikesAndLikedMemberships("main", "system_likes_codex")
 
-        assertEquals(1, cleared.clearedLikes)
-        assertEquals(1, cleared.removedMemberships)
         assertTrue(likes.observeLikedPostIds("main").first().isEmpty())
         assertEquals(setOf(others.id), likes.observeLikedPostIds("other").first())
         assertEquals(listOf(saved.id), repository.observeCodexItems("system_likes_codex").first().map { it.postId })
 
-        transactions.restoreClearedLikes(checkNotNull(cleared.undo))
+        transactions.restoreClearedLikes(checkNotNull(cleared))
 
         assertEquals(setOf(liked.id), likes.observeLikedPostIds("main").first())
         assertEquals(
@@ -553,7 +551,7 @@ abstract class LibraryRepositoryContract {
             repository.observeCodexItems("system_likes_codex").first().mapTo(mutableSetOf()) { it.postId },
         )
         assertEquals(liked, repository.getPost(liked.id))
-        assertNull(transactions.clearLikesAndLikedMemberships("nobody", "system_likes_codex").undo)
+        assertNull(transactions.clearLikesAndLikedMemberships("nobody", "system_likes_codex"))
     }
 
     @Test

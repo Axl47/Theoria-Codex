@@ -34,6 +34,9 @@
 - When the lanes left after a snooze run out of posts, For You goes on with other interests instead of ending.
 - Animated only, the length filter and the other feed filters no longer hide a picture when the copy on its card doesn't match but another copy does. The matching copy takes the card's place, in Search, creator pages, the live Codices, the Viewer and Swipe.
 - Following a creator no longer marks posts New that their page already showed as copies on one card.
+- A post that was already listed when you saved a search or followed a creator, and that you have since scrolled past or opened, no longer shows as New when another saved search or followed creator finds it.
+- A post you opened from Search no longer turns New again when loading more results finds a copy of it.
+- The "new" count on Library's Followed and Searches shelves matches the posts Swipe new will show you. It no longer counts posts the shelf's filters hide or that it has not loaded.
 - A related post that is the same picture as one already in the feed no longer appears as a second card.
 - Pages of galleries, such as nhentai and Hitomi searches, show their cards sooner.
 - A tall page in the vertical reader stays sharp when its post refreshes while you read it.
@@ -51,7 +54,7 @@
 - On Hitomi, the rule34video sites and Safebooru-style sites, a post with many tags shows the tag counts that arrived in time instead of none.
 - When Similar has found some posts and its next search is slow, it shows those posts after 12 seconds instead of failing.
 - Similar on Danbooru and on Safebooru-type sites you added no longer turns into the artist's posts, or posts that share only an upkeep tag such as check_commentary.
-- With Animated only on, For You's related posts are searched as animated posts, instead of searching everything and hiding the stills.
+- With Animated only on, For You's related posts and the Viewer's Similar trail are searched as animated posts, instead of searching everything and hiding the stills.
 - Find in Series also appears for series tags on Safebooru-type sites.
 
 ## [2.4.0] - 2026-12-24

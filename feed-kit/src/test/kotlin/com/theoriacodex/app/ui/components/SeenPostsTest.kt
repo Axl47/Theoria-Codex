@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -37,6 +38,7 @@ class SeenPostsTest {
     @get:Rule val compose = createComposeRule()
     private val posts = (0..5).map { testPost(sourcePostId = "p$it") }
     private val written = CopyOnWriteArrayList<PostId>()
+    private val report = SeenPostsReport(SeenPosts()) { written += it }
 
     @Test fun `a card counts as seen only with at least half of it inside the viewport, at either edge (ADR 0152)`() {
         compose.setContent { Grid(eligible = posts.map { it.id }.toSet()) { written += it } }
@@ -109,7 +111,7 @@ class SeenPostsTest {
         compose.setContent {
             grid = rememberLazyStaggeredGridState(initialFirstVisibleItemScrollOffset = with(LocalDensity.current) { 70.dp.roundToPx() })
             if (visiting) {
-                SeenPostsEffect(grid, eligible, { written += it }, visit = null)
+                SeenPostsEffect(grid, eligible, report)
                 LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.height(260.dp), state = grid) {
                     items(posts, key = { feedPostItemKey(it.id) }) { Box(Modifier.height(100.dp)) }
                 }
@@ -126,38 +128,6 @@ class SeenPostsTest {
         }
 
         compose.runOnIdle { assertEquals(listOf(posts[2].id, posts[1].id), written.toList()) }
-    }
-
-    @Test fun `a visit remembers its cards even when the visit before it showed none (ADR 0152)`() {
-        var eligible by mutableStateOf(emptySet<PostId>())
-        var visiting by mutableStateOf(true)
-        var visit by mutableStateOf("first")
-        var listed by mutableStateOf(emptyList<Post>())
-        lateinit var grid: LazyStaggeredGridState
-        compose.setContent {
-            grid = rememberLazyStaggeredGridState()
-            if (visiting) {
-                SeenPostsEffect(grid, eligible, { written += it }, visit = visit)
-                LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.height(260.dp), state = grid) {
-                    items(listed, key = { feedPostItemKey(it.id) }) { Box(Modifier.height(100.dp)) }
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        compose.runOnIdle { visit = "second" }
-        compose.waitForIdle()
-        compose.runOnIdle { listed = posts }
-        compose.waitForIdle()
-        compose.runOnIdle { runBlocking { grid.scrollToItem(4) } }
-        compose.runOnIdle { visiting = false }
-        compose.waitForIdle()
-        compose.runOnIdle {
-            eligible = setOf(posts[1].id)
-            visiting = true
-        }
-
-        compose.runOnIdle { assertEquals(listOf(posts[1].id), written.toList()) }
     }
 
     @Test fun `a card that stays tracked is written again when a later page folds another copy into it (ADR 0248)`() {
@@ -202,7 +172,7 @@ class SeenPostsTest {
         val grid = rememberLazyStaggeredGridState(
             initialFirstVisibleItemScrollOffset = with(LocalDensity.current) { offset.roundToPx() },
         )
-        SeenPostsEffect(grid, eligible, onSeen, visit = null, copies = copies)
+        SeenPostsEffect(grid, eligible, remember { SeenPostsReport(SeenPosts(), onSeen) }, copies = copies)
         LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(1), Modifier.height(260.dp), state = grid) {
             items(posts, key = { feedPostItemKey(it.id) }) { Box(Modifier.height(cardHeight)) }
         }

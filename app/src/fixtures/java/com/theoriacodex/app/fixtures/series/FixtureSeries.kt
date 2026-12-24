@@ -50,6 +50,8 @@ object FixtureSeries {
 
     @Volatile var animeInSeasons = false
 
+    @Volatile var extraChapters = emptyList<SeriesEntry>()
+
     fun chapter(number: Int, group: String? = null): Chapter =
         chapters.first { it.number == number && (group == null || it.group == group) }
 

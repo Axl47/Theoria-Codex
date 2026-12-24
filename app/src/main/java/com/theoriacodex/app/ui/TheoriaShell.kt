@@ -208,7 +208,8 @@ internal class PendingCodexSave(val searchSaves: SearchSaveMemory) {
 }
 
 @Stable
-internal class ShellOverlays {
+internal class ShellOverlays(showInbox: MutableState<Boolean>) {
+    var showInbox by showInbox
     var showFollowedCreators by mutableStateOf(false)
     var showSavedSearchManagement by mutableStateOf(false)
     var codexActionTargetId by mutableStateOf<String?>(null)
@@ -596,8 +597,7 @@ internal class TheoriaShell(
         if (creatorDeepLink == null) {
             val unaddedHost = unaddedBooruPostHost(url, customSites)
             if (unaddedHost != null) {
-                container.customSites.requestSetup(unaddedHost, linkAfterSetup = url)
-                openSites()
+                openSiteSetup(unaddedHost, linkAfterSetup = url)
             } else {
                 toast("Unsupported URL format")
             }
@@ -749,7 +749,8 @@ internal fun rememberTheoriaShell(
     val pagerState = rememberPagerState(initialPage = restoredHomeTab(homeTabRoute.value).ordinal) { TopLevelDestination.entries.size }
     val routes = viewModel<RouteOwners>()
     val pendingSave = remember { PendingCodexSave(routes.searchSaves) }
-    val overlays = remember { ShellOverlays() }
+    val showInbox = rememberSaveable { mutableStateOf(false) }
+    val overlays = remember { ShellOverlays(showInbox) }
     val navigation = remember(backStack, pagerState) { HomeNavigation(backStack, homeTabRoute, pagerState, scope) }
     val compareStats = rememberStatsFilePicker(appContext, statsComparisons) { navigation.place }
     return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, statsComparisons, navigation) {

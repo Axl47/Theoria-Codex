@@ -43,13 +43,8 @@ import com.theoriacodex.app.ui.openFromInbox
 import com.theoriacodex.data.checks.CheckUnitKind
 import com.theoriacodex.data.checks.CheckedUnit
 import com.theoriacodex.data.checks.InboxRow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-internal object InboxRequests {
-    val requested = MutableStateFlow(false)
-}
 
 @Composable
 internal fun InboxButton(onClick: () -> Unit) {

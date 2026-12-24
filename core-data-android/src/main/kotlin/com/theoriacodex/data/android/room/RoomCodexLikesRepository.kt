@@ -4,10 +4,7 @@ import androidx.room.withTransaction
 import com.theoriacodex.data.repository.CodexCleaningRequest
 import com.theoriacodex.data.repository.CodexCleaningSnapshot
 import com.theoriacodex.data.repository.CodexBulkImportResult
-import com.theoriacodex.data.repository.CodexBulkReorderResult
-import com.theoriacodex.data.repository.CodexLikeSyncResult
 import com.theoriacodex.data.repository.ClearedLikesSnapshot
-import com.theoriacodex.data.repository.CodexLikesClearResult
 import com.theoriacodex.data.repository.CodexLikesPolicy
 import com.theoriacodex.data.repository.CodexLikesTransactions
 import com.theoriacodex.data.repository.CodexRepository
@@ -343,28 +340,24 @@ class RoomCodexLikesRepository(
             val codex = ensureCodexInside(codexId, name)
             val uniquePosts = posts.distinctBy(Post::id)
             val newPosts = uniquePosts.filter { post -> sharedPosts.insertIfMissing(post).also { if (it) rememberPicture(post) } }
+            uniquePosts.forEach { post -> insertItem(codex.codexId, post.id, clock()) }
             CodexBulkImportResult(
                 codex = codex,
                 acceptedPosts = uniquePosts.size,
-                insertedMemberships = uniquePosts.count { post -> insertItem(codex.codexId, post.id, clock()) },
                 newPosts = newPosts.mapTo(mutableSetOf(), Post::id),
             )
         }
     }
 
-    override suspend fun reorderCodices(codexIdsInOrder: List<String>): CodexBulkReorderResult {
-        return database.withTransaction {
+    override suspend fun reorderCodices(codexIdsInOrder: List<String>) {
+        database.withTransaction {
             val current = dao.codices()
             val resolved = CodexLikesPolicy.resolveCompleteCodexOrder(
                 currentCodices = current.map { entity -> entity.toDomain() },
                 codexIdsInOrder = codexIdsInOrder,
-            ) ?: return@withTransaction CodexBulkReorderResult(
-                applied = false,
-                movedCodices = 0,
-            )
+            ) ?: return@withTransaction
             val currentById = current.associateBy { entity -> entity.codexId }
-            val movedCodices = writeDisplayOrder(resolved.map { codex -> currentById.getValue(codex.codexId) })
-            CodexBulkReorderResult(applied = true, movedCodices = movedCodices)
+            writeDisplayOrder(resolved.map { codex -> currentById.getValue(codex.codexId) })
         }
     }
 
@@ -375,18 +368,15 @@ class RoomCodexLikesRepository(
         post: Post,
         tags: List<String>,
         eligibleAutomaticCodexIds: Set<String>,
-    ): CodexLikeSyncResult {
+    ): Boolean {
         val normalized = CodexLikesPolicy.normalizeProfileId(profileId)
-        if (normalized.isBlank()) {
-            return CodexLikeSyncResult(nowLiked = false, membershipChanged = false)
-        }
+        if (normalized.isBlank()) return false
         return database.withTransaction {
             writeGuard.requireProfileWritable(normalized)
             val nowLiked = toggleLikeInside(normalized, post.id, tags)
-            var automaticMembershipsAdded = 0
-            val membershipChanged = if (nowLiked) {
+            if (nowLiked) {
                 if (dao.codex(systemCodexId) == null) ensureCodexInside(systemCodexId, systemCodexName)
-                val systemMembershipChanged = saveItem(systemCodexId, post, clock())
+                saveItem(systemCodexId, post, clock())
                 val candidateIds = (eligibleAutomaticCodexIds - systemCodexId).sorted()
                 if (candidateIds.isNotEmpty()) {
                     dao.automaticTagsForCodices(candidateIds)
@@ -398,34 +388,22 @@ class RoomCodexLikesRepository(
                             )
                         }
                         .keys
-                        .forEach { codexId ->
-                            if (insertItem(codexId, post.id, clock())) automaticMembershipsAdded += 1
-                        }
+                        .forEach { codexId -> insertItem(codexId, post.id, clock()) }
                 }
-                systemMembershipChanged
             } else {
-                val removed = dao.deleteCodexItem(
-                    systemCodexId,
-                    post.id.source.id,
-                    post.id.sourcePostId,
-                ) > 0
+                dao.deleteCodexItem(systemCodexId, post.id.source.id, post.id.sourcePostId)
                 sharedPosts.releaseIfOrphaned(listOf(post.id.source.id to post.id.sourcePostId))
-                removed
             }
-            CodexLikeSyncResult(
-                nowLiked = nowLiked,
-                membershipChanged = membershipChanged,
-                automaticMembershipsAdded = automaticMembershipsAdded,
-            )
+            nowLiked
         }
     }
 
     override suspend fun clearLikesAndLikedMemberships(
         profileId: String,
         systemCodexId: String,
-    ): CodexLikesClearResult {
+    ): ClearedLikesSnapshot? {
         val normalized = CodexLikesPolicy.normalizeProfileId(profileId)
-        if (normalized.isBlank()) return CodexLikesClearResult(0, 0)
+        if (normalized.isBlank()) return null
         return database.withTransaction {
             val likedBeforeClear = dao.likesForProfile(normalized)
             val likedKeys = likedBeforeClear.mapTo(mutableSetOf()) { it.source to it.sourcePostId }
@@ -436,16 +414,9 @@ class RoomCodexLikesRepository(
                 likes = likedBeforeClear.mapNotNull(LikedPostEntity::toLikedPostOrNull),
             )
             val clearedLikes = dao.deleteLikes(normalized)
-            var removedMemberships = 0
-            likedBeforeClear.forEach { liked ->
-                removedMemberships += dao.deleteCodexItem(
-                    systemCodexId,
-                    liked.source,
-                    liked.sourcePostId,
-                )
-            }
+            likedBeforeClear.forEach { liked -> dao.deleteCodexItem(systemCodexId, liked.source, liked.sourcePostId) }
             sharedPosts.keepForUndo(likedBeforeClear.map { it.source to it.sourcePostId })
-            CodexLikesClearResult(clearedLikes, removedMemberships, undo.takeIf { clearedLikes > 0 })
+            undo.takeIf { clearedLikes > 0 }
         }
     }
 
@@ -496,8 +467,8 @@ class RoomCodexLikesRepository(
         writeDisplayOrder(dao.codices())
     }
 
-    private fun writeDisplayOrder(ordered: List<CodexEntity>): Int = ordered.withIndex().count { (index, entity) ->
-        (entity.displayOrder != index).also { moved -> if (moved) dao.updateCodexOrder(entity.codexId, index) }
+    private fun writeDisplayOrder(ordered: List<CodexEntity>) = ordered.forEachIndexed { index, entity ->
+        if (entity.displayOrder != index) dao.updateCodexOrder(entity.codexId, index)
     }
 
     private fun saveItem(codexId: String, post: Post, savedAtEpochMs: Long): Boolean {

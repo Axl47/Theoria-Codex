@@ -8,9 +8,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
@@ -30,14 +28,14 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.theoriacodex.app.statistics.observeAppBackground
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.theoriacodex.app.appshell.AppShellAction
+import com.theoriacodex.app.IncomingDelivery
+import com.theoriacodex.app.LatestDelivery
 import com.theoriacodex.app.appshell.AppShellEffect
 import com.theoriacodex.app.appshell.AppShellUiState
 import com.theoriacodex.app.appshell.IncomingUriKind
-import com.theoriacodex.app.checks.InboxRequests
 import com.theoriacodex.app.checks.NotificationAskEffect
-import com.theoriacodex.app.series.SeriesNotificationActivity
 import com.theoriacodex.app.codex.CodexCommandHost
+import com.theoriacodex.app.imagelookup.imageLookupOwner
 import com.theoriacodex.app.codex.transfer.CodexImportHost
 import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.settings.SettingsEffect
@@ -67,10 +65,7 @@ internal fun ShellOwnerHosts(shell: TheoriaShell) {
             shell.goToLibrary(LibrarySection.Codices)
         }
     }
-    CodexImportHost(owners.codexImports, snackbarHostState) { host ->
-        shell.container.customSites.requestSetup(host)
-        shell.openSites()
-    }
+    CodexImportHost(owners.codexImports, snackbarHostState) { host -> shell.openSiteSetup(host) }
 }
 
 @Composable
@@ -109,18 +104,13 @@ internal fun AfterFirstFrame(key: Any, action: () -> Unit) {
 }
 
 @Composable
-internal fun ShellIncomingUriEffects(
-    shell: TheoriaShell,
-    appShellState: AppShellUiState,
-    incomingUri: Uri?,
-    onIncomingUriConsumed: (Uri) -> Unit,
-) {
+internal fun ShellIncomingUriEffects(shell: TheoriaShell, appShellState: AppShellUiState) {
     val appContext = shell.appContext
     val appShellOwner = shell.appShellOwner
-    LaunchedEffect(incomingUri) {
-        val uri = incomingUri ?: return@LaunchedEffect
-        shell.deliveries.accept(uri.toString())
-        onIncomingUriConsumed(uri)
+    val lookup = imageLookupOwner(shell)
+    val waiting by LatestDelivery.waiting.collectAsStateWithLifecycle()
+    LaunchedEffect(waiting) {
+        waiting?.takeIf(LatestDelivery::take)?.let { shell.deliveries.present(it, lookup, shell::openNotice) }
     }
     val unclassified = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.UNCLASSIFIED }
     LaunchedEffect(unclassified) {
@@ -152,30 +142,15 @@ internal fun ShellIncomingUriEffects(
         val pending = pendingExternalContent ?: return@LaunchedEffect
         shell.deliveries.openLink(pending) { shell.openExternalContent(it.toUri()) }
     }
-    ShellSeriesNotificationEffect(shell)
-    ShellInboxRequestEffect(shell)
     NotificationAskEffect(shell)
 }
 
-@Composable
-private fun ShellInboxRequestEffect(shell: TheoriaShell) {
-    LaunchedEffect(shell) {
-        InboxRequests.requested.filter { it }.collect {
-            shell.appShellOwner.onAction(AppShellAction.ExternalEntry)
-            shell.data.librarySections.select(LibrarySection.Saved)
-            shell.navigation.goToTab(TopLevelDestination.Library)
-        }
-    }
-}
-
-@Composable
-private fun ShellSeriesNotificationEffect(shell: TheoriaShell) {
-    LaunchedEffect(shell) {
-        SeriesNotificationActivity.opened.filterNotNull().collect { link ->
-            SeriesNotificationActivity.opened.value = null
-            shell.appShellOwner.onAction(AppShellAction.ExternalEntry)
-            shell.backStack.push(AppScreen.Series(link.series, link.entry))
-        }
+private fun TheoriaShell.openNotice(notice: IncomingDelivery.Notice) = when (notice) {
+    is IncomingDelivery.Series -> backStack.push(AppScreen.Series(notice.link.series, notice.link.entry))
+    is IncomingDelivery.Inbox -> {
+        data.librarySections.select(LibrarySection.Saved)
+        navigation.goToTab(TopLevelDestination.Library)
+        overlays.showInbox = true
     }
 }
 

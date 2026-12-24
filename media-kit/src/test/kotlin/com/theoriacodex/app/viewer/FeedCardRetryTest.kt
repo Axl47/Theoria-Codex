@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
+import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.app.media.UndecodableImageException
 import com.theoriacodex.app.media.spool.SpoolFailure
 import com.theoriacodex.domain.adapter.SourceAdapterException
@@ -49,11 +50,14 @@ class FeedCardRetryTest {
     @Test fun `each failure in a row waits longer, and longest at a rate limit that names no time (ADR 0301)`() {
         val reset = player(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
 
-        assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 15_000L), (0..5).map { reset.feedCardRetryDelayMs(it) })
+        assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 32_000L, 60_000L, 60_000L), (0..7).map { reset.feedCardRetryDelayMs(it) })
         assertEquals(listOf(15_000L, 30_000L, 60_000L, 60_000L), (0..3).map { refused(429).feedCardRetryDelayMs(it) })
         assertEquals(1_000L, refused(429, "1").feedCardRetryDelayMs(0))
         assertEquals(40_000L, refused(429, "40").feedCardRetryDelayMs(0))
         assertEquals(4_000L, refused(503, "1").feedCardRetryDelayMs(2))
+        val wait = mapOf("Retry-After" to listOf("300"))
+        assertEquals(listOf(300_000L, 300_000L), listOf(SpoolFailure.Http(429, wait), MediaHttpException(503, wait)).map { it.feedCardRetryDelayMs(0) })
+        assertEquals("one retry asks for every candidate", 40_000L, listOf(reset, refused(404), refused(429, "40")).feedCardRetryDelayMs(0))
     }
 
     private fun player(code: Int, cause: Throwable = IOException("injected")) = PlaybackException("injected", cause, code)

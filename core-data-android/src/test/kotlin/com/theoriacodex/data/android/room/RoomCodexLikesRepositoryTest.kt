@@ -131,7 +131,7 @@ class RoomCodexLikesRepositoryTest {
 
         assertEquals("imported", result.codex.codexId)
         assertEquals(2, result.acceptedPosts)
-        assertEquals(2, result.insertedMemberships)
+        assertEquals(setOf(first.id, second.id), result.newPosts)
         assertEquals(2, repository.observeCodexItems("imported").first().size)
     }
 
@@ -142,19 +142,15 @@ class RoomCodexLikesRepositoryTest {
         val second = repository.createCodex("Second")
         val third = repository.createCodex("Third")
 
-        val rejected = repository.reorderCodices(listOf(first.codexId, first.codexId, third.codexId))
+        repository.reorderCodices(listOf(third.codexId, third.codexId, first.codexId))
 
-        assertFalse(rejected.applied)
-        assertEquals(0, rejected.movedCodices)
         assertEquals(
             listOf(first.codexId, second.codexId, third.codexId),
             repository.observeCodices().first().map { codex -> codex.codexId },
         )
 
-        val applied = repository.reorderCodices(listOf(third.codexId, first.codexId, second.codexId))
+        repository.reorderCodices(listOf(third.codexId, first.codexId, second.codexId))
 
-        assertTrue(applied.applied)
-        assertEquals(3, applied.movedCodices)
         assertEquals(
             listOf(third.codexId, first.codexId, second.codexId),
             repository.observeCodices().first().map { codex -> codex.codexId },
@@ -173,7 +169,7 @@ class RoomCodexLikesRepositoryTest {
                 systemCodexName = "Likes",
                 post = post,
                 tags = listOf(" Tag ", "tag", "Other"),
-            ).nowLiked
+            )
         )
         assertEquals(listOf("Tag", "Other"), repository.observeLikes("profile-main").first().single().tags)
         assertEquals(listOf(post), repository.observeCodexPosts("system_likes_codex", CodexSortMode.NEWEST_SAVED).first())
@@ -185,7 +181,7 @@ class RoomCodexLikesRepositoryTest {
                 systemCodexName = "Likes",
                 post = post,
                 tags = emptyList(),
-            ).nowLiked
+            )
         )
         assertTrue(repository.observeLikes("profile-main").first().isEmpty())
         assertTrue(repository.observeCodexItems("system_likes_codex").first().isEmpty())
@@ -203,8 +199,8 @@ class RoomCodexLikesRepositoryTest {
         )
         assertTrue(repository.observeLikes("profile-main").first().isEmpty())
         assertTrue(repository.observeCodexItems("system_likes_codex").first().isEmpty())
-        assertEquals(1, cleared.clearedLikes)
-        assertEquals(1, cleared.removedMemberships)
+        assertEquals(listOf(post.id), cleared?.likes?.map { it.postId })
+        assertEquals(listOf(post.id), cleared?.items?.map { it.postId })
     }
 
     @Test
@@ -239,8 +235,7 @@ class RoomCodexLikesRepositoryTest {
             eligibleAutomaticCodexIds = setOf(matching.codexId, nonmatching.codexId),
         )
 
-        assertTrue(liked.nowLiked)
-        assertEquals(1, liked.automaticMembershipsAdded)
+        assertTrue(liked)
         assertEquals(listOf(likedPost.id), repository.observeCodexItems(matching.codexId).first().map { it.postId })
         assertTrue(repository.observeCodexItems(nonmatching.codexId).first().isEmpty())
         assertTrue(repository.observeCodexItems(excludedProfile.codexId).first().isEmpty())
@@ -254,8 +249,7 @@ class RoomCodexLikesRepositoryTest {
             eligibleAutomaticCodexIds = setOf(matching.codexId),
         )
 
-        assertFalse(unliked.nowLiked)
-        assertEquals(0, unliked.automaticMembershipsAdded)
+        assertFalse(unliked)
         assertEquals(listOf(likedPost.id), repository.observeCodexItems(matching.codexId).first().map { it.postId })
         assertTrue(repository.observeCodexItems("system_likes_codex").first().isEmpty())
     }
@@ -327,7 +321,7 @@ class RoomCodexLikesRepositoryTest {
         repository.removeItems("system_likes_codex", setOf(liked.id))
 
         val cleared = repository.clearLikesAndLikedMemberships("profile-main", "system_likes_codex")
-        repository.restoreClearedLikes(requireNotNull(cleared.undo))
+        repository.restoreClearedLikes(requireNotNull(cleared))
 
         assertEquals(listOf(liked.id), repository.observeLikes("profile-main").first().map { it.postId })
         assertEquals(liked, repository.getPost(liked.id))
@@ -347,7 +341,7 @@ class RoomCodexLikesRepositoryTest {
         val cleared = repository.clearLikesAndLikedMemberships("profile-main", "system_likes_codex")
         listOf(member, likeOnly).forEach { liked -> repository.updatePost(liked.copy(title = "Updated ${liked.id.sourcePostId}")) }
 
-        repository.restoreClearedLikes(requireNotNull(cleared.undo))
+        repository.restoreClearedLikes(requireNotNull(cleared))
 
         assertEquals("Updated member", repository.getPost(member.id)?.title)
         assertEquals("Updated like-only", repository.getPost(likeOnly.id)?.title)
@@ -363,7 +357,7 @@ class RoomCodexLikesRepositoryTest {
         val cleared = repository.clearLikesAndLikedMemberships("profile-main", "system_likes_codex")
         repository.addItem(other.codexId, liked.copy(title = "Newer title", full = null))
 
-        repository.restoreClearedLikes(requireNotNull(cleared.undo))
+        repository.restoreClearedLikes(requireNotNull(cleared))
 
         val restored = repository.getPost(liked.id)
         assertEquals("Newer title", restored?.title)
@@ -381,7 +375,7 @@ class RoomCodexLikesRepositoryTest {
 
         guard.retire("profile-main")
 
-        assertTrue(runCatching { repository.restoreClearedLikes(requireNotNull(cleared.undo)) }.isFailure)
+        assertTrue(runCatching { repository.restoreClearedLikes(requireNotNull(cleared)) }.isFailure)
         assertTrue(repository.observeLikes("profile-main").first().isEmpty())
     }
 
@@ -410,8 +404,8 @@ class RoomCodexLikesRepositoryTest {
             repository.observeCodexPosts("system_likes_codex", CodexSortMode.NEWEST_SAVED).first(),
         )
         assertEquals(manuallySaved, repository.getPost(manuallySaved.id))
-        assertEquals(1, cleared.clearedLikes)
-        assertEquals(1, cleared.removedMemberships)
+        assertEquals(listOf(liked.id), cleared?.likes?.map { it.postId })
+        assertEquals(listOf(liked.id), cleared?.items?.map { it.postId })
     }
 
     @Test

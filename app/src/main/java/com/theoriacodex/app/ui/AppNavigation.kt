@@ -226,7 +226,8 @@ private class CoveredDecorator(stack: AppBackStack) : NavEntryDecorator<BackStac
     decorate = { entry ->
         val transition = LocalNavAnimatedContentScope.current.transition
         val arriving = transition.targetState == EnterExitState.Visible && transition.currentState != EnterExitState.Visible
-        CoveredLifecycle(!arriving && stack.covers(entry.contentKey as String)) { entry.Content() }
+        val viewer = entry.metadata.shown.screen == AppScreen.Viewer || stack.current.screen == AppScreen.Viewer
+        CoveredLifecycle(!arriving && viewer && stack.covers(entry.contentKey as String)) { entry.Content() }
     },
 )
 
