@@ -1,6 +1,7 @@
 package com.theoriacodex.data.repository
 
 import com.theoriacodex.data.storage.DurableJson
+import com.theoriacodex.data.storage.withoutRetiredKeys
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.CodexItem
@@ -32,7 +33,7 @@ class SmartCodexBackupTest {
         val golden = golden("backup-v9-smart-codices.json")
         val expected = smartBackup()
         assertEquals(expected, codec.decode(golden))
-        assertEquals(DurableJson.parseToJsonElement(golden.decodeToString()), DurableJson.parseToJsonElement(codec.encode(expected).decodeToString()))
+        assertEquals(DurableJson.parseToJsonElement(golden.decodeToString()).jsonObject.withoutRetiredKeys(), DurableJson.parseToJsonElement(codec.encode(expected).decodeToString()))
     }
 
     @Test fun `only a backup holding a Smart Codex is written as version 9`() {

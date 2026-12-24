@@ -6,10 +6,12 @@ import com.theoriacodex.app.series.SourceResultsHandover
 import com.theoriacodex.app.series.observeExtensionAlerts
 import com.theoriacodex.data.repository.CheckProgress
 import com.theoriacodex.data.repository.FollowedCheck
+import com.theoriacodex.data.repository.SeriesDownloadQueue
 import com.theoriacodex.data.repository.SeriesDownloads
 import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.SeriesShelfRepository
 import com.theoriacodex.data.repository.SeriesUpdate
+import com.theoriacodex.data.repository.WaitsForWifi
 import com.theoriacodex.data.repository.checkFollowed
 import com.theoriacodex.data.repository.switchSource
 import com.theoriacodex.domain.model.SourceKey
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
@@ -45,10 +48,13 @@ class SeriesDependencies(
     val log: (String) -> Unit,
     val loadedSources: () -> List<SeriesSource> = { emptyList() },
     val shelves: SeriesShelfRepository = NoSeriesShelves,
+    waitsForWifi: Flow<WaitsForWifi> = flowOf(WaitsForWifi()),
 ) {
     private val checking = Mutex()
 
     val sourceResults = SourceResultsHandover()
+
+    val downloadQueue: SeriesDownloadQueue by lazy { SeriesDownloadQueue(downloads, repository, extensions.revision, waitsForWifi, scope) }
 
     val extensionChanges: Flow<*> = merge(extensions.revision, repos.changes)
 

@@ -43,6 +43,9 @@ data class AnimatedDurationRange(
         return matchesLower && matchesUpper
     }
 
+    fun mayHold(post: Post): Boolean =
+        isFullRange || isAnimatedPost(post) && animatedDurationMs(post)?.let(::contains) != false
+
     companion object {
         val Full = AnimatedDurationRange()
     }
