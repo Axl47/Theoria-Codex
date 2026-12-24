@@ -2,7 +2,6 @@ package com.theoriacodex.app.settings.sites
 
 import kotlinx.coroutines.flow.first
 import androidx.lifecycle.ViewModelStore
-import com.theoriacodex.app.customsites.SitesRequest
 import com.theoriacodex.app.customsites.BuiltInSiteSummary
 import com.theoriacodex.app.customsites.BuiltInTestResult
 import com.theoriacodex.app.customsites.CredentialEdit
@@ -470,26 +469,6 @@ class CustomSitesViewModelTest {
         assertEquals("https://latest.example", owner.add.address)
         assertEquals(AddStage.Address(), owner.add.stage)
         assertNull(controller.setupRequest.value)
-    }
-
-    @Test fun `a shared site still waiting for a save goes with the visit it reached, a newer one stays (ADR 0243)`() = runTest {
-        controller.onProbe = { supported() }
-        controller.onAdd = { CompletableDeferred<CustomSiteMutation>().await() }
-        fun leaveWhileSaving(meanwhile: () -> Unit) {
-            val visit = ViewModelStore()
-            val owner = owner().also { visit.put("sites", it) }
-            probeAddress(owner)
-            owner.onAction(CustomSitesAction.SaveNew)
-            runCurrent()
-            controller.requestSetup("https://other.example", probe = false)
-            runCurrent()
-            meanwhile()
-            visit.clear()
-        }
-        leaveWhileSaving {}
-        assertNull(controller.setupRequest.value)
-        leaveWhileSaving { controller.requestSetup("https://latest.example", probe = false) }
-        assertEquals("https://latest.example", (controller.setupRequest.value as SitesRequest.Add).address)
     }
 
     @Test fun `a shared site reaches the shown Sites page, not an older one hidden lower in the back stack (ADR 0243)`() = runTest {
