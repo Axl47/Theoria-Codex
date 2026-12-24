@@ -115,9 +115,11 @@ internal class ViewerActiveTracks {
         }
     }
 
+    fun chooseIn(player: ExoPlayer) = player.chooseTracks(PlaybackTrackChoice(choice.subtitle, choice.audioLabel))
+
     private fun apply(player: ExoPlayer) {
         tracks = player.playbackTracks()
-        player.chooseTracks(PlaybackTrackChoice(choice.subtitle, choice.audioLabel))
+        chooseIn(player)
     }
 }
 

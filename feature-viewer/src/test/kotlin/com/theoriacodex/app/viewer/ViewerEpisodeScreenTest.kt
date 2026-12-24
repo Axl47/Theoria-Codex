@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.ui.PlayerView
 import com.theoriacodex.app.media.MediaNetworkOwner
 import com.theoriacodex.app.testing.waitUntilSettled
@@ -115,6 +116,33 @@ class ViewerEpisodeScreenTest {
         val tracks = first.player.playbackTracks()
         assertEquals("Signs", tracks.subtitles.single { it.selected }.label)
         assertEquals("English", tracks.audio.single { it.selected }.label)
+    }
+
+    @Test fun `an episode picked by hand starts on the chosen subtitle and audio language, never on others first (ADR 0343)`() {
+        val owner = testViewerOwner()
+        val started = mutableListOf<String>()
+        idleViewerPlayer().run {
+            addListener(object : Player.Listener {
+                override fun onTracksChanged(tracks: Tracks) {
+                    val shown = playbackTracks()
+                    if (shown.audio.isEmpty()) return
+                    started += "${currentMediaItem?.localConfiguration?.uri?.lastPathSegment} ${shown.audio.filter { it.selected }.map { it.label }} ${shown.subtitles.filter { it.selected }.map { it.label }}"
+                }
+            })
+        }
+        owner.replaceSession(session("picked", listOf(dubbed("one", seconds = 20), dubbed("two", seconds = 20))).copy(series = ViewerSeries.Watching()))
+        owner.onAction(ViewerAction.ChooseSubtitle(PlaybackTrackChoice.Subtitle.Labelled("Signs")))
+        owner.onAction(ViewerAction.ChooseAudio("English"))
+        compose.setContent {
+            val uiState by owner.state.collectAsState()
+            MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
+        }
+        compose.waitUntilSettled(10_000) { (player()?.currentPosition ?: 0L) >= 500L }
+
+        owner.onAction(ViewerAction.SelectPage(1))
+        compose.waitUntilSettled(10_000) { started.any { it.startsWith("two") } && (player()?.currentPosition ?: 0L) >= 500L }
+
+        assertEquals(listOf("one.wav [English] [Signs]", "two.wav [English] [Signs]"), started.distinct())
     }
 
     @Config(application = MeteredPlayerApplication::class)

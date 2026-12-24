@@ -205,10 +205,12 @@ private fun ViewerVideoBinding(
     val context = LocalContext.current
     val latestEvents by rememberUpdatedState(events)
     val latestOnRelease by rememberUpdatedState(onRelease)
+    val activeTracks = LocalViewerActiveTracks.current
     DisposableEffect(state, playback, state.bindings) {
         val pool = context.videoPlaybackInfrastructure().viewerVideoPlayerPool
         val lease = pool.acquire(playback, loop = controls.repeatsAtEnd, startMs = start.startMs())
         val player = lease.player
+        activeTracks?.chooseIn(player)
         timing.noteAcquired(player, playback)
         val started = start.applyTo(player)
         player.playbackParameters = PlaybackParameters(controls.playbackRate)
