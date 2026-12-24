@@ -226,10 +226,16 @@ class SeriesDownloads(
     private suspend fun reschedule(automatic: Boolean, evenDraining: Boolean) {
         val schedule = lock.withLock {
             load()
-            if (automatic !in draining) passedOver.value -= automatic
-            queue.value.any { it.automatic == automatic } && (evenDraining || automatic !in draining)
+            val idle = isIdle(automatic)
+            queue.value.any { it.automatic == automatic } && (evenDraining || idle)
         }
         if (schedule) scheduler.schedule(automatic)
+    }
+
+    private fun isIdle(automatic: Boolean): Boolean {
+        if (automatic in draining) return false
+        passedOver.value -= automatic
+        return true
     }
 
     suspend fun deleteRead(noReaderOpen: () -> Boolean = { true }) {
@@ -269,12 +275,11 @@ class SeriesDownloads(
                 val present = downloaded(id) + queued.map { it.entry }
                 val added = pick(present, waiting.mapTo(HashSet()) { it.entry }).distinct().filter { it !in present }.map { QueuedChapter(id, it, automatic) }
                 if (added.isEmpty()) return@withContext
-                if (queue.value.isEmpty()) finished.value = emptyList()
                 save(queue.value.filterNot { queued -> added.any(queued::asksFor) } + added)
                 active?.takeIf { fetch -> waiting.any { it === fetch.chapter } }?.let { fetch ->
                     fetch.chapter = added.firstOrNull(fetch.chapter::asksFor) ?: fetch.chapter
                 }
-                (automatic !in draining).also { if (it) passedOver.value -= automatic }
+                isIdle(automatic)
             }
         }
         if (schedule) scheduler.schedule(automatic)
@@ -555,6 +560,7 @@ class SeriesDownloads(
 
     private suspend fun save(chapters: List<QueuedChapter>) {
         files.write(queueFile, chapters.map(QueuedChapterRecord::fromDomain), QUEUE_SERIALIZER)
+        if (queue.value.isEmpty()) finished.value = emptyList()
         queue.value = chapters
     }
 
