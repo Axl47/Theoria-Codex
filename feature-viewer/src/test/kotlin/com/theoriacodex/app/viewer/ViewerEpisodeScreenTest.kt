@@ -22,6 +22,7 @@ import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.session
 import com.theoriacodex.app.viewer.state.ViewerAction
+import com.theoriacodex.domain.model.ViewerPlaybackMode
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
@@ -164,6 +165,21 @@ class ViewerEpisodeScreenTest {
         assertEquals(listOf("one.wav", "two.wav"), first.played.distinct())
         assertFalse("the next page started the player over instead of taking it on", first.startedOver)
         assertSame(first.player, player())
+    }
+
+    @Test fun `an episode set to play once stops at its end and never plays the next (ADR 0228)`() {
+        val owner = testViewerOwner()
+        val first = PlayerHistory(idleViewerPlayer())
+        owner.replaceSession(session("once", listOf(episode("one", seconds = 2), episode("two", seconds = 3))).copy(series = ViewerSeries.Watching()))
+        owner.onAction(ViewerAction.SetPlaybackMode(ViewerPlaybackMode.ONCE))
+        compose.setContent {
+            val uiState by owner.state.collectAsState()
+            MaterialTheme { ViewerScreen(uiState = uiState, chrome = owner.chrome.collectAsState(), host = ViewerScreenHost(onAction = owner::onAction)) }
+        }
+
+        compose.waitUntilSettled(10_000) { owner.state.value.controls.playback.completed }
+        assertEquals(0, owner.state.value.currentPageIndex)
+        assertEquals(listOf("one.wav"), first.played.distinct())
     }
 
     @Test fun `an episode that is not ready when the one before it ends still gets its page, which spins (ADR 0228)`() {
