@@ -10,6 +10,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.codex.ChosenCodex
 import com.theoriacodex.app.related.RelatedShelfBinding
@@ -31,6 +34,7 @@ import com.theoriacodex.app.triage.TriageCardSupport
 import com.theoriacodex.app.ui.components.FeedDurations
 import com.theoriacodex.app.ui.components.FeedPostActionSheet
 import com.theoriacodex.app.ui.components.ForgetRetainedFeedsEffect
+import com.theoriacodex.app.ui.components.windowIsSidewaysPhone
 import com.theoriacodex.domain.adapter.CreatorBrowsing
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -88,30 +92,23 @@ fun ForYouDeckScreen(
     TabBackHandler(enabled = onTrail) { owner.popTo(levels.lastIndex - 1) }
     ForYouPlayEffect(owner, callbacks.onPlayPost)
 
+    val sideways = windowIsSidewaysPhone() && !config.grid
+    val trailAndFailures = @Composable { ForYouTrailAndFailures(owner, state, trail, onTrail, sideways, config, callbacks) }
+
     ScrollChromeBox(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), enabled = config.grid) {
-        Column(Modifier.fillMaxSize()) {
-            Column(Modifier.hidesOnScroll()) {
-                ForYouBar(state, level, config, callbacks, onRefresh = owner::rebuild, onShowFilters = { showFilters = true })
-                AnimatedVisibility(onTrail, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                    val query = trail.query
-                    ForYouCrumbs(
-                        trail.crumbs, onCrumb = owner::popTo, saved = query != null && config.isSearchSaved(query),
-                        onSaveSearch = query?.let { { callbacks.onSaveSearch(it) } },
-                    )
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(CARD_SHARE).zIndex(1f)) {
+                if (!sideways) Column(Modifier.hidesOnScroll()) {
+                    ForYouBar(state, level, config, callbacks, onRefresh = owner::rebuild, onShowFilters = { showFilters = true })
+                    trailAndFailures()
                 }
-                if (!onTrail) {
-                    if (state.failures.isNotEmpty()) {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                            StatusRow(state.failures, onRetrySource = owner::retrySource, onOpenAccounts = callbacks.onOpenSourceAccounts)
-                        }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    key(level.id.takeIf { config.grid }, config.grid) {
+                        ForYouBody(owner, state, level, config, related, callbacks, sideways) { actionPost = it }
                     }
                 }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                key(level.id.takeIf { config.grid }, config.grid) {
-                    ForYouBody(owner, state, level, config, related, callbacks) { actionPost = it }
-                }
-            }
+            if (sideways) ForYouSideColumn(owner, state, level, config, callbacks, { showFilters = true }, Modifier.weight(1f - CARD_SHARE), trailAndFailures)
         }
     }
 
@@ -133,5 +130,48 @@ fun ForYouDeckScreen(
         )
     }
 }
+
+@Composable
+private fun ForYouSideColumn(
+    owner: ForYouDeckViewModel,
+    state: ForYouDeckUiState,
+    level: ForYouLevel,
+    config: ForYouScreenConfig,
+    callbacks: ForYouDeckCallbacks,
+    onShowFilters: () -> Unit,
+    modifier: Modifier,
+    trailAndFailures: @Composable () -> Unit,
+) = Column(modifier.fillMaxHeight().padding(end = 12.dp)) {
+    ForYouScopeChips(state, callbacks, Modifier.fillMaxWidth().padding(top = 8.dp))
+    trailAndFailures()
+    Box(Modifier.weight(1f).fillMaxWidth()) { ForYouCardDetails(owner, level, state.lanes, config.creatorBrowsing) }
+    ForYouDeckButtons(level, config, callbacks, onRefresh = owner::rebuild, onShowFilters)
+}
+
+@Composable
+private fun ForYouTrailAndFailures(
+    owner: ForYouDeckViewModel,
+    state: ForYouDeckUiState,
+    trail: ForYouTrail,
+    onTrail: Boolean,
+    sideways: Boolean,
+    config: ForYouScreenConfig,
+    callbacks: ForYouDeckCallbacks,
+) {
+    AnimatedVisibility(onTrail, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        val query = trail.query
+        ForYouCrumbs(
+            trail.crumbs, onCrumb = owner::popTo, saved = query != null && config.isSearchSaved(query),
+            onSaveSearch = query?.let { { callbacks.onSaveSearch(it) } },
+        )
+    }
+    if (!onTrail && state.failures.isNotEmpty()) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = if (sideways) 0.dp else 12.dp)) {
+            StatusRow(state.failures, onRetrySource = owner::retrySource, onOpenAccounts = callbacks.onOpenSourceAccounts)
+        }
+    }
+}
+
+private const val CARD_SHARE = 0.57f
 
 private data class ForYouTrail(val crumbs: List<ForYouCrumb>, val query: Query?)

@@ -36,6 +36,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -51,6 +52,7 @@ import com.theoriacodex.app.codex.SaveSuggestionsByPost
 import com.theoriacodex.app.codex.saveMenuTargets
 import com.theoriacodex.app.recommend.LocalTagAffinityInputs
 import com.theoriacodex.app.ui.components.ProvideFeedMotion
+import com.theoriacodex.app.search.CardMediaFrame
 import com.theoriacodex.app.search.previewAspectRatio
 import com.theoriacodex.app.ui.components.CollectTarget
 import com.theoriacodex.app.ui.components.CollectTargetVisual
@@ -74,6 +76,7 @@ internal fun TriageDeckArea(
     query: Query?,
     support: TriageCardSupport,
     callbacks: TriageDeckCallbacks,
+    wholePicture: Boolean,
     cardFooter: (@Composable (Post) -> Unit)?,
 ) {
     val post = checkNotNull(state.current)
@@ -92,8 +95,10 @@ internal fun TriageDeckArea(
     BoxWithConstraints(Modifier.fillMaxSize().testTag(TRIAGE_DECK_TAG)) {
         val density = LocalDensity.current
         val thresholds = with(density) { SwipeThresholds(minOf(maxWidth, maxHeight).toPx() * COMMIT_FRACTION, FLING_SPEED.toPx(), CUE_DISTANCE.toPx()) }
-        val ratioFloor = maxWidth / (maxHeight - CAPTION_ALLOWANCE - if (cardFooter != null) TRIAGE_CARD_FOOTER_HEIGHT else 0.dp)
-        val area = with(density) { Size(maxWidth.toPx(), maxHeight.toPx()) }
+        val captions = CAPTION_ALLOWANCE + if (cardFooter != null) TRIAGE_CARD_FOOTER_HEIGHT else 0.dp
+        val ratioFloor = if (wholePicture) null else maxWidth / (maxHeight - captions)
+        val windowWidth = LocalWindowInfo.current.containerSize.width.toFloat()
+        val area = with(density) { Size(if (wholePicture) windowWidth else maxWidth.toPx(), maxHeight.toPx()) }
         val release by rememberUpdatedState { velocity: Velocity? ->
             val released = ReleasedOn(saveState.armed?.payload, hideState.armed?.payload ?: targets.hide.firstOrNull()?.payload)
             drag.releaseIn(scope) {
@@ -170,7 +175,7 @@ internal fun TriageCards(
     drag: TriageDrag,
     support: TriageCardSupport,
     thresholds: SwipeThresholds,
-    ratioFloor: Float,
+    ratioFloor: Float?,
     footer: (@Composable (Post) -> Unit)? = null,
     onOpen: () -> Unit,
 ) {
@@ -183,7 +188,7 @@ private fun TriageCardStack(
     drag: TriageDrag,
     support: TriageCardSupport,
     thresholds: SwipeThresholds,
-    ratioFloor: Float,
+    ratioFloor: Float?,
     footer: (@Composable (Post) -> Unit)?,
     onOpen: () -> Unit,
 ) {
@@ -214,7 +219,7 @@ private fun TriageCardStack(
 private fun TriageCard(
     post: Post,
     support: TriageCardSupport,
-    ratioFloor: Float,
+    ratioFloor: Float?,
     footer: (@Composable (Post) -> Unit)?,
     onClick: () -> Unit,
     likeEnabled: Boolean,
@@ -231,9 +236,11 @@ private fun TriageCard(
             onClick = onClick,
             onLongPress = null,
             likeEnabled = likeEnabled,
-            mediaAspectRatio = max(previewAspectRatio(post), ratioFloor),
+            mediaAspectRatio = previewAspectRatio(post).let { ratio -> if (ratioFloor == null) ratio else max(ratio, ratioFloor) },
+            mediaFrame = if (ratioFloor == null) CardMediaFrame.Whole else CardMediaFrame.Filled,
             resolvePostById = support.resolvePostById,
             recoverPostMedia = support.recoverPostMedia,
+            modifier = if (ratioFloor == null) Modifier.weight(1f) else Modifier,
         )
         if (footer != null) {
             Box(Modifier.fillMaxWidth().height(TRIAGE_CARD_FOOTER_HEIGHT).testTag(TRIAGE_CARD_FOOTER_TAG)) { footer(post) }

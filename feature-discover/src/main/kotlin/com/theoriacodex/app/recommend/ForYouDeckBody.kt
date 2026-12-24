@@ -50,6 +50,7 @@ internal fun ForYouBody(
     config: ForYouScreenConfig,
     related: RelatedShelfBinding,
     callbacks: ForYouDeckCallbacks,
+    sideways: Boolean,
     onLongPress: (Post) -> Unit,
 ) {
     val feed by level.feed.collectAsStateWithLifecycle()
@@ -63,7 +64,7 @@ internal fun ForYouBody(
             FeedFailureTile(state.failure?.takeIf { level.fork == null } ?: LOAD_FAILED, onRetry = level::retryPage)
         }
         config.grid -> ForYouGrid(level, feed, config, related, callbacks, onLongPress, end, unexplainedFailure = state.failures.isEmpty())
-        else -> ForYouDeck(owner, level, feed, state.lanes, config, callbacks, end)
+        else -> ForYouDeck(owner, level, feed, state.lanes, config, callbacks, sideways, end)
     }
 }
 
@@ -78,6 +79,7 @@ private fun ForYouDeck(
     lanes: List<ForYouLaneChoice>,
     config: ForYouScreenConfig,
     callbacks: ForYouDeckCallbacks,
+    sideways: Boolean,
     end: @Composable () -> Unit,
 ) {
     val newCodex = LocalNewCodexOpener.current
@@ -93,13 +95,17 @@ private fun ForYouDeck(
     }
     val feedShare = remember(feed.posts) { feedTagShare(feed.posts) }
     val creatorBrowsing = config.creatorBrowsing
+    val footer: @Composable (Post) -> Unit = { post ->
+        ForYouCardFooter(level, rememberForYouPills(owner, level, post, feedShare, lanes, creatorBrowsing))
+    }
     TriageDeckScreen(
         deck = level.deck,
         query = level.query,
         support = config.support,
         callbacks = deckCallbacks,
         showTopBar = false,
-        cardFooter = { post -> ForYouCardFooter(owner, level, post, feedShare, lanes, creatorBrowsing) },
+        wholePicture = sideways,
+        cardFooter = footer.takeUnless { sideways },
         endContent = end,
         settledEffect = { ReportForYouDrawn() },
     )

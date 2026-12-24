@@ -3,6 +3,7 @@ package com.theoriacodex.app.search
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -26,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -97,6 +100,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+enum class CardMediaFrame { Filled, Whole, Bare }
+
+internal val LocalCardMediaScale = staticCompositionLocalOf { ContentScale.Crop }
+
 @Composable
 fun SearchResultCard(
     post: Post,
@@ -115,7 +122,7 @@ fun SearchResultCard(
     recoverPostMedia: (suspend (Post, ImageRef) -> Post?)? = null,
     refreshOnPreviewError: Boolean = false,
     playbackDiagnosticsEnabled: Boolean = false,
-    bareMedia: Boolean = false,
+    mediaFrame: CardMediaFrame = CardMediaFrame.Filled,
     onClick: (() -> Unit)?,
     onLongPress: (() -> Unit)? = null,
     onViewportChanged: (Boolean) -> Unit = {},
@@ -175,10 +182,10 @@ fun SearchResultCard(
             post, resolution, pixivUgoiraClient, playbackActive, visibility.visible, acquiredDurationMs, showSourceBadge, metadataLabel,
             viewedMediaNumber, showWatchHistory, mediaAspectRatio, showTitle, liked, isNew, onToggleLike, resolvePostById,
             recoverPostMedia, refreshOnPreviewError, playbackDiagnosticsEnabled, onAuthoritativeDurationKnown,
-            mediaGeometry, mediaTracking, autoplayProbe, bareMedia, videoActivation,
+            mediaGeometry, mediaTracking, autoplayProbe, mediaFrame, videoActivation,
         )
     }
-    if (bareMedia) Box(cardModifier) { content() } else ElevatedCard(cardModifier) { content() }
+    if (mediaFrame == CardMediaFrame.Bare) Box(cardModifier) { content() } else ElevatedCard(cardModifier) { content() }
 }
 
 private fun mediaVisibilityTracking(viewport: FeedViewport?, visibility: SearchCardVisibility): Modifier {
@@ -246,6 +253,7 @@ private fun rememberMediaVisibility(postId: PostId, hasFeedViewport: Boolean, on
 private class SearchCardMediaGeometry {
     var coordinates: LayoutCoordinates? = null
     var titleBelowMedia = false
+    var rounded = true
     private var cornersSize = IntSize.Zero
     private var cornersTitleBelowMedia = false
     private var cachedCorners: ViewerReturnCorners? = null
@@ -255,6 +263,7 @@ private class SearchCardMediaGeometry {
     fun visibleBoundsInWindow(): Rect? = coordinates?.takeIf { it.isAttached }?.boundsInWindow()
 
     fun corners(shape: Shape, layoutDirection: LayoutDirection, density: Density): ViewerReturnCorners {
+        if (!rounded) return ViewerReturnCorners()
         val size = coordinates?.size ?: IntSize.Zero
         val cached = cachedCorners
         if (cached != null && size == cornersSize && titleBelowMedia == cornersTitleBelowMedia) return cached
@@ -397,7 +406,7 @@ private fun SearchCardContent(
     mediaGeometry: SearchCardMediaGeometry,
     mediaTracking: Modifier,
     autoplayProbe: FeedAutoplayProbe?,
-    bareMedia: Boolean,
+    mediaFrame: CardMediaFrame,
     videoActivation: FeedVideoActivation,
 ) {
     val resolvedPost = resolution.resolvedPost
@@ -431,26 +440,43 @@ private fun SearchCardContent(
         imageDeliveryPlan, progress, decodeSize, effectivePost, playbackActive, resolution, recoverPostMedia,
     )
     CardVideoLookupEffect(effectivePost, videoRef, resolution, resolvePostById, playbackActive, videoActivation)
-    val titleBelowMedia = !bareMedia && showTitle && supportingContent.showTitleFooter
-    SideEffect { mediaGeometry.titleBelowMedia = titleBelowMedia }
-    Box(
-        modifier = Modifier
-            .testTag(searchMediaTestTag(post.id))
-            .then(if (bareMedia) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(ratio))
-            .then(mediaTracking),
-    ) {
+    val titleBelowMedia = mediaFrame == CardMediaFrame.Filled && showTitle && supportingContent.showTitleFooter
+    SideEffect {
+        mediaGeometry.titleBelowMedia = titleBelowMedia
+        mediaGeometry.rounded = mediaFrame != CardMediaFrame.Whole
+    }
+    SearchCardFrame(mediaFrame, ratio, sized = knownAspectRatio(post) != null, Modifier.testTag(searchMediaTestTag(post.id)).then(mediaTracking), {
         SearchCardMedia(
             effectivePost, watch.watchedPost, pixivUgoiraClient, title ?: effectivePost.id.sourcePostId, playbackActive,
             mediaVisible, videoRef, imageModel, imageDeliveryPlan.candidates.lastIndex, previewCandidate, progress, resolution,
             resolvePostById, recoverPostMedia, refreshOnPreviewError, playbackDiagnosticsEnabled, onAuthoritativeDurationKnown,
             autoplayProbe, videoActivation,
         )
-        if (!bareMedia) SearchCardBadges(
+    }) {
+        if (mediaFrame != CardMediaFrame.Bare) SearchCardBadges(
             effectivePost, watch.viewedMediaNumber, watch.watchedDescription, liked, onToggleLike, metadataLabel, showSourceBadge,
             supportingContent.showPreviewContext, animatedDurationLabel(effectivePost, acquiredDurationMs), isNew,
         )
     }
     if (titleBelowMedia) SearchCardTitle(requireNotNull(title))
+}
+
+@Composable
+private fun SearchCardFrame(
+    frame: CardMediaFrame,
+    ratio: Float,
+    sized: Boolean,
+    placed: Modifier,
+    media: @Composable () -> Unit,
+    badges: @Composable BoxScope.() -> Unit,
+) {
+    val whole = frame == CardMediaFrame.Whole
+    Box(if (frame == CardMediaFrame.Filled) Modifier.fillMaxWidth().aspectRatio(ratio) else Modifier.fillMaxSize()) {
+        Box((if (whole && sized) Modifier.align(Alignment.Center).aspectRatio(ratio) else Modifier.fillMaxSize()).then(placed)) {
+            CompositionLocalProvider(LocalCardMediaScale provides if (whole) ContentScale.Fit else ContentScale.Crop, content = media)
+        }
+        badges()
+    }
 }
 
 @Composable
@@ -629,7 +655,7 @@ private fun SearchCardMedia(
             events = remember(onAuthoritativeDurationKnown) { ViewerRendererEvents.feedCard(onAuthoritativeDurationKnown) },
             modifier = Modifier.fillMaxSize(),
             contentDescription = description,
-            contentScale = ContentScale.Crop,
+            contentScale = LocalCardMediaScale.current,
             sizeBucket = UgoiraSizeBucket.CARD,
             loadingPreview = { SearchCardAnimationPoster(imageModel, description, progress, lastCandidateIndex) },
         )
@@ -660,7 +686,7 @@ private fun SearchCardMedia(
             FeedAsyncImage(
                 model = imageModel,
                 contentDescription = description,
-                contentScale = ContentScale.Crop,
+                contentScale = LocalCardMediaScale.current,
                 modifier = Modifier.fillMaxSize(),
                 isActive = playbackActive,
                 onSuccess = { result -> progress.onImageShown(result, previewCandidate?.activation) },
@@ -732,7 +758,7 @@ private fun SearchCardAnimationPoster(
     FeedAsyncImage(
         model = imageModel,
         contentDescription = description,
-        contentScale = ContentScale.Crop,
+        contentScale = LocalCardMediaScale.current,
         modifier = Modifier.fillMaxSize(),
         isActive = false,
         onError = { if (progress.displayedIndex < lastCandidateIndex) progress.displayedIndex += 1 },
@@ -804,9 +830,11 @@ internal fun resolveCardVideoRef(post: Post): ImageRef? {
     return postPlaybackMediaCandidate(post)?.ref
 }
 
-fun previewAspectRatio(post: Post): Float {
-    val width = post.width ?: return 1f
-    val height = post.height ?: return 1f
-    if (width <= 0 || height <= 0) return 1f
+fun previewAspectRatio(post: Post): Float = knownAspectRatio(post) ?: 1f
+
+private fun knownAspectRatio(post: Post): Float? {
+    val width = post.width ?: return null
+    val height = post.height ?: return null
+    if (width <= 0 || height <= 0) return null
     return width.toFloat() / height.toFloat()
 }
