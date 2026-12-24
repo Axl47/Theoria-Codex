@@ -84,7 +84,7 @@ class ViewerEpisodeControlsTest {
 
     @Test fun `subtitles turn off and on through the single-choice subtitle sheet`() {
         val state = episodeState()
-        val tracks = PlaybackTracks(subtitles = listOf(PlaybackTrack("0:1/0", "English", selected = true), PlaybackTrack("0:2/0", "Signs", selected = false)))
+        val tracks = PlaybackTracks(subtitles = listOf(PlaybackTrack("English", selected = true), PlaybackTrack("Signs", selected = false)))
         setControls(state, tracks)
         compose.onNodeWithTag(VIEWER_EPISODE_SUBTITLES_TAG).assert(stateDescription("English"))
         compose.onNodeWithContentDescription("Subtitles").performClick()
@@ -98,11 +98,11 @@ class ViewerEpisodeControlsTest {
 
     @Test fun `the subtitle sheet offers size and delay only while a track is on, and opens their panel (ADR 0224)`() {
         val state = episodeState()
-        val tracks = mutableStateOf(PlaybackTracks(subtitles = listOf(PlaybackTrack("0:1/0", "English", selected = false))))
+        val tracks = mutableStateOf(PlaybackTracks(subtitles = listOf(PlaybackTrack("English", selected = false))))
         setControls(state) { tracks.value }
         compose.onNodeWithContentDescription("Subtitles").performClick()
         compose.onNodeWithTag(VIEWER_SUBTITLE_TUNING_ROW_TAG).assertDoesNotExist()
-        tracks.value = PlaybackTracks(subtitles = listOf(PlaybackTrack("0:1/0", "English", selected = true)))
+        tracks.value = PlaybackTracks(subtitles = listOf(PlaybackTrack("English", selected = true)))
         compose.onNodeWithText("Size and delay").performClick()
         awaitState { state.value.controls.panel == ViewerPanel.SUBTITLE_TUNING }
     }
@@ -190,10 +190,10 @@ class ViewerEpisodeControlsTest {
 
     @Test fun `audio is offered only with more than one track`() {
         val state = episodeState()
-        val tracks = mutableStateOf(PlaybackTracks(audio = listOf(PlaybackTrack("1:0/0", "Japanese", selected = true))))
+        val tracks = mutableStateOf(PlaybackTracks(audio = listOf(PlaybackTrack("Japanese", selected = true))))
         setControls(state) { tracks.value }
         compose.onNodeWithTag(VIEWER_EPISODE_AUDIO_TAG).assertDoesNotExist()
-        tracks.value = PlaybackTracks(audio = tracks.value.audio + PlaybackTrack("2:0/0", "English", selected = false))
+        tracks.value = PlaybackTracks(audio = tracks.value.audio + PlaybackTrack("English", selected = false))
         compose.onNodeWithContentDescription("Audio").performClick()
         compose.onNodeWithTag("$VIEWER_EPISODE_AUDIO_TAG:English").performClick()
         awaitState { state.value.controls.episode.audioLabel == "English" }

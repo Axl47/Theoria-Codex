@@ -6,7 +6,6 @@ import com.theoriacodex.domain.model.sniffedSubtitleMimeType
 import com.theoriacodex.domain.model.subtitleMimeType
 import android.content.Context
 import android.net.Uri
-import android.util.Pair
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -35,10 +34,7 @@ import androidx.media3.effect.TextureOverlay
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.ClippingMediaSource
 import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import androidx.media3.exoplayer.trackselection.ExoTrackSelection
-import androidx.media3.exoplayer.trackselection.MappingTrackSelector.MappedTrackInfo
 import androidx.media3.exoplayer.trackselection.TrackSelector
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.text.CuesWithTiming
@@ -100,7 +96,7 @@ suspend fun exportEpisodeClip(
         MediaItem.ClippingConfiguration.Builder().setStartPositionMs(range.startMs).setEndPositionMs(range.endMs).build(),
     ).build()
     val assets = DefaultAssetLoaderFactory(context, DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT,
-        ClippingSourceFactory(bound.mediaSourceFactory), DataSourceBitmapLoader.Builder(context).build(), clipTrackSelector(forceSeparateAudio = chosenAudio != null, tracks.streamAudioLabel))
+        ClippingSourceFactory(bound.mediaSourceFactory), DataSourceBitmapLoader.Builder(context).build(), clipTrackSelector(tracks.streamAudioLabel))
     output.parentFile?.mkdirs()
     val thread = HandlerThread("EpisodeClipExport").apply { start() }
     try {
@@ -120,36 +116,16 @@ suspend fun exportEpisodeClip(
     return EpisodeClipResult(subtitlesBurned = cues != null)
 }
 
-private fun clipTrackSelector(forceSeparateAudio: Boolean, streamAudioLabel: String?) = TrackSelector.Factory { context ->
-    val parameters = DefaultTrackSelector.Parameters.Builder()
-        .setMinVideoSize(0, EPISODE_CLIP_SHORT_SIDE_PX)
-        .setForceLowestBitrate(true)
-        .setConstrainAudioChannelCountToDeviceCapabilities(false)
-        .apply { streamAudioLabel?.let { setPreferredAudioLabels(it) } }
-        .build()
-    if (forceSeparateAudio) SeparateAudioTrackSelector(context, parameters) else DefaultTrackSelector(context, parameters)
-}
-
-private class SeparateAudioTrackSelector(context: Context, parameters: DefaultTrackSelector.Parameters) :
-    DefaultTrackSelector(context, parameters) {
-    override fun selectAudioTrack(
-        mappedTrackInfo: MappedTrackInfo,
-        rendererFormatSupports: Array<Array<IntArray>>,
-        rendererMixedMimeTypeAdaptationSupports: IntArray,
-        params: DefaultTrackSelector.Parameters,
-    ): Pair<ExoTrackSelection.Definition, Int>? {
-        for (renderer in 0 until mappedTrackInfo.rendererCount) {
-            if (mappedTrackInfo.getRendererType(renderer) != C.TRACK_TYPE_AUDIO) continue
-            val groups = mappedTrackInfo.getTrackGroups(renderer)
-            for (group in 0 until groups.length) {
-                if (!groups[group].id.startsWith(SEPARATE_AUDIO_GROUP_PREFIX)) continue
-                val track = (0 until groups[group].length).firstOrNull { track ->
-                    RendererCapabilities.getFormatSupport(rendererFormatSupports[renderer][group][track]) == C.FORMAT_HANDLED
-                } ?: continue
-                return Pair(ExoTrackSelection.Definition(groups[group], track), renderer)
-            }
-        }
-        return super.selectAudioTrack(mappedTrackInfo, rendererFormatSupports, rendererMixedMimeTypeAdaptationSupports, params)
+internal fun clipTrackSelector(streamAudioLabel: String?) = TrackSelector.Factory { context ->
+    PlaybackTrackSelector(context).apply {
+        setParameters(
+            DefaultTrackSelector.Parameters.Builder()
+                .setMinVideoSize(0, EPISODE_CLIP_SHORT_SIDE_PX)
+                .setForceLowestBitrate(true)
+                .setConstrainAudioChannelCountToDeviceCapabilities(false)
+                .build(),
+        )
+        choice = PlaybackTrackChoice(audioLabel = streamAudioLabel)
     }
 }
 
@@ -303,7 +279,6 @@ internal fun List<CuesWithTiming>.activeAt(sourceUs: Long): List<CuesWithTiming>
 
 private val CuesWithTiming.activeUntilUs: Long get() = if (durationUs == C.TIME_UNSET) Long.MAX_VALUE else startTimeUs + durationUs
 
-private const val SEPARATE_AUDIO_GROUP_PREFIX = "1:"
 private const val EPISODE_CLIP_SHORT_SIDE_PX = 540
 private const val EPISODE_CLIP_VIDEO_BITRATE = 1_100_000
 private const val EPISODE_CLIP_AUDIO_BITRATE = 128_000

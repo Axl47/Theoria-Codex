@@ -29,8 +29,7 @@ item's tag, not in its `Format`, and they cannot express the locale default.
 - The Viewer's subtitle choice is the selector's own type (`PlaybackTrackChoice.Subtitle`: Default, Off, Labelled), so
   `ViewerActiveTracks` only passes `ViewerEpisodeChoice` to the followed `ExoPlayer` (`chooseTracks`); a new choice
   invalidates the selection. It passes it again on every tracks change, which restores it on a player the pool
-  cleared and handed back to the same page. Pool release clears it. Overrides set through
-  `selectSubtitle`/`selectAudio` still win.
+  cleared and handed back to the same page. Pool release clears it.
 
 ## Consequences
 
@@ -43,7 +42,7 @@ would let the forwarding selector go.
 ## Applies to
 
 - `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PlaybackTrackChoice.kt`: `PlaybackTrackChoice`, `chooseTracks`, `PlaybackTrackSelector`, `ChoosingTrackSelector`, `subtitleIndex`, `audioIndex`, `defaultSubtitleIndex`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PlaybackTracks.kt`: `trackLabel`, `uniqueTrackLabels`, `clearTrackChoices`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/PlaybackTracks.kt`: `trackLabel`, `uniqueTrackLabels`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerEpisodeControls.kt`: `ViewerActiveTracks`
 
 ## Guarded by

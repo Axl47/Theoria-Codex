@@ -43,8 +43,9 @@ process, so an encode that only lives in the app's scope stalls once the user le
   1.1 Mbit/s with AAC at 128 kbit/s. The result goes through `AnimationExportDestination` into Movies, and Share
   in the download log or the "Clip saved" notification sends it.
 - Tracks travel by their position among the stream's sideloaded tracks (`PlaybackTrack.sideloadIndex`), not by
-  their on-screen labels, which the player makes unique ("English (2)"). An audio track inside the stream is only
-  a preferred label. When the job refreshes links, the chosen tracks are found again in the new stream by label and
+  their on-screen labels, which the player makes unique ("English (2)"). An audio track inside the stream
+  travels by that label, and the export finds it with the player's own `PlaybackTrackSelector`, so a track without a
+  name, or one of two with the same name, is found too (ADR 0343). When the job refreshes links, the chosen tracks are found again in the new stream by label and
   repeat count; a track that is gone, or whose label now repeats a different number of times, is dropped, so the
   clip never silently uses a different one.
 - Subtitles: the selected sideloaded track is parsed and drawn per frame by a `SubtitleView` styled
@@ -61,14 +62,15 @@ process, so an encode that only lives in the app's scope stalls once the user le
 
 ## Consequences
 
-Known limits: subtitles carried inside the stream are not burned; an in-stream audio choice is only a preference;
+Known limits: subtitles carried inside the stream are not burned; an in-stream audio track the stream no longer has gives way to its
+default one;
 sources below 540 px are upscaled; the strip recentres after a handle is released rather than scrolling while it
 is held; and a handle drag shows no frame preview. Encode time on a phone is unmeasured until a phone build.
 
 ## Applies to
 
 - `app-logic/src/main/kotlin/com/theoriacodex/app/viewer/EpisodeClipRange.kt`: `EpisodeClipRange`, `initialEpisodeClip`, `episodeClipWindow`
-- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/EpisodeClipExport.kt`: `exportEpisodeClip`, `SubtitleBurnIn`, `ClippingSourceFactory`
+- `media-kit/src/main/kotlin/com/theoriacodex/app/viewer/EpisodeClipExport.kt`: `exportEpisodeClip`, `clipTrackSelector`, `SubtitleBurnIn`, `ClippingSourceFactory`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/PostDownloadQueue.kt`: `EpisodeClipRequest`, `PreparedPostDownload.Encode`, `ENCODING`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/PostDownloadJobStore.kt`: `clipStartMs`, `clipEndMs`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/PostDownloads.kt`: `submitClip`, `prepareClip`
@@ -81,6 +83,7 @@ is held; and a handle drag shows no frame preview. Encode time on a phone is unm
 
 ## Guarded by
 
+- `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/EpisodeClipTrackSelectorTest.kt`: `a clip keeps the audio that was playing, whatever name the Viewer gave it (ADR 0223)`
 - `media-kit/src/androidTest/kotlin/com/theoriacodex/app/viewer/EpisodeClipExportDeviceTest.kt`: `aClipOfAnEncryptedHlsEpisodeKeepsOnlyItsRangeAndBurnsInTheCueShownThen_adr_0223`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/media/PostDownloadQueueTest.kt`: `clips encode one at a time with progress and end saved with their note (ADR 0223)`, `a failed clip shows its own message and reaches diagnostics with the encoder's error (ADR 0223)`, `cancelling a clip mid-encode ends it cancelled, and an interrupted clip is never retried (ADR 0223)`
 - `media-kit/src/test/kotlin/com/theoriacodex/app/viewer/EpisodeClipFailureTest.kt`: `a failed export keeps Media3's error behind the message the user sees (ADR 0223)`

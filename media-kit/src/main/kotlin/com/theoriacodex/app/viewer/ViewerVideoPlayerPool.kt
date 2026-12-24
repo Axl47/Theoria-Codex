@@ -79,7 +79,7 @@ class ViewerVideoPlayerPool(
 
     private fun resetForNextUse(player: ExoPlayer) {
         player.setScrubbingModeEnabled(false)
-        player.clearTrackChoices()
+        player.chooseTracks(null)
         player.setSubtitleDelay(0L)
     }
 

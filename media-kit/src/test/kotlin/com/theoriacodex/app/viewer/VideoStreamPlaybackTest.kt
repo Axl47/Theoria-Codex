@@ -128,7 +128,7 @@ class VideoStreamPlaybackTest {
         )
         val player = lease.player
         until { player.playbackTracks().subtitles.isNotEmpty() && "/hls/audio0.ts" in server.paths() && "/hls/video0.ts" in server.paths() }
-        player.selectSubtitle(player.playbackTracks().subtitles.single().id)
+        player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("English")))
         until { "/subtitles/en.vtt" in server.paths() }
 
         assertNull(player.playerError)
@@ -154,7 +154,7 @@ class VideoStreamPlaybackTest {
         pool.recycle(post)
     }
 
-    @Test fun `separate audio is merged with its labels, the first plays, and another can be chosen by a lasting id`() {
+    @Test fun `separate audio is merged with its labels, the first plays, and another can be chosen`() {
         val lease = pool.acquire(
             VideoPlaybackRequest(
                 "${server.base}/main.wav", STREAM_FIXTURE_HEADERS, cache = false,
@@ -166,24 +166,12 @@ class VideoStreamPlaybackTest {
         val tracks = player.playbackTracks().audio
 
         assertEquals(listOf("Track 1", "Japanese", "English"), tracks.map { it.label })
-        player.selectAudio(tracks.single { it.label == "English" }.id)
-        until { player.playbackTracks().audio.single { it.selected }.label == "English" }
-        assertEquals(tracks.map { it.id }, player.playbackTracks().audio.map { it.id })
-        player.selectAudio("gone/0")
+        player.chooseTracks(PlaybackTrackChoice(audioLabel = "English"))
         until { player.playbackTracks().audio.single { it.selected }.label == "English" }
         pool.recycle(lease)
     }
 
-    @Test fun `an id without a track index chooses nothing, though it names a track group`() {
-        val lease = pool.acquire(VideoPlaybackRequest("${server.base}/main.wav", STREAM_FIXTURE_HEADERS, cache = false))
-        until { lease.player.playbackState == Player.STATE_READY }
-        lease.player.selectAudio("0")
-
-        assertTrue(lease.player.trackSelectionParameters.overrides.isEmpty())
-        pool.recycle(lease)
-    }
-
-    @Test fun `subtitles stay off and unloaded until chosen, a stale id changes nothing, and null turns them off`() {
+    @Test fun `subtitles stay off and unloaded until chosen, and turn off again`() {
         val cues = mutableListOf<String>()
         val lease = pool.acquire(
             VideoPlaybackRequest(
@@ -196,7 +184,7 @@ class VideoStreamPlaybackTest {
 
         assertEquals(listOf("English" to false, "Signs" to false), player.playbackTracks().subtitles.map { it.label to it.selected })
         assertTrue(server.paths().none { it.startsWith("/subtitles/") })
-        player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "Signs" }.id)
+        player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("Signs")))
         until { player.playbackTracks().subtitles.single { it.label == "Signs" }.selected }
         player.addListener(object : Player.Listener {
             override fun onCues(cueGroup: CueGroup) { cueGroup.cues.mapNotNullTo(cues) { it.text?.toString() } }
@@ -207,9 +195,7 @@ class VideoStreamPlaybackTest {
         until { player.playbackTracks().subtitles.none { it.selected } }
         player.endScrub()
         until { player.playbackTracks().subtitles.single { it.label == "Signs" }.selected }
-        player.selectSubtitle("gone/0")
-        assertTrue(player.playbackTracks().subtitles.single { it.label == "Signs" }.selected)
-        player.selectSubtitle(null)
+        player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Off))
         until { player.playbackTracks().subtitles.none { it.selected } }
         assertTrue(server.paths().none { it == "/subtitles/en.vtt" })
         pool.recycle(lease)
@@ -224,10 +210,10 @@ class VideoStreamPlaybackTest {
         )
         val player = lease.player
         until { player.playbackTracks().subtitles.size == 2 }
-        player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "Dead" }.id)
+        player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("Dead")))
         player.play()
         until { "/subtitles/missing.vtt" in server.paths() && player.currentPosition > 300L }
-        player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "Page" }.id)
+        player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("Page")))
         until { "/subtitles/page" in server.paths() && player.currentPosition > 900L }
 
         assertNull(player.playerError)

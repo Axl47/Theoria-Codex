@@ -12,6 +12,7 @@ import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,13 +58,13 @@ class ViewerVideoPlayerPoolTest {
         val pool = VideoPlaybackInfrastructure(RuntimeEnvironment.getApplication()).viewerVideoPlayerPool
         val post = pool.acquire(VideoPlaybackRequest("/post.mp4", emptyMap()))
         assertEquals(Player.REPEAT_MODE_ONE, post.player.repeatMode)
-        post.player.selectSubtitle(null)
+        post.player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Off))
         pool.recycle(post)
 
         val episode = pool.acquire(VideoPlaybackRequest("/episode.mp4", emptyMap()), loop = false)
         assertSame(post.player, episode.player)
         assertEquals(Player.REPEAT_MODE_OFF, episode.player.repeatMode)
-        assertFalse(C.TRACK_TYPE_TEXT in episode.player.trackSelectionParameters.disabledTrackTypes)
+        assertNull((episode.player.trackSelector as PlaybackTrackSelector).choice)
     }
 
     @Test

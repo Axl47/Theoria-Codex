@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- A clip you save keeps the audio language that was playing. When a file does not name its tracks, or gives two the same name, the clip could carry another one.
 - The next episode follows the previous one with almost no pause.
 - Going back to an episode you left partway no longer flashes its picture stretched over the whole screen, or its subtitles much too large, before it plays.
 - With the controls locked, tapping the screen no longer puts the Unlock button on top of the subtitles. They move up, as they do for the controls.
