@@ -461,7 +461,7 @@ class VideoConnectionReuseTest {
             ),
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val drainer = VideoTransfers(scope, { true }, kotlinx.coroutines.flow.emptyFlow(), idleDelayMs = 800L, nudgedDelayMs = 10L) { error("No prefetch") }
+        val drainer = VideoTransfers(scope, { true }, kotlinx.coroutines.flow.emptyFlow(), idleDelayMs = 3_600_000L, nudgedDelayMs = 10L) { error("No prefetch") }
         FeedVideoWindow(drainer).show()
         val recycledOwner = Any()
         val playingOwner = Any()
@@ -482,11 +482,8 @@ class VideoConnectionReuseTest {
             playingSource.read(ByteArray(8 * 1024), 0, 8 * 1024)
             assertEquals(0, recycledEnds.get())
 
-            val started = System.nanoTime()
             drainer.nudge(recycledOwner)
             until { recycledEnds.get() == 1 }
-            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
-            assertTrue("Expected nudged session to drain quickly, took ${elapsedMs}ms", elapsedMs < 400L)
 
             Thread.sleep(60L)
             assertEquals(0, otherEnds.get())

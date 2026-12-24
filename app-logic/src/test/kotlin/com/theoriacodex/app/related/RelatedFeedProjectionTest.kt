@@ -38,6 +38,17 @@ class RelatedFeedProjectionTest {
     }
 
     @Test
+    fun `the top of the grid is the top of the feed even when its first posts are hidden (ADR 0081)`() {
+        val posts = listOf(post("0"), post("1"), post("2"), post("3"))
+        val projection = buildRelatedFeedProjection(posts, posts.drop(2), RelatedPostsUiState.Idle)
+
+        assertEquals(CanonicalFeedPosition(0, 0), projection.canonicalPositionForGridIndex(0, 0))
+        assertEquals(CanonicalFeedPosition(2, 30), projection.canonicalPositionForGridIndex(0, 30))
+        assertEquals(CanonicalFeedPosition(3, 0), projection.canonicalPositionForGridIndex(1, 0))
+        assertEquals(0, projection.gridIndexForCanonicalIndex(0))
+    }
+
+    @Test
     fun `a late arrival below its neighbours does not pull the shelf away from its seed (ADR 0077)`() {
         val posts = listOf(post("0"), post("1"), post("2"), post("3"), post("4"))
         val related = RelatedPostsUiState.Idle.begin(posts[1], 1, 1)

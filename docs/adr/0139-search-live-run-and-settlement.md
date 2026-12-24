@@ -19,6 +19,7 @@ Search has no Search button: results follow the query as tags, sources and filte
 - The running search's partial results are kept only for recording: if the search settled on partial results and is cancelled before its final answer, `superseded` records them because they are what the user took. Recording runs under `NonCancellable`, so it finishes even if the user leaves Search.
 - A typed number that would be the draft's only tag is an nhentai gallery ID: it opens the Viewer (`directNhentaiGalleryEffect`, reusing a result already on screen) and the draft stays as it was; a number not yet added is added first by `applyDraft`.
 - `SearchViewModel` is the one boundary that schedules route work, publishes render state, persists compact reconstruction input and emits one-shot effects; the coordinator stays the provider/domain engine and the application container may create but not retain it. `SearchSavedQueryCodec` stores one compact string in `SavedStateHandle`; a string in another shape decodes to nothing.
+- Every Search screen saves its draft, its applied search and the sources of both in its saved state (`BranchSearchPersistence`); Home adds its stored search on top (`HomeSearchPersistence`). After process death Home takes the applied search from saved state only when it is a temporary source pick, which is never stored, so it comes back then but not on a normal launch. Any other search comes from the store, which can be newer: a search may finish after Android last saved the screen. For the same reason a stored search equal to the saved draft wins over a saved temporary pick: it is that draft's search, finished later.
 - `SearchChromeState` keeps the composer and the tucked-away search bar across recreation and the Viewer round trip, so returning does not push the results down; the filter and side sheets do not survive.
 - The source-mix write comes back through `SearchViewModel.synchronizeEnvironment`, which reruns the search on screen under the live-query pause.
 
@@ -34,11 +35,12 @@ Edits are cheap and results stay current without a button, at the cost of a dela
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchRequestRunner.kt`: `SearchAcceptance`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchDirectGallery.kt`: `directNhentaiGalleryEffect`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSavedState.kt`: `SearchSavedQueryCodec`
+- `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchPersistence.kt`: `BranchSearchPersistence`, `HomeSearchPersistence`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchScreen.kt`: `SearchChromeState`
 - `feature-search/src/main/kotlin/com/theoriacodex/app/search/SearchSourceMix.kt`: `SearchSourceMix`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaHomeDestinations.kt`: `SearchOwnerForTagEdits`
 
 ## Guarded by
 
-- `feature-search/src/test/kotlin/com/theoriacodex/app/search/BranchSearchRestorationViewModelTest.kt`: `tags picked before Search is restored join the saved search and the draft not yet searched (ADR 0139)`, `a tag staged before Search is restored keeps the draft not yet searched and waits for Search (ADR 0139)`, `every tag picked while a cold start restores Search joins the saved search (ADR 0139)`
+- `feature-search/src/test/kotlin/com/theoriacodex/app/search/BranchSearchRestorationViewModelTest.kt`: `tags picked before Search is restored join the saved search and the draft not yet searched (ADR 0139)`, `a tag staged before Search is restored keeps the draft not yet searched and waits for Search (ADR 0139)`, `every tag picked while a cold start restores Search joins the saved search (ADR 0139)`, `Home brings back a search of several sources after process death, and a normal launch does not (ADR 0139)`, `Home keeps the newer one-source search that finished after its screen was last saved (ADR 0139)`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/EarlyTagEditJourneyTest.kt`: `aTagPickedInForYouAfterAColdStartLightsUpAndJoinsTheLastSearch_adr_0139`
