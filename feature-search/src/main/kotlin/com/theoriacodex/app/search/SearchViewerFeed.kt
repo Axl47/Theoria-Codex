@@ -4,7 +4,6 @@ import com.theoriacodex.app.related.RelatedPostsDiagnostics
 import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.related.RelatedPostsRouteController
 import com.theoriacodex.app.related.ViewerFeedSnapshot
-import com.theoriacodex.app.related.promoteRelatedPost
 import com.theoriacodex.app.related.retainedLikedPostIds
 import com.theoriacodex.app.search.state.SearchRequestKind
 import com.theoriacodex.app.search.state.SearchUiState
@@ -25,11 +24,7 @@ internal fun searchRelatedPosts(
         val current = mutableState.value
         mutableState.value = current.copy(
             content = current.content.copy(
-                results = promoteRelatedPost(
-                    current.content.results,
-                    post,
-                    insertionIndex,
-                ),
+                cards = current.content.cards.inserting(post, insertionIndex),
                 displayVersion = current.content.displayVersion + 1,
             ),
         )
@@ -39,6 +34,7 @@ internal fun searchRelatedPosts(
         mutableState.value = mutableState.value.copy(relatedPosts = related)
     },
     onClear = { state, reason -> relatedDiagnostics.record("clear: $reason", state) },
+    copies = { mutableState.value.content.cards.copies },
 )
 
 internal fun SearchUiState.viewerFeed() = ViewerFeedSnapshot(
@@ -49,5 +45,6 @@ internal fun SearchUiState.viewerFeed() = ViewerFeedSnapshot(
     pageFailed = !loadingMore && content.error?.requestKind == SearchRequestKind.PAGE,
     retainedLikedPostIds = relatedPosts.retainedLikedPostIds,
     relatedPosts = relatedPosts,
-    copies = content.copies,
+    folded = content.cards.folded,
+    copies = content.cards.copies,
 )

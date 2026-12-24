@@ -30,6 +30,9 @@
 - When the lanes left after a snooze run out of posts, For You goes on with other interests instead of ending.
 ### Fixed
 
+- Animated only, the length filter and the other feed filters no longer hide a picture when the copy on its card doesn't match but another copy does. The matching copy takes the card's place, in Search, creator pages, the live Codices, the Viewer and Swipe.
+- Following a creator no longer marks posts New that their page already showed as copies on one card.
+- A related post that is the same picture as one already in the feed no longer appears as a second card.
 - A tall page in the vertical reader stays sharp when its post refreshes while you read it.
 - Very tall pages above the one you are reading no longer shift the page as they load.
 - Tapping a tab just as another screen slides in over it now takes you to that tab. The tap used to be ignored.

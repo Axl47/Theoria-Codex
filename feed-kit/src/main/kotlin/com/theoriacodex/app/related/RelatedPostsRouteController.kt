@@ -3,6 +3,7 @@ package com.theoriacodex.app.related
 import com.theoriacodex.domain.coroutines.runCatchingUnlessCallerCancelled
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.withCopies
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -19,6 +20,7 @@ class RelatedPostsRouteController(
     private val updateState: (RelatedPostsUiState) -> Unit,
     private val requestTimeoutMs: Long = DEFAULT_RELATED_POSTS_TIMEOUT_MS,
     private val onClear: (RelatedPostsUiState, String) -> Unit = { _, _ -> },
+    private val copies: () -> Map<PostId, Set<PostId>> = { emptyMap() },
 ) {
     init {
         require(requestTimeoutMs > 0L) { "Related-post timeout must be positive" }
@@ -44,17 +46,20 @@ class RelatedPostsRouteController(
         if (!loader.supports(post.id.source)) return
         val current = currentState()
         val posts = canonicalPosts()
-        val canonicalIndex = posts.indexOfFirst { candidate -> candidate.id == post.id }
+        val onShelf = current.availablePages.any { page -> page.posts.any { candidate -> candidate.id == post.id } }
+        val group = if (onShelf) setOf(post.id) else setOf(post.id).withCopies(copies())
+        val canonicalIndex = posts.indexOfFirst { candidate -> candidate.id in group }
         if (canonicalIndex >= 0) {
-            launch(post, canonicalIndex)
+            launch(post, canonicalIndex, ancestorSeedPostIds = group - post.id)
             return
         }
-        if (current.availablePages.none { page -> page.posts.any { candidate -> candidate.id == post.id } }) return
+        if (!onShelf) return
 
-        val insertionIndex = (current.requestOrNull?.anchorCanonicalIndex ?: return) + 1
+        val anchor = current.requestOrNull?.anchorCanonicalIndex ?: return
         val retainedPages = current.withoutPost(post.id).availablePages
-        promotePost(post, insertionIndex)
-        launch(post, insertionIndex, retainedPages, current.retainedLikedPostIds)
+        promotePost(post, anchor + 1)
+        val joined = copies()[post.id].orEmpty()
+        launch(post, if (joined.isEmpty()) anchor + 1 else anchor, retainedPages, joined + current.retainedLikedPostIds)
     }
 
     fun retry() {
@@ -102,7 +107,7 @@ class RelatedPostsRouteController(
                     currentState().complete(
                         request = loading.request,
                         incoming = incoming,
-                        canonicalPostIds = canonicalPosts().mapTo(mutableSetOf(), Post::id),
+                        canonicalPostIds = canonicalPosts().mapTo(mutableSetOf(), Post::id).withCopies(copies()),
                     )
                 )
             }.onFailure { error ->
