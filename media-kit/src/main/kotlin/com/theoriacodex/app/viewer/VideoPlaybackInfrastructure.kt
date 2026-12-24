@@ -166,6 +166,8 @@ class VideoPlaybackInfrastructure(
         local = DefaultDataSource.Factory(appContext),
         cache = cache,
     )
+    val feedLoaded = feedLoaded(feedLoad.idle, MediaAdmission.shared)
+
     init {
         FeedVideoLookahead(transfers, MediaAdmission.shared, feedLoad.idle)
     }

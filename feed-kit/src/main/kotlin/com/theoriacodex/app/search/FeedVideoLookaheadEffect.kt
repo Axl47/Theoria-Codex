@@ -19,7 +19,7 @@ internal fun FeedLookaheadWindows(
     entries: List<Post?>,
     gridState: LazyStaggeredGridState,
     shown: Boolean = feedShown(),
-    onWindow: (List<VideoPlaybackRequest>?) -> Unit,
+    onWindow: (List<Post>?) -> Unit,
 ) {
     val currentEntries by rememberUpdatedState(entries)
     val publish by rememberUpdatedState(onWindow)
@@ -41,9 +41,9 @@ internal fun FeedLookaheadWindows(
         }
             .map { view -> view.copy(forward = direction.forward(view.position)) }
             .distinctUntilChanged(FeedScrollView::sameWindow)
-            .map { view -> view.requests() }
+            .map { view -> view.previews() }
             .distinctUntilChanged()
-            .collect { requests -> publish(requests) }
+            .collect { previews -> publish(previews) }
     }
 }
 
@@ -59,10 +59,11 @@ internal fun feedLookaheadIndices(
     ((firstVisible - 1) downTo maxOf(firstVisible - count, 0)).filter { it < size }
 }
 
-internal fun feedCardVideoRequest(post: Post, watch: PostWatchPresentation, metered: Boolean): VideoPlaybackRequest? {
-    val preview = cardPreviewPost(post, watch.positions[post.id]?.mediaNumber, watch.watched[post.id]?.post)
-    return preview.feedPreviewPlayback(metered)
-}
+internal fun feedCardVideoRequest(post: Post, watch: PostWatchPresentation, metered: Boolean): VideoPlaybackRequest? =
+    post.cardPreview(watch).feedPreviewPlayback(metered)
+
+private fun Post.cardPreview(watch: PostWatchPresentation): Post =
+    cardPreviewPost(this, watch.positions[id]?.mediaNumber, watch.watched[id]?.post)
 
 internal class FeedScrollDirection {
     private var previous: Pair<Int, Int>? = null
@@ -92,9 +93,9 @@ private data class FeedScrollView(
         first == other.first && last == other.last && forward == other.forward && entries === other.entries && watch === other.watch
     }
 
-    fun requests(): List<VideoPlaybackRequest>? {
+    fun previews(): List<Post>? {
         if (!eligible || first == null || last == null) return null
         return feedLookaheadIndices(first, last, forward, entries.size)
-            .mapNotNull { index -> entries[index]?.let { post -> feedCardVideoRequest(post, watch, metered = false) } }
+            .mapNotNull { index -> entries[index]?.cardPreview(watch) }
     }
 }

@@ -18,6 +18,7 @@
 
 - A big GIF in the Viewer no longer creeps forward a few frames at a time on a slow connection: when it runs out, it waits until 1.5 seconds more have arrived, or the end, and shows the loading spinner meanwhile.
 - GIFs and Pixiv animations download faster and more steadily when other posts from the same site are loading, on sites that sent everything over one connection.
+- GIFs in a feed start sooner: a card asks for its GIF right away instead of after its still picture, and on Wi-Fi the next few GIFs load once the ones on screen are done.
 - GIFs larger than 8 megapixels, up to 12, now have a timeline and can be sought in the Viewer.
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
 

@@ -142,8 +142,8 @@ A Triage deck:
   media settles. [0262](../adr/0262-feed-players-start-at-once-when-the-feed-stands-still.md)
 - A card scrolled fully off screen returns its player to the pool at once, dropping a buffering video's download ([0270](../adr/0270-feed-video-connection-reuse-and-idle-chunk-completion.md));
   a visible card covered by an opening Viewer keeps it for 1 s. [0266](../adr/0266-feed-cards-attach-in-one-pass-and-recycle-when-unplaced.md) [0090](../adr/0090-viewer-and-feed-playback.md)
-- Detail requests and whole-file upgrades run only for cards whose playback is active, decided from what the post
-  offers, never from a list of sources. [0090](../adr/0090-viewer-and-feed-playback.md)
+- Detail requests and whole-file upgrades run only for cards whose playback is active, an animation together with its poster ([0352](../adr/0352-feed-animations-start-sooner.md)),
+  decided from what the post offers, never from a list of sources. [0090](../adr/0090-viewer-and-feed-playback.md)
 - A card keeps its video rendition while it holds a player, else follows the network; visible prefetch skips a card playing Data saver. [0302](../adr/0302-feed-card-rendition.md), [0322](../adr/0322-renditions-follow-the-network-until-played.md)
 - Cells receive identity-stable values and cards share state after composition, so a parent pass recomposes no
   card. [0216](../adr/0216-feed-cards-skip-parent-passes.md)

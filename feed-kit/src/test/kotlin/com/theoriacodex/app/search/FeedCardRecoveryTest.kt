@@ -48,6 +48,8 @@ import java.io.IOException
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -78,6 +80,7 @@ class FeedCardRecoveryTest {
         @Volatile var refusals = 0
         @Volatile var refusal = 503
         @Volatile var clock = { 0L }
+        @Volatile var picturesArrive: suspend (String) -> Unit = {}
         val outages = HostOutageTracker(clock = { clock() })
         private val movie by lazy { assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() } }
 
@@ -103,6 +106,7 @@ class FeedCardRecoveryTest {
                 val failing = location.endsWith(".gif") && pictures.count { it == location } < refusals
                 pictures += location
                 if (location.endsWith(".gif")) animationRetries += chain.request.tags.tag<UnrecordedRateLimits>() != null
+                picturesArrive(location)
                 if (failing) return@add ErrorResult(null, chain.request, IOException("reset"))
                 val picture = if (location.endsWith(".gif")) AnimationDrawable() else ColorDrawable()
                 SuccessResult(picture, chain.request, DataSource.NETWORK)
@@ -202,6 +206,25 @@ class FeedCardRecoveryTest {
             assertEquals("$poster", asked, origin.pictures.size)
             assertEquals("$poster", listOf(false, true, true, true), origin.animationRetries.take(origin.refusals + 1))
         }
+    }
+
+    @Test
+    fun `an animated card asks for its animation while its poster still loads, and not again once the poster shows (ADR 0352)`() {
+        val poster = CompletableDeferred<Unit>()
+        val shown = AtomicInteger()
+        origin.picturesArrive = { location ->
+            if (location.endsWith(".gif")) awaitCancellation()
+            poster.await()
+            shown.incrementAndGet()
+        }
+        showCard(animation("https://cdn.test/slow.jpg"))
+        await { origin.animationRetries.size == 1 }
+
+        poster.complete(Unit)
+        await { shown.get() > 0 }
+        settle(LONG_WAIT_MS / 20)
+
+        assertEquals(1, origin.animationRetries.size)
     }
 
     @Test
