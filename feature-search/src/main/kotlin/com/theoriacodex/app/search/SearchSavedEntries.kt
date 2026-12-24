@@ -8,6 +8,8 @@ import com.theoriacodex.data.repository.RecentSearchEntry
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.data.repository.defaultRecentSearchSources
+import com.theoriacodex.data.repository.newestFirst
+import com.theoriacodex.data.repository.replaying
 import com.theoriacodex.data.repository.replaysAs
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SourceKey
@@ -23,20 +25,24 @@ internal fun composerSavedSearches(
     closeComposer: () -> Unit = {},
 ): ComposerSavedSearches {
     val applied = appliedSearchEntry(state)
-    val saveable = applied?.takeIf { it.query.includeTermGroups.isNotEmpty() }
+    val saved = applied?.let { search ->
+        entries.replaying(search).firstOrNull()
+            ?: entries.firstOrNull { it.id in state.inboxOpenedSearches && it.newestFirst().search.replaysAs(search) }
+    }
+    val shown = saved?.search ?: applied
+    val saveable = shown?.takeIf { it.query.includeTermGroups.isNotEmpty() }
     val editing = state.editingSavedSearchId?.let { id -> entries.firstOrNull { it.id == id } }
     val action = when {
         editing != null -> savedSearchUpdate(state, entries, editing, applied) { saved, search -> onUpdate(saved, search); closeComposer() }
         saveable != null -> ComposerSavedSearchAction.Save(
-            suggestedName = entries.firstOrNull { it.search.replaysAs(saveable) }?.name
-                ?: recentSearchPresentation(saveable).title.take(MAX_SAVED_SEARCH_NAME_LENGTH),
+            suggestedName = saved?.name ?: recentSearchPresentation(saveable).title.take(MAX_SAVED_SEARCH_NAME_LENGTH),
             onSave = { name -> onSave(name, saveable) },
         )
         else -> null
     }
     return ComposerSavedSearches(
         entries = entries,
-        current = applied,
+        current = shown,
         onOpen = { closeComposer(); onOpen(it) },
         action = action,
         onManage = onManage,

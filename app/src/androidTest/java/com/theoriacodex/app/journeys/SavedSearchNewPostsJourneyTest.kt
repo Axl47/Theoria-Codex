@@ -5,6 +5,10 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import com.theoriacodex.app.library.librarySectionTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -221,6 +225,9 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         check(io { container.data.savedSearches.observeSavedSearches().first() }.single().search.query.sort == SortMode.TOP) {
             "opening from the Inbox changed the saved search"
         }
+        activate(compose.onNodeWithTag("Search bar"))
+        val chip = compose.onNode(hasText("Landscapes") and isSelectable() and hasAnyAncestor(hasTestTag("Search composer")))
+        waitFor("Search still shows it as its saved search") { chip.isDisplayed() && isSelected().matches(chip.fetchSemanticsNode()) }
     }
 
     @Test
