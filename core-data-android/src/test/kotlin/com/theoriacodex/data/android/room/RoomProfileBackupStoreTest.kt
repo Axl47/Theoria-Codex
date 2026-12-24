@@ -416,11 +416,11 @@ class RoomProfileBackupStoreTest {
         content.toggleLikeAndSyncSystemCodex("profile-main", likesCodex, "Likes", post, listOf("cat"))
 
         val cleared = content.clearLikesAndLikedMemberships("profile-main", likesCodex)
-        assertEquals(1, cleared.clearedLikes)
+        assertEquals(listOf(post.id), cleared?.likes?.map { it.postId })
         assertTrue(content.observeLikedPostIds("profile-main").first().isEmpty())
-        assertEquals(null, content.clearLikesAndLikedMemberships("profile-main", likesCodex).undo)
+        assertEquals(null, content.clearLikesAndLikedMemberships("profile-main", likesCodex))
 
-        content.restoreClearedLikes(requireNotNull(cleared.undo))
+        content.restoreClearedLikes(requireNotNull(cleared))
 
         assertEquals(setOf(post.id), content.observeLikedPostIds("profile-main").first())
         assertEquals(listOf("cat"), content.observeLikes("profile-main").first().single().tags)

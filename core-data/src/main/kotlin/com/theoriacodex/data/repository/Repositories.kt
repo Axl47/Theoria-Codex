@@ -341,25 +341,7 @@ interface LikesRepository {
 data class CodexBulkImportResult(
     val codex: Codex,
     val acceptedPosts: Int,
-    val insertedMemberships: Int,
     val newPosts: Set<PostId>,
-)
-
-data class CodexBulkReorderResult(
-    val applied: Boolean,
-    val movedCodices: Int,
-)
-
-data class CodexLikeSyncResult(
-    val nowLiked: Boolean,
-    val membershipChanged: Boolean,
-    val automaticMembershipsAdded: Int = 0,
-)
-
-data class CodexLikesClearResult(
-    val clearedLikes: Int,
-    val removedMemberships: Int,
-    val undo: ClearedLikesSnapshot? = null,
 )
 
 interface CodexLikesTransactions {
@@ -375,7 +357,7 @@ interface CodexLikesTransactions {
         posts: List<Post>,
     ): CodexBulkImportResult
 
-    suspend fun reorderCodices(codexIdsInOrder: List<String>): CodexBulkReorderResult
+    suspend fun reorderCodices(codexIdsInOrder: List<String>)
 
     suspend fun toggleLikeAndSyncSystemCodex(
         profileId: String,
@@ -384,12 +366,12 @@ interface CodexLikesTransactions {
         post: Post,
         tags: List<String>,
         eligibleAutomaticCodexIds: Set<String> = emptySet(),
-    ): CodexLikeSyncResult
+    ): Boolean
 
     suspend fun clearLikesAndLikedMemberships(
         profileId: String,
         systemCodexId: String,
-    ): CodexLikesClearResult
+    ): ClearedLikesSnapshot?
 
     suspend fun restoreClearedLikes(snapshot: ClearedLikesSnapshot)
 }
