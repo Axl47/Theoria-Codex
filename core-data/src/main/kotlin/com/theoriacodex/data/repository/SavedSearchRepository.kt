@@ -9,6 +9,7 @@ import com.theoriacodex.data.storage.SavedSearchSnapshot
 import com.theoriacodex.data.storage.SavedSearchSnapshotSerializer
 import com.theoriacodex.data.storage.sha256
 import com.theoriacodex.domain.model.Query
+import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.normalizedForMode
 import java.io.File
@@ -41,6 +42,9 @@ fun RecentSearchEntry.replayKey(): String = replayIdentity().let { identity ->
 }
 
 fun List<SavedSearchEntry>.replaying(search: RecentSearchEntry): List<SavedSearchEntry> = filter { it.search.replaysAs(search) }
+
+fun SavedSearchEntry.newestFirst(): SavedSearchEntry =
+    copy(search = search.copy(query = search.query.copy(sort = SortMode.NEWEST)))
 
 data class SearchReplay(val kind: RecentSearchKind, val query: Query, val sources: List<SourceKey>)
 
