@@ -1,5 +1,12 @@
 package com.theoriacodex.app.ui
 
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import com.theoriacodex.app.ui.backstack.visitStart
+import com.theoriacodex.app.settings.SettingsPage
+import com.theoriacodex.app.settings.SettingsLink
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.ViewModel
 import com.theoriacodex.app.series.SeriesPageLink
 import com.theoriacodex.app.testing.TestScreenHost
 import com.theoriacodex.app.ui.backstack.AppBackStack
@@ -56,14 +63,54 @@ class NavigationMovesTest {
         assertStack(AppScreen.Home, AppScreen.Viewer, AppScreen.CreatorProfile)
     }
 
-    @Test fun `Extensions opened twice is one screen, and a named extension gets its own`() {
-        move { openExtensionsPage(null, null) }
-        val opened = top().id
-        move { openExtensionsPage(ExtensionsSubpage.REPOS, null) }
-        assertEquals(opened, top().id)
-        move { openExtensionsPage(null, "extension") }
-        move { openExtensionsPage(null, "another") }
-        assertStack(AppScreen.Home, AppScreen.Extensions(ExtensionsSubpage.REPOS), AppScreen.Extensions(extension = "extension"), AppScreen.Extensions(extension = "another"))
+    @Test fun `each Extensions page is a screen, and the one on top is not opened again`() {
+        repeat(2) { move { openExtensionsPage(null, null) } }
+        repeat(2) { move { openExtensionsPage(ExtensionsSubpage.REPOS, null) } }
+        repeat(2) { move { openExtensionsPage(null, "extension") } }
+        assertStack(AppScreen.Home, AppScreen.Extensions(), AppScreen.Extensions(ExtensionsSubpage.REPOS), AppScreen.Extensions(extension = "extension"))
+    }
+
+    @Test fun `each Settings page is a screen, and Sites stays put while one of its pages is on top`() {
+        repeat(2) { move { openSettingsPage(SettingsLink()) } }
+        repeat(2) { move { openSettingsPage(SettingsLink(SettingsPage.SITES)) } }
+        go(AppScreen.SiteForm)
+        move { openSettingsPage(SettingsLink(SettingsPage.SITES)) }
+        assertStack(AppScreen.Home, AppScreen.Settings(), AppScreen.Settings(SettingsPage.SITES), AppScreen.SiteForm)
+    }
+
+    @Test fun `pages of one visit share its first screen, and a shared repository or another visit starts its own`() {
+        fun visit() = top().visitStart.screen
+        val list = AppScreen.Extensions()
+        go(list, AppScreen.Extensions(ExtensionsSubpage.REPOS), AppScreen.Extensions(ExtensionsSubpage.BROWSE))
+        assertEquals(list, visit())
+        val shared = AppScreen.Extensions(ExtensionsSubpage.REPOS, addRepo = "https://repo.example")
+        go(shared, AppScreen.Extensions(ExtensionsSubpage.BROWSE))
+        assertEquals(shared, visit())
+        val second = AppScreen.Extensions(extension = "extension")
+        go(AppScreen.Series(id), second)
+        assertEquals(second, visit())
+        val sites = AppScreen.Settings(SettingsPage.SITES)
+        go(AppScreen.Settings(), sites, AppScreen.BuiltInSite(SourceKey.PIXIV), AppScreen.SiteForm)
+        assertEquals(sites, visit())
+    }
+
+    @Test fun `a visit keeps its data owner until its first screen closes`() {
+        val owners = mutableMapOf<AppScreen, VisitData>()
+        compose.setContent {
+            TestScreenHost(navigation) { if (it.screen is AppScreen.Extensions) owners[it.screen] = viewModel(rememberVisitOwner(it)) { VisitData() } }
+        }
+        val list = AppScreen.Extensions()
+        val repos = AppScreen.Extensions(ExtensionsSubpage.REPOS)
+        listOf(list, repos).forEach { screen -> compose.runOnIdle { go(screen) } }
+        compose.waitForIdle()
+        val data = owners.getValue(list)
+        assertSame(data, owners.getValue(repos))
+        compose.runOnIdle { move { pop() } }
+        compose.waitForIdle()
+        assertFalse(data.closed)
+        compose.runOnIdle { move { pop() } }
+        compose.waitForIdle()
+        assertTrue(data.closed)
     }
 
     @Test fun `a shared repository replaces the Extensions screen on top`() {
@@ -109,7 +156,7 @@ class NavigationMovesTest {
 
     @Test fun `going to a tab from any depth returns to the same Home`() {
         val home = top().id
-        go(AppScreen.Settings, AppScreen.Viewer)
+        go(AppScreen.Settings(), AppScreen.Viewer)
         move { popToHome() }
         assertStack(AppScreen.Home)
         assertEquals(home, top().id)
@@ -124,12 +171,20 @@ class NavigationMovesTest {
             TestScreenHost(navigation) { if (it.screen == AppScreen.Home) HorizontalPager(pager) { Box(Modifier.fillMaxSize()) } }
         }
         compose.runOnIdle {
-            navigation.push(AppScreen.Settings)
+            navigation.push(AppScreen.Settings())
             scope.launch { navigateTopLevelDestination(navigation, pager, TopLevelDestination.Library) }
         }
         compose.waitForIdle()
         assertStack(AppScreen.Home)
         assertEquals(TopLevelDestination.Library.ordinal, pager.currentPage)
+    }
+
+    private class VisitData : ViewModel() {
+        var closed = false
+
+        override fun onCleared() {
+            closed = true
+        }
     }
 
     private fun top() = navigation.current

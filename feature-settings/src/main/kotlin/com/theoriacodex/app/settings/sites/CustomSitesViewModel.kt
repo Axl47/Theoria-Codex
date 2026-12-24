@@ -1,5 +1,8 @@
 package com.theoriacodex.app.settings.sites
 
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.channels.Channel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.customsites.BuiltInSiteSummary
@@ -56,6 +59,11 @@ class CustomSitesViewModel(
     )
     val state: StateFlow<CustomSitesUiState> = mutableState.asStateFlow()
 
+    private val openings = Channel<Unit>(Channel.CONFLATED)
+    val formOpenings: Flow<Unit> = openings.receiveAsFlow()
+
+    private var formPage: String? = null
+
     private var formJob: Job? = null
 
     private val testingAll = SoleJob(scope)
@@ -108,8 +116,6 @@ class CustomSitesViewModel(
             CustomSitesAction.StartAdd -> openForm(SiteForm.Add())
             is CustomSitesAction.StartEdit -> startEdit(action.sourceId, action.expandKeys)
             CustomSitesAction.CloseForm -> closeForm()
-            is CustomSitesAction.OpenBuiltIn -> mutableState.update { it.copy(openBuiltIn = action.source, notice = null) }
-            CustomSitesAction.CloseBuiltIn -> mutableState.update { it.copy(openBuiltIn = null) }
             is CustomSitesAction.SetAddress -> setAddress(action.value)
             is CustomSitesAction.SetLabel -> editField(LiveField.LABEL, ProbeReset.NEVER, TYPING_SAVE_DELAY) { copy(label = action.value) }
             is CustomSitesAction.SetUser -> setCredentialField(action.value) { copy(user = it) }
@@ -129,7 +135,6 @@ class CustomSitesViewModel(
             CustomSitesAction.TestAll -> testAll()
             is CustomSitesAction.Remove -> remove(action.sourceId)
             is CustomSitesAction.ActOnRemoval -> removals.act(action.sourceId)
-            CustomSitesAction.CommitRemovals -> removals.commitAll()
             CustomSitesAction.DismissNotice -> mutableState.update { it.copy(notice = null) }
             is CustomSitesAction.StartVerification -> startVerification(action.sourceId)
             CustomSitesAction.VerifyNewSite -> verifyNewSite()
@@ -206,6 +211,15 @@ class CustomSitesViewModel(
         controller.setSetupHost(null)
         formJob?.cancel()
         mutableState.update { it.copy(form = form, notice = null) }
+        openings.trySend(Unit)
+    }
+
+    fun formPageShown(page: String) {
+        formPage = page
+    }
+
+    fun formPageGone(page: String) {
+        if (formPage === page) closeForm()
     }
 
     private fun startEdit(sourceId: String, expandKeys: Boolean) {

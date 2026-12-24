@@ -103,7 +103,6 @@ class ExtensionsViewModelTest {
         val saved = SavedStateHandle()
         val fresh = ExtensionsViewModel(FakeSeriesExtensions(emptyList()), repos, initialRepoUrl = " https://repo.example ", savedState = saved)
         advanceUntilIdle()
-        assertEquals(ExtensionsSubpage.REPOS, fresh.state.value.subpage)
         assertEquals(AddRepo(initialUrl = "https://repo.example"), fresh.state.value.addRepo)
 
         fresh.askForRepo(false)
@@ -115,7 +114,6 @@ class ExtensionsViewModelTest {
         advanceUntilIdle()
         val again = ExtensionsViewModel(FakeSeriesExtensions(emptyList()), repos, initialRepoUrl = "https://repo.example/index.min.json")
         advanceUntilIdle()
-        assertEquals(ExtensionsSubpage.REPOS, again.state.value.subpage)
         assertNull(again.state.value.addRepo)
         assertTrue(again.state.value.repoAlreadyAdded)
         again.repoNoticeShown()
@@ -157,13 +155,11 @@ class ExtensionsViewModelTest {
     }
 
     @Test
-    fun `a repo added elsewhere updates the listing, and a linked extension opens its page (ADR 0240)`() = runTest {
+    fun `a repo added elsewhere updates the listing`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repos = FakeExtensionRepos()
-        val device = FakeSeriesExtensions(listOf(InstalledExtension(id = "/a.apk", name = "A", versionName = "1.0", signer = "key", on = true)))
-        val viewModel = ExtensionsViewModel(device, repos, entryExtension = "/a.apk")
+        val viewModel = ExtensionsViewModel(FakeSeriesExtensions(emptyList()), repos)
         advanceUntilIdle()
-        assertEquals("/a.apk", viewModel.state.value.openId)
         assertEquals(emptyList<ExtensionRepo>(), viewModel.state.value.repos)
 
         repos.offered = listOf(offered("a", RepoExtension.Status.AVAILABLE))

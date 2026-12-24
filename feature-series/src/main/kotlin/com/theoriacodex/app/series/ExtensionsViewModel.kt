@@ -34,7 +34,6 @@ data class ExtensionsState(
     val openId: String? = null,
     val settings: List<ExtensionSourceSettings>? = null,
     val asking: InstalledExtension? = null,
-    val subpage: ExtensionsSubpage? = null,
     val repos: List<ExtensionRepo>? = null,
     val listing: RepoListing? = null,
     val installing: Set<String> = emptySet(),
@@ -52,24 +51,18 @@ data class ExtensionsState(
 class ExtensionsViewModel(
     private val extensions: SeriesExtensions,
     private val repos: ExtensionRepos,
-    val entryPage: ExtensionsSubpage? = null,
     initialRepoUrl: String? = null,
-    val entryExtension: String? = null,
     private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(ExtensionsState(subpage = entryPage))
+    private val mutableState = MutableStateFlow(ExtensionsState())
     val state: StateFlow<ExtensionsState> = mutableState
 
     init {
         initialRepoUrl?.trim()?.takeIf(String::isNotEmpty)?.let(::offerLinkedRepo)
-        var linkedExtension = entryExtension
         viewModelScope.launch { showReadingLanguages() }
         viewModelScope.launch {
             extensions.revision.collect {
-                val installed = extensions.installed()
-                show(installed)
-                linkedExtension?.let { id -> if (installed.any { it.id == id }) open(id) }
-                linkedExtension = null
+                show(extensions.installed())
                 if (mutableState.value.listing != null) showListing(refresh = false)
             }
         }
@@ -78,7 +71,6 @@ class ExtensionsViewModel(
     }
 
     private fun offerLinkedRepo(url: String) {
-        mutableState.update { it.copy(subpage = ExtensionsSubpage.REPOS) }
         if (savedState.get<Boolean>(LINKED_REPO_HANDLED) == true) return
         viewModelScope.launch {
             val address = storedRepoAddress(url)
@@ -159,8 +151,6 @@ class ExtensionsViewModel(
             then(saved)
         }
     }
-
-    fun openSubpage(subpage: ExtensionsSubpage?) = mutableState.update { it.copy(subpage = subpage) }
 
     fun askForRepo(open: Boolean) {
         if (!open) linkedRepoHandled()

@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.settings.SettingsLink
 import com.theoriacodex.app.codex.retryingLibraryRead
 import androidx.compose.runtime.Composable
 import com.theoriacodex.app.ui.components.FeedMarks
@@ -417,7 +418,7 @@ internal fun SaveToCodexDestinationStateBoundary(
 }
 
 @Composable
-internal fun SettingsDestinationStateBoundary(owner: SettingsViewModel, host: SettingsHost) {
+internal fun SettingsDestinationStateBoundary(owner: SettingsViewModel, link: SettingsLink, host: SettingsHost) {
     val state = owner.state.collectAsStateWithLifecycle()
     val statistics = owner.statistics.collectAsStateWithLifecycle()
     val wrappedState = owner.wrappedEntry.collectAsStateWithLifecycle()
@@ -425,7 +426,7 @@ internal fun SettingsDestinationStateBoundary(owner: SettingsViewModel, host: Se
         StatsWrappedEntry(wrappedState.value, owner::loadWrappedRecap, owner::loadYearShareBundle)
     }
     DestinationStateBoundary(state) {
-        SettingsScreen(state = it, onAction = owner::onAction, statistics = statistics.value, wrapped = wrapped, host = host)
+        SettingsScreen(state = it, onAction = owner::onAction, link = link, statistics = statistics.value, wrapped = wrapped, host = host)
     }
 }
 

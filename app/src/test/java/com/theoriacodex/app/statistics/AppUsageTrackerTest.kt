@@ -272,7 +272,7 @@ class AppUsageTrackerTest {
         assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory(AppScreen.Home, "for_you", codices))
         assertEquals(StatisticsUsageCategory.BROWSING, statisticsUsageCategory(AppScreen.Home, "library", LibrarySection.History))
         assertEquals(StatisticsUsageCategory.CODEX, statisticsUsageCategory(AppScreen.Home, "library", codices))
-        assertNull(statisticsUsageCategory(AppScreen.Settings, "search", codices))
+        assertNull(statisticsUsageCategory(AppScreen.Settings(), "search", codices))
         assertEquals(StatisticsUsageCategory.WATCHING, statisticsUsageCategory(AppScreen.Viewer, "search", codices))
         val reading = session(ViewerStreamSource.SERIES, ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT))
         assertEquals(StatisticsUsageCategory.READING, statisticsUsageCategory(AppScreen.Viewer, "series", codices, reading))

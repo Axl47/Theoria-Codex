@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.showsSites
+import com.theoriacodex.app.settings.SettingsLink
 import com.theoriacodex.app.series.ExtensionsSubpage
 import com.theoriacodex.app.series.SeriesPageLink
 import com.theoriacodex.app.series.SharedEntryFocus
@@ -18,8 +20,14 @@ internal fun AppBackStack.openCreatorPage(closingViewer: Boolean) {
 }
 
 internal fun AppBackStack.openExtensionsPage(page: ExtensionsSubpage?, extension: String?) {
-    val plainOnTop = (current.screen as? AppScreen.Extensions)?.let { it.addRepo == null && it.extension == null } == true
-    push(AppScreen.Extensions(page, extension = extension), reuseTop = extension == null && plainOnTop)
+    val target = AppScreen.Extensions(page, extension = extension)
+    if ((current.screen as? AppScreen.Extensions)?.copy(addRepo = null) != target) push(target)
+}
+
+internal fun AppBackStack.openSettingsPage(link: SettingsLink) {
+    val target = AppScreen.Settings(link)
+    val shown = current.screen
+    if (shown != target && !(target.showsSites && shown.showsSites)) push(target)
 }
 
 internal fun AppBackStack.openSharedRepoPage(url: String) {

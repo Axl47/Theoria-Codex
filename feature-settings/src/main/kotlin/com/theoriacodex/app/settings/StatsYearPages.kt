@@ -1,6 +1,5 @@
 package com.theoriacodex.app.settings
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -24,6 +23,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun StatsSharePage(
+    year: Int?,
     state: SettingsUiState,
     profiles: List<ProfileStatistics>,
     wrapped: StatsWrappedEntry,
@@ -31,7 +31,6 @@ internal fun StatsSharePage(
     onOpenPost: (PostId) -> Unit,
     onBack: () -> Unit,
 ) {
-    val year = state.statsShareYear
     if (year != null) {
         YearStatsSharePage(year, wrapped.loadYearShare, state.activeProfile.profileId, actions, onOpenPost, onBack)
     } else {
@@ -49,7 +48,6 @@ internal fun StatsComparePage(
     onOpenPost: (PostId) -> Unit,
     onClose: () -> Unit,
 ) {
-    BackHandler(onBack = onClose)
     val year = theirs.year
     if (year != null) {
         YearStatsComparisonPage(

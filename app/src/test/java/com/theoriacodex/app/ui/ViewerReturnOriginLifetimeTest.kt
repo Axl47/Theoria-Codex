@@ -174,7 +174,7 @@ class ViewerReturnOriginLifetimeTest {
         compose.waitForIdle()
         compose.runOnIdle { openViewer(post) }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.push(AppScreen.Settings) }
+        compose.runOnIdle { navigation.push(AppScreen.Settings()) }
         compose.waitForIdle()
     }
 

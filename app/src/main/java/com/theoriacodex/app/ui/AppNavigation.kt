@@ -1,5 +1,8 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.visitStart
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -176,14 +179,24 @@ internal fun TheoriaScreenHost(
     val scenes = rememberSceneState(entries, listOf(SinglePaneSceneStrategy())) { stack.pop() }
     val gesture = rememberNavigationEventState(scenes)
     CloseScreenOnBack(stack, scenes, gesture)
-    NavDisplay(
-        scenes,
-        gesture,
-        modifier,
-        transitionSpec = { screenEnter() togetherWith screenExit() },
-        popTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
-        predictivePopTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
-    )
+    CompositionLocalProvider(LocalScreenStores provides stores) {
+        NavDisplay(
+            scenes,
+            gesture,
+            modifier,
+            transitionSpec = { screenEnter() togetherWith screenExit() },
+            popTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
+            predictivePopTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
+        )
+    }
+}
+
+private val LocalScreenStores = staticCompositionLocalOf<ViewModelStoreProvider> { error("Screens are drawn by TheoriaScreenHost") }
+
+@Composable
+internal fun rememberVisitOwner(entry: BackStackEntry): ViewModelStoreOwner {
+    val start = remember(entry) { entry.visitStart }
+    return rememberViewModelStoreOwner(start.id, LocalScreenStores.current, savedStateRegistryOwner = start.savedState)
 }
 
 @Composable

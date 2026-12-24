@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.settings.sites.SiteFormDestination
+import com.theoriacodex.app.settings.sites.BuiltInSiteDestination
 import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.ui.backstack.BackStackEntry
 import androidx.lifecycle.viewModelScope
@@ -108,10 +110,12 @@ internal fun TheoriaScreen(
     is AppScreen.BranchSearch -> SearchDestination(shell, shell.routes.searchFor(entry), remember(screen) { screen.openingAction() })
     AppScreen.CreatorProfile -> CreatorDestination(shell, shell.routes.searchFor(entry))
     AppScreen.Viewer -> ViewerDestination(shell, entry)
-    AppScreen.Settings -> SettingsScreenDestination(shell)
+    is AppScreen.Settings -> SettingsScreenDestination(shell, entry, screen.link)
+    is AppScreen.BuiltInSite -> BuiltInSiteDestination(shell, entry, screen.source)
+    AppScreen.SiteForm -> SiteFormDestination(shell, entry)
     is AppScreen.Series -> SeriesPageDestination(shell, entry, screen)
     is AppScreen.SeriesSourceResults -> SeriesSourceResultsDestination(shell, entry, screen)
-    is AppScreen.Extensions -> ExtensionsDestination(shell, screen)
+    is AppScreen.Extensions -> ExtensionsDestination(shell, entry, screen)
     is AppScreen.Triage -> TriageDestination(shell, entry, screen.request, shell.routes.searchFor(entry))
 }
 

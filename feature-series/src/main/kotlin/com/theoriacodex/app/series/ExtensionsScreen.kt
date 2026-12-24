@@ -1,7 +1,7 @@
 package com.theoriacodex.app.series
 
+import androidx.compose.runtime.remember
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
@@ -53,45 +53,70 @@ import com.theoriacodex.domain.series.seriesKind
 internal const val EXTENSIONS_TITLE = "Extensions"
 internal const val NOT_SAVED = "Change not saved"
 
+data class ExtensionsPage(val subpage: ExtensionsSubpage? = null, val extension: String? = null)
+
 @Composable
-fun ExtensionsScreen(viewModel: ExtensionsViewModel, onBack: () -> Unit, missing: MissingExtensionsActions? = null, onShareRepo: ((ExtensionRepo) -> Unit)? = null) {
+fun ExtensionsScreen(
+    viewModel: ExtensionsViewModel,
+    onBack: () -> Unit,
+    page: ExtensionsPage = ExtensionsPage(),
+    onOpen: (ExtensionsPage) -> Unit = {},
+    gone: @Composable () -> Unit = {},
+    missing: MissingExtensionsActions? = null,
+    onShareRepo: ((ExtensionRepo) -> Unit)? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val open = state.extensions?.firstOrNull { it.id == state.openId && it.hasPage }
-    val missingSeries = missing?.let { actions -> viewModel(key = MISSING_SERIES_KEY) { actions.missing() } }
-    var missingKind by rememberSaveable { mutableStateOf<SeriesKind?>(null) }
     LifecycleResumeEffect(viewModel) {
         viewModel.refresh()
         onPauseOrDispose {}
     }
-    val closeSubpage = { if (state.subpage == viewModel.entryPage) onBack() else viewModel.openSubpage(null) }
-    val closeExtension = { if (state.openId == viewModel.entryExtension) onBack() else viewModel.open(null) }
-    BackHandler(enabled = open != null || state.subpage != null) { if (open != null) closeExtension() else closeSubpage() }
     when {
-        open != null -> ExtensionPage(open, state.settings.orEmpty(), viewModel, onBack = closeExtension)
-        state.subpage == ExtensionsSubpage.REPOS -> ReposPage(state, viewModel, onBack = closeSubpage, onShareRepo = onShareRepo)
-        state.subpage == ExtensionsSubpage.BROWSE -> BrowsePage(state, viewModel, onBack = closeSubpage)
-        else -> {
-            val shown = missingSeries?.state?.collectAsStateWithLifecycle()?.value?.series.orEmpty().map { it.series }
-            ExtensionsList(state, shown, viewModel, onShowMissing = { missingKind = it }, onBack = onBack)
-        }
-    }
-    val kind = missingKind
-    if (kind != null && missing != null && missingSeries != null) {
-        val request = MissingSheetRequest(
-            kind,
-            onOpenRepos = {
-                missingKind = null
-                viewModel.openSubpage(ExtensionsSubpage.REPOS)
-            },
-            onOpenExtension = { id ->
-                missingKind = null
-                viewModel.open(id)
-            },
-            onDismiss = { missingKind = null },
-        )
-        MissingExtensionsOverlay(request, missingSeries, viewModel, missing)
+        page.extension != null -> OpenExtension(page.extension, state, viewModel, onBack, gone)
+        page.subpage == ExtensionsSubpage.REPOS ->
+            ReposPage(state, viewModel, { onOpen(ExtensionsPage(ExtensionsSubpage.BROWSE)) }, onBack, onShareRepo)
+        page.subpage == ExtensionsSubpage.BROWSE -> BrowsePage(state, viewModel, onBack)
+        else -> ExtensionsHome(state, viewModel, onOpen, onBack, missing)
     }
     ExtensionAnswers(state, viewModel)
+}
+
+@Composable
+private fun OpenExtension(id: String, state: ExtensionsState, viewModel: ExtensionsViewModel, onBack: () -> Unit, gone: @Composable () -> Unit) {
+    val installed = state.extensions?.firstOrNull { it.id == id && it.hasPage }
+    val last = remember { arrayOfNulls<InstalledExtension>(1) }
+    if (installed != null) last[0] = installed
+    LaunchedEffect(installed == null) { if (installed != null) viewModel.open(id) }
+    if (installed == null && state.extensions != null) gone()
+    last[0]?.let { ExtensionPage(it, state.settings.orEmpty().takeIf { state.openId == id }.orEmpty(), viewModel, onBack) }
+}
+
+@Composable
+private fun ExtensionsHome(
+    state: ExtensionsState,
+    viewModel: ExtensionsViewModel,
+    onOpen: (ExtensionsPage) -> Unit,
+    onBack: () -> Unit,
+    missing: MissingExtensionsActions?,
+) {
+    val missingSeries = missing?.let { actions -> viewModel(key = MISSING_SERIES_KEY) { actions.missing() } }
+    var missingKind by rememberSaveable { mutableStateOf<SeriesKind?>(null) }
+    val shown = missingSeries?.state?.collectAsStateWithLifecycle()?.value?.series.orEmpty().map { it.series }
+    ExtensionsList(state, shown, viewModel, onShowMissing = { missingKind = it }, onOpen = onOpen, onBack = onBack)
+    val kind = missingKind
+    if (kind == null || missing == null || missingSeries == null) return
+    val request = MissingSheetRequest(
+        kind,
+        onOpenRepos = {
+            missingKind = null
+            onOpen(ExtensionsPage(ExtensionsSubpage.REPOS))
+        },
+        onOpenExtension = { id ->
+            missingKind = null
+            onOpen(ExtensionsPage(extension = id))
+        },
+        onDismiss = { missingKind = null },
+    )
+    MissingExtensionsOverlay(request, missingSeries, viewModel, missing)
 }
 
 @Composable
@@ -111,7 +136,7 @@ internal fun ToastOnce(show: Boolean, text: String, onShown: () -> Unit) {
 }
 
 @Composable
-private fun ExtensionsList(state: ExtensionsState, missing: List<Series>, viewModel: ExtensionsViewModel, onShowMissing: (SeriesKind) -> Unit, onBack: () -> Unit) {
+private fun ExtensionsList(state: ExtensionsState, missing: List<Series>, viewModel: ExtensionsViewModel, onShowMissing: (SeriesKind) -> Unit, onOpen: (ExtensionsPage) -> Unit, onBack: () -> Unit) {
     val extensions = state.extensions
     SettingsPageColumn {
         SettingsHeader(EXTENSIONS_TITLE, onBack)
@@ -120,7 +145,7 @@ private fun ExtensionsList(state: ExtensionsState, missing: List<Series>, viewMo
             extensions == null -> LoadingState()
             extensions.isEmpty() && missing.isEmpty() -> if (state.repos?.isEmpty() == true) {
                 EmptyState("No extensions installed", actionLabel = ADD_REPO_LABEL) {
-                    viewModel.openSubpage(ExtensionsSubpage.REPOS)
+                    onOpen(ExtensionsPage(ExtensionsSubpage.REPOS))
                     viewModel.askForRepo(true)
                 }
             } else {
@@ -136,7 +161,7 @@ private fun ExtensionsList(state: ExtensionsState, missing: List<Series>, viewMo
                         extensions = installed[kind].orEmpty(),
                         missing = absent[kind]?.size ?: 0,
                         onShowMissing = { onShowMissing(kind) },
-                        onOpen = viewModel::open,
+                        onOpen = { id -> onOpen(ExtensionsPage(extension = id)) },
                         onAsk = viewModel::ask,
                     ) { viewModel.setOn(it, false) }
                 }
@@ -144,10 +169,10 @@ private fun ExtensionsList(state: ExtensionsState, missing: List<Series>, viewMo
         }
         SettingsGroup(null) {
             if (!state.repos.isNullOrEmpty()) {
-                SettingsRow(BROWSE_TITLE, onClick = { viewModel.openSubpage(ExtensionsSubpage.BROWSE) })
+                SettingsRow(BROWSE_TITLE, onClick = { onOpen(ExtensionsPage(ExtensionsSubpage.BROWSE)) })
                 SettingsRowDivider()
             }
-            SettingsRow(REPOS_TITLE, summary = state.repos?.map { it.name }?.distinct()?.joinToString(), onClick = { viewModel.openSubpage(ExtensionsSubpage.REPOS) })
+            SettingsRow(REPOS_TITLE, summary = state.repos?.map { it.name }?.distinct()?.joinToString(), onClick = { onOpen(ExtensionsPage(ExtensionsSubpage.REPOS)) })
             state.readingLanguages?.let { saved ->
                 SettingsRowDivider()
                 ReadingLanguagesRow(saved, state, viewModel::chooseReadingLanguages)

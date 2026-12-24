@@ -453,7 +453,7 @@ internal fun rememberSourceHealth(shell: TheoriaShell): SourceHealth {
             verify = { source -> shell.scope.launch { shell.owners.siteChecks.open(source) } },
             addKey = { source ->
                 shell.container.customSites.requestKeyEntry(source.id)
-                shell.owners.settings.onAction(SettingsAction.OpenCustomSites)
+                shell.openSites()
             },
             dismissedNotices = dismissedNotices,
             dismissNotices = { dismissedNotices = dismissedNotices + it },

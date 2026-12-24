@@ -16,12 +16,13 @@ internal fun BuiltInSiteRow(
     retest: RetestStatus?,
     accounts: BuiltInAccounts,
     onAction: (CustomSitesAction) -> Unit,
+    onOpen: () -> Unit,
 ) {
     Column {
         SettingsRow(
             title = site.label,
             summary = builtInRowSummary(site, accounts.summary(site.source)),
-            onClick = { onAction(CustomSitesAction.OpenBuiltIn(site.source)) },
+            onClick = onOpen,
             trailing = { RetestTrailing(site.label, retest, site.working) { onAction(CustomSitesAction.Retest(site.source.id)) } },
         )
         RetestFailure(retest, site.source.id, onAction)
@@ -29,9 +30,15 @@ internal fun BuiltInSiteRow(
 }
 
 @Composable
-internal fun BuiltInSitePage(site: BuiltInSiteSummary, retest: RetestStatus?, accounts: BuiltInAccounts, onAction: (CustomSitesAction) -> Unit) {
+internal fun BuiltInSitePage(
+    site: BuiltInSiteSummary,
+    retest: RetestStatus?,
+    accounts: BuiltInAccounts,
+    onAction: (CustomSitesAction) -> Unit,
+    onBack: () -> Unit,
+) {
     SettingsPageColumn {
-        SettingsHeader(site.label, onBack = { onAction(CustomSitesAction.CloseBuiltIn) }, parents = SITES_PATH)
+        SettingsHeader(site.label, onBack = onBack, parents = SITES_PATH)
         val failure = (retest as? RetestStatus.Done)?.takeUnless { it.ok }?.message
         SettingsGroup(null) {
             SettingsRow(

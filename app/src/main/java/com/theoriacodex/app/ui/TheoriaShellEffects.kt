@@ -69,7 +69,7 @@ internal fun ShellOwnerHosts(shell: TheoriaShell) {
     }
     CodexImportHost(owners.codexImports, snackbarHostState) { host ->
         shell.container.customSites.requestSetup(host)
-        owners.settings.onAction(SettingsAction.OpenCustomSites)
+        shell.openSites()
     }
 }
 
@@ -229,7 +229,7 @@ internal fun ShellFollowAndSettingsEffects(shell: TheoriaShell) {
             ).show()
             SettingsEffect.ShowChangelog -> shell.appShellOwner.openWhatsNew(shell.updates.updater)
             SettingsEffect.ThumbnailCacheCleared -> codexCollection.thumbnailCacheCleared()
-            SettingsEffect.NavigateToSettings -> shell.showSettingsRoute()
+            SettingsEffect.OpenSites -> shell.openSites()
         }
     }
 }

@@ -119,7 +119,7 @@ class AdaptiveNavigationTest {
                 TheoriaAdaptiveScaffold(remember { SnackbarHostState() }) { modifier ->
                     Box(modifier.testTag("shell")) {
                         TestScreenHost(navigation, Modifier.fillMaxSize()) { entry ->
-                            if (entry.screen == AppScreen.Settings) return@TestScreenHost Box(Modifier.fillMaxSize().testTag("settings"))
+                            if (entry.screen == AppScreen.Settings()) return@TestScreenHost Box(Modifier.fillMaxSize().testTag("settings"))
                             Box(Modifier.fillMaxSize().testTag("home-screen")) {
                                 TheoriaNavigationChrome(0, 64.dp, 24.dp, WindowInsets(0), TopLevelDestination.entries, {}, windowWidthDp = width) {
                                     Box(it.testTag("home"))
@@ -131,7 +131,7 @@ class AdaptiveNavigationTest {
             }
         }
         compose.waitForIdle()
-        compose.runOnIdle { navigation.push(AppScreen.Settings) }
+        compose.runOnIdle { navigation.push(AppScreen.Settings()) }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         return navigation

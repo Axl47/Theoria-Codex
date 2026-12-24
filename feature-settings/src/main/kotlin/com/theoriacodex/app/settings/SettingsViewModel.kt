@@ -216,13 +216,7 @@ class SettingsViewModel(
         ownerScope.launch {
             dependencies.settingsRepository.observeSettings().collect { settings ->
                 val activeProfile = activeProfileOf(settings)
-                updateState {
-                    copy(
-                        settings = settings,
-                        activeProfile = activeProfile,
-                        openWrapped = openWrapped?.takeIf { it.recap.profileId == activeProfile.profileId },
-                    )
-                }
+                updateState { copy(settings = settings, activeProfile = activeProfile) }
                 observeLikes(activeProfile.profileId)
             }
         }
@@ -256,12 +250,7 @@ class SettingsViewModel(
 
     private fun handleProfileAction(action: SettingsAction): Boolean {
         when (action) {
-            is SettingsAction.OpenPage -> updateState { openingPage(action) }
-            is SettingsAction.SetStatsComparison -> updateState { settingComparison(action.file) }
-            is SettingsAction.SetOpenWrapped -> updateState {
-                copy(openWrapped = action.recap?.takeIf { it.profileId == activeProfile.profileId }?.let(::OpenWrappedRecap))
-            }
-            is SettingsAction.SetWrappedPage -> updateState { copy(openWrapped = openWrapped?.copy(page = action.page)) }
+            is SettingsAction.SetStatsComparison -> updateState { copy(statsComparison = action.file) }
             is SettingsAction.SetActiveProfile -> launchMutation {
                 profileMutationMutex.withLock {
                     check(!dependencies.profileMutations.isRemoving(action.profileId)) { "This profile is being removed" }
@@ -361,10 +350,6 @@ class SettingsViewModel(
             is SettingsAction.PixivSignInPending -> updateAccounts { copy(pixivSignInPending = action.pending) }
             SettingsAction.DismissCredentialRecovery -> updateAccounts { copy(showRecoveryDialog = false) }
             SettingsAction.ResetCredentialStore -> resetCredentialStore()
-            SettingsAction.OpenCustomSites -> {
-                updateState { copy(page = SettingsPage.SITES, sheet = null) }
-                effectChannel.trySend(SettingsEffect.NavigateToSettings)
-            }
             SettingsAction.SettingsEntered -> {
                 updateAccounts { copy(gelbooruApiKeyInput = "", rule34XxxApiKeyInput = "") }
                 refreshAccounts()
@@ -628,7 +613,7 @@ class SettingsViewModel(
             val reset = dependencies.accounts.resetAfterReconnectRequired()
             refreshAccountsNow()
             if (reset) {
-                effectChannel.send(SettingsEffect.NavigateToSettings)
+                effectChannel.send(SettingsEffect.OpenSites)
                 effectChannel.send(SettingsEffect.ShowMessage("Reconnect each source account in Settings", long = true))
             } else {
                 updateAccounts { copy(showRecoveryDialog = true) }
