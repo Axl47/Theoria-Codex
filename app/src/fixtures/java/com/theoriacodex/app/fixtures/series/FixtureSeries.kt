@@ -49,6 +49,8 @@ object FixtureSeries {
 
     @Volatile var extraChapters = emptyList<SeriesEntry>()
 
+    @Volatile var opensFail = false
+
     fun chapter(number: Int, group: String? = null): Chapter =
         chapters.first { it.number == number && (group == null || it.group == group) }
 
