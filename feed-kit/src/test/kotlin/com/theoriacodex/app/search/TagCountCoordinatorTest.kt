@@ -1,5 +1,6 @@
 package com.theoriacodex.app.search
 
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.TagCount
 import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
@@ -51,7 +52,7 @@ class TagCountCoordinatorTest {
             override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = error("Use the typed lookup")
             override suspend fun fetchTagCountsWithKinds(tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit) {
                 asked += tags
-                onCounts(mapOf("touhou" to TagCount(822584, namesSeries = true), "sky" to TagCount(40)).filterKeys { it in tags })
+                onCounts(mapOf("touhou" to TagCount(822584, kind = TagKind.SERIES), "sky" to TagCount(40)).filterKeys { it in tags })
             }
         }
         val store = RecordingTagStore().apply {
@@ -61,12 +62,12 @@ class TagCountCoordinatorTest {
         val tags = listOf("touhou", "sky")
 
         assertEquals(mapOf("touhou" to 800000, "sky" to 39), owner.fetch(SourceKey.GELBOORU, tags))
-        assertEquals(mapOf("touhou" to 822584, "sky" to 40), owner.fetch(SourceKey.GELBOORU, tags, withSeriesTypes = true))
-        owner.fetch(SourceKey.GELBOORU, tags, withSeriesTypes = true)
+        assertEquals(mapOf("touhou" to 822584, "sky" to 40), owner.fetch(SourceKey.GELBOORU, tags, withKinds = true))
+        owner.fetch(SourceKey.GELBOORU, tags, withKinds = true)
 
         assertEquals(listOf(tags), asked)
-        assertEquals(true, store.namesSeries(SourceKey.GELBOORU, "touhou"))
-        assertEquals(false, store.namesSeries(SourceKey.GELBOORU, "sky"))
+        assertEquals(TagKind.SERIES, store.kind(SourceKey.GELBOORU, "touhou"))
+        assertEquals(TagKind.GENERAL, store.kind(SourceKey.GELBOORU, "sky"))
     }
 
     @Test fun `a source whose counts carry no type is not asked again for a count it has cached (ADR 0326)`() = runTest {
@@ -78,7 +79,7 @@ class TagCountCoordinatorTest {
         val store = RecordingTagStore().apply { put(SourceKey.NHENTAI, listOf(TagSuggestion("sky", "tag_count_lookup", 39))) }
         val owner = TagCountCoordinator(FakeRegistry(listOf(adapter)), store, dispatcher = StandardTestDispatcher(testScheduler))
 
-        assertEquals(mapOf("sky" to 39), owner.fetch(SourceKey.NHENTAI, listOf("sky"), withSeriesTypes = true))
+        assertEquals(mapOf("sky" to 39), owner.fetch(SourceKey.NHENTAI, listOf("sky"), withKinds = true))
         assertEquals(0, calls)
     }
 

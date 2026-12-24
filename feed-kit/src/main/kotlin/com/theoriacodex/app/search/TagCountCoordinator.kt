@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.TagCount
 import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.adapter.TypedTagCountLookupSourceAdapter
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -29,15 +30,17 @@ class TagCountCoordinator(
     private val missingUntil = LinkedHashMap<Pair<SourceKey, String>, Long>()
     private val terms = SearchTermCountCoordinator(registry, clock, dispatcher, timeoutMs)
 
+    fun kind(source: SourceKey, tag: String): TagKind? = store.kind(source, tag)
+
     suspend fun fetchTerms(source: SourceKey, requested: List<SearchTerm>): Map<SearchTerm, Int?> = terms.fetch(source, requested)
 
-    suspend fun fetch(source: SourceKey, tags: List<String>, withSeriesTypes: Boolean = false): Map<String, Int?> =
+    suspend fun fetch(source: SourceKey, tags: List<String>, withKinds: Boolean = false): Map<String, Int?> =
         withContext(dispatcher) {
             val requested = tags.map(String::trim).filter(String::isNotBlank).distinct()
             val resolved = requested.associateWith { store.getCount(source, it) }.toMutableMap()
             val adapter = registry.adapterFor(source) as? TagCountLookupSourceAdapter ?: return@withContext resolved
-            val asksTypes = withSeriesTypes && adapter is TypedTagCountLookupSourceAdapter
-            val unanswered = { tag: String -> resolved[tag] == null || asksTypes && store.namesSeries(source, tag) == null }
+            val asksKinds = withKinds && adapter is TypedTagCountLookupSourceAdapter
+            val unanswered = { tag: String -> resolved[tag] == null || asksKinds && store.kind(source, tag) == null }
             sourceLocks.computeIfAbsent(source) { Mutex() }.withLock {
                 withTimeoutOrNull(timeoutMs) { enrichCounts(source, requested, resolved, adapter, unanswered) }
             }
@@ -62,9 +65,9 @@ class TagCountCoordinator(
             lookUp(adapter, missing.map { sourceAutocompletePrefix(source, it) }) { counts ->
                 val indexed = counts.mapKeys { sourceTagKey(source, it.key) }
                 if (counts.isNotEmpty()) store.put(source, counts.map { (tag, answer) ->
-                    val namesSeries = answer.namesSeries ?: store.namesSeries(source, tag)
+                    val kind = answer.kind ?: store.kind(source, tag)
                     TagSuggestion(tag, "tag_count_lookup", answer.count,
-                        namesSeries = namesSeries ?: false.takeIf { adapter is TypedTagCountLookupSourceAdapter })
+                        kind = kind ?: TagKind.GENERAL.takeIf { adapter is TypedTagCountLookupSourceAdapter })
                 }, TagSuggestionOrigin.COUNT_LOOKUP)
                 missing.forEach { tag ->
                     indexed[sourceTagKey(source, tag)]?.let { resolved[tag] = it.count }

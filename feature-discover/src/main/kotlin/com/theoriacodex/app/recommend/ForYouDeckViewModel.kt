@@ -1,5 +1,8 @@
 package com.theoriacodex.app.recommend
 
+import kotlinx.coroutines.withTimeoutOrNull
+import com.theoriacodex.domain.coroutines.runCatchingUnlessCallerCancelled
+import com.theoriacodex.domain.model.MediaFilter
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.theoriacodex.app.creator.creatorProfileActions
@@ -129,7 +132,7 @@ class ForYouDeckViewModel(
     private val relatedPosts = RelatedPostsRouteController(
         scope = viewModelScope,
         loader = object : RelatedPostsLoading by wiring.relatedLoader {
-            override suspend fun load(seed: Post): List<Post> = wiring.relatedLoader.load(seed).filter(media::admits)
+            override suspend fun load(seed: Post): List<Post> = wiring.relatedLoader.within(media.filter).load(seed).filter(media::admits)
         },
         currentState = { relatedState.value },
         canonicalPosts = { top.feed.value.posts },
@@ -713,20 +716,20 @@ class ForYouDeckViewModel(
     }
 
     private fun askForMore(mix: ForYouMix, post: Post) {
-        val animatedOnly = media == ForYouMedia.Animated
+        val media = media
         val creator = creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile }
         val job = workScope.launch(start = CoroutineStart.LAZY) {
-            suspend fun more(request: TrailRequest, origin: DeckOrigin, taken: List<DeckCard> = emptyList()): List<DeckCard> {
-                val spec = wiring.trails(request, animatedOnly) ?: return emptyList()
-                val page = withContext(wiring.fetchContext) { spec.pager.nextOrNull() }
+            suspend fun cards(posts: List<Post>, origin: DeckOrigin, taken: List<DeckCard> = emptyList()): List<DeckCard> {
                 val excluded = taken.flatMapTo(mutableSetOf(post.id)) { wiring.copiesOf(it.post) + it.post.id }
-                return vetting.vetted(page?.posts.orEmpty().map { DeckCard(it, origin) }.filter { card ->
+                return vetting.vetted(posts.map { DeckCard(it, origin) }.filter { card ->
                     !card.post.copyOfAny { it in excluded || isKnown(it) } && !mix.isDealt(card.post.id) && shows(card.post)
                 }.distinctBy { it.post.id }, INJECTED - taken.size)
             }
-            var fresh = more(TrailRequest.Similar(post), DeckOrigin.Similar(post.id))
+            var fresh = cards(similarTo(post, media.filter), DeckOrigin.Similar(post.id))
             if (fresh.size < INJECTED && creator != null) {
-                fresh = fresh + more(TrailRequest.Creator(creator, post), DeckOrigin.Creator(post.id, creator), fresh)
+                val spec = wiring.trails(TrailRequest.Creator(creator, post), media == ForYouMedia.Animated)
+                val page = withContext(wiring.fetchContext) { spec?.pager?.nextOrNull() }
+                fresh = fresh + cards(page?.posts.orEmpty(), DeckOrigin.Creator(post.id, creator), fresh)
             }
             if (fresh.isEmpty()) return@launch
             mix.steering = mix.steering.inject(fresh)
@@ -737,7 +740,14 @@ class ForYouDeckViewModel(
         job.start()
     }
 
+    private suspend fun similarTo(post: Post, media: MediaFilter): List<Post> = withContext(wiring.fetchContext) {
+        withTimeoutOrNull(SIMILAR_TIMEOUT_MS) {
+            runCatchingUnlessCallerCancelled { wiring.relatedLoader.within(media).load(post) }.getOrNull()
+        }
+    }.orEmpty()
+
     private companion object {
+        const val SIMILAR_TIMEOUT_MS = 15_000L
         const val DECK_DEAL = 4
         const val GRID_DEAL = 12
 

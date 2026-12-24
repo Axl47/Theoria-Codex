@@ -153,6 +153,12 @@ internal class FakeTrails(
     var gate: CompletableDeferred<Unit>? = null
     var pager: TrailPager? = null
 
+    val related = object : RelatedPostsLoading {
+        override fun supports(source: SourceKey): Boolean = similar != null
+        override suspend fun load(seed: Post): List<Post> =
+            open(TrailRequest.Similar(seed), animatedOnly = false)?.pager?.next()?.posts.orEmpty()
+    }
+
     suspend fun open(request: TrailRequest, @Suppress("UNUSED_PARAMETER") animatedOnly: Boolean): TrailSpec? {
         asked += request
         gate?.await()
@@ -209,11 +215,6 @@ internal class FakeDeckQuickSave : QuickSave {
     override fun suggestions(post: Post, query: Query?, limit: Int): Flow<SaveSuggestions> = flowOf(SaveSuggestions.Empty)
 }
 
-internal object NoRelatedPosts : RelatedPostsLoading {
-    override fun supports(source: SourceKey): Boolean = false
-    override suspend fun load(seed: Post): List<Post> = emptyList()
-}
-
 internal fun deckWiring(
     scope: CoroutineScope,
     trails: FakeTrails = FakeTrails(),
@@ -225,7 +226,7 @@ internal fun deckWiring(
     clock: () -> Long = AtomicLong()::incrementAndGet,
     reconnections: Flow<Unit> = emptyFlow(),
     dials: ForYouLaneDialsRepository = InMemoryForYouLaneDialsRepository(),
-    related: RelatedPostsLoading = NoRelatedPosts,
+    related: RelatedPostsLoading = trails.related,
     likeness: PictureLikeness = PictureLikeness.None,
 ) = ForYouDeckWiring(
     actions, quickSave, trails::open, related, scope, reconnections, fetchContext = EmptyCoroutineContext, verdicts = verdicts,

@@ -1,5 +1,6 @@
 package com.theoriacodex.app.recommend
 
+import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.media.isAnimatedPost
 import com.theoriacodex.data.repository.AppSettings
@@ -29,6 +30,8 @@ enum class ForYouMedia(internal val key: String) {
     Animated("true"),
     Stills("stills"),
     ;
+
+    val filter: MediaFilter get() = if (this == Animated) MediaFilter.ANIMATED else MediaFilter.ANY
 
     fun admits(post: Post): Boolean = when (this) {
         Any -> true
