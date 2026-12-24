@@ -158,7 +158,7 @@ class EpisodeDownloadDeviceTest {
             assertEquals(listOf("Japanese", "English"), onMain { player.playbackTracks().audio.map { it.label } })
             for (label in listOf("English", "Japanese")) {
                 onMain {
-                    player.selectAudio(player.playbackTracks().audio.single { it.label == label }.id)
+                    player.chooseTracks(PlaybackTrackChoice(audioLabel = label))
                     player.seekTo(0L)
                 }
                 awaitOnMain { player.currentPosition in PLAYED_PAST_SEEK_MS..<FIRST_SEGMENT_MS && player.selectedAudio() == listOf(label) || player.playerError != null }
@@ -234,7 +234,7 @@ class EpisodeDownloadDeviceTest {
         try {
             awaitOnMain { player.playbackState == Player.STATE_READY || player.playerError != null }
             onMain { assertNull(player.playerError) }
-            subtitle?.let { label -> onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == label }.id) } }
+            subtitle?.let { label -> onMain { player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled(label))) } }
             val target = onMain { player.duration * 6 / 10 }
             onMain {
                 player.seekTo(target)

@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- A clip you save keeps the audio language that was playing. When a file does not name its tracks, or gives two the same name, the clip could carry another one.
 - The next episode follows the previous one with almost no pause.
 - The loading circle shows from the moment an episode opens. It used to appear only once the episode's address was found; other videos that need a look-up before they play had the same gap.
 - With the phone sideways, holding a card or the Viewer's save button shows every Codex and More. They were cut off at the edge of the screen or hidden behind the card.

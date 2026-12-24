@@ -49,7 +49,7 @@ class StreamPlaybackDeviceTest {
                 awaitOnMain { player.playbackState == Player.STATE_READY || player.playerError != null }
                 onMain { assertNull(player.playerError) }
                 onMain {
-                    player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "English" }.id)
+                    player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("English")))
                     player.play()
                 }
                 awaitOnMain { player.currentPosition >= 1_500L || player.playerError != null }
@@ -184,7 +184,7 @@ class StreamPlaybackDeviceTest {
             try {
                 awaitOnMain { player.playbackState == Player.STATE_READY || player.playerError != null }
                 onMain { assertNull(player.playerError) }
-                onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "English" }.id) }
+                onMain { player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("English"))) }
                 check(player, cues)
             } finally {
                 onMain {

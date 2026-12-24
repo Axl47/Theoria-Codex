@@ -7,7 +7,6 @@ import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
@@ -82,8 +81,6 @@ class ViewerEpisodeHandoffTest {
         until { !player.playWhenReady }
         assertEquals(0, player.currentMediaItemIndex)
         val asked = server.paths()
-        val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, 0)).build()
 
         pool.recycle(lease)
         val next = pool.acquire(two, loop = false)
@@ -116,50 +113,6 @@ class ViewerEpisodeHandoffTest {
         pool.recycle(next)
     }
 
-    @Test fun `a track choice the next episode does not offer leaves it its own tracks, without dropping what it buffered (ADR 0228)`() {
-        val lease = pool.acquire(episode("/16khz.wav"), loop = false)
-        val player = lease.player
-        until { player.playbackState == Player.STATE_READY }
-        val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, emptyList())).build()
-        queueBuffered(lease, two)
-        player.play()
-        until { !player.playWhenReady }
-        val asked = server.paths()
-
-        pool.recycle(lease)
-        val next = pool.acquire(two, loop = false)
-        next.player.play()
-        until { next.player.isPlaying }
-
-        assertSame(lease, next)
-        assertTrue(next.player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
-        assertEquals(asked, server.paths())
-        pool.recycle(next)
-    }
-
-    @Test fun `an override for a track group the next episode shares keeps applying to it, without asking for it again (ADR 0228)`() {
-        val lease = pool.acquire(one, loop = false)
-        val player = lease.player
-        until { player.playbackState == Player.STATE_READY }
-        val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, emptyList())).build()
-        queueBuffered(lease, two)
-        player.play()
-        until { !player.playWhenReady }
-        val asked = server.paths()
-
-        pool.recycle(lease)
-        val next = pool.acquire(two, loop = false)
-        next.player.play()
-        until { next.player.isPlaying }
-
-        assertSame(lease, next)
-        assertFalse(next.player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
-        assertEquals(asked, server.paths())
-        pool.recycle(next)
-    }
-
     @Test fun `the next episode's own separate audio plays after the handoff, whatever the last one chose (ADR 0228)`() {
         val lease = pool.acquire(dubbed("/one.wav", "/one-ja.wav"), loop = false)
         val player = lease.player
@@ -184,7 +137,7 @@ class ViewerEpisodeHandoffTest {
         val lease = pool.acquire(first, loop = false)
         val player = lease.player
         until { player.playbackTracks().subtitles.isNotEmpty() && player.playbackState == Player.STATE_READY }
-        player.selectSubtitle(player.playbackTracks().subtitles.single().id)
+        player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("English")))
         player.setSubtitleDelay(500L)
         queueBuffered(lease, second)
         player.play()

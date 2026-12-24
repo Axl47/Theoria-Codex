@@ -84,7 +84,7 @@ class InStreamSubtitleDelayDeviceTest {
     @Test
     fun aSeekKeepsALongCueThatBeganInTheSegmentBefore_adr_0224() {
         playFixture { player, shown ->
-            onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "Lyrics" }.id) }
+            onMain { player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("Lyrics"))) }
             seekAndPlay(player, 8_500L)
             awaitCue(player, shown, "Lyrics 07.2")
             assertShownAt(shown, "Lyrics 07.2", 8_500L)
@@ -96,7 +96,7 @@ class InStreamSubtitleDelayDeviceTest {
         playFixture { player, shown ->
             onMain {
                 player.setSubtitleDelay(3_000L)
-                player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "Lyrics" }.id)
+                player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("Lyrics")))
             }
             seekAndPlay(player, 11_500L)
             awaitCue(player, shown, "Lyrics 07.2")
@@ -132,7 +132,7 @@ class InStreamSubtitleDelayDeviceTest {
             onMain { player.setSubtitleDelay(3_000L) }
             seekAndPlay(player, 10_000L)
             awaitOnMain { player.currentPosition >= 11_200L || player.playerError != null }
-            onMain { player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "Signs" }.id) }
+            onMain { player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("Signs"))) }
             awaitCue(player, shown, "Signs 09.0")
             assertShownAt(shown, "Signs 09.0", 12_000L)
         }
@@ -144,7 +144,7 @@ class InStreamSubtitleDelayDeviceTest {
             onMain { player.setSubtitleDelay(3_000L) }
             seekAndPlay(player, 10_000L)
             awaitCue(player, shown, "English 07.5")
-            onMain { player.selectAudio(player.playbackTracks().audio.single { it.label == "English" }.id) }
+            onMain { player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("English"), audioLabel = "English")) }
             awaitCue(player, shown, "English 09.5")
             assertShownAt(shown, "English 09.5", 12_500L)
             onMain { assertEquals(listOf("English"), player.playbackTracks().audio.filter { it.selected }.map { it.label }) }
@@ -213,7 +213,7 @@ class InStreamSubtitleDelayDeviceTest {
             awaitOnMain { player.playbackState == Player.STATE_READY || player.playerError != null }
             onMain {
                 assertNull(player.playerError)
-                player.selectSubtitle(player.playbackTracks().subtitles.single { it.label == "English" }.id)
+                player.chooseTracks(PlaybackTrackChoice(PlaybackTrackChoice.Subtitle.Labelled("English")))
             }
             check(player, shown)
             Log.i(DEVICE_LOG_TAG, "cues shown at $shown")
