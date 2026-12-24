@@ -2,7 +2,6 @@ package com.theoriacodex.app.viewer
 
 import com.theoriacodex.app.diagnostics.MediaDecoder
 import com.theoriacodex.app.diagnostics.MediaKind
-import com.theoriacodex.app.diagnostics.MediaMotionStart
 import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaStreamRejection

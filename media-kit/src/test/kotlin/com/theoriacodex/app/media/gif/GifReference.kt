@@ -78,7 +78,7 @@ fun decodeAll(bytes: ByteArray, chunks: (Long) -> Long = { bytes.size.toLong() }
         check(calls <= bytes.size * 4 + 64) { "Decoder made no progress" }
         when (val step = decoder.advance(available, complete)) {
             GifStep.NeedMoreData -> available = minOf(bytes.size.toLong(), chunks(available).coerceAtLeast(available + 1))
-            is GifStep.Frame -> frames += RenderedFrame(step.index, step.delayMs, IntArray(decoder.width * decoder.height).also(decoder::copyPixels))
+            is GifStep.Frame -> frames += RenderedFrame(step.index, step.delayMs, decoder.pixels.copyOf())
             GifStep.End -> return frames
         }
     }
