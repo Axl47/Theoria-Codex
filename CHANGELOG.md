@@ -14,6 +14,7 @@
 - A post you opened from Search no longer turns New again when loading more results finds a copy of it.
 - The "new" count on Library's Followed and Searches shelves matches the posts Swipe new will show you. It no longer counts posts the shelf's filters hide or that it has not loaded.
 - A related post that is the same picture as one already in the feed no longer appears as a second card.
+- After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
 
 ## [2.4.0] - 2026-12-24
 
