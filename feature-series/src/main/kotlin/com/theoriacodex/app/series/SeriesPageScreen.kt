@@ -1,10 +1,6 @@
 package com.theoriacodex.app.series
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -80,7 +76,6 @@ fun SeriesPageScreen(
     val postActions = LocalPostMenuActions.current
     val undoAnchor = remember(state.stored?.series?.id) { UndoAnchor(SERIES_UNDO_SCOPE, state.stored?.series?.id?.toString()) }
     val offerBulkUndo = rememberBulkReadUndo(undoAnchor, viewModel)
-    val toggleFollowed = rememberFollowToggle(viewModel)
     val listState = rememberLoadedListState(loaded = state.stored != null)
     var topBarVisible by rememberSaveable { mutableStateOf(true) }
     var optionsSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -95,7 +90,7 @@ fun SeriesPageScreen(
             state = state,
             listState = listState,
             viewModel = viewModel,
-            onToggleFollowed = toggleFollowed,
+            onToggleFollowed = viewModel::toggleFollowed,
             onOpenInBrowser = { state.webUrl?.let(postActions.openInBrowser) },
             onShare = onShareSeries ?: state.webUrl?.let { url -> { postActions.share(url) } },
             onOpenCover = { coverLightboxOpen = true },
@@ -219,18 +214,6 @@ private fun rememberBulkReadUndo(anchor: UndoAnchor, viewModel: SeriesPageViewMo
 private fun copySeriesTitle(context: android.content.Context, title: String) {
     if (copyTextToClipboard(context, "series_title", title)) {
         Toast.makeText(context, "Title copied", Toast.LENGTH_SHORT).show()
-    }
-}
-
-@Composable
-private fun rememberFollowToggle(viewModel: SeriesPageViewModel): () -> Unit {
-    val context = LocalContext.current
-    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    return {
-        viewModel.toggleFollowed {
-            val permission = Manifest.permission.POST_NOTIFICATIONS
-            if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) askToNotify.launch(permission)
-        }
     }
 }
 

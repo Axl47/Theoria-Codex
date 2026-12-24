@@ -43,6 +43,7 @@ import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.media.MediaDurationRouteViewModel
 import com.theoriacodex.app.media.MediaDurationState
 import com.theoriacodex.app.search.filterSearchResults
+import com.theoriacodex.app.search.under
 import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.ViewerFeedSnapshot
 import com.theoriacodex.app.viewer.ViewerMediaPrefetcher
@@ -124,7 +125,7 @@ internal data class ViewerRouteLiveSourceState(
         val snapshot = matching(session) ?: return null
         val appliesSavedAndLikedPolicy = source != ViewerStreamSource.FOR_YOU
         return filterSearchResults(
-            results = snapshot.results,
+            results = snapshot.cards.under(session.searchVisibilityFilters),
             filters = session.searchVisibilityFilters,
             likedPostIds = if (appliesSavedAndLikedPolicy) likedPostIds else emptySet(),
             retainedLikedPostIds = snapshot.retainedLikedPostIds,

@@ -3,6 +3,7 @@ package com.theoriacodex.app.recommend
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.triage.TriageChoice
 import com.theoriacodex.app.ui.navigation.TrailRequest
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.ForYouLaneDials
 import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
@@ -202,6 +203,7 @@ class ForYouLaneSnoozeTest {
         owner.skip(8)
         assertEquals(listOf("b", "c", "a"), owner.labels)
         assertTrue("a" in owner.posts.lanes().takeLast(4))
+        assertEquals(emptySet<ForYouLaneDialKey>(), owner.state.value.snoozed)
 
         now = at(day, LocalTime.NOON)
         val back = owner()
@@ -229,6 +231,62 @@ class ForYouLaneSnoozeTest {
         assertFalse(owner.top.feed.value.pageFailed)
         assertEquals(listOf("a"), owner.labels)
         assertTrue(owner.posts.size > dealt)
+    }
+
+    @Test fun `with every lane asleep For You plans again once the day has passed (ADR 0347)`() {
+        engine.tags = listOf("a")
+        val owner = owner()
+        owner.snooze(laneId("a"))
+        owner.startOver()
+        assertEquals(ForYouMixState.NoLanes, owner.state.value.mix)
+
+        owner.synchronize(deckEnvironment())
+        assertEquals(ForYouMixState.NoLanes, owner.state.value.mix)
+
+        now += DAY
+        owner.synchronize(deckEnvironment())
+        assertEquals(listOf("a"), owner.labels)
+        assertTrue(owner.posts.isNotEmpty())
+    }
+
+    @Test fun `waking a lane puts it back into a live Mix, and into For You when every lane was asleep (ADR 0347)`() {
+        val owner = owner()
+        owner.snooze(laneId("a"))
+        assertEquals(setOf(dialKey("a")), owner.state.value.snoozed)
+        owner.wake(dialKey("a"))
+        assertEquals(emptySet<ForYouLaneDialKey>(), owner.state.value.snoozed)
+        assertEquals(listOf("a", "b", "c"), owner.labels)
+        owner.skip(8)
+        assertTrue("a" in owner.posts.lanes().takeLast(4))
+
+        listOf("a", "b", "c").forEach { owner.snooze(laneId(it)) }
+        owner.startOver()
+        assertEquals(ForYouMixState.NoLanes, owner.state.value.mix)
+        owner.wake(dialKey("b"))
+        assertEquals(listOf("b"), owner.labels)
+        assertEquals(setOf(dialKey("a"), dialKey("c")), owner.state.value.snoozed)
+    }
+
+    @Test fun `More like this Codex shows which of its lanes are asleep (ADR 0347)`() {
+        val owner = owner()
+        owner.snooze(laneId("a"))
+        engine.pendingSeed = CodexLaneSeed(DIAL_PROFILE, "codex-1", "Album", listOf(CodexLaneTag(DECK_SOURCE, "a")))
+        assertEquals(listOf("b", "c"), owner.labels)
+        assertEquals(setOf(dialKey("a")), owner.state.value.snoozed)
+        owner.wake(dialKey("a"))
+        assertTrue("Album" in owner.labels)
+    }
+
+    @Test fun `a Mix whose awake lanes have run out takes a fresh plan's lanes, and ends when it brings none (ADR 0347)`() {
+        val engine = FakeForYouEngine(listOf("a", "b"), pages = 1)
+        val owner = ForYouDeckViewModel(engine, deckWiring(writeScope, dials = dials, clock = { now })).also { it.synchronize(deckEnvironment()) }
+        owner.snooze(laneId("b"))
+        engine.tags = listOf("a", "b", "c")
+        owner.skip(FakeForYouEngine.PAGE * 3)
+
+        assertEquals(FakeForYouEngine.PAGE, owner.posts.lanes().count { it == "c" })
+        assertTrue(owner.deck.finished)
+        assertEquals(listOf("a", "c"), owner.labels)
     }
 
     @Test fun `the remembered deck waits for the dials and leaves out a snoozed lane's cards (ADR 0347)`() = runTest {

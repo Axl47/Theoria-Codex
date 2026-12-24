@@ -271,7 +271,6 @@ class ProfileBackupCodec {
             creators.map(::portableBackupCreator).distinctBy(CreatorProfile::identityKey)
         },
         creatorAliases = settings.creatorAliases.map { group -> group.map(::portableBackupCreator) },
-        providerHealth = emptyMap(),
     )
 }
 

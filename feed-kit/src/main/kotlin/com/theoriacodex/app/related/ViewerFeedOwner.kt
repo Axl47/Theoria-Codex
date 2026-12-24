@@ -1,6 +1,7 @@
 package com.theoriacodex.app.related
 
 import com.theoriacodex.data.repository.ViewerStreamSource
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.Flow
@@ -29,5 +30,8 @@ data class ViewerFeedSnapshot(
     val pageFailed: Boolean = false,
     val retainedLikedPostIds: Set<PostId> = emptySet(),
     val relatedPosts: RelatedPostsUiState = RelatedPostsUiState.Idle,
+    val folded: List<Post> = emptyList(),
     val copies: Map<PostId, Set<PostId>> = emptyMap(),
-)
+) {
+    val cards: FeedCards get() = FeedCards(results, folded, copies)
+}

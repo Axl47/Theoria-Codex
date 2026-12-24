@@ -18,6 +18,7 @@ import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.testing.ScreenPostActions
 import com.theoriacodex.app.testing.assertHeartAndMenuAgree
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -43,7 +44,7 @@ class SearchPostActionsTest {
                 Box(Modifier.size(400.dp, 700.dp)) {
                     screen.Provide {
                         SearchScreen(
-                            SearchUiState(content = SearchContentUiState(results = listOf(post), hasExecutedSearch = true)),
+                            SearchUiState(content = SearchContentUiState(cards = FeedCards(listOf(post)), hasExecutedSearch = true)),
                             testRelatedShelf(), {}, resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
                         )
                     }

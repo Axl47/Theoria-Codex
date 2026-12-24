@@ -313,8 +313,9 @@ class SavedSearchesCodexViewModelTest {
             query = query("tag", QueryMode.Unified), kind = RecentSearchKind.MULTI_SEARCH,
             sources = listOf(SourceKey.AIBOORU, SourceKey.PIXIV),
         )) }
-        withOwner(sources) { owner ->
-            owner.synchronize(listOf(multi, entry("other", "other")), AppSettings(), sources.map { it.sourceKey }.toSet())
+        val kept = FakeKeptPage()
+        withOwner(sources, keptPage = kept) { owner ->
+            owner.synchronize(listOf(multi, entry("other", "other")), AppSettings(), sources.map { it.sourceKey }.toSet(), profileId = "p")
             advanceUntilIdle()
             owner.loadMore()
             advanceUntilIdle()
@@ -323,6 +324,7 @@ class SavedSearchesCodexViewModelTest {
             val card = state.posts.single().id
             val loaded = listOf("first", "later").flatMap { id -> sources.map { PostId(it.sourceKey, id) } } + PostId(SourceKey.PIXIV, "other")
             assertEquals(loaded.toSet() - card, state.copies[card])
+            assertEquals(loaded.filter { it.sourcePostId != "later" }.toSet(), kept.writes.last().second.mapTo(mutableSetOf()) { it.id })
         }
     }
 

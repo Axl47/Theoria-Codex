@@ -32,6 +32,7 @@ import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -73,7 +74,7 @@ class AccountCreatorScreenTest {
         feeds = feeds,
         details = details,
         queryHash = "creator:GELBOORU:user:Account",
-        results = listOf(testPost(source = SourceKey.GELBOORU, sourcePostId = "1")),
+        cards = FeedCards(listOf(testPost(source = SourceKey.GELBOORU, sourcePostId = "1"))),
     )
 
     @Test
@@ -114,7 +115,7 @@ class AccountCreatorScreenTest {
     fun `the account header, bio and tabs scroll away with the grid (ADR 0323)`() {
         val details = AccountDetails(uploadCount = 40, favoriteCount = 2, bio = "Hello there")
         val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
-        show(accountState(details).copy(results = posts))
+        show(accountState(details).copy(cards = FeedCards(posts)))
         compose.onNodeWithText("Hello there").assertIsDisplayed()
 
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
@@ -127,7 +128,7 @@ class AccountCreatorScreenTest {
     fun `the bar hides on scroll down and returns when the feed turns empty (ADR 0323)`() {
         val details = AccountDetails(uploadCount = 40, bio = "Hello there")
         val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
-        var state by mutableStateOf(accountState(details).copy(results = posts))
+        var state by mutableStateOf(accountState(details).copy(cards = FeedCards(posts)))
         compose.setContent {
             MaterialTheme {
                 CreatorProfileScreen(state = state, related = testRelatedShelf(), marks = FeedMarks.NONE, onAction = {}, onOpenUrl = {})
@@ -137,7 +138,7 @@ class AccountCreatorScreenTest {
         repeat(3) { compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() } }
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
 
-        state = state.copy(results = emptyList())
+        state = state.copy(cards = FeedCards(emptyList()))
 
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
     }
@@ -149,7 +150,7 @@ class AccountCreatorScreenTest {
             MaterialTheme {
                 CompositionLocalProvider(LocalTrailOpener provides TrailOpener { TrailOutcome.Empty }) {
                     CreatorProfileScreen(
-                        state = accountState(AccountDetails(uploadCount = 40)).copy(results = posts),
+                        state = accountState(AccountDetails(uploadCount = 40)).copy(cards = FeedCards(posts)),
                         related = testRelatedShelf(), marks = FeedMarks.NONE, onAction = {}, onOpenUrl = {},
                     )
                 }
@@ -169,7 +170,7 @@ class AccountCreatorScreenTest {
     @Test
     fun `a page that failed to load more says so at the end of the grid, not above the profile`() {
         val posts = (1..40).map { testPost(source = SourceKey.GELBOORU, sourcePostId = "$it") }
-        show(accountState(AccountDetails(uploadCount = 80, bio = "Hello there")).copy(results = posts, errorMessage = "Page failed", nextPageToken = "2"))
+        show(accountState(AccountDetails(uploadCount = 80, bio = "Hello there")).copy(cards = FeedCards(posts), errorMessage = "Page failed", nextPageToken = "2"))
         compose.onNodeWithText("Hello there").assertIsDisplayed()
         compose.onNodeWithText("Page failed", substring = true).assertDoesNotExist()
 

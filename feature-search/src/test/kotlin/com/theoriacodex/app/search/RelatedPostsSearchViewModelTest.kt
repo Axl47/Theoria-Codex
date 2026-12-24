@@ -82,8 +82,37 @@ internal class RelatedPostsSearchViewModelTest : SearchViewModelTestFixture() {
             assertNull(viewModel.openScrollState())
         }
 
+    @Test
+    fun `a related post that copies a result never becomes a second card, whether folded already or new here (ADR 0077)`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val seed = testPost(source = SourceKey.PIXIV, sourcePostId = "seed")
+            val card = testPost(source = SourceKey.PIXIV, sourcePostId = "card").copy(contentHash = FILE)
+            val folded = testPost(source = SourceKey.PIXIV, sourcePostId = "folded").copy(contentHash = FILE)
+            val other = testPost(source = SourceKey.PIXIV, sourcePostId = "other").copy(contentHash = FILE)
+            val adapter = ViewModelSearchAdapter().apply { resultFactory = { listOf(seed, card, folded) } }
+            val viewModel = viewModel(adapter, relatedPostsLoader = FakeRelatedPostsLoader(listOf(folded, other)))
+            restore(viewModel)
+            viewModel.onAction(SearchAction.SelectMode(QueryMode.Source(SourceKey.PIXIV)))
+            viewModel.onAction(SearchAction.AddIncludeTerm(com.theoriacodex.domain.model.SearchTerm("seed")))
+            viewModel.onAction(SearchAction.ApplyDraft)
+            advanceUntilIdle()
+            viewModel.related.onLikeCommitted(seed, LikeToggleOutcome.LIKED)
+            advanceUntilIdle()
+
+            assertEquals(listOf(other), (viewModel.state.value.relatedPosts as RelatedPostsUiState.Loaded).posts)
+            viewModel.related.onLikeCommitted(other, LikeToggleOutcome.LIKED)
+            advanceUntilIdle()
+
+            assertEquals(listOf("seed", "card"), resultIds(viewModel))
+            assertEquals(setOf(folded.id, other.id), viewModel.viewerFeed.copies[card.id])
+        }
+
     private fun SearchViewModel.openScrollState() =
         (state.value.restoration as SearchRestorationUiState.Restored).scrollState
+
+    private companion object {
+        const val FILE = "0123456789abcdef0123456789abcdef"
+    }
 }
 
 private class FakeRelatedPostsLoader(

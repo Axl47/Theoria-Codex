@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The Inbox groups what is new under Followed, Searches, Series and Anime. Tap a heading to collapse it; it stays that way.
+- The app asks to send notifications once if you follow or saved something before it could, and no longer asks while Check for updates is off.
+
 ### Fixed
 
 - Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
@@ -10,11 +15,14 @@
 ### Added
 
 - Swipe down on a For You or Triage card to hide its artist, or its poster on sites that name no artist, next to the tags to hide. Linked creators are hidden together. Hidden tags lists the creators you hid, and backups keep them.
+- While chapters or episodes are queued for download, a ring beside the Series tab's Settings button fills as they finish. Tap it for Downloads, which lists the whole queue across series in the order it will download, and lets you cancel one or all.
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 
 ### Changed
 
 - Subtitles in episodes sit higher above the bottom of the video. They still move up when the controls show, now without changing size, and signs and songs that a subtitle file places stay where it puts them. Clips you save match.
+
+- Filters lists the lanes you snoozed today, dimmed, after the rest of your For You mix. Tap one to wake it before tomorrow.
 
 ### Fixed
 
@@ -23,8 +31,22 @@
 - A cancelled or unreadable file under Compare stats leaves you on the page you were on.
 - Tapping a tab just as another screen slides in over it now takes you to that tab. The tap used to be ignored.
 - Closing a post after unlocking the app returns it to its card again.
+- For You no longer stays on "No recommendations yet" the day after you snooze every lane: it plans again when you return.
+- When the lanes left after a snooze run out of posts, For You goes on with other interests instead of ending.
+### Fixed
+
+- Animated only, the length filter and the other feed filters no longer hide a picture when the copy on its card doesn't match but another copy does. The matching copy takes the card's place, in Search, creator pages, the live Codices, the Viewer and Swipe.
+- Following a creator no longer marks posts New that their page already showed as copies on one card.
+- A related post that is the same picture as one already in the feed no longer appears as a second card.
 - A tall page in the vertical reader stays sharp when its post refreshes while you read it.
 - Very tall pages above the one you are reading no longer shift the page as they load.
+- Tapping a tab just as another screen slides in over it now takes you to that tab. The tap used to be ignored.
+- Closing a post after unlocking the app returns it to its card again.
+- When an anime's episodes are regrouped into seasons, progress from an episode you are watching, a switch to another extension and a restored backup now reach the episodes listed now, so Continue is right. Yearly statistics no longer count those episodes twice.
+- Opening a series you follow from Browse or search keeps its author, genres and cover when its page can't refresh. A webtoon recognised by its genre no longer opens as right-to-left pages.
+- Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
+- A video, GIF or Pixiv animation in a grid that fails to load because the site is busy or the connection drops tries again by itself while it is on screen, instead of staying still until you open and close a post or scroll away.
+- Seeking a video again before it has caught up starts from the new spot at once, instead of first waiting for the earlier spot to answer.
 - After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
 - When Android closes the app in the background, Search comes back with the tags and sites of a Select several search, and a saved search you were editing still offers Update instead of Save.
 - When filters hide the first posts of a search, opening the app shows the newest posts at the top. They used to go below the old ones as if you had scrolled.

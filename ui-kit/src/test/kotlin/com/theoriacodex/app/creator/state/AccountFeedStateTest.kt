@@ -51,7 +51,7 @@ class AccountFeedStateTest {
         assertNull(back.effect)
         assertEquals(uploads, back.state.results)
         assertEquals("uploads-2", back.state.nextPageToken)
-        assertEquals(favorites, back.state.parkedFeeds.getValue(AccountFeed.FAVORITES).results)
+        assertEquals(favorites, back.state.parkedFeeds.getValue(AccountFeed.FAVORITES).cards.posts)
     }
 
     @Test
