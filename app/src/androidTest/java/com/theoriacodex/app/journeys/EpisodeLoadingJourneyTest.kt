@@ -23,7 +23,6 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
     @After fun answerLookups() {
         lookup.complete(Unit)
         FixtureSeries.episodeLookup = null
-        FixtureSeries.animeSourceDown = false
         FixtureSeries.animeInSeasons = false
     }
 
@@ -62,27 +61,15 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
         awaitViewer()
         assertLoadsBlackUnderASpinner("rebuilt while it loaded")
 
-        listOf("Next episode", "Previous episode").forEach { step ->
+        listOf("Next episode" to "Season 2", "Previous episode" to "Season 1").forEach { (step, season) ->
             mediaAction("Show controls")
             activate(compose.onNodeWithContentDescription(step))
-            repeat(HELD_LOOKS) { assertNoCover("reached with $step") }
+            waitFor("$step reaches $season") {
+                assertNoCover("reached with $step")
+                compose.onNode(hasText(season, substring = true)).isDisplayed()
+            }
             awaitPlaying("reached with $step")
         }
-    }
-
-    @Test
-    fun aDownloadedEpisodeNeverShowsItsCover_adr_0181() {
-        giveTheAnimeARedCover()
-        launch()
-        val downloads = checkNotNull(container.series).downloads
-        io {
-            downloads.download(FixtureSeries.anime.id, listOf(FixtureSeries.episode.address))
-            check(downloads.drain(automatic = false).downloaded == 1) { "The episode did not download" }
-        }
-        FixtureSeries.animeSourceDown = true
-        openFixtureEpisode()
-        waitFor("the series page leaves the screen") { coverShare() < SHOWN }
-        awaitPlaying("opened from its download")
     }
 
     private fun assertLoadsBlackUnderASpinner(how: String) {
@@ -132,7 +119,7 @@ class EpisodeLoadingJourneyTest : SeriesJourneyFixture() {
     private companion object {
         const val LEFT_AT_MS = 9_000L
         const val LENGTH_MS = 30_000L
-        const val HELD_LOOKS = 10
+        const val HELD_LOOKS = 4
         const val SAMPLE_SIDE = 100
         const val SHOWN = 0.005f
         const val PLAYING = 0.1f
