@@ -34,6 +34,9 @@ class ViewerGifMotionTest {
         val released = 1_500L
         val onPace = progress(frames = 20, playMs = 1_600, bytes = 25_000_000, total = 50_000_000, rate = 1e12)
         assertEquals(GifMotionRule.PACE, gifMotionRule(onPace, released, held = false))
+        val nearlyThere = progress(frames = 20, playMs = 2_000, bytes = 46_000_000, total = 50_000_000, rate = 4_000_000.0)
+        assertEquals(GifMotionRule.PACE, gifMotionRule(nearlyThere, 600L))
+        assertNull(gifMotionRule(nearlyThere, 2_000L))
         assertNull(gifMotionRule(onPace, released, held = true))
         assertNull(gifMotionRule(progress(frames = 29, playMs = 2_999, bytes = 30, rate = 1e12), released, held = true))
         listOf(true, false).forEach { held ->

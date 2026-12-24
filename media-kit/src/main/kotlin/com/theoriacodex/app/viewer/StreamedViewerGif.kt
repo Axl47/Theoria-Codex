@@ -114,7 +114,7 @@ class StreamedViewerGif internal constructor(
         if (motionOpening == null) {
             motionOpening = gifMotionRule(progress)?.let { rule -> GifMotionOpening(rule, progress.arrivedBytes, progress.arrivedPlayMs, progress.bytesPerSecond) }
             if (motionOpening != null) releasedUntilMs = progress.arrivedPlayMs
-        } else if (releasedUntilMs < progress.arrivedPlayMs && gifMotionRule(progress, releasedUntilMs, held = playheadMs >= releasedUntilMs - 1) != null) {
+        } else if (releasedUntilMs < progress.arrivedPlayMs && gifMotionRule(progress, maxOf(releasedUntilMs, playheadMs), held = playheadMs >= releasedUntilMs - GIF_HELD_MARGIN_MS) != null) {
             releasedUntilMs = progress.arrivedPlayMs
         }
         val next = ViewerGifTimeline(frames, moving = motionOpening != null, releasedUntilMs, transferEnded = view.outcome != null)

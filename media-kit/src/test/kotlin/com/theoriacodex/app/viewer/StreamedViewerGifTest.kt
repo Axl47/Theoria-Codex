@@ -154,6 +154,24 @@ class StreamedViewerGifTest {
     }
 
     @Test
+    fun `a seek past the frontier to the last arrived frame waits for 1,5 s beyond where it landed (ADR 0238)`() {
+        val steady = steadyGif(COLLAPSING_FRAMES)
+        val source = FakeSpool(steady)
+        val gif = source.gif()
+        fun arriveThrough(frame: Int): Long {
+            source.arrive(endOfFrame(frame, steady))
+            gif.offer(source.view, current = true)
+            return checkNotNull(gif.timeline.value).playableUntilMs
+        }
+        assertEquals(GIF_MOTION_LEAD_MS, arriveThrough(5))
+        assertEquals(GIF_MOTION_LEAD_MS, arriveThrough(10))
+        gif.playheadMs = 2_749L
+
+        assertEquals(GIF_MOTION_LEAD_MS, arriveThrough(15))
+        assertEquals(4_250L, arriveThrough(16))
+    }
+
+    @Test
     fun `playback waits inside frame 1 until motion starts, which counts as loading but not as a stall (ADR 0238)`() {
         val gif = spool.gif()
         spool.arrive(endOfFrame(3))
