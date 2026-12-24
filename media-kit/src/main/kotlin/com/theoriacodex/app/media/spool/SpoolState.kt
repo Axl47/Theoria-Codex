@@ -7,7 +7,6 @@ internal data class SpoolHead(
     val length: Long?,
     val validator: String?,
     val acceptsRanges: Boolean,
-    val multiplexed: Boolean = false,
     val origin: String? = null,
 ) {
     init {
@@ -19,7 +18,7 @@ internal data class SpoolHead(
 internal data class SpoolPolicy(
     val maxBytes: Long = 64L * 1024 * 1024,
     val firstChunk: Long = 256L * 1024,
-    val maxChunk: Long = 2L * 1024 * 1024,
+    val maxChunk: Long = 1024L * 1024,
     val maxRestarts: Int = 3,
     val maxFailures: Int = 3,
     val maxRangeRefusals: Int = 2,
@@ -94,8 +93,6 @@ internal data class SpoolState private constructor(
     val resumesWithRanges: Boolean get() = head != null && head.acceptsRanges && head.length != null &&
         head.validator != null && !rangesRefused
 
-    val parallelRanges: Boolean get() = resumesWithRanges && head?.multiplexed == false
-
     val diskBytes: Long get() = maxOf(totalLength ?: 0L, extent)
 
     val held: Boolean get() = readers > 0 || claims.isNotEmpty()
@@ -105,7 +102,7 @@ internal data class SpoolState private constructor(
     fun claimNext(connections: Int): Pair<SpoolState, SpoolClaim?> {
         if (outcome != null || pausedUntil != null || claims.size >= connections) return this to null
         if (head == null) return if (claims.isEmpty()) withClaim(start = 0, end = null) else this to null
-        if (!parallelRanges && claims.isNotEmpty()) return this to null
+        if (!resumesWithRanges && claims.isNotEmpty()) return this to null
         if (rangeRefusals > 0 && claims.isNotEmpty()) return this to null
         if (!resumesWithRanges) {
             return if (head.validator != null) withClaim(start = 0, end = null) else restarted().claimNext(connections)
@@ -274,7 +271,7 @@ internal data class SpoolState private constructor(
         if (length != null && cursor >= length) return release(claim.id) to SpoolGrant.Stop
         val blocking = occupied(except = claim).firstOrNull { cursor < it.end }
         if (blocking != null && blocking.start <= cursor) {
-            if (parallelRanges) return release(claim.id) to SpoolGrant.Stop
+            if (resumesWithRanges) return release(claim.id) to SpoolGrant.Stop
             val skipped = minOf(bytes.toLong(), blocking.end - cursor)
             val moved = claim.copy(committed = cursor + skipped, reserved = cursor + skipped)
             return copy(claims = claims.replacing(moved)) to SpoolGrant.Skip(skipped.toInt())
