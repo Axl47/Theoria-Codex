@@ -54,7 +54,6 @@ class StreamedViewerGif internal constructor(
     internal val transferId: Long get() = source.transferId
 
     private class Raster(val index: GifFrameIndex, val decoder: StreamingGifDecoder) {
-        var pixels = IntArray(0)
         var shown = NONE
     }
 
@@ -132,23 +131,21 @@ class StreamedViewerGif internal constructor(
 
     private fun decode(frame: Int): IntArray? {
         val held = raster ?: return null
-        if (frame == held.shown) return held.pixels
+        if (frame == held.shown) return held.decoder.pixels
         if (failed.value != null) return null
         val view = currentView()
         if (view.transferId != transferId) return null
         return try {
             val decoder = held.decoder
+            held.shown = NONE
             decoder.seek(frame)
             while (true) {
                 val step = decoder.advance(view.contiguousPrefix, view.outcome == SpoolOutcome.Complete)
                 if (step !is GifStep.Frame) return null
                 if (step.index == frame) break
             }
-            val size = decoder.width * decoder.height
-            if (held.pixels.size != size) held.pixels = IntArray(size)
-            decoder.copyPixels(held.pixels)
             held.shown = frame
-            held.pixels
+            decoder.pixels
         } catch (failure: GifDecodeException) {
             failed.value = failure
             null

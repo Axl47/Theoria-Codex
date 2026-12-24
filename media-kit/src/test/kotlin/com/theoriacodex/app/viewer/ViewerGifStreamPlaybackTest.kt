@@ -183,7 +183,7 @@ class ViewerGifStreamPlaybackTest {
     }
 
     @Test
-    fun `a 4K canvas streams, and a canvas over the decoder's 8 MP limit shows no player, records a rejection before frame 1 and is kept from the complete-file decoder (ADR 0231, 0238)`() {
+    fun `a 4K canvas streams, and a canvas over the decoder's 12 MP limit shows no player, records a rejection before frame 1 and is kept from the complete-file decoder (ADR 0231, 0238)`() {
         val uhd = withCanvas(gif, UHD_WIDTH, UHD_HEIGHT)
         playback(uhd, holdAt = Long.MAX_VALUE) { _, lease ->
             val load = async { streamDecoded(ViewerGifStream(lease), MutableStateFlow(true), start, shown::add) { it } }
@@ -579,7 +579,7 @@ class ViewerGifStreamPlaybackTest {
         const val RGB_BYTES = 3
         const val UHD_WIDTH = 3_840
         const val UHD_HEIGHT = 2_160
-        const val OVERSIZE_HEIGHT = 2_185
+        const val OVERSIZE_HEIGHT = 3_277
         const val NEWER_VERSION = "\"v2\""
         const val STALLED_PAST_FRAME = 1_000L
         const val PADDING_BLOCKS = 4_096

@@ -234,8 +234,7 @@ class StreamedViewerGifTest {
 
         assertNull(gif.decodeFrame(played.lastIndex))
         assertTrue(gif.failure.value is IOException)
-        assertArrayEquals(played[0].pixels, gif.decodeFrame(0))
-        assertNull(gif.decodeFrame(1))
+        assertNull(gif.decodeFrame(0))
     }
 
     private fun assertFrame(gif: StreamedViewerGif, frame: Int) {

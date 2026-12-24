@@ -25,10 +25,9 @@ internal fun GifInput.readFully(position: Long, buffer: ByteArray, offset: Int, 
 interface StreamingGifDecoder {
     val width: Int
     val height: Int
+    val pixels: IntArray
 
     fun advance(available: Long, inputComplete: Boolean): GifStep
-
-    fun copyPixels(into: IntArray)
 
     fun seek(frameIndex: Int)
 }
@@ -42,7 +41,7 @@ sealed interface GifStep {
 }
 
 data class GifLimits(
-    val maxCanvasPixels: Int = 8 * 1024 * 1024,
+    val maxCanvasPixels: Int = 12 * 1024 * 1024,
     val maxFrames: Int = 50_000,
     val maxSnapshotBytes: Long = 32L * 1024 * 1024,
 )
