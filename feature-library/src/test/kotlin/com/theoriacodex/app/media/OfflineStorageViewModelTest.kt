@@ -3,12 +3,12 @@ package com.theoriacodex.app.media
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.undo.PendingRemoval
 import com.theoriacodex.app.ui.undo.UndoLifetime
+import com.theoriacodex.data.repository.ChapterDownload
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.FakeSeriesTransport
 import com.theoriacodex.data.repository.InMemoryCodexRepository
-import com.theoriacodex.data.repository.ChapterDownload
-import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.PartialSave
 import com.theoriacodex.data.repository.SeriesDownloads
@@ -29,10 +29,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -51,7 +52,7 @@ class OfflineStorageViewModelTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val codices = InMemoryCodexRepository()
 
-    @After fun tearDown() { scope.cancel() }
+    @After fun tearDown() = runBlocking { scope.coroutineContext.job.cancelAndJoin() }
 
     @Test fun `removal hides the row until undo or expiry and preserves bytes retained by another Codex`() = runBlocking {
         withTimeout(10_000) {

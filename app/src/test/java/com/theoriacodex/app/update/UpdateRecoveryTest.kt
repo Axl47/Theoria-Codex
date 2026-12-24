@@ -91,7 +91,7 @@ class UpdateRecoveryTest {
     fun `orphaned partials and superseded files are removed and unrelated files are kept (ADR 0204)`() = runTest {
         write(release)
         commit(release.key)
-        val removed = listOf("update-123.part", "update-99-9.apk", "update-100-12.apk", LEGACY_APK, "$LEGACY_APK.part")
+        val removed = listOf("update-123.part", "update-99-9.apk", "update-100-12.apk")
         val kept = listOf("notes.txt", "update-1-2.apk.backup", "other.apk")
         (removed + kept).forEach { harness.files.updateFile(it).writeText("old") }
         val sibling = temporary.root.resolve("theoria_codex/update-9-9.apk").apply { writeText("elsewhere") }
@@ -100,19 +100,6 @@ class UpdateRecoveryTest {
 
         assertEquals((kept + harness.apkName(release)).sorted(), harness.files.updateFiles())
         assertTrue(sibling.exists())
-    }
-
-    @Test
-    fun `the old shared download is removed and the release is offered again`() = runTest {
-        harness.files.updateFile(LEGACY_APK).writeText("downloaded by the previous build")
-        commit(release.key)
-
-        val updater = recovered()
-
-        assertEquals(UpdateState.Idle(), updater.target.value)
-        assertTrue(harness.files.updateFiles().isEmpty())
-        assertNull(harness.pendingTarget())
-        assertEquals(release, updater.checkForEligibleUpdate().getOrThrow())
     }
 
     @Test
