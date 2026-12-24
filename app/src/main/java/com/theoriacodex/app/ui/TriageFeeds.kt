@@ -14,22 +14,24 @@ import com.theoriacodex.app.recommend.trainingTagsFor
 import com.theoriacodex.app.related.ViewerFeedOwner
 import com.theoriacodex.app.related.ViewerFeedSnapshot
 import com.theoriacodex.app.search.state.SearchAction
-import com.theoriacodex.app.triage.HiddenTag
+import com.theoriacodex.app.triage.HideRules
+import com.theoriacodex.app.triage.HideTarget
 import com.theoriacodex.app.triage.TriageActions
 import com.theoriacodex.app.triage.TriageFeed
 import com.theoriacodex.app.triage.TriageFeedSnapshot
 import com.theoriacodex.app.triage.TriageRemoval
 import com.theoriacodex.app.triage.TriageReversal
+import com.theoriacodex.app.triage.hideRules
 import com.theoriacodex.app.triage.settled
 import com.theoriacodex.app.ui.navigation.TriageMode
 import com.theoriacodex.app.ui.navigation.TriageRequest
 import com.theoriacodex.app.ui.navigation.TriageSeed
+import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -135,22 +137,18 @@ internal class ShellTriageActions(private val shell: TheoriaShell) : TriageActio
     private val likes get() = shell.workflows.likesCodexSync
     private val activeProfile get() = shell.owners.settings.state.value.activeProfile
 
-    override val hiddenTags: Flow<Set<HiddenTag>> = settings.observeSettings().map { app ->
-        app.forYouBlacklistByProfile[app.activeProfileId].orEmpty()
-            .filter { entry -> entry.tags.size == 1 }
-            .mapTo(mutableSetOf()) { entry -> HiddenTag(entry.source, entry.tags.single()) }
-    }.distinctUntilChanged()
+    override val hidden: Flow<HideRules> = settings.observeSettings().map(AppSettings::hideRules).distinctUntilChanged()
 
     override suspend fun like(post: Post): TriageReversal? = like(activeProfile, post)
 
-    override suspend fun hide(source: SourceKey, tag: String): TriageReversal? = hide(activeProfile.profileId, source, tag)
+    override suspend fun hide(target: HideTarget): TriageReversal? = hide(activeProfile.profileId, target)
 
     override fun atDecision(): TriageActions {
         val profile = activeProfile
         val actions = this
         return object : TriageActions by actions {
             override suspend fun like(post: Post) = actions.like(profile, post)
-            override suspend fun hide(source: SourceKey, tag: String) = actions.hide(profile.profileId, source, tag)
+            override suspend fun hide(target: HideTarget) = actions.hide(profile.profileId, target)
         }
     }
 
@@ -160,8 +158,15 @@ internal class ShellTriageActions(private val shell: TheoriaShell) : TriageActio
         return { likes.removeLike(profile, post, like) }
     }
 
-    private suspend fun hide(profileId: String, source: SourceKey, tag: String): TriageReversal? {
-        if (!settings.addForYouBlacklistEntry(profileId, source, listOf(tag))) return null
-        return { settings.removeForYouBlacklistEntry(profileId, source, listOf(tag)) }
+    private suspend fun hide(profileId: String, target: HideTarget): TriageReversal? = when (target) {
+        is HideTarget.Tag -> {
+            val tags = listOf(target.tag)
+            if (!settings.addForYouBlacklistEntry(profileId, target.source, tags)) null
+            else suspend { settings.removeForYouBlacklistEntry(profileId, target.source, tags) }
+        }
+        is HideTarget.Creator -> {
+            val creators = listOf(target.creator)
+            if (!settings.hideCreators(profileId, creators)) null else suspend { settings.unhideCreators(profileId, creators) }
+        }
     }
 }

@@ -5,6 +5,7 @@ import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
 import com.theoriacodex.data.storage.JsonDataStore
 import com.theoriacodex.data.storage.openDecodedJsonDataStore
 import com.theoriacodex.data.storage.StateCell
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import java.util.UUID
@@ -126,6 +127,20 @@ internal class CellSettingsRepository(
         return mutateSettings { current ->
             profileWriteGuard.requireProfileWritable(profileId)
             RepositoryPolicies.removeBlacklistEntry(current, profileId, source, tags)
+        }
+    }
+
+    override suspend fun hideCreators(profileId: String, creators: List<CreatorProfile>): Boolean {
+        return mutateSettings { current ->
+            profileWriteGuard.requireProfileWritable(profileId)
+            RepositoryPolicies.hideCreators(current, profileId, creators)
+        }
+    }
+
+    override suspend fun unhideCreators(profileId: String, creators: List<CreatorProfile>): Boolean {
+        return mutateSettings { current ->
+            profileWriteGuard.requireProfileWritable(profileId)
+            RepositoryPolicies.unhideCreators(current, profileId, creators)
         }
     }
 

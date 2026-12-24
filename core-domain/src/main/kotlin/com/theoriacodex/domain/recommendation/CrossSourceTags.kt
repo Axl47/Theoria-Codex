@@ -1,5 +1,7 @@
 package com.theoriacodex.domain.recommendation
 
+import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.CreatorRole
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.tags.decodeHtmlEntities
 import com.theoriacodex.domain.tags.sourceTagKey
@@ -95,6 +97,9 @@ private val SHARED_VOCABULARY_BUILT_INS = setOf(
 
 val SourceKey.sharesBooruVocabulary: Boolean
     get() = isCustomSite || this in SHARED_VOCABULARY_BUILT_INS
+
+val CreatorProfile.artistTag: String?
+    get() = uploadsQuery?.takeIf { source.sharesBooruVocabulary && source != SourceKey.PIXIV && role == CreatorRole.ARTIST && it.isNotBlank() }
 
 private const val FOREIGN_DOCUMENT_FLOOR = 24
 private val CROSS_SOURCE_WHITESPACE_REGEX = Regex("\\s+")

@@ -88,7 +88,7 @@ class ForYouLaneControlsTest {
         assertEquals(current, owner.current.id)
         assertEquals(feed, owner.posts)
         assertEquals(listOf("a", "b", "c"), owner.labels)
-        assertTrue(actions.hidden.isEmpty())
+        assertTrue(actions.hid.isEmpty())
 
         owner.skip(dealt.size)
         owner.skip(16)
@@ -114,7 +114,7 @@ class ForYouLaneControlsTest {
         assertEquals(listOf("Play", "Show more of this", "Snooze for today"), menu.map { it.label })
         menu.single { it.label == "Show more of this" }.run()
         assertFalse(relaunched.softened("a"))
-        assertTrue(actions.hidden.isEmpty())
+        assertTrue(actions.hid.isEmpty())
     }
 
     @Test fun `a softened lane keeps its weight through hide, another dial edit and unhide (ADR 0249)`() = runTest {

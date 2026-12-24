@@ -13,6 +13,7 @@ import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouVerdict
 import com.theoriacodex.data.repository.ForYouVerdictKind
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -178,7 +179,7 @@ class ForYouDeckViewModelTest {
         }
         assertEquals(listOf("b", "a", "b", "b"), owner.posts.lanes().subList(8, 12))
         assertEquals(3, actions.liked.size)
-        assertTrue(actions.hidden.isEmpty() && quickSave.saved.isEmpty() && trails.asked.none { it.from.id.sourcePostId.startsWith("a") })
+        assertTrue(actions.hid.isEmpty() && quickSave.saved.isEmpty() && trails.asked.none { it.from.id.sourcePostId.startsWith("a") })
     }
 
     @Test fun `undoing the skip that lowered a lane gives the lane its share back`() {
@@ -253,6 +254,32 @@ class ForYouDeckViewModelTest {
         assertEquals(listOf("a", "b", "c"), owner.state.value.lanes.map(ForYouLaneChoice::label))
         owner.skip(4)
         assertTrue("b" in owner.posts.lanes().takeLast(4))
+    }
+
+    @Test fun `hiding a creator takes their cards out of every lane and keeps the lanes, the plan and Undo (ADR 0089)`() {
+        val owner = owner()
+        val mika = CreatorProfile(SourceKey.PIXIV, "Mika", "7", uploadsQuery = "7")
+        val byMika = owner.posts.first { it.id != owner.current.id }
+        owner.top.remember(byMika.copy(creatorProfiles = listOf(mika)))
+        owner.skip(1)
+        owner.synchronize(deckEnvironment(hidingCreator(mika)))
+
+        assertFalse(byMika.id in owner.posts.map(Post::id))
+        assertNotEquals(byMika.id, owner.current.id)
+        assertEquals(listOf("a", "b", "c"), owner.state.value.lanes.map(ForYouLaneChoice::label))
+        assertEquals(1, engine.builds)
+        assertTrue(owner.top.deck.state.value.last != null)
+
+        owner.synchronize(deckEnvironment())
+        assertTrue(byMika.id in owner.posts.map(Post::id))
+    }
+
+    @Test fun `hiding a booru artist takes the lane of their tag until they are unhidden (ADR 0089)`() {
+        val owner = owner(deckEnvironment(hidingCreator(CreatorProfile(DECK_SOURCE, "b", "b", uploadsQuery = "b"))))
+        assertEquals(listOf("a", "c"), owner.state.value.lanes.map(ForYouLaneChoice::label))
+
+        owner.synchronize(deckEnvironment())
+        assertEquals(listOf("a", "c", "b"), owner.state.value.lanes.map(ForYouLaneChoice::label))
     }
 
     @Test fun `a post whose resolved copy carries a hidden tag leaves the level's feed and its deck`() {

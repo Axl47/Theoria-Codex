@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Swipe down on a For You or Triage card to hide its artist, or its poster on sites that name no artist, next to the tags to hide. Linked creators are hidden together. Hidden tags lists the creators you hid, and backups keep them.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added

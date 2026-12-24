@@ -7,9 +7,7 @@ import com.theoriacodex.app.ui.navigation.TriageSeed
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.PictureTags
-import com.theoriacodex.domain.tags.normalizeMatchToken
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -44,16 +42,14 @@ fun FeedView.triageSeed(): TriageSeed = TriageSeed(visiblePosts, filters, durati
 fun TriageSeed.settled(sameQuery: Boolean, dateRange: DateRange.Between?): TriageSeed =
     copy(posts = if (sameQuery) posts else emptyList(), filters = filters.copy(dateRange = dateRange))
 
-data class HiddenTag(val source: SourceKey, val tag: String)
-
 typealias TriageReversal = suspend () -> Unit
 
 interface TriageActions {
-    val hiddenTags: Flow<Set<HiddenTag>>
+    val hidden: Flow<HideRules>
 
     suspend fun like(post: Post): TriageReversal?
 
-    suspend fun hide(source: SourceKey, tag: String): TriageReversal?
+    suspend fun hide(target: HideTarget): TriageReversal?
 
     fun atDecision(): TriageActions = this
 }
@@ -69,7 +65,7 @@ sealed interface TriageChoice {
     data object Keep : TriageChoice
     data object Remove : TriageChoice
     data class Save(val codex: ChosenCodex) : TriageChoice
-    data class Hide(val tag: String) : TriageChoice
+    data class Hide(val target: HideTarget) : TriageChoice
 }
 
 sealed interface TriageDecision {
@@ -80,7 +76,7 @@ sealed interface TriageDecision {
     data class Kept(override val post: Post) : TriageDecision
     data class Removed(override val post: Post) : TriageDecision
     data class Saved(override val post: Post, val codexName: String) : TriageDecision
-    data class Hid(override val post: Post, val tag: String) : TriageDecision
+    data class Hid(override val post: Post, val target: HideTarget) : TriageDecision
 }
 
 data class TriageNotice(val decision: TriageDecision, val failed: Boolean)
@@ -93,8 +89,8 @@ data class TriageDeckState(
     val pageFailed: Boolean = false,
     val last: TriageDecision? = null,
     val notice: TriageNotice? = null,
-    val passedOverTags: Map<SourceKey, Set<String>> = emptyMap(),
-    val ownerHiddenTags: Map<SourceKey, Set<String>> = emptyMap(),
+    val passedOver: HideRules = HideRules(),
+    val ownerHidden: HideRules = HideRules(),
     val pictures: PictureTags = PictureTags.None,
     val restored: PostId? = null,
     val removed: Set<PostId> = emptySet(),
@@ -120,18 +116,18 @@ data class TriageDeckState(
 
     private fun passesOver(post: Post): Boolean {
         if (post.id == restored) return false
-        return post.id in elsewhere || post.hiddenBy(passedOverTags, pictures) || post.hiddenBy(ownerHiddenTags, pictures)
+        return post.id in elsewhere || post.hiddenBy(passedOver, pictures) || post.hiddenBy(ownerHidden, pictures)
     }
 }
 
 internal fun choiceFor(
     direction: SwipeDirection,
     saveTarget: SaveSuggestion?,
-    hideTag: String?,
+    hide: HideTarget?,
     removes: Boolean = false,
 ): TriageChoice? = when (direction) {
     SwipeDirection.Right -> if (removes) TriageChoice.Keep else TriageChoice.Like
     SwipeDirection.Left -> if (removes) TriageChoice.Remove else TriageChoice.Skip
     SwipeDirection.Up -> saveTarget?.let { TriageChoice.Save(ChosenCodex.Existing(it.codexId, it.name)) }
-    SwipeDirection.Down -> hideTag?.let(TriageChoice::Hide) ?: TriageChoice.Skip
+    SwipeDirection.Down -> hide?.let(TriageChoice::Hide) ?: TriageChoice.Skip
 }

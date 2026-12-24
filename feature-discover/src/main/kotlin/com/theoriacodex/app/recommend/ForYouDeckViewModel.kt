@@ -12,11 +12,13 @@ import com.theoriacodex.app.search.retriesOnReconnect
 import com.theoriacodex.app.trails.TrailSpec
 import com.theoriacodex.app.trails.asTriageFeed
 import com.theoriacodex.app.trails.nextOrNull
+import com.theoriacodex.app.triage.HideRules
 import com.theoriacodex.app.triage.TriageDecisionEvent
 import com.theoriacodex.app.triage.TriageFeed
 import com.theoriacodex.app.triage.TriageFeedSnapshot
 import com.theoriacodex.app.triage.TriageNotice
 import com.theoriacodex.app.triage.hiddenBy
+import com.theoriacodex.app.triage.hideRules
 import com.theoriacodex.app.triage.noticeLabel
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
@@ -30,7 +32,6 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.tags.normalizeMatchToken
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -83,7 +84,7 @@ class ForYouDeckViewModel(
 
     private var plannedUnder: List<ForYouBlacklistEntry> = emptyList()
 
-    private val hiddenTokens = MutableStateFlow(emptyMap<SourceKey, Set<String>>())
+    private val hideRules = MutableStateFlow(HideRules())
     private var kept: Set<PostId> = emptySet()
     private var creatorBrowsing: CreatorBrowsing = CreatorBrowsing.Empty
     private var grid = false
@@ -119,11 +120,11 @@ class ForYouDeckViewModel(
     private val forking = SoleJob(workScope)
     private val toppingUp = SoleJob(workScope)
 
-    private val vetting = ForYouVetting(wiring.pictures, hiddenTokens, workScope, ::isKnown, ::shows) { mix ->
+    private val vetting = ForYouVetting(wiring.pictures, hideRules, workScope, ::isKnown, ::shows) { mix ->
         if (mix.wanted) makeUp(mix) else publish()
     }
 
-    private val levelFactory = ForYouLevelFactory(wiring, hiddenTokens, viewModelScope.coroutineContext, ::keepUpcoming)
+    private val levelFactory = ForYouLevelFactory(wiring, hideRules, viewModelScope.coroutineContext, ::keepUpcoming)
 
     private val relatedState = MutableStateFlow<RelatedPostsUiState>(RelatedPostsUiState.Idle)
     private val relatedPosts = RelatedPostsRouteController(
@@ -184,7 +185,8 @@ class ForYouDeckViewModel(
             settings.activeProfileId, available, environment.selectedSources.intersect(available.toSet()),
             environment.sortMode, environment.media,
         )
-        val blacklist = settings.forYouBlacklistByProfile[settings.activeProfileId].orEmpty()
+        val rules = settings.hideRules()
+        val blacklist = settings.hiddenSeeds(rules)
         this.settings = settings
         kept = environment.kept
         grid = environment.grid
@@ -199,13 +201,12 @@ class ForYouDeckViewModel(
         inputs = next
         val launched = engine.takeCodexSeed(next.profileId)
         if (launched != null) codexSeed = launched
-        val hiddenChanged = blacklist != hidden
+        val hiddenChanged = blacklist != hidden || rules != hideRules.value
         val unhidden = hidden - blacklist.toSet()
         if (hiddenChanged) {
             val vetted = vetting.vetsPictures
             hidden = blacklist
-            hiddenTokens.value = blacklist.filter { it.tags.size == 1 }
-                .groupBy({ it.source }) { normalizeMatchToken(it.tags.single()) }.mapValues { it.value.toSet() }
+            hideRules.value = rules
             if (!vetted && vetting.vetsPictures) mix?.revet(vetting::needsLook)
         }
         when {
@@ -515,7 +516,7 @@ class ForYouDeckViewModel(
 
     private val media: ForYouMedia get() = inputs?.media ?: ForYouMedia.Any
 
-    private fun shows(post: Post): Boolean = media.admits(post) && !post.hiddenBy(hiddenTokens.value, wiring.pictures)
+    private fun shows(post: Post): Boolean = media.admits(post) && !post.hiddenBy(hideRules.value, wiring.pictures)
 
     private fun showsAgain(post: Post): Boolean = !post.copyOfAny(::isKnown) && shows(post)
 

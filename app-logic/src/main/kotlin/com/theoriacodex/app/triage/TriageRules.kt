@@ -74,16 +74,20 @@ private val NON_CONTENT_NAMESPACES =
 
 const val HIDE_CANDIDATE_LIMIT = 3
 
-fun Post.hiddenBy(hidden: Map<SourceKey, Set<String>>, pictures: PictureTags = PictureTags.None): Boolean {
-    if (hidden.isEmpty()) return false
-    fun meets(tags: Iterable<String>, booru: Boolean): Boolean {
-        val applies = hidden.entries.filter { (source, _) -> source == id.source || booru && source.sharesBooruVocabulary }
+fun Post.hiddenBy(hidden: HideRules, pictures: PictureTags = PictureTags.None): Boolean {
+    fun Map<SourceKey, Set<String>>.meet(tags: Iterable<String>, booru: Boolean): Boolean {
+        val applies = entries.filter { (source, _) -> source == id.source || booru && source.sharesBooruVocabulary }
             .flatMapTo(HashSet()) { (_, tokens) -> tokens.map(::crossSourceTagKey) }
         return applies.isNotEmpty() && tags.any { crossSourceTagKey(it) in applies }
     }
-    if (meets(canonicalTags + rawTags, id.source.sharesBooruVocabulary)) return true
+    if (hidden.creators.isNotEmpty()) {
+        if (creditedCreators().any(hidden::hides)) return true
+        if (hidden.artistTags.meet(canonicalTags + rawTags, id.source.sharesBooruVocabulary)) return true
+    }
+    if (hidden.tags.isEmpty()) return false
+    if (hidden.tags.meet(canonicalTags + rawTags, id.source.sharesBooruVocabulary)) return true
     if (!needsPictureCheck(pictures.library.value.baseRates.keys)) return false
-    return meets(pictures.known(id)?.tokens(PredictedTagUse.HIDE)?.keys ?: return false, booru = true)
+    return hidden.tags.meet(pictures.known(id)?.tokens(PredictedTagUse.HIDE)?.keys ?: return false, booru = true)
 }
 
 fun Post.needsPictureCheck(vocabulary: Set<String>): Boolean = vocabulary.isEmpty() ||

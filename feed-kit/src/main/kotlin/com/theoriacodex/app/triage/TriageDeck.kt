@@ -6,9 +6,7 @@ import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
-import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.vision.PictureTags
-import com.theoriacodex.domain.tags.normalizeMatchToken
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -37,7 +35,7 @@ class TriageDeck(
     private val removal: TriageRemoval? = null,
     private val pageAhead: Int = 5,
     private val onDecision: (TriageDecisionEvent) -> Unit = {},
-    ownerHidden: Flow<Map<SourceKey, Set<String>>> = emptyFlow(),
+    ownerHidden: Flow<HideRules> = emptyFlow(),
     pictures: PictureTags = PictureTags.None,
     lead: Post? = null,
 ) {
@@ -46,7 +44,7 @@ class TriageDeck(
 
     val removes: Boolean get() = removal != null
 
-    val hiddenTags: Flow<Set<HiddenTag>> get() = actions.hiddenTags
+    val hidden: Flow<HideRules> get() = actions.hidden
 
     private class Work(val decision: TriageDecision) {
         var reversal: TriageReversal? = null
@@ -84,7 +82,7 @@ class TriageDeck(
         scope.launch {
             ownerHidden.collect { hidden ->
                 mutableState.update { deck ->
-                    val told = deck.copy(ownerHiddenTags = hidden)
+                    val told = deck.copy(ownerHidden = hidden)
                     told.copy(index = told.shownFrom(told.index))
                 }
                 pageIfNearEnd()
@@ -108,10 +106,10 @@ class TriageDeck(
         latest = work
         mutableState.update { deck ->
             val decision = work.decision
-            val passedOver = if (decision is TriageDecision.Hid) deck.passedOverTags.with(post.id.source, decision.tag) else deck.passedOverTags
+            val passedOver = if (decision is TriageDecision.Hid) deck.passedOver + decision.target else deck.passedOver
             val removed = if (decision is TriageDecision.Removed) deck.removed + post.id else deck.removed
             val notice = if (decision is TriageDecision.Kept) TriageNotice(decision, failed = false) else deck.notice
-            val moved = deck.copy(last = decision, notice = notice, passedOverTags = passedOver, removed = removed, restored = null)
+            val moved = deck.copy(last = decision, notice = notice, passedOver = passedOver, removed = removed, restored = null)
             moved.copy(index = moved.shownFrom(deck.index + 1))
         }
         onDecision(TriageDecisionEvent.Decided(work.decision))
@@ -168,7 +166,7 @@ class TriageDeck(
                 val record = quickSave.save(post, choice.codex, query, fromForYou) ?: error("The save failed")
                 suspend { quickSave.undoQuickSave(record) }
             }
-            is TriageChoice.Hide -> actions.hide(post.id.source, choice.tag) ?: NOTHING
+            is TriageChoice.Hide -> actions.hide(choice.target) ?: NOTHING
         }
     }.getOrNull()
 
@@ -206,20 +204,12 @@ private fun decisionFor(choice: TriageChoice, post: Post): TriageDecision = when
     TriageChoice.Keep -> TriageDecision.Kept(post)
     TriageChoice.Remove -> TriageDecision.Removed(post)
     is TriageChoice.Save -> TriageDecision.Saved(post, choice.codex.name)
-    is TriageChoice.Hide -> TriageDecision.Hid(post, choice.tag)
-}
-
-private fun Map<SourceKey, Set<String>>.with(source: SourceKey, tag: String): Map<SourceKey, Set<String>> =
-    this + (source to this[source].orEmpty() + normalizeMatchToken(tag))
-
-private fun Map<SourceKey, Set<String>>.without(source: SourceKey, tag: String): Map<SourceKey, Set<String>> {
-    val left = this[source].orEmpty() - normalizeMatchToken(tag)
-    return if (left.isEmpty()) this - source else this + (source to left)
+    is TriageChoice.Hide -> TriageDecision.Hid(post, choice.target)
 }
 
 private fun TriageDeckState.unwinding(decision: TriageDecision): TriageDeckState {
-    val passedOver = if (decision is TriageDecision.Hid) passedOverTags.without(decision.post.id.source, decision.tag) else passedOverTags
-    return copy(passedOverTags = passedOver, removed = removed - decision.post.id)
+    val passedOver = if (decision is TriageDecision.Hid) passedOver - decision.target else passedOver
+    return copy(passedOver = passedOver, removed = removed - decision.post.id)
 }
 
 private fun TriageDeckState.restoring(decision: TriageDecision): TriageDeckState =
