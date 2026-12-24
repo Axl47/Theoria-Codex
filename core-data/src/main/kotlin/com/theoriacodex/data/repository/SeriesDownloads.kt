@@ -64,6 +64,8 @@ data class QueuedChapter(
 ) {
     internal fun postId() = PostId(series.source, entry)
 
+    internal fun asksFor(other: QueuedChapter) = series == other.series && entry == other.entry
+
     internal fun heldAgain(nowEpochMs: Long) = copy(attempts = attempts + 1, heldSinceEpochMs = heldSinceEpochMs ?: nowEpochMs)
 
     internal fun spentAt(nowEpochMs: Long) =
@@ -236,23 +238,30 @@ class SeriesDownloads(
         }
     }
 
-    suspend fun download(id: SeriesId, entries: List<String>, automatic: Boolean = false) = enqueue(id, automatic) { entries }
+    suspend fun download(id: SeriesId, entries: List<String>, automatic: Boolean = false) = enqueue(id, automatic) { _, _ -> entries }
 
     suspend fun download(id: SeriesId, choice: DownloadChoice, within: Set<String>? = null) {
         val series = repository.series(id) ?: return
         val all = repository.entries(id)
         val entries = all.filter { within == null || it.entry.address in within }
-        enqueue(id, automatic = false) { present -> chaptersToDownload(choice, series, entries, present, continueEntry(series, all, present)?.entry?.address) }
+        enqueue(id, automatic = false) { present, waiting ->
+            chaptersToDownload(choice, series, entries, present, continueEntry(series, all, present)?.entry?.address, waiting)
+        }
     }
 
-    private suspend fun enqueue(id: SeriesId, automatic: Boolean, pick: (present: Set<String>) -> List<String>): Unit = withContext(NonCancellable) {
+    private suspend fun enqueue(
+        id: SeriesId,
+        automatic: Boolean,
+        pick: (present: Set<String>, waiting: Set<String>) -> List<String>,
+    ): Unit = withContext(NonCancellable) {
         val schedule = removals.withLock {
             lock.withLock {
                 load()
-                val present = downloaded(id) + queue.value.filter { it.series == id }.map { it.entry }
-                val added = pick(present).distinct().filter { it !in present }.map { QueuedChapter(id, it, automatic) }
+                val (waiting, queued) = queue.value.filter { it.series == id }.partition { it.automatic && !automatic }
+                val present = downloaded(id) + queued.map { it.entry }
+                val added = pick(present, waiting.mapTo(HashSet()) { it.entry }).distinct().filter { it !in present }
                 if (added.isEmpty()) return@withContext
-                save(queue.value + added)
+                save(queue.value - waiting.filterTo(HashSet()) { it.entry in added } + added.map { QueuedChapter(id, it, automatic) })
                 automatic !in draining
             }
         }
@@ -424,7 +433,8 @@ class SeriesDownloads(
             ended == Outcome.LATER -> held(fetch.chapter)
             else -> ended
         }
-        if (outcome.leavesQueue) save(queue.value.filterNot { it === fetch.chapter })
+        val saved = outcome == Outcome.DOWNLOADED
+        if (outcome.leavesQueue) save(queue.value.filterNot { it === fetch.chapter || saved && it.asksFor(fetch.chapter) })
         outcome
     }
 
@@ -512,10 +522,6 @@ class SeriesDownloads(
     }
 
     private suspend fun discard(matches: (QueuedChapter) -> Boolean) {
-        remove(matches).forEach { store.discardPartials(it.postId()) }
-    }
-
-    private suspend fun remove(matches: (QueuedChapter) -> Boolean): List<QueuedChapter> {
         val (removed, job) = lock.withLock {
             load()
             val removed = queue.value.filter(matches)
@@ -523,7 +529,7 @@ class SeriesDownloads(
             removed to active?.takeIf { matches(it.chapter) }?.job
         }
         job?.cancelAndJoin()
-        return removed
+        removed.forEach { store.discardPartials(it.postId()) }
     }
 
     private suspend fun load() {
@@ -584,7 +590,14 @@ private class Held(var changes: Int) {
 
 private class SourceOff : IOException("The series' source is not on")
 
-fun chaptersToDownload(choice: DownloadChoice, series: StoredSeries, entries: List<StoredSeriesEntry>, present: Set<String>, continuing: String?): List<String> {
+fun chaptersToDownload(
+    choice: DownloadChoice,
+    series: StoredSeries,
+    entries: List<StoredSeriesEntry>,
+    present: Set<String>,
+    continuing: String?,
+    waiting: Set<String> = emptySet(),
+): List<String> {
     val ordered = entries.readingChapters(series, present = present)
     val missing = { chapter: ReadingChapter -> chapter.addresses.none(present::contains) }
     val picked = when (choice) {
@@ -595,7 +608,7 @@ fun chaptersToDownload(choice: DownloadChoice, series: StoredSeries, entries: Li
             ordered.drop(from).filter { !it.done && missing(it) }.take(SeriesDownloads.NEXT_UNREAD_COUNT)
         }
     }
-    return picked.filter(missing).map { it.entry.entry.address }
+    return picked.filter(missing).map { chapter -> chapter.addresses.firstOrNull(waiting::contains) ?: chapter.entry.entry.address }
 }
 
 @Serializable

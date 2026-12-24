@@ -61,6 +61,24 @@ class SeriesDownloadsPrecedenceTest {
         assertEquals(segments.drop(4), transport.requests.filter { it.endsWith(".ts") })
     }
 
+    @Test fun `asking for the episode an automatic run is fetching continues it on the user's lane without refetching (ADR 0027)`() = runTest {
+        val harness = harness()
+        transport.answer = { if (it in segments.drop(4)) awaitCancellation() }
+        harness.downloads.download(id, listOf("/e1"), automatic = true)
+        val automatic = async { harness.downloads.drain(automatic = true) }
+        advanceUntilIdle()
+
+        harness.downloads.download(id, listOf("/e1"))
+        assertEquals(listOf("automatic", "user"), harness.scheduled)
+        transport.answer = {}
+        transport.requests.clear()
+
+        assertEquals(DrainResult(downloaded = 1), harness.downloads.drain(automatic = false))
+        assertEquals(segments.drop(4), transport.requests.filter { it.endsWith(".ts") })
+        assertEquals(0, automatic.await().downloaded)
+        assertEquals(mapOf("/e1" to ChapterDownload.OnDevice), harness.downloads.states(id).first())
+    }
+
     @Test fun `an automatic drain does not wait for a user's lane that is only held (ADR 0298)`() = runTest {
         val harness = harness(StoredSeries(anime), StoredSeries(Series(elsewhere, "Other")))
         harness.off = setOf(elsewhere.source)

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Downloading chapters or episodes from a series' menu now starts the ones an automatic download was keeping for Wi-Fi, and Next unread no longer skips them.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added
