@@ -72,6 +72,8 @@ class StreamFixtureServer(
     val requests = CopyOnWriteArrayList<Request>()
     val ranges = CopyOnWriteArrayList<String?>()
     val connections = AtomicInteger()
+
+    val stallsEnded = AtomicInteger()
     private val socket = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
     val base = "http://127.0.0.1:${socket.localPort}"
 
@@ -132,6 +134,7 @@ class StreamFixtureServer(
                 val size = route.bytes.size
                 if (start != 0 && route.tail == FixtureRoute.TailAnswer.STALL) {
                     Thread.sleep(CONNECTION_TIMEOUT_MS.toLong())
+                    stallsEnded.incrementAndGet()
                     return false
                 }
                 if (start != null && end != null && (start == 0 || route.tail != FixtureRoute.TailAnswer.WHOLE_FILE)) {

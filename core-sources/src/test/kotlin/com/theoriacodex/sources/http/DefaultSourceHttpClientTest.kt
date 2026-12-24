@@ -331,7 +331,7 @@ class DefaultSourceHttpClientTest {
         assertTrue(failure is TimeoutCancellationException)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun `cancellation disconnects an active binary response read`() = runBlocking {
         val releaseServer = CountDownLatch(1)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -339,31 +339,25 @@ class DefaultSourceHttpClientTest {
                 exchange.sendResponseHeaders(200, 10L)
                 exchange.responseBody.write(byteArrayOf(1))
                 exchange.responseBody.flush()
-                releaseServer.await(2L, TimeUnit.SECONDS)
+                releaseServer.await()
                 exchange.close()
             }
             start()
         }
 
-        val (failure, cancellationElapsedMs) = try {
-            val startedAt = System.nanoTime()
-            val result = runCatching {
+        val failure = try {
+            runCatching {
                 withTimeout(100L) {
-                    DefaultSourceHttpClient(
-                        readTimeoutMs = 10_000,
-                        maxRetries = 0,
-                    ).getBytes("http://127.0.0.1:${server.address.port}/stalled")
+                    DefaultSourceHttpClient(readTimeoutMs = 600_000, maxRetries = 0)
+                        .getBytes("http://127.0.0.1:${server.address.port}/stalled")
                 }
-            }
-            result.exceptionOrNull() to
-                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+            }.exceptionOrNull()
         } finally {
             releaseServer.countDown()
             server.stop(0)
         }
 
         assertTrue(failure is TimeoutCancellationException)
-        assertTrue("Cancellation took ${cancellationElapsedMs}ms", cancellationElapsedMs < 1_000L)
     }
 
     @Test
