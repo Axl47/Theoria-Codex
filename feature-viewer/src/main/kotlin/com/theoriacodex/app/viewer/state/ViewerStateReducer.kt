@@ -4,7 +4,6 @@ import com.theoriacodex.app.media.postMediaIsPreviewStandIn
 import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.newViewerPosts
-import com.theoriacodex.app.viewer.viewerOverviewAvailable
 import com.theoriacodex.app.viewer.viewerPageLocation
 import com.theoriacodex.app.media.isAnimatedImageMediaRef
 import com.theoriacodex.app.media.isGifMediaRef
@@ -35,7 +34,6 @@ fun createViewerUiState(
         controls = ViewerControlsState(
             playback = playbackControlsFor(currentPage?.selectedMedia),
         ),
-        overview = overviewFor(currentPage, series),
     )
 }
 
@@ -249,7 +247,7 @@ private fun ViewerUiState.chooseStream(label: String): ViewerUiState {
         mediaError = mediaError.takeUnless { failedHere },
         controls = chosen.controls.copy(
             playback = chosen.controls.playback.copy(
-                playing = chosen.controls.playback.available,
+                playing = playbackAvailable,
                 pausedByUser = false,
             ),
         ),
@@ -339,14 +337,12 @@ private fun ViewerUiState.setOverviewVisible(visible: Boolean): ViewerReduction 
     ViewerReduction(
         this.copy(
             controls = controls.copy(panel = controls.panelOutsideChrome()),
-            overview = this.overview.copy(
-                visible = visible && this.overview.available,
-            ),
+            overviewOpen = visible && overviewAvailable,
         ),
     )
 
 private fun ViewerUiState.showPanel(panel: ViewerPanel): ViewerUiState {
-    if (panel == ViewerPanel.PLAYBACK_SETTINGS && !controls.playback.available) return hidePanel(panel)
+    if (panel == ViewerPanel.PLAYBACK_SETTINGS && !playbackAvailable) return hidePanel(panel)
     return copy(controls = controls.copy(panel = panel))
 }
 
@@ -428,7 +424,7 @@ private fun ViewerUiState.selectPage(pageIndex: Int): ViewerReduction {
                     playbackRate = controls.playback.playbackRate,
                 ),
             ),
-            overview = overviewFor(page, series),
+            overviewOpen = false,
         ).showingSelectedOutcome(),
     )
 }
@@ -460,7 +456,7 @@ private fun ViewerUiState.selectMedia(mediaIndex: Int): ViewerReduction {
                     playbackRate = controls.playback.playbackRate,
                 ),
             ),
-            overview = overviewFor(updatedPage, series),
+            overviewOpen = false,
         ).showingSelectedOutcome(),
     )
 }
@@ -528,7 +524,7 @@ private fun ViewerUiState.setSlideshow(running: Boolean): ViewerUiState {
 }
 
 internal fun ViewerUiState.setPlaying(playing: Boolean): ViewerUiState {
-    if (!controls.playback.available) return this
+    if (!playbackAvailable) return this
     if (playing && controls.playback.completed) return restartPlayback()
     return copy(
         controls = controls.copy(
@@ -539,7 +535,7 @@ internal fun ViewerUiState.setPlaying(playing: Boolean): ViewerUiState {
 
 internal fun ViewerUiState.restartPlayback(): ViewerUiState {
     val playback = controls.playback
-    if (!playback.available) return this
+    if (!playbackAvailable) return this
     return copy(
         controls = controls.copy(
             playback = playback.copy(
@@ -553,7 +549,7 @@ internal fun ViewerUiState.restartPlayback(): ViewerUiState {
 }
 
 private fun ViewerUiState.setPlaybackRate(rate: Float): ViewerUiState {
-    if (!controls.playback.available || rate <= 0f) return this
+    if (!playbackAvailable || rate <= 0f) return this
     return copy(
         controls = controls.copy(playback = controls.playback.copy(playbackRate = rate)),
     )
@@ -613,17 +609,15 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
     if (pageIndex != currentPageIndex) return copy(pages = updatedPages)
     val selected = replacement.selectedMedia
     val sameFile = !reloads && selected != null && previous.selectedMedia?.let(selected::loadsSameFileAs) == true
-    val playback = playbackControlsFor(media = selected, playbackRate = controls.playback.playbackRate)
     return copy(
         pages = updatedPages,
         controls = controls.copy(
-            playback = when {
-                sameFile && mediaError == selected.failure -> controls.playback
-                recovered && playback.available -> controls.playback.copy(available = true)
-                else -> playback
+            playback = if (sameFile && mediaError == selected.failure || recovered && selected?.kind?.animated == true) {
+                controls.playback
+            } else {
+                playbackControlsFor(media = selected, playbackRate = controls.playback.playbackRate)
             },
         ),
-        overview = overviewFor(replacement, series, visible = overview.visible),
         mediaError = selected?.failure,
         channel = if (sameFile) channel else channel.copy(readyAtMs = null),
     )
@@ -688,37 +682,8 @@ internal inline fun ViewerUiState.ifCurrentSession(
     return if (eventSession == session) ViewerReduction(update()) else ViewerReduction(this)
 }
 
-private fun playbackControlsFor(
-    media: ViewerMediaState?,
-    playbackRate: Float = 1f,
-): ViewerPlaybackControlsState {
-    val available = when (media?.kind) {
-        ViewerMediaKind.ANIMATED_WEBP,
-        ViewerMediaKind.VIDEO,
-        ViewerMediaKind.GIF,
-        ViewerMediaKind.ANIMATED_IMAGE,
-        ViewerMediaKind.UGOIRA,
-        -> true
-        ViewerMediaKind.IMAGE,
-        ViewerMediaKind.UNKNOWN,
-        null,
-        -> false
-    }
-    return ViewerPlaybackControlsState(
-        available = available,
-        playing = available,
-        playbackRate = playbackRate,
-    )
-}
-
-private fun overviewFor(
-    page: ViewerPageState?,
-    series: ViewerSeries?,
-    visible: Boolean = false,
-): ViewerOverviewState {
-    val available = viewerOverviewAvailable(page, series)
-    return ViewerOverviewState(visible = visible && available, available = available)
-}
+private fun playbackControlsFor(media: ViewerMediaState?, playbackRate: Float = 1f): ViewerPlaybackControlsState =
+    ViewerPlaybackControlsState(playing = media?.kind?.animated == true, playbackRate = playbackRate)
 
 private fun ImageRef.isWebP(): Boolean {
     if (mime?.substringBefore(';')?.trim()?.equals("image/webp", ignoreCase = true) == true) return true

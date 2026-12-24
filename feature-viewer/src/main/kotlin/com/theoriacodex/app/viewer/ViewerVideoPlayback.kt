@@ -15,7 +15,6 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.SubtitleView
 import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.noteMediaDemand
@@ -25,8 +24,7 @@ internal class ViewerVideoState(pending: ViewerRecoveryDecision?, startMs: Long 
     var player by mutableStateOf<ExoPlayer?>(null)
     var lease by mutableStateOf<VideoPlayerLease?>(null)
     var view: PlayerView? = null
-    var subtitleView: SubtitleView? = null
-    var subtitleSizePercent: Int? = null
+    var subtitleView: ViewerSubtitleOverlay? = null
     var cues: List<Cue> = emptyList()
     var loading by mutableStateOf(true)
     var hasRenderedFirstFrame by mutableStateOf(false)
@@ -176,9 +174,8 @@ internal fun viewerVideoListener(
 }
 
 internal fun ViewerVideoState.setCues(rawCues: List<Cue>) {
-    val sanitized = rawCues.map(::sanitizeViewerSubtitleCue)
-    cues = sanitized
-    subtitleView?.setCues(sanitized)
+    cues = rawCues
+    subtitleView?.setCues(rawCues)
 }
 
 private fun ViewerVideoState.handlePlayingChanged(isPlaying: Boolean, events: () -> ViewerRendererEvents) {

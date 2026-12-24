@@ -13,6 +13,7 @@ import com.theoriacodex.app.codex.QuickSave
 import com.theoriacodex.app.codex.QuickSaveRecord
 import com.theoriacodex.app.codex.SaveSuggestions
 import com.theoriacodex.app.testing.testPost
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -44,6 +45,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class TriageDeckTest {
     private val posts = (1..8).map { testPost(sourcePostId = "p$it") }
+    private val cat = HideTarget.Tag(SourceKey.PIXIV, "cat")
     private val actions = FakeActions()
     private val quickSave = FakeQuickSave()
     private val feed = FakeFeed(posts.take(3), canLoadMore = false)
@@ -62,7 +64,7 @@ class TriageDeckTest {
         Dispatchers.resetMain()
     }
 
-    private val ownerHidden = MutableStateFlow(emptyMap<SourceKey, Set<String>>())
+    private val ownerHidden = MutableStateFlow(HideRules())
 
     private fun deck(source: TriageFeed = feed, removal: TriageRemoval? = null, query: Query? = null, fromForYou: Boolean = false) =
         TriageDeck(deckScope, source, actions, quickSave, query, fromForYou, writeScope, removal, onDecision = events::add, ownerHidden = ownerHidden)
@@ -202,7 +204,7 @@ class TriageDeckTest {
         assertEquals(1, deck.state.value.index)
         deck.undo()
         assertEquals(0, deck.state.value.index)
-        assertTrue(actions.liked.isEmpty() && quickSave.saved.isEmpty() && actions.hidden.isEmpty())
+        assertTrue(actions.liked.isEmpty() && quickSave.saved.isEmpty() && actions.hid.isEmpty())
     }
 
     @Test fun `save goes to the chosen Codex with the feed's query and undo removes exactly that save`() = runTest {
@@ -224,14 +226,14 @@ class TriageDeckTest {
         listOf(
             TriageChoice.Save(ChosenCodex.Existing("codex-1", "Skies")) to TriageDecision.Saved(posts[0], "Skies"),
             TriageChoice.Like to TriageDecision.Liked(posts[0]),
-            TriageChoice.Hide("cat") to TriageDecision.Hid(posts[0], "cat"),
+            TriageChoice.Hide(cat) to TriageDecision.Hid(posts[0], cat),
         ).forEach { (choice, decision) ->
             deck.decideCurrent(choice)
             assertEquals(0, deck.state.value.index)
             assertNull(deck.state.value.last)
             assertEquals(TriageNotice(decision, failed = true), deck.state.value.notice)
         }
-        assertTrue(deck.state.value.passedOverTags.isEmpty())
+        assertEquals(HideRules(), deck.state.value.passedOver)
     }
 
     @Test fun `a write that fails after newer swipes says so and keeps the deck where it is`() = runTest {
@@ -249,11 +251,11 @@ class TriageDeckTest {
     @Test fun `hide blacklists the tag, passes over later cards carrying it, and undo brings them back`() = runTest {
         val tagged = listOf(testPost(sourcePostId = "a", canonicalTags = listOf("cat")), testPost(sourcePostId = "b", canonicalTags = listOf("Cat")), posts[2])
         val deck = deck(FakeFeed(tagged, canLoadMore = false))
-        deck.decideCurrent(TriageChoice.Hide("cat"))
-        assertEquals(listOf(SourceKey.PIXIV to "cat"), actions.hidden)
+        deck.decideCurrent(TriageChoice.Hide(cat))
+        assertEquals(listOf<HideTarget>(cat), actions.hid)
         assertEquals(posts[2], deck.state.value.current)
         deck.undo()
-        assertEquals(emptyList<Pair<SourceKey, String>>(), actions.hidden)
+        assertEquals(emptyList<HideTarget>(), actions.hid)
         assertEquals(0, deck.state.value.index)
         assertEquals(tagged[1], deck.state.value.next)
     }
@@ -263,24 +265,37 @@ class TriageDeckTest {
         val elsewhere = testPost(SourceKey.HITOMI, "h", canonicalTags = listOf("cat"))
         val tagged = listOf(testPost(sourcePostId = "a", canonicalTags = listOf("cat")), booru, elsewhere)
         val deck = deck(FakeFeed(tagged, canLoadMore = false))
-        deck.decideCurrent(TriageChoice.Hide("cat"))
+        deck.decideCurrent(TriageChoice.Hide(cat))
         assertEquals(elsewhere, deck.state.value.current)
+    }
+
+    @Test fun `hiding a creator passes over later cards from every linked account, and undo brings them back (ADR 0089)`() = runTest {
+        val pixiv = CreatorProfile(SourceKey.PIXIV, "Mika", "7", uploadsQuery = "7")
+        val iwara = CreatorProfile(SourceKey.IWARA, "Mika", "m", uploadsQuery = "m")
+        val byMika = listOf(testPost(sourcePostId = "a", creatorProfile = pixiv), testPost(SourceKey.IWARA, "b", creatorProfile = iwara), posts[2])
+        val deck = deck(FakeFeed(byMika, canLoadMore = false))
+        deck.decideCurrent(TriageChoice.Hide(HideTarget.Creator(pixiv, listOf(pixiv, iwara))))
+        assertEquals(posts[2], deck.state.value.current)
+        deck.undo()
+        assertEquals(emptyList<HideTarget>(), actions.hid)
+        assertEquals(byMika[0], deck.state.value.current)
+        assertEquals(byMika[1], deck.state.value.next)
     }
 
     @Test fun `tags the owner hides pass their cards over, also the one on top`() = runTest {
         val tagged = listOf(testPost(sourcePostId = "a", canonicalTags = listOf("Big_Cat")), testPost(sourcePostId = "b", canonicalTags = listOf("big cat")), posts[2])
         val deck = deck(FakeFeed(tagged, canLoadMore = false))
         assertEquals(tagged[0], deck.state.value.current)
-        ownerHidden.value = mapOf(SourceKey.HITOMI to setOf("big cat"))
+        ownerHidden.value = HideRules(mapOf(SourceKey.HITOMI to setOf("big cat")))
         assertEquals(tagged[0], deck.state.value.current)
-        ownerHidden.value = mapOf(SourceKey.GELBOORU to setOf("big cat"))
+        ownerHidden.value = HideRules(mapOf(SourceKey.GELBOORU to setOf("big cat")))
         assertEquals(posts[2], deck.state.value.current)
     }
 
     @Test fun `a card whose newer copy from the feed carries a hidden tag is passed over, in place`() = runTest {
         val source = FakeFeed(posts, canLoadMore = false)
         val deck = deck(source)
-        ownerHidden.value = mapOf(SourceKey.PIXIV to setOf("cat"))
+        ownerHidden.value = HideRules(mapOf(SourceKey.PIXIV to setOf("cat")))
         deck.decideCurrent(TriageChoice.Skip)
         source.emit(posts.map { if (it == posts[1]) it.copy(canonicalTags = listOf("cat")) else it }, canLoadMore = false)
         assertEquals(posts[2], deck.state.value.current)
@@ -290,14 +305,14 @@ class TriageDeckTest {
     @Test fun `the card Undo brings back stays while the owner still hides its tag`() = runTest {
         val tagged = listOf(testPost(sourcePostId = "a", canonicalTags = listOf("cat")), testPost(sourcePostId = "b", canonicalTags = listOf("cat")), posts[2])
         val deck = deck(FakeFeed(tagged, canLoadMore = false))
-        deck.decideCurrent(TriageChoice.Hide("cat"))
-        ownerHidden.value = mapOf(SourceKey.PIXIV to setOf("cat"))
+        deck.decideCurrent(TriageChoice.Hide(cat))
+        ownerHidden.value = HideRules(mapOf(SourceKey.PIXIV to setOf("cat")))
         deck.undo()
         assertEquals(tagged[0], deck.state.value.current)
-        ownerHidden.value = mapOf(SourceKey.PIXIV to setOf("cat", "dog"))
+        ownerHidden.value = HideRules(mapOf(SourceKey.PIXIV to setOf("cat", "dog")))
         assertEquals(tagged[0], deck.state.value.current)
         assertEquals(posts[2], deck.state.value.next)
-        ownerHidden.value = emptyMap()
+        ownerHidden.value = HideRules()
         assertEquals(tagged[0], deck.state.value.current)
         assertEquals(tagged[1], deck.state.value.next)
     }
@@ -307,7 +322,7 @@ class TriageDeckTest {
         val deck = deck()
         deck.decideCurrent(TriageChoice.Like)
         actions.profile = "alt"
-        deck.decideCurrent(TriageChoice.Hide("cat"))
+        deck.decideCurrent(TriageChoice.Hide(cat))
         actions.hold!!.complete(Unit)
         assertEquals(listOf("main", "alt"), actions.wroteTo)
     }
@@ -400,8 +415,8 @@ class TriageDeckTest {
     }
 
     @Test fun `a deck that removes keeps on right and removes on left`() {
-        assertEquals(TriageChoice.Remove, choiceFor(SwipeDirection.Left, saveTarget = null, hideTag = null, removes = true))
-        assertEquals(TriageChoice.Keep, choiceFor(SwipeDirection.Right, saveTarget = null, hideTag = null, removes = true))
+        assertEquals(TriageChoice.Remove, choiceFor(SwipeDirection.Left, saveTarget = null, hide = null, removes = true))
+        assertEquals(TriageChoice.Keep, choiceFor(SwipeDirection.Right, saveTarget = null, hide = null, removes = true))
     }
 
     @Test fun `the deck asks a live feed for its next page near the end, once per page loaded`() = runTest {
@@ -618,7 +633,8 @@ class TriageDeckTest {
         val alreadyLiked = mutableSetOf<PostId>()
         val liked = mutableListOf<PostId>()
         val unliked = mutableListOf<PostId>()
-        val hidden = mutableListOf<Pair<SourceKey, String>>()
+        override val hidden = MutableStateFlow(HideRules())
+        val hid = mutableListOf<HideTarget>()
         var failLike = false
         var failHide = false
         var hold: CompletableDeferred<Unit>? = null
@@ -626,13 +642,12 @@ class TriageDeckTest {
 
         var profile = "main"
         val wroteTo = mutableListOf<String>()
-        override val hiddenTags: Flow<Set<HiddenTag>> = flowOf(emptySet())
         override fun atDecision(): TriageActions {
             val bound = profile
             val actions = this
             return object : TriageActions by actions {
                 override suspend fun like(post: Post) = actions.like(post).also { wroteTo += bound }
-                override suspend fun hide(source: SourceKey, tag: String) = actions.hide(source, tag).also { wroteTo += bound }
+                override suspend fun hide(target: HideTarget) = actions.hide(target).also { wroteTo += bound }
             }
         }
         override suspend fun like(post: Post): TriageReversal? {
@@ -645,10 +660,10 @@ class TriageDeckTest {
                 if (alreadyLiked.remove(post.id)) unliked += post.id
             }
         }
-        override suspend fun hide(source: SourceKey, tag: String): TriageReversal? {
+        override suspend fun hide(target: HideTarget): TriageReversal? {
             check(!failHide)
-            hidden += source to tag
-            return { hidden.remove(source to tag) }
+            hid += target
+            return { hid.remove(target) }
         }
     }
 

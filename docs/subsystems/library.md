@@ -171,8 +171,8 @@ is [viewer.md](viewer.md); tables, profiles and backups are [persistence.md](per
   are salvaged from an undecodable manifest, which is kept; a load trusts the catalog index only where a manifest
   keeps its size and time. [0022](../adr/0022-offline-media-store.md) [0314](../adr/0314-offline-catalog-index.md)
 - Offline jobs are admitted only through `OfflineMediaCoordinator.enqueueOffline`, which admits nothing while an
-  owner's removal or a clear runs, and only a complete, recognized file counts as available; an HTML or error body
-  never becomes an image. [0110](../adr/0110-offline-media-jobs.md)
+  owner's removal or a clear runs, and only a complete, recognized file counts as available, never an HTML or
+  error body. A failed save keeps its Retry until the post is saved or removed. [0110](../adr/0110-offline-media-jobs.md)
 - Post downloads have one durable queue and writer whose workers wait for sources; no transfer is duplicated, and
   cancel removes only incomplete transfers, never a finished file. [0113](../adr/0113-post-download-queue.md)
 - Removing offline copies or downloads hides them at once with Undo and deletes files only when the Undo ends; a

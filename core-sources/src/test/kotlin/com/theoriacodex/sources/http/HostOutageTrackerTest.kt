@@ -327,6 +327,48 @@ class SiteHealthCheckTest {
         assertEquals(setOf("127.0.0.1"), tracker.working.value)
     }
 
+    @Test fun `a retry the user asked for reaches a held site once and lifts the hold only on an answer other than 429 (ADR 0315)`() = runBlocking {
+        var status = 429
+        var hits = 0
+        var meanwhile = {}
+        val largePage = ByteArray(512 * 1024)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                hits++
+                meanwhile()
+                exchange.sendResponseHeaders(status, largePage.size.toLong())
+                runCatching { exchange.responseBody.write(largePage) }
+                exchange.close()
+            }
+            start()
+        }
+        val url = "http://127.0.0.1:${server.address.port}/"
+        val retry = RateLimitRetry(tracker)
+        tracker.recordResponse(url, 429, emptyMap())
+        try {
+            SiteHealthCheck(tracker).check(url, emptyMap(), countChallenges = false)
+            assertEquals(0, hits)
+
+            retry.retry(url)
+            assertEquals(1, hits)
+            assertTrue(tracker.isRateLimited(url))
+
+            status = 200
+            retry.retry(url)
+            assertEquals(2, hits)
+            assertFalse(tracker.isRateLimited(url))
+
+            tracker.recordResponse(url, 429, emptyMap())
+            meanwhile = { tracker.recordResponse(url, 429, mapOf("Retry-After" to listOf("1800"))) }
+            retry.retry(url)
+            assertTrue("a limit met meanwhile stays", tracker.isRateLimited(url))
+        } finally {
+            server.stop(0)
+        }
+        retry.retry(url)
+        assertTrue("an unreachable site keeps its hold", tracker.isRateLimited(url))
+    }
+
     @Test fun `the startup check leaves a rate-limited site alone`() = runBlocking {
         var calls = 0
         tracker.recordResponse("https://nhentai.net/api/v2/search", 429, emptyMap())

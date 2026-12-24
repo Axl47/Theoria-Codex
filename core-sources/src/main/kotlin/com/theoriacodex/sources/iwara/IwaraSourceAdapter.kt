@@ -87,13 +87,7 @@ class IwaraSourceAdapter(
         counts.entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
             .take(limit)
-            .map { (tag, count) ->
-                TagSuggestion(
-                    text = tag,
-                    type = "tag",
-                    count = count,
-                )
-            }
+            .map { (tag, _) -> TagSuggestion(text = tag, type = "tag", count = null) }
     }
 
     override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = sourceCall {
