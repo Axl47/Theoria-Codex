@@ -25,6 +25,9 @@
 - Similar on Danbooru and on Safebooru-type sites you added no longer turns into the artist's posts, or posts that share only an upkeep tag such as check_commentary.
 - With Animated only on, For You's related posts are searched as animated posts, instead of searching everything and hiding the stills.
 - Find in Series also appears for series tags on Safebooru-type sites.
+### Changed
+
+- Subtitles in episodes sit higher above the bottom of the video. They still move up when the controls show, now without changing size, and signs and songs that a subtitle file places stay where it puts them. Clips you save match.
 
 ## [2.4.0] - 2026-12-24
 
