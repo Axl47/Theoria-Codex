@@ -12,7 +12,6 @@ enum class MediaProtocol { HTTP, HTTP_1_1, HTTP_2, HTTP_3, LOCAL }
 
 enum class MediaStartPath { NETWORK, WARM_CONNECTION, CACHE, PREFETCH, QUEUED, JOINED }
 
-enum class MediaMotionStart { ADAPTIVE_GATE, PACE_ONLY, INSTANT }
 
 enum class MediaDecoder { STREAMING, MOVIE, COIL }
 
@@ -40,7 +39,6 @@ data class MediaTimingEvent(
     val metered: Boolean? = null,
     val promoted: Boolean? = null,
     val prefixFrame: Boolean? = null,
-    val motionStart: MediaMotionStart? = null,
     val decoder: MediaDecoder? = null,
     val streamRejection: MediaStreamRejection? = null,
     val responseStatus: Int? = null,
@@ -115,7 +113,6 @@ private fun reportLine(record: MediaTimingRecord): String {
         event.metered?.let { "metered=$it" },
         event.promoted?.let { "promoted=$it" },
         event.prefixFrame?.let { "prefixFrame=$it" },
-        event.motionStart?.let { "motionStart=$it" },
         event.decoder?.let { "decoder=$it" },
         event.streamRejection?.let { "streamRejection=$it" },
         event.responseStatus?.let { "status=$it" },
