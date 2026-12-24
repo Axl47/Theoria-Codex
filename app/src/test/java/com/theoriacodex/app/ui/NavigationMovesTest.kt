@@ -78,7 +78,7 @@ class NavigationMovesTest {
         assertStack(AppScreen.Home, AppScreen.Settings(), AppScreen.Settings(SettingsPage.SITES), AppScreen.SiteForm)
     }
 
-    @Test fun `pages of one visit share its first screen, and a shared repository or another visit starts its own`() {
+    @Test fun `pages of one visit share its first screen, and a shared repository or another visit starts its own (ADR 0350)`() {
         fun visit() = top().visitStart.screen
         val list = AppScreen.Extensions()
         go(list, AppScreen.Extensions(ExtensionsSubpage.REPOS), AppScreen.Extensions(ExtensionsSubpage.BROWSE))
@@ -94,7 +94,7 @@ class NavigationMovesTest {
         assertEquals(sites, visit())
     }
 
-    @Test fun `a visit keeps its data owner until its first screen closes`() {
+    @Test fun `a visit keeps its data owner until its first screen closes (ADR 0350)`() {
         val owners = mutableMapOf<AppScreen, VisitData>()
         compose.setContent {
             TestScreenHost(navigation) { if (it.screen is AppScreen.Extensions) owners[it.screen] = viewModel(rememberVisitOwner(it)) { VisitData() } }

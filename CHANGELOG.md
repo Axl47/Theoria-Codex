@@ -12,6 +12,9 @@
 
 ### Fixed
 
+- Back in Settings, Sites and Extensions always returns to the page you came from. It used to skip to the Settings or Extensions home from some pages.
+- Undo for a removed site still works after you open another site and come back.
+- A cancelled or unreadable file under Compare stats leaves you on the page you were on.
 - Tapping a tab just as another screen slides in over it now takes you to that tab. The tap used to be ignored.
 - Closing a post after unlocking the app returns it to its card again.
 - After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.

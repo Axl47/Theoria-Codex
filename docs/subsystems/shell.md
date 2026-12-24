@@ -100,7 +100,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   [0222](../adr/0222-navigation-chrome-belongs-to-home.md)
 - `TheoriaScreenHost` owns the one transition table and draws every screen's frame. [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
 - The Activity, never the host, owns `AppBackStack`, its ViewModel stores and each entry's saved values. A covered
-  screen stops at once, and an `AppScreen` serial name never changes. [0350](../adr/0350-app-owned-back-stack.md)
+  screen stops at once, and an `AppScreen` serial name never changes. Pages of one visit to Sites or Extensions share
+  one data owner, which ends with the visit. [0350](../adr/0350-app-owned-back-stack.md)
 - Every Viewer launch goes through `launchViewer`, a Viewer opened from no card leaves in one frame, and a return
   belongs to the entry that began it; the card return itself is [viewer.md](viewer.md)'s.
   [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
@@ -110,9 +111,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 ### Settings
 
-- `SettingsViewModel` is Activity-retained and holds the current page and sheet; any screen opens Settings through
-  `openSettings`, and Back from the page it opened at returns to that screen. Share and Compare opened from Stats
-  return to Stats. [0156](../adr/0156-settings-owner-and-pages.md)
+- `SettingsViewModel` is Activity-retained and holds what Settings shows, never which page: each page is a screen
+  opened through `openSettings`, and Back returns to whatever opened it. [0156](../adr/0156-settings-owner-and-pages.md)
   [0193](../adr/0193-settings-and-search-entry-points.md) [0212](../adr/0212-settings-and-tag-term-behaviour.md)
 - Library and usage statistics are collected only while a screen shows them.
   [0156](../adr/0156-settings-owner-and-pages.md)

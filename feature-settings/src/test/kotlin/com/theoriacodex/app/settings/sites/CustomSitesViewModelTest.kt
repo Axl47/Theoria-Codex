@@ -399,6 +399,19 @@ class CustomSitesViewModelTest {
         assertEquals(PendingRemoval.Status.Failed, owner.state.value.removals["custom_other_example"]?.status)
     }
 
+    @Test fun `a removed site can still be restored after another site's form opened and closed`() = runTest {
+        controller.sites.value = listOf(site(), site("custom_other_example", "Other", "other.example"))
+        val owner = owner()
+        owner.onAction(CustomSitesAction.Remove("custom_safebooru_org"))
+        owner.onAction(CustomSitesAction.StartEdit("custom_other_example"))
+        owner.formPageShown("form")
+        owner.formPageGone("form")
+        owner.onAction(CustomSitesAction.ActOnRemoval("custom_safebooru_org"))
+        advanceTimeBy(DEFAULT_UNDO_DURATION.inWholeMilliseconds + 1)
+        assertEquals(listOf("Safebooru", "Other"), owner.state.value.shownSites.map { it.label })
+        assertEquals(emptyList<String>(), controller.removals)
+    }
+
     @Test fun `opening a form asks for its page, and only that page closing drops it`() = runTest {
         val owner = owner()
         owner.onAction(CustomSitesAction.StartAdd)

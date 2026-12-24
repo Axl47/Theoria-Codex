@@ -155,7 +155,7 @@ class ExtensionsViewModelTest {
     }
 
     @Test
-    fun `a repo added elsewhere updates the listing`() = runTest {
+    fun `a repo added elsewhere updates the listing (ADR 0240)`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repos = FakeExtensionRepos()
         val viewModel = ExtensionsViewModel(FakeSeriesExtensions(emptyList()), repos)
