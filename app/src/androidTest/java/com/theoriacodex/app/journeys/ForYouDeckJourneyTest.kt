@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
@@ -34,7 +36,6 @@ import com.theoriacodex.app.recommend.FOR_YOU_VIEW_OPTIONS_TAG
 import com.theoriacodex.app.recommend.FOR_YOU_VIEW_TOGGLE_TAG
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.data.repository.ForYouVerdictKind
-
 import com.theoriacodex.data.repository.RecentSearchKind
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
@@ -195,6 +196,44 @@ class ForYouDeckJourneyTest : AppJourneyFixture() {
         waitFor("deck advanced after swiping right") { currentCard() != second }
         assertNotEquals(first, currentCard())
         compose.onNodeWithTag(FOR_YOU_UNDO_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun aTrailKeepsItsGridPlaceUnderADeeperTrail() {
+        openDeck()
+        forkByTag()
+        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
+        waitFor("grid view is displayed") { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
+        val first = topGridCard()
+        repeat(3) { compose.onNodeWithTag(FOR_YOU_GRID_TAG).performTouchInput { swipeUp() }; compose.waitForIdle() }
+        compose.onNodeWithTag(FOR_YOU_GRID_TAG).performTouchInput { swipeDown(startY = centerY, endY = centerY + 80f, durationMillis = 600) }
+        compose.waitForIdle()
+        val scrolled = topGridCard()
+        assertNotEquals(first, scrolled)
+
+        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
+        waitFor("deck shows a card") { currentCardOrNull() != null }
+        waitFor("creator fork is offered") { compose.onAllNodesWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator").fetchSemanticsNodes().isNotEmpty() }
+        activate(compose.onNodeWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator"))
+        waitFor("creator crumb 2 is displayed") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}2").fetchSemanticsNodes().isNotEmpty() }
+        viewOption(FOR_YOU_VIEW_TOGGLE_TAG)
+        waitFor("grid view is displayed") { compose.onNodeWithTag(FOR_YOU_GRID_TAG).isDisplayed() }
+
+        activate(compose.onNodeWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}1"))
+        waitFor("creator crumb 2 is gone") { compose.onAllNodesWithTag("${FOR_YOU_CRUMB_TAG_PREFIX}2").fetchSemanticsNodes().isEmpty() }
+        waitFor("grid view is back") { compose.onAllNodesWithTag(FOR_YOU_GRID_TAG).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(scrolled, topGridCard())
+    }
+
+    private fun topGridCard(): String {
+        val card = SemanticsMatcher("a grid card") { node ->
+            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("search_card_") == true
+        }
+        val viewport = compose.onNodeWithTag(FOR_YOU_GRID_TAG).fetchSemanticsNode().boundsInRoot
+        return compose.onAllNodes(card and hasAnyAncestor(hasTestTag(FOR_YOU_GRID_TAG))).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.height > 0f && it.boundsInRoot.bottom > viewport.top && it.boundsInRoot.top < viewport.bottom }
+            .minWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+            .config[SemanticsProperties.TestTag]
     }
 
     private fun openDeck() {
