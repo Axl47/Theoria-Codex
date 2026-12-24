@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import com.theoriacodex.app.ui.components.FoldHeader
 import com.theoriacodex.app.ui.components.fadeOutAtEnd
+import com.theoriacodex.app.ui.components.windowIsSidewaysPhone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,7 +20,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -149,10 +153,12 @@ fun PostTagActionSection(
         val chip = rememberTagChip(editor, translations, counts.countOf, onFavoriteTagLongPress)
         val keyIndex = remember { LazyListKeyIndex() }
         sheetExtras?.scrollToKey?.let { key -> ScrollToKeyEffect(key, listState, keyIndex) }
+        val typing = filter.typedInSidewaysPhone()
+        FilterOnTopEffect(typing, filter.text, listState, keyIndex)
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (typing) 0.dp else 8.dp),
         ) {
             val items = keyIndex.tracking(this)
             items.item(key = "header") { header() }
@@ -168,6 +174,7 @@ fun PostTagActionSection(
             draft, targetGroup, onSearch,
             onTargetGroup = { index -> state.targetTerm = index?.let { draftGroups[it].terms.first() } },
             confirmation = state.pendingSwitch?.let { pending -> pending.confirmation(post.id.source, editor) { state.pendingSwitch = null } },
+            onlyToConfirm = typing,
         )
     }
 }
@@ -193,6 +200,13 @@ private fun ScrollToKeyEffect(key: Any, listState: LazyListState, keyIndex: Lazy
     LaunchedEffect(key) {
         val index = snapshotFlow { listState.layoutInfo.totalItemsCount }.mapNotNull { keyIndex.indexOf(key) }.first()
         listState.scrollToItem(index)
+    }
+}
+
+@Composable
+private fun FilterOnTopEffect(enabled: Boolean, text: String, listState: LazyListState, keyIndex: LazyListKeyIndex) {
+    LaunchedEffect(enabled, text) {
+        if (enabled) snapshotFlow { listState.layoutInfo.viewportSize }.collect { keyIndex.indexOf(TAG_FILTER_KEY)?.let { listState.scrollToItem(it) } }
     }
 }
 
@@ -492,6 +506,7 @@ private fun PostTagQueryTray(
     onSearch: (() -> Unit)?,
     onTargetGroup: (Int?) -> Unit,
     confirmation: TrayConfirmation?,
+    onlyToConfirm: Boolean,
 ) = QueryTray(
     title = "Your search",
     emptyText = "No tags",
@@ -500,6 +515,7 @@ private fun PostTagQueryTray(
     onTargetGroup = onTargetGroup,
     onSearch = onSearch,
     confirmation = confirmation,
+    hidden = onlyToConfirm && confirmation == null,
 )
 
 private class TagFold(val enabled: Boolean, val collapsed: Boolean, val onToggle: () -> Unit)
@@ -518,6 +534,10 @@ private class TagFilter(
 ) {
     val active: Boolean get() = text.isNotBlank()
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagFilter.typedInSidewaysPhone(): Boolean = behindIcon && open && windowIsSidewaysPhone() && WindowInsets.isImeVisible
 
 @Composable
 private fun rememberTagFilter(
@@ -606,7 +626,7 @@ private fun LazyListScope.postTagSections(
     if (fold.enabled && fold.collapsed) {
         item(key = "tags-peek") { TagPeekRow(terms.take(PEEK_TAG_COUNT), chip) }
     } else {
-        if (filter.available && filter.open) item(key = "tag-filter") { PostTagFilterField(filter) }
+        if (filter.available && filter.open) item(key = TAG_FILTER_KEY) { PostTagFilterField(filter) }
         val showLabels = !fold.enabled || groups.singleOrNull()?.label != "Tags"
         postTagList(showLabels, groups, expandedGroups, onExpandGroup, filter, chip)
     }
@@ -726,6 +746,7 @@ private fun TagActionPill(
     }
 }
 
+private const val TAG_FILTER_KEY = "tag-filter"
 private const val AFTER_FOLDED_TAGS_INDEX = 3
 private const val PEEK_TAG_COUNT = 10
 private const val COLLAPSE_TAGS_OVER = 16
