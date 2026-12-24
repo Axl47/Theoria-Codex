@@ -287,8 +287,8 @@ private fun CodexPickerSearch(searchText: String, onChange: (String) -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         label = { Text("Search Codices") },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-        trailingIcon = {
-            if (searchText.isNotEmpty()) {
+        trailingIcon = if (searchText.isEmpty()) null else {
+            {
                 IconButton(onClick = { onChange("") }) {
                     Icon(Icons.Default.Close, contentDescription = "Clear Codex search")
                 }

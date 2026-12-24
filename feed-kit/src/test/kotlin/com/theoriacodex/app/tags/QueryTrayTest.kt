@@ -44,7 +44,7 @@ class QueryTrayTest {
         compose.onNodeWithText("+ or").assertExists()
     }
 
-    @Test fun `turning the phone sideways folds an open tray, and turning it back opens it`() {
+    @Test fun `turning the phone sideways folds an open tray, and turning it back leaves it as it was`() {
         val query = Query(QueryMode.Unified, listOf(SearchTermGroup(listOf(SearchTerm("rain")))), emptyList(), SortMode.NEWEST, null)
         val orientation = mutableIntStateOf(Configuration.ORIENTATION_PORTRAIT)
         compose.setContent {
@@ -58,5 +58,9 @@ class QueryTrayTest {
         compose.onNodeWithText("Your search").assertDoesNotExist()
         compose.runOnIdle { orientation.intValue = Configuration.ORIENTATION_PORTRAIT }
         compose.onNodeWithText("Your search").assertExists()
+        compose.onNodeWithText("Your search").performClick()
+        compose.runOnIdle { orientation.intValue = Configuration.ORIENTATION_LANDSCAPE }
+        compose.runOnIdle { orientation.intValue = Configuration.ORIENTATION_PORTRAIT }
+        compose.onNodeWithText("Your search").assertDoesNotExist()
     }
 }

@@ -11,12 +11,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.testing.countCompositions
 import org.junit.Assert.assertEquals
@@ -57,13 +59,22 @@ class CollectTargetsTest {
         val menu = listOf("sky", "sea", "city", "new", "more").map { CollectTarget(it, it, CollectTargetVisual.Icon(Icons.Outlined.CollectionsBookmark), it) }
         val shown = mutableStateOf<CollectTargetsLayout>(CollectTargetsLayout.EdgeColumn())
         val fontScale = mutableStateOf(1f)
+        val direction = mutableStateOf(LayoutDirection.Ltr)
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale.value)) {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale.value),
+                LocalLayoutDirection provides direction.value,
+            ) {
                 MaterialTheme { CollectTargets(menu, { null }, shown.value) }
             }
         }
-        for (layout in listOf(CollectTargetsLayout.EdgeColumn(), CollectTargetsLayout.Rising(Offset(830f, 300f)))) for (scale in listOf(1f, 1.3f)) {
-            compose.runOnIdle { shown.value = layout; fontScale.value = scale }
+        val placements = listOf(
+            CollectTargetsLayout.EdgeColumn() to LayoutDirection.Ltr,
+            CollectTargetsLayout.Rising(Offset(830f, 300f)) to LayoutDirection.Ltr,
+            CollectTargetsLayout.Rising(Offset(60f, 300f)) to LayoutDirection.Rtl,
+        )
+        for ((layout, reading) in placements) for (scale in listOf(1f, 1.3f)) {
+            compose.runOnIdle { shown.value = layout; direction.value = reading; fontScale.value = scale }
             val screen = compose.onRoot().fetchSemanticsNode().size
             val bounds = menu.map { target -> compose.onNodeWithTag("Collect target ${target.key}").getUnclippedBoundsInRoot() }
             assertTrue("$layout at $scale: $bounds in $screen", bounds.all { it.top >= 0.dp && it.bottom <= screen.height.dp && it.left >= 0.dp && it.right <= screen.width.dp })

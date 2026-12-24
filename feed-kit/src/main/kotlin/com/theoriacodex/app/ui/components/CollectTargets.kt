@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.codex.CodexCoverCandidate
 import com.theoriacodex.app.codex.CodexCoverImage
@@ -172,7 +173,8 @@ private fun <T> List<T>.inColumns(room: Dp, targetHeight: Dp): List<List<T>> {
 private fun Modifier.risingFrom(anchor: Offset): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
     layout(constraints.maxWidth, constraints.maxHeight) {
-        val nearestColumn = placeable.width - LABEL_WIDTH.toPx() / 2f
+        val fromEnd = LABEL_WIDTH.toPx() / 2f
+        val nearestColumn = if (layoutDirection == LayoutDirection.Rtl) fromEnd else placeable.width - fromEnd
         placeable.place((anchor.x - nearestColumn).roundToInt(), (anchor.y - placeable.height - RISING_GAP.roundToPx()).roundToInt())
     }
 }

@@ -10,7 +10,7 @@ A sideways phone is about 411 dp tall. Material pads a bottom sheet by however m
 
 - When the window is wider than tall, `TheoriaBottomSheet` pads the whole sheet by its own window's status bar, so a sheet's height never depends on where it is. It reads the inset inside the sheet's window: the screen behind may hide its status bar.
 - Upright, sheets keep Material's behaviour and may extend behind the status bar.
-- `CollectTargets` puts targets that do not fit the height into another column, away from the screen edge or, over the Viewer's Save button, to its left. The first targets stay nearest the edge or button.
+- `CollectTargets` puts targets that do not fit the height into another column, away from the screen edge or, over the Viewer's Save button, toward the middle. The first targets stay nearest the edge or button.
 - When the window is wider than tall, the lift's targets are drawn in front of the lifted card.
 
 ## Consequences
