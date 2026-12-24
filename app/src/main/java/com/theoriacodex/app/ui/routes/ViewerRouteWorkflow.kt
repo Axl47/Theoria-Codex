@@ -172,33 +172,20 @@ internal class ViewerRouteWorkflow(
                 startPositionMs = request.selectedPositionMs, forcePeek = peek,
             )?.copy(mediaLookup = sources.registry.mediaLookupSources())
         }
-        val restoredContext = data.uiRestoreRepository.observeViewerLaunchContext()
-            .first()
-            ?.takeIf { context ->
-                context.streamSource == streamSource &&
-                    (identity.queryHash == null || context.queryHash == identity.queryHash)
-            }
-            ?: ViewerLaunchContext(
-                queryHash = identity.queryHash.orEmpty(),
-                startIndex = 0,
-                streamSource = streamSource,
-                scrollOffsetHint = 0,
-            )
+        val queryHash = identity.queryHash.orEmpty()
         val allowSparseSiblings = streamSource == ViewerStreamSource.RECENTS &&
-            restoredContext.queryHash.startsWith(STATS_LIST_QUERY_HASH_PREFIX)
+            queryHash.startsWith(STATS_LIST_QUERY_HASH_PREFIX)
         val posts = restoreOrderedPosts(request, selectedId, allowSparseSiblings) ?: return null
         val selectedIndex = posts.indexOfFirst { it.id == selectedId }
         if (selectedIndex < 0) return null
+        val context = ViewerLaunchContext(queryHash, selectedIndex, streamSource, scrollOffsetHint = 0, recentsSection = request.recentsSection)
         return ViewerSession(
-            posts = preparePostsForLaunch(posts, restoredContext.copy(startIndex = selectedIndex)),
-            context = restoredContext.copy(
-                startIndex = selectedIndex,
-                recentsSection = request.recentsSection ?: restoredContext.recentsSection,
-            ),
+            posts = preparePostsForLaunch(posts, context),
+            context = context,
             liveSearchBinding = false,
             sessionId = identity.value,
-            saveQuery = data.recentsRepository.observeSearches().first().firstOrNull { it.queryHash == restoredContext.queryHash }?.query,
-            initialMediaIndices = savedMediaIndices(request.recentsSection ?: recentPostSectionForViewer(restoredContext)) +
+            saveQuery = data.recentsRepository.observeSearches().first().firstOrNull { it.queryHash == queryHash }?.query,
+            initialMediaIndices = savedMediaIndices(recentPostSectionForViewer(context)) +
                 (selectedId to request.selectedMediaIndex),
             mediaLookup = sources.registry.mediaLookupSources(),
         )

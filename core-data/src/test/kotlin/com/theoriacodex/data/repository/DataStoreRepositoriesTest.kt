@@ -285,7 +285,6 @@ class DataStoreRepositoriesTest {
             assertEquals("codex", repository.getLastTab())
             assertEquals(SearchScrollState(4, 12), repository.getSearchScrollState("query"))
             assertTrue(repository.getFeedFabRestoreStates().getValue("search").animatedOnly)
-            assertEquals(2, repository.observeViewerLaunchContext().first()?.startIndex)
             assertEquals(original, file.readText())
             repository.setLastTab("search")
         }
@@ -294,9 +293,9 @@ class DataStoreRepositoriesTest {
             assertEquals("search", reopened.getLastTab())
             assertEquals(SearchScrollState(4, 12), reopened.getSearchScrollState("query"))
             assertTrue(reopened.getFeedFabRestoreStates().getValue("search").animatedOnly)
-            assertEquals(2, reopened.observeViewerLaunchContext().first()?.startIndex)
             assertTrue(directory.setAsideCopiesOf(DATASTORE_UI_RESTORE_FILE_NAME).isEmpty())
             assertFalse(file.readText().contains("settingsSectionExpansion"))
+            assertTrue(file.readText().contains("viewerLaunchContext"))
         }
     }
 
@@ -355,17 +354,9 @@ class DataStoreRepositoriesTest {
     @Test
     fun `ui restore bounds and reconstructs the most recent scroll states`() = runTest {
         val directory = tempFolder.newFolder("ui-scroll-bound")
-        val launch = ViewerLaunchContext(
-            queryHash = "recents:watched",
-            startIndex = 124,
-            streamSource = ViewerStreamSource.RECENTS,
-            scrollOffsetHint = 15,
-            recentsSection = RecentPostSection.WATCHED,
-        )
         withDataStoreScope { firstScope ->
             val first = DataStoreUiRestoreRepository(directory, firstScope)
             first.setLastTab("settings")
-            first.setViewerLaunchContext(launch)
 
             (0 until 125).forEach { index ->
                 first.setSearchScrollState(
@@ -380,7 +371,6 @@ class DataStoreRepositoriesTest {
         withDataStoreScope { secondScope ->
             val reconstructed = DataStoreUiRestoreRepository(directory, secondScope)
             assertEquals("settings", reconstructed.getLastTab())
-            assertEquals(launch, reconstructed.observeViewerLaunchContext().first())
             assertNull(reconstructed.getSearchScrollState("query-24"))
             assertEquals(25, reconstructed.getSearchScrollState("query-25")?.firstVisibleItemIndex)
             assertEquals(124, reconstructed.getSearchScrollState("query-124")?.firstVisibleItemIndex)
@@ -396,7 +386,6 @@ class DataStoreRepositoriesTest {
             val repository = DataStoreUiRestoreRepository(directory, scope, recoveries)
 
             assertNull(repository.getLastTab())
-            assertNull(repository.observeViewerLaunchContext().first())
             assertRecorded(recoveries, "Last screen", directory.setAsideCopiesOf(DATASTORE_UI_RESTORE_FILE_NAME).single())
         }
     }

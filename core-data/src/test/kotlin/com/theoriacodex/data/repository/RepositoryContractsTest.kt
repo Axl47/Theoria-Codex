@@ -5,24 +5,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RepositoryContractTest {
-    @Test
-    fun `legacy Recents viewer identities restore their typed section`() {
-        assertEquals(
-            RecentPostSection.CODEX,
-            decodeRestoredRecentsSection(null, ViewerStreamSource.RECENTS, "recents:codex"),
-        )
-        assertEquals(
-            RecentPostSection.WATCHED,
-            decodeRestoredRecentsSection(null, ViewerStreamSource.RECENTS, "recents:watched"),
-        )
-        assertNull(decodeRestoredRecentsSection(null, ViewerStreamSource.SEARCH, "recents:codex"))
-    }
-
     @Test
     fun `settings starts with a complete normalized source catalog`() = runTest {
         val settings = createSettingsRepository().observeSettings().first()

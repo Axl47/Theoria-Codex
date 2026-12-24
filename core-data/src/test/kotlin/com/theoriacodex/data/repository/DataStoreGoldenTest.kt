@@ -80,7 +80,6 @@ class DataStoreGoldenTest {
         }
         withUiRestore("ui-restore-null-string") { repository ->
             assertEquals("codex", repository.getLastTab())
-            assertEquals(ViewerLaunchContext("q", 4, ViewerStreamSource.SEARCH, 0), repository.observeViewerLaunchContext().first())
         }
     }
 
@@ -91,7 +90,6 @@ class DataStoreGoldenTest {
         }
         withUiRestore("ui-restore-quoted-numbers") { repository ->
             assertEquals(SearchScrollState(7, 12), repository.getSearchScrollState("h"))
-            assertEquals(3, repository.observeViewerLaunchContext().first()?.startIndex)
         }
     }
 

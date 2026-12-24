@@ -548,22 +548,6 @@ data class ViewerLaunchContext(
     val recentsSection: RecentPostSection? = null,
 )
 
-internal fun decodeRestoredRecentsSection(
-    encoded: String?,
-    streamSource: ViewerStreamSource,
-    queryHash: String,
-): RecentPostSection? {
-    val decoded = encoded?.let { value ->
-        runCatching { RecentPostSection.valueOf(value) }.getOrNull()
-    }
-    if (decoded != null || streamSource != ViewerStreamSource.RECENTS) return decoded
-    return when (queryHash) {
-        "recents:codex" -> RecentPostSection.CODEX
-        "recents:watched" -> RecentPostSection.WATCHED
-        else -> null
-    }
-}
-
 data class SearchScrollState(
     val firstVisibleItemIndex: Int,
     val firstVisibleItemOffsetPx: Int,
@@ -613,8 +597,6 @@ interface UiRestoreRepository : SwitchSourceSkips, UnitAlertStore, InProgressHid
     suspend fun getSearchScrollState(queryHash: String): SearchScrollState?
     suspend fun setFeedFabRestoreState(contextKey: String, state: FeedFabRestoreState)
     suspend fun getFeedFabRestoreStates(): Map<String, FeedFabRestoreState>
-    fun observeViewerLaunchContext(): Flow<ViewerLaunchContext?>
-    suspend fun setViewerLaunchContext(context: ViewerLaunchContext?)
 }
 
 interface InProgressHiddenStore {

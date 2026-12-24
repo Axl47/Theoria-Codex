@@ -620,20 +620,7 @@ class SearchViewModel internal constructor(
 
     private fun publishReduction(reduction: com.theoriacodex.app.search.state.SearchReduction) {
         mutableState.value = reduction.state
-        reduction.effects.forEach(::publishEffect)
-    }
-
-    private fun publishEffect(effect: SearchEffect) {
-        when (effect) {
-            is SearchEffect.OpenViewer -> viewModelScope.launch {
-                persistence.saveViewerContext(effect.context)
-                effectChannel.send(effect)
-            }
-
-            is SearchEffect.ShowMessage,
-            SearchEffect.OpenComposer,
-            -> effectChannel.trySend(effect)
-        }
+        reduction.effects.forEach(effectChannel::trySend)
     }
 
     override fun onCleared() {

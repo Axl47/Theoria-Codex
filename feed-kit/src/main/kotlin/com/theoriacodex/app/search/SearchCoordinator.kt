@@ -22,7 +22,6 @@ import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.data.repository.SearchedTagKey
 import com.theoriacodex.data.repository.searchedTerms
 import com.theoriacodex.data.repository.UiRestoreRepository
-import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.domain.coroutines.runCatchingExceptionsPreservingCancellation
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
@@ -500,10 +499,6 @@ class SearchCoordinator(
 
     suspend fun recoverPostMedia(post: Post, failedMedia: ImageRef): Post? {
         return recoverRemoteMedia(registry, post, failedMedia)
-    }
-
-    suspend fun setViewerLaunchContext(context: ViewerLaunchContext?) {
-        uiRestoreRepository.setViewerLaunchContext(context)
     }
 
     suspend fun persistSearchScrollState(

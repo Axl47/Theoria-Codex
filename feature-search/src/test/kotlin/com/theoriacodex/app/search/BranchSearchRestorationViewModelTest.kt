@@ -79,7 +79,7 @@ internal class BranchSearchRestorationViewModelTest : SearchViewModelTestFixture
             assertEquals(0, adapter.searchCount)
         }
 
-    @Test fun `a branch leaves Home's applied query, scroll and Viewer context alone`() =
+    @Test fun `a branch leaves Home's applied query and scroll alone`() =
         runTest(mainDispatcherRule.dispatcher) {
             val queries = InMemoryQueryRepository()
             val restores = InMemoryUiRestoreRepository()
@@ -89,12 +89,10 @@ internal class BranchSearchRestorationViewModelTest : SearchViewModelTestFixture
             owner.startBranch(opening)
             advanceUntilIdle()
             owner.onAction(SearchAction.ScrollChanged(4, 12))
-            owner.onAction(SearchAction.OpenResult(owner.state.value.content.results.first().id, owner.state.value.content.results, 0))
             advanceUntilIdle()
 
             assertEquals(null, queries.observeAppliedQuery(LAST_ACTIVE_QUERY_KEY).first())
             assertEquals(null, restores.getSearchScrollState(owner.state.value.query.appliedQueryHash))
-            assertEquals(null, restores.observeViewerLaunchContext().first())
         }
 
     @Test fun `Home keeps its unsearched draft when settings sync during restoration`() =

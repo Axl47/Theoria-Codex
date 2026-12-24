@@ -296,7 +296,6 @@ private fun CreatorDestination(shell: TheoriaShell, search: SearchScope) {
                             ViewerStreamSource.CREATOR_PROFILE,
                             FeedViewerLaunch(effect.posts, effect.context, effect.liveSearchBinding, effect.visibilityFilters),
                             search = search,
-                            saveContext = false,
                             singleTop = !effect.liveSearchBinding,
                         )
                     },
@@ -318,7 +317,7 @@ private fun ViewerDestination(shell: TheoriaShell, entry: BackStackEntry) {
     val workflow = remember(shell, search) { shell.viewerWorkflowFor(search) }
     val tagActions = remember(search) { viewerTagSearchActions(search) }
     val effectCallbacks = remember(shell, level.isFork, level.feed, workflow) {
-        viewerEffectCallbacks(shell, tagActions, search, workflow).forLevel(level) { shell.backStack.pop() }
+        viewerEffectCallbacks(shell, tagActions, workflow).forLevel(level) { shell.backStack.pop() }
     }
     val screenCallbacks = remember(shell, workflow) { viewerScreenCallbacks(shell, search, workflow) }
     val onOwnerChanged = remember<(ViewerViewModel?) -> Unit>(routes.viewer) {
@@ -456,10 +455,6 @@ private suspend fun TheoriaShell.viewerDownloadOrigin(): String {
     }
 }
 
-private fun TheoriaShell.clearViewerContext(search: SearchScope) {
-    if (search === routes.home) scope.launch { features.search.setViewerLaunchContext(null) }
-}
-
 private fun viewerTagSearchActions(search: SearchScope): PostTagSearchActions {
     fun stage(edit: SearchAction.DraftEdit) = search.dispatchOrQueue(SearchAction.StageDraftEdit(edit))
     return PostTagSearchActions(
@@ -472,7 +467,7 @@ private fun viewerTagSearchActions(search: SearchScope): PostTagSearchActions {
     )
 }
 
-private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearchActions, search: SearchScope, workflow: ViewerRouteWorkflow) = ViewerRouteEffectCallbacks(
+private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearchActions, workflow: ViewerRouteWorkflow) = ViewerRouteEffectCallbacks(
     onSavePost = { post, context ->
         shell.requestSaveToCodex(
             post = post,
@@ -503,12 +498,8 @@ private fun viewerEffectCallbacks(shell: TheoriaShell, tagActions: PostTagSearch
         workflow.recoverMedia(post, failedMedia, context.streamSource, context.queryHash, stillApplies)
     },
     onLoadMore = workflow::loadMore,
-    onDismiss = {
-        shell.clearViewerContext(search)
-        shell.backStack.pop()
-    },
+    onDismiss = { shell.backStack.pop() },
     onRestorationUnavailable = {
-        shell.clearViewerContext(search)
         shell.toast("Viewer session expired")
         shell.backStack.pop()
     },
@@ -542,10 +533,7 @@ private fun viewerScreenCallbacks(shell: TheoriaShell, search: SearchScope, work
     },
     onPlaybackProgress = { post, progress, session -> workflow.recordPlaybackProgress(post, progress, session) },
     onOpenUrl = { url -> openInBrowser(shell.appContext, url) },
-    onGoToSearch = {
-        shell.clearViewerContext(search)
-        shell.showSearch(search)
-    },
+    onGoToSearch = { shell.showSearch(search) },
     onOpenCreatorFallback = shell::launchOpenCreator,
     onShareSeriesEntry = shell::shareSeriesEntry,
 )

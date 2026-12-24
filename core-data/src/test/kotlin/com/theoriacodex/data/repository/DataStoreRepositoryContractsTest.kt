@@ -88,28 +88,18 @@ class DataStoreRepositoryContractsTest(
     @Test
     fun `ui restore preserves tab scroll and launch context`() = runTest {
         val repository = createUiRestoreRepository()
-        val launch = ViewerLaunchContext(
-            queryHash = "query",
-            startIndex = 4,
-            streamSource = ViewerStreamSource.CODEX,
-            scrollOffsetHint = 21,
-            recentsSection = RecentPostSection.CODEX,
-        )
-
         repository.setLastTab("codex")
         repository.setLibrarySection("SAVED")
         repository.setSearchScrollState(
             "query",
             SearchScrollState(firstVisibleItemIndex = 5, firstVisibleItemOffsetPx = 17),
         )
-        repository.setViewerLaunchContext(launch)
 
         assertEquals("codex", repository.getLastTab())
         assertEquals("SAVED", repository.getLibrarySection())
         repository.updateSavedSearchNewPosts { it.copy(attempts = mapOf("a" to 9L)) }
         assertEquals(mapOf("a" to 9L), repository.observeSavedSearchNewPosts().first().attempts)
         assertEquals(5, repository.getSearchScrollState("query")?.firstVisibleItemIndex)
-        assertEquals(launch, repository.observeViewerLaunchContext().first())
         assertEquals(emptySet<SourceKey>(), repository.observeSwitchSourceSkipped().first())
         repository.updateSwitchSourceSkipped { setOf(SourceKey.PIXIV, SourceKey.IWARA) }
         repository.updateSwitchSourceSkipped { it - SourceKey.IWARA }

@@ -20,7 +20,6 @@ internal suspend fun SearchCoordinator.directNhentaiGalleryEffect(
         streamSource = ViewerStreamSource.SEARCH,
         scrollOffsetHint = 0,
     )
-    setViewerLaunchContext(context)
     return SearchEffect.OpenViewer(
         posts = listOf(resolved),
         context = context,
