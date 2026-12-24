@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -23,6 +24,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.IntSize
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.gif
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.image
 import com.theoriacodex.app.viewer.ViewerOwnerTestData.post
@@ -34,6 +38,7 @@ import com.theoriacodex.app.viewer.state.reduceViewerState
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.Post
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -87,6 +92,32 @@ class ViewerInfoPanelTest {
             compose.waitForIdle()
             compose.onNode(hasSetTextAction() and hasText("tag 37")).assertIsDisplayed()
         }
+    }
+
+    @Test fun `typing in the tag filter on a sideways phone shows matching tags instead of the search row (ADR 0356)`() {
+        openInfo(show(post("a", media = listOf(gif("a.gif"))).copy(canonicalTags = List(40) { "tag $it" })))
+        compose.onNodeWithContentDescription("Filter tags").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("tag 37")
+        compose.onNode(searchButton).assertIsDisplayed()
+        keyboard(height = 260)
+        compose.onNode(searchButton).assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).assertIsDisplayed()
+        val match = compose.onNode(hasText("tag 37") and hasSetTextAction().not()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$match is above the keyboard", match.bottom <= 411f - 260f)
+        keyboard(height = 0)
+        compose.onNode(searchButton).assertIsDisplayed()
+    }
+
+    private val searchButton = hasText("Search") and hasClickAction()
+
+    private fun keyboard(height: Int) {
+        compose.runOnIdle {
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, height))
+                .setVisible(WindowInsetsCompat.Type.ime(), height > 0)
+            ViewCompat.dispatchApplyWindowInsets(ShadowDialog.getLatestDialog().window!!.decorView, insets.build())
+        }
+        compose.waitForIdle()
     }
 
     private val window = object : WindowInfo {

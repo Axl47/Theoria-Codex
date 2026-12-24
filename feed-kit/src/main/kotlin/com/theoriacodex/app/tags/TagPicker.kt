@@ -195,6 +195,7 @@ fun QueryTray(
     onSearch: (() -> Unit)?,
     modifier: Modifier = Modifier,
     confirmation: TrayConfirmation? = null,
+    hidden: Boolean = false,
 ) {
     val groups = query?.effectiveIncludeTermGroups.orEmpty()
     val excludes = query?.excludeTerms.orEmpty()
@@ -203,6 +204,7 @@ fun QueryTray(
     val foldedSideways = remember { mutableStateOf(true) }
     val foldedUpright = remember { mutableStateOf(false) }
     var collapsed by if (landscape) foldedSideways else foldedUpright
+    if (hidden) return
     Column(modifier.fillMaxWidth()) {
         HorizontalDivider()
         Column(Modifier.padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = if (collapsed) 4.dp else 12.dp)) {
