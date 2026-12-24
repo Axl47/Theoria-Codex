@@ -16,6 +16,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
@@ -29,6 +30,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.extensionSourceKey
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import kotlinx.coroutines.channels.Channel
@@ -93,10 +95,10 @@ class ViewerVideoLookupTest {
         open(episode, ViewerSeries.Watching())
         assertBlackAndSpinning()
 
-        answers.trySend(null)
-        answers.close()
+        answers.close(IOException("The server is down"))
 
-        compose.waitUntilSettled(5_000) { !spinner.isDisplayed() }
+        compose.waitUntilSettled(5_000) { compose.onNodeWithText("Retry").isDisplayed() }
+        assertFalse(spinner.isDisplayed())
         assertFalse(centre() == Color.RED)
     }
 
