@@ -16,7 +16,11 @@ import kotlinx.coroutines.launch
 const val FEED_VIDEO_LOOKAHEAD_CARDS = 4
 internal const val FEED_VIDEO_PREFETCH_BYTES = 1L * 1024L * 1024L
 internal const val FEED_VIDEO_WARM_CARDS = 2
-internal const val FEED_VIDEO_LOOKAHEAD_SETTLE_MS = FEED_PLAYER_ACTIVATION_DELAY_MS + 120L
+const val FEED_VIDEO_LOOKAHEAD_SETTLE_MS = FEED_PLAYER_ACTIVATION_DELAY_MS + 120L
+
+internal fun feedLoaded(playersIdle: Flow<Boolean>, admission: MediaAdmission): Flow<Boolean> =
+    combine(playersIdle, admission.demand) { idle, demand -> idle && (demand == null || demand == AdmissionRole.DISTANT_PREFETCH) }
+        .distinctUntilChanged()
 
 internal class FeedVideoLookahead(
     transfers: VideoTransfers,
@@ -25,13 +29,10 @@ internal class FeedVideoLookahead(
 ) {
     init {
         val role = MutableStateFlow(AdmissionRole.DISTANT_PREFETCH)
-        val open = combine(playersIdle, admission.demand) { idle, demand ->
-            idle && (demand == null || demand <= role.value)
-        }
         transfers.scope.launch {
             val done = mutableSetOf<String>()
             val warmed: MutableSet<String> = ConcurrentHashMap.newKeySet()
-            combine(transfers.window, open, ::Pair).distinctUntilChanged().collectLatest { (window, allowed) ->
+            combine(transfers.window, feedLoaded(playersIdle, admission), ::Pair).distinctUntilChanged().collectLatest { (window, allowed) ->
                 val requests = window.requests
                 val keys = requests.map { it.transferKey }.toSet()
                 done.retainAll(keys)

@@ -536,8 +536,9 @@ private fun SearchCardImageUpgradeEffect(
         ?.let { index -> plan.candidates[index].activation == MediaDeliveryActivation.ANIMATION_UPGRADE } == true
     val upgradeWanted = !upgradesToAnimation || playbackActive
     val gate = rememberFeedCardGate()
-    LaunchedEffect(plan, progress.displayedIndex, progress.preparedIndex, progress.hasVisibleImage, decodeSize, upgradeWanted) {
-        if (!progress.hasVisibleImage || !upgradeWanted || progress.displayedIndex != progress.preparedIndex) {
+    val upgradeReady = upgradeWanted && (progress.hasVisibleImage || (upgradesToAnimation && progress.loads == 0))
+    LaunchedEffect(plan, progress.displayedIndex, progress.preparedIndex, upgradeReady, decodeSize) {
+        if (!upgradeReady || progress.displayedIndex != progress.preparedIndex) {
             return@LaunchedEffect
         }
         if (upgradesToAnimation) gate.awaitStart()
