@@ -93,7 +93,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 - The home tabs are one pager: `tabTap` decides a bar tap, never from the nearest page, and every cross-tab jump
   uses `HomeNavigation.showTab` or `HomeNavigation.goToTab`. [0190](../adr/0190-home-pager-and-tab-navigation.md)
-- A stored tab route from a retired tab restores to Library (`legacyTabSections`), and an unknown one to Search.
+- An unknown stored tab route restores to Search.
   [0190](../adr/0190-home-pager-and-tab-navigation.md)
 - The bottom bar and rail belong to Home, so the screen area keeps one size on every route and through every
   transition; each screen takes the bottom inset itself (`screenBottomInsets`).
@@ -212,7 +212,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`, `MainActivity.kt`, `AppJob.kt`:
   `TheoriaApplication`, `MainActivity`, `IncomingDeliveries`, `AppJob`
 - `app/src/main/java/com/theoriacodex/app/di/`: `DefaultTheoriaAppContainer`,
-  `DefaultTheoriaAppContainer.awaitDurableStores`, `HomeTabStore`, `HomeTabStore.restore`, `legacyTabSections`,
+  `DefaultTheoriaAppContainer.awaitDurableStores`, `HomeTabStore`, `HomeTabStore.restore`,
   `StartupFeedPrefetch`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAppGraph.kt`, `TheoriaApp.kt`: `TheoriaApp`,
   `TheoriaAppContent`, `UndoSlotOwner`, `TheoriaNavigationSurface`, `ShellDialogs`

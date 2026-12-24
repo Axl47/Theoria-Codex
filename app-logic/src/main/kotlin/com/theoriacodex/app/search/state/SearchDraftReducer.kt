@@ -555,9 +555,6 @@ private fun SearchTerm.normalizedOrNull(): SearchTerm? {
     return copy(value = value, sourceNamespace = sourceNamespace?.trim()?.takeIf(String::isNotBlank))
 }
 
-private val SearchTerm.isGeneralTag: Boolean
-    get() = facet == SearchFacet.TAG && (sourceNamespace == null || sourceNamespace.equals("tag", ignoreCase = true))
-
 private const val MAX_GROUP_ALTERNATIVES = 8
 
 internal fun Query.nhentaiLanguageFilter(): NhentaiLanguageFilter =

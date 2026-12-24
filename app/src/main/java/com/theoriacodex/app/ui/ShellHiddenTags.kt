@@ -36,7 +36,7 @@ internal fun ShellHiddenTagsSheet(shell: TheoriaShell) {
     val scope = undo.scope
     val saved: suspend (suspend () -> Boolean) -> Boolean? = { write ->
         runCatchingPreservingCancellation { write() }
-            .onFailure { shell.snackbarHostState.showSnackbar("Hidden tags could not be saved.") }.getOrNull()
+            .onFailure { shell.snackbarHostState.showSnackbar("The change could not be saved.") }.getOrNull()
     }
     HiddenTagsSheet(
         entries = settings?.hiddenEntries().orEmpty(),

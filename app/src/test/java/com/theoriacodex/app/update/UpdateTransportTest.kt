@@ -103,7 +103,6 @@ class UpdateTransportTest {
 
     private fun manager(timeoutMs: Long = 300_000L, connection: () -> HttpURLConnection) = ApkDownloadManager(
         context = FilesContext(temporary.root),
-        legacyFileName = LEGACY_APK,
         transport = HttpApkTransport({ connection() }, maximumBytes = 8),
         timeoutMs = timeoutMs,
     )
