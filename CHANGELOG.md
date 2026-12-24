@@ -12,6 +12,7 @@
 ### Changed
 
 - With the phone sideways, a For You card fills the height and shows the whole picture. Its title, its tags and the buttons sit beside it.
+- With the phone sideways, Info in the Viewer opens beside the picture instead of covering it.
 - The Inbox groups what is new under Followed, Searches, Series and Anime. Tap a heading to collapse it; it stays that way.
 - The app asks to send notifications once if you follow or saved something before it could, and no longer asks while Check for updates is off.
 - An episode shows black while it loads, instead of the anime's cover.

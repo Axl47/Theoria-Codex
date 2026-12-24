@@ -218,9 +218,9 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 ## More decisions
 
 - Related shelves and recommendation branches: [0077](../adr/0077-related-shelf.md)
-- Also decided in records linked above: info sheet targets [0173](../adr/0173-viewer-reading-modes-and-navigation.md);
-  linked comments [0076](../adr/0076-post-comments-controller.md); launch callers
-  [0197](../adr/0197-viewer-launch-and-trail.md); picture-in-picture params
+- Also decided in records linked above: info sheet targets [0173](../adr/0173-viewer-reading-modes-and-navigation.md), its
+  sideways panel [0356](../adr/0356-info-beside-the-picture-on-a-sideways-phone.md);
+  linked comments [0076](../adr/0076-post-comments-controller.md); launch callers [0197](../adr/0197-viewer-launch-and-trail.md); picture-in-picture params
   [0174](../adr/0174-viewer-rotation-pip-and-system-controls.md); resume frames and quality
   [0181](../adr/0181-viewer-video-surface-rules.md); stream order and track defaults
   [0167](../adr/0167-viewer-episode-playback.md); scrub frame matching
