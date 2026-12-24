@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
 
 enum class HostOutageKind(val userMessage: String) {
     MAINTENANCE("Down for maintenance. Try again later."),
@@ -30,6 +31,9 @@ data class HostOutage(
     val refused: RefusedRequest? = null,
     val coversSubdomains: Boolean = true,
 )
+
+@Serializable
+data class RateLimit(val untilEpochMs: Long, val coversSubdomains: Boolean)
 
 data class RefusedRequest(val url: String, val userAgent: String)
 
@@ -118,23 +122,25 @@ class HostOutageTracker(
             record(url, kind, holdMs = holdMs, coversSubdomains = owned)
         }
 
-    fun rateLimits(): Map<String, Long> {
+    fun rateLimits(): Map<String, RateLimit> {
         val now = clock()
-        return state.value.filterValues { it.isActiveRateLimit(now) }.mapValues { it.value.untilEpochMs }
+        return state.value.filterValues { it.isActiveRateLimit(now) }.mapValues { (_, limit) -> RateLimit(limit.untilEpochMs, limit.coversSubdomains) }
     }
 
-    fun restoreRateLimits(stored: Map<String, Long>) {
+    fun restoreRateLimits(stored: Map<String, RateLimit>) {
         val now = clock()
         val latest = now + longestRateLimitMs
-        val holds = stored.mapNotNull { (host, until) ->
-            hostKey("https://$host/")?.takeIf { it == host && until > now }?.let { it to minOf(until, latest) }
-        }
+        val holds = stored.filter { (host, hold) -> hostKey("https://$host/") == host && hold.untilEpochMs > now }
         if (holds.isEmpty()) return
-        workingHosts.update { working -> working - holds.mapTo(HashSet()) { it.first } }
+        workingHosts.update { it - holds.keys }
         state.update { recorded ->
-            holds.fold(recorded) { merged, (host, until) ->
-                val limit = merged[host]?.takeIf { it.isActiveRateLimit(now) }
-                merged + (host to HostOutage(HostOutageKind.RATE_LIMITED, maxOf(until, limit?.untilEpochMs ?: until), coversSubdomains = limit?.coversSubdomains ?: true))
+            recorded + holds.mapValues { (host, hold) ->
+                val limit = recorded[host]?.takeIf { it.isActiveRateLimit(now) }
+                HostOutage(
+                    HostOutageKind.RATE_LIMITED,
+                    untilEpochMs = maxOf(minOf(hold.untilEpochMs, latest), limit?.untilEpochMs ?: 0L),
+                    coversSubdomains = hold.coversSubdomains && limit?.coversSubdomains != false,
+                )
             }
         }
     }
