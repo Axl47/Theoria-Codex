@@ -49,7 +49,7 @@ search, about half of it reading and scoring the vectors.
 - **Index.** The charging-only Library job runs the description pass before the tagger's (ADR 0094), through
   the same `PictureIndex` drain, so the Library is searchable without waiting for its tags: with the published files
   on an arm64 emulator a picture takes about 14 ms to describe and 234 ms to tag. Each pass reads a preview itself.
-  The second read comes from the image cache in about 4 ms, while one shared pass would keep both models open at once
+  The second read takes about 4 ms if the preview is still in the image cache; one shared pass would keep both models open at once
   (about 490 MB in use against 330 MB for the tagger alone). It reads stills only (a video's poster), and stores one
   int8 vector per post and model id in `post_description_vectors`, or NULL when the picture cannot be read. At start,
   rows of any other model id are cleared, and all rows go when the model is absent.
