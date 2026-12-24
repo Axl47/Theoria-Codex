@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHostState
@@ -146,6 +147,7 @@ internal class HomeNavigation(
     val backStack: AppBackStack,
     homeTabRoute: MutableState<String>,
     val pagerState: PagerState,
+    private val scope: CoroutineScope,
 ) {
     var homeTabRoute by homeTabRoute
 
@@ -154,6 +156,9 @@ internal class HomeNavigation(
     fun showTab(destination: TopLevelDestination) {
         homeTabRoute = destination.route
         pagerState.requestScrollToPage(destination.ordinal)
+        if (pagerState.isScrollInProgress) scope.launch {
+            pagerState.scroll(MutatePriority.PreventUserInput) { with(pagerState) { updateCurrentPage(destination.ordinal) } }
+        }
     }
 
     fun goToTab(destination: TopLevelDestination) {
@@ -745,7 +750,7 @@ internal fun rememberTheoriaShell(
     val pendingSave = remember { PendingCodexSave(routes.searchSaves) }
     val showInbox = rememberSaveable { mutableStateOf(false) }
     val overlays = remember { ShellOverlays(showInbox) }
-    val navigation = remember(backStack, pagerState) { HomeNavigation(backStack, homeTabRoute, pagerState) }
+    val navigation = remember(backStack, pagerState) { HomeNavigation(backStack, homeTabRoute, pagerState, scope) }
     val compareStats = rememberStatsFilePicker(appContext, statsComparisons) { navigation.place }
     return remember(container, viewerSessions, appShellOwner, appContext, scope, registry, transfers, owners, codexImportLauncher, statsComparisons, navigation) {
         TheoriaShell(

@@ -50,7 +50,6 @@
 0185-device-and-live-test-rules.md
 0186-app-container-startup-and-wiring.md
 0188-custom-source-runtime.md
-0190-home-pager-and-tab-navigation.md
 0193-settings-and-search-entry-points.md
 0195-shell-overlays-and-library-surfaces.md
 0196-source-health-and-browser-checks.md
