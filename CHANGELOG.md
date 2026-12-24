@@ -27,7 +27,6 @@
 ### Fixed
 
 - The page between chapters no longer says chapters are missing next to an entry that is a whole volume, as MangaDex and Madokami can list.
-- A post that could not be kept offline when you saved it stays listed in Transfers with Retry after you save other posts or restart the app, until it is saved. Before, saving the next post made it disappear and it was never tried again.
 - For You no longer stays on "No recommendations yet" the day after you snooze every lane: it plans again when you return.
 - When the lanes left after a snooze run out of posts, For You goes on with other interests instead of ending.
 ### Fixed
