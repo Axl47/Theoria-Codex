@@ -3,6 +3,7 @@ package com.theoriacodex.app.media
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.scale
@@ -14,9 +15,12 @@ import coil.fetch.SourceResult
 import coil.size.Dimension
 import coil.size.Scale
 import coil.request.Options
+import com.github.penfeizhou.animation.decode.FrameSeqDecoder
 import com.github.penfeizhou.animation.loader.ByteBufferLoader
+import com.github.penfeizhou.animation.loader.Loader
 import com.github.penfeizhou.animation.webp.WebPDrawable
 import com.github.penfeizhou.animation.webp.decode.AnimationFrame
+import com.github.penfeizhou.animation.webp.decode.WebPDecoder
 import com.github.penfeizhou.animation.webp.io.WebPWriter
 import java.io.File
 import java.io.IOException
@@ -46,7 +50,7 @@ class AnimatedWebPDecoder(
         }
         validateAnimatedWebPCanvas(header)
 
-        val webPDrawable = WebPDrawable(animatedWebPByteBufferLoader(mapped))
+        val webPDrawable = ParsedWebPDrawable(animatedWebPByteBufferLoader(mapped))
         val intrinsicWidth = webPDrawable.intrinsicWidth
         val intrinsicHeight = webPDrawable.intrinsicHeight
         if (webPDrawable.frameSeqDecoder.frameCount == 0) {
@@ -115,6 +119,22 @@ class AnimatedWebPDecoder(
                 declaredHeader = header,
             )
         }
+    }
+}
+
+private class ParsedWebPDrawable(loader: Loader) : WebPDrawable(loader) {
+    override fun createFrameSeqDecoder(loader: Loader, listener: FrameSeqDecoder.RenderListener): WebPDecoder =
+        ParsedWebPDecoder(loader, listener)
+}
+
+private class ParsedWebPDecoder(loader: Loader, listener: FrameSeqDecoder.RenderListener) : WebPDecoder(loader, listener) {
+    override fun getBounds(): Rect {
+        var bounds = super.getBounds()
+        while (fullRect == null) {
+            if (Thread.interrupted()) throw InterruptedException()
+            bounds = super.getBounds()
+        }
+        return bounds
     }
 }
 

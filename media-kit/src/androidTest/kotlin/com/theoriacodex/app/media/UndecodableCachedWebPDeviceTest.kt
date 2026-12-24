@@ -6,7 +6,6 @@ import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.request.ErrorResult
 import coil.request.ImageRequest
-import coil.request.SuccessResult
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
@@ -15,6 +14,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,7 +63,10 @@ class UndecodableCachedWebPDeviceTest {
                 assertTrue("$mode load ${load + 1} of ${corrupt.size} bytes failed as undecodable: $failure", failure is UndecodableImageException)
                 assertEquals("$mode load ${load + 1} downloaded the file", load + 1, requests.get())
             }
-            repeat(LOADS) { assertTrue(loader.execute(request(WHOLE_URL)) is SuccessResult) }
+            repeat(LOADS) { load ->
+                val failure = (loader.execute(request(WHOLE_URL)) as? ErrorResult)?.throwable
+                assertNull("$mode load ${load + 1} of the whole file failed: $failure", failure)
+            }
             assertEquals("the whole file was downloaded once", LOADS + 1, requests.get())
         } finally {
             loader.shutdown()
