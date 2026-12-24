@@ -284,8 +284,6 @@ data class CodexPostOpen(val codexId: String, val postKey: String, val label: St
 
 data class StatisticsCoverage(
     val firstDatedActivity: java.time.LocalDate? = null,
-    val lastDatedActivity: java.time.LocalDate? = null,
-    val recordedDays: Int = 0,
     val hasUndatedLegacyActivity: Boolean = false,
 )
 

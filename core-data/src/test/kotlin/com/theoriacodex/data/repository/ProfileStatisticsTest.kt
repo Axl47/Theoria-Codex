@@ -39,7 +39,7 @@ class ProfileStatisticsTest {
             assertEquals(10L, main.years.values.sumOf { it.statistics.appOpenCount })
             val legacy = main.years.getValue(2026)
             assertEquals(3L to 2L, legacy.statistics.watchedPostCount to legacy.statistics.forYouSaveCount)
-            assertEquals(StatisticsCoverage(LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 1), 1, true), legacy.coverage)
+            assertEquals(StatisticsCoverage(LocalDate.of(2026, 3, 1), true), legacy.coverage)
             assertFalse(main.years.getValue(2025).coverage.hasUndatedLegacyActivity)
             assertEquals(setOf("system_likes_codex", "profile_codex_main", "system:saved", "legacy-main"), legacy.statistics.codexStatistics.keys)
             assertEquals(mapOf("system:followed" to 4L), legacy.statistics.codexEntryCounts)
@@ -97,7 +97,7 @@ class ProfileStatisticsTest {
         assertEquals(2L, newYear.observeLifetime(MAIN).first().appOpenCount)
         val year = newYear.observeYear(MAIN, 2027).first()!!
         assertEquals(1L to 1L, year.statistics.appOpenCount to year.statistics.forYouSaveCount)
-        assertEquals(StatisticsCoverage(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 1), 1, false), year.coverage)
+        assertEquals(StatisticsCoverage(LocalDate.of(2027, 1, 1), false), year.coverage)
         val alt = newYear.observeYear(ALT, 2027).first()!!.statistics
         assertEquals("Alt codex", alt.codexStatistics.getValue("profile_codex_alt_x").name)
         assertEquals(setOf(LocalDate.of(2027, 1, 1)), alt.history.keys)
@@ -238,7 +238,7 @@ class ProfileStatisticsTest {
             assertTrue(requireNotNull(repository.observeYear(ALT, 2026).first()).coverage.hasUndatedLegacyActivity)
             repository.recordAppOpen(ALT)
             val after = requireNotNull(repository.observeYear(ALT, 2026).first())
-            assertEquals(1, after.coverage.recordedDays)
+            assertEquals(1, after.statistics.history.size)
             assertTrue(after.coverage.hasUndatedLegacyActivity)
         }
         withDataStoreScope { scope ->
