@@ -8,6 +8,7 @@ import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.extensionSourceKey
+import kotlinx.coroutines.Deferred
 
 object FixtureSeries {
     const val TITLE = "Fixture Saga"
@@ -43,11 +44,15 @@ object FixtureSeries {
 
     @Volatile var animeSourceDown = false
 
+    @Volatile var episodeLookup: Deferred<Unit>? = null
+
     val searches = AtomicInteger()
 
     @Volatile var animeInSeasons = false
 
     @Volatile var extraChapters = emptyList<SeriesEntry>()
+
+    @Volatile var opensFail = false
 
     fun chapter(number: Int, group: String? = null): Chapter =
         chapters.first { it.number == number && (group == null || it.group == group) }

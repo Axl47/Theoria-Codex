@@ -2,6 +2,7 @@ package com.theoriacodex.app.viewer
 
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,6 +14,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import com.theoriacodex.app.media.awaitsVideoStream
+import com.theoriacodex.app.media.isEpisode
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.viewerMediaKind
@@ -38,6 +41,9 @@ internal fun ViewerMediaContent(
     onDecodedMotion: (Boolean?) -> Unit = {},
     spread: ViewerSpread? = null,
 ) {
+    val wanted = controls.isActive || controls.isPreloading
+    val lookingUp = videoOptions.resolution.pending && wanted
+    if (post.isEpisode && post.awaitsVideoStream) return ViewerLookupSpinner(lookingUp)
     when (kind) {
         ViewerMediaKind.UGOIRA -> if (pixivUgoiraClient != null) PixivUgoiraPlayer(
             postId = post.id.sourcePostId, client = pixivUgoiraClient, controls = controls, events = events,
@@ -48,7 +54,10 @@ internal fun ViewerMediaContent(
         ViewerMediaKind.VIDEO -> {
             val context = LocalContext.current
             val demand = rememberViewerMediaDemand(key, controls.isActive, controls.isPreloading, videoOptions.resolution)
-            if (rememberStandInClipHold(post, media, videoOptions.resolution.pending, controls.isActive || controls.isPreloading)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
+            if (rememberStandInClipHold(post, media, videoOptions.resolution.pending, wanted)) {
+                ViewerLoadingPreview(post, media, modifier)
+                ViewerLookupSpinner(lookingUp)
+            } else ViewerVideoPlayer(
                 media = media, postId = post.id, sourceKey = post.id.source, demand = demand,
                 quality = videoOptions.quality, qualityHeight = videoOptions.height, streamLabel = videoOptions.streamLabel,
                 playbackDiagnosticsEnabled = videoOptions.diagnosticsEnabled,
@@ -57,7 +66,7 @@ internal fun ViewerMediaContent(
                 aspectRatio = viewerMediaAspectRatio(post, media),
                 controls = controls, events = events,
                 mediaKey = key, positions = videoPositions,
-                loadingPreview = { ViewerLoadingPreview(post, media, modifier) },
+                loadingPreview = if (post.isEpisode) null else { { ViewerLoadingPreview(post, media, modifier) } },
                 episode = videoOptions.episode?.takeIf { media.streams.isNotEmpty() }?.let { options ->
                     ViewerEpisodeStreams(
                         options.attempts, media.streams.map { it.label }, options.pickedLabel, options.linksResolvedAtMs,
@@ -81,8 +90,14 @@ internal fun ViewerMediaContent(
         }
         else -> ViewerPageImages(
             post, media, key, kind.animated, spread, controls, events, imageSession, modifier, onRequestMediaRecovery, onDecodedMotion,
+            awaitsVideo = lookingUp && key.mediaIndex == 0 && post.awaitsVideoStream,
         )
     }
+}
+
+@Composable
+private fun ViewerLookupSpinner(lookingUp: Boolean) {
+    if (lookingUp) CircularProgressIndicator()
 }
 
 internal fun viewerRendererMediaKind(post: Post, media: ImageRef, hasUgoiraClient: Boolean): ViewerMediaKind =
