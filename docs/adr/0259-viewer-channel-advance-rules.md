@@ -44,3 +44,4 @@ A Channel never depends on a renderer to complete: every state has a deadline or
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/ViewerChannelJourneyTest.kt`: `aChannelCrossesStillsGifVideoAndWebpSkipsABrokenImageGivesAStillPosterFiveSecondsThenStopsAndEndsWithThePlayersItStartedWith_adr_0259`
 - `app/src/androidTest/java/com/theoriacodex/app/journeys/CodexCollectionJourneyTest.kt`: `playGivesItsFirstStillFiveSecondsWhenItsDetailsArriveAfterThePicture_adr_0259`
 - Left to prose: device callback order around pause and picture-in-picture, checked by the device journey's logs.
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerUpNextTest.kt`: `the chip counts the waiting posts as they play and opens the sheet, which holds the Channel (ADR 0259, 0260)`

@@ -39,10 +39,10 @@ fun upNextRowTestTag(id: PostId): String = "Up next:${id.source}:${id.sourcePost
 private class Removal(val id: PostId, val undo: () -> Unit)
 
 @Composable
-internal fun UpNextSheet(queue: PostQueueActions, onDismiss: () -> Unit) {
+fun UpNextSheet(queue: PostQueueActions, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val posts = queue.posts.value
     var removal by remember { mutableStateOf<Removal?>(null) }
-    ExpandedBottomSheet(onDismiss) {
+    ExpandedBottomSheet(onDismiss, modifier) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
             SheetHeader("Up next", "Close Up next", onDismiss)
             LazyColumn(Modifier.weight(1f, fill = false)) {
