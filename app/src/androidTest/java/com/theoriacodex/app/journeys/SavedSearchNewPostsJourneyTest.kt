@@ -212,7 +212,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         waitFor("the Inbox row counts each copy") { io { savedSearchUnread() == 2 } }
         library(LibrarySection.Saved)
         activate(compose.onNodeWithContentDescription("Inbox"))
-        activate(compose.onNode(hasText("Landscapes") and hasText("Saved search") and hasClickAction()))
+        activate(compose.onNode(hasText("Landscapes") and hasText("2") and hasClickAction()))
 
         waitFor("Search shows one card for the file") { shows(fresh.id) != shows(copy.id) }
         waitFor("seeing the card clears both copies") { io { newPosts().marks.getValue(saved.id).newPostIds.isEmpty() } }
@@ -234,7 +234,7 @@ class SavedSearchNewPostsJourneyTest : AppJourneyFixture() {
         }
         library(LibrarySection.Saved)
         activate(compose.onNodeWithContentDescription("Inbox"))
-        activate(compose.onNode(hasText("Landscapes") and hasText("Saved search") and hasClickAction()))
+        activate(compose.onNode(hasText("Landscapes") and hasText("1") and hasClickAction()))
 
         waitFor("seeing the new post clears the row") { io { savedSearchUnread() == 0 } }
         check(container.registry.requests.none { it.query.sort == SortMode.TOP }) { "the Inbox opened the search in its saved sort" }

@@ -57,12 +57,14 @@ fun StoredSeries.withSettingsOf(from: StoredSeries): StoredSeries = copy(
 
 fun carryProgress(
     from: StoredSeries,
-    fromEntries: List<StoredSeriesEntry>,
+    storedEntries: List<StoredSeriesEntry>,
     to: StoredSeries,
     toEntries: List<StoredSeriesEntry>,
 ): Pair<StoredSeries, List<StoredSeriesEntry>> {
     val kind = to.series.id.source.seriesKind
     require(from.series.id.source.seriesKind == kind) { "Progress moves only between series of one kind" }
+    val holders = storedEntries.progressHolders()
+    val fromEntries = storedEntries.map { holders.getValue(it.entry.address).copy(entry = it.entry) }
     val olds = fromEntries.map(StoredSeriesEntry::entry)
     val ordered = toEntries.inReadingOrder()
     val targets = ordered.map(StoredSeriesEntry::entry)
@@ -72,7 +74,9 @@ fun carryProgress(
     val byNumber = fromEntries.filter { it.entry.number != null }.groupBy { it.entry.number }
     val byAddress = fromEntries.associateBy { it.entry.address }
     val opened = byAddress[from.lastOpenedEntry]
-    val resumed = opened?.let { forward.match(it.entry) }
+    val resumed = opened?.let { last ->
+        forward.match(last.entry) ?: olds.firstNotNullOfOrNull { old -> old.takeIf { holders[it.address]?.entry == last.entry }?.let(forward::match) }
+    }
     val manga = kind == SeriesKind.MANGA
     val boundary = opened?.entry?.number?.takeIf { manga }
 

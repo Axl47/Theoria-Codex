@@ -156,9 +156,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -174,6 +176,7 @@ import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.series.followDownloadsWaiting
 import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.data.repository.WaitsForWifi
 import com.theoriacodex.data.repository.reclaimStrandedProfiles
 
 data class DataDependencies(
@@ -289,6 +292,7 @@ internal class DefaultTheoriaAppContainer(
     private val hostOutages: HostOutageTracker,
     private val networkOnline: StateFlow<Boolean>,
     private val extensionHost: ExtensionSourceHost? = null,
+    networkMetered: Flow<Boolean> = flowOf(false),
 ) : TheoriaAppContainer {
     private val appContext = context.applicationContext
     private val storageDirectory = File(appContext.filesDir, "theoria_codex")
@@ -491,6 +495,9 @@ internal class DefaultTheoriaAppContainer(
             log = { Log.i("SeriesReader", it) },
             loadedSources = host::loadedSources,
             shelves = RoomSeriesShelves(contentDatabase),
+            waitsForWifi = combine(networkMetered, settingsRepository.observeSettings()) { metered, settings ->
+                WaitsForWifi(user = metered && !settings.cache.downloadsOverMetered, automatic = metered)
+            }.distinctUntilChanged(),
         )
     }
 
