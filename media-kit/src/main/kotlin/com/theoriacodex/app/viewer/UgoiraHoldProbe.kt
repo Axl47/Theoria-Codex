@@ -15,7 +15,7 @@ internal class UgoiraHoldProbe {
     private val passes = MutableStateFlow(0L)
 
     fun <T> reloadingAfterHolds(
-        outages: HostOutageTracker?,
+        limits: List<HostOutageTracker>,
         onScreen: Flow<Boolean>,
         load: () -> Flow<Result<T>>,
     ): Flow<Result<T>> = flow {
@@ -37,9 +37,9 @@ internal class UgoiraHoldProbe {
             } finally {
                 if (!answered) leave(passed = false)
             }
-            val tracker = outages ?: return@flow
+            val host = held ?: return@flow
             since = passes.value
-            tracker.awaitRateLimitLifted(held ?: return@flow) { since = passes.value }
+            limits.forEach { it.awaitRateLimitLifted(host) { since = passes.value } }
         }
     }
 

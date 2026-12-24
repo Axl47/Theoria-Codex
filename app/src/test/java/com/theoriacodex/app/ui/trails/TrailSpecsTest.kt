@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.trails
 
+import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.trails.TrailPage
 import com.theoriacodex.app.trails.TrailPager
 import com.theoriacodex.app.ui.navigation.TrailRequest
@@ -39,9 +40,10 @@ class TrailSpecsTest {
 
     private class Sources(val creatorPager: TrailPager?, val similarPager: TrailPager?, val tagPager: TrailPager) : TrailSources {
         var taggedQuery: Query? = null
+        val similarMedia = mutableListOf<MediaFilter>()
         override fun tag(query: Query) = tagPager.also { taggedQuery = query }
         override fun creator(creator: CreatorProfile) = creatorPager
-        override fun similar(seed: Post) = similarPager
+        override fun similar(seed: Post, media: MediaFilter) = similarPager.also { similarMedia += media }
     }
 
     @Test
@@ -184,9 +186,23 @@ class TrailSpecsTest {
     fun `a Similar trail is one page without its seed, only where the source answers it`() = runTest {
         val loader = related(setOf(SourceKey.PIXIV)) { listOf(seed, post("b")) }
 
-        val page = similarTrailPager(loader, seed)!!.next()
+        val page = similarTrailPager(loader, seed, MediaFilter.ANY)!!.next()
         assertEquals(listOf("b"), page.posts.map { it.id.sourcePostId })
         assertFalse(page.canLoadMore)
-        assertTrue(similarTrailPager(related(), seed) == null)
+        assertTrue(similarTrailPager(related(), seed, MediaFilter.ANY) == null)
+    }
+
+    @Test
+    fun `Similar from a feed showing only animated posts searches animated posts (ADR 0344)`() = runTest {
+        val sources = Sources(null, creatorPager, tagPager)
+        trailSpec(TrailRequest.Similar(seed), sources)
+        trailSpec(TrailRequest.Similar(seed), sources, SearchVisibilityFilters(animatedOnly = true))
+        assertEquals(listOf(MediaFilter.ANY, MediaFilter.ANIMATED), sources.similarMedia)
+
+        val animated = related(setOf(SourceKey.PIXIV)) { listOf(post("clip")) }
+        val loader = object : RelatedPostsLoading by related(setOf(SourceKey.PIXIV)) {
+            override fun within(media: MediaFilter) = if (media == MediaFilter.ANIMATED) animated else this
+        }
+        assertEquals(listOf("clip"), similarTrailPager(loader, seed, MediaFilter.ANIMATED)!!.next().posts.map { it.id.sourcePostId })
     }
 }

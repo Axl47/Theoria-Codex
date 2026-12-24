@@ -7,6 +7,7 @@ import com.theoriacodex.app.ui.navigation.TrailOutcome
 import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.app.ui.trails.TrailTestData.post
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -114,7 +115,7 @@ class LibrarySimilarTrailTest {
             var filters: SearchVisibilityFilters? = null
             override fun tag(query: Query) = pager
             override fun creator(creator: CreatorProfile) = null
-            override fun similar(seed: Post) = null
+            override fun similar(seed: Post, media: MediaFilter) = null
             override fun librarySimilar(seed: Post, filters: SearchVisibilityFilters) = pager.also { this.filters = filters }
         }
 
@@ -127,7 +128,7 @@ class LibrarySimilarTrailTest {
         assertTrue(trailSpec(library, object : TrailSources {
             override fun tag(query: Query) = pager
             override fun creator(creator: CreatorProfile) = null
-            override fun similar(seed: Post) = null
+            override fun similar(seed: Post, media: MediaFilter) = null
         }) == null)
     }
 

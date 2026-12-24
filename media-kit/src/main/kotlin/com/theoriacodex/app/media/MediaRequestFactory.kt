@@ -10,6 +10,7 @@ import com.theoriacodex.app.media.spool.PROGRESSIVE_GIF_PARAMETER
 import com.theoriacodex.app.media.spool.ProgressiveGif
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.sources.http.RateLimitInterceptor.UnrecordedRateLimits
 import java.io.File
 
 object MediaRequestFactory {
@@ -24,6 +25,7 @@ object MediaRequestFactory {
         targetWidthPx: Int? = null,
         targetHeightPx: Int? = null,
         progressiveGif: ProgressiveGif? = null,
+        isCardRetry: Boolean = false,
     ): ImageRequest {
         val builder = ImageRequest.Builder(context)
             .data(normalizeMediaUrl(sourceKey, url) ?: url)
@@ -45,6 +47,7 @@ object MediaRequestFactory {
             builder.addHeader(name, value)
         }
         progressiveGif?.let { kind -> builder.setParameter(PROGRESSIVE_GIF_PARAMETER, kind, memoryCacheKey = null) }
+        if (isCardRetry) builder.tag(UnrecordedRateLimits::class.java, UnrecordedRateLimits)
         return builder.build()
     }
 }

@@ -161,9 +161,11 @@ internal fun ShellIncomingUriEffects(
 private fun ShellInboxRequestEffect(shell: TheoriaShell) {
     LaunchedEffect(shell) {
         InboxRequests.requested.filter { it }.collect {
+            InboxRequests.requested.value = false
             shell.appShellOwner.onAction(AppShellAction.ExternalEntry)
             shell.data.librarySections.select(LibrarySection.Saved)
             shell.navigation.goToTab(TopLevelDestination.Library)
+            shell.overlays.showInbox = true
         }
     }
 }

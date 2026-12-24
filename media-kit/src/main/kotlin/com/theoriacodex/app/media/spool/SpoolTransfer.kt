@@ -131,7 +131,12 @@ internal class SpoolTransfer(
     private suspend fun stream(claim: SpoolClaim, turns: TurnPacer) {
         client.withResponse(request().build()) { response ->
             response.refusal()?.let { refusal ->
-                entry.update { it.attemptFailed(claim.id, SpoolFailure.Http(response.code), System.nanoTime(), refusal == RangeAnswer.Throttled) }
+                val failure = SpoolFailure.Http(response.code, response.headers.toMultimap())
+                val throttled = refusal == RangeAnswer.Throttled
+                entry.update {
+                    if (throttled && it.head == null && failure.outlastsPause) it.fail(claim.id, failure)
+                    else it.attemptFailed(claim.id, failure, System.nanoTime(), throttled)
+                }
                 return@withResponse
             }
             val length = try {
@@ -245,6 +250,7 @@ internal class SpoolTransfer(
         throw IOException(invalid)
     }.newBuilder()
         .tag(NetworkUsage.Stack::class.java, entry.request.usage)
+        .apply { if (!entry.recordsRateLimits) withoutRateLimitRecording() }
 
     private fun end(claim: SpoolClaim, failure: SpoolFailure) {
         entry.update { it.fail(claim.id, failure) }

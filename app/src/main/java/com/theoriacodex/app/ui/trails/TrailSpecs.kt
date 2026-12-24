@@ -40,7 +40,7 @@ import kotlinx.coroutines.withTimeout
 internal interface TrailSources {
     fun tag(query: Query): TrailPager
     fun creator(creator: CreatorProfile): TrailPager?
-    fun similar(seed: Post): TrailPager?
+    fun similar(seed: Post, media: MediaFilter): TrailPager?
     fun librarySimilar(seed: Post, filters: SearchVisibilityFilters): TrailPager? = null
 
     fun termLimit(source: SourceKey): SearchTermLimit? = null
@@ -57,9 +57,11 @@ internal fun trailSpec(
         TrailSpec(request.tag.replace('_', ' '), query, sources.tag(query))
     }
     is TrailRequest.Creator -> sources.creator(request.creator)?.let { TrailSpec(request.creator.displayName, null, it) }
-    is TrailRequest.Similar -> sources.similar(request.from)?.let { TrailSpec("Similar", null, it) }
+    is TrailRequest.Similar -> sources.similar(request.from, parent.wantedMedia())?.let { TrailSpec("Similar", null, it) }
     is TrailRequest.LibrarySimilar -> sources.librarySimilar(request.from, libraryTrailFilters(parent))?.let { TrailSpec(LIBRARY_SIMILAR_LABEL, null, it) }
 }
+
+internal fun SearchVisibilityFilters.wantedMedia(): MediaFilter = if (animatedOnly) MediaFilter.ANIMATED else MediaFilter.ANY
 
 internal fun libraryTrailFilters(parent: SearchVisibilityFilters) = SearchVisibilityFilters(animatedOnly = parent.animatedOnly)
 
@@ -119,9 +121,9 @@ internal fun creatorTrailPager(
     }
 }
 
-internal fun similarTrailPager(loader: RelatedPostsLoading, seed: Post): TrailPager? =
+internal fun similarTrailPager(loader: RelatedPostsLoading, seed: Post, media: MediaFilter): TrailPager? =
     if (loader.supports(seed.id.source)) {
-        TrailPager { TrailPage(withTimeout(TRAIL_PAGE_TIMEOUT_MS) { loader.load(seed) }.filter { it.id != seed.id }, canLoadMore = false) }
+        TrailPager { TrailPage(withTimeout(TRAIL_PAGE_TIMEOUT_MS) { loader.within(media).load(seed) }.filter { it.id != seed.id }, canLoadMore = false) }
     } else null
 
 internal fun librarySimilarTrailPager(

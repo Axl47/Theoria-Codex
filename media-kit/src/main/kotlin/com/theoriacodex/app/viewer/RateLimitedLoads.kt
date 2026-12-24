@@ -29,4 +29,4 @@ internal class StopsAtRateLimit(
 
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private const val BURST_RETRY_MS = 1_000L
-private const val LONGEST_BURST_RETRY_MS = 3_000L
+internal const val LONGEST_BURST_RETRY_MS = 3_000L
