@@ -200,6 +200,14 @@ class NavigationHostTest {
         }
     }
 
+    @Test fun `a second Back before a closed Codex redraws closes the screen under it (ADR 0350)`() {
+        show()
+        step { host.open(Kind.SEARCH) }
+        step { host.open(Kind.CODEX) }
+        step { repeat(2) { compose.activity.onBackPressedDispatcher.onBackPressed() } }
+        assertEquals(1 to Kind.HOME, host.depth to host.currentKind)
+    }
+
     private fun openedDuringGesture(from: Kind, end: OnBackPressedDispatcher.() -> Unit) {
         step { host.open(from) }
         compose.mainClock.autoAdvance = false

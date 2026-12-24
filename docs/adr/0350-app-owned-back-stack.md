@@ -28,8 +28,8 @@ The host also lets a covered screen run until the transition over it ends, so tw
 - `TheoriaScreenHost` is the only `NavDisplay`. ViewModel stores come from a `ViewModelStoreProvider` on the Activity,
   so they survive a lock and a recreation. An entry closed while no host was there to release it is released, with its
   Compose state, when one returns (`releaseClosed`).
-- A back gesture closes only the screen it began on (`AppBackStack.close`), so one that ends after another screen opened
-  closes nothing.
+- A back gesture that ends after another screen opened over the one it began on closes nothing (`AppBackStack.backFrom`).
+  One whose screen has already closed counts for the screen now on top, since a Codex answers Back until it redraws.
 - Each entry owns a `SavedStateRegistryOwner` (`EntrySavedState`), saved with the list whether or not it is drawn.
 - `CoveredLifecycle` caps a covered screen at created from the moment another screen opens over it. A screen that is
   arriving is exempt, so the one a back gesture reveals is awake during the preview. A screen that is no longer drawn
@@ -50,7 +50,7 @@ The entry's lifecycle must be created on the main thread, so building or decodin
 
 ## Applies to
 
-- `app/src/main/java/com/theoriacodex/app/ui/backstack/AppBackStack.kt`: `AppBackStack`, `AppBackStack.close`, `AppBackStackOwner`, `encodeBackStack`, `decodeBackStack`, `rememberAppBackStack`
+- `app/src/main/java/com/theoriacodex/app/ui/backstack/AppBackStack.kt`: `AppBackStack`, `AppBackStack.backFrom`, `AppBackStackOwner`, `encodeBackStack`, `decodeBackStack`, `rememberAppBackStack`
 - `app/src/main/java/com/theoriacodex/app/ui/backstack/AppScreen.kt`: `AppScreen`
 - `app/src/main/java/com/theoriacodex/app/ui/backstack/BackStackEntry.kt`: `BackStackEntry`, `EntryMarks`, `EntrySavedState`
 - `app/src/main/java/com/theoriacodex/app/ui/backstack/CoveredLifecycle.kt`: `CoveredLifecycle`
@@ -69,5 +69,6 @@ The entry's lifecycle must be created on the main thread, so building or decodin
 - `app/src/test/java/com/theoriacodex/app/ui/backstack/AppBackStackTest.kt`: `a damaged list keeps what is readable below the damage, and never crashes (ADR 0350)`
 - `app/src/releaseAcceptance/java/com/theoriacodex/app/acceptance/BackStackAcceptance.kt`: `verifySavedScreens` loads every screen in the minified build
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a screen opened during a gesture stays, whether the gesture is cancelled or completed (ADR 0350)`
+- `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a second Back before a closed Codex redraws closes the screen under it (ADR 0350)`
 - `scripts/tests/test_screen_exit_rules.py`: `test_reports_a_second_screen_host_and_another_navigation_library_adr_0350`
 - Left to prose: that the phone's own back gesture feels the same; only the owner can judge it.

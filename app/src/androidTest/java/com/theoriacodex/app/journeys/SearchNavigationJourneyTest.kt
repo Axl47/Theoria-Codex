@@ -138,7 +138,8 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
         pressSystemBack()
         waitForCard(22)
         compose.onNodeWithTag(cardTag).assertIsDisplayed()
-        assertEquals(before, cardOffsetInViewport(cardTag), 2f)
+        val revealed = before.coerceAtLeast(0f)
+        assertEquals(revealed, cardOffsetInViewport(cardTag), 2f)
         tab("Library")
         tab("Search")
         waitForCard(22)
@@ -146,7 +147,7 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
         scenario.recreate()
         waitFor("search card is displayed after recreating the activity") { compose.onNodeWithTag(cardTag).isDisplayed() }
         compose.onNodeWithTag(cardTag).assertIsDisplayed()
-        assertEquals(before, cardOffsetInViewport(cardTag), 2f)
+        assertEquals(revealed, cardOffsetInViewport(cardTag), 2f)
         assertEquals(1, io { container.data.recentsRepository.observeSearches().first().size })
         assertEquals(1, io { container.data.recentsRepository.observeWatchedPosts().first().size })
         val statistics = io { container.data.statisticsRepository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first() }

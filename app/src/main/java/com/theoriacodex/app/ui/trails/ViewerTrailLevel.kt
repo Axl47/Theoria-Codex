@@ -62,8 +62,7 @@ internal fun viewerRootLabel(context: ViewerLaunchContext, query: Query?): Strin
 @Composable
 internal fun rememberViewerLevel(stack: AppBackStack, entry: BackStackEntry, pendingSessionId: String?): ViewerLevel {
     val handoff = rememberTrailHandoff()
-    val owner = viewModel { ViewerTrailEntryViewModel(handoff.claim(pendingSessionId)) }
-    remember(entry, owner) { owner.claimed?.let(entry::recordStep) }
+    val owner = viewModel { ViewerTrailEntryViewModel(handoff.claim(pendingSessionId)?.also(entry::recordStep)) }
     val crumbs = (entry.viewersBelow + entry).map { it.marks.crumb() }
     val replay = entry.marks.trailReplay
     return remember(entry, owner, crumbs, replay) {

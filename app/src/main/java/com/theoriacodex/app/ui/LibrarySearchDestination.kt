@@ -55,7 +55,7 @@ internal fun LibrarySearchDestination(shell: TheoriaShell, entry: BackStackEntry
 
 @Composable
 internal fun LeaveWhenOnTop(shell: TheoriaShell, entry: BackStackEntry) {
-    LaunchedEffect(shell.backStack.current.id) { shell.backStack.close(entry.id) }
+    LaunchedEffect(shell.backStack.current.id) { if (shell.backStack.current.id == entry.id) shell.backStack.pop() }
 }
 
 @Composable

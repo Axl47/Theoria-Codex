@@ -41,7 +41,7 @@ internal class AppBackStack(restored: List<BackStackEntry> = emptyList()) {
 
     fun pop(): Boolean = popTo(current.below)
 
-    fun close(id: String): Boolean = current.id == id && pop()
+    fun backFrom(id: String?): Boolean = (id == null || !covers(id)) && pop()
 
     fun popToHome(): Boolean = popTo(list.first())
 

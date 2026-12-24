@@ -29,6 +29,9 @@ import androidx.navigation3.scene.NavigationBackHandler
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.scene.rememberNavigationEventState
 import androidx.navigation3.scene.rememberSceneState
+import androidx.navigationevent.compose.NavigationEventState
+import androidx.navigation3.scene.SceneState
+import androidx.navigation3.scene.SceneInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import com.theoriacodex.app.viewer.LocalViewerEntryId
 import com.theoriacodex.app.viewer.ViewerReturnLifetime
@@ -170,9 +173,7 @@ internal fun TheoriaScreenHost(
     ) { entry -> NavEntry(entry, entry.id, metadata { put(EntryKey, entry) }) { ScreenFrame(stack, entry, sharedScope) { content(entry) } } }
     val scenes = rememberSceneState(entries, listOf(SinglePaneSceneStrategy())) { stack.pop() }
     val gesture = rememberNavigationEventState(scenes)
-    val swiping = gesture.transitionState is NavigationEventTransitionState.InProgress
-    val swiped = remember(swiping) { stack.current.id.takeIf { swiping } }
-    NavigationBackHandler(scenes, gesture) { if (swiped == null) stack.pop() else stack.close(swiped) }
+    CloseScreenOnBack(stack, scenes, gesture)
     NavDisplay(
         scenes,
         gesture,
@@ -181,6 +182,13 @@ internal fun TheoriaScreenHost(
         popTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
         predictivePopTransitionSpec = { screenPopEnter() togetherWith screenPopExit() },
     )
+}
+
+@Composable
+private fun CloseScreenOnBack(stack: AppBackStack, scenes: SceneState<BackStackEntry>, gesture: NavigationEventState<SceneInfo<BackStackEntry>>) {
+    val swiping = gesture.transitionState is NavigationEventTransitionState.InProgress
+    val swiped = remember(swiping) { stack.current.id.takeIf { swiping } }
+    NavigationBackHandler(scenes, gesture) { stack.backFrom(swiped) }
 }
 
 private class SavedValuesDecorator : NavEntryDecorator<BackStackEntry>(
@@ -210,7 +218,7 @@ private fun ScreenFrame(stack: AppBackStack, entry: BackStackEntry, sharedScope:
             }
         }
         is AppScreen.CodexDetail -> {
-            BackHandler { stack.close(entry.id) }
+            BackHandler { stack.backFrom(entry.id) }
             Box(Modifier.fillMaxSize().codexMorph(screen.codexId, rememberCodexMorph(sharedScope)).then(background).then(inset)) { content() }
         }
         AppScreen.Home -> Box(Modifier.fillMaxSize().then(background), propagateMinConstraints = true) { content() }

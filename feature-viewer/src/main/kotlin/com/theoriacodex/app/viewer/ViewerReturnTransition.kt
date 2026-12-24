@@ -143,19 +143,18 @@ internal fun Modifier.viewerDismissDrag(drag: ViewerDismissDrag?, returnProgress
 internal fun rememberViewerReturnProgress(): State<Float> {
     val transition = LocalViewerReturnTransition.current
     val request = transition?.requestFor(LocalViewerEntryId.current)
-    val progress = remember { Animatable(if (transition?.openingBounds != null) 1f else 0f) }
-    LaunchedEffect(request) {
-        if (request == null) {
-            if (transition?.openingBounds != null) {
-                val opened = transition.origin
-                try {
-                    progress.animateTo(0f, tween(VIEWER_RETURN_DURATION_MS))
-                } finally {
-                    transition.finishOpening(opened)
-                }
-            }
-            return@LaunchedEffect
+    val opened = remember { transition?.origin?.takeIf { transition.openingBounds != null } }
+    val progress = remember { Animatable(if (opened != null) 1f else 0f) }
+    LaunchedEffect(opened) {
+        if (opened == null) return@LaunchedEffect
+        try {
+            progress.animateTo(0f, tween(VIEWER_RETURN_DURATION_MS))
+        } finally {
+            transition?.finishOpening(opened)
         }
+    }
+    LaunchedEffect(request) {
+        if (request == null) return@LaunchedEffect
         progress.snapTo(0f)
         withTimeoutOrNull(VIEWER_RETURN_TARGET_WAIT_MS) {
             snapshotFlow { transition.targetBounds }.filterNotNull().first()

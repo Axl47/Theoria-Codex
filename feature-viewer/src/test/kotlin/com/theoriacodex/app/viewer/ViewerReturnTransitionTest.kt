@@ -388,6 +388,23 @@ class ViewerReturnTransitionTest {
         assertNull(launched.request)
     }
 
+    @Test fun `an opening another composition already ended still reaches fullscreen (ADR 0220)`() {
+        val transition = ViewerReturnTransition()
+        transition.openedFrom("feed", Rect(20f, 200f, 220f, 500f), post = postId)
+        var progress = 1f
+        compose.setContent {
+            CompositionLocalProvider(LocalViewerReturnTransition provides transition) {
+                val value = rememberViewerReturnProgress().value
+                SideEffect {
+                    progress = value
+                    transition.finishOpening(transition.origin)
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(0f, progress, 0.001f)
+    }
+
     @Test fun `a Viewer opened without a card leaves in one frame when it closes (ADR 0220)`() {
         val returning = ViewerReturnTransition()
         val navigation = mutableStateListOf(FEED)
