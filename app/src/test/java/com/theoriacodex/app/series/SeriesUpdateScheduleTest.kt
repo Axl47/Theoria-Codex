@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.AppJob
 import com.theoriacodex.data.repository.AppSettings
@@ -24,8 +25,10 @@ import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -50,6 +53,23 @@ class SeriesUpdateScheduleTest {
     private val settings = MutableStateFlow(AppSettings())
 
     private fun job(): JobInfo? = scheduler.getPendingJob(AppJob.SERIES_UPDATE.id)
+
+    @Test
+    fun `a saved-data read that fails leaves the check scheduled and the app running (ADR 0191)`() = runTest(UnconfinedTestDispatcher()) {
+        val breaks = CompletableDeferred<Unit>()
+        val failing = flow {
+            emit(true)
+            breaks.await()
+            throw SQLiteException("disk I/O error")
+        }
+        val keeping = launch { keepSeriesUpdatesScheduled(context, failing, settings) }
+
+        breaks.complete(Unit)
+        runCurrent()
+
+        assertTrue(keeping.isCompleted)
+        assertEquals(12.hours.inWholeMilliseconds, job()!!.intervalMillis)
+    }
 
     @Test
     fun `the check is scheduled only while a series is followed and the setting is on (ADR 0015)`() = runTest(UnconfinedTestDispatcher()) {
