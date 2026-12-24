@@ -1,9 +1,6 @@
 package com.theoriacodex.app.di
 
 import android.app.Application
-import com.theoriacodex.app.customsites.SiteCookieBridge
-import com.theoriacodex.app.network.AndroidBrowserCookieStore
-import com.theoriacodex.app.network.AppHttpClients
 import com.theoriacodex.data.android.room.RoomProfileBackupStore
 import com.theoriacodex.data.android.room.TheoriaRoomDatabase
 import com.theoriacodex.data.repository.BackupLibrary
@@ -11,19 +8,14 @@ import com.theoriacodex.data.repository.DATASTORE_SETTINGS_FILE_NAME
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.ProfileLibraryIds
-import com.theoriacodex.data.storage.DATASTORE_CLOSE_TIMEOUT
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -98,15 +90,9 @@ class StrandedProfileStartupTest {
         } finally {
             database.close()
         }
-        val cookies = SiteCookieBridge(AndroidBrowserCookieStore)
-        val container = DefaultTheoriaAppContainer(
-            context, cookies, AppHttpClients(cookies.cookieJar), HostOutageTracker(), MutableStateFlow(false),
-        )
-        try {
+        withAppContainer { container ->
             withTimeout(30_000) { container.awaitDurableStores() }
             check(container)
-        } finally {
-            withTimeout(DATASTORE_CLOSE_TIMEOUT) { container.applicationScope.coroutineContext.job.cancelAndJoin() }
         }
     }
 }

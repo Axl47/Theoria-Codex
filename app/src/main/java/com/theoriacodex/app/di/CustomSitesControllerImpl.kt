@@ -21,6 +21,7 @@ import com.theoriacodex.app.source.ownsHost
 import com.theoriacodex.app.source.presentation
 import com.theoriacodex.app.source.sourceIssues
 import com.theoriacodex.app.sourceauth.SiteCredentialsStore
+import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.SettingsRepository
 import com.theoriacodex.data.repository.SiteProfileAddResult
 import com.theoriacodex.data.repository.SiteProfileRepository
@@ -53,6 +54,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -62,6 +64,7 @@ internal class CustomSitesControllerImpl(
     private val prober: SiteProber,
     runtime: StateFlow<CustomSourceSnapshot>,
     private val settings: SettingsRepository,
+    openedSettings: Flow<AppSettings>,
     private val library: SourceLibraryPresence,
     scope: CoroutineScope,
     private val outages: HostOutageTracker,
@@ -73,7 +76,7 @@ internal class CustomSitesControllerImpl(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : CustomSitesController {
     override val sites: StateFlow<List<CustomSiteSummary>> =
-        combine(runtime, settings.observeSettings().map { it.runtime.enabledSources }.distinctUntilChanged()) { snapshot, enabled ->
+        combine(runtime, openedSettings.map { it.runtime.enabledSources }.distinctUntilChanged()) { snapshot, enabled ->
             snapshot.sites.map { site -> site.toSummary(included = site.source in enabled) }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
