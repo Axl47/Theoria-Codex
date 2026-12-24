@@ -51,7 +51,6 @@ private fun StorageBreakdown(state: OfflineStorageUiState, onRefresh: () -> Unit
                 videoBytes = cache.videoBytes,
                 gifBytes = cache.gifBytes,
                 animationBytes = cache.animationBytes,
-                downloadBytes = 0L,
             ),
         )
         state.refreshing -> Text("Calculating media storage…", style = MaterialTheme.typography.bodyMedium)

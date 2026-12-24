@@ -68,6 +68,7 @@
 - Similar on Danbooru and on Safebooru-type sites you added no longer turns into the artist's posts, or posts that share only an upkeep tag such as check_commentary.
 - With Animated only on, For You's related posts and the Viewer's Similar trail are searched as animated posts, instead of searching everything and hiding the stills.
 - Find in Series also appears for series tags on Safebooru-type sites.
+- Storage in Settings no longer lists a Downloads row that always read 0 B. Your downloaded files are untouched.
 
 ## [2.4.0] - 2026-12-24
 
