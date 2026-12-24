@@ -87,7 +87,7 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.compose.ui.test.junit4)
-    testImplementation(libs.androidx.navigation.compose)
+    testImplementation(libs.androidx.navigation3.ui)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(project(":core-stubs"))
     testImplementation(testFixtures(project(":core-data")))

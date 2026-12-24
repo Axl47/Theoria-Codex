@@ -1,7 +1,8 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppBackStack
+import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.app.codex.CODEX_READ_FAILED
-import androidx.navigation.NavController
 import com.theoriacodex.app.related.relatedViewerContext
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.app.source.mediaLookupSources
@@ -40,16 +41,16 @@ internal suspend fun TheoriaShell.launchViewer(
     if (saveContext && search.id == null) data.uiRestoreRepository.setViewerLaunchContext(session.context)
     if (currentSearch !== search || !canNavigate()) return false
     viewerSessions.retain(session.copy(mediaLookup = sources.registry.mediaLookupSources()))
-    viewerReturn.launching(session.posts.map { it.id }, navController.viewerLaunchTarget(singleTop))
-    navController.navigate(AppRoute.Viewer) { launchSingleTop = singleTop }
+    viewerReturn.launching(session.posts.map { it.id }, backStack.viewerLaunchTarget(singleTop))
+    backStack.push(AppScreen.Viewer, reuseTop = singleTop)
     return true
 }
 
-internal fun NavController.viewerLaunchTarget(singleTop: Boolean): ViewerLaunchTarget {
-    val viewer = currentBackStackEntry?.takeIf { it.destination.route == AppRoute.Viewer }
+internal fun AppBackStack.viewerLaunchTarget(singleTop: Boolean): ViewerLaunchTarget {
+    val viewer = current.takeIf { it.screen == AppScreen.Viewer }
     return when {
         viewer == null -> ViewerLaunchTarget.NewRoot
-        !singleTop || previousBackStackEntry?.destination?.route == AppRoute.Viewer -> ViewerLaunchTarget.OverRoot
+        !singleTop || viewer.viewersBelow.isNotEmpty() -> ViewerLaunchTarget.OverRoot
         else -> ViewerLaunchTarget.ReusedRoot(viewer.id)
     }
 }
@@ -84,13 +85,13 @@ internal suspend fun TheoriaShell.openFeedViewer(
 internal class ViewerChannelStart(val owns: () -> Boolean)
 
 internal fun TheoriaShell.channelOrigin(): () -> Boolean {
-    val entry = navController.currentBackStackEntry
+    val entry = backStack.current
     val tab = navigation.homeTabRoute
-    return { navController.currentBackStackEntry === entry && navigation.homeTabRoute == tab }
+    return { backStack.current === entry && navigation.homeTabRoute == tab }
 }
 
 internal fun TheoriaShell.channelOriginOn(tab: TopLevelDestination): (() -> Boolean)? =
-    channelOrigin().takeIf { navController.currentDestination?.route == AppRoute.Home && navigation.homeTabRoute == tab.route }
+    channelOrigin().takeIf { backStack.current.screen == AppScreen.Home && navigation.homeTabRoute == tab.route }
 
 private fun ViewerSession.channelStart(channel: ViewerChannelStart?) =
     if (channel == null) this else copy(initialMediaIndices = emptyMap())
@@ -184,13 +185,19 @@ internal fun TheoriaShell.openRecentSection(
     }
 }
 
-internal suspend fun TheoriaShell.openSinglePostViewer(queryHash: String, initialMediaIndex: Int = 0, load: suspend () -> Post?) {
+internal suspend fun TheoriaShell.openSinglePostViewer(
+    queryHash: String,
+    initialMediaIndex: Int = 0,
+    canNavigate: () -> Boolean = { true },
+    load: suspend () -> Post?,
+) {
     val post = runCatchingPreservingCancellation { load() }.getOrNull()
+    if (!canNavigate()) return
     if (post == null) {
         snackbarHostState.showSnackbar("This post could not be opened. Try again.")
         return
     }
-    openViewerSession(queryHash, listOf(post), initialMediaIndex)
+    openViewerSession(queryHash, listOf(post), initialMediaIndex, canNavigate = canNavigate)
 }
 
 internal suspend fun TheoriaShell.openViewerSession(
@@ -198,12 +205,14 @@ internal suspend fun TheoriaShell.openViewerSession(
     posts: List<Post>,
     initialMediaIndex: Int = 0,
     startIndex: Int = 0,
+    canNavigate: () -> Boolean = { true },
 ) {
     data.fileMirrors.learn(posts)
-    if (navigation.currentRoute == AppRoute.Viewer) {
+    if (!canNavigate()) return
+    if (backStack.current.screen == AppScreen.Viewer) {
         routes.viewer.current?.clearSession(retainPresentation = true)
         viewerSessions.clear()
-        navController.closeViewers()
+        backStack.closeViewers()
     }
     val selected = startIndex.coerceIn(0, posts.lastIndex.coerceAtLeast(0))
     val session = ViewerSession(
@@ -212,5 +221,5 @@ internal suspend fun TheoriaShell.openViewerSession(
         liveSearchBinding = false,
         initialMediaIndices = posts.getOrNull(selected)?.let { current -> mapOf(current.id to initialMediaIndex) }.orEmpty(),
     )
-    launchViewer(session, saveContext = true, singleTop = false)
+    launchViewer(session, saveContext = true, singleTop = false, canNavigate = canNavigate)
 }

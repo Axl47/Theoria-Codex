@@ -164,7 +164,7 @@ abstract class AppJourneyFixture {
             JourneyAppContainer(
                 context, directory, posts, scope, pageSize = 20, providerShapedSources = providerShapedSources,
                 episodeVideo = if (withSeries) File(checkNotNull(assetVideo("resume-clip.mp4", "series-episode").localPath)) else null,
-                pictureLikeness = pictureLikeness,
+                pictureLikeness = pictureLikeness, hashesSavedPictures = true,
             )
                 .also { it.awaitReady() }
         }

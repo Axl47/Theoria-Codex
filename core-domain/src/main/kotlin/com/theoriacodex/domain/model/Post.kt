@@ -126,8 +126,11 @@ fun contentHashOrNull(raw: String?): String? =
 val Post.listsStandIn: Boolean
     get() = media.any(ImageRef::isStandIn)
 
+val Post.hasSeveralPages: Boolean
+    get() = (mediaCount ?: media.size) > 1
+
 val Post.isGallery: Boolean
-    get() = (mediaCount ?: media.size) > 1 || galleryLengthUnknown
+    get() = hasSeveralPages || galleryLengthUnknown
 
 val Post.pictureToMatch: Long?
     get() = pictureHash?.takeUnless { isGallery }

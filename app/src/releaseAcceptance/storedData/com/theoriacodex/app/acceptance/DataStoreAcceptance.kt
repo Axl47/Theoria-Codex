@@ -125,6 +125,7 @@ private fun verifyCurrentKeys(current: File) {
         state.keys == setOf(
             "lastTab", "searchScrollStates", "feedFabRestoreStates", "viewerLaunchContext", "savedSearchNewPosts",
             "switchSourceSkipped", "unitAlerts", "inProgressHidden", "leftUnfiled",
+            "inboxSectionsOpen", "notificationsAsked",
         ),
     ) { "state keys were ${state.keys}" }
     check(state.getValue("searchScrollStates").jsonObject.getValue("h").jsonObject.keys ==
