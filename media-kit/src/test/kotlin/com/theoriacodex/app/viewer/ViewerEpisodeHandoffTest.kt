@@ -5,6 +5,7 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import android.os.Looper
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -376,6 +377,37 @@ class ViewerEpisodeHandoffTest {
             next.player.play()
             until(log) { next.player.playerError != null }
             assertEquals(0, next.player.currentMediaItemIndex)
+            pool.recycle(next)
+        }
+    }
+
+    @Test fun `a player rolling into an episode that fails plays the current one to its end first, and the next page starts over (ADR 0228)`() {
+        for (missing in listOf(episode("/missing.wav"), episode("/missing.m3u8").copy(mime = "application/vnd.apple.mpegurl"))) {
+            val lease = pool.acquire(one, loop = false)
+            val player = lease.player
+            pool.queueNext(lease, missing, rollsOn = true)
+            var endedAt: Long? = null
+            val failedAt = mutableListOf<Int>()
+            player.addListener(object : Player.Listener {
+                override fun onPositionDiscontinuity(from: Player.PositionInfo, to: Player.PositionInfo, reason: Int) {
+                    if (to.mediaItemIndex == 1) endedAt = from.positionMs
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    failedAt += player.currentMediaItemIndex
+                }
+            })
+            until { player.duration != C.TIME_UNSET }
+            val duration = player.duration
+            player.play()
+            until { failedAt.isNotEmpty() }
+
+            assertEquals(listOf(1), failedAt)
+            assertEquals(duration, endedAt)
+            pool.recycle(lease)
+            val next = pool.acquire(missing, loop = false)
+            assertEquals(null, next.player.playerError)
+            assertEquals(1, next.player.mediaItemCount)
             pool.recycle(next)
         }
     }

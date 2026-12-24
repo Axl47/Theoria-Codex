@@ -8,9 +8,11 @@ import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.core.view.children
 import com.theoriacodex.app.viewer.ViewerSubtitleOverlay
 import org.junit.Assert.assertEquals
@@ -71,6 +74,15 @@ class EpisodeSubtitlesJourneyTest : SeriesJourneyFixture() {
         showControls()
         activate(compose.onNodeWithContentDescription("Fill screen"))
         assertSubtitlesMakeRoom("full screen")
+
+        activate(compose.onNodeWithTag("viewer-lock"))
+        val unlock = compose.onNodeWithContentDescription("Unlock controls")
+        waitFor("the dialogue rises above Unlock") {
+            compose.onNodeWithTag("viewer-lock-overlay").performTouchInput { click(topCenter + Offset(0f, height / 4f)) }
+            compose.waitForIdle()
+            val dialogue = subtitles()?.dialogue
+            dialogue != null && unlock.isDisplayed() && dialogue.last < unlock.fetchSemanticsNode().boundsInWindow.top
+        }
     }
 
     private fun assertSubtitlesMakeRoom(screen: String) {
