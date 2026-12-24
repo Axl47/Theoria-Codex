@@ -32,6 +32,7 @@ class AppStoreDispatchTest {
         )
         try {
             assertSame(Dispatchers.IO, container.applicationScope.coroutineContext[ContinuationInterceptor])
+            withTimeout(30_000) { container.awaitDurableStores() }
         } finally {
             withTimeout(DATASTORE_CLOSE_TIMEOUT) { container.applicationScope.coroutineContext.job.cancelAndJoin() }
         }
