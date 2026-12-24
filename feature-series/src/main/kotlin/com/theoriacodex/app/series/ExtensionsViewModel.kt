@@ -3,6 +3,7 @@ package com.theoriacodex.app.series
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
@@ -15,10 +16,14 @@ import com.theoriacodex.domain.series.RepoListing
 import com.theoriacodex.domain.series.SeriesExtensions
 import com.theoriacodex.domain.series.SourceOff
 import com.theoriacodex.domain.series.storedRepoAddress
+import java.io.IOException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ExtensionsSubpage { REPOS, BROWSE }
 
@@ -29,15 +34,16 @@ data class ExtensionsState(
     val openId: String? = null,
     val settings: List<ExtensionSourceSettings>? = null,
     val asking: InstalledExtension? = null,
-    val subpage: ExtensionsSubpage? = null,
     val repos: List<ExtensionRepo>? = null,
     val listing: RepoListing? = null,
     val installing: Set<String> = emptySet(),
     val failures: Map<String, String> = emptyMap(),
     val addRepo: AddRepo? = null,
     val sourcesOff: Map<SourceKey, SourceOff> = emptyMap(),
+    val sourceNames: Map<SourceKey, String> = emptyMap(),
     val repoAlreadyAdded: Boolean = false,
     val readingLanguages: Set<String>? = null,
+    val notSaved: Boolean = false,
 ) {
     val updates: List<RepoExtension> get() = listing?.extensions.orEmpty().filter { it.status == RepoExtension.Status.UPDATE }
 }
@@ -45,24 +51,18 @@ data class ExtensionsState(
 class ExtensionsViewModel(
     private val extensions: SeriesExtensions,
     private val repos: ExtensionRepos,
-    val entryPage: ExtensionsSubpage? = null,
     initialRepoUrl: String? = null,
-    val entryExtension: String? = null,
     private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(ExtensionsState(subpage = entryPage))
+    private val mutableState = MutableStateFlow(ExtensionsState())
     val state: StateFlow<ExtensionsState> = mutableState
 
     init {
         initialRepoUrl?.trim()?.takeIf(String::isNotEmpty)?.let(::offerLinkedRepo)
-        var linkedExtension = entryExtension
         viewModelScope.launch { showReadingLanguages() }
         viewModelScope.launch {
             extensions.revision.collect {
-                val installed = extensions.installed()
-                show(installed)
-                linkedExtension?.let { id -> if (installed.any { it.id == id }) open(id) }
-                linkedExtension = null
+                show(extensions.installed())
                 if (mutableState.value.listing != null) showListing(refresh = false)
             }
         }
@@ -71,7 +71,6 @@ class ExtensionsViewModel(
     }
 
     private fun offerLinkedRepo(url: String) {
-        mutableState.update { it.copy(subpage = ExtensionsSubpage.REPOS) }
         if (savedState.get<Boolean>(LINKED_REPO_HANDLED) == true) return
         viewModelScope.launch {
             val address = storedRepoAddress(url)
@@ -96,8 +95,7 @@ class ExtensionsViewModel(
     fun setOn(extension: InstalledExtension, on: Boolean) {
         val shown = extension.signer ?: return
         mutableState.update { it.copy(asking = null) }
-        viewModelScope.launch {
-            val listed = extensions.setOn(extension.id, shown, on)
+        save({ extensions.setOn(extension.id, shown, on) }) { listed ->
             show(listed)
             val now = listed.firstOrNull { it.id == extension.id }
             if (on && now != null && !now.on && now.signer != null && now.signer != shown) ask(now)
@@ -105,17 +103,14 @@ class ExtensionsViewModel(
     }
 
     fun setLanguage(id: String, language: String, on: Boolean) {
-        viewModelScope.launch {
-            show(extensions.setLanguage(id, language, on))
+        save({ extensions.setLanguage(id, language, on) }) { listed ->
+            show(listed)
             showSettings(id) { extensions.settings(id) }
         }
     }
 
     fun chooseReadingLanguages(languages: Set<String>) {
-        viewModelScope.launch {
-            extensions.setReadingLanguages(languages)
-            showReadingLanguages()
-        }
+        save({ extensions.setReadingLanguages(languages) }) { showReadingLanguages() }
     }
 
     private suspend fun showReadingLanguages() {
@@ -124,15 +119,38 @@ class ExtensionsViewModel(
     }
 
     fun open(id: String?) {
-        mutableState.update { it.copy(openId = id, settings = null) }
+        mutableState.update { it.copy(openId = id, settings = it.settings.takeIf { _ -> id == it.openId }) }
         if (id != null) viewModelScope.launch { showSettings(id) { extensions.settings(id) } }
     }
 
     fun change(id: String, sourceId: String, setting: ExtensionSetting) {
-        viewModelScope.launch { showSettings(id) { extensions.change(id, sourceId, setting) } }
+        save(
+            write = { extensions.change(id, sourceId, setting) },
+            failed = { showSettings(id) { keepingShown(extensions.settings(id)) } },
+        ) { settings -> showSettings(id) { settings } }
     }
 
-    fun openSubpage(subpage: ExtensionsSubpage?) = mutableState.update { it.copy(subpage = subpage) }
+    private fun keepingShown(listed: List<ExtensionSourceSettings>): List<ExtensionSourceSettings> {
+        val shown = mutableState.value.settings ?: return listed
+        val fresh = listed.associateBy { it.sourceId }
+        return shown.map { fresh[it.sourceId] ?: it } + listed.filter { new -> shown.none { it.sourceId == new.sourceId } }
+    }
+
+    fun notSavedShown() = mutableState.update { it.copy(notSaved = false) }
+
+    private fun <T> save(write: suspend () -> T, failed: suspend () -> Unit = {}, then: suspend (T) -> Unit = {}) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val saved = try {
+                withContext(NonCancellable) { write() }
+            } catch (failure: IOException) {
+                Diagnostics.report(LOG_AREA, "An extension setting could not be saved", failure)
+                mutableState.update { it.copy(notSaved = true) }
+                failed()
+                return@launch
+            }
+            then(saved)
+        }
+    }
 
     fun askForRepo(open: Boolean) {
         if (!open) linkedRepoHandled()
@@ -153,7 +171,7 @@ class ExtensionsViewModel(
     }
 
     fun removeRepo(url: String) {
-        viewModelScope.launch { repos.remove(url) }
+        save({ repos.remove(url) })
     }
 
     fun install(extension: RepoExtension) {
@@ -166,8 +184,7 @@ class ExtensionsViewModel(
     }
 
     fun uninstall(extension: InstalledExtension) {
-        open(null)
-        viewModelScope.launch { repos.uninstall(extension.id) }
+        save({ repos.uninstall(extension.id) }) { if (mutableState.value.openId == extension.id) open(null) }
     }
 
     private suspend fun installOne(extension: RepoExtension) {
@@ -209,14 +226,16 @@ class ExtensionsViewModel(
     }
 
     private suspend fun show(listed: List<InstalledExtension>) {
-        val off = extensions.availability().off
-        mutableState.update { it.copy(extensions = listed, sourcesOff = off) }
+        val availability = extensions.availability()
+        mutableState.update { it.copy(extensions = listed, sourcesOff = availability.off, sourceNames = availability.names) }
     }
 
     private suspend fun showSettings(id: String, read: suspend () -> List<ExtensionSourceSettings>) {
+        if (mutableState.value.openId != id) return
         val settings = read()
         mutableState.update { if (it.openId == id) it.copy(settings = settings) else it }
     }
 }
 
 private const val LINKED_REPO_HANDLED = "linkedRepoHandled"
+private const val LOG_AREA = "extensions"

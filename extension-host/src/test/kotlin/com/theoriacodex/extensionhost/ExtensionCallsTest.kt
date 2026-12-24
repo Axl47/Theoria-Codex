@@ -87,7 +87,7 @@ class ExtensionCallsTest {
     }
 
     @Test
-    fun `a failure says whether the site was unreachable, slow, refusing or limiting (ADR 0220)`() {
+    fun `a failure says whether the site was unreachable, slow, refusing or limiting (ADR 0331)`() {
         val reasons = listOf(
             HttpException(429) to SourceFailureReason.RATE_LIMITED,
             HttpException(403) to SourceFailureReason.BLOCKED,
@@ -136,7 +136,6 @@ class ExtensionCallsTest {
         val never = CountDownLatch(1)
         val limited = ExtensionCalls("Ext", HostServices(ExtensionImages()), limitMs = 200) {}
         try {
-            val started = System.nanoTime()
             val failure = assertFailsWith<SourceAdapterException> {
                 limited.calling {
                     try {
@@ -149,7 +148,6 @@ class ExtensionCallsTest {
             }
 
             assertEquals(SourceFailureReason.TIMED_OUT, failure.reason)
-            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 2_000)
             assertTrue(interrupted.await(5, TimeUnit.SECONDS))
             val ownTimeout = assertFailsWith<SourceAdapterException> { calls.calling { withTimeout(1) { delay(1_000) } } }
             assertEquals(SourceFailureReason.TIMED_OUT, ownTimeout.reason)

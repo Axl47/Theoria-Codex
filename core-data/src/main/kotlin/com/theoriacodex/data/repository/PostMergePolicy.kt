@@ -4,6 +4,7 @@ import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostTaxonomyTerm
+import com.theoriacodex.domain.model.listsStandIn
 
 fun mergeSparsePost(existing: Post, incoming: Post): Post {
     require(existing.id == incoming.id) {
@@ -18,7 +19,11 @@ fun mergeSparsePost(existing: Post, incoming: Post): Post {
             existingFull == null -> incomingFull
             else -> mergeImageRef(existingFull, incomingFull)
         },
-        media = mergeMedia(existing.media, incoming.media),
+        media = when {
+            existingFull != null && incoming.listsStandIn -> existing.media
+            incomingFull != null && existing.listsStandIn && !incoming.listsStandIn -> incoming.media
+            else -> mergeMedia(existing.media, incoming.media)
+        },
         pageUrl = incoming.pageUrl.presentOr(existing.pageUrl),
         width = incoming.width ?: existing.width,
         height = incoming.height ?: existing.height,
@@ -55,7 +60,14 @@ private fun mergeImageRef(existing: ImageRef, incoming: ImageRef): ImageRef = in
         incoming.isAnimated
     },
     thumbnailUrl = incoming.thumbnailUrl.presentOr(existing.thumbnailUrl),
+    isStandIn = incoming.isStandIn ||
+        existing.isStandIn && (incoming.url.isNullOrBlank() || incoming.url == existing.url),
+    width = incoming.sizedOr(existing).width,
+    height = incoming.sizedOr(existing).height,
 )
+
+private fun ImageRef.sizedOr(existing: ImageRef): ImageRef =
+    if (width != null && height != null || !(url.isNullOrBlank() || url == existing.url)) this else existing
 
 private fun mergeMedia(existing: List<ImageRef>, incoming: List<ImageRef>): List<ImageRef> {
     if (incoming.isEmpty()) return existing

@@ -1,5 +1,6 @@
 package com.theoriacodex.app.journeys
 
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -35,9 +36,16 @@ class SeriesTabJourneyTest : SeriesJourneyFixture() {
             compose.onNodeWithText(FixtureSeries.TITLE).isDisplayed() && compose.onNodeWithText(FixtureSeries.ANIME_TITLE).isDisplayed()
         }
 
-        activate(compose.onNode(hasText("Fixture Manga") and hasClickAction()))
+        val asked = FixtureSeries.searches.get()
+        compose.onNode(hasText("Fixture Manga") and hasClickAction()).performTouchInput {
+            click()
+            advanceEventTime(DOUBLE_TAP_GAP_MS)
+            click()
+        }
         awaitOnly(FixtureSeries.TITLE, without = FixtureSeries.ANIME_TITLE)
         waitFor("the manga source opens on its own") { compose.onNodeWithTag("Dedicated source header").isDisplayed() }
+        assertEquals("the source's results were handed over, not asked for again", asked, FixtureSeries.searches.get())
+        waitForKeyboard(shown = false)
 
         pressSystemBack()
         waitFor("Back returns to both sources' results") {
@@ -71,6 +79,24 @@ class SeriesTabJourneyTest : SeriesJourneyFixture() {
         }
         compose.waitForIdle()
         assertEquals(left, genre.getBoundsInRoot().top)
+    }
+
+    @Test
+    fun aFollowedSeriesOpenedFromBrowseKeepsTheAuthorItsListingLeavesOut_adr_0015() {
+        launch()
+        val repository = checkNotNull(container.series).repository
+        io { repository.store(FixtureSeries.manga.copy(author = "Fixture Author")) }
+        tab("Series")
+        activate(compose.onNodeWithTag("series-view-browse"))
+        awaitOnly(FixtureSeries.TITLE, without = FixtureSeries.ANIME_TITLE)
+
+        activate(compose.onNodeWithText(FixtureSeries.TITLE))
+
+        waitFor("the page still names the author") { compose.onAllNodes(hasText("Fixture Author", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private companion object {
+        const val DOUBLE_TAP_GAP_MS = 80L
     }
 
     private fun awaitOnly(title: String, without: String) {

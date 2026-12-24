@@ -130,10 +130,10 @@ class PixivSourceAdapter(
 
     override suspend fun resolvePost(id: PostId): Post? = sourceCall(callContext) {
         if (id.source != SourceKey.PIXIV) return@sourceCall null
-        val response = authorizedGet(
+        val response = authorizedGetOrNull(
             url = "$PIXIV_API_BASE/v1/illust/detail",
             query = mapOf("illust_id" to id.sourcePostId),
-        )
+        ) ?: return@sourceCall null
         val root = parseJsonObject(response, "Pixiv")
         val illust = root.optionalJsonObject("illust") ?: return@sourceCall null
         val parsed = parsePixivIllust(illust) ?: return@sourceCall null
@@ -264,7 +264,14 @@ class PixivSourceAdapter(
         url: String,
         query: Map<String, String>,
         pacer: RequestPacer = browsePacer,
-    ): String {
+    ): String = authorizedGetOrNull(url, query, pacer)
+        ?: throw SourceAdapterException(reason = SourceFailureReason.UNKNOWN, message = "Pixiv request failed (404)")
+
+    private suspend fun authorizedGetOrNull(
+        url: String,
+        query: Map<String, String>,
+        pacer: RequestPacer = browsePacer,
+    ): String? {
         pacer.awaitTurn()
         var tokens = tokenCoordinator.activeTokens()
         var response = authorizedAttempt(url, query, tokens, failureLabel = "Pixiv network")
@@ -272,6 +279,7 @@ class PixivSourceAdapter(
             tokens = tokenCoordinator.refreshAfterAuthFailure(tokens)
             response = authorizedAttempt(url, query, tokens, failureLabel = "Pixiv retry")
         }
+        if (response.statusCode == 404) return null
         if (!response.isSuccessful()) {
             val reason = mapHttpFailure(response.statusCode)
             throw SourceAdapterException(

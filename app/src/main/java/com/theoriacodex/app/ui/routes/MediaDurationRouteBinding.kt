@@ -7,15 +7,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.media.MediaDurationCoordinator
 import com.theoriacodex.app.media.MediaDurationRouteViewModel
-import com.theoriacodex.app.media.MediaDurationState
 import com.theoriacodex.app.media.MediaDurationStates
 import com.theoriacodex.domain.model.Post
-import kotlinx.coroutines.flow.Flow
 
 internal data class MediaDurationRouteBinding(
     val owner: MediaDurationRouteViewModel,
     val states: MediaDurationStates,
-    val stateForPost: (Post) -> Flow<MediaDurationState?>,
 )
 
 @Composable
@@ -35,5 +32,5 @@ internal fun rememberMediaDurationRouteBinding(
     SideEffect {
         owner.synchronize(contentIdentity, posts, resolveInBackground)
     }
-    return MediaDurationRouteBinding(owner, states, owner::observeState)
+    return MediaDurationRouteBinding(owner, states)
 }

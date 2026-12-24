@@ -26,6 +26,10 @@ internal class PixivUgoiraMetadataStore(
     fun cachedMetadata(postId: String): ParsedMetadata? =
         metadataCache.get(postId)?.let { runCatching { parseMetadata(it) }.getOrNull() }
 
+    fun forget(postId: String, zipUrl: String) {
+        metadataCache.remove(postId) { body -> runCatching { parseMetadata(body).zipUrl == zipUrl }.getOrDefault(true) }
+    }
+
     fun storedMetadata(postId: String): ParsedMetadata? = cachedMetadata(postId)
         ?: metadataFile(postId).takeIf(File::isFile)?.let { file -> runCatching { parseMetadata(file.readText()) }.getOrNull() }
 
@@ -47,10 +51,9 @@ internal class PixivUgoiraMetadataStore(
         }
     }
 
-    fun pruneMetadata(lists: Array<out File>): Boolean {
+    fun pruneMetadata(lists: Array<out File>) {
         val held = heldArchiveKeys()
         lists.filterNot { file -> archiveKey(file) in held }.forEach(File::delete)
-        return held.isEmpty()
     }
 
     private fun archiveKey(metadataFile: File): String? = runCatching { archiveKeyOf(parseMetadata(metadataFile.readText()).zipUrl) }.getOrNull()

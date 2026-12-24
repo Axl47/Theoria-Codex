@@ -10,6 +10,7 @@ import com.theoriacodex.app.search.state.SearchRestorationUiState
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.testing.waitUntilSettled
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.PostId
 import java.util.concurrent.CopyOnWriteArraySet
 import org.junit.Assert.assertFalse
@@ -35,14 +36,13 @@ class SearchSeenPostsTest {
                 SearchScreen(
                     state = SearchUiState(
                         query = SearchQueryUiState(appliedQueryHash = "query"),
-                        content = SearchContentUiState(results = posts, hasExecutedSearch = true),
-                        restoration = SearchRestorationUiState.Restored(false),
+                        content = SearchContentUiState(cards = FeedCards(posts), hasExecutedSearch = true),
+                        restoration = SearchRestorationUiState.Restored(),
                     ),
                     related = testRelatedShelf(),
                     onAction = {},
                     resolvePostById = { null },
                     recoverPostMedia = { _, _ -> null },
-                    onRequestSaveToCodex = {},
                     newPostIds = setOf(first, last),
                     onNewPostsSeen = { seen += it },
                 )

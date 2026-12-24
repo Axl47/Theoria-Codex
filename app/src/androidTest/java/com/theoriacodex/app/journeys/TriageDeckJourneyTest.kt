@@ -24,7 +24,7 @@ class TriageDeckJourneyTest : AppJourneyFixture() {
     private fun openTriageDeck() {
         io {
             container.data.recentsRepository.recordSearch(
-                Query(QueryMode.Source(SourceKey.PIXIV), listOf("multi"), emptyList(), SortMode.POPULAR, null, null),
+                Query(QueryMode.Source(SourceKey.PIXIV), listOf("multi"), emptyList(), SortMode.POPULAR, null),
                 "triage",
             )
         }
@@ -51,7 +51,7 @@ class TriageDeckJourneyTest : AppJourneyFixture() {
         waitFor("one post is liked after swiping right") { io { container.data.likesRepository.observeLikedPostIds("profile-main").first().size == 1 } }
         waitFor("triage progress is displayed") { compose.onNodeWithTag("triage-progress").isDisplayed() }
 
-        deck.performTouchInput { swipeUp() }
+        deck.performTouchInput { swipeUp(startY = centerY + height / 4f, endY = centerY - height / 4f) }
         waitFor("one post is saved to the collection after swiping up") { io { container.content.observeCodexItems(codexId).first().size == 1 } }
 
         val liked = io { container.data.likesRepository.observeLikedPostIds("profile-main").first() }.single()

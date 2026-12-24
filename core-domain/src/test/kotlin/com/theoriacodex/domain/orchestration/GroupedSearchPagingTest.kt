@@ -2,11 +2,9 @@ package com.theoriacodex.domain.orchestration
 
 import com.theoriacodex.domain.adapter.AnimatedSearchTerm
 import com.theoriacodex.domain.adapter.Page
-import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaFilter
@@ -28,6 +26,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class GroupedSearchPagingTest {
     @Test
@@ -163,7 +162,7 @@ class GroupedSearchPagingTest {
 
     private fun groupedQuery(sort: SortMode = SortMode.NEWEST) = Query(
         mode = QueryMode.Unified,
-        includeTerms = emptyList(), excludeTerms = emptyList(), sort = sort, dateRange = null, minScore = null,
+        includeTerms = emptyList(), excludeTerms = emptyList(), sort = sort, dateRange = null,
     ).withIncludeTermGroups(
         listOf(
             SearchTermGroup.single(SearchTerm("forest")),
@@ -206,12 +205,5 @@ class GroupedSearchPagingTest {
         source: SourceKey = SourceKey.PIXIV,
         sourceCapabilities: SourceCapabilities = capabilities,
         load: suspend (Query, String?) -> Page<Post>,
-    ) = object : SourceAdapter {
-        override val sourceKey = source
-        override val capabilities = sourceCapabilities
-        override suspend fun search(query: Query, pageToken: String?) = load(query, pageToken)
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun resolvePost(id: PostId): Post? = error("Unexpected resolution")
-    }
+    ) = FakeSourceAdapter(source, sourceCapabilities, onSearch = load, onResolve = { error("Unexpected resolution") })
 }

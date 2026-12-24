@@ -24,6 +24,7 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.LaunchContent
 import com.theoriacodex.app.ui.LocalLaunchContent
 import com.theoriacodex.app.ui.TopLevelDestination
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
@@ -43,9 +44,9 @@ class SearchLaunchContentTest {
         val post = testPost(SourceKey.PIXIV, "drawn").copy(
             preview = ImageRef(null, "/nonexistent/preview.jpg", "image/jpeg"), full = null, media = emptyList(),
         )
-        val restored = SearchUiState(restoration = SearchRestorationUiState.Restored(restoredQuery = false))
+        val restored = SearchUiState(restoration = SearchRestorationUiState.Restored())
         val loading = restored.copy(execution = SearchExecutionUiState(SearchRequest(1, SearchRequestKind.REPLACE, restored.query.draft)))
-        val results = SearchContentUiState(results = listOf(post), hasExecutedSearch = true)
+        val results = SearchContentUiState(cards = FeedCards(listOf(post)), hasExecutedSearch = true)
         val cases = listOf(
             "not started" to SearchUiState() to false,
             "restoring" to SearchUiState(restoration = SearchRestorationUiState.Restoring) to false,
@@ -53,11 +54,11 @@ class SearchLaunchContentTest {
             "start screen" to restored to true,
             "nothing found" to restored.copy(content = SearchContentUiState(hasExecutedSearch = true)) to true,
             "failed request" to restored.copy(
-                content = SearchContentUiState(error = SearchErrorUiState("Down", SearchRequestKind.INITIAL, retryable = true)),
+                content = SearchContentUiState(error = SearchErrorUiState("Down", SearchRequestKind.INITIAL)),
             ) to true,
             "results" to restored.copy(content = results) to true,
             "results while refreshing" to loading.copy(content = results) to true,
-            "restoration failed" to SearchUiState(restoration = SearchRestorationUiState.Failed("Broken")) to true,
+            "restoration failed" to SearchUiState(restoration = SearchRestorationUiState.Failed) to true,
         )
         var shown by mutableStateOf(SearchUiState() to LaunchContent())
         compose.setContent {
@@ -66,7 +67,7 @@ class SearchLaunchContentTest {
                 CompositionLocalProvider(LocalLaunchContent provides launch) {
                     MaterialTheme {
                         Box(Modifier.size(400.dp, 700.dp)) {
-                            SearchScreen(state, testRelatedShelf(), {}, resolvePostById = { null }, recoverPostMedia = { _, _ -> null }, onRequestSaveToCodex = {})
+                            SearchScreen(state, testRelatedShelf(), {}, resolvePostById = { null }, recoverPostMedia = { _, _ -> null })
                         }
                     }
                 }

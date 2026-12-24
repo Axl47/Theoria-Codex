@@ -45,7 +45,6 @@ internal data class CreatorRouteConfig(
 internal data class CreatorRouteCallbacks(
     val onOpenViewer: suspend (CreatorEffect.OpenViewer) -> Unit,
     val onNavigateBack: () -> Unit,
-    val onToggleLike: (Post) -> Unit,
     val onToggleFollow: (CreatorProfile, List<Post>, UndoSlot) -> Unit = { _, _, _ -> },
     val onLink: (CreatorProfile, CreatorProfile) -> Unit = { _, _ -> },
     val onUnlink: (CreatorProfile) -> Unit = {},
@@ -69,8 +68,8 @@ internal fun CreatorRoute(
         factory = CreatorProfileViewModel.factory(coordinator, relatedPostsLoader, LocalNetworkOnline.current),
     )
     val state by owner.state.collectAsStateWithLifecycle()
-    val durationPosts = remember(state.results, state.relatedPosts) {
-        (state.results + state.relatedPosts.loadedPosts).distinctBy(Post::id)
+    val durationPosts = remember(state.cards, state.relatedPosts) {
+        (state.cards.listed + state.relatedPosts.loadedPosts).distinctBy(Post::id)
     }
     val duration = rememberMediaDurationRouteBinding(
         coordinator = mediaDurationCoordinator,
@@ -124,9 +123,11 @@ private fun CreatorRouteContent(
     }
     val undo = LocalUndoSlot.current
     val seen by owner.seenAtOpen.collectAsStateWithLifecycle()
-    val newPosts = remember(config.newPosts, state.members) { config.newPosts?.forMembers(state.members) }
-    val newPostIds = remember(state.results, state.selectedFeed, newPosts) {
-        newPosts?.among(state.results, withFollowed = state.selectedFeed == AccountFeed.UPLOADS).orEmpty()
+    val newPosts = remember(config.newPosts, state.members, state.suppliers, state.cards) {
+        config.newPosts?.forMembers(state.members, state.suppliers.takeIf { state.merged })?.forCopies(state.cards.copies)
+    }
+    val newPostIds = remember(state.cards, state.selectedFeed, newPosts) {
+        newPosts?.among(state.cards.listed, withFollowed = state.selectedFeed == AccountFeed.UPLOADS).orEmpty()
     }
     CreatorProfileScreen(
         related = related,
@@ -140,7 +141,6 @@ private fun CreatorRouteContent(
         pixivUgoiraClient = pixivUgoiraClient,
         durations = duration.owner.feedDurations(duration.states, config.resolveUnknownAnimatedDurations),
         resolvePostById = owner::resolvePost,
-        onToggleLike = callbacks.onToggleLike,
         onAction = owner::onAction,
         onOpenUrl = callbacks.onOpenUrl,
         linkCandidates = { callbacks.linkCandidates(state.members.ifEmpty { listOfNotNull(state.creator) }) },

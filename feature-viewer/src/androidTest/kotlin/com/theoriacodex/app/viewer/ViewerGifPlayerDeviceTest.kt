@@ -1,6 +1,7 @@
 package com.theoriacodex.app.viewer
 
 import android.content.Context
+import android.graphics.Movie
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -29,6 +29,7 @@ import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import com.theoriacodex.app.media.gif.FixtureFrame
 import com.theoriacodex.app.media.gif.FixtureGif
+import com.theoriacodex.app.testing.captureFromDevice
 import com.theoriacodex.domain.model.SourceKey
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -38,6 +39,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+@Suppress("DEPRECATION")
 class ViewerGifPlayerDeviceTest {
     @get:Rule val compose = createComposeRule()
 
@@ -84,13 +86,68 @@ class ViewerGifPlayerDeviceTest {
     }
 
     @Test
-    fun aCompleteFilePlayOnceGifFinishesOnceAndOnItsLastFrame_adr_0238() {
-        val frames = List(3) { index -> FixtureFrame(0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE) { index.toByte() }, delayCentiseconds = 30) }
-        file.writeBytes(FixtureGif(SIDE, SIDE, frames, globalPalette = intArrayOf(0x00FF00, 0xFF0000, 0x0000FF)).encode())
+    fun aCompleteFilePlayOnceGifFinishesOnceAndOnItsLastFrame_adr_0238() =
+        assertPlaysOnceAndRestsOnBlue(listOf(solid(0), solid(1), solid(2)), onMovie = true)
+
+    @Test
+    fun aFinalFrameWithAZeroDelayIsStillDrawnByTheCompleteFilePlayer_adr_0238() =
+        assertPlaysOnceAndRestsOnBlue(listOf(solid(0), solid(1), solid(2, delayCentiseconds = 0)), onMovie = true)
+
+    @Test
+    fun aFinalFrameWithNoGraphicControlBlockIsStillDrawnByTheCompleteFilePlayer_adr_0238() =
+        assertPlaysOnceAndRestsOnBlue(listOf(solid(0), solid(1), solid(2, graphicControl = false)), onMovie = true)
+
+    @Test
+    fun aSavedPlayOnceGifFinishesOnceAndOnItsLastFrame_adr_0336() =
+        assertPlaysOnceAndRestsOnBlue(listOf(solid(0), solid(1), solid(2)), onMovie = false)
+
+    @Test
+    fun aSavedGifsFinalFrameWithAZeroDelayIsStillDrawn_adr_0336() =
+        assertPlaysOnceAndRestsOnBlue(listOf(solid(0), solid(1), solid(2, delayCentiseconds = 0)), onMovie = false)
+
+    @Test
+    fun aSavedGifsFinalFrameWithNoGraphicControlBlockIsStillDrawn_adr_0336() =
+        assertPlaysOnceAndRestsOnBlue(listOf(solid(0), solid(1), solid(2, graphicControl = false)), onMovie = false)
+
+    @Test
+    fun aSavedLoopingGifPlaysAndLoopsAtThePaceMovieGaveIt_adr_0336() {
+        val bytes = FixtureGif(
+            SIDE, SIDE, listOf(solid(0, delayCentiseconds = 50), solid(1, delayCentiseconds = 0), solid(2, graphicControl = false)),
+            globalPalette = intArrayOf(0x00FF00, 0xFF0000, 0x0000FF),
+        ).encode()
+        file.writeBytes(bytes)
+        val movieLoopMs = checkNotNull(decodeViewerGifMovie(bytes.copyOf())).duration().toLong()
+
+        compose.mainClock.autoAdvance = false
+        play(loop = true)
+        val loopStarts = mutableListOf<Long>()
+        var shown = 0
+        val deadline = SystemClock.uptimeMillis() + WAIT_MS
+        while (loopStarts.size < LOOPS + 1) {
+            assertTrue("the saved GIF stopped looping after ${loopStarts.size} loops", SystemClock.uptimeMillis() < deadline)
+            step()
+            val now = centre()
+            if (now == GREEN && shown != GREEN) loopStarts += compose.mainClock.currentTime
+            shown = now
+        }
+
+        val loopLengths = loopStarts.zipWithNext { first, next -> next - first }
+        loopLengths.forEach { assertEquals("loops took $loopLengths ms, Movie plays one in $movieLoopMs ms", movieLoopMs.toDouble(), it.toDouble(), PACE_TOLERANCE_MS) }
+    }
+
+    private fun solid(index: Int, delayCentiseconds: Int = 30, graphicControl: Boolean = true) = FixtureFrame(
+        0, 0, SIDE, SIDE, ByteArray(SIDE * SIDE) { index.toByte() },
+        delayCentiseconds = delayCentiseconds, graphicControl = graphicControl,
+    )
+
+    private fun assertPlaysOnceAndRestsOnBlue(frames: List<FixtureFrame>, onMovie: Boolean) {
+        val bytes = FixtureGif(SIDE, SIDE, frames, globalPalette = intArrayOf(0x00FF00, 0xFF0000, 0x0000FF)).encode()
+        file.writeBytes(bytes)
         val completions = AtomicInteger()
 
         compose.mainClock.autoAdvance = false
-        play(loop = false) { completions.incrementAndGet() }
+        val movie = if (onMovie) ViewerGifDecoded.local(checkNotNull(decodeViewerGifMovie(bytes))) else null
+        play(loop = false, movie = movie) { completions.incrementAndGet() }
 
         val deadline = SystemClock.uptimeMillis() + WAIT_MS
         while (completions.get() == 0) {
@@ -132,17 +189,19 @@ class ViewerGifPlayerDeviceTest {
         }
     }
 
-    private fun play(loop: Boolean, onCompleted: () -> Unit = {}) = compose.also { loops = loop }.setContent {
+    private fun play(loop: Boolean, movie: ViewerGifDecoded<Movie>? = null, onCompleted: () -> Unit = {}) = compose.also { loops = loop }.setContent {
+        val controls = ViewerRendererControls(
+            isActive = true, isPlaying = playing, showControls = false, loopPlayback = loops,
+            playbackRate = 1f, restartRequest = restarts, loadGeneration = 0L,
+        )
+        val events = ViewerRendererEvents.feedCard(onDurationKnown = {}).copy(onPlaybackCompleted = onCompleted)
         CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
             Box(Modifier.size(100.dp).testTag(TAG)) {
-                ViewerGifPlayer(
-                    SourceKey.PIXIV, listOf(file.absolutePath), Modifier.fillMaxSize(),
-                    controls = ViewerRendererControls(
-                        isActive = true, isPlaying = playing, showControls = false, loopPlayback = loops,
-                        playbackRate = 1f, restartRequest = restarts, loadGeneration = 0L,
-                    ),
-                    events = ViewerRendererEvents.feedCard(onDurationKnown = {}).copy(onPlaybackCompleted = onCompleted),
-                )
+                if (movie != null) {
+                    ViewerGifMovie(movie, null, Modifier.fillMaxSize(), Modifier, controls, events) {}
+                } else {
+                    ViewerGifPlayer(SourceKey.PIXIV, listOf(file.absolutePath), Modifier.fillMaxSize(), controls = controls, events = events)
+                }
             }
         }
     }
@@ -160,10 +219,13 @@ class ViewerGifPlayerDeviceTest {
 
     private fun isFrame(colour: Int) = colour in ARGB
 
-    private fun centre(): Int = compose.onNodeWithTag(TAG).captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() }
+    private fun centre(): Int = compose.onNodeWithTag(TAG).captureFromDevice().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() }
 
     private companion object {
         const val TAG = "gif"
+        const val LOOPS = 3
+        const val PACE_TOLERANCE_MS = 50.0
+        const val GREEN = 0xFF00FF00.toInt()
         const val SIDE = 8
         const val TOO_MANY_FRAMES = 50_001
         const val WAIT_MS = 30_000L

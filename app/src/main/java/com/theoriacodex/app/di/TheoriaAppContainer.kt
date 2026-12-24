@@ -25,9 +25,12 @@ import com.theoriacodex.app.media.OfflineMediaCoordinator
 import com.theoriacodex.app.media.SeriesHttpTransport
 import com.theoriacodex.app.media.PostDownloads
 import com.theoriacodex.app.media.codexOfflineOwner
+import com.theoriacodex.app.media.holdsMotion
 import com.theoriacodex.app.media.pictureHashAt
-import com.theoriacodex.app.media.postPreviewImageCandidate
+import com.theoriacodex.app.media.postStillImageCandidate
+import com.theoriacodex.app.media.stillWantedOffline
 import com.theoriacodex.app.series.ChapterPictures
+import com.theoriacodex.app.codex.KeptShelfPages
 import com.theoriacodex.app.codex.LikesCodexSyncService
 import com.theoriacodex.app.codex.followSavedSearchQueries
 import com.theoriacodex.app.codex.transfer.CodexTransferService
@@ -38,6 +41,7 @@ import com.theoriacodex.app.recommend.shareTagAffinityInputs
 import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.comments.CommentsLoading
 import com.theoriacodex.app.related.RelatedPostsLoader
+import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
 import com.theoriacodex.app.search.loadSeedTagSuggestions
@@ -130,12 +134,15 @@ import com.theoriacodex.domain.source.SiteProfile
 import com.theoriacodex.sources.RealAdapterRegistry
 import com.theoriacodex.sources.custom.CustomSiteHttpClient
 import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimitRetry
 import com.theoriacodex.sources.http.SiteHealthCheck
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteProber
 import com.theoriacodex.sources.http.DefaultSourceHttpClient
+import com.theoriacodex.sources.http.holdingRateLimits
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
@@ -148,10 +155,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -167,6 +176,8 @@ import com.theoriacodex.app.series.SeriesDownloadScheduler
 import com.theoriacodex.app.series.followDownloadsWaiting
 import com.theoriacodex.data.checks.UnitAlerts
 import com.theoriacodex.data.repository.SeriesDownloads
+import com.theoriacodex.data.repository.WaitsForWifi
+import com.theoriacodex.data.repository.reclaimStrandedProfiles
 
 data class DataDependencies(
     val storageDirectory: File,
@@ -192,6 +203,8 @@ data class DataDependencies(
     private val writeBehind: WriteBehind,
     val viewedNewPosts: MutableStateFlow<Map<String, Set<String>>> = MutableStateFlow(emptyMap()),
     val unitAlerts: UnitAlerts = UnitAlerts(uiRestoreRepository),
+    val keptShelves: KeptShelfPages = KeptShelfPages(),
+    val clearFirstPages: suspend () -> Unit = {},
 ) {
     suspend fun flushPendingWrites() = writeBehind.flushAll()
 }
@@ -279,6 +292,7 @@ internal class DefaultTheoriaAppContainer(
     private val hostOutages: HostOutageTracker,
     private val networkOnline: StateFlow<Boolean>,
     private val extensionHost: ExtensionSourceHost? = null,
+    networkMetered: Flow<Boolean> = flowOf(false),
 ) : TheoriaAppContainer {
     private val appContext = context.applicationContext
     private val storageDirectory = File(appContext.filesDir, "theoria_codex")
@@ -316,6 +330,7 @@ internal class DefaultTheoriaAppContainer(
         authApi = pixivAuthApi,
         credentialsProvider = accountStore,
         sessionStore = AndroidPixivPkceSessionStore(appContext),
+        signInScope = durableStoreScope,
     )
     private val pixivUgoiraMetadataCache = PixivUgoiraMetadataCache()
     private val pixivUgoiraClient = PixivUgoiraClient(
@@ -329,6 +344,7 @@ internal class DefaultTheoriaAppContainer(
         metadataCache = pixivUgoiraMetadataCache,
         downloadClient = httpClients.downloads,
         retiredArchiveDirectory = File(appContext.cacheDir, "theoria_codex/pixiv/ugoira"),
+        outages = hostOutages,
     )
     private val allPotentialSourceRegistry = RealAdapterRegistry(
         credentialsProvider = accountStore,
@@ -382,14 +398,19 @@ internal class DefaultTheoriaAppContainer(
     )
 
     private val profileWriteGuard = ProfileLibraryWriteGuard()
-    private val contentRepository = RoomCodexLikesRepository(contentDatabase, writeGuard = profileWriteGuard, snapshotScope = durableStoreScope)
     private val visualSignatures = RoomVisualSignatureRepository(contentDatabase)
     private val previewReachable: (Post) -> Boolean = { post ->
-        postPreviewImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
+        postStillImageCandidate(post)?.let { !hostOutages.isRateLimited(it.url) } ?: true
     }
+    private val libraryHashes = LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash)
+    private val contentRepository = RoomCodexLikesRepository(
+        contentDatabase, writeGuard = profileWriteGuard, snapshotScope = durableStoreScope,
+        onSavedUnhashed = { post -> durableStoreScope.hashSaved(libraryHashes, post) },
+    )
+    private val motionReachable: (Post) -> Boolean = { post -> !hostOutages.holdsMotion(post) }
     override val pictures = appPictures(
-        appContext, httpClients.shared, visualSignatures, RoomDescriptionVectorRepository(contentDatabase), LibraryPictureBackfill(visualSignatures, previewReachable, listingPictures.hasher::hash),
-        pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable,
+        appContext, httpClients.shared, visualSignatures, RoomDescriptionVectorRepository(contentDatabase), libraryHashes,
+        pixivUgoiraClient, offlineStore::find, { id -> sourceRegistry.adapterFor(id.source)?.resolvePost(id) }, previewReachable, motionReachable,
         { activeLibraryScope(settingsRepository, codexRepository) }, durableStoreScope,
     )
     private val codexRepository: CodexRepository = contentRepository
@@ -410,11 +431,16 @@ internal class DefaultTheoriaAppContainer(
     private val forYouDeck = FirstPageStore(
         File(appContext.cacheDir, FirstPageStore.FOR_YOU_FILE_NAME), maxAgeMs = FirstPageStore.FOR_YOU_MAX_AGE_MS,
     )
+    private val keptShelves = KeptShelfPages.stored(appContext.cacheDir) { !profileWriteGuard.isRetired(it) }
     private val forYouLaneDials = FileBackedForYouLaneDialsRepository(
         storageDirectory, profileWriteGuard::isRetired, recoveryRegistry = fileStoreRecoveryRegistry,
     )
     private val profileDeletion = ProfileDeletionService(settingsRepository, contentRepository,
-        File(storageDirectory, "pending_profile_deletion.json"), profileWriteGuard, removeProfileCaches = { forYouDeck.clear() },
+        File(storageDirectory, "pending_profile_deletion.json"), profileWriteGuard,
+        removeProfileCaches = {
+            forYouDeck.clear()
+            keptShelves.clear()
+        },
         removeProfileStatistics = {
             statisticsRepository.deleteProfileStatistics(it)
             forYouLaneDials.deleteProfile(it)
@@ -446,11 +472,10 @@ internal class DefaultTheoriaAppContainer(
         selectMedia = offlineAcquisition::selectMedia,
         acquire = offlineAcquisition::acquire,
         pendingStore = OfflinePendingJobStore(File(storageDirectory, "offline_jobs.json")),
-        ownerExists = { owner -> owner == com.theoriacodex.app.media.AUTOMATIC_OFFLINE_OWNER ||
-            owner.startsWith("codex:") && contentRepository.observeCodex(owner.removePrefix("codex:")).first() != null },
+        stillWanted = contentRepository::stillWantedOffline,
         awaitSources = sourceReadiness::await,
     )
-    private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory), offlineMedia)
+    private val cacheRepository = OfflineAwareCacheRepository(FileBackedCacheRepository(storageDirectory, stillOf = { post -> post.stillPreview }), offlineMedia)
     private val readingPositions = FileBackedReadingPositionRepository(storageDirectory, writeBehind = writeBehind)
     override val series: SeriesDependencies? = extensionHost?.let { host ->
         val choices = DeviceExtensionChoices.on(appContext)
@@ -474,6 +499,9 @@ internal class DefaultTheoriaAppContainer(
             log = { Log.i("SeriesReader", it) },
             loadedSources = host::loadedSources,
             shelves = RoomSeriesShelves(contentDatabase),
+            waitsForWifi = combine(networkMetered, settingsRepository.observeSettings()) { metered, settings ->
+                WaitsForWifi(user = metered && !settings.cache.downloadsOverMetered, automatic = metered)
+            }.distinctUntilChanged(),
         )
     }
 
@@ -488,6 +516,7 @@ internal class DefaultTheoriaAppContainer(
         siteProfiles = siteProfiles,
         extensionRepos = series?.repos,
         extensionSources = { extensionHost?.availability() ?: SourceAvailability() },
+        learnSourceNames = { names -> extensionHost?.learnSourceNames(names) },
         flushPendingWrites = writeBehind::flushAll,
     )
     private val autoBackup = AutoBackupWorkflow(
@@ -521,7 +550,6 @@ internal class DefaultTheoriaAppContainer(
         ),
         downloadManager = ApkDownloadManager(
             context = appContext,
-            legacyFileName = BuildConfig.UPDATE_ASSET_NAME,
         ),
         validator = ApkUpdateValidator(appContext),
         stateStore = updateStateStore,
@@ -548,6 +576,12 @@ internal class DefaultTheoriaAppContainer(
         forYouLaneDials = forYouLaneDials,
         visualSignatures = visualSignatures,
         writeBehind = writeBehind,
+        keptShelves = keptShelves,
+        clearFirstPages = {
+            searchFirstPage.clear()
+            forYouDeck.clear()
+            keptShelves.clear()
+        },
     )
 
     private val postResolutions = PostResolutionFlights()
@@ -577,6 +611,8 @@ internal class DefaultTheoriaAppContainer(
         predicted = pictures.tagger.library,
     )
 
+    private val tagCounts = TagCountCoordinator(sourceRegistry, tagSuggestionStore)
+
     override val features = FeatureDependencies(
         search = SearchCoordinator(
             registry = sourceRegistry,
@@ -585,6 +621,7 @@ internal class DefaultTheoriaAppContainer(
             uiRestoreRepository = uiRestoreRepository,
             recentsRepository = recentsRepository,
             statisticsRepository = statisticsRepository,
+            tagCounts = tagCounts,
             tagSuggestionStore = tagSuggestionStore,
             firstPageStore = searchFirstPage,
             postResolutions = postResolutions,
@@ -596,6 +633,7 @@ internal class DefaultTheoriaAppContainer(
             tagAffinity = { profile ->
                 tagAffinity.forProfile(profile).let { if (pictures.tagger.ready.value) it else it.copy(pictures = PictureEvidence()) }
             },
+            tagCounts = tagCounts,
             tagSuggestionStore = tagSuggestionStore,
             postResolutions = postResolutions,
             fileMirrors = data.fileMirrors,
@@ -603,7 +641,13 @@ internal class DefaultTheoriaAppContainer(
             deckWritable = { !profileWriteGuard.isRetired(it) },
         ),
         tagAffinity = tagAffinity,
-        relatedPosts = RelatedPostsLoader(sourceRegistry, data.fileMirrors),
+        relatedPosts = RelatedPostsLoader(
+            sourceRegistry,
+            tagCounts,
+            data.fileMirrors,
+            pictures.tagger,
+            postResolutions,
+        ),
         comments = CommentsLoader(sourceRegistry),
         creatorProfile = CreatorProfileCoordinator(registry = sourceRegistry,
             follows = com.theoriacodex.data.repository.CreatorFollowsRepository(settingsRepository),
@@ -650,7 +694,7 @@ internal class DefaultTheoriaAppContainer(
     override val customSites: CustomSitesController = CustomSitesControllerImpl(
         profiles = siteProfiles,
         credentials = credentialStore,
-        prober = SiteProber(siteFamilies, CustomSiteHttpClient(okHttpClient = httpClients.sources)),
+        prober = SiteProber(siteFamilies, CustomSiteHttpClient(okHttpClient = httpClients.sources.holdingRateLimits(hostOutages))),
         runtime = customSourceRuntime.snapshot,
         settings = settingsRepository,
         library = contentRepository,
@@ -659,6 +703,7 @@ internal class DefaultTheoriaAppContainer(
         cookieBridge = cookieBridge,
         builtInAgents = builtInAgents,
         clearsChallenge = { url, userAgent -> siteHealthCheck.clearsChallenge(url, mapOf("User-Agent" to userAgent)) },
+        retryRateLimit = RateLimitRetry(hostOutages, httpClients.sources)::retry,
         runBuiltInSearch = { source ->
             sourceRegistry.adapterFor(source)?.let { adapter ->
                 adapter.search(Query.newest(adapter.sourceKey), null)
@@ -697,6 +742,7 @@ internal class DefaultTheoriaAppContainer(
         data.homeTabs.restore()
         profileBackup.recoverPendingRestore()
         profileDeletion.recoverPendingDeletion()
+        reclaimStrandedProfiles()
         keepSavedSearchMarksCurrent()
         claimOrphanedMainStatistics()
         offlineMedia.recoverPendingJobs()
@@ -711,6 +757,14 @@ internal class DefaultTheoriaAppContainer(
             runCatchingPreservingCancellation { pictures.tags.writeThrough() }
                 .onFailure { Diagnostics.report("vision", "This session's picture tags could not be stored", it) }
         }
+    }
+
+    private suspend fun reclaimStrandedProfiles() {
+        runCatchingPreservingCancellation {
+            settingsRepository.reclaimStrandedProfiles(
+                contentRepository.observeCodices().first(), contentRepository.likedProfileIds(),
+            )
+        }.onFailure { Diagnostics.report("library", "Profiles missing from settings could not be brought back", it) }
     }
 
     private suspend fun keepSavedSearchMarksCurrent() {

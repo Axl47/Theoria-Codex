@@ -23,10 +23,27 @@ import org.junit.Test
 
 class SamePictureJourneyTest : AppJourneyFixture() {
     private val picture by lazy { patternImage("same-picture") }
+    private val cover by lazy { patternImage("gallery-cover") }
     private var launched = false
 
-    override fun customizePost(index: Int, post: Post): Post =
-        if (index == 0) post.copy(preview = picture, full = picture) else post
+    override fun customizePost(index: Int, post: Post): Post = when (index) {
+        0 -> post.copy(preview = picture, full = picture)
+        1 -> if (post.id.source == SourceKey.GELBOORU) post.copy(preview = cover, full = cover, mediaCount = 24) else post
+        else -> post
+    }
+
+    @Test
+    fun aGalleryLikedFromAListingKeepsItsCoverForImageLookUps() {
+        val gallery = PostId(SourceKey.GELBOORU, "journey-1")
+        search("journey:gallery", QueryMode.Source(SourceKey.GELBOORU))
+        waitFor("the gallery is shown", timeoutMillis = 15_000) { shows(gallery) }
+
+        activate(compose.onNode(hasContentDescription("Like post") and hasAnyAncestor(hasTestTag(searchCardTestTag(gallery))), useUnmergedTree = true))
+
+        waitFor("the liked gallery's cover hash is stored") {
+            io { gallery in container.data.visualSignatures.observePictureHashes().first() }
+        }
+    }
 
     @Test
     fun aPictureOnTwoSitesIsOneCardAndItsLikedCopyHidesTheOtherAfterARestart() {
@@ -54,7 +71,7 @@ class SamePictureJourneyTest : AppJourneyFixture() {
     }
 
     private fun search(label: String, mode: QueryMode) {
-        io { container.data.recentsRepository.recordSearch(Query(mode, listOf("multi"), emptyList(), SortMode.POPULAR, null, null), label) }
+        io { container.data.recentsRepository.recordSearch(Query(mode, listOf("multi"), emptyList(), SortMode.POPULAR, null), label) }
         if (!launched) launch().also { launched = true }
         library(LibrarySection.History)
         openRecentsSection("Searches")

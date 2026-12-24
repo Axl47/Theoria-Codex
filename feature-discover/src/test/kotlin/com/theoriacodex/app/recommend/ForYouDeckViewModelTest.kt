@@ -178,7 +178,7 @@ class ForYouDeckViewModelTest {
         }
         assertEquals(listOf("b", "a", "b", "b"), owner.posts.lanes().subList(8, 12))
         assertEquals(3, actions.liked.size)
-        assertTrue(actions.hidden.isEmpty() && quickSave.saved.isEmpty() && trails.asked.none { it.from.id.sourcePostId.startsWith("a") })
+        assertTrue(actions.hid.isEmpty() && quickSave.saved.isEmpty() && trails.asked.none { it.from.id.sourcePostId.startsWith("a") })
     }
 
     @Test fun `undoing the skip that lowered a lane gives the lane its share back`() {
@@ -371,7 +371,7 @@ class ForYouDeckViewModelTest {
         )
 
         val added = ForYouMix(listOf(ForYouLane(DECK_SOURCE, listOf("sea"), cursor)))
-        added.addLanes(listOf(ForYouLane(DECK_SOURCE, listOf("fog"), cursor), ForYouLane(SourceKey.PIXIV, listOf("fog"), cursor)))
+        added.addLanes(listOf(ForYouLane(DECK_SOURCE, listOf("fog"), cursor), ForYouLane(SourceKey.PIXIV, listOf("fog"), cursor))) { false }
         assertEquals(
             listOf("sea", "fog · ${DECK_SOURCE.displayName()}", "fog · ${SourceKey.PIXIV.displayName()}"),
             added.lanes.map { it.origin.label },

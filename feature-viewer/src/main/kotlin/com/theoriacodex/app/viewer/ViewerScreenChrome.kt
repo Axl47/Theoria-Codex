@@ -105,7 +105,7 @@ internal fun BoxScope.ViewerChromeOverlays(
     LaunchedEffect(swipingToAnotherPost) { if (swipingToAnotherPost) screen.trailForks.leave() }
     ViewerDockSaveRanking(frame, saveContext)
     val fadesWhileScrubbing = rememberViewerScrubFade(screen)
-    val rotationOffer = rememberViewerRotation(selection, activity?.viewerRotation, frame.inPictureInPicture, config.orientationLock, host.onOrientationLockChanged)
+    val rotationOffer = rememberViewerRotation(selection, activity?.viewerRotation, config.orientationLock, host.onOrientationLockChanged)
     val episodeStream = selection.media?.viewerStream(frame.uiState.controls.episode.streamLabelFor(frame.uiState.currentMedia?.key))
     val subtitleTuning = SubtitleTuning(config.subtitleSizePercent, frame.uiState.controls.episode.subtitleDelayMs)
     val pictureInPicture = viewerPictureInPictureAction(activity, selection.post, selection.media, frame.uiState.mediaError != null)
@@ -218,7 +218,7 @@ private fun BoxScope.ViewerEpisodeCenterOverlay(
     ) {
         ViewerEpisodeCenterControls(
             isPlaying = frame.uiState.controls.playback.playing,
-            hideCenterPlayback = !frame.uiState.controls.playback.available || screen.activeTracks.loading || frame.uiState.mediaError != null,
+            hideCenterPlayback = !frame.uiState.playbackAvailable || screen.activeTracks.loading || frame.uiState.mediaError != null,
             onTogglePlayback = { controls.markInteraction(); onAction(ViewerAction.TogglePlayback) },
             onPrevious = previousPostOpener(navigation.currentIndex, frame, swipe, config)?.let { prev -> { controls.markInteraction(); prev() } },
             onNext = nextPostOpener(navigation.currentIndex, frame, swipe, config)?.let { next -> { controls.markInteraction(); next() } },
@@ -241,7 +241,9 @@ private fun BoxScope.ViewerTopBarOverlay(
     val selection = frame.selection
     ViewerChromeVisibility(frame.chromeStage.value >= VIEWER_CHROME_STAGE_TOP_BAR, Modifier.align(Alignment.TopCenter).then(fadesWhileScrubbing)) {
         val (title, subtitle) = frame.uiState.series.topBarTitles(selection.post)
-        val indexLabel = if (selection.mediaItems.size > 1) "${selection.mediaIndex + 1} / ${selection.mediaItems.size}" else null
+        val units = screen.mediaPagers[selection.post.id]?.units
+            ?: frame.uiState.currentPage?.takeIf { it.post.id == selection.post.id }?.let { config.shownUnits(it, frame.uiState.series, frame.isLandscape) }
+        val indexLabel = viewerIndexLabel(selection.mediaIndex, selection.mediaItems.size, units)
         val shownTrail = trail.takeUnless { frame.mediaOverviewVisible }
         ViewerChrome(
             source = title,
@@ -396,6 +398,7 @@ private fun ViewerBottomStack(
                         mirrored = mirrored,
                         onPageSelected = { controls.jumpToMedia(selection.post.id, it) },
                         onInteractionActiveChanged = { controls.onTimelineInteractionChanged(it) },
+                        pageHidden = controls.showsChapterCard(frame),
                     )
                 }
             }
@@ -423,7 +426,7 @@ private fun BoxScope.ViewerFooterButtons(
     onAction: (ViewerAction) -> Unit,
 ) {
     val rules = ViewerFooterRules(frame, screen)
-    if (rules.inStripRow) ViewerStripRowRotation(frame, rotationOffer, rules) else ViewerFloatingRotation(frame, rotationOffer, rules)
+    ViewerFooterRotation(frame, rotationOffer, rules)
     ViewerSlideshowControl(frame, screen.channelDeadline, rules.chromeVisible, suppressed = rules.slideshowSuppressed, rules.inStripRow, onAction)
 }
 
@@ -438,20 +441,17 @@ private class ViewerFooterRules(frame: ViewerFrame, screen: ViewerScreenState) {
 }
 
 @Composable
-private fun BoxScope.ViewerStripRowRotation(frame: ViewerFrame, offer: ViewerRotationOffer?, rules: ViewerFooterRules) {
-    ViewerRotateButton(frame.selection, offer, rules.chromeVisible, rules.rotationSuppressed, inStripRow = true)
+private fun BoxScope.ViewerFooterRotation(frame: ViewerFrame, offer: ViewerRotationOffer?, rules: ViewerFooterRules) {
+    val inRow = rules.inStripRow
     val slideshowShown = frame.offersSlideshow && !rules.slideshowSuppressed
     ViewerRotationLockButton(
-        frame.selection, offer, rules.chromeVisible, rules.lockSuppressed, Alignment.BottomEnd, slot = if (slideshowShown) 1 else 0, inStripRow = true,
+        frame.selection, offer, rules.chromeVisible, rules.lockSuppressed, if (inRow) Alignment.BottomEnd else Alignment.BottomStart,
+        slot = if (inRow && slideshowShown) 1 else 0, inStripRow = inRow,
     )
-}
-
-@Composable
-private fun BoxScope.ViewerFloatingRotation(frame: ViewerFrame, offer: ViewerRotationOffer?, rules: ViewerFooterRules) {
-    ViewerRotationLockButton(frame.selection, offer, rules.chromeVisible, rules.lockSuppressed, Alignment.BottomStart)
-    val lockShown = offer != null && rules.chromeVisible && !rules.lockSuppressed
+    val lockShown = !inRow && offer != null && rules.chromeVisible && !rules.lockSuppressed
     ViewerRotateButton(
         frame.selection, offer, rules.chromeVisible, rules.rotationSuppressed, slot = if (lockShown) 1 else 0, bottomRowHeight = rules.bottomRow,
+        inStripRow = inRow,
     )
 }
 
@@ -464,4 +464,12 @@ private fun Modifier.viewerStripRowPadding(landscape: Boolean): Modifier =
 internal fun rememberViewerScrubFade(screen: ViewerScreenState): Modifier {
     val scrubFade by animateFloatAsState(if (screen.timelineInteractionActive) 0f else 1f, tween(TheoriaMotion.SHORT_MS), label = "Viewer scrub fade")
     return Modifier.graphicsLayer { alpha = if (screen.chromeShownForScrub) 0f else scrubFade }
+}
+
+internal fun viewerIndexLabel(mediaIndex: Int, mediaCount: Int, units: ViewerUnits?): String? {
+    if (mediaCount <= 1) return null
+    val unit = units?.takeIf { it.mediaCount == mediaCount }?.unitOf(mediaIndex)
+    val lead = unit?.let(units::leadOf) ?: mediaIndex
+    val pages = if (unit != null && units.sizeOf(unit) == 2) "${lead + 1}–${lead + 2}" else "${mediaIndex + 1}"
+    return "$pages / $mediaCount"
 }

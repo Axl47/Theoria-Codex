@@ -3,14 +3,11 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.source.mediaLookupSources
 import com.theoriacodex.data.repository.chapterPost
 import com.theoriacodex.data.repository.episodePost
-import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
@@ -24,6 +21,7 @@ import com.theoriacodex.sources.custom.SiteFamilyRegistry
 import com.theoriacodex.sources.custom.SiteRequestContext
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
 
 class LazyMediaResolutionTest {
     private val page = ImageRef(url = "https://cdn.example.test/1.jpg", localPath = null, mime = "image/jpeg")
@@ -39,7 +37,8 @@ class LazyMediaResolutionTest {
     private val manga = SeriesKind.MANGA.extensionSourceKey(1)
     private val anime = SeriesKind.ANIME.extensionSourceKey(1)
     private val sources = SourceKey.builtIns + customSites.keys + manga + anime
-    private val lookup = AdapterDeclarations(customSites).mediaLookupSources()
+    private val builtIns = RealAdapterRegistry(SavingCredentialsProvider(), UnusedHttpClient, SourceKey.builtIns.toSet())
+    private val lookup = FakeRegistry(builtIns.availableSources().mapNotNull(builtIns::adapterFor) + customSites.values).mediaLookupSources()
 
     @Test
     fun `saved links are refreshed for every source but Pixiv and nhentai, and a saved copy never is (ADR 0105)`() {
@@ -49,6 +48,16 @@ class LazyMediaResolutionTest {
         assertEquals(refreshed, resolving(post(video)))
         assertEquals(emptySet<SourceKey>(), resolving(post(video.copy(localPath = "/saved/v.mp4"))))
         assertEquals(emptySet<SourceKey>(), resolving(post(page)))
+    }
+
+    @Test
+    fun `a listing's stand-in clip resolves whatever its source, and only a clip it marks is one (ADR 0320)`() {
+        val clip = video.copy(isStandIn = true)
+        val listing = post(clip).copy(full = null)
+
+        assertEquals(sources.toSet(), resolving(listing))
+        assertEquals(sources.toSet() - SourceKey.PIXIV - SourceKey.NHENTAI, resolving(listing.copy(media = listOf(video))))
+        assertEquals(emptySet<SourceKey>(), resolving(listing.copy(media = listOf(video.copy(localPath = "/saved/v.mp4")))))
     }
 
     @Test
@@ -102,14 +111,4 @@ class LazyMediaResolutionTest {
         authorName = null,
         createdAtEpochMs = null,
     )
-}
-
-private class AdapterDeclarations(private val customSites: Map<SourceKey, SourceAdapter>) : SourceAdapterRegistry {
-    private val builtIns = RealAdapterRegistry(SavingCredentialsProvider(), UnusedHttpClient, SourceKey.builtIns.toSet())
-
-    override fun availableSources(): Set<SourceKey> = builtIns.availableSources() + customSites.keys
-
-    override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = builtIns.adapterFor(sourceKey) ?: customSites[sourceKey]
-
-    override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = builtIns.unifiedOrchestrator()
 }

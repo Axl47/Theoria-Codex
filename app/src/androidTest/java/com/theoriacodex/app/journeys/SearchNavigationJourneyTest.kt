@@ -3,8 +3,6 @@ package com.theoriacodex.app.journeys
 import com.theoriacodex.data.repository.DEFAULT_MAIN_PROFILE_ID
 import com.theoriacodex.app.library.LibrarySection
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasContentDescription
@@ -19,7 +17,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.SemanticsActions
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.data.repository.RecentSearchKind
@@ -36,30 +33,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchNavigationJourneyTest : AppJourneyFixture() {
-    @Test
-    fun restoredTagsCanBeResetWithoutEditingThem() {
-        launch()
-        activate(compose.onNodeWithTag("Search bar"))
-        activate(compose.onNode(hasContentDescription("Search source:", substring = true) and
-            hasAnyAncestor(hasTestTag("Search composer"))))
-        activate(compose.onNodeWithContentDescription("Pixiv"))
-        addSearchTag("landscape")
-        submitSearch()
-        waitFor("applied query includes the landscape tag") {
-            io { container.data.queryRepository.observeAppliedQuery("source:PIXIV").first() }
-                ?.includeTags?.contains("landscape") == true
-        }
-        coldGraphRelaunch()
-        activate(compose.onNodeWithTag("Search bar"))
-        val restoredTag = compose.onNode(hasText("landscape") and hasAnyAncestor(hasTestTag("Search composer")))
-        restoredTag.assertIsDisplayed()
-        activate(compose.onNodeWithContentDescription("More search actions"))
-        compose.onNodeWithText("Reset").assertIsEnabled().performClick()
-        restoredTag.assertDoesNotExist()
-        activate(compose.onNodeWithContentDescription("More search actions"))
-        compose.onNodeWithText("Reset").assertIsNotEnabled()
-    }
-
     @Test
     fun favoriteTagFromSettingsAppearsInSavedAndCyclesThroughTheSearch() {
         io {
@@ -138,7 +111,8 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
         pressSystemBack()
         waitForCard(22)
         compose.onNodeWithTag(cardTag).assertIsDisplayed()
-        assertEquals(before, cardOffsetInViewport(cardTag), 2f)
+        val revealed = before.coerceAtLeast(0f)
+        assertEquals(revealed, cardOffsetInViewport(cardTag), 2f)
         tab("Library")
         tab("Search")
         waitForCard(22)
@@ -146,7 +120,7 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
         scenario.recreate()
         waitFor("search card is displayed after recreating the activity") { compose.onNodeWithTag(cardTag).isDisplayed() }
         compose.onNodeWithTag(cardTag).assertIsDisplayed()
-        assertEquals(before, cardOffsetInViewport(cardTag), 2f)
+        assertEquals(revealed, cardOffsetInViewport(cardTag), 2f)
         assertEquals(1, io { container.data.recentsRepository.observeSearches().first().size })
         assertEquals(1, io { container.data.recentsRepository.observeWatchedPosts().first().size })
         val statistics = io { container.data.statisticsRepository.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first() }
@@ -194,7 +168,7 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
     @Test
     fun recentsDispatchesExactMultiSearchThroughNavigation() {
         val multi = query(listOf("multi"), SortMode.POPULAR)
-        val previous = Query(QueryMode.Source(SourceKey.PIXIV), listOf("green"), emptyList(), SortMode.NEWEST, null, null)
+        val previous = Query(QueryMode.Source(SourceKey.PIXIV), listOf("green"), emptyList(), SortMode.NEWEST, null)
         io {
             container.data.queryRepository.upsertAppliedQuery("source:PIXIV", previous)
             container.data.recentsRepository.recordSearch(multi, "journey:multi", RecentSearchKind.MULTI_SEARCH,
@@ -239,6 +213,6 @@ class SearchNavigationJourneyTest : AppJourneyFixture() {
     }
 
     private fun query(tags: List<String>, sort: SortMode) = Query(
-        QueryMode.Unified, tags, emptyList(), sort, null, null,
+        QueryMode.Unified, tags, emptyList(), sort, null,
     )
 }

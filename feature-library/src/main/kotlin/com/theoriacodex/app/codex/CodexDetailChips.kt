@@ -51,6 +51,7 @@ import com.theoriacodex.app.ui.components.label
 import com.theoriacodex.app.ui.components.labelOf
 import com.theoriacodex.data.repository.CodexPostSortKey
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.model.next
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
@@ -75,7 +76,7 @@ internal class CodexDetailChips(
 
 class CodexActionChip(val key: String, val label: String, val icon: ImageVector, val onClick: () -> Unit, val closes: Boolean = false)
 
-internal class CodexTagSelection(val selected: List<String>, val onChange: (List<String>) -> Unit)
+internal class CodexTagSelection(val selected: List<String>, val onClear: () -> Unit, val onChange: (List<String>, List<CodexTag>) -> Unit)
 
 internal class CodexTagFilter(
     val index: CodexTagIndex?,
@@ -89,6 +90,7 @@ internal class CodexTagFilter(
     val posts: List<Post>? = null,
     val draft: String = "",
     val onDraftChange: (String) -> Unit = {},
+    val onClear: () -> Unit = { onSelectedChange(emptyList()) },
 ) {
     val known: Boolean get() = index != null
     val ready: Boolean get() = known || selected.isEmpty()
@@ -144,8 +146,8 @@ internal fun rememberCodexTagFilter(
         }
     }
     return CodexTagFilter(
-        index, keys, bound?.onChange ?: { transient = it }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
-        searchLabel, openFocused, posts, draft, { draft = it },
+        index, keys, { next -> if (bound == null) transient = next else bound.onChange(next, index?.tags.orEmpty()) }, sheet, { next -> sheet = next; focusOnOpen = false }, focusOnOpen,
+        searchLabel, openFocused, posts, draft, { draft = it }, bound?.onClear ?: { transient = emptyList() },
     )
 }
 
@@ -171,7 +173,7 @@ private val TagKeysSaver = Saver<MutableState<List<String>>, ArrayList<String>>(
 
 @Composable
 internal fun rememberCodexTriageAction(codexId: String, real: Boolean, seed: TriageSeed): (() -> Unit)? {
-    val mode = if (codexId.startsWith(LIKES_CODEX_ID_PREFIX)) TriageMode.Browse else TriageMode.RemoveFromCodex()
+    val mode = if (ProfileLibraryIds.isLikes(codexId)) TriageMode.Browse else TriageMode.RemoveFromCodex()
     val request = TriageRequest.codex(codexId, mode)
     return rememberTriageAction(request.source, request.feedKey.takeIf { real }, seed, request.mode)
 }
@@ -181,7 +183,7 @@ internal fun rememberSortUnfiledAction(codexId: String, likes: List<Post>): (() 
     val opener = LocalTriageOpener.current
     val filed = LocalCodexPostIds.current.value
     val unfiled = remember(codexId, likes, filed) {
-        if (codexId.startsWith(LIKES_CODEX_ID_PREFIX)) unfiledLikes(likes, filed) else emptyList()
+        if (ProfileLibraryIds.isLikes(codexId)) unfiledLikes(likes, filed) else emptyList()
     }
     return remember(opener, codexId, unfiled) {
         if (opener === TriageOpener.None || unfiled.isEmpty()) null
@@ -270,7 +272,7 @@ private fun CodexTagFilterChip(filter: CodexTagFilter) {
             },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, Modifier.size(18.dp)) },
         )
-        IconButton(onClick = { filter.onSelectedChange(emptyList()) }) {
+        IconButton(onClick = filter.onClear) {
             Icon(Icons.Default.Close, contentDescription = "Clear tags", Modifier.size(18.dp))
         }
     }

@@ -17,7 +17,7 @@ The yearly recap ("Wrapped") combines four sources with different scopes and clo
 - A Custom Site's id encodes its host, so a year file also leaves every Custom Site post out of its Codex post lists, along with its opens and viewing time (`shareCodex` with `builtInPostsOnly`), whether or not the recap is included. Without the recap, the preview lists only those built-in Codex posts (keeping unchecked ones visible so they can be rechecked); lifetime files are unchanged and follow [0159](0159-stats-sharing.md).
 - With the recap included, a Codex's post list in the year preview also lists that year's saves without viewing stats (including Custom Site saves whose tags, creator or date feed the recap, via `recapSavedPostLabels`), even though those save-only or Custom Site posts are omitted from the exported Codex post list, so every save behind the recap can be left out one by one and a save-only Codex stays reopenable after all its saves are unchecked.
 - The entry sits at the top of Stats from December through January, featuring the current year in December and the previous year in January only when that year has data (`wrappedEntryPlacement`), with any other years in a quiet row below Codices; the rest of the year every year is in that quiet row. The entry carries the profile it was computed for and shows only while Stats shows that profile, and it refreshes when Codex membership or, on the primary profile, Series read activity timestamps change (`SeriesRepository.observeReadActivityTimestamps`).
-- The open recap, its slide, and whether Back from its Share or Compare handoff returns to it live in the Settings owner (`OpenWrappedRecap`), so opening a post or a handoff and coming back restores the same slide. Leaving Stats or switching profiles closes it, and a recap that finishes loading for a profile no longer active is dropped.
+- The open recap and its slide belong to the Stats screen (`OpenRecap`), so opening a post, Share or Compare and coming back restores the same slide. Leaving Stats closes it, and a recap for a profile no longer active never shows.
 - The recap is built from stored posts without asking any adapter, so `WrappedRecapTags` names the two sources whose artist terms need their own identity rules, nhentai and Hitomi, and takes those rules from core-domain. For every other source an artist's name is also the query for their uploads.
 
 ## Consequences
@@ -29,12 +29,11 @@ Comparing a year file pairs it with your own figures for the same year. A shared
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/WrappedRecapSource.kt`: `WrappedRecapSource`, `loadRecapSnapshot`, `loadYearShareBundle`, `observeEntryState`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/statistics/StatsShareRecap.kt`: `StatsShareRecap`, `buildStatsShareRecap`, `recapSavedPostLabels`, `sanitizedRecap`, `compareRecaps`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/statistics/StatsShare.kt`: `shareCodex`, `buildStatsShareForProfiles`
-- `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/SettingsState.kt`: `OpenWrappedRecap`, `openingPage`, `settingComparison`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/statistics/WrappedRecapProjection.kt`: `WrappedRecapProjection`, `wrappedSavedHighlights`, `wrappedEntryPlacement`, `wrappedAvailableYears`, `topCodexSlide`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/statistics/WrappedRecapTags.kt`: `normalizedArtistToken`, `artistTermCreatorProfile`
 - `app-logic/src/main/kotlin/com/theoriacodex/app/statistics/StatisticsProjection.kt`: `withLiveUsage`
 - `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/StatsSharePreview.kt`: `StatsSharePreview`, `ShareRecapToggle`
-- `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/StatsScreen.kt`: `StatsScreen`, `StatsOverview`
+- `feature-settings/src/main/kotlin/com/theoriacodex/app/settings/StatsScreen.kt`: `StatsScreen`, `OpenRecap`, `StatsOverview`
 
 ## Guarded by
 

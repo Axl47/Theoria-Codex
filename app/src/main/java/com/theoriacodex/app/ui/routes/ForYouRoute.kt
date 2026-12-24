@@ -4,8 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.theoriacodex.app.codex.ChosenCodex
@@ -38,6 +42,7 @@ import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import java.time.LocalDate
 
 internal data class ForYouRouteConfig(
     val settings: AppSettings,
@@ -66,8 +71,6 @@ internal class ForYouRouteCallbacks(
     val onOpenSourceAccounts: () -> Unit,
     val onShowMessage: (String) -> Unit,
     val onSelectProfile: (profileId: String) -> Unit,
-    val onToggleLike: (Post) -> Unit,
-    val onRequestSaveToCodex: (Post) -> Unit,
     val onGoToSearch: () -> Unit,
 )
 
@@ -108,12 +111,11 @@ internal fun ForYouRoute(
         resolveInBackground = config.resolveUnknownAnimatedDurations,
     )
     val durations = duration.owner.feedDurations(duration.states, config.resolveUnknownAnimatedDurations)
-    val liked = remember(config.marks.liked, config.marks.pendingLikes) { config.marks.liked + config.marks.pendingLikes }
-    val environment = rememberFeedCardEnvironment(
-        services.pixivUgoiraClient, liked, emptyMap(), durations, callbacks.onToggleLike, owner::resolvePost,
-    )
+    val environment = rememberFeedCardEnvironment(services.pixivUgoiraClient, emptyMap(), durations, owner::resolvePost)
     val support = remember(environment, owner, services.recoverPostMedia) {
-        TriageCardSupport(environment, resolvePostById = owner::resolvePost, recoverPostMedia = services.recoverPostMedia)
+        TriageCardSupport(environment, resolvePostById = owner::resolvePost) { post, failed ->
+            services.recoverPostMedia(post, failed)?.also(owner::rememberResolvedPost)
+        }
     }
     val related = rememberFeedRelatedShelf(viewerFeed.relatedPosts, owner.related) { posts, index ->
         viewerFeed.relatedPosts.requestOrNull?.let { request -> callbacks.onOpenRelated(request.seed, posts, index) }
@@ -143,7 +145,9 @@ private fun FollowForYouEnvironment(
         config.availableSources.filterTo(mutableSetOf()) { it.id in ids }
     }
     val kept = remember(config.marks) { config.marks.liked + config.marks.saved + config.marks.pendingLikes }
-    LaunchedEffect(owner, config.shown, config.settings, config.availableSources, selectedSources, sortMode, media, restore.grid, kept) {
+    var day by remember { mutableStateOf(LocalDate.now()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { day = LocalDate.now() }
+    LaunchedEffect(owner, day, config.shown, config.settings, config.availableSources, selectedSources, sortMode, media, restore.grid, kept) {
         if (!config.shown) return@LaunchedEffect
         owner.synchronize(
             ForYouEnvironment(config.settings, selectedSources, sortMode, media, restore.grid, kept, config.creatorBrowsing),
@@ -173,9 +177,7 @@ private fun rememberDeckCallbacks(
             onOpenPost = { level, post, scrollOffsetHint -> current.onOpenPost(level, post, scrollOffsetHint) },
             onPlayPost = { level, post, owns -> current.onPlayPost(level, post, owns) },
             onPickCodex = { post, onPick -> current.onPickCodex(post, onPick) },
-            onRequestSaveToCodex = { current.onRequestSaveToCodex(it) },
             onSaveSearch = { current.onSaveSearch(it) },
-            onToggleLike = { current.onToggleLike(it) },
             onOpenSourceAccounts = { current.onOpenSourceAccounts() },
             onGoToSearch = { current.onGoToSearch() },
         )

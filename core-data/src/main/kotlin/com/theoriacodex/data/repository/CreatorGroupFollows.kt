@@ -2,7 +2,6 @@ package com.theoriacodex.data.repository
 
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
-import com.theoriacodex.domain.model.PostId
 import java.util.UUID
 
 data class GroupFollowChange(val members: List<CreatorProfile>, val removed: RemovedFollows?)
@@ -51,19 +50,6 @@ internal suspend fun CreatorFollowsRepository.followMembers(members: List<Creato
     }
 }
 
-suspend fun CreatorFollowsRepository.markShownMembers(members: List<CreatorProfile>, shown: Collection<PostId>) {
-    val shownIds = members.associate { member ->
-        member.followKey() to shown.filter { it.source == member.source }.map(PostId::sourcePostId)
-    }
-    settings.updateSettings { current ->
-        val marked = current.followedCreators.map { follow ->
-            val ids = shownIds[follow.creator.followKey()]
-            if (ids == null || follow.seenPostIds.containsAll(ids)) follow else follow.withMarks(follow.marks.including(ids))
-        }
-        if (marked == current.followedCreators) current else current.copy(followedCreators = marked)
-    }
-}
-
 suspend fun CreatorFollowsRepository.linkCreators(base: CreatorProfile, other: CreatorProfile) {
     settings.updateSettings { current -> current.copy(creatorAliases = current.creatorAliases.linked(base, other)) }
 }
@@ -76,9 +62,6 @@ fun List<FollowedCreator>.allFollowed(members: List<CreatorProfile>): Boolean {
     val keys = mapTo(mutableSetOf()) { it.creator.followKey() }
     return members.all { it.followKey() in keys }
 }
-
-fun List<FollowedCreator>.distinctNewPostCount(): Int =
-    flatMapTo(mutableSetOf()) { follow -> follow.newPostIds.map(PostId::markKey) }.size
 
 fun AppSettings.followedUnitCount(): Int =
     followedCreators.mapTo(mutableSetOf()) { creatorGroupKey(creatorAliases.membersOf(it.creator)) }.size

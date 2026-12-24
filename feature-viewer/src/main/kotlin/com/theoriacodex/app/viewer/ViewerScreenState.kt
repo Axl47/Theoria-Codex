@@ -1,6 +1,5 @@
 package com.theoriacodex.app.viewer
 
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -31,11 +30,11 @@ internal class ViewerScreenState(val activityClock: ViewerActivityClock = Viewer
     val imageSession = ViewerImageSession()
     val activeTracks = ViewerActiveTracks()
     val streamAttempts = ViewerStreamAttempts()
-    val mediaPagers = mutableMapOf<PostId, PagerState>()
+    val mediaPagers = mutableStateMapOf<PostId, ViewerMediaPager>()
+    var chapterCard by mutableStateOf<ViewerChapterCardSpot?>(null)
     val verticalGalleries = mutableStateMapOf<PostId, ViewerVerticalGalleryState>()
     val verticalGalleryPositions = mutableMapOf<PostId, ViewerVerticalGalleryState>()
     val pendingMediaJumpByPost = mutableStateMapOf<PostId, Int>()
-    var touching by mutableStateOf(false)
     var channelDeadline by mutableStateOf<ViewerDeadline?>(null)
     val playingVideos = ViewerPlayingVideos()
     var timelineInteractionActive by mutableStateOf(false)
@@ -108,9 +107,7 @@ internal class ViewerControls(
         onAction(if (open) ViewerAction.ShowPanel(panel) else ViewerAction.HidePanel(panel))
     }
 
-    fun setOverviewVisible(visible: Boolean) {
-        if (visible != overviewVisible) onAction(ViewerAction.ToggleOverview)
-    }
+    fun setOverviewVisible(visible: Boolean) = onAction(ViewerAction.SetOverviewVisible(visible))
 
     fun stopSlideshow() {
         onAction(ViewerAction.SetSlideshow(false))
@@ -138,8 +135,11 @@ internal class ViewerControls(
         screen.activityClock.tick()
     }
 
+    fun showsChapterCard(frame: ViewerFrame): Boolean = screen.showsChapterCard(frame)
+
     fun jumpToMedia(postId: PostId, mediaIndex: Int) {
         onAction(ViewerAction.SelectMedia(mediaIndex))
+        screen.chapterCard = null
         screen.pendingMediaJumpByPost[postId] = mediaIndex
         markInteraction()
     }
@@ -255,7 +255,7 @@ internal class ViewerFrame(
 
     val videoRepeats: Boolean = uiState.repeatsVideo
 
-    val mediaOverviewVisible = uiState.overview.visible && !inPictureInPicture
+    val mediaOverviewVisible = uiState.overviewVisible && !inPictureInPicture
 
     val watching = uiState.series is ViewerSeries.Watching
 

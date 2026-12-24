@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,6 +95,21 @@ class RoomPayloadGoldenTest {
         assertEquals(goldenFullPost.copy(title = "Renamed & more"), LocalPostPayloadCodec.decode(stored))
     }
 
+    @Test fun `a stand-in clip keeps its mark through the row, and a record without the key reads as the real file (ADR 0320)`() {
+        val entity = PostEntity("RULE34VIDEO", "gold-stand-in", golden("post-payload-stand-in.json"))
+
+        assertEquals(goldenStandInPost, LocalPostPayloadCodec.decode(entity))
+        assertEquals(golden("post-payload-stand-in.json"), LocalPostPayloadCodec.encode(goldenStandInPost))
+        assertEquals(false, LocalPostPayloadCodec.decode(PostEntity("NHENTAI", "gold-labelled", golden("post-payload-labelled.json"))).media.any { it.isStandIn })
+    }
+
+    @Test fun `an animated cover keeps its still poster through the row (ADR 0105)`() {
+        val entity = PostEntity("HITOMI", "gold-animated-cover", golden("post-payload-animated-cover.json"))
+
+        assertEquals(goldenAnimatedCoverPost, LocalPostPayloadCodec.decode(entity))
+        assertEquals(golden("post-payload-animated-cover.json"), LocalPostPayloadCodec.encode(goldenAnimatedCoverPost))
+    }
+
     @Test fun `golden posts payloads hold every stored key`() {
         val offline = PostStorageCodec.encode(goldenOfflinePost)
         assertStoredFormat(
@@ -102,7 +118,21 @@ class RoomPayloadGoldenTest {
             golden("post-payload-gallery.json") to PostStorageCodec.encode(goldenGalleryPost),
             golden("post-payload-video.json") to PostStorageCodec.encode(goldenVideoPost),
             golden("post-payload-labelled.json") to PostStorageCodec.encode(goldenLabelledPost),
+            golden("post-payload-stand-in.json") to PostStorageCodec.encode(goldenStandInPost),
+            golden("post-payload-page-size.json") to PostStorageCodec.encode(goldenPageSizePost),
+            golden("post-payload-series-tag.json") to PostStorageCodec.encode(goldenSeriesTagPost),
+            golden("post-payload-animated-cover.json") to PostStorageCodec.encode(goldenAnimatedCoverPost),
         )
+    }
+
+
+    @Test fun `a tag that names a series is stored with its flag, and a plain tag without one (ADR 0326)`() {
+        val dao = database.codexLikesDao()
+        SharedPosts(database).upsert(goldenSeriesTagPost)
+        SharedPosts(database).upsert(goldenSeriesTagPost.copy(id = PostId(SourceKey.DANBOORU, "plain"), taxonomy = listOf(PostTaxonomyTerm("chainsaw_man"))))
+
+        assertEquals(golden("post-payload-series-tag.json"), dao.post("DANBOORU", "gold-series")?.payloadJson)
+        assertFalse(checkNotNull(dao.post("DANBOORU", "plain")).payloadJson.contains("namesSeries"))
     }
 
 
@@ -203,6 +233,24 @@ private val goldenVideoPost = Post(
     title = "Video", isVideo = true,
 )
 
+private val goldenStandInPost = Post(
+    id = PostId(SourceKey.RULE34VIDEO, "gold-stand-in"),
+    preview = ImageRef("https://example.com/320x180/2.jpg", null, "image/jpeg"),
+    full = null, media = listOf(ImageRef("https://example.com/preview/2.mp4", null, "video/mp4", isStandIn = true)),
+    pageUrl = "https://example.com/video/2/", width = 320, height = 180,
+    canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    title = "Stand-in", durationMs = 61_000, isVideo = true,
+)
+
+private val goldenPageSizePost = Post(
+    id = PostId(SourceKey.NHENTAI, "gold-page-size"),
+    preview = ImageRef("https://example.com/thumb.jpg", null, "image/jpeg"),
+    full = null, media = listOf(ImageRef("https://example.com/g/2/1.webp", null, "image/webp", width = 1280, height = 1810)),
+    pageUrl = "https://example.com/g/2", width = null, height = null,
+    canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    title = "Sized pages",
+)
+
 private val goldenLabelledPost = Post(
     id = PostId(SourceKey.NHENTAI, "gold-labelled"),
     preview = ImageRef("https://example.com/cover.jpg", null, "image/jpeg"),
@@ -214,4 +262,23 @@ private val goldenLabelledPost = Post(
     pageUrl = "https://example.com/e/1", width = null, height = null,
     canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
     title = "Episode 1",
+)
+
+private val goldenSeriesTagPost = Post(
+    id = PostId(SourceKey.DANBOORU, "gold-series"),
+    preview = ImageRef("https://example.com/series.jpg", null, "image/jpeg"),
+    full = null, media = emptyList(), pageUrl = "https://example.com/posts/1", width = null, height = null,
+    canonicalTags = listOf("chainsaw_man"), rawTags = listOf("chainsaw_man"), authorName = null, createdAtEpochMs = null,
+    taxonomy = listOf(PostTaxonomyTerm("chainsaw_man", namesSeries = true)),
+)
+
+private val goldenAnimatedCoverPost = Post(
+    id = PostId(SourceKey.HITOMI, "gold-animated-cover"),
+    preview = ImageRef(
+        "https://example.com/cover.gif", null, "image/gif",
+        isAnimated = true, thumbnailUrl = "https://example.com/cover-thumb.webp",
+    ),
+    full = null, media = emptyList(), pageUrl = "https://example.com/g/1", width = null, height = null,
+    canonicalTags = emptyList(), rawTags = emptyList(), authorName = null, createdAtEpochMs = null,
+    title = "Animated cover", mediaCount = 12,
 )

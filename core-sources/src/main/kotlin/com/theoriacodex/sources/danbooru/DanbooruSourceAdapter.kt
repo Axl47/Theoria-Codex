@@ -11,8 +11,10 @@ import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.TagCountLookupSourceAdapter
+import com.theoriacodex.domain.adapter.TagCount
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.adapter.TypedTagCountLookupSourceAdapter
 import com.theoriacodex.domain.model.AccountDetails
 import com.theoriacodex.domain.model.AccountFeed
 import com.theoriacodex.domain.model.CommentPage
@@ -20,6 +22,7 @@ import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostComment
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
@@ -34,6 +37,7 @@ import com.theoriacodex.sources.common.intValue
 import com.theoriacodex.sources.common.keysFor
 import com.theoriacodex.sources.common.longValue
 import com.theoriacodex.sources.common.mimeFromUrlOrExt
+import com.theoriacodex.sources.common.booleanValue
 import com.theoriacodex.sources.common.normalizeBooruTag
 import com.theoriacodex.sources.common.objects
 import com.theoriacodex.sources.common.optionalJsonObject
@@ -78,7 +82,7 @@ class DanbooruSourceAdapter(
     private val site: DanbooruSite,
     private val httpClient: SourceHttpClient,
     private val credentials: UserApiKeyCredentialLookup = { null },
-) : SourceAdapter, TagCountLookupSourceAdapter, CreatorPostsSourceAdapter, CommentsSourceAdapter,
+) : SourceAdapter, TypedTagCountLookupSourceAdapter, CreatorPostsSourceAdapter, CommentsSourceAdapter,
     AccountProfileSourceAdapter, FileHashLookupSourceAdapter {
     override val sourceKey: SourceKey = site.source
 
@@ -165,18 +169,24 @@ class DanbooruSourceAdapter(
     }
 
     override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = sourceCall {
+        buildMap { fetchTagCountsWithKinds(tags) { counts -> counts.forEach { (tag, answer) -> put(tag, answer.count) } } }
+    }
+
+    override suspend fun fetchTagCountsWithKinds(tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit): Unit = sourceCall {
         val wanted = tags.map(::normalizeBooruTag).filter { it.isNotBlank() && ',' !in it }.distinct()
-        wanted.chunked(TAG_COUNT_BATCH_SIZE).flatMap { names ->
+        wanted.chunked(TAG_COUNT_BATCH_SIZE).forEach { names ->
             val response = request(
                 path = "/tags.json",
                 query = mapOf(
                     "limit" to names.size.toString(),
                     "search[name_normalize]" to names.joinToString(","),
-                    "only" to "name,post_count",
+                    "only" to "name,post_count,category,is_deprecated",
                 ),
             )
-            parseJsonArray(response, site.label).mapNotNull { parseTagSuggestion(it, "tag") }
-        }.mapNotNull { tag -> tag.count?.let { tag.text to it } }.toMap()
+            onCounts(parseJsonArray(response, site.label).filterIsInstance<JsonObject>().mapNotNull { raw ->
+                parseTagSuggestion(raw, "tag")?.let { tag -> tag.count?.let { count -> tag.text to TagCount(count, raw.tagKind()) } }
+            }.toMap())
+        }
     }
 
     override suspend fun resolvePost(id: PostId): Post? = sourceCall {
@@ -263,6 +273,7 @@ class DanbooruSourceAdapter(
         val previewUrl = httpsMediaUrl(mediaAsset?.variantUrl(CARD_PREVIEW_VARIANT) ?: raw.stringValue("preview_file_url"))
         val tags = raw.tagList("tag_string")
         val artistTag = raw.tagList("tag_string_artist").firstOrNull()
+        val series = raw.tagList("tag_string_copyright").toSet()
         return Post(
             id = PostId(sourceKey, id),
             preview = booruPreview(previewUrl, fullMime),
@@ -272,6 +283,7 @@ class DanbooruSourceAdapter(
             height = raw.intValue("image_height"),
             canonicalTags = tags,
             rawTags = tags,
+            taxonomy = tags.map { tag -> PostTaxonomyTerm(tag, namesSeries = tag in series) },
             authorName = artistTag?.displayTag(),
             createdAtEpochMs = parseOffsetDateTimeMs(raw.stringValue("created_at")),
             durationMs = mediaAsset?.durationFieldMs("duration", multiplier = 1_000L),
@@ -292,10 +304,20 @@ class DanbooruSourceAdapter(
     private companion object {
         const val PAGE_SIZE = 40
         const val TAG_COUNT_BATCH_SIZE = 100
-        const val ARTIST_TAG_CATEGORY = 1
         const val UGOIRA_FILE_EXT = "zip"
         const val CARD_PREVIEW_VARIANT = "720x720"
     }
+}
+
+private const val ARTIST_TAG_CATEGORY = 1
+
+private fun JsonObject.tagKind(): TagKind? = if (booleanValue("is_deprecated") == true) TagKind.META else when (intValue("category")) {
+    null -> null
+    ARTIST_TAG_CATEGORY -> TagKind.ARTIST
+    3 -> TagKind.SERIES
+    4 -> TagKind.CHARACTER
+    5 -> TagKind.META
+    else -> TagKind.GENERAL
 }
 
 private fun compileTags(query: Query): String {

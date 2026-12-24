@@ -1,9 +1,12 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.app.media.MediaDurationCoordinator
+import com.theoriacodex.app.media.knownMediaDurations
 import com.theoriacodex.app.recommend.throttleLatest
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.ProfileLibraryIds
+import com.theoriacodex.data.repository.StatisticsRepository
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CreatorProfile
@@ -108,22 +111,35 @@ class CodexMembers(
     private val likeness: PictureLikeness,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    suspend fun posts(codexId: String): List<Post> = withContext(dispatcher) {
-        if (ProfileLibraryIds.isSmartCodex(codexId)) smartPosts(codexId) else repository.observeCodexPosts(codexId, CodexSortMode.NEWEST_SAVED).first()
+    suspend fun posts(codexId: String, sort: CodexSortMode = CodexSortMode.NEWEST_SAVED): List<Post> = withContext(dispatcher) {
+        if (ProfileLibraryIds.isSmartCodex(codexId)) smartPosts(codexId, sort) else repository.observeCodexPosts(codexId, sort.storeOrder).first()
     }
 
-    private suspend fun smartPosts(codexId: String): List<Post> {
+    suspend fun sortedPosts(
+        codexId: String,
+        sort: CodexSortMode,
+        statisticsProfileId: String,
+        statistics: StatisticsRepository,
+        durations: MediaDurationCoordinator,
+    ): List<Post> = withContext(dispatcher) {
+        val posts = posts(codexId, sort)
+        val usage = if (sort.usesUsage) statistics.codexPostUsage(statisticsProfileId, codexId) else emptyMap()
+        val lengths = if (sort.usesDuration) knownMediaDurations(posts, durations.settledStates(posts)) else emptyMap()
+        sortCodexPosts(posts, sort, usage, lengths)
+    }
+
+    private suspend fun smartPosts(codexId: String, sort: CodexSortMode): List<Post> {
         val codices = repository.observeCodices().first()
         val rule = codices.firstOrNull { it.codexId == codexId }?.readableSmartRule ?: return emptyList()
         val scope = ProfileLibraryIds.libraryScope(ProfileLibraryIds.ownerOf(codexId), codices.map(Codex::codexId))
-        val library = libraryPosts(repository.observeLibrary(scope).first(), CodexSortMode.NEWEST_SAVED)
+        val library = libraryPosts(repository.observeLibrary(scope).first(), sort)
         val predicted = pictureTags.loadedLibrary()
         val index = if (rule.tags.isEmpty()) null else CodexTagIndex(CodexSourceTags(library, aliases.first()), predicted)
         return smartCodexMembers(library, rule, index, smartLookAlikes(likeness, rule, library, index, scope, predicted)).orEmpty()
     }
 
     fun summaries(profileId: String): Flow<Map<String, SmartCodexSummary>> =
-        repository.observeCodices()
+        repository.observeCodices().retryingLibraryRead()
             .map { codices -> SmartScope.of(profileId, codices) }
             .distinctUntilChanged()
             .flatMapLatest { smart -> if (smart.rules.isEmpty()) flowOf(emptyMap()) else evaluate(smart) }
@@ -135,7 +151,7 @@ class CodexMembers(
         var previous: CodexSourceTags? = null
         val needsIndex = smart.rules.values.any { it?.tags?.isNotEmpty() == true }
         return combine(
-            repository.observeLibrary(smart.scope),
+            repository.observeLibrary(smart.scope).retryingLibraryRead(),
             aliases.distinctUntilChanged(),
             combine(pictureTags.library, likeness.revision, ::Pair).throttleLatest(PREDICTIONS_PERIOD),
             likeness.ready,

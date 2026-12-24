@@ -267,8 +267,8 @@ android {
         targetSdk = libs.versions.androidCompileSdk.get().toInt()
         // Keep this calculation aligned with MainReleaseTagParser and the release workflow:
         // 1_500_000_000 + major * 10_000 + minor * 100 + patch.
-        versionCode = 1_500_020_300
-        versionName = "2.3.0"
+        versionCode = 1_500_020_400
+        versionName = "2.4.0"
         if (versionCodeOverride != null) {
             versionCode = versionCodeOverride
         }
@@ -390,6 +390,9 @@ android {
     sourceSets {
         listOf("test", "androidTest").forEach { name ->
             getByName(name).kotlin.directories.add("src/sharedTest/kotlin")
+        }
+        listOf("test", "releaseAcceptance").forEach { name ->
+            getByName(name).kotlin.directories.add("src/releaseAcceptance/storedData")
         }
         getByName("debug").kotlin.directories.add("src/fixtures/java")
         getByName("debug").res.directories.add("src/fixtures/res")
@@ -569,7 +572,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
-    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.vectordrawable.animated)
     implementation(libs.coil.compose)
     implementation(libs.coil.gif)
@@ -602,6 +607,7 @@ dependencies {
     testImplementation(testFixtures(project(":feature-viewer")))
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(testFixtures(project(":media-kit")))
+    androidTestImplementation(testFixtures(project(":ui-kit")))
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.test.uiautomator)
     androidTestImplementation(platform(libs.androidx.compose.bom))

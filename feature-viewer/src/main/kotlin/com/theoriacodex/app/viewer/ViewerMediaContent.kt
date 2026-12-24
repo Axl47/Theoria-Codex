@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
@@ -35,6 +36,7 @@ internal fun ViewerMediaContent(
     modifier: Modifier,
     onRequestMediaRecovery: ViewerMediaRecoveryRequest?,
     onDecodedMotion: (Boolean?) -> Unit = {},
+    spread: ViewerSpread? = null,
 ) {
     when (kind) {
         ViewerMediaKind.UGOIRA -> if (pixivUgoiraClient != null) PixivUgoiraPlayer(
@@ -44,8 +46,9 @@ internal fun ViewerMediaContent(
             loadingPreview = { ViewerLoadingPreview(post, media) },
         )
         ViewerMediaKind.VIDEO -> {
+            val context = LocalContext.current
             val demand = rememberViewerMediaDemand(key, controls.isActive, controls.isPreloading, videoOptions.resolution)
-            if (rememberStandInClipHold(post, videoOptions.mediaLookup, videoOptions.resolution.pending, controls.isActive || controls.isPreloading)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
+            if (rememberStandInClipHold(post, media, videoOptions.resolution.pending, controls.isActive || controls.isPreloading)) ViewerLoadingPreview(post, media, modifier) else ViewerVideoPlayer(
                 media = media, postId = post.id, sourceKey = post.id.source, demand = demand,
                 quality = videoOptions.quality, qualityHeight = videoOptions.height, streamLabel = videoOptions.streamLabel,
                 playbackDiagnosticsEnabled = videoOptions.diagnosticsEnabled,
@@ -61,6 +64,7 @@ internal fun ViewerMediaContent(
                         ask = { onRequestMediaRecovery?.recoverStreams(post, media) ?: ViewerMediaRecovery.NOTHING_NEW },
                         fallBack = options.fallBack,
                         next = options.next,
+                        held = { label -> media.streams.firstOrNull { it.label == label }?.url?.let { context.videoPlaybackInfrastructureOrNull()?.isRateLimited(it) } == true },
                     )
                 },
                 subtitleTuning = videoOptions.subtitleTuning,
@@ -75,12 +79,8 @@ internal fun ViewerMediaContent(
                 loadingPreview = { ViewerLoadingPreview(post, media, modifier) },
             )
         }
-        else -> ViewerImageRenderer(
-            post = post, media = media, key = key, animated = kind.animated,
-            modifier = Modifier.fillMaxSize(), mediaModifier = modifier,
-            controls = controls, events = events, imageSession = imageSession,
-            onImageRecovery = onRequestMediaRecovery?.let { recovery -> recovery::ask },
-            onDecodedMotion = onDecodedMotion,
+        else -> ViewerPageImages(
+            post, media, key, kind.animated, spread, controls, events, imageSession, modifier, onRequestMediaRecovery, onDecodedMotion,
         )
     }
 }
@@ -89,8 +89,8 @@ internal fun viewerRendererMediaKind(post: Post, media: ImageRef, hasUgoiraClien
     viewerMediaKind(post, media).takeUnless { it == ViewerMediaKind.UGOIRA && !hasUgoiraClient } ?: ViewerMediaKind.IMAGE
 
 @Composable
-internal fun rememberStandInClipHold(post: Post, mediaLookup: MediaLookupSources, resolutionPending: Boolean, active: Boolean): Boolean {
-    val standIn = resolutionPending && listsStandInVideo(post, mediaLookup)
+internal fun rememberStandInClipHold(post: Post, media: ImageRef, resolutionPending: Boolean, active: Boolean): Boolean {
+    val standIn = resolutionPending && media.isStandInVideo()
     var holding by remember(post.id) { mutableStateOf(standIn) }
     val eligible by rememberUpdatedState(active)
     if (holding) LaunchedEffect(post.id, standIn) {

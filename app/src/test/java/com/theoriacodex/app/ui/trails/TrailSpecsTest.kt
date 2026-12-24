@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui.trails
 
+import com.theoriacodex.app.related.RelatedPostsLoading
 import com.theoriacodex.app.trails.TrailPage
 import com.theoriacodex.app.trails.TrailPager
 import com.theoriacodex.app.ui.navigation.TrailRequest
@@ -39,9 +40,10 @@ class TrailSpecsTest {
 
     private class Sources(val creatorPager: TrailPager?, val similarPager: TrailPager?, val tagPager: TrailPager) : TrailSources {
         var taggedQuery: Query? = null
+        val similarMedia = mutableListOf<MediaFilter>()
         override fun tag(query: Query) = tagPager.also { taggedQuery = query }
         override fun creator(creator: CreatorProfile) = creatorPager
-        override fun similar(seed: Post) = similarPager
+        override fun similar(seed: Post, media: MediaFilter) = similarPager.also { similarMedia += media }
     }
 
     @Test
@@ -66,7 +68,7 @@ class TrailSpecsTest {
 
     @Test
     fun `a tag from a Unified level searches everywhere with that level's sort, else only the post's source`() {
-        val unified = Query(QueryMode.Unified, listOf("cat"), emptyList(), SortMode.POPULAR, null, null)
+        val unified = Query(QueryMode.Unified, listOf("cat"), emptyList(), SortMode.POPULAR, null)
 
         val everywhere = trailTagQuery("dog", SourceKey.DANBOORU, unified)
         assertEquals(QueryMode.Unified to SortMode.POPULAR, everywhere.mode to everywhere.sort)
@@ -79,7 +81,7 @@ class TrailSpecsTest {
     @Test
     fun `a tag trail keeps its level's media, dates and same-place exclusions`() {
         val dates = DateRange.Between(1L, 2L)
-        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("cat"), listOf("comic", "dog"), SortMode.TOP, dates, null)
+        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("cat"), listOf("comic", "dog"), SortMode.TOP, dates)
             .copy(media = MediaFilter.ANIMATED)
 
         val fork = trailTagQuery("dog", SourceKey.DANBOORU, level)
@@ -94,7 +96,7 @@ class TrailSpecsTest {
 
     @Test
     fun `a single-source tag trail drops exclusions its source has no room for`() {
-        val level = Query(QueryMode.Source(SourceKey.DANBOORU), emptyList(), listOf("comic"), SortMode.TOP, null, null)
+        val level = Query(QueryMode.Source(SourceKey.DANBOORU), emptyList(), listOf("comic"), SortMode.TOP, null)
 
         val fork = trailTagQuery("dog", SourceKey.DANBOORU, level, termLimit = SearchTermLimit(maxTerms = 2, rankedSortUsesTerm = true))
 
@@ -103,7 +105,7 @@ class TrailSpecsTest {
 
     @Test
     fun `a tag the level already searches is not added twice, and forking again narrows again`() {
-        val level = Query(QueryMode.Unified, listOf("cat", "dog"), emptyList(), SortMode.NEWEST, null, null)
+        val level = Query(QueryMode.Unified, listOf("cat", "dog"), emptyList(), SortMode.NEWEST, null)
 
         assertEquals(listOf("dog", "cat"), trailTagQuery("DOG", SourceKey.DANBOORU, level).includeTags.map(String::lowercase))
 
@@ -115,7 +117,7 @@ class TrailSpecsTest {
     @Test
     fun `a typed term of the same name is another constraint, so the trail keeps it`() {
         val artist = SearchTerm("foo", SearchFacet.ARTIST)
-        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("foo"), emptyList(), SortMode.NEWEST, null, null)
+        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("foo"), emptyList(), SortMode.NEWEST, null)
             .withIncludeTermGroups(listOf(SearchTermGroup.single(artist)))
             .copy(excludeTerms = listOf(SearchTerm("foo", SearchFacet.CHARACTER)))
 
@@ -127,7 +129,7 @@ class TrailSpecsTest {
 
     @Test
     fun `a narrowed trail over a limit keeps the tag, then the level's tags in order, then exclusions`() {
-        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("cat", "dog"), listOf("comic"), SortMode.NEWEST, null, null)
+        val level = Query(QueryMode.Source(SourceKey.DANBOORU), listOf("cat", "dog"), listOf("comic"), SortMode.NEWEST, null)
 
         val two = trailTagQuery("blush", SourceKey.DANBOORU, level, termLimit = SearchTermLimit(maxTerms = 2))
         assertEquals(listOf("blush", "cat") to emptyList<String>(), two.includeTags to two.excludeTags)
@@ -184,9 +186,23 @@ class TrailSpecsTest {
     fun `a Similar trail is one page without its seed, only where the source answers it`() = runTest {
         val loader = related(setOf(SourceKey.PIXIV)) { listOf(seed, post("b")) }
 
-        val page = similarTrailPager(loader, seed)!!.next()
+        val page = similarTrailPager(loader, seed, MediaFilter.ANY)!!.next()
         assertEquals(listOf("b"), page.posts.map { it.id.sourcePostId })
         assertFalse(page.canLoadMore)
-        assertTrue(similarTrailPager(related(), seed) == null)
+        assertTrue(similarTrailPager(related(), seed, MediaFilter.ANY) == null)
+    }
+
+    @Test
+    fun `Similar from a feed showing only animated posts searches animated posts (ADR 0344)`() = runTest {
+        val sources = Sources(null, creatorPager, tagPager)
+        trailSpec(TrailRequest.Similar(seed), sources)
+        trailSpec(TrailRequest.Similar(seed), sources, SearchVisibilityFilters(animatedOnly = true))
+        assertEquals(listOf(MediaFilter.ANY, MediaFilter.ANIMATED), sources.similarMedia)
+
+        val animated = related(setOf(SourceKey.PIXIV)) { listOf(post("clip")) }
+        val loader = object : RelatedPostsLoading by related(setOf(SourceKey.PIXIV)) {
+            override fun within(media: MediaFilter) = if (media == MediaFilter.ANIMATED) animated else this
+        }
+        assertEquals(listOf("clip"), similarTrailPager(loader, seed, MediaFilter.ANIMATED)!!.next().posts.map { it.id.sourcePostId })
     }
 }

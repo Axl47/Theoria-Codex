@@ -101,6 +101,19 @@ class ProfileBackupServiceTest {
         assertEquals(statistics.watchedTagFloors, codec.decode(codec.encode(plain.copy(statistics = statistics))).statistics?.watchedTagFloors)
     }
 
+    @Test fun `a follow's baseline posts survive a backup without raising its version, and an older backup restores none (ADR 0019, 0024)`() {
+        val plain = backup()
+        val follow = plain.settings.followedCreators.single()
+            .copy(marks = NewPostMarks(listOf("1", "2"), listOf("3", "2", "1"), baselinePostIds = listOf("1")))
+        val written = plain.copy(settings = plain.settings.copy(followedCreators = listOf(follow)))
+
+        val restored = codec.decode(codec.encode(written)).settings.followedCreators.single()
+        assertEquals(listOf("1"), restored.marks.baselinePostIds)
+        assertEquals(follow.marks, restored.marks)
+        assertEquals(encodedTree(plain)["version"], encodedTree(written)["version"])
+        assertEquals(emptyList<String>(), codec.decode(codec.encode(plain)).settings.followedCreators.single().marks.baselinePostIds)
+    }
+
     @Test fun `a chapter's place inside its page is backed up with its page without raising the version (ADR 0024, 0192)`() {
         val id = SeriesId(SourceKey.parseOrThrow("custom_mihon_7"), "/title/1")
         val inside = StoredSeriesEntry(SeriesEntry("/chapter/2", "Ch.2"), sourceOrder = 0, firstSeenAtEpochMs = 6L, position = 3, length = 20, pageFraction = PageFraction(3, 0.4f))
@@ -235,7 +248,6 @@ class ProfileBackupServiceTest {
         assertEquals(1, result.collectionsAdded)
         assertEquals(existing.activeProfileId, settings.activeProfileId)
         assertEquals(existing.cache, settings.cache)
-        assertEquals(existing.codexLibrarySort, settings.codexLibrarySort)
         assertEquals(existing.recommendationProfiles, settings.recommendationProfiles)
         val imported = harness.store.library
         assertEquals("legacy-codex", imported.codices.single().codexId)
@@ -300,18 +312,6 @@ class ProfileBackupServiceTest {
         assertEquals(1L, first.watchedByTag[StatisticsTagKey(SourceKey.PIXIV, "cat")])
         restoring.restore(exported)
         assertEquals(first, target.observeLifetime(DEFAULT_MAIN_PROFILE_ID).first())
-    }
-
-    @Test fun `global preferences are restored only when explicitly requested (ADR 0025)`() = runTest {
-        val harness = harness()
-        harness.service.restore(codec.encode(backup()), applyPreferences = true)
-        val settings = harness.settings.observeSettings().first()
-        assertTrue(settings.cache.cacheFullImageOnSave)
-        assertTrue(settings.oldSearchBar)
-        assertEquals(SeriesUpdateInterval.HOURS_6, settings.seriesUpdateInterval)
-        assertTrue(settings.checkUpdatesOnWifiOnly)
-        assertEquals(CodexLibrarySort.NEWEST, settings.codexLibrarySort)
-        assertEquals("profile-main", settings.activeProfileId)
     }
 
     @Test fun `canonical booru post links survive while arbitrary credential queries do not (ADR 0023)`() {
@@ -555,7 +555,7 @@ class ProfileBackupServiceTest {
             byteArrayOf(0xc3.toByte(), 0x28),
             "{}".toByteArray(),
             ("[".repeat(65) + "]".repeat(65)).toByteArray(),
-            codec.encode(backup()).toString(Charsets.UTF_8).replace("\"version\":2", "\"version\":10").toByteArray(),
+            codec.encode(backup()).toString(Charsets.UTF_8).replace("\"version\":2", "\"version\":11").toByteArray(),
             codec.encode(backup()).toString(Charsets.UTF_8).replace("\"PIXIV\"", "\"UNKNOWN\"").toByteArray(),
         )
         invalid.forEach { assertTrue(runCatching { codec.decode(it) }.isFailure) }
@@ -658,6 +658,7 @@ internal fun backup(): ProfileBackup {
         oldSearchBar = true,
         seriesUpdateInterval = SeriesUpdateInterval.HOURS_6,
         checkUpdatesOnWifiOnly = true,
+        seriesDeleteAfterReading = true,
         codexLibrarySort = CodexLibrarySort.NEWEST,
         cache = CacheSettings(cacheFullImageOnSave = true),
         favoriteTagsByProfile = mapOf("profile-main" to listOf(FavoriteTagEntry(SourceKey.PIXIV, "cat"))),
@@ -677,7 +678,7 @@ internal fun backup(): ProfileBackup {
 private fun forYouPin(id: String, tags: Map<SourceKey, List<String>>) = SavedSearchEntry(
     id, id,
     RecentSearchEntry(
-        Query(QueryMode.Unified, tags.values.flatten().filter(String::isNotBlank), emptyList(), SortMode.TOP, null, null),
+        Query(QueryMode.Unified, tags.values.flatten().filter(String::isNotBlank), emptyList(), SortMode.TOP, null),
         "for_you:$id", 5L, kind = RecentSearchKind.UNIFIED, sources = tags.keys.toList(), sourceTags = tags,
     ),
     5L,
@@ -685,7 +686,7 @@ private fun forYouPin(id: String, tags: Map<SourceKey, List<String>>) = SavedSea
 
 private fun search(): RecentSearchEntry {
     val terms = listOf(SearchTerm("cat"), SearchTerm("dog"))
-    val query = Query(QueryMode.Source(SourceKey.PIXIV), terms, emptyList(), SortMode.NEWEST, null, null,
+    val query = Query(QueryMode.Source(SourceKey.PIXIV), terms, emptyList(), SortMode.NEWEST, null,
         listOf(SearchTermGroup(terms)))
     return RecentSearchEntry(query, "search", 5L)
 }

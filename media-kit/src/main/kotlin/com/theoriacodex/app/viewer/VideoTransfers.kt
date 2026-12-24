@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.viewer.state.ViewerPrefetchOutcome
 import com.theoriacodex.app.viewer.state.ViewerPrefetchResult
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.standingDownWhileHeld
 import java.io.InterruptedIOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -16,14 +17,23 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Request
 
 internal val VideoPlaybackRequest.transferKey get() = videoCacheKey(location, headers)
 
 private fun VideoPlaybackRequest.frozen() = copy(headers = headers.toMap())
 
-internal enum class VideoDemand(val warmOnly: Boolean = false) {
-    VISIBLE, LOOKAHEAD, NEXT_ROW_WARM(warmOnly = true), PRESS(warmOnly = true), VIEWER, VIEWER_WARM(warmOnly = true)
+internal enum class VideoDemand(val warmOnly: Boolean = false, val standsDownWhileHeld: Boolean = true) {
+    VISIBLE(standsDownWhileHeld = false),
+    LOOKAHEAD,
+    NEXT_ROW_WARM(warmOnly = true),
+    PRESS(warmOnly = true, standsDownWhileHeld = false),
+    VIEWER,
+    VIEWER_WARM(warmOnly = true),
 }
+
+internal fun Request.Builder.standingDownFor(transfer: VideoTransfers.Transfer?): Request.Builder =
+    apply { if (transfer?.reason?.standsDownWhileHeld == true) standingDownWhileHeld() }
 
 class FeedVideoWindow internal constructor(private val transfers: VideoTransfers) {
     internal var visible: List<VideoPlaybackRequest>? = null
@@ -61,6 +71,7 @@ internal class VideoTransfers(
     val window = MutableStateFlow(Window(emptyList(), false))
     private var targets = emptyList<Pair<String, VideoPlaybackRequest>>()
     private var covered = false
+    private var networkBlocked = false
     private var viewerPlaying = false
     private var generation = Any()
     private val drains = MutableStateFlow(0)
@@ -69,13 +80,15 @@ internal class VideoTransfers(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var previous: Boolean? = null
             changes.collect { blocked ->
-                previous?.let { networkChanged(it, blocked) }
+                networkChanged(previous, blocked)
                 previous = blocked
             }
         }
     }
 
-    @Synchronized private fun networkChanged(wasBlocked: Boolean, blocked: Boolean) {
+    @Synchronized private fun networkChanged(wasBlocked: Boolean?, blocked: Boolean) {
+        networkBlocked = blocked
+        if (wasBlocked == null) return publishWindow()
         val interrupted = targets.filter { (key, _) -> wasBlocked || entries[key]?.speculative?.reason == VideoDemand.VISIBLE }
         generation = Any()
         reconcile(blocked = true)
@@ -190,8 +203,9 @@ internal class VideoTransfers(
             if ((entries[request.transferKey]?.readers ?: 0) > 0) return true
             reserve(request, VideoDemand.LOOKAHEAD, FEED_VIDEO_PREFETCH_BYTES) ?: return false
         }
-        val outcome = work.awaitResult(VideoDemand.LOOKAHEAD).outcome
-        return outcome == ViewerPrefetchOutcome.WARMED || outcome == ViewerPrefetchOutcome.SKIPPED && request.usesSharedCache()
+        val result = work.awaitResult(VideoDemand.LOOKAHEAD)
+        return result.outcome == ViewerPrefetchOutcome.WARMED && result.complete ||
+            result.outcome == ViewerPrefetchOutcome.SKIPPED && request.usesSharedCache()
     }
 
     suspend fun fetch(request: VideoPlaybackRequest, reason: VideoDemand, bytes: Long, waitForWriters: Boolean = false): ViewerPrefetchResult {
@@ -369,7 +383,7 @@ internal class VideoTransfers(
 
     private fun publishWindow(blocked: Boolean = false) {
         val requests = current?.adjacent.orEmpty()
-        val enabled = feedOpen && !blocked
+        val enabled = feedOpen && !blocked && !networkBlocked
         if (window.value.enabled != enabled || window.value.requests != requests) window.value = Window(requests, enabled)
     }
 

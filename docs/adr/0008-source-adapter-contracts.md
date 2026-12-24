@@ -14,7 +14,7 @@ Sources differ in what they can answer: some have an MD5 search term, some expos
 - `FileHashLookupSourceAdapter` is implemented only by families with an `md5:` search (Danbooru and Gelbooru families, custom sites included).
 - `CommentsSourceAdapter.nativeCommentAnchor` returns the site's own comment fragment so shared links also jump in a browser; null falls back to Theoria's fragment.
 - `MediaRecoverySourceAdapter` receives the original post and the failed media reference, so provider URL rules stay in the source.
-- `fetchTagCountsIncrementally` publishes completed batches before returning so callers keep them if later work times out; `onCounts` may run on any thread but never concurrently with itself.
+- `fetchTagCountsIncrementally`, and `TypedTagCountLookupSourceAdapter.fetchTagCountsWithKinds`, publish completed batches before returning so callers keep them if later work times out; `onCounts` may run on any thread but never concurrently with itself.
 - `SourceCapabilities.requiresExactTags`: the provider matches only tags spelled as it lists them, so Search adds a typed tag only after autocomplete or history confirms it, and Unified looks up the provider's spelling first.
 - `SourceCapabilities.animatedTerm`: the term is added as one more required tag; `overLimit` replaces it when the term limit is full and costs no term (Danbooru's `filetype:`). The phone-side animated filter runs either way.
 
@@ -40,4 +40,5 @@ New sources opt into capabilities without touching shared code. Callers must han
 - `feed-kit/src/test/kotlin/com/theoriacodex/app/search/UnifiedQueryPreparationTest.kt`: `Unified looks up the provider's spelling of a typed tag before searching (ADR 0008)`
 - `core-domain/src/test/kotlin/com/theoriacodex/domain/query/MediaTermsTest.kt`: `an animated search gains the source's term while it fits the limit (ADR 0008)`, `a full term limit falls back to the no-cost term (ADR 0008)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/search/SearchVisibilityFiltersTest.kt`: `animated-only hides stills on the phone in every mode but an nhentai search (ADR 0008, 0080)`
-- Left to prose: `accountDetails` is checked only where it asks the site, since it may answer null from the creator profile alone; `onCounts` never overlapping itself holds by construction (one sequential loop calls a non-suspend callback), and a test could catch a parallel rewrite only flakily.
+- Left to prose: `accountDetails` is checked only where it asks the site, since it may answer null from the creator profile alone; `onCounts` never overlapping itself holds by construction (nhentai counts in one sequential loop, `autocompleteTagCounts` publishes under a `Mutex`), and a test could catch a parallel rewrite only flakily.
+- `core-sources/src/test/kotlin/com/theoriacodex/sources/common/AutocompleteTagCountsTest.kt`: `counts found before a slow tag runs out of time are kept (ADR 0008)`

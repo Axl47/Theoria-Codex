@@ -9,6 +9,8 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
 import com.theoriacodex.domain.orchestration.SourceRunStatus
 import com.theoriacodex.domain.orchestration.UnifiedSearchResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 internal class MixLane(val lane: ForYouLane, label: String = lane.label) {
     val origin = DeckOrigin.Lane(lane.id, label)
@@ -31,6 +33,8 @@ internal class MixLane(val lane: ForYouLane, label: String = lane.label) {
 
     var vets = 0
         private set
+
+    val settled: Boolean get() = opened && (buffer.isNotEmpty() || unvetted.isEmpty())
 
     val failed: Boolean get() = status?.state == SourceRunState.FAILED
     val canPage: Boolean get() = cursor != null && !failed && !loading
@@ -83,6 +87,8 @@ internal class MixLane(val lane: ForYouLane, label: String = lane.label) {
 
     val waiting: Int get() = buffer.size + unvetted.size
 
+    val spent: Boolean get() = waiting == 0 && cursor == null && !failed && !loading
+
     private companion object {
         const val EMPTY_PAGE_LIMIT = 3
     }
@@ -105,9 +111,13 @@ internal class ForYouMix(
 
     val origins = mutableMapOf<PostId, DeckOrigin>()
 
+    var replan = Replan.Idle
+
     private var short: Int? = null
 
     val wanted: Boolean get() = short != 0
+
+    val dry: Boolean get() = steering.pending.isEmpty() && lanes.all(MixLane::spent)
 
     fun owed(whole: Int): Int = short ?: whole
     private val dealt = leading.mapTo(mutableSetOf(), Post::id)
@@ -115,7 +125,22 @@ internal class ForYouMix(
 
     fun freshFirst(): List<Post> = released.drop(leadCount) + released.take(leadCount)
 
-    val ready: Boolean get() = lanes.any { it.opened } && (released.isNotEmpty() || lanes.none { it.lane.codexId != null && !it.opened })
+    private var holds = true
+
+    private val holding: Boolean get() = holds && released.isEmpty() && lanes.any(::holdsBack)
+
+    private fun holdsBack(lane: MixLane) = lane.lane.codexId != null && !lane.settled
+
+    var openingSorts: Job? = null
+
+    suspend fun awaitSortLimit() {
+        val opening = openingSorts?.takeIf { released.isEmpty() } ?: return delay(TASTE_BOUND_MS)
+        opening.join()
+    }
+
+    fun stopHolding(): Boolean = holding.also { holds = false }
+
+    val ready: Boolean get() = lanes.any { it.opened } && !holding
 
     val opening: Boolean get() = lanes.any { !it.opened }
 
@@ -125,7 +150,10 @@ internal class ForYouMix(
         seen(post.id) || post.id in dealt || copiesOf(post).any { seen(it) || it in dealt }
 
     fun deal(size: Int, seen: (PostId) -> Boolean) {
-        if (!ready) return
+        if (!ready) {
+            short = null
+            return
+        }
         val batch = nextBatch(
             lanes.map { DeckLane(it.origin, it.buffer) }, steering, { seen(it) || it in dealt }, size,
             baseWeight = { baseWeights[it] ?: 1.0 }, copiesOf = copiesOf,
@@ -146,21 +174,22 @@ internal class ForYouMix(
         val shown = all.filterNot { hidden(it.lane) }
         if (shown == lanes) return
         lanes = shown
+        if (shown.isEmpty()) short = null
         steering = steering.keeping(shown.mapTo(mutableSetOf()) { it.origin.laneId })
     }
 
-    fun addLanes(plan: List<ForYouLane>): Boolean {
+    fun addLanes(plan: List<ForYouLane>, off: (ForYouLane) -> Boolean): Boolean {
         val known = all.mapTo(mutableSetOf()) { it.lane.id }
         val fresh = plan.filter { known.add(it.id) }
         val every = all.map(MixLane::lane) + fresh
-        val added = fresh.map { lane -> MixLane(lane, lane.labelAmong(every)) }
-        all = all + added
-        lanes = lanes + added
-        return added.isNotEmpty()
+        all = all + fresh.map { lane -> MixLane(lane, lane.labelAmong(every)) }
+        val before = lanes
+        hideLanes(off)
+        return fresh.isNotEmpty() || lanes != before
     }
 
     fun keepWaiting(shown: (Post) -> Boolean) {
-        lanes.forEach { it.keep(shown) }
+        all.forEach { it.keep(shown) }
         steering = steering.copy(pending = steering.pending.filter { shown(it.post) })
     }
 
@@ -168,7 +197,7 @@ internal class ForYouMix(
 
     fun nextToVet(lookAhead: Int): Pair<MixLane, Post>? =
         lanes.filter { it.unvetted.isNotEmpty() && (wanted || it.buffer.size < lookAhead) }
-            .minWithOrNull(compareBy({ it.buffer.size }, { it.vets }))?.let { it to it.unvetted.first() }
+            .minWithOrNull(compareBy({ !(holding && holdsBack(it)) }, { it.buffer.size }, { it.vets }))?.let { it to it.unvetted.first() }
 
     fun revet(needLook: (Post) -> Boolean) = all.forEach { it.revet(needLook) }
 
@@ -178,13 +207,14 @@ internal class ForYouMix(
 
     fun snapshot(): TriageFeedSnapshot {
         val loading = lanes.any { it.loading }
+        val stranded = if (dry) replan else Replan.Idle
         val buffered = steering.pending.isNotEmpty() || lanes.any { it.buffer.isNotEmpty() }
         val vetting = lanes.any { it.unvetted.isNotEmpty() }
         return TriageFeedSnapshot(
             posts = released,
-            canLoadMore = buffered || vetting || lanes.any { it.cursor != null },
-            loadingMore = if (ready) wanted && (loading || vetting) else lanes.any { !it.opened },
-            pageFailed = ready && wanted && !loading && !buffered && !vetting && lanes.any { it.failed },
+            canLoadMore = buffered || vetting || lanes.any { it.cursor != null } || stranded != Replan.Idle,
+            loadingMore = stranded == Replan.Planning || if (ready) wanted && (loading || vetting) else holding || lanes.any { !it.opened },
+            pageFailed = stranded == Replan.Failed || ready && wanted && !loading && !buffered && !vetting && lanes.any { it.failed },
         )
     }
 
@@ -192,6 +222,8 @@ internal class ForYouMix(
         const val LOW_WATER = 6
     }
 }
+
+internal enum class Replan { Idle, Planning, Failed }
 
 private fun ForYouLane.labelAmong(lanes: List<ForYouLane>): String {
     val twins = lanes.filter { it.label == label }

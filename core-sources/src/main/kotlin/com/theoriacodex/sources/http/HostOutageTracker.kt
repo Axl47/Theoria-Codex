@@ -5,6 +5,7 @@ import java.net.URI
 import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
 
 enum class HostOutageKind(val userMessage: String) {
     MAINTENANCE("Down for maintenance. Try again later."),
@@ -23,7 +25,15 @@ enum class HostOutageKind(val userMessage: String) {
     RATE_LIMITED("Too many requests. Try again later."),
 }
 
-data class HostOutage(val kind: HostOutageKind, val untilEpochMs: Long, val refused: RefusedRequest? = null)
+data class HostOutage(
+    val kind: HostOutageKind,
+    val untilEpochMs: Long,
+    val refused: RefusedRequest? = null,
+    val coversSubdomains: Boolean = true,
+)
+
+@Serializable
+data class RateLimit(val untilEpochMs: Long, val coversSubdomains: Boolean)
 
 data class RefusedRequest(val url: String, val userAgent: String)
 
@@ -33,6 +43,7 @@ class HostOutageTracker(
     private val clock: () -> Long = System::currentTimeMillis,
     private val isOnline: () -> Boolean = { true },
     private val outageMs: Long = DEFAULT_OUTAGE_MS,
+    private val ownsSite: (host: String) -> Boolean = { true },
 ) {
     private val state = MutableStateFlow<Map<String, HostOutage>>(emptyMap())
 
@@ -52,56 +63,86 @@ class HostOutageTracker(
 
     fun ensureAvailable(url: String) {
         val host = hostKey(url) ?: return
-        rateLimitingSite(host)?.let { throw HostUnavailableException(it, HostOutageKind.RATE_LIMITED) }
+        refuseIfRateLimited(host)
         val outage = state.value[host] ?: return
         if (outage.untilEpochMs > clock()) throw HostUnavailableException(host, outage.kind)
         clear(host)
     }
 
-    fun isRateLimited(url: String): Boolean = hostKey(url)?.let(::rateLimitingSite) != null
+    fun ensureNotRateLimited(url: String) {
+        hostKey(url)?.let(::refuseIfRateLimited)
+    }
 
-    fun isSiteRateLimited(url: String): Boolean {
-        val site = hostKey(url) ?: return false
+    private fun refuseIfRateLimited(host: String) {
+        if (rateLimitedUntil(host) != null) throw HostUnavailableException(host, HostOutageKind.RATE_LIMITED)
+    }
+
+    fun isRateLimited(url: String): Boolean = hostKey(url)?.let(::rateLimitedUntil) != null
+
+    fun isSiteRateLimited(url: String): Boolean = siteRateLimits(url).isNotEmpty()
+
+    fun siteRateLimits(url: String): Set<String> {
+        val site = hostKey(url) ?: return emptySet()
         val now = clock()
-        return state.value.any { (host, outage) ->
-            outage.isActiveRateLimit(now) && (hostBelongsToSite(host, site) || hostBelongsToSite(site, host))
-        }
+        return state.value.filter { (host, outage) ->
+            outage.isActiveRateLimit(now) && (hostBelongsToSite(host, site) || outage.covers(host, site))
+        }.keys
     }
 
     fun holdsOffChallengePass(url: String): Boolean = isChallenged(url) || isRateLimited(url)
 
-    private fun rateLimitingSite(host: String): String? {
-        val now = clock()
-        return state.value.entries.firstOrNull { (site, outage) ->
-            outage.kind == HostOutageKind.RATE_LIMITED && outage.untilEpochMs > now && hostBelongsToSite(host, site)
-        }?.key
+    suspend fun awaitRateLimitLifted(host: String, whileHeld: () -> Unit = {}) {
+        while (true) {
+            val until = rateLimitedUntil(host) ?: return
+            whileHeld()
+            delay(minOf(until - clock(), LIFT_CHECK_MS))
+        }
     }
+
+    private fun rateLimitedUntil(host: String): Long? {
+        val now = clock()
+        var until: Long? = null
+        for ((site, outage) in state.value) {
+            if (outage.isActiveRateLimit(now) && outage.covers(site, host)) until = maxOf(until ?: 0L, outage.untilEpochMs)
+        }
+        return until
+    }
+
+    private fun HostOutage.covers(held: String, host: String): Boolean =
+        hostBelongsToSite(host, held) && (coversSubdomains || normalizeHost(host) == held)
 
     fun recordResponse(url: String, statusCode: Int, headers: Map<String, List<String>>): HostOutageKind? =
         outageKindOf(statusCode, headers)?.also { kind ->
-            val holdMs = if (kind != HostOutageKind.RATE_LIMITED) outageMs else {
-                maxOf(outageMs, headers.retryAfterMs(clock())?.coerceAtMost(longestRateLimitMs) ?: 0L)
+            if (kind != HostOutageKind.RATE_LIMITED) return@also record(url, kind)
+            val owned = hostKey(url)?.let(ownsSite) != false
+            val retryAfterMs = headers.retryAfterMs(clock())?.coerceIn(0L, longestRateLimitMs)
+            val holdMs = when {
+                retryAfterMs == null || retryAfterMs == 0L -> outageMs
+                owned -> retryAfterMs
+                else -> maxOf(outageMs, retryAfterMs)
             }
-            record(url, kind, holdMs = holdMs)
+            record(url, kind, holdMs = holdMs, coversSubdomains = owned)
         }
 
-    fun rateLimits(): Map<String, Long> {
+    fun rateLimits(): Map<String, RateLimit> {
         val now = clock()
-        return state.value.filterValues { it.isActiveRateLimit(now) }.mapValues { it.value.untilEpochMs }
+        return state.value.filterValues { it.isActiveRateLimit(now) }.mapValues { (_, limit) -> RateLimit(limit.untilEpochMs, limit.coversSubdomains) }
     }
 
-    fun restoreRateLimits(stored: Map<String, Long>) {
+    fun restoreRateLimits(stored: Map<String, RateLimit>) {
         val now = clock()
         val latest = now + longestRateLimitMs
-        val holds = stored.mapNotNull { (host, until) ->
-            hostKey("https://$host/")?.takeIf { it == host && until > now }?.let { it to minOf(until, latest) }
-        }
+        val holds = stored.filter { (host, hold) -> hostKey("https://$host/") == host && hold.untilEpochMs > now }
         if (holds.isEmpty()) return
-        workingHosts.update { working -> working - holds.mapTo(HashSet()) { it.first } }
+        workingHosts.update { it - holds.keys }
         state.update { recorded ->
-            holds.fold(recorded) { merged, (host, until) ->
-                val limit = merged[host]?.takeIf { it.isActiveRateLimit(now) }
-                merged + (host to HostOutage(HostOutageKind.RATE_LIMITED, maxOf(until, limit?.untilEpochMs ?: until)))
+            recorded + holds.mapValues { (host, hold) ->
+                val limit = recorded[host]?.takeIf { it.isActiveRateLimit(now) }
+                HostOutage(
+                    HostOutageKind.RATE_LIMITED,
+                    untilEpochMs = maxOf(minOf(hold.untilEpochMs, latest), limit?.untilEpochMs ?: 0L),
+                    coversSubdomains = hold.coversSubdomains && limit?.coversSubdomains != false,
+                )
             }
         }
     }
@@ -124,15 +165,16 @@ class HostOutageTracker(
         return true
     }
 
-    fun record(url: String, kind: HostOutageKind, refused: RefusedRequest? = null, holdMs: Long = outageMs) {
+    fun record(url: String, kind: HostOutageKind, refused: RefusedRequest? = null, holdMs: Long = outageMs, coversSubdomains: Boolean = true) {
         val host = hostKey(url) ?: return
         workingHosts.update { it - host }
         val now = clock()
         state.update { recorded ->
             val limit = recorded[host]?.takeIf { it.isActiveRateLimit(now) }
             when {
-                limit == null -> recorded + (host to HostOutage(kind, now + holdMs, refused))
-                kind == HostOutageKind.RATE_LIMITED -> recorded + (host to limit.copy(untilEpochMs = maxOf(limit.untilEpochMs, now + holdMs)))
+                limit == null -> recorded + (host to HostOutage(kind, now + holdMs, refused, coversSubdomains))
+                kind == HostOutageKind.RATE_LIMITED ->
+                    recorded + (host to limit.copy(untilEpochMs = maxOf(limit.untilEpochMs, now + holdMs), coversSubdomains = coversSubdomains))
                 else -> recorded
             }
         }
@@ -178,6 +220,10 @@ class HostOutageTracker(
         passed.tryEmit(key)
     }
 
+    fun lift(host: String, held: HostOutage) {
+        state.update { recorded -> if (recorded[host] == held) recorded - host else recorded }
+    }
+
     fun clear(host: String) {
         val key = normalizeHost(host)
         val now = clock()
@@ -191,6 +237,7 @@ class HostOutageTracker(
         const val DEFAULT_OUTAGE_MS = 10 * 60 * 1000L
         private const val MAX_RATE_LIMIT_MS = 60 * 60 * 1000L
         private const val DNS_MISS_MIN_GAP_MS = 5_000L
+        private const val LIFT_CHECK_MS = 5_000L
         private const val DNS_MISS_WINDOW_MS = 2 * 60 * 1000L
         private const val PASS_BUFFER = 16
 

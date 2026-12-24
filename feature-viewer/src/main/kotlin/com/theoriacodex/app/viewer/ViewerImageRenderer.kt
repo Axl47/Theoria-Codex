@@ -42,10 +42,12 @@ import com.theoriacodex.app.media.viewerMediaDeliveryPlan
 import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
+import com.theoriacodex.app.viewer.state.ViewerPageShape
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import kotlin.math.roundToInt
 
 internal class ViewerImageSession {
     val loadedLocations = mutableSetOf<String>()
@@ -67,10 +69,11 @@ internal fun ViewerImageRenderer(
     events: ViewerRendererEvents,
     imageSession: ViewerImageSession,
     onImageRecovery: ((Post, ImageRef) -> Unit)?,
-    onPainted: ((Size) -> Unit)? = null,
+    onPainted: ((Size, SuccessResult) -> Unit)? = null,
     onDecodedMotion: (Boolean?) -> Unit = {},
     spinnerModifier: Modifier = Modifier,
     fillWidth: Boolean = false,
+    description: String = post.title ?: post.id.sourcePostId,
 ) {
     val context = LocalContext.current
     val pageWidthPx = if (fillWidth) LocalWindowInfo.current.containerSize.width else null
@@ -87,17 +90,18 @@ internal fun ViewerImageRenderer(
         }
     }
     ViewerImageUpgrade(candidates, state, post.id.source, imageSession, pageWidthPx)
-    val onReady = { state.ready(location, imageSession, events) }
+    val previewFallback = candidate?.previewFallback == true
+    val onReady = rememberReadyReport(state, generation, location) { state.ready(location, imageSession, events, previewFallback) }
     val onError = { error: Throwable -> state.failed(error, post, key, candidate, candidates.size, imageSession, onImageRecovery, events) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!state.visible) ViewerLoadingPreview(post, media, mediaModifier)
         key(generation) {
             when {
                 animated && location != null -> {
-                    val decoded = rememberDecodedMotion(key, onDecodedMotion)
+                    val decoded = rememberDecodedMotion(key, events, onDecodedMotion)
                     ViewerAnimatedWebPPlayer(
                         sourceKey = post.id.source, location = location,
-                        contentDescription = post.title ?: post.id.sourcePostId,
+                        contentDescription = description,
                         modifier = Modifier.fillMaxSize(), mediaModifier = mediaModifier,
                         controls = controls, events = events,
                         onLoading = { state.loading = true }, onError = onError,
@@ -106,15 +110,15 @@ internal fun ViewerImageRenderer(
                     )
                 }
                 model != null -> {
-                    val decoded = rememberDecodedMotion(key, onDecodedMotion)
+                    val decoded = rememberDecodedMotion(key, events, onDecodedMotion)
                     AsyncImage(
-                        model = model, contentDescription = post.title ?: post.id.sourcePostId,
-                        modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = ContentScale.Fit,
+                        model = model, contentDescription = description,
+                        modifier = Modifier.fillMaxSize().then(mediaModifier), contentScale = pageScale(fillWidth, previewFallback),
                         onLoading = { state.loading = true },
                         onSuccess = {
                             painted.value = it.result.memoryCacheKey
                             decoded(it.result.drawable)
-                            onPainted?.invoke(it.painter.intrinsicSize)
+                            onPainted.takeUnless { previewFallback }?.invoke(it.painter.intrinsicSize, it.result)
                             onReady()
                         },
                         onError = { onError(it.result.throwable) },
@@ -131,15 +135,39 @@ internal fun ViewerImageRenderer(
     }
 }
 
+private fun pageScale(fillWidth: Boolean, previewFallback: Boolean) =
+    if (fillWidth && !previewFallback) ContentScale.FillBounds else ContentScale.Fit
+
 @Composable
-private fun rememberDecodedMotion(key: ViewerMediaKey, onDecodedMotion: (Boolean?) -> Unit): (Drawable) -> Unit {
+private fun rememberReadyReport(state: ViewerImageState, generation: Long, location: String?, onReady: () -> Unit): () -> Unit {
+    var painted by remember(generation) { mutableStateOf<String?>(null) }
+    val report = {
+        painted = location
+        onReady()
+    }
+    LaunchedEffect(state) { if (!state.visible && location != null && location == painted) report() }
+    return report
+}
+
+@Composable
+private fun rememberDecodedMotion(
+    key: ViewerMediaKey, events: ViewerRendererEvents, onDecodedMotion: (Boolean?) -> Unit,
+): (Drawable) -> Unit {
     var moves by remember(key.toString()) { mutableStateOf<Boolean?>(null) }
     val report by rememberUpdatedState(onDecodedMotion)
     DisposableEffect(moves) {
         report(moves)
         onDispose { report(null) }
     }
-    return { moves = it is Animatable }
+    return {
+        moves = it is Animatable
+        it.pageShape()?.let { shape -> events.onDecodedShape(shape.aspectRatio, shape.moves) }
+    }
+}
+
+internal fun Drawable.pageShape(): ViewerPageShape? {
+    if (intrinsicWidth <= 0 || intrinsicHeight <= 0) return null
+    return ViewerPageShape((intrinsicWidth * 1000f / intrinsicHeight).roundToInt().coerceAtLeast(1) / 1000f, this is Animatable)
 }
 
 private class ViewerImageState {
@@ -147,11 +175,11 @@ private class ViewerImageState {
     var loading by mutableStateOf(false)
     var visible by mutableStateOf(false)
 
-    fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents) {
+    fun ready(location: String?, session: ViewerImageSession, events: ViewerRendererEvents, previewFallback: Boolean) {
         loading = false
         visible = true
         location?.let { session.loadedLocations += it }
-        events.onReady()
+        if (previewFallback) events.onPreviewFallbackReady() else events.onReady()
     }
 
     fun failed(

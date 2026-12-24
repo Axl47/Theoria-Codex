@@ -26,12 +26,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -111,6 +117,19 @@ class RoomLibrarySnapshotTest {
         repository.addItems(codex("more"), listOf(repositoryTestPost("p1")))
         watcher.settle("second codex")
         assertSame(after.getValue("p1"), watcher.posts().getValue("p1"))
+        watcher.stop()
+    }
+
+    @Test
+    fun `an unlike reaches the snapshot even when the Like had no stored copy (ADR 0296)`() = runBlocking {
+        val dao = database.codexLikesDao()
+        withContext(oneReadAtATime) { dao.insertLike(LikedPostEntity(MAIN, "PIXIV", "copyless", 5L, "[\"sky\"]")) }
+        val watcher = Watcher(mainScope())
+        watcher.settle("liked")
+
+        withContext(oneReadAtATime) { dao.deleteLike(MAIN, "PIXIV", "copyless") }
+
+        watcher.settle("unliked")
         watcher.stop()
     }
 
@@ -272,6 +291,80 @@ class RoomLibrarySnapshotTest {
         failure = null
         assertEquals(fullRead(mainScope()), withTimeout(SETTLE_MS) { snapshots.observe(mainScope()).first() })
     }
+
+    @Test
+    fun `a failed change stream answers the requests its run had taken, and later ones read again (ADR 0296)`() = runBlocking {
+        repository.addItems(codex("saved"), listOf(repositoryTestPost("p0")))
+        val firstRun = CompletableDeferred<Throwable>()
+        val started = AtomicInteger()
+        val holder = LibraryHolder(database, reads, ::decode, REBUILD, MAIN, loops, flow {
+            if (started.getAndIncrement() == 0) throw firstRun.await()
+            emitAll(breakableChanges())
+        })
+        val scope = mainScope()
+        val taken = holder.request()
+        val failed = loops.async(start = CoroutineStart.UNDISPATCHED) { holder.states.first { it.generation >= taken } }
+        withTimeout(SETTLE_MS) { while (started.get() == 0) delay(1) }
+        val later = holder.request()
+        val fresh = loops.async(start = CoroutineStart.UNDISPATCHED) { holder.states.first { it.generation >= later } }
+
+        firstRun.complete(IllegalStateException("tracker"))
+
+        assertEquals("tracker", withTimeout(SETTLE_MS) { failed.await() }.failure()?.message)
+        assertEquals(fullRead(scope), withTimeout(SETTLE_MS) { fresh.await() }.within(scope.codexIds))
+        holder.breakWith("with no one collecting")
+        assertEquals(fullRead(scope), withTimeout(SETTLE_MS) { holder.read(scope) })
+    }
+
+    @Test
+    fun `reads, edits, leaving collectors and change-stream failures in random order never strand a reader or replay a failure (ADR 0296)`() = runBlocking<Unit> {
+        val saved = codex("saved")
+        repository.addItems(saved, listOf(repositoryTestPost("p0")))
+        val holder = LibraryHolder(database, reads, ::decode, REBUILD, MAIN, loops, breakableChanges())
+        val random = Random(1081)
+        var screen: Job? = null
+        repeat(FAILURE_ROUNDS) { round ->
+            when (random.nextInt(5)) {
+                0 -> screen = when (val open = screen) {
+                    null -> loops.launch { holder.states.collect {} }
+                    else -> open.cancelAndJoin().let { null }
+                }
+                1 -> repository.addItems(saved, listOf(repositoryTestPost("p$round")))
+                2 -> holder.breakWith("break $round")
+                else -> {
+                    val scope = mainScope()
+                    val expected = fullRead(scope)
+                    val answers = withTimeoutOrNull(SETTLE_MS) {
+                        List(1 + random.nextInt(2)) { async(Dispatchers.IO) { runCatching { holder.read(scope) } } }.awaitAll()
+                    } ?: error("a reader in round $round was never answered")
+                    answers.forEach { assertEquals("round $round", expected, it.getOrThrow()) }
+                }
+            }
+        }
+        screen?.cancelAndJoin()
+    }
+
+    private val breaking = MutableStateFlow<Throwable?>(null)
+
+    private suspend fun breakNow(): Nothing = throw breaking.filterNotNull().first()
+
+    private fun breakableChanges(): Flow<Set<String>> =
+        merge(LibraryHolder.libraryChanges(database), flow { breakNow() })
+
+    private suspend fun LibraryHolder.read(scope: LibraryScope): LibrarySnapshot {
+        val ticket = request()
+        return states.first { it.generation >= ticket }.within(scope.codexIds)
+    }
+
+    private suspend fun LibraryHolder.breakWith(message: String) {
+        val failed = loops.async(start = CoroutineStart.UNDISPATCHED) { states.first { it.failure()?.message == message } }
+        breaking.value = IllegalStateException(message)
+        request()
+        withTimeout(SETTLE_MS) { failed.await() }
+        breaking.value = null
+    }
+
+    private fun LibraryState.failure() = runCatching { within(emptySet()) }.exceptionOrNull()
 
     private inner class RandomLibrary(private val seed: Int) {
         private val random = Random(seed)
@@ -444,7 +537,8 @@ class RoomLibrarySnapshotTest {
             LibraryPost(LocalPostPayloadCodec.decode(row.post), row.firstSavedAtEpochMs, row.lastSavedAtEpochMs)
         }
         val items = dao.itemsForCodices(ids).mapNotNull(CodexItemEntity::toDomainOrNull)
-        LibrarySnapshot(posts, items.groupBy(CodexItem::postId).mapValues { (_, held) -> held.sortedBy(CodexItem::codexId) })
+        val likes = dao.likesForProfile(scope.profileId).mapNotNull { it.toLikedPostOrNull() }.associate { it.postId to it.likedAtEpochMs }
+        LibrarySnapshot(posts, items.groupBy(CodexItem::postId).mapValues { (_, held) -> held.sortedBy(CodexItem::codexId) }, likes)
     }
 
     private suspend fun mainScope(): LibraryScope = scope(MAIN)
@@ -520,5 +614,6 @@ class RoomLibrarySnapshotTest {
         const val SETTLE_MS = 5_000L
         const val QUIET_MS = 100L
         const val ONE_SHOT_ROUNDS = 1_000
+        const val FAILURE_ROUNDS = 150
     }
 }

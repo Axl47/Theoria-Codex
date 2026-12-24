@@ -22,14 +22,14 @@ import com.theoriacodex.data.repository.SettingDestinations
 import com.theoriacodex.data.repository.SettingToggles
 
 @Composable
-internal fun DownloadsPage(state: SettingsUiState, onAction: (SettingsAction) -> Unit, onBack: () -> Unit) {
+internal fun DownloadsPage(state: SettingsUiState, onAction: (SettingsAction) -> Unit, onChooseQuality: () -> Unit, onBack: () -> Unit) {
     SettingsPageColumn {
         SettingsHeader(SettingDestinations.Downloads.title, onBack)
         SettingsGroup(null) {
             SettingsRow(
                 SettingChoices.DownloadQuality.title, value = videoQualityLabel(state.settings.cache.downloadQuality),
                 target = SettingsTarget.CHOICE,
-                onClick = { onAction(SettingsAction.OpenPage(SettingsPage.DOWNLOADS, SettingsSheet.DOWNLOAD_QUALITY)) },
+                onClick = onChooseQuality,
             )
             SettingsRowDivider()
             PreferenceSwitch(SettingToggles.DownloadsOverMetered, state, onAction)
@@ -40,11 +40,9 @@ internal fun DownloadsPage(state: SettingsUiState, onAction: (SettingsAction) ->
 }
 
 @Composable
-internal fun SettingsChoiceSheet(state: SettingsUiState, onAction: (SettingsAction) -> Unit) {
-    val sheet = state.sheet ?: return
-    val dismiss = { onAction(SettingsAction.OpenPage(sheet.parent)) }
-    val select = { action: SettingsAction -> onAction(action); dismiss() }
-    ActionMenuSheet(dismiss) {
+internal fun SettingsChoiceSheet(sheet: SettingsSheet, state: SettingsUiState, onAction: (SettingsAction) -> Unit, onDismiss: () -> Unit) {
+    val select = { action: SettingsAction -> onAction(action); onDismiss() }
+    ActionMenuSheet(onDismiss) {
         when (sheet) {
             SettingsSheet.DOWNLOAD_QUALITY -> ChoiceRows(SettingChoices.DownloadQuality, state, ::videoQualityLabel, select)
             SettingsSheet.SERIES_UPDATES -> {

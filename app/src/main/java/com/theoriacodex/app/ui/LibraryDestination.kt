@@ -1,8 +1,10 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
 import com.theoriacodex.domain.model.PostId
 import kotlinx.coroutines.flow.Flow
 import com.theoriacodex.app.codex.observeCodexCleaningCopies
+import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.ScrollChromeBox
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -10,16 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import com.theoriacodex.app.checks.InboxButton
-import com.theoriacodex.app.checks.InboxRequests
 import com.theoriacodex.app.checks.InboxSheet
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -30,7 +26,6 @@ import com.theoriacodex.app.codex.CodexListDeletes
 import com.theoriacodex.app.di.extensionAlertsOrNone
 import com.theoriacodex.app.codex.CodexListScreen
 import com.theoriacodex.app.codex.CodexListTransfers
-import com.theoriacodex.app.codex.likesCodexIdForProfile
 import com.theoriacodex.app.library.BareSectionHeader
 import com.theoriacodex.app.library.LibraryHeader
 import com.theoriacodex.app.library.LibrarySection
@@ -102,27 +97,20 @@ internal fun LibraryDestination(shell: TheoriaShell) {
 
 @Composable
 private fun SavedLibraryDestination(shell: TheoriaShell, header: LibrarySectionHeader) {
-    var inboxOpen by rememberSaveable { mutableStateOf(false) }
-    val requested by InboxRequests.requested.collectAsStateWithLifecycle()
-    LaunchedEffect(requested) {
-        if (requested) {
-            inboxOpen = true
-            InboxRequests.requested.value = false
-        }
-    }
-    if (inboxOpen) InboxSheet(shell) { inboxOpen = false }
+    val overlays = shell.overlays
+    if (overlays.showInbox) InboxSheet(shell) { overlays.showInbox = false }
     SavedCodexRoute(
         data = shell.data,
         sources = shell.sources,
         features = shell.features,
         restoreRegistry = shell.feedFabRestoreRegistry,
-        onOpenCodex = { shell.navController.navigate(AppRoute.codexDetail(it)) },
+        onOpenCodex = { shell.backStack.push(AppScreen.CodexDetail(it)) },
         onOpenViewer = shell::openCodexViewer,
         onOpenCodexActions = shell.overlays::openCollectionActions,
         onMoreLike = shell::moreLikeCodex,
         resolvePost = { shell.viewerRouteWorkflow.resolvePost(it, ViewerStreamSource.CODEX) },
         onGoToSearch = { shell.navigation.goToTab(TopLevelDestination.Search) },
-        header = { Box(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { header { InboxButton { inboxOpen = true } } } },
+        header = { Box(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { header { InboxButton { overlays.showInbox = true } } } },
     )
 }
 
@@ -170,36 +158,34 @@ private fun RecentsDestination(shell: TheoriaShell, header: LibrarySectionHeader
             key = "recents-related-owner",
             factory = RecentsRelatedViewModel.factory(shell.features.relatedPosts),
         )
-        RecentsScreen(
-            related = rememberRelatedShelfBinding(shell, relatedOwner.state, relatedOwner.related),
-            onShownPostsChanged = relatedOwner::showing,
-            saves = RecentSearchSaves(savedSearches, justSavedSearchId, savedSearchOwner::saveInPlace, savedSearchOwner::rename),
-            onRemoveSearch = removal::removeSearch,
-            onRemovePost = removal::removePost,
-            removedSearch = removedSearch,
-            watchedPosts = state.watchedPosts,
-            codexPosts = state.codexPosts,
-            searches = state.searches,
-            activity = state.activity,
-            pixivUgoiraClient = shell.sources.pixivUgoiraClient,
-            durations = durationOwner.feedDurations(MediaDurationStates.EMPTY, resolveInBackground = false),
-            likedPostIds = state.likedPostIds,
-            onToggleLike = { post ->
-                shell.toggleLikeAndSyncCodex(post) { outcome -> relatedOwner.related.onLikeCommitted(post, outcome) }
-            },
-            onGoToSearch = { shell.navigation.showTab(TopLevelDestination.Search) },
-            onOpenWatchedPost = { entries, index -> shell.openRecentSection(entries, index, RecentPostSection.WATCHED) },
-            onOpenCodexPost = { entries, index -> shell.openRecentSection(entries, index, RecentPostSection.CODEX) },
-            onStartOver = { post, section ->
-                val entries = if (section == RecentPostSection.CODEX) state.codexPosts else state.watchedPosts
-                val index = entries.indexOfFirst { it.post.id == post.id }
-                if (index >= 0) shell.openRecentSection(entries, index, section, startOver = true)
-            },
-            onOpenSearch = shell::openHistoricalSearch,
-            onClear = { target -> shell.clearRecents(target, state, undo) },
-            header = header,
-            inProgress = inProgress,
-        )
+        ProvidePostActions(toggleLike = shell.relatedLikeAction(relatedOwner.related)) {
+            RecentsScreen(
+                related = rememberRelatedShelfBinding(shell, relatedOwner.state, relatedOwner.related),
+                onShownPostsChanged = relatedOwner::showing,
+                saves = RecentSearchSaves(savedSearches, justSavedSearchId, savedSearchOwner::saveInPlace, savedSearchOwner::rename),
+                onRemoveSearch = removal::removeSearch,
+                onRemovePost = removal::removePost,
+                removedSearch = removedSearch,
+                watchedPosts = state.watchedPosts,
+                codexPosts = state.codexPosts,
+                searches = state.searches,
+                activity = state.activity,
+                pixivUgoiraClient = shell.sources.pixivUgoiraClient,
+                durations = durationOwner.feedDurations(MediaDurationStates.EMPTY, resolveInBackground = false),
+                onGoToSearch = { shell.navigation.showTab(TopLevelDestination.Search) },
+                onOpenWatchedPost = { entries, index -> shell.openRecentSection(entries, index, RecentPostSection.WATCHED) },
+                onOpenCodexPost = { entries, index -> shell.openRecentSection(entries, index, RecentPostSection.CODEX) },
+                onStartOver = { post, section ->
+                    val entries = if (section == RecentPostSection.CODEX) state.codexPosts else state.watchedPosts
+                    val index = entries.indexOfFirst { it.post.id == post.id }
+                    if (index >= 0) shell.openRecentSection(entries, index, section, startOver = true)
+                },
+                onOpenSearch = shell::openHistoricalSearch,
+                onClear = { target -> shell.clearRecents(target, state, undo) },
+                header = header,
+                inProgress = inProgress,
+            )
+        }
     }
 }
 
@@ -212,8 +198,7 @@ internal fun CodexLibraryDestination(
     val commands = shell.owners.codexCommands
     val undoAnchor = if (actionCodexId == null) CodexUndoAnchors.Library else UndoAnchor.App
     val pendingDeletes by commands.pendingDeletes.collectAsStateWithLifecycle()
-    val fromDetail = actionCodexId != null &&
-        shell.navController.currentBackStackEntry?.arguments?.getString("codexId") == actionCodexId
+    val fromDetail = actionCodexId != null && shell.backStack.current.screen == AppScreen.CodexDetail(actionCodexId)
     CodexDestinationStateBoundary(
         data = shell.data,
         sources = shell.sources,
@@ -228,7 +213,7 @@ internal fun CodexLibraryDestination(
             itemCounts = state.itemCounts,
             codexCoverCandidates = state.coverCandidates,
             observeActionOptions = state.observeActionOptions,
-            onOpenCodex = { codexId -> shell.navController.navigate(AppRoute.codexDetail(codexId)) },
+            onOpenCodex = { codexId -> shell.backStack.push(AppScreen.CodexDetail(codexId)) },
             onImportCodex = { shell.codexImportLauncher.launch(arrayOf("application/json", "text/json", "text/plain")) },
             onDownloadCodex = { codexId -> shell.scope.launch(start = CoroutineStart.UNDISPATCHED) { shell.downloadCodex(codexId) } },
             onMakeAvailableOffline = shell.transfers.offline::makeAvailableOffline,
@@ -247,7 +232,7 @@ internal fun CodexLibraryDestination(
             },
             initialActionCodexId = actionCodexId,
             onActionsDismissed = shell.overlays::closeCodexActions,
-            likesCodexId = likesCodexIdForProfile(state.activeProfile.profileId),
+            likesCodexId = ProfileLibraryIds.likes(state.activeProfile.profileId),
             librarySort = state.librarySort,
             libraryUsage = state.libraryUsage,
             observeCleaningMatches = state.observeCleaningMatches,
@@ -272,10 +257,11 @@ internal fun CodexLibraryDestination(
 private fun TheoriaShell.cleaningCopies(): (String, List<String>) -> Flow<Map<String, Set<PostId>>> =
     { targetId, comparisonIds -> observeCodexCleaningCopies(data.codexRepository, features.pictureLikeness, targetId, comparisonIds) }
 
-private fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode =
-    feedFabRestoreRegistry.state(codexFeedFabContext(codexId))?.sortMode
-        ?.let { saved -> CodexSortMode.entries.firstOrNull { it.name == saved } }
-        ?: CodexSortMode.NEWEST_SAVED
+internal fun TheoriaShell.savedCodexSort(codexId: String): CodexSortMode {
+    val saved = feedFabRestoreRegistry.state(codexFeedFabContext(codexId)) ?: return CodexSortMode.NEWEST_SAVED
+    if (ProfileLibraryIds.isSmartCodex(codexId)) return librarySort(saved)
+    return CodexSortMode.entries.firstOrNull { it.name == saved.sortMode } ?: CodexSortMode.NEWEST_SAVED
+}
 
 private fun TheoriaShell.codexMembersFor(actionCodexId: String?) =
     codexMembers().takeIf { actionCodexId == null || ProfileLibraryIds.isSmartCodex(actionCodexId) }

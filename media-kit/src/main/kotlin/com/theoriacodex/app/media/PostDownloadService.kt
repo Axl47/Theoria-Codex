@@ -1,14 +1,22 @@
 package com.theoriacodex.app.media
 
 import android.app.DownloadManager
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
 import androidx.core.net.toUri
 import com.theoriacodex.app.source.requestHeaders
+import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
+import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import java.net.URLEncoder
 import java.security.MessageDigest
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object PostDownloadService {
     internal fun enqueuePostDownloadId(
@@ -17,7 +25,6 @@ object PostDownloadService {
         selected: SelectedDownloadMedia?,
         settings: com.theoriacodex.data.repository.CacheSettings,
         marker: String? = null,
-        privateTitle: () -> Boolean = { false },
     ): Long? {
         val candidate = if (selected == null) postDownloadMediaCandidate(post) ?: return null else null
         val media = (selected?.media ?: requireNotNull(candidate).ref)
@@ -42,7 +49,6 @@ object PostDownloadService {
             description = post.pageUrl ?: DOWNLOAD_DESCRIPTION,
             settings = settings,
             marker = marker,
-            privateTitle = privateTitle,
         )
     }
 
@@ -77,13 +83,11 @@ object PostDownloadService {
         description: String,
         settings: com.theoriacodex.data.repository.CacheSettings,
         marker: String? = null,
-        privateTitle: () -> Boolean = { false },
     ): Long? {
         val tracked = if (marker == null) url.toUri() else url.toUri().buildUpon().fragment(downloadRequestMarker(marker)).build()
         val request = DownloadManager.Request(tracked)
             .setAllowedOverMetered(settings.downloadsOverMetered)
             .setAllowedOverRoaming(settings.downloadsOverRoaming)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         if (!mime.isNullOrBlank()) {
             request.setMimeType(mime)
         }
@@ -104,12 +108,19 @@ object PostDownloadService {
         }
 
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return null
-        val private = privateTitle()
-        request.setTitle(if (private) PRIVATE_DOWNLOAD_TITLE else fileName)
-        request.setDescription(if (private) DOWNLOAD_DESCRIPTION else description)
+        val locked = appLockOn(context)
+        request.setTitle(if (locked) PRIVATE_DOWNLOAD_TITLE else fileName)
+        request.setDescription(if (locked) DOWNLOAD_DESCRIPTION else description)
+        request.setNotificationVisibility(
+            if (locked) {
+                DownloadManager.Request.VISIBILITY_VISIBLE
+            } else {
+                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+            },
+        )
         return runCatching {
             manager.enqueue(request)
-        }.getOrNull()
+        }.getOrNull()?.also { if (!locked && appLockOn(context)) hidePostDownloadNotice(context, it) }
     }
 }
 
@@ -163,3 +174,51 @@ private fun String.takeUtf8Bytes(limit: Int): String = buildString {
 }
 
 fun downloadRequestMarker(marker: String): String = "theoria-download:$marker"
+
+suspend fun hidePostDownloadNotices(context: Context, io: CoroutineContext = Dispatchers.IO) {
+    withContext(io) {
+        val ids = runCatchingPreservingCancellation { downloadsAskingForACompletionNotice(context.contentResolver) }
+            .onFailure(::reportUnhidden)
+            .getOrDefault(emptyList())
+        hideNotices(context, ids)
+    }
+}
+
+internal fun hidePostDownloadNotice(context: Context, downloadId: Long) = hideNotices(context, listOf(downloadId))
+
+private fun hideNotices(context: Context, downloadIds: List<Long>) {
+    if (downloadIds.count { rewriteDownload(context, it, genericTitle()) } > 0) redrawDownloadNotices(context)
+    if (downloadIds.count { rewriteDownload(context, it, progressOnly()) } > 0) redrawDownloadNotices(context)
+}
+
+private fun genericTitle() = ContentValues().apply {
+    put("title", PRIVATE_DOWNLOAD_TITLE)
+    put("description", DOWNLOAD_DESCRIPTION)
+}
+
+private fun progressOnly() = ContentValues().apply { put(VISIBILITY, DownloadManager.Request.VISIBILITY_VISIBLE) }
+
+private fun rewriteDownload(context: Context, downloadId: Long, values: ContentValues): Boolean =
+    runCatching { context.contentResolver.update(ContentUris.withAppendedId(OWN_DOWNLOADS, downloadId), values, null, null) > 0 }
+        .onFailure(::reportUnhidden)
+        .getOrDefault(false)
+
+private fun redrawDownloadNotices(context: Context) {
+    runCatching { context.contentResolver.delete(ContentUris.withAppendedId(OWN_DOWNLOADS, NO_SUCH_DOWNLOAD), null, null) }
+        .onFailure(::reportUnhidden)
+}
+
+private fun downloadsAskingForACompletionNotice(resolver: ContentResolver): List<Long> =
+    resolver.query(OWN_DOWNLOADS, arrayOf("_id", VISIBILITY), null, null, null)?.use { rows ->
+        buildList {
+            while (rows.moveToNext()) {
+                if (rows.getInt(1) == DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED) add(rows.getLong(0))
+            }
+        }
+    }.orEmpty()
+
+private fun reportUnhidden(cause: Throwable) = Diagnostics.report("downloads", "A download notice could not be hidden", cause)
+
+private const val VISIBILITY = "visibility"
+private const val NO_SUCH_DOWNLOAD = Long.MAX_VALUE
+private val OWN_DOWNLOADS by lazy { "content://downloads/my_downloads".toUri() }

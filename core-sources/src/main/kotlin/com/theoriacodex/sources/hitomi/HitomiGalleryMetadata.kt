@@ -42,16 +42,16 @@ internal data class ParsedHitomiGallery(
 }
 
 internal fun parseHitomiGallery(json: JsonObject, fallbackGalleryId: Int): ParsedHitomiGallery = with(json) {
-    val galleryId = stringValue("id")?.toIntOrNull() ?: fallbackGalleryId
+    val galleryId = nonBlankString("id")?.toIntOrNull() ?: fallbackGalleryId
     val files = (get("files") as? JsonArray)?.mapIndexed { index, element ->
         (element as? JsonObject)?.toHitomiMediaFile() ?: throw HitomiGalleryException(
             SourceFailureReason.PARSE, "Hitomi gallery $galleryId had invalid file metadata at index $index")
     }.orEmpty()
     val result = ParsedHitomiGallery(
-        galleryId, files, parseTaxonomy(), parseCreatorProfiles(), stringValue("type")?.lowercase(Locale.ROOT),
-        stringValue("videofilename"), stringValue("galleryurl"),
-        parseHitomiDate(stringValue("date"), stringValue("datepublished")),
-        stringValue("title") ?: stringValue("japanese_title") ?: "Hitomi #$galleryId",
+        galleryId, files, parseTaxonomy(), parseCreatorProfiles(), nonBlankString("type")?.lowercase(Locale.ROOT),
+        nonBlankString("videofilename"), nonBlankString("galleryurl"),
+        parseHitomiDate(nonBlankString("date"), nonBlankString("datepublished")),
+        nonBlankString("title") ?: nonBlankString("japanese_title") ?: "Hitomi #$galleryId",
     )
     if (result.files.isEmpty() && !result.hasPlayableVideo) throw HitomiGalleryException(
         SourceFailureReason.PARSE, "Hitomi gallery $galleryId did not contain usable media files")
@@ -84,7 +84,7 @@ private fun JsonObject.parseTaxonomy(): List<PostTaxonomyTerm> {
     return buildList {
         (gallery["tags"] as? JsonArray)?.forEach { element ->
             val tag = element as? JsonObject ?: return@forEach
-            val value = tag.stringValue("tag") ?: return@forEach
+            val value = tag.nonBlankString("tag") ?: return@forEach
             val namespace = when {
                 tag.truthy("female") -> HITOMI_FEMALE_NAMESPACE
                 tag.truthy("male") -> HITOMI_MALE_NAMESPACE
@@ -120,10 +120,10 @@ private fun JsonObject.parseTaxonomy(): List<PostTaxonomyTerm> {
             facet = SearchFacet.GROUP,
             namespace = HITOMI_GROUP_NAMESPACE,
         )
-        gallery.stringValue("type")?.let { value ->
+        gallery.nonBlankString("type")?.let { value ->
             add(PostTaxonomyTerm(value, SearchFacet.TYPE, HITOMI_TYPE_NAMESPACE))
         }
-        gallery.stringValue("language")?.let { value ->
+        gallery.nonBlankString("language")?.let { value ->
             add(PostTaxonomyTerm(value, SearchFacet.LANGUAGE, HITOMI_LANGUAGE_NAMESPACE))
         }
     }.distinctBy { term -> "${term.facet.name}|${term.sourceNamespace.orEmpty().lowercase(Locale.ROOT)}|${term.value.trim().lowercase(Locale.ROOT)}" }
@@ -137,7 +137,7 @@ private fun JsonObject.addObjectTaxonomy(
     target: MutableList<PostTaxonomyTerm>,
 ) {
     (get(field) as? JsonArray)?.forEach { element ->
-        val value = (element as? JsonObject)?.stringValue(valueField) ?: return@forEach
+        val value = (element as? JsonObject)?.nonBlankString(valueField) ?: return@forEach
         target += PostTaxonomyTerm(value, facet, namespace)
     }
 }

@@ -161,7 +161,6 @@ class NhentaiSourceAdapter(
                 excludeTerms = emptyList(),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = pageToken,
         )
@@ -209,7 +208,6 @@ class NhentaiSourceAdapter(
         }
         collectNhentaiTagSuggestions(
             galleries = detailedGalleries.filterNotNull(),
-            prefix = null,
             limit = limit,
         )
     }

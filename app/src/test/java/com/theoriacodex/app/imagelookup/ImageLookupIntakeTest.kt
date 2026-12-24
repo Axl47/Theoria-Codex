@@ -8,14 +8,15 @@ import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.IncomingDeliveries
+import com.theoriacodex.app.quietDeliveries
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
@@ -36,7 +37,7 @@ class ImageLookupIntakeTest {
         IncomingImages.drop()
     }
 
-    private val deliveries = IncomingDeliveries()
+    private val deliveries = quietDeliveries()
 
     private fun Intent.routed(): Uri? {
         deliveries.receive(this)
@@ -67,9 +68,23 @@ class ImageLookupIntakeTest {
         IncomingImages.drop()
         val state = Bundle().also(deliveries::save)
         val redelivered = send("image/jpeg") { clipData = ClipData.newRawUri("shared", stream) }
-        IncomingDeliveries().restore(state, redelivered)
+        quietDeliveries().restore(state, redelivered)
         assertNull(IncomingImages.offered.value)
         assertNull(redelivered.clipData)
+    }
+
+    @Test
+    fun `a shared picture, link or file counts as entering from outside as it arrives, a grabbed or picked picture does not (ADR 0332)`() {
+        var entered = 0
+        val activity = IncomingDeliveries(signInReturned = {}, enteredFromOutside = { entered++ }, withdrawAccepted = {})
+        activity.image(LookupPicture.Grabbed(byteArrayOf(1)))
+        activity.image(LookupPicture.Shared("content://media/picked/1".toUri()))
+        assertEquals(0, entered)
+
+        activity.receive(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, "content://chat/1".toUri()))
+        activity.receive(Intent(Intent.ACTION_VIEW, "https://example.test/post/1".toUri()))
+        activity.receive(Intent(Intent.ACTION_VIEW).setDataAndType("content://files/codex.json".toUri(), "application/json"))
+        assertEquals(3, entered)
     }
 
     @Test

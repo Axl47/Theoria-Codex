@@ -1,5 +1,8 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.theoriacodex.app.search
 
+import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -18,7 +21,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.app.diagnostics.MediaTimingEvent
@@ -33,6 +41,10 @@ import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -73,6 +85,88 @@ class SearchCardResolutionTest {
         compose.runOnIdle { runBlocking { scroll.scrollTo(scroll.maxValue) } }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(1, resolveCalls.size) }
+    }
+
+    @Test
+    fun `an on-screen card asks for its details once its post turns out to be a video`() {
+        val post = mutableStateOf(listPost(SourceKey.GELBOORU))
+        showCard(post)
+        compose.runOnIdle { assertEquals(emptyList<PostId>(), resolveCalls) }
+
+        post.value = post.value.copy(isVideo = true)
+
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(listOf(PostId(SourceKey.GELBOORU, "p1")), resolveCalls) }
+    }
+
+    @Test
+    fun `a saved video that names its type but no address asks for its details, as the Viewer does`() {
+        showCard(mutableStateOf(listPost(SourceKey.RULE34VIDEO).copy(full = ImageRef(null, null, "video/mp4"), isVideo = true)))
+
+        compose.runOnIdle { assertEquals(listOf(PostId(SourceKey.RULE34VIDEO, "p1")), resolveCalls) }
+    }
+
+    @Test
+    fun `a detail answer replaces a recovered post, even one that still names a video`() = runBlocking {
+        val id = PostId(SourceKey.HITOMI, "p1")
+        val broken = listPost(SourceKey.HITOMI).copy(media = listOf(ImageRef("https://cdn.test/old.mp4", null, "video/mp4")))
+        val recovered = broken.copy(title = "recovered")
+        val working = broken.copy(media = listOf(ImageRef("https://cdn.test/new.mp4", null, "video/mp4")))
+        val answer = CompletableDeferred<Post?>()
+        var resolvedCalls = 0
+        val resolution = SearchCardResolution(id) { resolvedCalls++ }
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+
+        resolution.requestPreview(scope) { answer.await() }
+        resolution.recover(broken, ImageRef("https://cdn.test/a.jpg", null, "image/jpeg")) { _, _ -> recovered }
+        answer.complete(working)
+
+        assertEquals(working, resolution.resolvedPost)
+        assertEquals(1, resolvedCalls)
+        assertEquals(false, resolution.pending)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a recovery repairs the detail answer, not the listing the card held when its image failed`() = runBlocking {
+        val id = PostId(SourceKey.HITOMI, "p1")
+        val listed = listPost(SourceKey.HITOMI)
+        val working = listed.copy(media = listOf(ImageRef("https://cdn.test/new.mp4", null, "video/mp4")))
+        val resolution = SearchCardResolution(id) {}
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val repaired = mutableListOf<Post>()
+
+        resolution.requestPreview(scope) { working }
+        val recovered = resolution.recover(listed, ImageRef("https://cdn.test/a.jpg", null, "image/jpeg")) { post, _ ->
+            repaired += post
+            post.copy(title = "recovered")
+        }
+
+        assertEquals(listOf(working), repaired)
+        assertEquals(true, recovered)
+        assertEquals(working.copy(title = "recovered"), resolution.resolvedPost)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a recovery still running when the detail answer lands is dropped and reports nothing recovered`() = runBlocking {
+        val id = PostId(SourceKey.HITOMI, "p1")
+        val listed = listPost(SourceKey.HITOMI)
+        val working = listed.copy(media = listOf(ImageRef("https://cdn.test/new.mp4", null, "video/mp4")))
+        val recovery = CompletableDeferred<Post?>()
+        val resolution = SearchCardResolution(id) {}
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        var handled: Boolean? = null
+
+        scope.launch {
+            handled = resolution.recover(listed, ImageRef("https://cdn.test/a.jpg", null, "image/jpeg")) { _, _ -> recovery.await() }
+        }
+        resolution.requestPreview(scope) { working }
+        recovery.complete(listed.copy(title = "recovered"))
+
+        assertEquals(working, resolution.resolvedPost)
+        assertEquals(false, handled)
+        scope.cancel()
     }
 
     @Test
@@ -198,6 +292,64 @@ class SearchCardResolutionTest {
         }
     }
 
+    @Test
+    fun `a card whose video was answered 429 asks its source nothing (ADR 0050)`() {
+        assertEquals(0, sourceAsksAfterVideoAnswered(429))
+    }
+
+    @Test
+    fun `a card whose video failed another way still asks its source for a fresh one (ADR 0050)`() {
+        assertEquals(1, sourceAsksAfterVideoAnswered(404))
+    }
+
+    private fun sourceAsksAfterVideoAnswered(status: Int): Int {
+        resolveCalls.clear()
+        val pool = ApplicationProvider.getApplicationContext<FeedCardActivationTest.PlayerApplication>()
+            .videoPlaybackInfrastructure.feedPreviewPlayerPool
+        val clip = folder.newFile("answered-$status.mov").apply {
+            writeBytes(
+                ApplicationProvider.getApplicationContext<FeedCardActivationTest.PlayerApplication>()
+                    .assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() },
+            )
+        }
+        val video = ImageRef(clip.absolutePath, null, "video/mp4")
+        val post = listPost(SourceKey.RULE34VIDEO).copy(full = video, media = listOf(video), isVideo = true)
+        lateinit var rootView: View
+        compose.setContent {
+            rootView = LocalView.current
+            MaterialTheme {
+                ProvideFeedViewport {
+                    ProvideFeedMotion(ScrollState(0)) {
+                        Box(Modifier.size(width = 200.dp, height = 400.dp).clipToBounds()) {
+                            SearchResultCard(
+                                post = post,
+                                pixivUgoiraClient = null,
+                                resolvePostById = { id -> resolveCalls += id; null },
+                                refreshOnPreviewError = false,
+                                onClick = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            pumpUntil { playerViews(rootView).firstOrNull()?.player?.playbackState == Player.STATE_READY }
+            val player = checkNotNull(playerViews(rootView).first().player as? ExoPlayer)
+            val answer = HttpDataSource.InvalidResponseCodeException(status, null, null, emptyMap(), DataSpec(Uri.parse("https://video.test/a.mp4")), ByteArray(0))
+            player.createMessage { _, _ -> throw ExoPlaybackException.createForSource(answer, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) }.send()
+            pumpUntil { playerViews(rootView).isEmpty() }
+            repeat(SETTLE_STEPS) {
+                compose.mainClock.advanceTimeBy(64L)
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.waitForIdle()
+            }
+            return resolveCalls.size
+        } finally {
+            pool.stopForViewer()
+        }
+    }
+
     private fun pumpUntil(condition: () -> Boolean) {
         val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
         while (!condition()) {
@@ -279,6 +431,7 @@ class SearchCardResolutionTest {
     private companion object {
         const val LOOKUP_MS = 5_000L
         const val FIRST_WAIT_MS = 20_000L
+        const val SETTLE_STEPS = 20
     }
 
     private fun playerViews(view: View): List<PlayerView> = when (view) {
@@ -294,6 +447,23 @@ class SearchCardResolutionTest {
         media = emptyList(),
         isVideo = source == SourceKey.IWARA,
     )
+
+    private fun showCard(post: androidx.compose.runtime.State<Post>) {
+        compose.setContent {
+            MaterialTheme {
+                ProvideFeedViewport {
+                    Box(Modifier.size(width = 200.dp, height = 400.dp).clipToBounds()) {
+                        SearchResultCard(
+                            post = post.value,
+                            pixivUgoiraClient = null,
+                            resolvePostById = { id -> resolveCalls += id; null },
+                            onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     private fun showCards(
         posts: List<Post>,

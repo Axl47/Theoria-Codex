@@ -11,6 +11,14 @@ object ProfileLibraryIds {
     fun likes(profileId: String): String =
         if (profileId == DEFAULT_MAIN_PROFILE_ID) LIKES_PREFIX else "${LIKES_PREFIX}_$profileId"
 
+    fun isLikes(codexId: String): Boolean = codexId.startsWith(LIKES_PREFIX)
+
+    fun likesName(profileName: String): String =
+        if (profileName.equals("Main", ignoreCase = true)) "Likes" else "Likes ($profileName)"
+
+    fun profileNameFromLikes(codexName: String): String? =
+        codexName.removeSurrounding("Likes (", ")").takeIf { it != codexName }?.trim()?.takeIf(String::isNotBlank)
+
     fun codex(profileId: String, uniqueId: String): String = "${CODEX_PREFIX}_${profileId}_$uniqueId"
 
     fun smartCodex(profileId: String, uniqueId: String): String = codex(profileId, "$SMART_MARKER$uniqueId")
@@ -26,7 +34,7 @@ object ProfileLibraryIds {
     )
 
     fun belongsTo(codexId: String, profileId: String): Boolean = when {
-        codexId.startsWith(LIKES_PREFIX) -> codexId == likes(profileId)
+        isLikes(codexId) -> codexId == likes(profileId)
         codexId.startsWith("${CODEX_PREFIX}_") -> prefixedOwner(codexId) == profileId
         else -> profileId == DEFAULT_MAIN_PROFILE_ID
     }

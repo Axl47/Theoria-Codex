@@ -9,6 +9,8 @@ import com.theoriacodex.app.viewer.ViewerRecoveryEvent.NothingNew
 import com.theoriacodex.app.viewer.ViewerRecoveryEvent.PlayerError
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerSessionIdentity
+import com.theoriacodex.sources.http.HostOutageKind
+import com.theoriacodex.sources.http.HostOutageTracker
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.ImageRef
@@ -61,6 +63,27 @@ class ViewerVideoRecoveryTest {
             if (row.played) recovery.onPlayed()
             assertEquals(row.name, row.expected, recovery.decide(row.event))
         }
+    }
+
+    @Test
+    fun `a stream answered 429 falls back instead of asking its source for fresh links (ADR 0050)`() {
+        val played = recovery(ViewerStreamAttempts()).apply { onPlayed() }
+        val old = recovery(ViewerStreamAttempts(), linksAgeMs = 3 * 60_000)
+
+        assertEquals(listOf(FallBack("B"), FallBack("B")), listOf(played, old).map { it.decide(PlayerError(badStatus, rateLimited = true)) })
+    }
+
+    @Test
+    fun `a fallback skips streams on a host held for a rate limit, its subdomains included (ADR 0050)`() {
+        val urls = mapOf("A" to "https://example.com/a.m3u8", "B" to "https://cdn.example.com/b.m3u8", "C" to "https://mirror.example.net/c.m3u8")
+        val outages = HostOutageTracker()
+        val held = { label: String -> outages.isRateLimited(urls.getValue(label)) }
+        assertEquals(FallBack("B"), recovery(ViewerStreamAttempts(), labels = urls.keys.toList(), held = held).decide(PlayerError(badStatus)))
+
+        outages.record(urls.getValue("A"), HostOutageKind.RATE_LIMITED)
+        val limited = ViewerStreamAttempts()
+        assertEquals(FallBack("C"), recovery(limited, labels = urls.keys.toList(), held = held).decide(PlayerError(badStatus, rateLimited = true)))
+        assertEquals(Fail, recovery(limited, labels = urls.keys.toList(), playing = "C", held = held).decide(PlayerError(badStatus, rateLimited = true)))
     }
 
     @Test
@@ -139,7 +162,7 @@ class ViewerVideoRecoveryTest {
             ViewerEpisodeStreams(ViewerStreamAttempts(), labels.toList(), null, linksResolvedAtMs = NOW, ask = { ViewerMediaRecovery.NOTHING_NEW }, fallBack = {}),
             "A",
             loadStartedAtMs = NOW,
-            currentLabels = { labels },
+            current = { ViewerEpisodeStreams(ViewerStreamAttempts(), labels.toList(), null, linksResolvedAtMs = NOW, ask = { ViewerMediaRecovery.NOTHING_NEW }, fallBack = {}) },
         )
         labels += "B"
         assertEquals(FallBack("B"), recovery.decide(PlayerError(badStatus)))
@@ -200,9 +223,10 @@ class ViewerVideoRecoveryTest {
         picked: String? = null,
         linksAgeMs: Long = 0,
         loadGeneration: Long = 0,
+        held: (String) -> Boolean = { false },
     ) = ViewerVideoRecovery(
         ViewerMediaLoad(episode, loadGeneration),
-        ViewerEpisodeStreams(attempts, labels, picked, linksResolvedAtMs = NOW - linksAgeMs, ask = { ViewerMediaRecovery.NOTHING_NEW }, fallBack = {}),
+        ViewerEpisodeStreams(attempts, labels, picked, linksResolvedAtMs = NOW - linksAgeMs, ask = { ViewerMediaRecovery.NOTHING_NEW }, fallBack = {}, held = held),
         playing,
         loadStartedAtMs = NOW,
     )

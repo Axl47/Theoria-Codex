@@ -118,7 +118,6 @@ class StubProviderContractTest {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 }

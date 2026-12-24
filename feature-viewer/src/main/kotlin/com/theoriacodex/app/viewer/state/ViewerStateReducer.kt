@@ -1,9 +1,10 @@
 package com.theoriacodex.app.viewer.state
 
+import com.theoriacodex.app.media.postMediaIsPreviewStandIn
 import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.viewer.ViewerSeries
 import com.theoriacodex.app.viewer.newViewerPosts
-import com.theoriacodex.app.viewer.viewerOverviewAvailable
+import com.theoriacodex.app.viewer.viewerPageLocation
 import com.theoriacodex.app.media.isAnimatedImageMediaRef
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.isPixivUgoiraMedia
@@ -33,7 +34,6 @@ fun createViewerUiState(
         controls = ViewerControlsState(
             playback = playbackControlsFor(currentPage?.selectedMedia),
         ),
-        overview = overviewFor(currentPage, series),
     )
 }
 
@@ -80,12 +80,11 @@ fun Post.toViewerPageState(
 
 fun ImageRef.toViewerMediaState(post: Post, mediaIndex: Int): ViewerMediaState {
     val kind = viewerMediaKind(post, this)
-    val location = bestViewerLocation()
     return ViewerMediaState(
         key = ViewerMediaKey(postId = post.id, mediaIndex = mediaIndex),
         ref = copy(progressiveUrls = progressiveUrls.toList()),
         kind = kind,
-        displayLocation = location,
+        displayLocation = viewerPageLocation(post, this, kind),
     )
 }
 
@@ -128,7 +127,8 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
         is ViewerAction.SelectPage, is ViewerAction.SelectMedia, is ViewerAction.Navigate -> state.movedByUser(state.moveTo(action))
         ViewerAction.ToggleChrome -> ViewerReduction(if (chromeVisible) state.closingChromePanel() else state)
         is ViewerAction.SetChromeVisible -> ViewerReduction(if (chromeVisible && !action.visible) state.closingChromePanel() else state)
-        ViewerAction.ToggleOverview -> state.reduceToggleOverview()
+        is ViewerAction.SetOverviewVisible -> state.setOverviewVisible(action.visible)
+        is ViewerAction.ReadThrough -> state.ifCurrentSession(action.session) { recordReadThrough(action, nowMs) }
         is ViewerAction.ShowPanel -> ViewerReduction(state.showPanel(action.panel))
         is ViewerAction.HidePanel -> ViewerReduction(state.hidePanel(action.panel))
         is ViewerAction.SetPlaybackMode -> state.withControls(state.controls.copy(playbackMode = action.mode))
@@ -178,6 +178,7 @@ private fun reduceViewerAction(state: ViewerUiState, action: ViewerAction, nowMs
 
 private fun ViewerUiState.reduceChannelAction(action: ViewerAction.ChannelAction, nowMs: Long): ViewerReduction = when (action) {
     is ViewerAction.DurationKnown -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(durationMs = action.durationMs) } }
+    is ViewerAction.DecodedShape -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(shape = action.shape) } }
     is ViewerAction.DecodedStill -> ifCurrentSession(action.session) { withMedia(action.key, action.loadGeneration) { it.copy(decodedStill = true) } }
     is ViewerAction.AdvanceDue -> ViewerReduction(advanceDue(action, nowMs))
     is ViewerAction.SetBlocker -> ViewerReduction(copy(blockers = if (action.active) blockers + action.blocker else blockers - action.blocker))
@@ -246,7 +247,7 @@ private fun ViewerUiState.chooseStream(label: String): ViewerUiState {
         mediaError = mediaError.takeUnless { failedHere },
         controls = chosen.controls.copy(
             playback = chosen.controls.playback.copy(
-                playing = chosen.controls.playback.available,
+                playing = playbackAvailable,
                 pausedByUser = false,
             ),
         ),
@@ -332,18 +333,16 @@ private fun ViewerUiState.includeRelatedPosts(action: ViewerAction.IncludeRelate
     )
 }
 
-private fun ViewerUiState.reduceToggleOverview(): ViewerReduction =
+private fun ViewerUiState.setOverviewVisible(visible: Boolean): ViewerReduction =
     ViewerReduction(
         this.copy(
             controls = controls.copy(panel = controls.panelOutsideChrome()),
-            overview = this.overview.copy(
-                visible = this.overview.available && !this.overview.visible,
-            ),
+            overviewOpen = visible && overviewAvailable,
         ),
     )
 
 private fun ViewerUiState.showPanel(panel: ViewerPanel): ViewerUiState {
-    if (panel == ViewerPanel.PLAYBACK_SETTINGS && !controls.playback.available) return hidePanel(panel)
+    if (panel == ViewerPanel.PLAYBACK_SETTINGS && !playbackAvailable) return hidePanel(panel)
     return copy(controls = controls.copy(panel = panel))
 }
 
@@ -425,7 +424,7 @@ private fun ViewerUiState.selectPage(pageIndex: Int): ViewerReduction {
                     playbackRate = controls.playback.playbackRate,
                 ),
             ),
-            overview = overviewFor(page, series),
+            overviewOpen = false,
         ).showingSelectedOutcome(),
     )
 }
@@ -440,6 +439,7 @@ private fun ViewerUiState.selectMedia(mediaIndex: Int): ViewerReduction {
     val selected = mediaIndex.coerceInMedia(page.media)
     val updatedPage = page.copy(
         selectedMediaIndex = selected,
+        readThrough = page.readThrough.takeIf { selected == page.selectedMediaIndex },
         pendingMediaIndex = mediaIndex.takeIf {
             it > page.media.lastIndex && page.resolution.status != ViewerResolutionStatus.NOT_REQUIRED &&
                 page.resolution.status != ViewerResolutionStatus.RESOLVED
@@ -456,7 +456,7 @@ private fun ViewerUiState.selectMedia(mediaIndex: Int): ViewerReduction {
                     playbackRate = controls.playback.playbackRate,
                 ),
             ),
-            overview = overviewFor(updatedPage, series),
+            overviewOpen = false,
         ).showingSelectedOutcome(),
     )
 }
@@ -508,7 +508,7 @@ private fun ViewerUiState.queuePosition(order: ViewerUiState): Pair<Int, Int>? {
 
 internal fun ViewerUiState.advanceInQueue(skipsPost: Boolean = false): ViewerReduction? {
     val page = currentPage ?: return null
-    if (!skipsPost && page.selectedMediaIndex < page.media.lastIndex) return selectMedia(page.selectedMediaIndex + 1)
+    if (!skipsPost && page.readThroughIndex < page.media.lastIndex) return selectMedia(page.readThroughIndex + 1)
     val navigation = com.theoriacodex.app.viewer.viewerPostNavigation(this)
     val nextIndex = navigation.sourceIndices.getOrNull(navigation.currentIndex + 1) ?: return null
     return selectPage(nextIndex).state.selectMedia(0)
@@ -524,7 +524,7 @@ private fun ViewerUiState.setSlideshow(running: Boolean): ViewerUiState {
 }
 
 internal fun ViewerUiState.setPlaying(playing: Boolean): ViewerUiState {
-    if (!controls.playback.available) return this
+    if (!playbackAvailable) return this
     if (playing && controls.playback.completed) return restartPlayback()
     return copy(
         controls = controls.copy(
@@ -535,7 +535,7 @@ internal fun ViewerUiState.setPlaying(playing: Boolean): ViewerUiState {
 
 internal fun ViewerUiState.restartPlayback(): ViewerUiState {
     val playback = controls.playback
-    if (!playback.available) return this
+    if (!playbackAvailable) return this
     return copy(
         controls = controls.copy(
             playback = playback.copy(
@@ -549,7 +549,7 @@ internal fun ViewerUiState.restartPlayback(): ViewerUiState {
 }
 
 private fun ViewerUiState.setPlaybackRate(rate: Float): ViewerUiState {
-    if (!controls.playback.available || rate <= 0f) return this
+    if (!playbackAvailable || rate <= 0f) return this
     return copy(
         controls = controls.copy(playback = controls.playback.copy(playbackRate = rate)),
     )
@@ -573,11 +573,22 @@ internal fun ViewerUiState.requestResolution(session: ViewerSessionIdentity, pos
     )
 }
 
+private fun ViewerUiState.recordReadThrough(action: ViewerAction.ReadThrough, nowMs: Long): ViewerUiState {
+    val recorded = copy(
+        pages = pages.map { page ->
+            val further = action.read.selected == page.selectedMediaIndex && action.read.last in page.readThroughIndex + 1..page.media.lastIndex
+            if (page.post.id == action.postId && further) page.copy(readThrough = action.read) else page
+        },
+    )
+    if (recorded.currentPage?.readThrough == currentPage?.readThrough) return recorded
+    return recorded.copy(channel = channel.copy(readyAtMs = nowMs))
+}
+
 private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, recovered: Boolean): ViewerUiState {
     val pageIndex = pages.indexOfFirst { page -> page.post.id == post.id }
     if (pageIndex < 0) return this
     val previous = pages[pageIndex]
-    val resolved = post.toViewerPageState(
+    val fresh = post.toViewerPageState(
         selectedMediaIndex = previous.targetMediaIndex,
         resolution = previous.resolution.copy(
             status = ViewerResolutionStatus.RESOLVED,
@@ -586,24 +597,56 @@ private fun ViewerUiState.replaceResolvedPost(post: Post, resolvedAtMs: Long?, r
             resolvedAtMs = resolvedAtMs,
         ),
     )
+    val reloads = previous.hasPendingChapterPages(series)
+    val resolved = if (reloads) fresh else fresh.withPageFacts(previous)
     if (previous.receivesLateStreams(resolved, recovered)) return withLateStreams(pageIndex, previous, resolved)
     val replacement = when {
         recovered -> resolved.withLoadGenerationsAfter(previous, step = 0L)
-        previous.hasPendingChapterPages(series) -> resolved.withLoadGenerationsAfter(previous, step = 1L)
+        reloads -> resolved.withLoadGenerationsAfter(previous, step = 1L)
         else -> resolved
     }
     val updatedPages = pages.toMutableList().also { values -> values[pageIndex] = replacement }
     if (pageIndex != currentPageIndex) return copy(pages = updatedPages)
-    val playback = playbackControlsFor(media = replacement.selectedMedia, playbackRate = controls.playback.playbackRate)
+    val selected = replacement.selectedMedia
+    val sameFile = !reloads && selected != null && previous.selectedMedia?.let(selected::loadsSameFileAs) == true
     return copy(
         pages = updatedPages,
         controls = controls.copy(
-            playback = if (recovered && playback.available) controls.playback.copy(available = true) else playback,
+            playback = if (sameFile && mediaError == selected.failure || recovered && selected?.kind?.animated == true) {
+                controls.playback
+            } else {
+                playbackControlsFor(media = selected, playbackRate = controls.playback.playbackRate)
+            },
         ),
-        overview = overviewFor(replacement, series, visible = overview.visible),
-        mediaError = null,
-        channel = channel.copy(readyAtMs = null),
+        mediaError = selected?.failure,
+        channel = if (sameFile) channel else channel.copy(readyAtMs = null),
     )
+}
+
+private fun ViewerPageState.withPageFacts(previous: ViewerPageState): ViewerPageState {
+    val standIn = previous.hasPendingGalleryMedia() || postMediaIsPreviewStandIn(previous.post)
+    val shown = previous.media.associateBy { it.key }
+    fun keepsFile(media: ViewerMediaState) = shown[media.key]?.let(media::loadsSameFileAs) == true
+    return copy(
+        readThrough = previous.readThrough?.takeIf { read ->
+            read.last <= media.lastIndex && (!standIn || media.subList(read.selected, read.last + 1).all(::keepsFile))
+        },
+        media = media.map { media ->
+            val before = shown[media.key]
+            when {
+                before == null -> media
+                keepsFile(media) -> before.copy(ref = media.ref, displayLocation = media.displayLocation)
+                standIn -> media
+                else -> media.copy(shape = before.shape, everFailed = before.everFailed)
+            }
+        },
+    )
+}
+
+private fun ViewerMediaState.loadsSameFileAs(other: ViewerMediaState): Boolean = key == other.key && kind == other.kind && when (kind) {
+    ViewerMediaKind.UGOIRA -> true
+    ViewerMediaKind.VIDEO -> ref.url == other.ref.url && ref.localPath == other.ref.localPath && ref.streams == other.ref.streams
+    else -> displayLocation == other.displayLocation
 }
 
 private fun ViewerPageState.withLoadGenerationsAfter(previous: ViewerPageState, step: Long): ViewerPageState = copy(
@@ -639,44 +682,8 @@ internal inline fun ViewerUiState.ifCurrentSession(
     return if (eventSession == session) ViewerReduction(update()) else ViewerReduction(this)
 }
 
-private fun playbackControlsFor(
-    media: ViewerMediaState?,
-    playbackRate: Float = 1f,
-): ViewerPlaybackControlsState {
-    val available = when (media?.kind) {
-        ViewerMediaKind.ANIMATED_WEBP,
-        ViewerMediaKind.VIDEO,
-        ViewerMediaKind.GIF,
-        ViewerMediaKind.ANIMATED_IMAGE,
-        ViewerMediaKind.UGOIRA,
-        -> true
-        ViewerMediaKind.IMAGE,
-        ViewerMediaKind.UNKNOWN,
-        null,
-        -> false
-    }
-    return ViewerPlaybackControlsState(
-        available = available,
-        playing = available,
-        playbackRate = playbackRate,
-    )
-}
-
-private fun overviewFor(
-    page: ViewerPageState?,
-    series: ViewerSeries?,
-    visible: Boolean = false,
-): ViewerOverviewState {
-    val available = viewerOverviewAvailable(page, series)
-    return ViewerOverviewState(visible = visible && available, available = available)
-}
-
-private fun ImageRef.bestViewerLocation(): String? {
-    return localPath?.takeIf(String::isNotBlank)
-        ?: progressiveUrls.firstOrNull(String::isNotBlank)
-        ?: url?.takeIf(String::isNotBlank)
-        ?: fallbackUrls.firstOrNull(String::isNotBlank)
-}
+private fun playbackControlsFor(media: ViewerMediaState?, playbackRate: Float = 1f): ViewerPlaybackControlsState =
+    ViewerPlaybackControlsState(playing = media?.kind?.animated == true, playbackRate = playbackRate)
 
 private fun ImageRef.isWebP(): Boolean {
     if (mime?.substringBefore(';')?.trim()?.equals("image/webp", ignoreCase = true) == true) return true

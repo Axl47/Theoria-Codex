@@ -1,5 +1,6 @@
 package com.theoriacodex.app.imagelookup
 
+import com.theoriacodex.app.settings.SettingsLink
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,7 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.theoriacodex.app.ui.components.TheoriaBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -121,7 +122,7 @@ internal fun ImageLookupHost(shell: TheoriaShell) {
         },
         onPictureTags = {
             owner.dismiss()
-            shell.openSettings(SettingsPage.PICTURE_TAGS)
+            shell.openSettings(SettingsLink(SettingsPage.PICTURE_TAGS))
         },
     )
 }
@@ -138,7 +139,7 @@ private fun ImageLookupSheet(
     onPictureTags: () -> Unit,
 ) {
     if (state == ImageLookupState.Idle) return
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    TheoriaBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

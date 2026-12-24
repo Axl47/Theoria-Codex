@@ -82,6 +82,33 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
     }
 
     @Test
+    fun hidingACardsCreatorTakesTheirCardsUntilHiddenTagsUnhidesThem() {
+        launch()
+        tab("For You")
+        waitFor("the first card says why it was dealt", timeoutMillis = 20_000) { origin() != null }
+        repeat(MAX_DEALS) { if (origin() != "hatsune miku") decide("Skip") }
+        val hiddenCard = currentPost()
+        assertEquals("miku", history.groupOf(hiddenCard))
+
+        perform("Hide Miku artist")
+        compose.waitForValue("the creator is hidden", listOf("Miku artist")) { hiddenCreators() }
+        waitFor("hiding the creator deals another creator's card") { history.groupOf(currentPost()) != "miku" }
+        activate(compose.onNodeWithTag(FOR_YOU_UNDO_TAG))
+        compose.waitForValue("undo forgets the hidden creator", emptyList()) { hiddenCreators() }
+        compose.waitForValue("undo brings the hidden card back", hiddenCard) { currentPostOrNull() }
+
+        perform("Hide Miku artist")
+        compose.waitForValue("the creator is hidden again", listOf("Miku artist")) { hiddenCreators() }
+        activate(compose.onNodeWithTag(FOR_YOU_FILTERS_TAG))
+        waitFor("Filters offers Hidden") { showsText("Hidden") }
+        activate(compose.onNode(hasText("Hidden") and hasClickAction()))
+        waitFor("Hidden lists the creator") { showsText("Miku artist") && showsText("Creator · Gelbooru") }
+        activate(compose.onNode(hasContentDescription("Unhide Miku artist") and hasClickAction()))
+        compose.waitForValue("the creator is unhidden", emptyList()) { hiddenCreators() }
+        waitFor("the list offers Undo") { showsText("Unhid Miku artist") }
+    }
+
+    @Test
     fun aViewerPostsTrailChipsAndSaveSuggestionComeFromTheHistory() {
         val post = history.freshFrieren
         val index = posts.getValue(HeavyHistory.SOURCE).indexOf(post)
@@ -221,6 +248,11 @@ class HeavyLibraryJourneyTest : AppJourneyFixture() {
     private fun hiddenTags(): Set<String> = io {
         val settings = container.data.settingsRepository.observeSettings().first()
         settings.forYouBlacklistByProfile[settings.activeProfileId].orEmpty().flatMapTo(mutableSetOf()) { it.tags }
+    }
+
+    private fun hiddenCreators(): List<String> = io {
+        val settings = container.data.settingsRepository.observeSettings().first()
+        settings.hiddenCreatorsByProfile[settings.activeProfileId].orEmpty().map { it.displayName }
     }
 
     private fun likedIds(): Set<PostId> = io { container.data.likesRepository.observeLikedPostIds("profile-main").first() }

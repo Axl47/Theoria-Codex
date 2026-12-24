@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 import kotlinx.coroutines.sync.Mutex
 import com.theoriacodex.app.triage.leaveSkippedUnfiled
 import androidx.activity.ComponentActivity
@@ -15,14 +17,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NamedNavArgument
-import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import com.theoriacodex.app.codex.ChosenCodex
 import com.theoriacodex.app.codex.LocalNewCodexOpener
 import com.theoriacodex.app.codex.LocalQuickSave
 import com.theoriacodex.app.codex.NewCodexOpener
+import com.theoriacodex.app.creator.CreatorProfileViewModel
 import com.theoriacodex.app.triage.TriageCardSupport
 import com.theoriacodex.app.triage.TriageChoice
 import com.theoriacodex.app.triage.TriageDecisionEvent
@@ -31,13 +30,13 @@ import com.theoriacodex.app.triage.markDecidedPosts
 import com.theoriacodex.app.triage.TriageDeckCallbacks
 import com.theoriacodex.app.triage.TriageDeckScreen
 import com.theoriacodex.app.triage.TriageDeckViewModel
+import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.feedDurations
 import com.theoriacodex.app.ui.components.rememberFeedCardEnvironment
-import com.theoriacodex.app.ui.navigation.TriageMode
 import com.theoriacodex.app.ui.navigation.TriageOpener
 import com.theoriacodex.app.ui.navigation.TriageRequest
 import com.theoriacodex.app.ui.navigation.TriageSeed
-import com.theoriacodex.app.ui.routes.BrowsingDestinationStateBoundary
+import com.theoriacodex.app.ui.routes.rememberLikesLoaded
 import com.theoriacodex.app.ui.routes.rememberMediaDurationRouteBinding
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
@@ -48,23 +47,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-
-internal val triageArguments: List<NamedNavArgument> = listOf(
-    navArgument("source") { type = NavType.StringType },
-    navArgument("feedKey") { type = NavType.StringType; defaultValue = "" },
-    navArgument("removes") { type = NavType.BoolType; defaultValue = false },
-    navArgument("alsoIn") { type = NavType.StringType; defaultValue = "" },
-)
-
-internal fun NavBackStackEntry.triageRequest(): TriageRequest {
-    val source = arguments?.getString("source")
-    val alsoIn = arguments?.getString("alsoIn").orEmpty().split(AppRoute.TRIAGE_ID_SEPARATOR).filter(String::isNotBlank)
-    return TriageRequest(
-        source = ViewerStreamSource.entries.firstOrNull { it.name == source } ?: ViewerStreamSource.SEARCH,
-        feedKey = arguments?.getString("feedKey").orEmpty(),
-        mode = if (arguments?.getBoolean("removes") == true) TriageMode.RemoveFromCodex(alsoIn.toSet()) else TriageMode.Browse,
-    )
-}
 
 internal class TriageHandOffViewModel : ViewModel() {
     private var handed: Pair<TriageRequest, TriageSeed>? = null
@@ -96,21 +78,21 @@ internal fun rememberTriageOpener(shell: TheoriaShell): TriageOpener {
 }
 
 private suspend fun TheoriaShell.openTriage(request: TriageRequest, seed: TriageSeed, handOff: TriageHandOffViewModel) {
-    val origin = navController.currentBackStackEntry
+    val origin = backStack.current
     val tab = navigation.homeTabRoute
     val (settled, settledSeed) = settledTriage(request, seed, handOff.unfiledMarksTurn)
-    if (navController.currentBackStackEntry !== origin || navigation.homeTabRoute != tab) return
+    if (backStack.current !== origin || navigation.homeTabRoute != tab) return
     handOff.hand(settled, settledSeed)
-    navController.navigate(AppRoute.triage(settled))
+    backStack.push(AppScreen.Triage(settled))
 }
 
 @Composable
-internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, search: SearchScope) {
+internal fun TriageDestination(shell: TheoriaShell, entry: BackStackEntry, request: TriageRequest, search: SearchScope) {
     val handOff = rememberTriageHandOff()
     val seed = viewModel<ClaimedTriageSeed>(key = "triage-seed") { ClaimedTriageSeed(handOff.seedFor(request)) }.seed
     val feed = remember(request, seed) { seed?.let { shell.triageFeed(request, it, search) } }
     if (seed == null || feed == null) {
-        LaunchedEffect(request) { shell.navController.popBackStack() }
+        LeaveWhenOnTop(shell, entry)
         Box(Modifier.fillMaxSize())
         return
     }
@@ -120,34 +102,33 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
         TriageDeckViewModel(
             feed, ShellTriageActions(shell), quickSave, query, handOff.viewModelScope, shell.triageRemoval(request),
             pictures = shell.features.pictureTags,
-            onDecision = shell.onTriageDecision(request, seed, handOff),
+            onDecision = shell.onTriageDecision(request, seed, handOff, search),
         )
     }
     val deck by owner.deck.state.collectAsStateWithLifecycle()
     val candidates by remember(feed, seed) { if (seed.lengthFilterActive) feed.candidates else flowOf(emptyList()) }
         .collectAsStateWithLifecycle(emptyList())
     val durationPosts = remember(deck.posts, candidates) { if (candidates.isEmpty()) deck.posts else (deck.posts + candidates).distinctBy(Post::id) }
-    BrowsingDestinationStateBoundary(shell.data, shell.sources) { state ->
-        val duration = rememberMediaDurationRouteBinding(
-            coordinator = shell.features.mediaDurationCoordinator,
-            routeName = "triage",
-            ownerKey = "triage-duration-owner",
-            contentIdentity = request.feedKey,
-            posts = durationPosts,
-            resolveInBackground = false,
-        )
-        LaunchedEffect(duration.owner, seed.lengthFilterActive) { duration.owner.onFilterChanged(seed.lengthFilterActive) }
-        val marks = state.feedMarks(shell.pendingLikePostIds[state.activeProfile.profileId].orEmpty())
-        val onToggleLike = remember(shell, request.source, search) { shell.feedLikeAction(request.source, search) }
-        val resolvePostById = remember(shell, request.source, search) {
-            val workflow = shell.viewerWorkflowFor(search)
-            suspend { postId: PostId -> workflow.resolvePost(postId, request.source) }
-        }
+    if (!rememberLikesLoaded(shell.data)) return
+    val duration = rememberMediaDurationRouteBinding(
+        coordinator = shell.features.mediaDurationCoordinator,
+        routeName = "triage",
+        ownerKey = "triage-duration-owner",
+        contentIdentity = request.feedKey,
+        posts = durationPosts,
+        resolveInBackground = false,
+    )
+    LaunchedEffect(duration.owner, seed.lengthFilterActive) { duration.owner.onFilterChanged(seed.lengthFilterActive) }
+    val onToggleLike = remember(shell, request.source, search) { shell.feedLikeAction(request.source, search) }
+    val resolvePostById = remember(shell, request.source, search) {
+        val workflow = shell.viewerWorkflowFor(search)
+        suspend { postId: PostId -> workflow.resolvePost(postId, request.source) }
+    }
+    ProvidePostActions(toggleLike = onToggleLike) {
         val support = TriageCardSupport(
             environment = rememberFeedCardEnvironment(
-                shell.sources.pixivUgoiraClient, marks.liked + marks.pendingLikes, emptyMap(),
-                duration.owner.feedDurations(duration.states, resolveInBackground = false),
-                onToggleLike, resolvePostById,
+                shell.sources.pixivUgoiraClient, emptyMap(),
+                duration.owner.feedDurations(duration.states, resolveInBackground = false), resolvePostById,
             ),
             resolvePostById = resolvePostById,
             recoverPostMedia = shell.features.search::recoverPostMedia,
@@ -161,8 +142,13 @@ internal fun TriageDestination(shell: TheoriaShell, request: TriageRequest, sear
     }
 }
 
-private fun TheoriaShell.onTriageDecision(request: TriageRequest, seed: TriageSeed, handOff: TriageHandOffViewModel): (TriageDecisionEvent) -> Unit {
-    val markSeen = markSeenOnDecision(request, seed, handOff.viewModelScope)
+private fun TheoriaShell.onTriageDecision(
+    request: TriageRequest,
+    seed: TriageSeed,
+    handOff: TriageHandOffViewModel,
+    search: SearchScope,
+): (TriageDecisionEvent) -> Unit {
+    val markSeen = markSeenOnDecision(request, seed, handOff.viewModelScope, search)
     if (!seed.leavesSkippedUnfiled) return markSeen
     val leave = leaveSkippedUnfiled(handOff.viewModelScope, handOff.unfiledMarksTurn, requireNotNull(request.codexId), data.uiRestoreRepository)
     return { event ->
@@ -171,9 +157,20 @@ private fun TheoriaShell.onTriageDecision(request: TriageRequest, seed: TriageSe
     }
 }
 
-private fun TheoriaShell.markSeenOnDecision(request: TriageRequest, seed: TriageSeed, scope: CoroutineScope): (TriageDecisionEvent) -> Unit {
-    val markSeen = request.codexId?.let { newPostsDecisionHandler(data, it, seed.represents) } ?: return {}
-    return markDecidedPosts(scope, markSeen)
+private fun TheoriaShell.markSeenOnDecision(
+    request: TriageRequest,
+    seed: TriageSeed,
+    scope: CoroutineScope,
+    search: SearchScope,
+): (TriageDecisionEvent) -> Unit {
+    val codexId = request.codexId
+    val markSeen = if (codexId != null) newPostsDecisionHandler(data, codexId, seed.copies) else feedDecisionHandler(request, search)
+    return markDecidedPosts(scope, markSeen ?: return {})
+}
+
+private fun TheoriaShell.feedDecisionHandler(request: TriageRequest, search: SearchScope): (suspend (Set<PostId>) -> Unit)? {
+    val feed = routes.feed(request.source, search) ?: return null
+    return { decided -> data.markFeedPostsSeen(decided, feed.viewerFeed.copies, (feed as? CreatorProfileViewModel)?.state?.value) }
 }
 
 private fun TheoriaShell.triageCallbacks(
@@ -191,7 +188,7 @@ private fun TheoriaShell.triageCallbacks(
             pendingSave.request(listOf(post), searchQuery = query, onPick = save(post))
         },
         onNewCodex = { post -> newCodex.openNewCodex { codex -> save(post)(codex) } },
-        onClose = { navController.popBackStack() },
+        onClose = { backStack.pop() },
     )
 }
 
@@ -200,7 +197,7 @@ private fun SearchScope.triageQuery(request: TriageRequest): Query? =
         ?.takeIf { request.source == ViewerStreamSource.SEARCH && it.appliedQueryHash == request.feedKey }?.applied
 
 private fun TheoriaShell.openTriagePost(request: TriageRequest, seed: TriageSeed, query: Query?, posts: List<Post>, index: Int, search: SearchScope) {
-    request.codexId?.let { codexId -> return openCodexViewer(codexId, posts, index, seed.filters) }
+    request.codexId?.let { codexId -> return openCodexViewer(codexId, posts, index, seed.filters, seed.copies) }
     val context = ViewerLaunchContext(request.feedKey, index, request.source, scrollOffsetHint = 0)
     scope.launch {
         openFeedViewer(

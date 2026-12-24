@@ -22,6 +22,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import com.theoriacodex.app.ui.components.rememberQuickReturn
 import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -51,10 +52,12 @@ import coil.request.ImageRequest
 import com.theoriacodex.app.media.PostMediaKind
 import com.theoriacodex.app.media.isGifMediaRef
 import com.theoriacodex.app.media.mediaKind
+import com.theoriacodex.app.media.stillPreview
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.hasPendingGalleryMedia
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
@@ -66,6 +69,8 @@ internal class ViewerReadingModeChoice(
     val onSelect: (GalleryReadingMode) -> Unit,
 )
 
+internal class ViewerPageLayoutChoice(val selected: PageLayout, val onSelect: (PageLayout) -> Unit)
+
 @Composable
 internal fun ViewerMediaOverviewGrid(
     post: Post,
@@ -74,6 +79,7 @@ internal fun ViewerMediaOverviewGrid(
     onMediaSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
     readingModes: ViewerReadingModeChoice? = null,
+    pageLayouts: ViewerPageLayoutChoice? = null,
 ) {
     val selected = remember(items, selectedMediaIndex) { items.indexOfFirst { it.mediaIndex == selectedMediaIndex }.coerceAtLeast(0) }
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = selected)
@@ -89,26 +95,37 @@ internal fun ViewerMediaOverviewGrid(
                 ViewerOverviewCell(post.id.source, item, item.mediaIndex == selectedMediaIndex) { onMediaSelected(item.mediaIndex) }
             }
         }
-        readingModes?.let { ViewerReadingModeSwitch(it, switchShown) }
+        readingModes?.let { ViewerOverviewSwitches(it, pageLayouts, switchShown) }
     }
 }
 
 @Composable
-private fun ViewerReadingModeSwitch(choice: ViewerReadingModeChoice, shown: Boolean) {
-    val reveal by animateFloatAsState(if (shown) 1f else 0f, tween(TheoriaMotion.SHORT_MS), label = "Reading mode switch")
+private fun ViewerOverviewSwitches(modes: ViewerReadingModeChoice, layouts: ViewerPageLayoutChoice?, shown: Boolean) {
+    val reveal by animateFloatAsState(if (shown) 1f else 0f, tween(TheoriaMotion.SHORT_MS), label = "Overview switches")
     val height = with(LocalDensity.current) { OVERVIEW_SWITCH_HEIGHT.toPx() }
-    SingleChoiceSegmentedButtonRow(
+    Row(
         Modifier.fillMaxWidth().padding(top = 64.dp).height(OVERVIEW_SWITCH_HEIGHT).padding(horizontal = 10.dp, vertical = 4.dp)
             .graphicsLayer { translationY = -height * (1f - reveal); alpha = reveal },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        choice.available.forEachIndexed { index, mode ->
+        ViewerSegmentedChoice(modes.available, modes.selected, { it.label }, modes.onSelect, shown, Modifier.weight(1f))
+        layouts?.let { ViewerSegmentedChoice(PageLayout.entries, it.selected, { layout -> layout.label }, it.onSelect, shown, Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+private fun <T> ViewerSegmentedChoice(
+    options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, enabled: Boolean, modifier: Modifier,
+) {
+    SingleChoiceSegmentedButtonRow(modifier) {
+        options.forEachIndexed { index, option ->
             SegmentedButton(
-                selected = mode == choice.selected,
-                onClick = { choice.onSelect(mode) },
-                enabled = shown,
-                shape = SegmentedButtonDefaults.itemShape(index, choice.available.size),
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                enabled = enabled,
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
                 icon = {},
-                label = { Text(mode.label, maxLines = 1) },
+                label = { Text(label(option), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
     }
@@ -119,6 +136,13 @@ private val GalleryReadingMode.label: String
         GalleryReadingMode.LEFT_TO_RIGHT -> "Left to right"
         GalleryReadingMode.RIGHT_TO_LEFT -> "Right to left"
         GalleryReadingMode.VERTICAL -> "Vertical"
+    }
+
+private val PageLayout.label: String
+    get() = when (this) {
+        PageLayout.SINGLE -> "One page"
+        PageLayout.SPREAD -> "Two pages"
+        PageLayout.SPREAD_COVER_ALONE -> "Cover alone"
     }
 
 private val OVERVIEW_SWITCH_HEIGHT = 48.dp
@@ -284,7 +308,7 @@ private fun viewerMediaOverviewPosterLocation(post: Post, media: ImageRef, kind:
     }
     if (mediaPoster != null) return mediaPoster
     if (media == post.preview) return null
-    return staticOverviewImageLocation(post.preview)
+    return staticOverviewImageLocation(post.stillPreview)
 }
 
 private fun staticOverviewImageLocation(ref: ImageRef): String? {

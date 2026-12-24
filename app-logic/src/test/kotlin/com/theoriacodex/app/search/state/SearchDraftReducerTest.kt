@@ -5,6 +5,7 @@ import com.theoriacodex.app.search.UNIFIED_SCOPED_INPUT_BLOCKED_MESSAGE
 import com.theoriacodex.app.search.UNIFIED_SOURCE_TERMS_REMOVED_MESSAGE
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.TagSuggestion
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.NhentaiLanguageFilter
@@ -176,7 +177,7 @@ class SearchDraftReducerTest {
     @Test
     fun `prepare tag search normalizes duplicates clears content and rejects invalid requests`() {
         val dirty = state().copy(
-            content = SearchContentUiState(results = listOf(post(SourceKey.PIXIV)), canLoadMore = true),
+            content = SearchContentUiState(cards = FeedCards(listOf(post(SourceKey.PIXIV))), canLoadMore = true),
         )
         val prepared = SearchDraftReducer.prepareTagSearch(
             dirty,
@@ -492,7 +493,6 @@ class SearchDraftReducerTest {
         excludeTerms = emptyList(),
         sort = SortMode.NEWEST,
         dateRange = null,
-        minScore = null,
     )
 
     private fun post(source: SourceKey): Post = Post(

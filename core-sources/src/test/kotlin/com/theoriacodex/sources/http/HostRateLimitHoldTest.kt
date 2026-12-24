@@ -14,7 +14,10 @@ import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,15 +26,33 @@ class HostRateLimitHoldTest {
     private val now = AtomicLong(START)
     private val tracker = HostOutageTracker(clock = now::get, outageMs = FLOOR)
 
-    private fun holdAfter(retryAfter: String?): Long? {
-        val fresh = HostOutageTracker(clock = now::get, outageMs = FLOOR)
+    private fun holdAfter(retryAfter: String?, ownSite: Boolean = false): Long? {
+        val fresh = HostOutageTracker(clock = now::get, outageMs = FLOOR, ownsSite = { ownSite })
         fresh.recordResponse("https://site.test/", 429, retryAfter?.let { mapOf("Retry-After" to listOf(it)) } ?: emptyMap())
-        return fresh.rateLimits()["site.test"]?.minus(now.get())
+        return fresh.holds()["site.test"]?.minus(now.get())
     }
+
+    private fun HostOutageTracker.holds() = rateLimits().mapValues { it.value.untilEpochMs }
 
     private fun httpDate(epochMs: Long) = DateTimeFormatter.RFC_1123_DATE_TIME.format(Instant.ofEpochMilli(epochMs).atOffset(ZoneOffset.UTC))
 
-    @Test fun `Retry-After is read as seconds or a date, never shorter than the floor or longer than an hour (ADR 0315)`() {
+    @Test fun `a source's own site is held as long as a short Retry-After asks, and only its hold covers subdomains, asked once per 429 (ADR 0050)`() {
+        assertEquals(listOf(5_000L, FLOOR, FLOOR, HOUR), listOf("5", "0", null, "86400").map { holdAfter(it, ownSite = true) })
+
+        val asked = mutableListOf<String>()
+        val outages = HostOutageTracker(clock = now::get, outageMs = FLOOR, ownsSite = { asked += it; it == "mangadex.org" })
+        outages.recordResponse("https://www.google.com/search", 429, emptyMap())
+        outages.recordResponse("https://mangadex.org/", 429, emptyMap())
+        assertEquals(
+            listOf(true, true, false, true, true),
+            listOf("https://google.com/", "https://www.google.com/", "https://drive.google.com/", "https://mangadex.org/", "https://api.mangadex.org/")
+                .map(outages::isRateLimited),
+        )
+        assertEquals(listOf(true, false), listOf("https://google.com/", "https://drive.google.com/").map(outages::isSiteRateLimited))
+        assertEquals(listOf("google.com", "mangadex.org"), asked)
+    }
+
+    @Test fun `Retry-After is read as seconds or a date, never shorter than the floor for a shared host or longer than an hour (ADR 0315)`() {
         assertEquals(FLOOR, holdAfter(null))
         assertEquals(FLOOR, holdAfter("soon"))
         assertEquals(FLOOR, holdAfter("-30"))
@@ -59,7 +80,7 @@ class HostRateLimitHoldTest {
                 "ahead.test" to now.get() + 10 * HOUR,
                 "Upper.test" to now.get() + 120_000L,
                 "x.test/path" to now.get() + 120_000L,
-            ),
+            ).mapValues { RateLimit(it.value, coversSubdomains = true) },
         )
 
         assertEquals(
@@ -69,12 +90,21 @@ class HostRateLimitHoldTest {
                 "challenged.test" to now.get() + 120_000L,
                 "ahead.test" to now.get() + HOUR,
             ),
-            tracker.rateLimits(),
+            tracker.holds(),
         )
         assertTrue(tracker.isRateLimited("https://img.kept.test/1.jpg"))
         assertTrue(tracker.working.value.isEmpty())
         now.addAndGet(120_000L)
         assertEquals(setOf("live.test", "ahead.test"), tracker.rateLimits().keys)
+    }
+
+    @Test fun `a hold known to be one host's stays that way when a restored and a live hold meet (ADR 0315)`() {
+        for ((live, stored) in listOf(true to false, false to true)) {
+            val fresh = HostOutageTracker(clock = now::get, outageMs = FLOOR, ownsSite = { live })
+            fresh.recordResponse("https://google.com/", 429, emptyMap())
+            fresh.restoreRateLimits(mapOf("google.com" to RateLimit(now.get() + HOUR, coversSubdomains = stored)))
+            assertEquals(mapOf("google.com" to RateLimit(now.get() + HOUR, coversSubdomains = false)), fresh.rateLimits())
+        }
     }
 
     @Test fun `random records, restores, clears and passes leave every host the latest hold any of them asked for (ADR 0315)`() {
@@ -86,11 +116,11 @@ class HostRateLimitHoldTest {
                 0, 1 -> {
                     val seconds = listOf(null, 0L, 30L, 300L, 1_800L, 7_200L).random(random)
                     tracker.recordResponse("https://$host/x", 429, seconds?.let { mapOf("Retry-After" to listOf("$it")) } ?: emptyMap())
-                    model.merge(host, now.get() + maxOf(FLOOR, minOf(HOUR, (seconds ?: 0L) * 1_000L)), ::maxOf)
+                    model.merge(host, now.get() + (seconds?.takeIf { it > 0L }?.let { minOf(HOUR, it * 1_000L) } ?: FLOOR), ::maxOf)
                 }
                 2 -> {
                     val until = now.get() + random.nextLong(-HOUR, 3 * HOUR)
-                    tracker.restoreRateLimits(mapOf(host to until))
+                    tracker.restoreRateLimits(mapOf(host to RateLimit(until, coversSubdomains = true)))
                     if (until > now.get()) model.merge(host, minOf(until, now.get() + HOUR), ::maxOf)
                 }
                 3 -> tracker.record("https://$host/", HostOutageKind.MAINTENANCE)
@@ -99,7 +129,7 @@ class HostRateLimitHoldTest {
                 else -> now.addAndGet(listOf(1L, FLOOR - 1, FLOOR, random.nextLong(HOUR)).random(random))
             }
             model.values.removeAll { it <= now.get() }
-            assertEquals("seed $SEED step $step", model, tracker.rateLimits())
+            assertEquals("seed $SEED step $step", model, tracker.holds())
         }
     }
 
@@ -127,7 +157,7 @@ class HostRateLimitHoldTest {
 
             assertEquals(HostOutageKind.RATE_LIMITED, (refused as HostUnavailableException).kind)
             assertEquals(1, hits.get())
-            assertEquals(mapOf("127.0.0.1" to START + 900_000L), after.rateLimits())
+            assertEquals(mapOf("127.0.0.1" to START + 900_000L), after.holds())
         } finally {
             server.stop(0)
         }
@@ -158,13 +188,31 @@ class HostRateLimitHoldTest {
 
             assertTrue(failures.all { (it as? HostUnavailableException)?.kind == HostOutageKind.RATE_LIMITED })
             assertEquals(2, hits.get())
-            assertEquals(mapOf("127.0.0.1" to START + 2_400_000L), tracker.rateLimits())
+            assertEquals(mapOf("127.0.0.1" to START + 2_400_000L), tracker.holds())
             assertTrue(runCatching { client.get("$base/again") }.exceptionOrNull() is HostUnavailableException)
             assertEquals(2, hits.get())
         } finally {
             server.stop(0)
             pool.shutdownNow()
         }
+    }
+
+    @Test fun `a frame list waits out the longest hold over its host, a parent site's or one recorded while it waits, and is refused under its own name (ADR 0112)`() = runTest {
+        val waiting = HostOutageTracker(clock = { testScheduler.currentTime }, outageMs = FLOOR)
+        waiting.awaitRateLimitLifted("app-api.pixiv.net")
+        assertEquals(0L, testScheduler.currentTime)
+        waiting.record("https://pixiv.net/", HostOutageKind.RATE_LIMITED, holdMs = FLOOR)
+        waiting.record("https://other.example/", HostOutageKind.RATE_LIMITED, holdMs = HOUR)
+        val refusal = runCatching { waiting.ensureNotRateLimited("https://app-api.pixiv.net/v1/ugoira/metadata") }.exceptionOrNull()
+        launch {
+            delay(FLOOR / 2)
+            waiting.record("https://app-api.pixiv.net/", HostOutageKind.RATE_LIMITED, holdMs = FLOOR)
+        }
+
+        waiting.awaitRateLimitLifted("app-api.pixiv.net")
+
+        assertEquals("app-api.pixiv.net", (refusal as HostUnavailableException).host)
+        assertEquals(FLOOR / 2 + FLOOR, testScheduler.currentTime)
     }
 
     private companion object {

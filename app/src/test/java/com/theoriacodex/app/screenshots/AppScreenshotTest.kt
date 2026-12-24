@@ -29,6 +29,7 @@ import coil.fetch.Fetcher
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.JourneyTestActivity
+import com.theoriacodex.app.fixtures.waitForIdle
 import com.theoriacodex.app.recommend.FOR_YOU_ORIGIN_TAG
 import com.theoriacodex.app.search.searchCardTestTag
 import com.theoriacodex.app.testing.testPost
@@ -83,7 +84,7 @@ class AppScreenshotTest {
                 it.content.ensureCodex(CODEX_ID, "Fixture Codex")
                 it.content.restoreItems(posts.mapIndexed { index, post -> CodexItem(CODEX_ID, post.id, index.toLong()) }, posts)
                 it.data.recentsRepository.recordSearch(
-                    Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null, null),
+                    Query(QueryMode.Source(SourceKey.PIXIV), listOf("landscape"), emptyList(), SortMode.NEWEST, null),
                     SEARCH_ID, RecentSearchKind.SOURCE, listOf(SourceKey.PIXIV),
                 )
             }
@@ -96,6 +97,7 @@ class AppScreenshotTest {
     @After fun close() {
         scenario.close()
         JourneyTestActivity.fixtureContainer = null
+        compose.waitForIdle(graph)
         runBlocking(Dispatchers.IO) { graph.shutdown() }
         scope.cancel()
         Coil.reset()

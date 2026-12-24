@@ -18,7 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
+import com.theoriacodex.app.ui.components.TheoriaAlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,9 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import android.widget.Toast
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +36,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -68,7 +65,7 @@ internal const val ADD_REPO_LABEL = "Add repo"
 internal const val REPO_ALREADY_ADDED = "Repo is already added"
 
 @Composable
-internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, onBack: () -> Unit, onShareRepo: ((ExtensionRepo) -> Unit)? = null) {
+internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, onBrowse: () -> Unit, onBack: () -> Unit, onShareRepo: ((ExtensionRepo) -> Unit)? = null) {
     SettingsPageColumn {
         SettingsHeader(REPOS_TITLE, onBack, parents = listOf(EXTENSIONS_TITLE))
         val repos = state.repos
@@ -84,19 +81,14 @@ internal fun ReposPage(state: ExtensionsState, viewModel: ExtensionsViewModel, o
         }
         SettingsGroup(null) {
             if (!repos.isNullOrEmpty()) {
-                SettingsRow(BROWSE_TITLE, onClick = { viewModel.openSubpage(ExtensionsSubpage.BROWSE) })
+                SettingsRow(BROWSE_TITLE, onClick = onBrowse)
                 SettingsRowDivider()
             }
             SettingsRow(ADD_REPO_LABEL, onClick = { viewModel.askForRepo(true) })
         }
     }
     state.addRepo?.let { ask -> AddRepoDialog(ask, onDismiss = { viewModel.askForRepo(false) }, onAdd = viewModel::addRepo) }
-    val context = LocalContext.current
-    LaunchedEffect(state.repoAlreadyAdded) {
-        if (!state.repoAlreadyAdded) return@LaunchedEffect
-        Toast.makeText(context, REPO_ALREADY_ADDED, Toast.LENGTH_SHORT).show()
-        viewModel.repoNoticeShown()
-    }
+    ToastOnce(state.repoAlreadyAdded, REPO_ALREADY_ADDED, viewModel::repoNoticeShown)
 }
 
 @Composable
@@ -120,7 +112,7 @@ internal fun repoHost(url: String): String? = storedRepoAddress(url).toHttpUrlOr
 private fun AddRepoDialog(ask: AddRepo, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
     var url by rememberSaveable(ask.initialUrl) { mutableStateOf(ask.initialUrl) }
     val submit = { if (url.isNotBlank() && !ask.busy) onAdd(url.trim()) }
-    AlertDialog(
+    TheoriaAlertDialog(
         onDismissRequest = { if (!ask.busy) onDismiss() },
         title = { Text(ADD_REPO_LABEL) },
         text = {

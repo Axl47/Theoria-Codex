@@ -25,6 +25,7 @@ import com.theoriacodex.app.di.TheoriaAppContainer
 import com.theoriacodex.app.fixtures.AgedStatistics
 import com.theoriacodex.app.fixtures.JourneyAppContainer
 import com.theoriacodex.app.fixtures.JourneyNoNetworkHttpClient
+import com.theoriacodex.app.fixtures.series.FixtureSeries
 import com.theoriacodex.app.media.MediaDurationState
 import com.theoriacodex.app.media.mediaDurationKey
 import com.theoriacodex.app.network.AppHttpClients
@@ -37,6 +38,7 @@ import com.theoriacodex.app.viewer.videoPlaybackInfrastructure
 import com.theoriacodex.data.repository.DATASTORE_STATISTICS_FILE_NAME
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.CreatorProfile
+import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.Post
@@ -88,15 +90,19 @@ internal class BenchmarkAppJourney private constructor(
             context: Context,
             scope: CoroutineScope,
             agedStatistics: Boolean = false,
+            withSeries: Boolean = false,
         ): BenchmarkAppJourney = withContext(Dispatchers.IO) {
             val storage = File(context.cacheDir, "benchmark-journey-${System.nanoTime()}").apply { mkdirs() }
             if (agedStatistics) AgedStatistics.write(storage)
             val mediaUri = "android.resource://${context.packageName}/${R.raw.benchmark_motion}"
-            val transport = BenchmarkByteTransport(mediaUri, context.resources.openRawResource(R.raw.benchmark_motion).use { it.readBytes() })
+            val motion = context.resources.openRawResource(R.raw.benchmark_motion).use { it.readBytes() }
+            val transport = BenchmarkByteTransport(mediaUri, motion)
             val posts = journeyPosts(context, agedStatistics)
+            val episodeVideo = if (withSeries) storage.resolve("series-episode.mp4").apply { writeBytes(motion) } else null
             val fixture = JourneyAppContainer(context, storage, mapOf(SourceKey.PIXIV to posts), scope,
-                pageSize = 12, httpClient = transport, realWriteTimers = true)
+                pageSize = 12, httpClient = transport, realWriteTimers = true, episodeVideo = episodeVideo)
             fixture.awaitReady()
+            fixture.series?.repository?.setReadingMode(FixtureSeries.manga.id, GalleryReadingMode.VERTICAL)
             fixture.sources.accounts.savePixivTokens(PixivAuthTokens("offline-fixture", "offline-fixture", Long.MAX_VALUE))
             val ugoira = PixivUgoiraClient(
                 fixture.sources.accounts, JourneyNoNetworkHttpClient, archiveDirectory = storage.resolve("ugoira"),
@@ -112,11 +118,11 @@ internal class BenchmarkAppJourney private constructor(
             fixture.workflows.likesCodexSync.toggle(profile, posts.first(), listOf("benchmark"))
             val codexId = profileScopedCodexId(profile.profileId, "benchmark")
             fixture.content.ensureCodex(codexId, BENCHMARK_COLLECTION_NAME)
-            fixture.content.addItems(codexId, posts)
+            fixture.content.addItems(codexId, posts.map(::codexCopy))
             posts.asReversed().forEach { post ->
                 fixture.data.recentsRepository.recordWatchedPost(post, ViewerStreamSource.SEARCH, "benchmark")
             }
-            val query = Query(QueryMode.Source(SourceKey.PIXIV), emptyList<String>(), emptyList(), SortMode.NEWEST, null, null)
+            val query = Query(QueryMode.Source(SourceKey.PIXIV), emptyList<String>(), emptyList(), SortMode.NEWEST, null)
             fixture.data.queryRepository.upsertAppliedQuery(modeKey(query.mode), query)
             fixture.data.queryRepository.upsertAppliedQuery(LAST_ACTIVE_QUERY_KEY, query)
             val statistics = fixture.data.statisticsRepository.observeAllProfiles()
@@ -146,7 +152,7 @@ internal fun BenchmarkAppJourneyContent(
                 if (generation > 0 && !requested) {
                     requested = true
                     Trace.beginAsyncSection(TRACE_JOURNEY_DURATION_BATCH, 1)
-                    journey.container.data.settingsRepository.setResolveUnknownAnimatedDurations(true)
+                    journey.container.data.settingsRepository.updateSettings { it.copy(contentFilters = it.contentFilters.copy(resolveUnknownAnimatedDurations = true)) }
                 }
             }
         }
@@ -249,6 +255,9 @@ private fun journeyPosts(context: Context, agedStatistics: Boolean): List<Post> 
         )
     }
 }
+
+private fun codexCopy(post: Post): Post =
+    post.copy(id = post.id.copy(sourcePostId = "${post.id.sourcePostId}_codex"), durationMs = BENCHMARK_MEDIA_DURATION_MS)
 
 private const val JOURNEY_POSTS = 24
 

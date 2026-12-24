@@ -7,6 +7,11 @@ import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
+import com.theoriacodex.domain.model.MediaTrack
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
@@ -33,6 +38,9 @@ class ViewerEpisodeHandoffTest {
             "/one.wav" to FixtureRoute.Body(silence()),
             "/two.wav" to FixtureRoute.Body(silence()),
             "/three.wav" to FixtureRoute.Body(silence()),
+            "/16khz.wav" to FixtureRoute.Body(silence(sampleRate = 16_000)),
+            "/one-ja.wav" to FixtureRoute.Body(silence(sampleRate = 16_000)),
+            "/two-ja.wav" to FixtureRoute.Body(silence()),
         ),
     )
     private val video = VideoPlaybackInfrastructure(application)
@@ -56,12 +64,11 @@ class ViewerEpisodeHandoffTest {
         pool.recycle(lease)
     }
 
-    @Test fun `the next episode buffers behind the current one and plays on in the same player without asking again or keeping its track choices (ADR 0228)`() {
+    @Test fun `the next episode buffers behind the current one and plays on in the same player without asking again (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two)
+        queueBuffered(lease, two)
         assertEquals(2, player.mediaItemCount)
-        until { "/two.wav" in server.paths() }
         player.play()
         until { !player.playWhenReady }
         assertEquals(0, player.currentMediaItemIndex)
@@ -77,8 +84,130 @@ class ViewerEpisodeHandoffTest {
         assertSame(player, next.player)
         assertEquals(1, player.mediaItemCount)
         assertEquals(asked, server.paths())
-        assertTrue(player.trackSelectionParameters.overrides.isEmpty())
         assertNull(player.playerError)
+        pool.recycle(next)
+    }
+
+    @Test fun `an ended episode its page pauses again is still handed on, without asking for the next one again (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        queueBuffered(lease, two)
+        player.play()
+        until { !player.playWhenReady }
+        val asked = server.paths()
+
+        player.pause()
+        pool.recycle(lease)
+        val next = pool.acquire(two, loop = false)
+        next.player.play()
+        until { next.player.isPlaying }
+
+        assertSame(lease, next)
+        assertEquals(asked, server.paths())
+        pool.recycle(next)
+    }
+
+    @Test fun `a track choice the next episode does not offer leaves it its own tracks, without dropping what it buffered (ADR 0228)`() {
+        val lease = pool.acquire(episode("/16khz.wav"), loop = false)
+        val player = lease.player
+        until { player.playbackState == Player.STATE_READY }
+        val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, emptyList())).build()
+        queueBuffered(lease, two)
+        player.play()
+        until { !player.playWhenReady }
+        val asked = server.paths()
+
+        pool.recycle(lease)
+        val next = pool.acquire(two, loop = false)
+        next.player.play()
+        until { next.player.isPlaying }
+
+        assertSame(lease, next)
+        assertTrue(next.player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
+        assertEquals(asked, server.paths())
+        pool.recycle(next)
+    }
+
+    @Test fun `an override for a track group the next episode shares keeps applying to it, without asking for it again (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        until { player.playbackState == Player.STATE_READY }
+        val audio = player.currentTracks.groups.first { it.type == C.TRACK_TYPE_AUDIO }.mediaTrackGroup
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(audio, emptyList())).build()
+        queueBuffered(lease, two)
+        player.play()
+        until { !player.playWhenReady }
+        val asked = server.paths()
+
+        pool.recycle(lease)
+        val next = pool.acquire(two, loop = false)
+        next.player.play()
+        until { next.player.isPlaying }
+
+        assertSame(lease, next)
+        assertFalse(next.player.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
+        assertEquals(asked, server.paths())
+        pool.recycle(next)
+    }
+
+    @Test fun `the next episode's own separate audio plays after the handoff, whatever the last one chose (ADR 0228)`() {
+        val lease = pool.acquire(dubbed("/one.wav", "/one-ja.wav"), loop = false)
+        val player = lease.player
+        val next = dubbed("/16khz.wav", "/two-ja.wav")
+        pool.queueNext(lease, next)
+        until { player.playbackTracks().audio.any { it.label == "Japanese" && it.selected } && "/two-ja.wav" in server.paths() }
+        player.play()
+        until { !player.playWhenReady }
+
+        pool.recycle(lease)
+        val claimed = pool.acquire(next, loop = false)
+        claimed.player.play()
+
+        assertSame(lease, claimed)
+        until { claimed.player.playbackTracks().audio.any { it.label == "Japanese" && it.selected } }
+        pool.recycle(claimed)
+    }
+
+    @Test fun `a subtitle and its delay on the ended episode never drop the next one it buffered (ADR 0228)`() {
+        val first = subtitled("/one.wav")
+        val second = subtitled("/two.wav")
+        val lease = pool.acquire(first, loop = false)
+        val player = lease.player
+        until { player.playbackTracks().subtitles.isNotEmpty() && player.playbackState == Player.STATE_READY }
+        player.selectSubtitle(player.playbackTracks().subtitles.single().id)
+        player.setSubtitleDelay(500L)
+        queueBuffered(lease, second)
+        player.play()
+        until { !player.playWhenReady }
+        val asked = server.paths()
+
+        pool.recycle(lease)
+        val next = pool.acquire(second, loop = false)
+        next.player.setSubtitleDelay(500L)
+        next.player.play()
+        until { next.player.isPlaying }
+
+        assertSame(lease, next)
+        assertEquals(asked, server.paths())
+        pool.recycle(next)
+    }
+
+    @Test fun `an ended episode sought back into is no longer handed on (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        pool.queueNext(lease, two)
+        until { "/two.wav" in server.paths() }
+        player.play()
+        until { !player.playWhenReady }
+
+        player.seekTo(0, 500L)
+        player.pause()
+        pool.recycle(lease)
+        val next = pool.acquire(two, loop = false)
+
+        assertNotSame(lease, next)
+        assertEquals(1, next.player.mediaItemCount)
         pool.recycle(next)
     }
 
@@ -164,6 +293,29 @@ class ViewerEpisodeHandoffTest {
     }
 
     private fun episode(path: String) = VideoPlaybackRequest("${server.base}$path", STREAM_FIXTURE_HEADERS, cache = false)
+
+    private fun subtitled(path: String) =
+        episode(path).copy(subtitles = listOf(MediaTrack("${server.base}/subtitles/en.vtt", "English")))
+
+    private fun dubbed(path: String, audio: String) =
+        episode(path).copy(audioTracks = listOf(MediaTrack("${server.base}$audio", "Japanese")))
+
+    private fun queueBuffered(lease: VideoPlayerLease, next: VideoPlaybackRequest) {
+        var ended = 0
+        val counter = object : AnalyticsListener {
+            override fun onLoadCompleted(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) = countNext(eventTime)
+
+            override fun onLoadCanceled(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) = countNext(eventTime)
+
+            private fun countNext(load: EventTime) {
+                if (load.windowIndex == 1) ended++
+            }
+        }
+        lease.player.addAnalyticsListener(counter)
+        pool.queueNext(lease, next)
+        until { ended == 1 + next.subtitles.size }
+        lease.player.removeAnalyticsListener(counter)
+    }
 
     private fun until(log: List<String> = emptyList(), condition: () -> Boolean) {
         val deadline = System.nanoTime() + Duration.ofSeconds(40).toNanos()

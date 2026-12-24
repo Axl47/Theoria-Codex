@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
+import com.theoriacodex.app.ui.backstack.BackStackEntry
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -7,8 +9,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavBackStackEntry
 import com.theoriacodex.app.codex.CodexDetailScreen
+import com.theoriacodex.app.codex.LibraryRead
+import com.theoriacodex.app.codex.codexLoad
+import com.theoriacodex.app.codex.retryingLibraryRead
 import com.theoriacodex.app.codex.CodexHeaderActions
 import com.theoriacodex.app.codex.CodexSmartMode
 import com.theoriacodex.app.codex.CodexUndoAnchors
@@ -26,6 +30,7 @@ import com.theoriacodex.app.ui.components.codexFeedFabContext
 import com.theoriacodex.app.ui.components.feedDurations
 import com.theoriacodex.app.ui.routes.rememberCodexContentFlows
 import com.theoriacodex.app.ui.routes.rememberRetained
+import com.theoriacodex.data.repository.LibraryPost
 import com.theoriacodex.data.repository.FeedFabRestoreState
 import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
@@ -41,7 +46,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 @Composable
-internal fun SmartCodexDestination(shell: TheoriaShell, entry: NavBackStackEntry, codexId: String) {
+internal fun SmartCodexDestination(shell: TheoriaShell, entry: BackStackEntry, codexId: String) {
     val profileId = ProfileLibraryIds.ownerOf(codexId)
     val settings = shell.data.settingsRepository
     val gate = viewModel(key = "library-access-$profileId") { LibraryAccessViewModel(profileId, settings.observeSettings()) }
@@ -50,14 +55,14 @@ internal fun SmartCodexDestination(shell: TheoriaShell, entry: NavBackStackEntry
 }
 
 @Composable
-private fun SmartCodexContent(shell: TheoriaShell, entry: NavBackStackEntry, codexId: String, profileId: String, resolveDurations: Boolean) {
+private fun SmartCodexContent(shell: TheoriaShell, entry: BackStackEntry, codexId: String, profileId: String, resolveDurations: Boolean) {
     val fabContext = codexFeedFabContext(codexId)
     val view = shell.feedFabRestoreRegistry.state(fabContext) ?: return
     val sortMode = librarySort(view)
     val smart = rememberSmartRule(shell, codexId)
     val lookup = smart.lookup
     val rule = smart.rule
-    val (library, members) = rememberSmartLibraryMembers(shell, profileId, rule, sortMode)
+    val (library, members, read) = rememberSmartLibraryMembers(shell, profileId, rule, sortMode)
     val durationOwner = viewModel<MediaDurationRouteViewModel>(
         key = "smart-codex-duration-$codexId",
         factory = MediaDurationRouteViewModel.factory(shell.features.mediaDurationCoordinator, "codex-detail:$codexId"),
@@ -77,7 +82,7 @@ private fun SmartCodexContent(shell: TheoriaShell, entry: NavBackStackEntry, cod
             onTopUpOffline = null,
         ),
         emptyMessage = members.message,
-        loading = lookup == null || posts == null,
+        load = read.takeUnless { lookup != null && rule == null }.codexLoad(pending = lookup == null || posts == null),
         posts = posts.orEmpty(),
         sortMode = sortMode,
         availableSources = available,
@@ -92,7 +97,7 @@ private fun SmartCodexContent(shell: TheoriaShell, entry: NavBackStackEntry, cod
             shell.transfers.showDownloads = true
         },
         onGoToSearch = { shell.showSearch() },
-        onBack = { shell.navController.popBackStack() },
+        onBack = { shell.backStack.pop() },
         fabRestoreState = view.withSmartRule(rule),
         onFabRestoreStateChange = { updated ->
             rule?.let { current -> updated.smartFilterEdits(current).forEach(onEdit) }
@@ -114,12 +119,12 @@ internal fun rememberSmartCodexEntries(shell: TheoriaShell, profileId: String, o
     val latestView by rememberUpdatedState(view)
     return remember(shell, profileId, offerSave, ready) {
         SmartCodexEntries(offerSave, ready) { rule, name ->
-            val origin = shell.navController.currentBackStackEntry
+            val origin = shell.backStack.current
             shell.scope.launch {
                 val created = runCatchingPreservingCancellation { shell.data.codexRepository.createSmartCodex(profileId, name, rule) }.getOrNull()
                     ?: return@launch shell.toast("Could not create Smart Codex")
                 shell.feedFabRestoreRegistry.update(codexFeedFabContext(created.codexId), latestView.smartViewState())
-                if (shell.navController.currentBackStackEntry == origin) shell.navController.navigate(AppRoute.codexDetail(created.codexId))
+                if (shell.backStack.current == origin) shell.backStack.push(AppScreen.CodexDetail(created.codexId))
             }
         }
     }
@@ -150,11 +155,14 @@ private fun rememberSmartLibraryMembers(
     profileId: String,
     rule: SmartCodexRule?,
     sortMode: CodexSortMode,
-): Pair<List<Post>?, SmartCodexMembersState> {
+): SmartLibraryState {
     val repository = shell.data.codexRepository
-    val codices = rememberRetained("codices") { repository.observeCodices() }.value
-    val rows by rememberRetained(libraryViewerId(profileId), rememberCodexContentFlows()) { libraryFlow(repository, profileId) }
-    val library = rememberLibraryPosts(profileId, rows, sortMode).takeIf { codices != null }
+    val codices = rememberRetained("codices") { repository.observeCodices().retryingLibraryRead() }.value
+    val read by rememberRetained(libraryViewerId(profileId), rememberCodexContentFlows()) { libraryFlow(repository, profileId) }
+    val library = rememberLibraryPosts(profileId, (read as? LibraryRead.Ready)?.value, sortMode).takeIf { codices != null }
     val scope = remember(codices, profileId) { ProfileLibraryIds.libraryScope(profileId, codices.orEmpty().map(Codex::codexId)) }
-    return library to rememberSmartCodexMembers(library, rule, shell.features.pictureTags.library, shell.features.pictureLikeness, scope)
+    val members = rememberSmartCodexMembers(library, rule, shell.features.pictureTags.library, shell.features.pictureLikeness, scope)
+    return SmartLibraryState(library, members, read)
 }
+
+private data class SmartLibraryState(val library: List<Post>?, val members: SmartCodexMembersState, val read: LibraryRead<List<LibraryPost>>?)

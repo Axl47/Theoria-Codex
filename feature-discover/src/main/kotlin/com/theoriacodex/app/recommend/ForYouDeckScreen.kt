@@ -63,9 +63,7 @@ class ForYouDeckCallbacks(
     val onOpenPost: (level: ForYouLevel, post: PostId, scrollOffsetHint: Int) -> Unit,
     val onPlayPost: ForYouPlayPost,
     val onPickCodex: (post: Post, onPick: (ChosenCodex) -> Unit) -> Unit,
-    val onRequestSaveToCodex: (Post) -> Unit,
     val onSaveSearch: (Query) -> Unit,
-    val onToggleLike: (Post) -> Unit,
     val onOpenSourceAccounts: () -> Unit,
     val onGoToSearch: () -> Unit,
 )
@@ -119,15 +117,14 @@ fun ForYouDeckScreen(
 
     actionPost?.let { post ->
         FeedPostActionSheet(
-            post, { actionPost = null }, callbacks.onGoToSearch, callbacks.onToggleLike,
-            onSaveToCodex = callbacks.onRequestSaveToCodex,
+            post, { actionPost = null }, callbacks.onGoToSearch,
             onShowRelated = { related.controller.show(post) },
         )
     }
     if (showFilters) {
         ForYouFilterSheet(
-            config, callbacks, lanes = if (onTrail) emptyList() else state.lanes, laneActions = { forYouLaneActions(it, owner) },
-            onFocusLane = owner::focusLane,
+            config, callbacks, mix = state.takeUnless { onTrail },
+            laneActions = { forYouLaneActions(it, owner) }, onFocusLane = owner::focusLane, onWakeLane = owner::wake,
             onReset = {
                 callbacks.onResetFilters()
                 owner.warmLanes()

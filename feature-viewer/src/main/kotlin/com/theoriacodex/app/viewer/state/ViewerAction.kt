@@ -41,7 +41,7 @@ sealed interface ViewerAction {
     data class Navigate(val pageIndex: Int, val mediaIndex: Int) : ViewerAction
     data object ToggleChrome : ViewerAction
     data class SetChromeVisible(val visible: Boolean) : ViewerAction
-    data object ToggleOverview : ViewerAction
+    data class SetOverviewVisible(val visible: Boolean) : ViewerAction
     data class ShowPanel(val panel: ViewerPanel) : ViewerAction
     data class HidePanel(val panel: ViewerPanel) : ViewerAction
 
@@ -50,6 +50,10 @@ sealed interface ViewerAction {
         val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val looped: Boolean = false,
     ) : ViewerAction
     data class DurationKnown(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val durationMs: Long) : ChannelAction
+    data class ReadThrough(val session: ViewerSessionIdentity, val postId: PostId, val read: ViewerReadThrough) : ViewerAction
+    data class DecodedShape(
+        val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val shape: ViewerPageShape,
+    ) : ChannelAction
     data class DecodedStill(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long) : ChannelAction
     data class AdvanceDue(val visit: Long) : ChannelAction
     data class SetBlocker(val blocker: ViewerBlocker, val active: Boolean) : ChannelAction
@@ -109,6 +113,7 @@ sealed interface ViewerAction {
         val key: ViewerMediaKey,
         val loadGeneration: Long,
         val ready: Boolean = true,
+        val previewFallback: Boolean = false,
     ) : ViewerAction
 
     data object RetryMedia : ViewerAction
@@ -130,6 +135,8 @@ data class ViewerPrefetchRequest(
     val decode: Boolean,
     val pageWidthPx: Int? = null,
     val streamLabel: String? = null,
+    val metered: Boolean = false,
+    val recordShape: Boolean = false,
 )
 
 sealed interface ViewerEffect {

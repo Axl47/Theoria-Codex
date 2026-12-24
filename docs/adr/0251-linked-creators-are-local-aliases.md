@@ -27,15 +27,16 @@ member; each runs inside one settings update that also resolves the group, so a 
 it. One Undo restores the removed members together or not at all, and its anchor names the group, whichever member
 was tapped. A group counts as followed only when every member is. Link and unlink offer no Undo.
 
-A group opens one Creator page whose feed fetches one page from every supported member and interleaves them
-round-robin by member order, merging by post id only: a mirror of the same file on two sources stays visible in both,
-so each member's own New count can clear. The cursor is a length-prefixed list of member keys and
+A group opens one Creator page whose feed fetches one page from every supported member and orders them by date
+([0327](0327-linked-creator-feed-in-date-order.md)), merging by post id only: a mirror of the same file on two
+sources stays visible in both, so each member's own New count can clear. The cursor is a length-prefixed list of member keys and
 tokens, so a member without a next page drops out of it. A member that fails while others succeed stays listed
 as failed until the next refresh; if every attempted member fails the request fails as a single profile's would,
 carrying every member as failed. A page that loaded nothing while a member failed shows a retry tile, not an empty
 state. When the set of supported members changes, the page replaces its request once. A retry that recovers a
-member clears that member's failure. Linked profiles on one source share that source's seen marks, because a
-post carries no record of which member supplied it.
+member clears that member's failure. Each loaded post keeps the members whose pages supplied it (`suppliers`, kept
+across pages and reset by a refresh), and a post shown on the page is recorded as seen only for those members' follows,
+so two linked profiles on one source do not fill each other's seen marks.
 The page is named by the group key, which is the length-prefixed concatenation of the members' follow keys, and a
 single profile keeps its plain query hash. A page shows Uploads only while it is merged.
 
@@ -69,6 +70,8 @@ only has to write this list.
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `a 101st group is refused instead of being dropped (ADR 0251)`
 - `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorAliasesTest.kt`: `restoring merges aliases with the local ones and is idempotent (ADR 0251)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `every member contributes round robin and every post appears once across pages (ADR 0251)`
+- `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `every loaded post names the members that supplied it, across pages, refreshes, cancels and failures (ADR 0251)`
+- `core-data/src/test/kotlin/com/theoriacodex/data/repository/CreatorFollowsRepositoryTest.kt`: `a linked group's page records a shown post only for the members that supplied it (ADR 0251)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a failing member is reported and dropped from the cursor while others continue (ADR 0251)`
 - `app-logic/src/test/kotlin/com/theoriacodex/app/creator/MergedCreatorPagingTest.kt`: `a replaced group's late page is dropped (ADR 0251)`
 - `feature-discover/src/test/kotlin/com/theoriacodex/app/creator/LinkedCreatorsTest.kt`: `following a linked creator follows every member blank, and one tap unfollows all with one undo (ADR 0251)`

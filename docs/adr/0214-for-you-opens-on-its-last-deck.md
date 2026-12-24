@@ -14,16 +14,18 @@ At launch, For You showed nothing until its lanes were planned, the recent skips
 - Every later build (Refresh, Start over, Retry, a changed profile or filter) deals a fresh Mix without kept cards, even while the first build is still planning. Lane planning can need the network (trending tags), so when it fails or finds no lanes the kept cards are still shown once read, with the failure or end state after them; the grid shows its Retry tile above them. A reconnect does not rebuild over shown cards; Retry does.
 - Liking or saving a kept card asks for similar or creator posts like any card; one decided before the lanes are planned asks once the Mix exists.
 - Kept cards are first content for `reportFullyDrawn` (ADR 0213), as Search's cached page already is.
-- Deleting any profile clears the file, and the store refuses writes for a retired profile under the same lock as the clear, so a write in flight cannot bring a deleted profile's deck back. Settings' cache clearing deletes it with Search's, and clearing app data removes the cache directory.
+- Deleting any profile clears the file, and the store refuses writes for a retired profile under the same lock as the clear, so a write in flight cannot bring a deleted profile's deck back. Settings' cache clearing clears it, as every first-page store, through the store's `clear` under the lock its writes take (ADR 0337), and clearing app data removes the cache directory.
 - Search's cached page stays keyed by its search alone: Search keeps one applied search for all profiles (`LAST_ACTIVE_QUERY_KEY`), so its page belongs to no profile.
 
 ## Consequences
 
-A relaunch opens on the cards that were next, from the disk image and video caches, while the network catches up. Kept cards have no lane origin, so they lead with no origin pill and do not steer the lanes; the fresh cards behind them do. The file holds one profile's deck: switching profiles and relaunching shows nothing until the new profile has kept a deck. In the grid, cards scrolled past without a decision stay undecided, so they come back after the newer cards on a later launch, as a fresh Mix would deal them again since it too leaves out only decided cards. Within the day a card's media can still be gone, and a kept card is not replaced when it fails to load. A card whose listing has no playable stream resolves its media when shown, as a fresh card does, so it needs the network before it plays. Library's live shelves still load from the network at launch; caching them would be a separate change to `LiveCodexFeedController`.
+A relaunch opens on the cards that were next, from the disk image and video caches, while the network catches up. Kept cards have no lane origin, so they lead with no origin pill and do not steer the lanes; the fresh cards behind them do. The file holds one profile's deck: switching profiles and relaunching shows nothing until the new profile has kept a deck. In the grid, cards scrolled past without a decision stay undecided, so they come back after the newer cards on a later launch, as a fresh Mix would deal them again since it too leaves out only decided cards. A card whose listing has no playable stream resolves its media when shown, and the deck keeps the resolved card (`rememberResolvedPost`), so the next launch plays it from the disk cache without resolving again. Within the day a card's media can still be gone: a failed video resolves the post again and a missing picture is recovered from its source, and the deck keeps what either finds. A card nothing recovers falls back to its preview and stays until swiped. Library's live shelves still load from the network at launch; caching them would be a separate change to `LiveCodexFeedController`.
 
 ## Applies to
 
-- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `rebuild`, `paintLastDeck`, `keepUpcoming`, `openingAsks`, `settle`, `KEPT_DECK_SIZE`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckViewModel.kt`: `rebuild`, `paintLastDeck`, `keepUpcoming`, `rememberResolvedPost`, `openingAsks`, `settle`, `KEPT_DECK_SIZE`
+- `app/src/main/java/com/theoriacodex/app/ui/routes/ForYouRoute.kt`: the card support's `recoverPostMedia`
+- `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouDeckBody.kt`: `ForYouGrid`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouMix.kt`: `ForYouMix` (`leading`), `freshFirst`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouCoordinator.kt`: `lastDeck`, `rememberDeck`, `deckWritable`
 - `feature-discover/src/main/kotlin/com/theoriacodex/app/recommend/ForYouExecution.kt`: `deckKey`
@@ -31,3 +33,7 @@ A relaunch opens on the cards that were next, from the disk image and video cach
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/FirstPageStore.kt`: `FirstPageStore`, `save` (`admit`), `clear`, `FOR_YOU_FILE_NAME`, `FOR_YOU_MAX_AGE_MS`
 - `core-data/src/main/kotlin/com/theoriacodex/data/repository/ProfileDeletionService.kt`: `removeProfileCaches`
 - `media-kit/src/main/kotlin/com/theoriacodex/app/media/MediaCacheMaintenance.kt`: `clear`
+
+## Guarded by
+
+- `feature-discover/src/test/kotlin/com/theoriacodex/app/recommend/ForYouLastDeckTest.kt`: `a kept card keeps the media it resolved while shown, so the next launch plays it without resolving again (ADR 0214)`

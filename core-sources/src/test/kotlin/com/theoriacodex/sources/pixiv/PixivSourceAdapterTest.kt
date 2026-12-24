@@ -146,6 +146,7 @@ class PixivSourceAdapterTest {
         }
 
         assertEquals(SourceFailureReason.UNKNOWN to "Temporary error. Try again.", failure(400))
+        assertEquals(SourceFailureReason.UNKNOWN to "Pixiv request failed (404)", failure(404))
         assertEquals(SourceFailureReason.NETWORK to "Pixiv request failed (503)", failure(503))
     }
 
@@ -536,7 +537,6 @@ class PixivSourceAdapterTest {
             excludeTags = listOf("nsfw"),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 

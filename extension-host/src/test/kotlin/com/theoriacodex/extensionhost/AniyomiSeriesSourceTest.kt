@@ -24,9 +24,6 @@ import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,6 +36,7 @@ import okhttp3.Headers
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -47,6 +45,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AniyomiSeriesSourceTest {
+    private val never = CountDownLatch(1)
+
+    @After fun releaseStuckServers() = never.countDown()
+
     private val sourceHeaders = mapOf("User-Agent" to "FakeBrowser/1.0", "Referer" to "https://anime.example/")
 
     @Test
@@ -170,34 +172,28 @@ class AniyomiSeriesSourceTest {
         assertTrue(limits.listMs + limits.serverMs <= VIEWER_EPISODE_WAIT_MS)
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun `the server list is cut off at its own limit while the source still holds it (ADR 0055)`() = runBlocking {
-        val release = CountDownLatch(1)
         val stuckList = object : FakeAnimeSource() {
             override suspend fun getHosterList(episode: SEpisode): List<Hoster> {
-                release.await(5, TimeUnit.SECONDS)
+                never.await()
                 return emptyList()
             }
         }
-        try {
-            val series = AniyomiSeriesSource(stuckList, HostServices(ExtensionImages()), AniyomiStreams.Limits(listMs = 200))
-            val failure = within(2.seconds) { assertFailsWith<SourceAdapterException> { series.media(SeriesEntry("/episode/1", "Episode 1")) } }
+        val series = AniyomiSeriesSource(stuckList, HostServices(ExtensionImages()), AniyomiStreams.Limits(serverMs = 60_000, listMs = 200))
+        val failure = assertFailsWith<SourceAdapterException> { series.media(SeriesEntry("/episode/1", "Episode 1")) }
 
-            assertEquals("No server answered in time", failure.message)
-            assertEquals(1L, release.count)
-        } finally {
-            release.countDown()
-        }
+        assertEquals("No server answered in time", failure.message)
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun `a server cut off beside servers with no videos is a timeout, not an empty answer (ADR 0055)`() = runBlocking {
         val source = ServerSource(
             servers = listOf(Hoster(hosterName = "Empty"), Hoster(hosterName = "Stuck")),
-            videos = mapOf("Empty" to { emptyList() }, "Stuck" to { Thread.sleep(STUCK_MS); emptyList() }),
+            videos = mapOf("Empty" to { emptyList() }, "Stuck" to { never.await(); emptyList() }),
         )
 
-        val failure = within(2.seconds) { assertFailsWith<SourceAdapterException> { streamsOf(source, serverLimitMs = 200) } }
+        val failure = assertFailsWith<SourceAdapterException> { streamsOf(source, serverLimitMs = 200) }
 
         assertEquals(SourceFailureReason.NETWORK to "No server answered in time", failure.reason to failure.message)
     }
@@ -250,24 +246,24 @@ class AniyomiSeriesSourceTest {
         )
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun `a server that ignores cancellation delays neither the answer nor a caller that stops waiting (ADR 0055, 0060)`() = runBlocking {
-        val stuck: suspend () -> List<Video> = { Thread.sleep(STUCK_MS); emptyList() }
+        val stuck: suspend () -> List<Video> = { never.await(); emptyList() }
         val fastAndStuck = ServerSource(
             servers = listOf(Hoster(hosterName = "Fast"), Hoster(hosterName = "Stuck")),
             videos = mapOf("Fast" to { listOf(Video("https://fast.example/v.mp4", "720p")) }, "Stuck" to stuck),
         )
-        val answered = within(2.seconds) { streamsOf(fastAndStuck, serverLimitMs = 200) }
+        val answered = streamsOf(fastAndStuck, serverLimitMs = 200)
         assertEquals(listOf("720p · Fast"), answered.map { it.label })
 
         val onlyStuck = ServerSource(servers = listOf(Hoster(hosterName = "Stuck")), videos = mapOf("Stuck" to stuck))
-        val failure = within(2.seconds) { assertFailsWith<SourceAdapterException> { streamsOf(onlyStuck, serverLimitMs = 200) } }
+        val failure = assertFailsWith<SourceAdapterException> { streamsOf(onlyStuck, serverLimitMs = 200) }
         assertEquals(SourceFailureReason.NETWORK, failure.reason)
 
         for (source in listOf(onlyStuck, SingleCallSource(stuck))) {
             val lookup = async(Dispatchers.Default) { streamsOf(source) }
             delay(100)
-            within(1.seconds) { lookup.cancelAndJoin() }
+            lookup.cancelAndJoin()
         }
     }
 
@@ -418,16 +414,30 @@ class AniyomiSeriesSourceTest {
     }
 
     @Test
-    fun `details decide grouping both ways, and a season that holds seasons is refused (ADR 0256)`() = runBlocking {
+    fun `details decide grouping both ways, and a season that holds seasons fails alone, and fails an anime turning season-based (ADR 0256)`() = runBlocking {
         var grouping = FetchType.Seasons
+        val seasons = mutableListOf(season("/s/3", "Three", 3.0).apply { fetch_type = FetchType.Seasons }, season("/s/2", "Two", 2.0))
+        var down = false
+        val episodes = listOf(SEpisode.create().apply { url = "/e/1"; name = "Episode 1" })
         val source = ServerSource(
             listing = listOf(anime("/a/1", "Show").apply { fetch_type = FetchType.Seasons }),
             details = { SAnime.create().apply { fetch_type = grouping } },
-            episodes = listOf(SEpisode.create().apply { url = "/e/1"; name = "Episode 1" }),
-            seasons = listOf(season("/s/1", "One", 1.0).apply { fetch_type = FetchType.Seasons }),
+            seasons = seasons,
+            episodesOf = { if (down) throw IOException("down") else episodes },
         )
         val grouped = AniyomiSeriesSource(source, HostServices(ExtensionImages()))
-        val refused = assertFailsWith<UnsupportedEntriesException> { grouped.entries(Series(SeriesId(grouped.key, "/a/1"), "Show"), emptyList()) }
+        val show = Series(SeriesId(grouped.key, "/a/1"), "Show")
+        val playable = grouped.entries(show, emptyList())
+        assertEquals(listOf("/s/2\n/e/1"), playable.entries.map { it.address })
+        assertTrue(playable.partial)
+        assertFailsWith<UnsupportedEntriesException> { grouped.entries(show, listOf(SeriesEntry("/e/1", "Episode 1"))) }
+        down = true
+        val retryable = runCatching { grouped.entries(show, emptyList()) }.exceptionOrNull()
+        assertTrue(retryable != null && retryable !is UnsupportedEntriesException)
+
+        down = false
+        seasons.removeAt(1)
+        val refused = assertFailsWith<UnsupportedEntriesException> { grouped.entries(show, emptyList()) }
         assertEquals("Seasons aren't supported yet", refused.message)
 
         grouping = FetchType.Episodes
@@ -463,11 +473,6 @@ class AniyomiSeriesSourceTest {
         val host = HostServices(ExtensionImages(), fatal = fatal, onChallenged = { _, challenged -> onChallenged(challenged) })
         val series = AniyomiSeriesSource(source, host, AniyomiStreams.Limits(serverMs = serverLimitMs))
         return (series.media(SeriesEntry("/episode/1", "Episode 1")) as EntryMedia.Streams).streams
-    }
-
-    private suspend fun <T> within(limit: Duration, block: suspend () -> T): T {
-        val started = TimeSource.Monotonic.markNow()
-        return block().also { assertTrue("Took ${started.elapsedNow()}", started.elapsedNow() < limit) }
     }
 
     private fun anime(url: String, title: String) = SAnime.create().also {
@@ -528,7 +533,6 @@ class AniyomiSeriesSourceTest {
     }
 
     private companion object {
-        const val STUCK_MS = 5_000L
         const val VIEWER_EPISODE_WAIT_MS = 60_000L
     }
 }

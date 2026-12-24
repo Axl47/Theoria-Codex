@@ -86,7 +86,6 @@ sealed interface DurationMetadataSourceResult {
         }
     }
 
-    data class AuthoritativeMedia(val media: ImageRef) : DurationMetadataSourceResult
     data object Unsupported : DurationMetadataSourceResult
     data object RetryableFailure : DurationMetadataSourceResult
 }
@@ -153,6 +152,14 @@ interface TagCountLookupSourceAdapter {
     }
 }
 
+interface TypedTagCountLookupSourceAdapter : TagCountLookupSourceAdapter {
+    suspend fun fetchTagCountsWithKinds(tags: List<String>, onCounts: (Map<String, TagCount>) -> Unit)
+}
+
+data class TagCount(val count: Int, val kind: TagKind? = null)
+
+enum class TagKind { GENERAL, ARTIST, SERIES, CHARACTER, META }
+
 data class Page<T>(
     val items: List<T>,
     val nextPageToken: String?,
@@ -163,6 +170,7 @@ data class TagSuggestion(
     val type: String?,
     val count: Int?,
     val alternateText: String? = null,
+    val kind: TagKind? = null,
 )
 
 data class SourceCapabilities(

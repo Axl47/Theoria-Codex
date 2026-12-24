@@ -149,6 +149,9 @@ class ViewerReturnTransition {
         pending = null
     }
 
+    fun openingFor(entryId: String?): ViewerReturnOrigin? =
+        origin?.takeIf { openingBounds != null && (entryId == null || adopted[entryId] === it) }
+
     fun finishOpening(opened: ViewerReturnOrigin?) {
         if (opened === origin) openingBounds = null
     }
@@ -200,12 +203,6 @@ class ViewerReturnTransition {
     fun release(entryId: String) {
         val released = adopted.remove(entryId) ?: return
         if (released === closing) resetClose()
-    }
-
-    fun clear() {
-        adopted.clear()
-        resetClose()
-        resetOpening()
     }
 
     private fun resetOpening() {

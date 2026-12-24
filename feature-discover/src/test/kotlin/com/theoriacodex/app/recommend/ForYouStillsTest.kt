@@ -1,5 +1,6 @@
 package com.theoriacodex.app.recommend
 
+import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.app.feed.FeedCursor
 import com.theoriacodex.app.media.isAnimatedPost
 import com.theoriacodex.app.related.RelatedPostsLoading
@@ -40,9 +41,11 @@ class ForYouStillsTest {
     }
     private var remembered = emptyList<Post>()
     private val trails = FakeTrails()
+    private val searched = mutableListOf<MediaFilter>()
     private val related = object : RelatedPostsLoading {
         override fun supports(source: SourceKey) = true
-        override suspend fun load(seed: PostId): List<Post> = List(6) { alternating(testPost(DECK_SOURCE, "r-$it")) }
+        override fun within(media: MediaFilter): RelatedPostsLoading = also { searched += media }
+        override suspend fun load(seed: Post): List<Post> = List(6) { alternating(testPost(DECK_SOURCE, "r-$it")) }
     }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -94,11 +97,21 @@ class ForYouStillsTest {
         assertTrue(shelf.isNotEmpty())
         assertTrue(shelf.none(::isAnimatedPost))
 
-        trails.similar = List(4) { alternating(testPost(DECK_SOURCE, "s-$it")) }
         owner.top.deck.decide(TriageChoice.Like, owner.current.id)
         owner.top.deck.decide(TriageChoice.Skip, owner.current.id)
-        val injected = owner.posts.filter { it.lane() == "s" }
-        assertEquals(listOf("s-0", "s-2"), injected.map { it.id.sourcePostId })
+        val injected = owner.posts.filter { it.lane() == "r" }
+        assertEquals(listOf("r-0", "r-2"), injected.map { it.id.sourcePostId })
+    }
+
+    @Test fun `Animated only makes the shelf and the similar posts a like asks for search animated posts (ADR 0344)`() {
+        listOf(ForYouMedia.Animated to MediaFilter.ANIMATED, ForYouMedia.Any to MediaFilter.ANY).forEach { (media, filter) ->
+            searched.clear()
+            val owner = owner(media)
+            owner.related.show(owner.current)
+            owner.top.deck.decide(TriageChoice.Like, owner.current.id)
+
+            assertEquals(listOf(filter, filter), searched)
+        }
     }
 
     @Test fun `each media choice remembers its own deck, and Any and Animated keep the keys they had`() {

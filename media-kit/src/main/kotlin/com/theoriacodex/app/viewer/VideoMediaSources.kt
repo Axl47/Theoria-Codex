@@ -112,16 +112,19 @@ internal class StreamMediaSourceFactory(
     private val audio: List<MediaTrack> = emptyList(),
     private val subtitles: List<MediaTrack> = emptyList(),
     internal val continueLoadingCheckIntervalBytes: Int? = null,
+    private val subtitleDelay: SubtitleDelayClock? = null,
 ) : MediaSource.Factory {
     private var drmSessionManagerProvider: DrmSessionManagerProvider? = null
-    private var loadErrorHandlingPolicy: LoadErrorHandlingPolicy? = null
+    private var loadErrorHandlingPolicy: LoadErrorHandlingPolicy = StopsAtRateLimit()
 
-    private val dashSources by lazy(LazyThreadSafetyMode.NONE) { DashMediaSource.Factory(dataSourceFactory) }
+    private val dashSources by lazy(LazyThreadSafetyMode.NONE) {
+        DashMediaSource.Factory(dataSourceFactory).apply { subtitleDelay?.let { setCompositeSequenceableLoaderFactory(SubtitleTimeLoaders(it)) } }
+    }
 
     private val hlsSources by lazy(LazyThreadSafetyMode.NONE) {
         HlsMediaSource.Factory(dataSourceFactory).setExtractorFactory(
             DefaultHlsExtractorFactory(0, false),
-        )
+        ).apply { subtitleDelay?.let { setCompositeSequenceableLoaderFactory(SubtitleTimeLoaders(it)) } }
     }
     private val subtitleSources by lazy(LazyThreadSafetyMode.NONE) {
         SingleSampleMediaSource.Factory(dataSourceFactory).setTreatLoadErrorsAsEndOfStream(true)
@@ -143,7 +146,7 @@ internal class StreamMediaSourceFactory(
                     .setMimeType(subtitleMimeType(track.url) ?: MimeTypes.TEXT_UNKNOWN)
                     .setLabel(track.label)
                     .build()
-                subtitleSources.apply { loadErrorHandlingPolicy?.let(::setLoadErrorHandlingPolicy) }
+                subtitleSources.apply { setLoadErrorHandlingPolicy(loadErrorHandlingPolicy) }
                     .createMediaSource(subtitleConfiguration, C.TIME_UNSET)
             }.toTypedArray(),
         )
@@ -153,7 +156,7 @@ internal class StreamMediaSourceFactory(
         apply { drmSessionManagerProvider = provider }
 
     override fun setLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy): MediaSource.Factory =
-        apply { loadErrorHandlingPolicy = policy }
+        apply { loadErrorHandlingPolicy = StopsAtRateLimit(policy) }
 
     override fun getSupportedTypes(): IntArray = intArrayOf(C.CONTENT_TYPE_HLS, C.CONTENT_TYPE_DASH, C.CONTENT_TYPE_OTHER)
 
@@ -171,8 +174,9 @@ internal class StreamMediaSourceFactory(
             }
         }
         drmSessionManagerProvider?.let(factory::setDrmSessionManagerProvider)
-        loadErrorHandlingPolicy?.let(factory::setLoadErrorHandlingPolicy)
-        return factory.createMediaSource(mediaItem)
+        factory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+        val source = factory.createMediaSource(mediaItem)
+        return if (type in SEGMENTED_STREAMS && subtitleDelay != null) InStreamSubtitleDelaySource(source, subtitleDelay) else source
     }
 }
 
@@ -306,6 +310,7 @@ private fun hintedProgressiveExtractors(
 }
 
 private val SUBTITLE_PARSER_FACTORY = DefaultSubtitleParserFactory()
+private val SEGMENTED_STREAMS = setOf(StreamType.HLS, StreamType.DASH)
 private const val DEFAULT_GOP_SAMPLE_DEPENDENCY_CODECS = C.VIDEO_CODEC_FLAG_H264 or C.VIDEO_CODEC_FLAG_H265
 
 internal fun isHttpVideoLocation(location: String): Boolean =

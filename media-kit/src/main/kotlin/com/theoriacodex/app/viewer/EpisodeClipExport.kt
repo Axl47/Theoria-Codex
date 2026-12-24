@@ -5,6 +5,7 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.domain.model.sniffedSubtitleMimeType
 import com.theoriacodex.domain.model.subtitleMimeType
 import android.content.Context
+import android.net.Uri
 import android.util.Pair
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
@@ -25,6 +26,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.Clock
 import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.effect.CanvasOverlay
 import androidx.media3.effect.OverlayEffect
@@ -53,8 +55,8 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
-import androidx.media3.ui.SubtitleView
 import com.google.common.collect.ImmutableList
+import com.theoriacodex.app.network.withCancellableCalls
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.model.MediaStream
 import com.theoriacodex.domain.model.SubtitleTuning
@@ -213,24 +215,11 @@ internal fun ExportException.asEpisodeClipFailure(): EpisodeClipException = Epis
     this,
 )
 
-private fun loadSubtitleCues(infrastructure: VideoPlaybackInfrastructure, stream: MediaStream, index: Int): List<CuesWithTiming>? {
+private suspend fun loadSubtitleCues(infrastructure: VideoPlaybackInfrastructure, stream: MediaStream, index: Int): List<CuesWithTiming>? {
     val track = stream.subtitles.filter { it.url.isNotBlank() }.getOrNull(index) ?: return null
-    val bytes = infrastructure.dataSourceFactory(stream.headers).createDataSource().run {
-        try {
-            open(DataSpec(videoLocationToUri(track.url)))
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(SUBTITLE_READ_CHUNK)
-            while (true) {
-                val read = read(buffer, 0, buffer.size)
-                if (read == C.RESULT_END_OF_INPUT) break
-                out.write(buffer, 0, read)
-                if (out.size() > SUBTITLE_MAX_BYTES) return null
-            }
-            out.toByteArray()
-        } finally {
-            close()
-        }
-    }
+    val bytes = withCancellableCalls { calls ->
+        infrastructure.dataSourceFactory(stream.headers, calls).createDataSource().readSubtitle(videoLocationToUri(track.url))
+    } ?: return null
     val mime = sniffedSubtitleMimeType(bytes) ?: subtitleMimeType(track.url)
     val format = Format.Builder().setSampleMimeType(mime).build()
     val parsers = DefaultSubtitleParserFactory()
@@ -238,6 +227,20 @@ private fun loadSubtitleCues(infrastructure: VideoPlaybackInfrastructure, stream
     val cues = mutableListOf<CuesWithTiming>()
     parsers.create(format).parse(bytes, SubtitleParser.OutputOptions.allCues()) { cues += it }
     return cues
+}
+
+private fun DataSource.readSubtitle(uri: Uri): ByteArray? = try {
+    open(DataSpec(uri))
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(SUBTITLE_READ_CHUNK)
+    var read = read(buffer, 0, buffer.size)
+    while (read != C.RESULT_END_OF_INPUT && out.size() <= SUBTITLE_MAX_BYTES) {
+        out.write(buffer, 0, read)
+        read = read(buffer, 0, buffer.size)
+    }
+    out.toByteArray().takeIf { it.size <= SUBTITLE_MAX_BYTES }
+} finally {
+    close()
 }
 
 private class ClippingSourceFactory(private val delegate: MediaSource.Factory) : MediaSource.Factory {
@@ -256,17 +259,17 @@ private class ClippingSourceFactory(private val delegate: MediaSource.Factory) :
     override fun getSupportedTypes(): IntArray = delegate.supportedTypes
 }
 
-private fun clipSubtitleView(context: Context, sizePercent: Int): SubtitleView {
+private fun clipSubtitleView(context: Context, sizePercent: Int): ViewerSubtitleOverlay {
     val metrics = context.resources.displayMetrics
     val screenShortSide = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
     val configuration = Configuration(context.resources.configuration).apply {
         densityDpi = (densityDpi * EPISODE_CLIP_SHORT_SIDE_PX / screenShortSide).coerceAtLeast(DisplayMetrics.DENSITY_LOW)
     }
-    return SubtitleView(context.createConfigurationContext(configuration)).apply { applyViewerSubtitleStyle(sizePercent) }
+    return ViewerSubtitleOverlay(context.createConfigurationContext(configuration)).apply { this.sizePercent = sizePercent }
 }
 
 internal class SubtitleBurnIn(
-    private val view: SubtitleView,
+    private val view: ViewerSubtitleOverlay,
     private val cues: List<CuesWithTiming>,
     private val sourceOffsetUs: Long,
 ) : CanvasOverlay(true) {
@@ -286,7 +289,7 @@ internal class SubtitleBurnIn(
                 View.MeasureSpec.makeMeasureSpec(canvas.height, View.MeasureSpec.EXACTLY))
             subtitles.layout(0, 0, canvas.width, canvas.height)
         }
-        subtitles.setCues(active.flatMap { it.cues }.map(::sanitizeViewerSubtitleCue))
+        subtitles.setCues(active.flatMap { it.cues })
         subtitles.draw(canvas)
     }
 }

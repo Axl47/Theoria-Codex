@@ -37,6 +37,15 @@ class ViewerScreenImagePipelineTest {
     }
 
     @Test
+    fun `an animated cover shows its still thumbnail while the Viewer loads, never the animation (ADR 0105)`() {
+        val animated = ImageRef("https://example.test/a.webp", null, "image/webp", isAnimated = true)
+        val poster = animated.copy(thumbnailUrl = "https://example.test/a-t.webp")
+
+        assertEquals(poster.thumbnailUrl, viewerLoadingPreviewLocation(samplePost(SourceKey.HITOMI, poster, null, emptyList()), poster))
+        assertEquals(null, viewerLoadingPreviewLocation(samplePost(SourceKey.HITOMI, animated, null, emptyList()), animated))
+    }
+
+    @Test
     fun `prefetch warms a remote page thumbnail only when it differs from the page`() {
         val page = ImageRef("https://example.test/2.webp", null, "image/webp", thumbnailUrl = "https://example.test/2t.webp")
 
@@ -471,16 +480,16 @@ class ViewerScreenImagePipelineTest {
     fun `horizontal swipe advances media pages before moving to next post`() {
         val nextMedia = viewerHorizontalSwipeTarget(
             currentPostIndex = 0,
-            currentMediaIndex = 1,
-            currentMediaCount = 3,
+            currentPage = 1,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 5,
             direction = ViewerHorizontalSwipeDirection.Next,
         )
         val nextPost = viewerHorizontalSwipeTarget(
             currentPostIndex = 0,
-            currentMediaIndex = 2,
-            currentMediaCount = 3,
+            currentPage = 2,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 5,
             direction = ViewerHorizontalSwipeDirection.Next,
@@ -494,16 +503,16 @@ class ViewerScreenImagePipelineTest {
     fun `horizontal swipe moves to previous post first page only from current first media page`() {
         val previousMedia = viewerHorizontalSwipeTarget(
             currentPostIndex = 1,
-            currentMediaIndex = 1,
-            currentMediaCount = 3,
+            currentPage = 1,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 4,
             direction = ViewerHorizontalSwipeDirection.Previous,
         )
         val previousPost = viewerHorizontalSwipeTarget(
             currentPostIndex = 1,
-            currentMediaIndex = 0,
-            currentMediaCount = 3,
+            currentPage = 0,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 4,
             direction = ViewerHorizontalSwipeDirection.Previous,
@@ -517,16 +526,16 @@ class ViewerScreenImagePipelineTest {
     fun `horizontal swipe has no target beyond stream edges`() {
         val beforeFirstPost = viewerHorizontalSwipeTarget(
             currentPostIndex = 0,
-            currentMediaIndex = 0,
-            currentMediaCount = 3,
+            currentPage = 0,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 0,
             direction = ViewerHorizontalSwipeDirection.Previous,
         )
         val afterLastPost = viewerHorizontalSwipeTarget(
             currentPostIndex = 1,
-            currentMediaIndex = 2,
-            currentMediaCount = 3,
+            currentPage = 2,
+            pageCount = 3,
             postCount = 2,
             targetPostMediaCount = 0,
             direction = ViewerHorizontalSwipeDirection.Next,

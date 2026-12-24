@@ -1,26 +1,28 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.settings.SettingsLink
+import com.theoriacodex.app.codex.retryingLibraryRead
 import androidx.compose.runtime.Composable
 import com.theoriacodex.app.ui.components.FeedMarks
 import com.theoriacodex.domain.adapter.CreatorBrowsing
+import com.theoriacodex.domain.model.PageLayout
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.core.net.toUri
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.theoriacodex.app.appshell.PendingIncomingUri
 import com.theoriacodex.app.codex.LocalCodexSaveRelevanceLoader
 import com.theoriacodex.app.codex.CodexCollectionSource
 import com.theoriacodex.app.codex.CodexActionOptions
@@ -48,10 +50,8 @@ import com.theoriacodex.app.settings.SettingsScreen
 import com.theoriacodex.app.settings.StatsWrappedEntry
 import com.theoriacodex.app.settings.SettingsViewModel
 import com.theoriacodex.app.source.creatorBrowsing
-import com.theoriacodex.app.source.mediaLookupSources
 import com.theoriacodex.app.ui.findActivity
 import com.theoriacodex.app.sourceauth.CredentialStoreRecoveryState
-import com.theoriacodex.app.viewer.MediaLookupSources
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.followedUnitCount
 import com.theoriacodex.data.repository.FavoriteTagEntry
@@ -76,13 +76,12 @@ internal data class BrowsingDestinationState(
     val activeProfile: RecommendationProfile,
     val availableSources: Set<SourceKey>,
     val creatorBrowsing: CreatorBrowsing,
-    val mediaLookup: MediaLookupSources,
     val likedPostIds: Set<PostId>,
-    val activeProfileLikesCount: Int,
     val favoriteTags: List<FavoriteTagEntry>,
     val savedPostIds: Set<PostId>,
     val watchedPostIds: Set<PostId>,
     val galleryReadingModes: Map<PostId, GalleryReadingMode> = emptyMap(),
+    val galleryPageLayouts: Map<PostId, PageLayout> = emptyMap(),
 ) {
     fun feedMarks(pendingLikes: Set<PostId> = emptySet()) = FeedMarks(likedPostIds, savedPostIds, watchedPostIds, pendingLikes)
 }
@@ -92,11 +91,9 @@ internal data class RecentsDestinationState(
     val codexPosts: List<RecentPostEntry>,
     val searches: List<RecentSearchEntry>,
     val activity: List<RecentActivityEntry>,
-    val likedPostIds: Set<PostId>,
 )
 
 internal data class CodexDestinationState(
-    val allCodices: List<Codex>,
     val visibleCodices: List<Codex>,
     val activeProfile: RecommendationProfile,
     val itemCounts: Map<String, Int>,
@@ -120,8 +117,9 @@ internal data class CodexDetailDestinationState(
     val follows: List<com.theoriacodex.data.repository.FollowedCreator> = emptyList(),
     val followAliases: List<List<com.theoriacodex.domain.model.CreatorProfile>> = emptyList(),
     val loading: Boolean = false,
-    val likedPostIds: Set<PostId> = emptySet(),
     val newPostIds: Set<PostId> = emptySet(),
+    val newCardCount: Int = 0,
+    val copies: Map<PostId, Set<PostId>> = emptyMap(),
 )
 
 internal data class SaveToCodexDestinationState(
@@ -167,15 +165,14 @@ internal fun BrowsingDestinationStateBoundary(
         creatorBrowsing = remember(sources.registry, available) {
             sources.registry.creatorBrowsing(available)
         },
-        mediaLookup = remember(sources.registry, available) { sources.registry.mediaLookupSources() },
         likedPostIds = metadata.likedPostIds,
-        activeProfileLikesCount = metadata.likedPostIds.size,
         favoriteTags = remember(settings.favoriteTagsByProfile, activeProfile.profileId) {
             settings.favoriteTagsByProfile[activeProfile.profileId].orEmpty()
         },
         savedPostIds = metadata.savedPostIds,
         watchedPostIds = metadata.watchedPostIds,
         galleryReadingModes = metadata.galleryReadingModes,
+        galleryPageLayouts = metadata.galleryPageLayouts,
     ))
 }
 
@@ -185,8 +182,17 @@ internal fun RecentsDestinationStateBoundary(
     loading: @Composable () -> Unit = {},
     content: @Composable (RecentsDestinationState) -> Unit,
 ) {
-    val recentState = browsingMetadataOwner(data).recents.collectAsStateWithLifecycle().value ?: return loading()
+    val likesLoaded = rememberLikesLoaded(data)
+    val recentState = browsingMetadataOwner(data).recents.collectAsStateWithLifecycle().value
+    if (recentState == null || !likesLoaded) return loading()
     content(recentState)
+}
+
+@Composable
+internal fun rememberLikesLoaded(data: DataDependencies): Boolean {
+    val metadata = browsingMetadataOwner(data).state.collectAsStateWithLifecycle()
+    val loaded by remember(metadata) { derivedStateOf { metadata.value != null } }
+    return loaded
 }
 
 @Composable
@@ -212,7 +218,7 @@ internal fun CodexDestinationStateBoundary(
 ) {
     val settingsState = rememberRetained("settings") { data.settingsRepository.observeSettings() }
     val settings = settingsState.value ?: return
-    val codicesState = rememberRetained("codices") { data.codexRepository.observeCodices() }
+    val codicesState = rememberRetained("codices") { data.codexRepository.observeCodices().retryingLibraryRead() }
     val availableSourcesState = sources.availableSources.collectAsStateWithLifecycle()
     val codices = codicesState.value ?: return
     val savedSearches = rememberRetained("saved-searches") { data.savedSearches.observeSavedSearches() }.value ?: return
@@ -251,7 +257,6 @@ internal fun CodexDestinationStateBoundary(
         }
         content(
             CodexDestinationState(
-                allCodices = codices,
                 visibleCodices = visible,
                 activeProfile = profile,
                 itemCounts = itemCounts + (FOLLOWED_CODEX_ID to settings.followedUnitCount()) +
@@ -279,23 +284,19 @@ internal fun CodexDetailDestinationStateBoundary(
     content: @Composable (CodexDetailDestinationState) -> Unit,
 ) {
     val metadata = browsingMetadataOwner(data).state.collectAsStateWithLifecycle().value ?: return
-    val render: @Composable (CodexDetailDestinationState) -> Unit = { state ->
-        content(state.copy(likedPostIds = if (state.activeProfile.profileId == metadata.settings.activeProfileId)
-            metadata.likedPostIds else emptySet()))
-    }
     if (codexId == com.theoriacodex.app.codex.SAVED_SEARCHES_CODEX_ID) {
-        SavedSearchesCodexBoundary(data, sources, features, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
+        SavedSearchesCodexBoundary(data, sources, features, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, content)
         return
     }
     if (codexId == com.theoriacodex.app.codex.FOLLOWED_CODEX_ID) {
-        FollowedCodexBoundary(data, sources, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, render)
+        FollowedCodexBoundary(data, sources, features, metadata.settings, fabRestoreState, sortMode, durationStates, followNewMarks, content)
         return
     }
-    val content = rememberCodexContentFlows()
-    val lookup by rememberRetained(codexLookupKey(codexId), content) { codexLookupFlow(data, codexId) }
-    val items by rememberRetained(codexItemsKey(codexId), content) { data.codexRepository.observeCodexItems(codexId) }
+    val flows = rememberCodexContentFlows()
+    val lookup by rememberRetained(codexLookupKey(codexId), flows) { codexLookupFlow(data, codexId) }
+    val items by rememberRetained(codexItemsKey(codexId), flows) { data.codexRepository.observeCodexItems(codexId) }
     val storeSort = sortMode.storeOrder
-    val storedPosts by rememberRetained(codexPostsKey(codexId, storeSort), content) { codexPostsFlow(data, codexId, storeSort) }
+    val storedPosts by rememberRetained(codexPostsKey(codexId, storeSort), flows) { codexPostsFlow(data, codexId, storeSort) }
     val statisticsProfileId = ProfileLibraryIds.statisticsOwner(codexId, metadata.settings.activeProfileId)
     val usage = rememberCodexPostUsage(data.statisticsRepository, statisticsProfileId, codexId, sortMode)
     val sortedPosts = rememberSortedCodexPosts(codexId, storedPosts, sortMode, usage, durationStates, statisticsProfileId)
@@ -304,7 +305,7 @@ internal fun CodexDetailDestinationStateBoundary(
     val posts = shownPosts.latest
     val available by sources.availableSources.collectAsStateWithLifecycle()
     val settings = metadata.settings
-    render(
+    content(
         CodexDetailDestinationState(
             codex = lookup?.codex.takeIf { posts != null },
             items = items.orEmpty(),
@@ -364,7 +365,7 @@ internal fun SaveToCodexDestinationStateBoundary(
     content: @Composable (SaveToCodexDestinationState) -> Unit,
 ) {
     val settings = browsingMetadataOwner(data).state.collectAsStateWithLifecycle().value?.settings ?: return
-    val stored = rememberRetained("save-codices") { data.codexRepository.observeCodices() }.value ?: return
+    val stored = rememberRetained("save-codices") { data.codexRepository.observeCodices().retryingLibraryRead() }.value ?: return
     val codices = remember(stored) { stored.filter { ProfileLibraryIds.holdsItems(it.codexId) } }
     val collectionIds = remember(codices) { codices.mapTo(linkedSetOf(), Codex::codexId) }
     val collection = rememberCodexCollection(data)
@@ -413,7 +414,7 @@ internal fun SaveToCodexDestinationStateBoundary(
 }
 
 @Composable
-internal fun SettingsDestinationStateBoundary(owner: SettingsViewModel, host: SettingsHost) {
+internal fun SettingsDestinationStateBoundary(owner: SettingsViewModel, link: SettingsLink, host: SettingsHost) {
     val state = owner.state.collectAsStateWithLifecycle()
     val statistics = owner.statistics.collectAsStateWithLifecycle()
     val wrappedState = owner.wrappedEntry.collectAsStateWithLifecycle()
@@ -421,7 +422,7 @@ internal fun SettingsDestinationStateBoundary(owner: SettingsViewModel, host: Se
         StatsWrappedEntry(wrappedState.value, owner::loadWrappedRecap, owner::loadYearShareBundle)
     }
     DestinationStateBoundary(state) {
-        SettingsScreen(state = it, onAction = owner::onAction, statistics = statistics.value, wrapped = wrapped, host = host)
+        SettingsScreen(state = it, onAction = owner::onAction, link = link, statistics = statistics.value, wrapped = wrapped, host = host)
     }
 }
 
@@ -437,25 +438,6 @@ internal fun CredentialRecoveryOverlay(
         settingsState.value.accounts.showRecoveryDialog &&
             recovery.value == CredentialStoreRecoveryState.ReconnectRequired,
     )
-}
-
-@Composable
-internal fun PixivAuthorizationCallbackEffect(
-    pending: PendingIncomingUri?,
-    sources: SourceDependencies,
-    onConsumed: (PendingIncomingUri) -> Unit,
-    onCompleted: (String?) -> Unit,
-) {
-    val recovery = sources.accounts.recoveryState.collectAsStateWithLifecycle()
-    LaunchedEffect(recovery.value, pending) {
-        val callback = pending ?: return@LaunchedEffect
-        if (recovery.value != CredentialStoreRecoveryState.Ready) return@LaunchedEffect
-        val result = sources.pixivAuthController.handleAuthorizationCallback(callback.value.toUri())
-        onConsumed(callback)
-        onCompleted(
-            if (result.isSuccess) null else result.exceptionOrNull()?.message ?: "Unknown error",
-        )
-    }
 }
 
 @Composable
@@ -484,7 +466,7 @@ internal fun ActiveProfileCoordinationEffect(
     val settingsFlow = remember(settingsRepository) { settingsRepository.observeSettings() }
     val settings = settingsFlow.collectAsStateWithLifecycle(initialValue = null).value ?: return
     val profile = settings.activeRecommendationProfile()
-    LaunchedEffect(profile.profileId, profile.name) { onProfileChanged(profile) }
+    LaunchedEffect(profile.profileId) { onProfileChanged(profile) }
 }
 
 internal fun AppSettings.activeRecommendationProfile(): RecommendationProfile {

@@ -1,14 +1,15 @@
 package com.theoriacodex.app.viewer
 
-import com.theoriacodex.domain.model.keepingListingDataOf
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.ViewerStreamSource
 import com.theoriacodex.domain.model.CommentTarget
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.keepingListingDataOf
 import java.util.UUID
 
 data class ViewerRelatedBinding(val source: ViewerStreamSource, val queryHash: String)
@@ -28,12 +29,20 @@ data class ViewerSession(
     val stripMarks: Map<com.theoriacodex.domain.model.PostId, ViewerStripMark> = emptyMap(),
     val startsChannel: Boolean = false,
     val mediaLookup: MediaLookupSources = MediaLookupSources.None,
+    val foldedCopies: Map<PostId, Set<PostId>> = emptyMap(),
 )
 
 data class ViewerPageFraction(val page: Int, val fraction: Float)
 
+data class ViewerChapter(val name: String, val missingBefore: List<IntRange> = emptyList())
+
 sealed interface ViewerSeries {
-    data class Reading(val mode: GalleryReadingMode, val pageFractions: Map<PostId, ViewerPageFraction> = emptyMap()) : ViewerSeries
+    data class Reading(
+        val mode: GalleryReadingMode,
+        val pageFractions: Map<PostId, ViewerPageFraction> = emptyMap(),
+        val chapters: Map<PostId, ViewerChapter> = emptyMap(),
+        val pageLayout: PageLayout = PageLayout.SINGLE,
+    ) : ViewerSeries
 
     data class Watching(
         val startPositionsMs: Map<PostId, Long> = emptyMap(),

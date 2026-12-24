@@ -15,6 +15,7 @@ import com.theoriacodex.data.storage.AtomicJsonFileStore
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
 import com.theoriacodex.domain.series.Series
@@ -94,10 +95,8 @@ class SeriesPageViewModelTest {
         assertTrue(linked.state.value.addressRefused)
         assertNull(linked.state.value.source)
         assertEquals("https://site.example/title", linked.state.value.webUrl)
-        var followed = false
-        linked.toggleFollowed { followed = true }
+        linked.toggleFollowed()
         advanceUntilIdle()
-        assertFalse(followed)
         assertEquals(0, repository.followChanges)
         val bare = SeriesPageViewModel(id, repository, loadSources = { listOf(refusing) }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink())
         val collectingBare = launch { bare.state.collect {} }
@@ -127,7 +126,7 @@ class SeriesPageViewModelTest {
         val collectingLoading = launch { loading.state.collect {} }
         advanceUntilIdle()
         assertFalse(loading.state.value.canFollow)
-        loading.toggleFollowed {}
+        loading.toggleFollowed()
         advanceUntilIdle()
         assertEquals(0, repository.followChanges)
 
@@ -138,14 +137,14 @@ class SeriesPageViewModelTest {
         advanceUntilIdle()
         assertTrue(missing.state.value.sourceMissing)
         assertFalse(missing.state.value.canFollow)
-        missing.toggleFollowed {}
+        missing.toggleFollowed()
         advanceUntilIdle()
         assertEquals(0, repository.followChanges)
 
         sources.complete(listOf(WebSeriesSource(id.source, "https://site.example")))
         advanceUntilIdle()
         assertTrue(loading.state.value.canFollow)
-        loading.toggleFollowed {}
+        loading.toggleFollowed()
         advanceUntilIdle()
         assertEquals(1, repository.followChanges)
         collectingLoading.cancel()
@@ -485,6 +484,7 @@ internal class Restored(stored: StoredSeries, entries: List<StoredSeriesEntry>) 
         followChanges++
     }
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
+    override suspend fun setPageLayout(id: SeriesId, layout: PageLayout) = Unit
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
     override suspend fun setPreferredGroup(id: SeriesId, group: String?) {
         storedFlow.value = storedFlow.value?.copy(preferredGroup = group)

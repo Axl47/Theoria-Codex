@@ -18,9 +18,11 @@ import com.theoriacodex.app.search.state.SearchRequest
 import com.theoriacodex.app.search.state.SearchRequestKind
 import com.theoriacodex.app.search.state.SearchUiState
 import com.theoriacodex.app.testing.FEED_POST_CARD
+import com.theoriacodex.app.testing.ScreenPostActions
 import com.theoriacodex.app.testing.countCompositions
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.components.FeedMarks
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
@@ -37,9 +39,10 @@ class SearchCardRecompositionTest {
 
     private val shown = (0 until 4).map(::post)
     private val state = mutableStateOf(
-        SearchUiState(content = SearchContentUiState(results = shown, hasExecutedSearch = true, canLoadMore = true)),
+        SearchUiState(content = SearchContentUiState(cards = FeedCards(shown), hasExecutedSearch = true, canLoadMore = true)),
     )
 
+    private val screen = ScreenPostActions()
     private val marks = mutableStateOf(FeedMarks.NONE)
 
     private fun post(index: Int) = testPost(SourceKey.PIXIV, "post-$index").copy(
@@ -50,10 +53,11 @@ class SearchCardRecompositionTest {
         compose.setContent {
             MaterialTheme {
                 Box(Modifier.size(400.dp, 700.dp)) {
-                    SearchScreen(
-                        state.value, testRelatedShelf(), {}, resolvePostById = { null }, recoverPostMedia = { _, _ -> null },
-                        marks = marks.value, onToggleLike = {}, onRequestSaveToCodex = {},
-                    )
+                    screen.Provide {
+                        SearchScreen(
+                            state.value, testRelatedShelf(), {}, resolvePostById = { null }, recoverPostMedia = { _, _ -> null }, marks = marks.value,
+                        )
+                    }
                 }
             }
         }
@@ -72,7 +76,7 @@ class SearchCardRecompositionTest {
         val page = (4 until 8).map(::post)
         compose.runOnIdle {
             state.value = state.value.copy(
-                content = state.value.content.copy(results = shown + page),
+                content = state.value.content.copy(cards = FeedCards(shown + page)),
                 execution = SearchExecutionUiState(),
             )
         }
@@ -84,7 +88,10 @@ class SearchCardRecompositionTest {
     @Test fun `a like recomposes only the liked card (ADR 0216)`() = countCompositions { counter ->
         render()
         counter.reset()
-        compose.runOnIdle { marks.value = FeedMarks(liked = setOf(shown.first().id)) }
+        compose.runOnIdle {
+            screen.liked.value = setOf(shown.first().id)
+            marks.value = FeedMarks(liked = setOf(shown.first().id))
+        }
         compose.waitForIdle()
         assertEquals(1, counter.count(FEED_POST_CARD))
     }

@@ -10,7 +10,6 @@ import com.theoriacodex.domain.source.SiteProbeResult
 data class CustomSitesUiState(
     val sites: List<CustomSiteSummary> = emptyList(),
     val builtInSites: List<BuiltInSiteSummary> = emptyList(),
-    val openBuiltIn: SourceKey? = null,
     val form: SiteForm? = null,
     val retests: Map<String, RetestStatus> = emptyMap(),
     val workingSiteIds: Set<String> = emptySet(),
@@ -34,11 +33,9 @@ data class SiteFields(
 )
 
 sealed interface SiteForm {
-    val fields: SiteFields
-
     data class Add(
         val address: String = "",
-        override val fields: SiteFields = SiteFields(),
+        val fields: SiteFields = SiteFields(),
         val showCredentials: Boolean = false,
         val stage: AddStage = AddStage.Address(),
         val linkAfterSetup: String? = null,
@@ -46,7 +43,7 @@ sealed interface SiteForm {
 
     data class Edit(
         val sourceId: String,
-        override val fields: SiteFields,
+        val fields: SiteFields,
         val hasCredentials: Boolean,
         val expandKeys: Boolean = false,
         val clearCredentials: Boolean = false,
@@ -79,8 +76,6 @@ sealed interface CustomSitesAction {
     data object StartAdd : CustomSitesAction
     data class StartEdit(val sourceId: String, val expandKeys: Boolean = false) : CustomSitesAction
     data object CloseForm : CustomSitesAction
-    data class OpenBuiltIn(val source: SourceKey) : CustomSitesAction
-    data object CloseBuiltIn : CustomSitesAction
 
     data class SetAddress(val value: String) : CustomSitesAction
     data class SetLabel(val value: String) : CustomSitesAction
@@ -104,7 +99,6 @@ sealed interface CustomSitesAction {
 
     data class ActOnRemoval(val sourceId: String) : CustomSitesAction
 
-    data object CommitRemovals : CustomSitesAction
     data object DismissNotice : CustomSitesAction
 
     data class StartVerification(val sourceId: String) : CustomSitesAction

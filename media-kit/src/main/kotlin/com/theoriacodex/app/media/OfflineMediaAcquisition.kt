@@ -11,6 +11,7 @@ import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.app.network.appHttpClients
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.standingDownWhileHeld
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -99,7 +100,7 @@ suspend fun downloadMediaFile(
     client: OkHttpClient,
 ) {
     withContext(Dispatchers.IO) {
-        client.withResponse(mediaRequest(url, headers)) { response ->
+        client.withResponse(mediaRequest(url, headers).newBuilder().standingDownWhileHeld().build()) { response ->
             writeWholeMedia(response, destination, maxBytes, checkedMediaLength(response, maxBytes))
         }
     }
@@ -177,7 +178,11 @@ private fun mediaTooLarge(maxBytes: Long) = IOException(
     if (maxBytes == MAX_OFFLINE_MEDIA_BYTES) "This file exceeds the 2 GiB offline limit" else "Media exceeds its byte limit",
 )
 
-class MediaHttpException(val code: Int) : IOException("Media download returned HTTP $code")
+class MediaHttpException(
+    val code: Int,
+    val headers: Map<String, List<String>> = emptyMap(),
+    message: String = "Media download returned HTTP $code",
+) : IOException(message)
 
 class UnsupportedMediaException : IOException("The downloaded file is not supported image or video media")
 

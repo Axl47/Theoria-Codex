@@ -9,6 +9,7 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.InMemoryCodexLikesTransactions
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.InMemoryLikesRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.domain.model.CodexAutomaticTag
 import com.theoriacodex.domain.model.SourceKey
@@ -20,6 +21,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LikesCodexSyncServiceTest {
+    @Test
+    fun `activating a default profile under its default name keeps the name its Likes Codex records (ADR 0324)`() = runTest {
+        val transactions = InMemoryCodexLikesTransactions()
+        val service = LikesCodexSyncService(transactions, transactions.codices, transactions.likes)
+        transactions.codices.ensureCodex(ProfileLibraryIds.likes("profile-main"), "Likes (Me)")
+        transactions.codices.ensureCodex(ProfileLibraryIds.likes("profile-alt"), "Likes 2")
+
+        service.ensureProfileCodex(RecommendationProfile("profile-main", "Main"))
+        service.ensureProfileCodex(RecommendationProfile("profile-alt", "Alt"))
+
+        assertEquals("Likes (Me)", transactions.codices.observeCodex(ProfileLibraryIds.likes("profile-main")).first()?.name)
+        assertEquals("Likes (Alt)", transactions.codices.observeCodex(ProfileLibraryIds.likes("profile-alt")).first()?.name)
+    }
+
+    @Test
+    fun `activating a renamed profile brings its Likes Codex in line (ADR 0324)`() = runTest {
+        val transactions = InMemoryCodexLikesTransactions()
+        val service = LikesCodexSyncService(transactions, transactions.codices, transactions.likes)
+        transactions.codices.ensureCodex(ProfileLibraryIds.likes("profile-main"), "Likes")
+
+        service.ensureProfileCodex(RecommendationProfile("profile-main", "Me"))
+
+        assertEquals("Likes (Me)", transactions.codices.observeCodex(ProfileLibraryIds.likes("profile-main")).first()?.name)
+    }
+
     @Test
     fun `toggle keeps likes and system Codex membership aligned`() = runTest {
         val transactions = InMemoryCodexLikesTransactions()
@@ -33,7 +59,7 @@ class LikesCodexSyncServiceTest {
         assertEquals(listOf(post.id), likes.observeLikedPostIds(profile.profileId).first().toList())
         assertEquals(
             listOf(post.id),
-            codices.observeCodexPosts(likesCodexIdForProfile(profile.profileId), CodexSortMode.NEWEST_SAVED)
+            codices.observeCodexPosts(ProfileLibraryIds.likes(profile.profileId), CodexSortMode.NEWEST_SAVED)
                 .first()
                 .map { it.id },
         )
@@ -41,7 +67,7 @@ class LikesCodexSyncServiceTest {
         assertEquals(LikeToggleOutcome.UNLIKED, service.toggle(profile, post, listOf("tag")))
         assertTrue(likes.observeLikedPostIds(profile.profileId).first().isEmpty())
         assertTrue(
-            codices.observeCodexPosts(likesCodexIdForProfile(profile.profileId), CodexSortMode.NEWEST_SAVED)
+            codices.observeCodexPosts(ProfileLibraryIds.likes(profile.profileId), CodexSortMode.NEWEST_SAVED)
                 .first()
                 .isEmpty()
         )
@@ -57,14 +83,14 @@ class LikesCodexSyncServiceTest {
         service.toggle(profile, testPost(sourcePostId = "one"), listOf("tag"))
         service.toggle(profile, testPost(sourcePostId = "two"), listOf("tag"))
         val independentlySaved = testPost(sourcePostId = "manual")
-        codices.addItem(likesCodexIdForProfile(profile.profileId), independentlySaved)
+        codices.addItem(ProfileLibraryIds.likes(profile.profileId), independentlySaved)
 
         service.clearProfile(profile.profileId)
         assertTrue(likes.observeLikes(profile.profileId).first().isEmpty())
         assertEquals(
             listOf(independentlySaved.id),
             codices.observeCodexPosts(
-                likesCodexIdForProfile(profile.profileId),
+                ProfileLibraryIds.likes(profile.profileId),
                 CodexSortMode.NEWEST_SAVED,
             ).first().map { post -> post.id },
         )

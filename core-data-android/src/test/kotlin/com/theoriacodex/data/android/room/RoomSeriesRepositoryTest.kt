@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.theoriacodex.data.repository.EntryProgressRestore
 import com.theoriacodex.data.repository.FollowedSeries
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesEntry
@@ -185,6 +186,7 @@ class RoomSeriesRepositoryTest {
         repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
         repository.setFollowed(id, true)
         repository.setReadingMode(id, GalleryReadingMode.VERTICAL)
+        repository.setPageLayout(id, PageLayout.SPREAD_COVER_ALONE)
         repository.setChaptersShareFirstPage(id)
         repository.recordProgress(id, "/c/2", position = 2, length = 2)
         assertEquals(1, repository.observeFollowed().first().single().unreadCount)
@@ -196,6 +198,7 @@ class RoomSeriesRepositoryTest {
         assertEquals("Renamed", stored.series.title)
         assertTrue(stored.followed)
         assertEquals(GalleryReadingMode.VERTICAL, stored.readingMode)
+        assertEquals(PageLayout.SPREAD_COVER_ALONE, stored.pageLayout)
         assertTrue(stored.chaptersShareFirstPage)
         assertEquals("/c/2", stored.lastOpenedEntry)
         val entries = repository.entries(id)
@@ -205,6 +208,20 @@ class RoomSeriesRepositoryTest {
         assertTrue(entries.last().read)
         val followed = repository.observeFollowed().first().single()
         assertEquals(1 to 2, followed.unreadCount to followed.entryCount)
+    }
+
+    @Test
+    fun `a listing without an author, genres or cover keeps the stored ones, and one that has them replaces them (ADR 0015)`() = runTest {
+        val detailed = series.copy(coverUrl = "https://covers.test/a.png", author = "Author", genres = listOf("Webtoon", "Drama"))
+        repository.store(detailed)
+        repository.setFollowed(id, true)
+
+        repository.store(Series(id, "Renamed", language = series.language))
+        assertEquals(detailed.copy(title = "Renamed"), repository.series(id)!!.series)
+
+        val refreshed = detailed.copy(coverUrl = "https://covers.test/b.png", author = "Other", genres = listOf("Action"))
+        repository.store(refreshed)
+        assertEquals(refreshed, repository.series(id)!!.series)
     }
 
     @Test
@@ -637,58 +654,6 @@ class RoomSeriesRepositoryTest {
         assertEquals("Series", input.title)
         assertEquals(1, input.readCount)
         assertEquals(listOf(100L to false, 100L to true), input.arrivals.map { it.firstSeenAtEpochMs to it.read }.sortedBy { it.second })
-    }
-
-    @Test
-    fun `resumable is the newest read series with an unread entry, followed or not (ADR 0248)`() = runTest {
-        val other = Series(SeriesId(id.source, "/series/b"), "Other")
-        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
-        repository.store(other, listOf(SeriesEntry("/d/1", "One")))
-        assertTrue(repository.observeResumableSeries().first().isEmpty())
-
-        now = 200L
-        repository.recordProgress(id, "/c/1", position = 3, length = 9)
-        assertEquals("/c/1", repository.observeResumableSeries().first().firstOrNull()?.entry?.entry?.address)
-
-        now = 300L
-        repository.setEntriesRead(id, listOf("/c/1"), read = true)
-        repository.recordProgress(id, "/c/1", position = 9, length = 9)
-        val next = repository.observeResumableSeries().first().firstOrNull()
-        assertEquals("/c/2", next?.entry?.entry?.address)
-        assertFalse(repository.series(id)!!.followed)
-
-        repository.setEntriesRead(id, listOf("/c/2"), read = true)
-        assertTrue(repository.observeResumableSeries().first().isEmpty())
-    }
-
-    @Test
-    fun `a delisted read chapter neither crashes nor ranks the resumable series (ADR 0248)`() = runTest {
-        val other = Series(SeriesId(id.source, "/series/b"), "Other")
-        repository.store(series, listOf(SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
-        repository.store(other, listOf(SeriesEntry("/d/2", "Two"), SeriesEntry("/d/1", "One")))
-        now = 200L
-        repository.recordProgress(other.id, "/d/1", position = 3, length = 9)
-        now = 300L
-        repository.recordProgress(id, "/c/1", position = 3, length = 9)
-        assertEquals(listOf("/series/a", "/series/b"), repository.observeResumableSeries().first().map { it.series.id.address })
-
-        repository.storeEntries(id, listOf(SeriesEntry("/c/2", "Chapter 2")))
-        val resumable = repository.observeResumableSeries().first().firstOrNull()
-        assertEquals("/series/b", resumable?.series?.id?.address)
-        assertEquals(200L, resumable?.lastReadAtEpochMs)
-    }
-
-    @Test
-    fun `resuming follows the newest opened chapter and reports the last read time (ADR 0248)`() = runTest {
-        repository.store(series, listOf(SeriesEntry("/c/3", "Chapter 3"), SeriesEntry("/c/2", "Chapter 2"), SeriesEntry("/c/1", "Chapter 1")))
-        now = 200L
-        repository.recordProgress(id, "/c/1", position = 3, length = 9)
-        assertEquals("/c/1", repository.observeResumableSeries().first().firstOrNull()?.entry?.entry?.address)
-        now = 300L
-        repository.setEntriesRead(id, listOf("/c/1"), read = true)
-        repository.recordProgress(id, "/c/2", position = 2, length = 9)
-        assertEquals("/c/2", repository.observeResumableSeries().first().firstOrNull()?.entry?.entry?.address)
-        assertEquals(300L, repository.observeResumableSeries().first().firstOrNull()?.lastReadAtEpochMs)
     }
 }
 

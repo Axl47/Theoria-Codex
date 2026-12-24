@@ -48,6 +48,24 @@ class CreatorProfileViewModelTest {
     }
 
     @Test
+    fun `a linked group restored after process death reopens as the group with one load`() = runTest {
+        val group = listOf(creator(SourceKey.PIXIV, "pixiv-user"), creator(SourceKey.IWARA, "iwara-user"))
+        val savedState = SavedStateHandle()
+        val before = CreatorProfileViewModel(FakeCreatorRouteEngine(), savedState, coroutineScope = this)
+        before.onAction(CreatorAction.OpenCreator(group.first(), members = group))
+        advanceUntilIdle()
+
+        val engine = FakeCreatorRouteEngine()
+        val restored = CreatorProfileViewModel(engine, savedState, coroutineScope = this)
+        advanceUntilIdle()
+
+        assertEquals(group.first(), restored.state.value.creator)
+        assertEquals(group, restored.state.value.members)
+        assertEquals(group.toSet(), engine.openedCreators.toSet())
+        assertEquals(group.size, engine.openedCreators.size)
+    }
+
+    @Test
     fun `opening a followed creator snapshots the seen ids it had before the page loaded`() = runTest {
         val creator = creator(SourceKey.PIXIV, "followed")
         val gate = CompletableDeferred<Unit>()
@@ -68,6 +86,40 @@ class CreatorProfileViewModelTest {
     }
 
     @Test
+    fun `the Viewer reads which copies each creator card stands for, so viewing a card clears every copy (ADR 0248)`() = runTest {
+        val card = testPost(sourcePostId = "card").copy(contentHash = FILE)
+        val copy = testPost(sourcePostId = "copy").copy(contentHash = FILE)
+        val engine = FakeCreatorRouteEngine().apply { openResults = listOf(card, copy) }
+        val viewModel = CreatorProfileViewModel(engine, SavedStateHandle(), coroutineScope = this)
+
+        viewModel.onAction(CreatorAction.OpenCreator(creator(SourceKey.PIXIV, "artist")))
+        advanceUntilIdle()
+
+        assertEquals(listOf(card), viewModel.viewerFeed.results)
+        assertEquals(setOf(copy.id), viewModel.viewerFeed.copies[card.id])
+    }
+
+    @Test
+    fun `liking a related copy of an upload adds no second card, and resolving a folded copy updates it (ADR 0077, 0248)`() = runTest {
+        val seed = testPost(sourcePostId = "seed")
+        val card = testPost(sourcePostId = "card").copy(contentHash = FILE)
+        val copy = testPost(sourcePostId = "copy").copy(contentHash = FILE)
+        val engine = FakeCreatorRouteEngine().apply { openResults = listOf(seed, card) }
+        val viewModel = CreatorProfileViewModel(engine, SavedStateHandle(), this, CreatorRelatedLoader { listOf(copy) })
+        viewModel.onAction(CreatorAction.OpenCreator(creator(SourceKey.PIXIV, "artist")))
+        advanceUntilIdle()
+        viewModel.related.onLikeCommitted(seed, LikeToggleOutcome.LIKED)
+        advanceUntilIdle()
+
+        viewModel.related.onLikeCommitted(copy, LikeToggleOutcome.LIKED)
+        advanceUntilIdle()
+        viewModel.rememberResolvedPost(copy.copy(title = "Resolved"))
+
+        assertEquals(listOf(seed, card), viewModel.state.value.results)
+        assertEquals("Resolved", viewModel.state.value.cards.folded.single().title)
+    }
+
+    @Test
     fun `opening a replacement creator owns new identity and saved inputs`() = runTest {
         val first = creator(SourceKey.PIXIV, "first")
         val replacement = creator(SourceKey.IWARA, "second")
@@ -83,8 +135,7 @@ class CreatorProfileViewModelTest {
 
         assertEquals(replacement, viewModel.state.value.creator)
         assertEquals(listOf("new"), viewModel.state.value.results.map { it.id.sourcePostId })
-        assertEquals(SourceKey.IWARA.id, savedState.get<String>(CreatorProfileViewModel.KEY_SOURCE))
-        assertEquals("second", savedState.get<String>(CreatorProfileViewModel.KEY_PROFILE_ID))
+        assertEquals(encodeCreatorNavigationIdentity(replacement), savedState.get<List<String>>(CreatorProfileViewModel.KEY_CREATOR))
     }
 
     @Test
@@ -377,15 +428,10 @@ class CreatorProfileViewModelTest {
         )
     }
 
-    private fun savedCreator(creator: CreatorProfile): SavedStateHandle {
-        return SavedStateHandle(
-            mapOf(
-                CreatorProfileViewModel.KEY_SOURCE to creator.source.id,
-                CreatorProfileViewModel.KEY_DISPLAY_NAME to creator.displayName,
-                CreatorProfileViewModel.KEY_PROFILE_ID to creator.profileId,
-                CreatorProfileViewModel.KEY_PROFILE_URL to creator.profileUrl,
-                CreatorProfileViewModel.KEY_UPLOADS_QUERY to creator.uploadsQuery,
-            )
-        )
+    private fun savedCreator(creator: CreatorProfile): SavedStateHandle =
+        SavedStateHandle(mapOf(CreatorProfileViewModel.KEY_CREATOR to ArrayList(encodeCreatorNavigationIdentity(creator))))
+
+    private companion object {
+        const val FILE = "0123456789abcdef0123456789abcdef"
     }
 }

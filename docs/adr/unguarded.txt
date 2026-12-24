@@ -16,16 +16,13 @@
 0124-feed-pipeline-and-grid.md
 0126-post-tag-sheet-editing.md
 0127-quick-save-and-undo.md
-0128-search-service-rules.md
 0129-triage-deck-ordered-writes.md
 0130-viewer-animated-playback.md
 0132-creator-page-seen-marks-and-account-header.md
 0133-for-you-lanes-and-deals.md
 0137-search-composer-sheet-and-bar-gestures.md
 0138-search-composer-tag-editing.md
-0139-search-live-run-and-settlement.md
 0140-search-results-notices-and-recovery.md
-0141-tag-suggestion-store.md
 0142-codex-collection-source-reads.md
 0143-codex-detail-filtering-and-selection.md
 0144-codex-library-commands.md
@@ -50,10 +47,8 @@
 0173-viewer-reading-modes-and-navigation.md
 0177-viewer-episode-resume-positions.md
 0179-viewer-swipe-and-vertical-gallery.md
-0184-developer-copy-pipeline.md
 0185-device-and-live-test-rules.md
 0186-app-container-startup-and-wiring.md
-0187-app-lock.md
 0188-custom-source-runtime.md
 0190-home-pager-and-tab-navigation.md
 0193-settings-and-search-entry-points.md
@@ -66,4 +61,3 @@
 0205-viewer-route-session-and-effects.md
 0207-series-notifications.md
 0209-for-you-recent-skips.md
-0214-for-you-opens-on-its-last-deck.md

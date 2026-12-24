@@ -43,6 +43,18 @@ import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import coil.Coil
+import androidx.test.core.app.ApplicationProvider
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.toArgb
+import android.graphics.Color
+import android.graphics.BitmapFactory
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import com.theoriacodex.app.testing.waitUntilSettled
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.rules.TemporaryFolder
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -55,6 +67,7 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class)
 class ViewerVerticalGalleryTest {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val folder = TemporaryFolder()
 
     private val page = ImageRef(url = null, localPath = "/missing/page.jpg", mime = "image/jpeg")
     private val gallery = Post(
@@ -159,6 +172,40 @@ class ViewerVerticalGalleryTest {
         compose.waitForIdle()
         assertTrue(actions.any { it is ViewerAction.Dismiss })
         assertTrue(page.fetchSemanticsNode().positionInRoot.y > top)
+    }
+
+    @Test fun `a vertical gallery page that only shows the post's preview tells the Viewer so (ADR 0178)`() {
+        val remote = gallery.copy(
+            preview = ImageRef(url = "https://e.test/thumb.jpg", localPath = null, mime = "image/jpeg"),
+            full = null,
+            media = (1..2).map { ImageRef(url = "https://e.test/page-$it.jpg", localPath = null, mime = "image/jpeg") },
+        )
+        val image = BitmapDrawable(
+            ApplicationProvider.getApplicationContext<Application>().resources,
+            Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
+        )
+        installDrawableLoader { url -> if (url.endsWith("thumb.jpg")) image else error("No page in tests: $url") }
+        val remoteState = ViewerTestState(createViewerUiState(ViewerSessionIdentity("vertical"), listOf(remote)))
+        val seen = mutableListOf<ViewerAction>()
+        compose.setContent {
+            MaterialTheme {
+                ViewerScreen(
+                    uiState = remoteState.value,
+                    chrome = remoteState.chrome,
+                    host = ViewerScreenHost(onAction = { action -> seen += action; remoteState.onAction(action) }),
+                    config = ViewerScreenConfig(galleryReadingModes = mapOf(remote.id to GalleryReadingMode.VERTICAL)),
+                )
+            }
+        }
+
+        compose.runOnIdle {
+            val ready = seen.filterIsInstance<ViewerAction.MediaReady>()
+                .filter { it.key == ViewerMediaKey(remote.id, 0) && it.ready }
+            assertTrue(ready.isNotEmpty())
+            assertTrue(ready.all { it.previewFallback })
+        }
+        val first = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode().size
+        assertEquals("the preview does not reshape the page (ADR 0345)", first.width * 1000 / 800f, first.height.toFloat(), 1f)
     }
 
     @Test fun `a page that fails to load in a vertical gallery is reported to the Viewer`() {
@@ -419,9 +466,9 @@ class ViewerVerticalGalleryTest {
         compose.waitForIdle()
         val before = pagePosition()
         assertTrue("scrolled past page 1: $before", before.first > 1)
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(true)) }
         compose.onNodeWithText("Vertical").assertIsDisplayed()
-        compose.runOnIdle { state.onAction(ViewerAction.ToggleOverview) }
+        compose.runOnIdle { state.onAction(ViewerAction.SetOverviewVisible(false)) }
         compose.waitForIdle()
         assertEquals(before, pagePosition())
     }
@@ -467,6 +514,123 @@ class ViewerVerticalGalleryTest {
         assertEquals(3, state.value.currentPage?.selectedMediaIndex)
     }
 
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `pages lay out at their files' sizes before painting, so painting moves nothing (ADR 0345)`() {
+        val sizes = listOf(300 to 900, 600 to 200, 400 to 400, 600 to 200, 300 to 900, 400 to 400)
+        val files = sizes.mapIndexed { index, (width, height) ->
+            folder.newFile("page-$index.png").apply {
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+            }
+        }
+        val sized = gallery.copy(media = files.map { page.copy(localPath = it.path, mime = "image/png") })
+        state.value = createViewerUiState(ViewerSessionIdentity("sized"), listOf(sized, next))
+        val gate = CompletableDeferred<Unit>()
+        val decoded = ConcurrentHashMap.newKeySet<String>()
+        installDrawableLoader { path ->
+            gate.await()
+            BitmapDrawable(null, BitmapFactory.decodeFile(path) ?: error("No fixture at $path")).also { decoded += path }
+        }
+        show()
+        fun shown() = (1..sizes.size).mapNotNull { number ->
+            compose.onAllNodes(hasContentDescription("Page $number")).fetchSemanticsNodes().firstOrNull()?.let { Triple(number, it.positionInRoot.y, it.size) }
+        }
+        fun fits() = shown().all { (number, _, size) ->
+            val (width, height) = sizes[number - 1]
+            abs(size.height - size.width * height / width) <= 1
+        }
+        compose.waitUntilSettled(5_000) { fits() }
+        compose.runOnIdle { state.onAction(ViewerAction.SelectMedia(3)) }
+        compose.waitUntilSettled(5_000) { shown().any { it.first == 4 } && fits() }
+        val before = shown()
+        assertTrue("pages above the selected one are on screen: $before", before.any { it.first < 4 })
+        compose.runOnIdle { gate.complete(Unit) }
+        compose.waitUntilSettled(5_000) { before.all { (number) -> files[number - 1].path in decoded } }
+        compose.waitForIdle()
+        assertEquals(before, shown())
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a page whose file lands while the reader stays put is sized before it paints (ADR 0345)`() {
+        val late = File(folder.root, "late.png")
+        val pages = gallery.copy(media = listOf(page.copy(localPath = late.path, mime = "image/png")) + gallery.media.drop(1))
+        state.value = createViewerUiState(ViewerSessionIdentity("late"), listOf(pages, next))
+        installGatedLoader(width = 10, height = 10)
+        show()
+        val bitmap = Bitmap.createBitmap(600, 200, Bitmap.Config.ARGB_8888)
+        late.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        compose.waitUntilSettled(5_000) {
+            val size = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode().size
+            abs(size.height - size.width / 3) <= 1
+        }
+        assertEquals(0, state.value.currentPage?.selectedMediaIndex)
+    }
+
+    @Test fun `a page whose media declares its size lays out at it from the first frame, with no file to read (ADR 0345)`() {
+        val declared = gallery.copy(media = gallery.media.mapIndexed { index, ref -> ref.copy(width = 600, height = 200 * (index + 1)) })
+        state.value = createViewerUiState(ViewerSessionIdentity("declared"), listOf(declared, next))
+        installGatedLoader(width = 10, height = 10)
+        show()
+        val sizes = (1..2).map { compose.onNodeWithContentDescription("Page $it").fetchSemanticsNode().size }
+        assertEquals(listOf(true, true), sizes.mapIndexed { index, size -> abs(size.height - size.width * (index + 1) / 3) <= 1 })
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a strip scaled to fit one bitmap paints edge to edge without changing its height (ADR 0345)`() {
+        val file = folder.newFile("tall.png").apply { outputStream().use { filled(72, 4000, Color.RED).compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val gate = CompletableDeferred<Unit>()
+        installDrawableLoader { gate.await(); BitmapDrawable(null, filled(28, 1553, Color.RED)) }
+        val ref = page.copy(localPath = file.path, mime = "image/png")
+        state.value = createViewerUiState(ViewerSessionIdentity("tall"), listOf(gallery.copy(media = listOf(ref, ref)), next))
+        show()
+        fun height() = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode().size.let { it.height to it.width * 4000 / 72 }
+        fun top() = compose.onRoot().captureToImage().toPixelMap().let { Color.red(it[it.width / 2, 2].toArgb()) }
+        compose.waitUntilSettled(5_000) { height().let { (height, file) -> abs(height - file) <= 1 } }
+        val laidOut = height()
+        assertEquals(0, top())
+        compose.runOnIdle { gate.complete(Unit) }
+        compose.waitUntilSettled(5_000) { state.value.currentMedia?.ready == true }
+        assertEquals(laidOut, height())
+        assertTrue("the strip reaches the page's top edge", top() > 0)
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a strip stays sharp when a refresh changes only its page's details (ADR 0313)`() {
+        val file = folder.newFile("strip.png").apply { outputStream().use { filled(800, 1200, Color.BLUE).compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        installDrawableLoader(sampled = true) { BitmapDrawable(null, filled(200, 300, Color.RED)) }
+        val ref = page.copy(localPath = file.path, mime = "image/png")
+        val strip = gallery.copy(media = listOf(ref, ref))
+        val session = ViewerSessionIdentity("strip")
+        state.value = createViewerUiState(session, listOf(strip, next))
+        show()
+        fun sharp() = compose.onRoot().captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() } == Color.BLUE
+        compose.waitUntilSettled(5_000) { sharp() }
+
+        val detailed = ref.copy(width = 800, height = 1200)
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, strip.copy(media = listOf(detailed, detailed)))) }
+        compose.waitForIdle()
+        assertEquals(800, state.value.currentMedia?.ref?.width)
+        assertTrue("the strip is sharp after the refresh", sharp())
+    }
+
+    @Test fun `a page that has painted keeps its shape when the rest of its gallery resolves (ADR 0345)`() {
+        installDrawableLoader { BitmapDrawable(null, Bitmap.createBitmap(100, 300, Bitmap.Config.ARGB_8888)) }
+        val session = ViewerSessionIdentity("growing")
+        val sparse = gallery.copy(media = gallery.media.take(1), mediaCount = gallery.media.size)
+        state.value = createViewerUiState(session, listOf(sparse, next), requiresResolution = { it.id == gallery.id })
+        show()
+        fun shape() = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode().size.let { it.height.toFloat() / it.width }
+        compose.waitUntilSettled(5_000) { shape() > 2.9f }
+        compose.runOnIdle { state.onAction(ViewerAction.ResolutionCompleted(session, gallery)) }
+        compose.waitForIdle()
+        assertEquals(gallery.media.size, state.value.currentPage?.media?.size)
+        assertEquals(3f, shape(), 0.02f)
+    }
+
+    private fun filled(width: Int, height: Int, color: Int) = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+
     @Test fun `the selected page offers TalkBack the gallery's zoom and information`() {
         show()
         fun zoomLabels() = compose.onNodeWithContentDescription("Page 1").fetchSemanticsNode()
@@ -492,7 +656,7 @@ class ViewerVerticalGalleryTest {
 
     @Test fun `the overview switches a gallery's reading mode`() {
         val chosen = mutableListOf<Pair<PostId, GalleryReadingMode>>()
-        state.onAction(ViewerAction.ToggleOverview)
+        state.onAction(ViewerAction.SetOverviewVisible(true))
         compose.setContent {
             MaterialTheme {
                 ViewerScreen(
@@ -514,7 +678,7 @@ class ViewerVerticalGalleryTest {
     @Test fun `a gallery with animated pages offers no vertical mode`() {
         val animated = gallery.copy(media = listOf(page, page.copy(localPath = "/missing/clip.mp4", mime = "video/mp4")))
         state.value = reduceViewerState(
-            createViewerUiState(ViewerSessionIdentity("animated"), listOf(animated)), ViewerAction.ToggleOverview,
+            createViewerUiState(ViewerSessionIdentity("animated"), listOf(animated)), ViewerAction.SetOverviewVisible(true),
         ).state
         compose.setContent {
             MaterialTheme { ViewerScreen(uiState = state.value, chrome = state.chrome, host = ViewerScreenHost(onAction = {})) }

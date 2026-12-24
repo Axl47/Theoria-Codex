@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 private const val CONNECTION_TIMEOUT_MS = 5_000
+private const val GATE_HANG_SECONDS = 60L
 
 val STREAM_FIXTURE_HEADERS = mapOf("X-Fixture-Token" to "episode-secret")
 
@@ -30,12 +31,14 @@ sealed interface FixtureRoute {
     ) : FixtureRoute
     class ShortPartial(val bytes: ByteArray, val sliceBytes: Int) : FixtureRoute
     class Trickled(val bytes: ByteArray, val stepBytes: Int) : FixtureRoute
+    class Slow(val bytes: ByteArray, val delayMs: Long) : FixtureRoute
     class UnknownTotalFirstRange(val bytes: ByteArray, val sliceBytes: Int) : FixtureRoute {
         val served = AtomicInteger()
     }
     class Redirect(val location: String) : FixtureRoute
     class HeadRangesOnly(val bytes: ByteArray, val tail: TailAnswer = TailAnswer.WHOLE_FILE) : FixtureRoute
     data object Stall : FixtureRoute
+    class TooManyRequests(val retryAfter: String? = null) : FixtureRoute
     class StallAfter(val bytes: ByteArray, val servedBytes: Int) : FixtureRoute
     class FailFirst(val bytes: ByteArray) : FixtureRoute {
         val failed = AtomicInteger()
@@ -70,6 +73,7 @@ class StreamFixtureServer(
     val requests = CopyOnWriteArrayList<Request>()
     val ranges = CopyOnWriteArrayList<String?>()
     val connections = AtomicInteger()
+    val stallsEnded = AtomicInteger()
     private val socket = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
     val base = "http://127.0.0.1:${socket.localPort}"
 
@@ -118,6 +122,7 @@ class StreamFixtureServer(
         when (route) {
             null -> respond(if (authorised) "404 Not Found" else "403 Forbidden")
             is FixtureRoute.Redirect -> respond("302 Found", "Location: ${route.location}\r\n")
+            is FixtureRoute.TooManyRequests -> respond("429 Too Many Requests", route.retryAfter?.let { "Retry-After: $it\r\n" }.orEmpty())
             FixtureRoute.Stall -> {
                 Thread.sleep(CONNECTION_TIMEOUT_MS.toLong())
                 return false
@@ -129,6 +134,7 @@ class StreamFixtureServer(
                 val size = route.bytes.size
                 if (start != 0 && route.tail == FixtureRoute.TailAnswer.STALL) {
                     Thread.sleep(CONNECTION_TIMEOUT_MS.toLong())
+                    stallsEnded.incrementAndGet()
                     return false
                 }
                 if (start != null && end != null && (start == 0 || route.tail != FixtureRoute.TailAnswer.WHOLE_FILE)) {
@@ -143,13 +149,17 @@ class StreamFixtureServer(
                 }
             }
             is FixtureRoute.Body -> serveRange(route.bytes, headers["range"], ::respond, route.contentType)
+            is FixtureRoute.Slow -> {
+                Thread.sleep(route.delayMs)
+                serveRange(route.bytes, headers["range"], ::respond)
+            }
             is FixtureRoute.NoRanges -> respond("200 OK", route.contentType?.let { "Content-Type: $it\r\n" }.orEmpty(), route.bytes)
             is FixtureRoute.Tagged -> {
                 val unchanged = headers["if-range"].let { it == null || it == route.etag }
                 serveRange(route.bytes, headers["range"].takeIf { unchanged }, { status, extra, body -> respond(status, "${extra}ETag: ${route.etag}\r\n", body) })
             }
             is FixtureRoute.Gated -> {
-                if (!route.gate.await(CONNECTION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) return false
+                if (!route.gate.await(GATE_HANG_SECONDS, TimeUnit.SECONDS)) return false
                 serveRange(route.bytes, headers["range"], ::respond)
             }
             is FixtureRoute.GatedTail -> {
@@ -162,7 +172,7 @@ class StreamFixtureServer(
                 output.write(route.bytes, start, prefix)
                 output.flush()
                 route.prefixSent.countDown()
-                if (!route.tailGate.await(CONNECTION_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)) return false
+                if (!route.tailGate.await(GATE_HANG_SECONDS, TimeUnit.SECONDS)) return false
                 output.write(route.bytes, start + prefix, length - prefix)
                 output.flush()
             }

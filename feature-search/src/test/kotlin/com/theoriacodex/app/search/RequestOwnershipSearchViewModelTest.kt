@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -89,7 +90,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                         excludeTerms = emptyList(),
                         sort = SortMode.NEWEST,
                         dateRange = null,
-                        minScore = null,
                     ),
                 ),
             )
@@ -108,7 +108,7 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
         }
 
     @Test
-    fun `root search timeout clears loading and publishes retryable failure`() =
+    fun `root search timeout clears loading and publishes a failure`() =
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = viewModel(
                 adapter = ViewModelSearchAdapter(),
@@ -140,7 +140,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                 "Search timed out. Check your connection and try again.",
                 viewModel.state.value.content.error?.message,
             )
-            assertTrue(viewModel.state.value.content.error?.retryable == true)
         }
 
     @Test
@@ -182,7 +181,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
             viewModel.onAction(SearchAction.ApplyDraft)
             runCurrent()
             adapter.slowSearchStarted.await()
-            val cancelledRequest = viewModel.state.value.execution.activeRequestId
 
             viewModel.onAction(SearchAction.ClearDraft)
             viewModel.onAction(SearchAction.AddIncludeTerm(SearchTerm("fast")))
@@ -190,7 +188,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
             runCurrent()
 
             assertEquals(listOf("fast-result"), resultIds(viewModel))
-            assertEquals(cancelledRequest, viewModel.state.value.execution.lastCancelledRequestId)
 
             adapter.releaseSlowSearch.complete(Unit)
             advanceUntilIdle()
@@ -277,12 +274,11 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
             viewModel.onAction(SearchAction.ApplyDraft)
             runCurrent()
             adapter.slowSearchStarted.await()
-            val requestId = viewModel.state.value.execution.activeRequestId
 
             viewModel.onAction(SearchAction.CancelActiveRequest)
 
+            assertNull(viewModel.state.value.execution.activeRequestId)
             assertFalse(viewModel.state.value.loading)
-            assertEquals(requestId, viewModel.state.value.execution.lastCancelledRequestId)
 
             adapter.releaseSlowSearch.complete(Unit)
             advanceUntilIdle()
@@ -391,7 +387,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                         excludeTerms = emptyList(),
                         sort = SortMode.NEWEST,
                         dateRange = null,
-                        minScore = null,
                     ),
                 ),
             )
@@ -426,7 +421,6 @@ internal class RequestOwnershipSearchViewModelTest : SearchViewModelTestFixture(
                         excludeTerms = emptyList(),
                         sort = SortMode.NEWEST,
                         dateRange = null,
-                        minScore = null,
                     ),
                     sourceScope = scope,
                 )

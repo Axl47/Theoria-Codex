@@ -35,6 +35,8 @@ data class PostStorageRecord(
     val previewFallbackUrls: List<String>? = null,
     @SerialName("previewIsAnimated")
     val previewIsAnimated: Boolean? = null,
+    @SerialName("previewThumbnailUrl")
+    val previewThumbnailUrl: String? = null,
     @SerialName("fullUrl")
     val fullUrl: String? = null,
     @SerialName("fullLocalPath")
@@ -99,6 +101,8 @@ data class PostTaxonomyTermStorageRecord(
     val count: Int? = null,
     @SerialName("translation")
     val translation: String? = null,
+    @SerialName("namesSeries")
+    val namesSeries: Boolean? = null,
 )
 
 @Serializable
@@ -152,6 +156,12 @@ data class ImageRefStorageRecord(
     val thumbnailUrl: String? = null,
     @SerialName("label")
     val label: String? = null,
+    @SerialName("isStandIn")
+    val isStandIn: Boolean? = null,
+    @SerialName("width")
+    val width: Int? = null,
+    @SerialName("height")
+    val height: Int? = null,
 )
 
 object PostStorageCodec {
@@ -165,6 +175,7 @@ object PostStorageCodec {
             previewProgressiveUrls = post.preview.progressiveUrls,
             previewFallbackUrls = post.preview.fallbackUrls,
             previewIsAnimated = post.preview.isAnimated,
+            previewThumbnailUrl = post.preview.thumbnailUrl,
             fullUrl = post.full?.url,
             fullLocalPath = post.full?.localPath,
             fullMime = post.full?.mime,
@@ -202,34 +213,8 @@ object PostStorageCodec {
         val canonicalTags = record.canonicalTags.orEmpty()
         return Post(
             id = PostId(source = source, sourcePostId = record.sourcePostId),
-            preview = ImageRef(
-                url = record.previewUrl,
-                localPath = record.previewLocalPath,
-                mime = record.previewMime,
-                progressiveUrls = record.previewProgressiveUrls.orEmpty(),
-                isAnimated = record.previewIsAnimated ?: false,
-                fallbackUrls = record.previewFallbackUrls.orEmpty(),
-            ).legacyCopiesIf(record.previewFallbackUrls == null, source),
-            full = if (
-                record.fullUrl == null &&
-                record.fullLocalPath == null &&
-                record.fullMime == null &&
-                record.fullProgressiveUrls.isNullOrEmpty() &&
-                record.fullFallbackUrls.isNullOrEmpty() &&
-                record.fullIsAnimated != true
-            ) {
-                null
-            } else {
-                ImageRef(
-                    url = record.fullUrl,
-                    localPath = record.fullLocalPath,
-                    mime = record.fullMime,
-                    progressiveUrls = record.fullProgressiveUrls.orEmpty(),
-                    isAnimated = record.fullIsAnimated ?: false,
-                    videoVariants = record.fullVideoVariants.decodeVideoVariants(),
-                    fallbackUrls = record.fullFallbackUrls.orEmpty(),
-                ).legacyCopiesIf(record.fullFallbackUrls == null, source)
-            },
+            preview = decodePreview(record, source),
+            full = decodeFull(record, source),
             pageUrl = record.pageUrl,
             width = record.width,
             height = record.height,
@@ -254,6 +239,38 @@ object PostStorageCodec {
         ).withRecoveredPixivTranslations().withInferredGalleryLength().withInferredVideo()
     }
 
+    private fun decodePreview(record: PostStorageRecord, source: SourceKey): ImageRef = ImageRef(
+        url = record.previewUrl,
+        localPath = record.previewLocalPath,
+        mime = record.previewMime,
+        progressiveUrls = record.previewProgressiveUrls.orEmpty(),
+        isAnimated = record.previewIsAnimated ?: false,
+        fallbackUrls = record.previewFallbackUrls.orEmpty(),
+        thumbnailUrl = record.previewThumbnailUrl,
+    ).legacyCopiesIf(record.previewFallbackUrls == null, source)
+
+    private fun decodeFull(record: PostStorageRecord, source: SourceKey): ImageRef? {
+        if (
+            record.fullUrl == null &&
+            record.fullLocalPath == null &&
+            record.fullMime == null &&
+            record.fullProgressiveUrls.isNullOrEmpty() &&
+            record.fullFallbackUrls.isNullOrEmpty() &&
+            record.fullIsAnimated != true
+        ) {
+            return null
+        }
+        return ImageRef(
+            url = record.fullUrl,
+            localPath = record.fullLocalPath,
+            mime = record.fullMime,
+            progressiveUrls = record.fullProgressiveUrls.orEmpty(),
+            isAnimated = record.fullIsAnimated ?: false,
+            videoVariants = record.fullVideoVariants.decodeVideoVariants(),
+            fallbackUrls = record.fullFallbackUrls.orEmpty(),
+        ).legacyCopiesIf(record.fullFallbackUrls == null, source)
+    }
+
     private fun encodeImageRef(ref: ImageRef): ImageRefStorageRecord {
         return ImageRefStorageRecord(
             url = ref.url,
@@ -265,6 +282,9 @@ object PostStorageCodec {
             videoVariants = ref.videoVariants.encodeVideoVariants(),
             thumbnailUrl = ref.thumbnailUrl,
             label = ref.label,
+            isStandIn = ref.isStandIn.takeIf { it },
+            width = ref.width,
+            height = ref.height,
         )
     }
 
@@ -285,11 +305,13 @@ object PostStorageCodec {
             sourceNamespace = term.sourceNamespace,
             count = term.count,
             translation = term.translation,
+            namesSeries = term.namesSeries.takeIf { it },
         )
     }
 }
 
 private fun ImageRefStorageRecord.toDomain(source: SourceKey): ImageRef {
+    val sized = (width ?: 0) > 0 && (height ?: 0) > 0
     return ImageRef(
         url = url,
         localPath = localPath,
@@ -300,6 +322,9 @@ private fun ImageRefStorageRecord.toDomain(source: SourceKey): ImageRef {
         thumbnailUrl = thumbnailUrl,
         fallbackUrls = fallbackUrls.orEmpty(),
         label = label,
+        isStandIn = isStandIn == true,
+        width = width.takeIf { sized },
+        height = height.takeIf { sized },
     ).legacyCopiesIf(fallbackUrls == null, source)
 }
 
@@ -326,6 +351,7 @@ private fun PostTaxonomyTermStorageRecord.toDomainOrNull(): PostTaxonomyTerm? {
         sourceNamespace = sourceNamespace?.trim()?.takeIf(String::isNotBlank),
         count = count?.takeIf { it >= 0 },
         translation = translation?.trim()?.takeIf(String::isNotBlank),
+        namesSeries = namesSeries == true,
     )
 }
 

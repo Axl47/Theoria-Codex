@@ -1,10 +1,6 @@
 package com.theoriacodex.app.series
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,6 +22,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,8 +76,7 @@ fun SeriesPageScreen(
     val postActions = LocalPostMenuActions.current
     val undoAnchor = remember(state.stored?.series?.id) { UndoAnchor(SERIES_UNDO_SCOPE, state.stored?.series?.id?.toString()) }
     val offerBulkUndo = rememberBulkReadUndo(undoAnchor, viewModel)
-    val toggleFollowed = rememberFollowToggle(viewModel)
-    val listState = rememberLazyListState()
+    val listState = rememberLoadedListState(loaded = state.stored != null)
     var topBarVisible by rememberSaveable { mutableStateOf(true) }
     var optionsSheetOpen by rememberSaveable { mutableStateOf(false) }
     var coverLightboxOpen by rememberSaveable { mutableStateOf(false) }
@@ -94,7 +90,7 @@ fun SeriesPageScreen(
             state = state,
             listState = listState,
             viewModel = viewModel,
-            onToggleFollowed = toggleFollowed,
+            onToggleFollowed = viewModel::toggleFollowed,
             onOpenInBrowser = { state.webUrl?.let(postActions.openInBrowser) },
             onShare = onShareSeries ?: state.webUrl?.let { url -> { postActions.share(url) } },
             onOpenCover = { coverLightboxOpen = true },
@@ -153,6 +149,19 @@ private fun MissingExtensionOverlay(state: SeriesPageState, host: MissingExtensi
 }
 
 @Composable
+private fun rememberLoadedListState(loaded: Boolean): LazyListState {
+    val listState = rememberLazyListState()
+    val restore = remember { mutableStateOf((listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset).takeUnless { (index, offset) -> loaded || index == 0 && offset == 0 }) }
+    if (loaded) {
+        SideEffect {
+            restore.value?.let { (index, offset) -> listState.requestScrollToItem(index, offset) }
+            restore.value = null
+        }
+    }
+    return listState
+}
+
+@Composable
 private fun ScrollToSharedEntry(listState: LazyListState, focus: SharedEntryFocus?, address: String?, index: Int?) {
     var scrolled by rememberSaveable(focus) { mutableStateOf(false) }
     LaunchedEffect(focus, address, index) {
@@ -205,18 +214,6 @@ private fun rememberBulkReadUndo(anchor: UndoAnchor, viewModel: SeriesPageViewMo
 private fun copySeriesTitle(context: android.content.Context, title: String) {
     if (copyTextToClipboard(context, "series_title", title)) {
         Toast.makeText(context, "Title copied", Toast.LENGTH_SHORT).show()
-    }
-}
-
-@Composable
-private fun rememberFollowToggle(viewModel: SeriesPageViewModel): () -> Unit {
-    val context = LocalContext.current
-    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    return {
-        viewModel.toggleFollowed {
-            val permission = Manifest.permission.POST_NOTIFICATIONS
-            if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) askToNotify.launch(permission)
-        }
     }
 }
 

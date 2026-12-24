@@ -1,5 +1,6 @@
 package com.theoriacodex.app.codex
 
+import com.theoriacodex.data.repository.NewPostMarks
 import kotlin.coroutines.EmptyCoroutineContext
 import androidx.lifecycle.ViewModelStore
 import com.theoriacodex.app.related.LikeToggleOutcome
@@ -8,7 +9,7 @@ import com.theoriacodex.app.related.RelatedPostsUiState
 import com.theoriacodex.app.related.UnsupportedRelatedPostsLoader
 import com.theoriacodex.app.related.loadedPosts
 import com.theoriacodex.app.search.TestAdapter
-import com.theoriacodex.app.search.TestRegistry
+import com.theoriacodex.domain.testing.FakeRegistry
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.CodexSortMode
 import com.theoriacodex.data.repository.CacheRepository
@@ -24,6 +25,7 @@ import com.theoriacodex.domain.model.SourceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +44,52 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FollowedCodexViewModelTest {
+    @Test fun `a relaunch paints the page kept for its profile and follows, never another profile's or one from before an unfollow (ADR 0337)`() =
+        runTest {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val store = ViewModelStore()
+            try {
+                val kept = FakeKeptPage()
+                val follows = listOf(follow("1"), follow("2"))
+                val first = owner(keptPage = kept) { creator, _ -> Page(listOf(testPost(SourceKey.PIXIV, "p-${creator.profileId}")), null) }
+                store.put("first", first)
+                first.synchronize(follows, setOf(SourceKey.PIXIV), profileId = "main")
+                advanceUntilIdle()
+                fun relaunch(selected: List<FollowedCreator>, profile: String): Set<String> {
+                    val owner = owner(keptPage = kept) { _, _ -> awaitCancellation() }
+                    store.put("relaunch-$profile-${selected.size}", owner)
+                    owner.synchronize(selected, setOf(SourceKey.PIXIV), profileId = profile)
+                    runCurrent()
+                    return owner.state.value.posts.mapTo(mutableSetOf()) { it.id.sourcePostId }
+                }
+                assertEquals(setOf("p-1", "p-2"), relaunch(follows, "main"))
+                assertEquals(emptySet<String>(), relaunch(follows, "second"))
+                assertEquals(emptySet<String>(), relaunch(follows.take(1), "main"))
+            } finally { store.clear(); Dispatchers.resetMain() }
+        }
+
+    @Test fun `switching profile while the kept page shows drops it (ADR 0337)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val follows = listOf(follow("1"))
+            val kept = FakeKeptPage()
+            val first = owner(keptPage = kept) { _, _ -> Page(listOf(testPost(SourceKey.PIXIV, "kept")), null) }
+            store.put("first", first)
+            first.synchronize(follows, setOf(SourceKey.PIXIV), profileId = "main")
+            advanceUntilIdle()
+            val owner = owner(keptPage = kept) { _, _ -> awaitCancellation() }
+            store.put("owner", owner)
+            owner.synchronize(follows, setOf(SourceKey.PIXIV), profileId = "main")
+            runCurrent()
+            assertEquals(listOf("kept"), owner.state.value.posts.map { it.id.sourcePostId })
+            owner.synchronize(follows, setOf(SourceKey.PIXIV), profileId = "second")
+            runCurrent()
+            assertEquals(emptyList<Post>(), owner.state.value.posts)
+            assertTrue(owner.state.value.loading)
+        } finally { store.clear(); Dispatchers.resetMain() }
+    }
+
     @Test fun `cover follows the first sorted feed post without refetching on a sort change`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
@@ -165,7 +213,7 @@ class FollowedCodexViewModelTest {
             assertFalse(owner.state.value.loading)
 
             val before = calls
-            owner.synchronize(listOf(follow("slow"), follow("new").copy(checkedAtEpochMs = 123)), setOf(SourceKey.PIXIV))
+            owner.synchronize(listOf(follow("slow"), follow("new").copy(marks = NewPostMarks(checkedAtEpochMs = 123))), setOf(SourceKey.PIXIV))
             advanceUntilIdle()
             assertEquals(before, calls)
 
@@ -345,7 +393,7 @@ class FollowedCodexViewModelTest {
 
     private class FixedRelatedLoader(private val posts: List<Post>) : RelatedPostsLoading {
         override fun supports(source: SourceKey) = true
-        override suspend fun load(seed: PostId) = posts
+        override suspend fun load(seed: Post) = posts
     }
 
     private fun follow(id: String) = FollowedCreator(
@@ -355,13 +403,14 @@ class FollowedCodexViewModelTest {
     private fun owner(
         cache: CacheRepository = TrackingCacheRepository(),
         relatedLoader: RelatedPostsLoading = UnsupportedRelatedPostsLoader,
+        keptPage: KeptShelfPage = KeptShelfPage.None,
         fetch: suspend (CreatorProfile, String?) -> Page<Post>,
     ): FollowedCodexViewModel {
         val adapter = object : SourceAdapter by TestAdapter(SourceKey.PIXIV), CreatorPostsSourceAdapter {
             override suspend fun searchCreatorPosts(creator: CreatorProfile, pageToken: String?) = fetch(creator, pageToken)
         }
         return FollowedCodexViewModel(
-            TestRegistry(listOf(adapter)), cache, relatedLoader, providerContext = EmptyCoroutineContext,
+            FakeRegistry(listOf(adapter)), cache, relatedLoader, providerContext = EmptyCoroutineContext, keptPage = keptPage,
         )
     }
 

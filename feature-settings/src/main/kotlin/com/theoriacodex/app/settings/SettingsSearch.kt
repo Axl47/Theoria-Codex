@@ -50,11 +50,16 @@ internal fun SettingsHost.SettingsSearchResults(
     query: String,
     state: SettingsUiState,
     onAction: (SettingsAction) -> Unit,
+    onSheet: (SettingsSheet) -> Unit,
     onProfile: () -> Unit,
 ) {
     val entries = searchSettingEntries(state.settings, hiddenSettings(), onAction) { binding ->
         when (binding) {
-            is SettingBinding.Settings -> onAction(SettingsAction.OpenPage(binding.page, binding.sheet))
+            is SettingBinding.Settings -> when (binding.page) {
+                SettingsPage.HOME -> binding.sheet?.let(onSheet)
+                SettingsPage.STATS_COMPARE -> onCompareStats()
+                else -> onOpen(SettingsLink(binding.page, binding.sheet))
+            }
             SettingBinding.Extensions -> series?.onOpenExtensions?.invoke()
             SettingBinding.WhatsNew -> onAction(SettingsAction.OpenChangelog)
             is SettingBinding.HomeControl, SettingBinding.Switch, SettingBinding.HiddenTags, SettingBinding.InViewer, SettingBinding.InSearch -> Unit

@@ -1,17 +1,13 @@
 package com.theoriacodex.app.related
 
+import com.theoriacodex.app.search.NoOpTagSuggestionStore
+import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.testing.testPost
-import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.RelatedPostsSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapter
-import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
-import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.SourceKey
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -24,16 +20,22 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertSame
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class RelatedPostsLoaderTest {
+    private fun loader(adapter: SourceAdapter) = FakeRegistry(adapter).let { registry ->
+        RelatedPostsLoader(registry, TagCountCoordinator(registry, NoOpTagSuggestionStore))
+    }
+
     @Test
     fun `Pixiv candidates survive existing feed matches before the six card shelf limit`() = runTest {
         val seed = testPost(sourcePostId = "seed")
         val alreadyVisible = (0..5).map { testPost(sourcePostId = "existing-$it") }
         val fresh = (0..7).map { testPost(sourcePostId = "fresh-$it") }
-        val loader = RelatedPostsLoader(FakeRelatedRegistry(FakeRelatedAdapter(alreadyVisible + fresh)))
+        val loader = loader(FakeRelatedAdapter(alreadyVisible + fresh))
         val loading = RelatedPostsUiState.Idle.begin(seed, 0, 1)
-        val loaded = loading.complete(loading.request, loader.load(seed.id), alreadyVisible.mapTo(mutableSetOf(), Post::id))
+        val loaded = loading.complete(loading.request, loader.load(seed), alreadyVisible.mapTo(mutableSetOf(), Post::id))
         assertEquals(fresh.take(6), loaded.loadedPosts)
     }
 
@@ -49,7 +51,7 @@ class RelatedPostsLoaderTest {
                 cancelled.complete(Unit)
             }
         }
-        val job = launch { RelatedPostsLoader(FakeRelatedRegistry(adapter)).load(PostId(SourceKey.PIXIV, "seed")) }
+        val job = launch { loader(adapter).load(testPost(sourcePostId = "seed")) }
         assertSame(Dispatchers.Default, started.await())
         job.cancel()
         cancelled.await()
@@ -58,7 +60,7 @@ class RelatedPostsLoaderTest {
 
     @Test
     fun `loader derives support from adapter and publishes bounded same source unique posts`() = runTest {
-        val seed = PostId(SourceKey.PIXIV, "seed")
+        val seed = testPost(sourcePostId = "seed")
         val candidates = buildList {
             add(testPost(sourcePostId = "seed"))
             add(testPost(sourcePostId = "one"))
@@ -67,7 +69,7 @@ class RelatedPostsLoaderTest {
             repeat(40) { index -> add(testPost(sourcePostId = "item-$index")) }
         }
         val adapter = FakeRelatedAdapter(candidates)
-        val loader = RelatedPostsLoader(FakeRelatedRegistry(adapter))
+        val loader = loader(adapter)
 
         val posts = loader.load(seed)
 
@@ -81,34 +83,9 @@ class RelatedPostsLoaderTest {
 private class FakeRelatedAdapter(
     private val related: List<Post>,
     private val onLoad: suspend () -> Unit = {},
-) : SourceAdapter, RelatedPostsSourceAdapter {
-    override val sourceKey: SourceKey = SourceKey.PIXIV
-    override val capabilities = SourceCapabilities(
-        supportsSortNewest = true,
-        supportsSortPopular = false,
-        supportsSortTop = false,
-        supportsSortRandom = false,
-        supportsExcludeTagsServerSide = false,
-        mediaLinksExpire = false,
-        listingOmitsPages = false,
-    )
-
+) : SourceAdapter by FakeSourceAdapter(SourceKey.PIXIV), RelatedPostsSourceAdapter {
     override suspend fun relatedPosts(seed: PostId, limit: Int): List<Post> {
         onLoad()
         return related
     }
-    override suspend fun search(query: Query, pageToken: String?): Page<Post> = Page(emptyList(), null)
-    override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-    override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-    override suspend fun resolvePost(id: PostId): Post? = null
-}
-
-private class FakeRelatedRegistry(
-    private val adapter: SourceAdapter,
-) : SourceAdapterRegistry {
-    override fun availableSources(): Set<SourceKey> = setOf(adapter.sourceKey)
-    override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adapter.takeIf { it.sourceKey == sourceKey }
-    override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = UnifiedSearchOrchestrator(
-        mapOf(adapter.sourceKey to adapter)
-    )
 }

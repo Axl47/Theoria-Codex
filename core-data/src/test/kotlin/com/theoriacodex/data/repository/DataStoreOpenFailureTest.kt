@@ -1,7 +1,6 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.data.storage.newDataStoreScope
-import com.theoriacodex.data.storage.closeDataStores
+import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.data.storage.AsynchronousStore
 import com.theoriacodex.data.storage.DurableStorePhase
 import com.theoriacodex.data.storage.FileStoreRecoveryRegistry
@@ -36,7 +35,7 @@ class DataStoreOpenFailureTest {
     private val stores: Map<String, (File, CoroutineScope, FileStoreRecoveryRegistry) -> Opened> = mapOf(
         DATASTORE_SETTINGS_FILE_NAME to { directory, scope, recoveries ->
             DataStoreSettingsRepository(directory, scope, recoveries).let {
-                Opened(it, it.observeSettings()) { it.setCacheFullImageOnSave(true) }
+                Opened(it, it.observeSettings()) { it.updateSettings { settings -> settings.copy(cache = settings.cache.copy(cacheFullImageOnSave = true)) } }
             }
         },
         DATASTORE_STATISTICS_FILE_NAME to { directory, scope, recoveries ->
@@ -77,17 +76,14 @@ class DataStoreOpenFailureTest {
         stores.forEach { (fileName, open) ->
             val directory = tempFolder.newFolder()
             directory.resolve(fileName).writeText("""{"schemaVersion":99}""")
-            val scope = newDataStoreScope()
-            try {
+            runBlocking { withDataStoreScope { scope ->
                 val opened = open(directory, scope, FileStoreRecoveryRegistry())
 
                 val failure = runCatching { runBlocking { withTimeout(TIMEOUT_MS) { opened.values.first() } } }.exceptionOrNull()
 
                 assertTrue("$fileName: $failure", generateSequence(failure) { it.cause }.any { it is UnsupportedStoreSchemaException })
                 assertEquals(fileName, DurableStorePhase.FAILED, opened.store.storageStatus.value.phase)
-            } finally {
-                runBlocking { scope.closeDataStores() }
-            }
+            } }
         }
     }
 
@@ -116,8 +112,7 @@ class DataStoreOpenFailureTest {
             val intact = "{also set aside".encodeToByteArray()
             val verified = directory.resolve("$fileName.corrupt-${intact.size}-${intact.sha256()}").apply { writeBytes(intact) }
             val recoveries = FileStoreRecoveryRegistry()
-            val scope = newDataStoreScope()
-            try {
+            runBlocking { withDataStoreScope { scope ->
                 val opened = open(directory, scope, recoveries)
 
                 runBlocking { withTimeout(TIMEOUT_MS) { opened.values.first() } }
@@ -125,9 +120,7 @@ class DataStoreOpenFailureTest {
                 assertEquals(fileName, DurableStorePhase.READY, opened.store.storageStatus.value.phase)
                 assertEquals(fileName, listOf(verified.absolutePath), recoveries.recoveries.value.map { it.backupPath })
                 assertEquals(fileName, "{changed!!", damaged.readText())
-            } finally {
-                runBlocking { scope.closeDataStores() }
-            }
+            } }
         }
     }
 
@@ -139,8 +132,7 @@ class DataStoreOpenFailureTest {
         attemptWrite: Boolean = false,
         unchanged: () -> Unit,
     ) {
-        val scope = newDataStoreScope()
-        try {
+        runBlocking { withDataStoreScope { scope ->
             val opened = open(directory, scope, FileStoreRecoveryRegistry())
             val collector = scope.async { opened.store.whenOpened(opened.values).first() }
 
@@ -159,9 +151,7 @@ class DataStoreOpenFailureTest {
             runBlocking { withTimeout(TIMEOUT_MS) { opened.store.awaitReady() } }
             assertEquals(fileName, DurableStorePhase.READY, opened.store.storageStatus.value.phase)
             runBlocking { withTimeout(TIMEOUT_MS) { collector.await() } }
-        } finally {
-            runBlocking { scope.closeDataStores() }
-        }
+        } }
     }
 
 

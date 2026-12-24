@@ -1,10 +1,13 @@
 package com.theoriacodex.sources.danbooru
 
+import com.theoriacodex.domain.adapter.TagKind
+import com.theoriacodex.domain.adapter.TagCount
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.model.PostTaxonomyTerm
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
@@ -38,6 +41,31 @@ class DanbooruSourceAdapterTest {
         assertEquals(tags.associateWith(String::length) + ("long_hair" to 9), counts)
         assertEquals(listOf(100, 22), requests.map { it.getValue("search[name_normalize]").split(',').size })
         assertEquals(listOf("100", "22"), requests.map { it["limit"] })
+    }
+
+    @Test
+    fun `tag counts carry the category the site files each tag under (ADR 0041, 0344)`() = runTest {
+        val http = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(200, """[
+                {"name":"solo","post_count":9,"category":0,"is_deprecated":false},
+                {"name":"wlop","post_count":8,"category":1,"is_deprecated":false},
+                {"name":"touhou","post_count":7,"category":3,"is_deprecated":false},
+                {"name":"hakurei_reimu","post_count":6,"category":4,"is_deprecated":false},
+                {"name":"check_commentary","post_count":5,"category":5,"is_deprecated":false},
+                {"name":"old_name","post_count":4,"category":0,"is_deprecated":true}
+            ]""")
+        }
+        var answered = emptyMap<String, TagCount>()
+
+        DanbooruSourceAdapter(DanbooruSite.DANBOORU, http).fetchTagCountsWithKinds(listOf("solo")) { answered = it }
+
+        assertEquals(
+            mapOf(
+                "solo" to TagCount(9, TagKind.GENERAL), "wlop" to TagCount(8, TagKind.ARTIST), "touhou" to TagCount(7, TagKind.SERIES),
+                "hakurei_reimu" to TagCount(6, TagKind.CHARACTER), "check_commentary" to TagCount(5, TagKind.META), "old_name" to TagCount(4, TagKind.META),
+            ),
+            answered,
+        )
     }
 
     @Test
@@ -97,6 +125,23 @@ class DanbooruSourceAdapterTest {
         assertEquals("https://danbooru.donmai.us/posts/7", post.pageUrl)
         assertEquals("0123456789abcdef0123456789abcdef", post.contentHash)
         assertEquals("https://www.pixiv.net/artworks/98214188", post.originUrl)
+    }
+
+    @Test
+    fun `copyright tags stay ordinary tags and are marked as naming a series (ADR 0326)`() = runTest {
+        val http = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(200, """
+                {"id":7,"file_url":"$CDN/original/7.jpg","tag_string":"1girl chainsaw_man original",
+                 "tag_string_copyright":"chainsaw_man original"}
+            """.trimIndent())
+        }
+
+        val post = requireNotNull(danbooru(http).resolvePost(PostId(SourceKey.DANBOORU, "7")))
+
+        assertEquals(
+            listOf(PostTaxonomyTerm("1girl"), PostTaxonomyTerm("chainsaw_man", namesSeries = true), PostTaxonomyTerm("original", namesSeries = true)),
+            post.taxonomy,
+        )
     }
 
     @Test
@@ -229,7 +274,7 @@ class DanbooruSourceAdapterTest {
     fun `guests keep two terms, a ranked sort spends one, and animated falls back to the free filetype term (ADR 0041)`() {
         val capabilities = danbooru(FakeHttpClient()).capabilities
         fun animated(vararg tags: String, sort: SortMode = SortMode.NEWEST) =
-            Query(QueryMode.Source(SourceKey.DANBOORU), tags.toList(), emptyList(), sort, null, null)
+            Query(QueryMode.Source(SourceKey.DANBOORU), tags.toList(), emptyList(), sort, null)
                 .copy(media = MediaFilter.ANIMATED).withMediaTerms(capabilities).includeTags
 
         assertEquals(listOf("cat", "animated"), animated("cat"))
@@ -266,7 +311,6 @@ class DanbooruSourceAdapterTest {
         excludeTags = listOf("comic"),
         sort = sort,
         dateRange = null,
-        minScore = null,
     )
 
     private companion object {

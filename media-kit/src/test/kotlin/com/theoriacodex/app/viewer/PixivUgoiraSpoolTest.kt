@@ -7,6 +7,9 @@ import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.spool.MediaSpool
 import com.theoriacodex.app.media.spool.ScriptedMediaHost
 import com.theoriacodex.app.media.spool.SpoolRequest
+import com.theoriacodex.sources.http.HostOutageTracker
+import com.theoriacodex.sources.http.RateLimitInterceptor
+import com.theoriacodex.sources.http.isRateLimitHold
 import com.theoriacodex.sources.pixiv.PixivAuthApi
 import com.theoriacodex.sources.pixiv.PixivTokenCoordinator
 import com.theoriacodex.sources.pixiv.PixivUgoiraMetadataCache
@@ -586,9 +589,26 @@ class PixivUgoiraSpoolTest {
         }.build()
         val coordinator = PixivTokenCoordinator(FixedCredentialsProvider, PixivAuthApi(UnusedHttpClient))
 
-        PixivUgoiraTransport(answering, coordinator).fetchMetadata("1", SECRET_TOKEN)
+        PixivUgoiraTransport(answering, coordinator).fetchMetadata("1", SECRET_TOKEN, shown = true)
 
         assertEquals("Bearer $SECRET_TOKEN", seen.single().header("Authorization"))
+    }
+
+    @Test
+    fun `the tagger's first 429 for a frame list holds Pixiv and ends the request, and a held host is refused before connecting (ADR 0112)`() = spoolTest {
+        val outages = HostOutageTracker()
+        var sent = 0
+        val answering = OkHttpClient.Builder().addInterceptor(RateLimitInterceptor(outages).beforeConnecting).addInterceptor(RateLimitInterceptor(outages)).addInterceptor { chain ->
+            sent++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(429).message("Too Many Requests").body("".toResponseBody()).build()
+        }.build()
+        val transport = PixivUgoiraTransport(answering, PixivTokenCoordinator(FixedCredentialsProvider, PixivAuthApi(UnusedHttpClient)))
+
+        val failures = List(2) { runCatching { transport.fetchMetadata("1", SECRET_TOKEN, shown = false) }.exceptionOrNull() }
+
+        assertTrue(failures.all { it?.isRateLimitHold == true })
+        assertTrue(outages.isRateLimited("https://app-api.pixiv.net/"))
+        assertEquals(1, sent)
     }
 
     @Test

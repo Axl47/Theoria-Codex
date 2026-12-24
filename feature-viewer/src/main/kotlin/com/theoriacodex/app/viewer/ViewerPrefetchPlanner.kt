@@ -4,8 +4,10 @@ import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerEpisodeChoice
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
+import com.theoriacodex.app.viewer.state.ViewerMediaState
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerPrefetchRequest
+import com.theoriacodex.domain.model.PageLayout
 import kotlin.math.abs
 
 internal const val VIEWER_PREFETCH_LEFT_COUNT = 3
@@ -17,26 +19,29 @@ internal const val VIEWER_VIDEO_PREFETCH_DISTANCE = 1
 
 internal const val VIEWER_MEMORY_PREFETCH_DISTANCE = 1
 
-internal fun planAdjacentViewerPrefetch(
-    pages: List<ViewerPageState>,
-    current: ViewerMediaKey?,
-    leftCount: Int = VIEWER_PREFETCH_LEFT_COUNT,
-    rightCount: Int = VIEWER_PREFETCH_RIGHT_COUNT,
-): List<ViewerMediaKey> {
-    if (current == null || leftCount < 0 || rightCount < 0) return emptyList()
-    val flattened = pages.flatMap(ViewerPageState::media)
-    val currentIndex = flattened.indexOfFirst { media -> media.key == current }
-    if (currentIndex < 0) return emptyList()
+private fun List<ViewerPageState>.screens(pageLayout: (ViewerPageState) -> PageLayout): List<List<ViewerMediaState>> =
+    flatMap { page ->
+        val units = viewerUnits(page, pageLayout(page))
+        List(units.count) { unit -> page.media.subList(units.leadOf(unit), units.lastOf(unit) + 1) }
+    }
 
-    fun neighbour(offset: Int) = flattened.getOrNull(currentIndex + offset)?.takeUnless { media ->
+private fun List<List<ViewerMediaState>>.screenOf(key: ViewerMediaKey): Int =
+    indexOfFirst { screen -> screen.any { media -> media.key == key } }
+
+private fun List<List<ViewerMediaState>>.neighboursOf(current: ViewerMediaKey?, rightCount: Int): List<ViewerMediaKey> {
+    if (current == null) return emptyList()
+    val currentScreen = screenOf(current)
+    if (currentScreen < 0) return emptyList()
+
+    fun neighbours(offset: Int) = getOrNull(currentScreen + offset).orEmpty().filterNot { media ->
         (media.kind == ViewerMediaKind.VIDEO || media.kind == ViewerMediaKind.UGOIRA) &&
             abs(offset) > VIEWER_VIDEO_PREFETCH_DISTANCE
-    }?.key
+    }.map(ViewerMediaState::key)
 
     return buildList {
-        for (offset in 1..rightCount) neighbour(offset)?.let(::add)
-        for (offset in 1..leftCount) neighbour(-offset)?.let(::add)
-    }.distinct().filterNot { key -> key == current }
+        for (offset in 1..rightCount) addAll(neighbours(offset))
+        for (offset in 1..VIEWER_PREFETCH_LEFT_COUNT) addAll(neighbours(-offset))
+    }.distinct()
 }
 
 fun viewerPrefetchAction(
@@ -44,24 +49,31 @@ fun viewerPrefetchAction(
     current: ViewerMediaKey?,
     swipeTarget: ViewerMediaKey?,
     episode: ViewerEpisodeChoice = ViewerEpisodeChoice(),
+    metered: Boolean = false,
+    pageLayout: (ViewerPageState) -> PageLayout = { PageLayout.SINGLE },
     verticalPageWidthPx: (ViewerPageState) -> Int? = { null },
 ): ViewerAction.QueuePrefetch {
-    val flattened = pages.flatMap(ViewerPageState::media)
-    val currentIndex = current?.let { key -> flattened.indexOfFirst { media -> media.key == key } } ?: -1
+    val screens = pages.screens(pageLayout)
+    val media = screens.flatten().associateBy(ViewerMediaState::key)
+    val spreads = pages.filter { pageLayout(it) != PageLayout.SINGLE }.map { it.post.id }.toSet()
+    val currentScreen = current?.let(screens::screenOf) ?: -1
     fun pageWidthPx(key: ViewerMediaKey) = pages.firstOrNull { page -> page.post.id == key.postId }?.let(verticalPageWidthPx)
     val vertical = current?.let(::pageWidthPx) != null
     val rightCount = if (vertical) VIEWER_VERTICAL_PREFETCH_RIGHT_COUNT else VIEWER_PREFETCH_RIGHT_COUNT
-    val keys = (listOfNotNull(swipeTarget) + planAdjacentViewerPrefetch(pages, current, rightCount = rightCount)).distinct()
+    val targets = swipeTarget?.let { target -> screens.getOrNull(screens.screenOf(target))?.map(ViewerMediaState::key) ?: listOf(target) }
+    val keys = (targets.orEmpty() + screens.neighboursOf(current, rightCount)).distinct()
     return ViewerAction.QueuePrefetch(
         keys.map { key ->
-            val index = flattened.indexOfFirst { media -> media.key == key }
-            val distance = if (currentIndex < 0 || index < 0) Int.MAX_VALUE else abs(index - currentIndex)
-            val media = flattened.getOrNull(index)
+            val screen = screens.screenOf(key)
+            val distance = if (currentScreen < 0 || screen < 0) Int.MAX_VALUE else abs(screen - currentScreen)
+            val item = media[key]
             ViewerPrefetchRequest(
                 key, distance,
-                decode = media?.kind == ViewerMediaKind.IMAGE && distance <= VIEWER_MEMORY_PREFETCH_DISTANCE,
+                decode = item?.kind == ViewerMediaKind.IMAGE && distance <= VIEWER_MEMORY_PREFETCH_DISTANCE,
+                recordShape = key.postId in spreads,
                 pageWidthPx = pageWidthPx(key),
-                streamLabel = media?.let { episode.streamFor(key, it.ref)?.label },
+                streamLabel = item?.let { episode.streamFor(key, it.ref)?.label },
+                metered = metered && (item?.kind == ViewerMediaKind.VIDEO || item?.kind == ViewerMediaKind.UGOIRA),
             )
         },
     )

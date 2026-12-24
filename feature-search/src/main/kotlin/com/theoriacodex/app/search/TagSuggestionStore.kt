@@ -8,6 +8,7 @@ import com.theoriacodex.data.storage.WriteBehind
 import com.theoriacodex.data.storage.writeBehindSaves
 import com.theoriacodex.domain.adapter.FacetedSearchScope
 import com.theoriacodex.domain.adapter.FacetedTagSuggestion
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation
 import com.theoriacodex.domain.diagnostics.Diagnostics
@@ -23,9 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -51,8 +50,8 @@ class FileBackedTagSuggestionStore(
     private val scope = CoroutineScope(SupervisorJob() + workDispatcher)
     private val inMemory: MutableMap<SourceKey, MutableList<CachedSuggestion>> = seedInitial()
     private val trendingRefreshes = mutableMapOf<SourceKey, Long>()
-    @Volatile private var countsBySource: Map<SourceKey, Map<String, Int>> =
-        inMemory.mapValues { (source, entries) -> indexCounts(source, entries) }
+    @Volatile private var factsBySource: Map<SourceKey, Map<String, TagFacts>> =
+        inMemory.mapValues { (source, entries) -> indexFacts(source, entries) }
     private var estimatedTotalUtf8Bytes = SNAPSHOT_ESTIMATED_OVERHEAD_BYTES
     private var mutationVersion = 0L
     private var persistedVersion = 0L
@@ -62,8 +61,6 @@ class FileBackedTagSuggestionStore(
             persistPending()
         }
     }
-    private var closing = false
-    private var closed = false
     private val loadJob: Deferred<Unit>
 
     init {
@@ -96,12 +93,19 @@ class FileBackedTagSuggestionStore(
     }
 
     override fun getCount(source: SourceKey, tag: String): Int? =
-        countsBySource[source]?.get(sourceTagKey(source, tag))
+        factsBySource[source]?.get(sourceTagKey(source, tag))?.count
 
-    private fun indexCounts(source: SourceKey, entries: List<CachedSuggestion>): Map<String, Int> =
-        entries.filter { it.isRecommendationTag && it.count != null }.associate { entry ->
+    override fun kind(source: SourceKey, tag: String): TagKind? =
+        factsBySource[source]?.get(sourceTagKey(source, tag))?.kind
+
+    private fun indexFacts(source: SourceKey, entries: List<CachedSuggestion>): Map<String, TagFacts> =
+        entries.filter { it.isRecommendationTag && (it.count != null || it.kind != null) }.fold(HashMap()) { facts, entry ->
             val native = entry.sourceNamespace?.takeUnless { it == "tag" }?.let { "$it:${entry.text}" } ?: entry.text
-            sourceTagKey(source, native) to requireNotNull(entry.count)
+            facts.apply {
+                merge(sourceTagKey(source, native), TagFacts(entry.count, entry.kind)) { newer, older ->
+                    TagFacts(newer.count ?: older.count, newer.kind ?: older.kind)
+                }
+            }
         }
 
     override fun find(source: SourceKey, prefix: String, limit: Int): List<TagSuggestion> {
@@ -161,7 +165,6 @@ class FileBackedTagSuggestionStore(
 
     override fun markTrendingRefreshed(source: SourceKey, atEpochMs: Long) {
         synchronized(lock) {
-            if (closing || closed) return
             trendingRefreshes[source] = atEpochMs
             mutationVersion += 1L
         }
@@ -171,7 +174,6 @@ class FileBackedTagSuggestionStore(
     override fun replaceTrending(source: SourceKey, suggestions: List<TagSuggestion>) {
         if (suggestions.isEmpty()) return
         synchronized(lock) {
-            check(!closing && !closed) { "Tag suggestion store is closing or closed" }
             val retained = inMemory[source].orEmpty().mapNotNull { suggestion ->
                 val remainingOrigins = suggestion.origins - TagSuggestionOrigin.TRENDING
                 suggestion.copy(origins = remainingOrigins).takeIf { remainingOrigins.isNotEmpty() }
@@ -240,7 +242,6 @@ class FileBackedTagSuggestionStore(
     private fun putCached(source: SourceKey, suggestions: List<CachedSuggestion>) {
         if (suggestions.isEmpty()) return
         synchronized(lock) {
-            check(!closing && !closed) { "Tag suggestion store is closing or closed" }
             val merged = mergeByIdentity(
                 existing = inMemory[source].orEmpty(),
                 incoming = suggestions,
@@ -256,45 +257,12 @@ class FileBackedTagSuggestionStore(
         loadJob.await()
     }
 
-    override suspend fun flush() {
+    suspend fun flush() {
         loadJob.await()
         while (true) {
             val hasPending = synchronized(lock) { persistedVersion < mutationVersion }
             if (!hasPending) return
             persistPending()
-        }
-    }
-
-    override suspend fun close() {
-        synchronized(lock) {
-            if (closed) return
-            closing = true
-        }
-        try {
-            withContext(NonCancellable) {
-                flush()
-            }
-        } finally {
-            synchronized(lock) {
-                closed = true
-            }
-            scope.cancel()
-        }
-    }
-
-    override fun requestClose() {
-        val shouldClose = synchronized(lock) {
-            if (closing || closed) {
-                false
-            } else {
-                closing = true
-                true
-            }
-        }
-        if (shouldClose) {
-            scope.launch {
-                close()
-            }
         }
     }
 
@@ -328,6 +296,7 @@ class FileBackedTagSuggestionStore(
             snapshot.sources.orEmpty().forEach { (sourceName, entries) ->
                 val source = SourceKey.parse(sourceName) ?: return@forEach
                 val parsed = entries.orEmpty().filterNotNull().mapNotNull(CachedSuggestion::fromStoreEntry)
+                    .map { if (source in SOURCES_WITHOUT_COUNTS) it.copy(count = null) else it }
                     .take(maxEntriesPerSource)
                 val current = inMemory[source].orEmpty()
                 replaceSourceLocked(
@@ -343,7 +312,6 @@ class FileBackedTagSuggestionStore(
 
     private fun markDirty() {
         synchronized(lock) {
-            if (closed) return
             mutationVersion += 1L
         }
         markChanged()
@@ -394,7 +362,7 @@ class FileBackedTagSuggestionStore(
         }
         trimmedSources.forEach { source ->
             val remaining = inMemory[source]
-            countsBySource = if (remaining == null) countsBySource - source else countsBySource + (source to indexCounts(source, remaining))
+            factsBySource = if (remaining == null) factsBySource - source else factsBySource + (source to indexFacts(source, remaining))
         }
         return trimmedSources.isNotEmpty()
     }
@@ -428,12 +396,12 @@ class FileBackedTagSuggestionStore(
 
         if (suggestions.isEmpty()) {
             inMemory.remove(source)
-            countsBySource = countsBySource - source
+            factsBySource = factsBySource - source
             return
         }
 
         inMemory[source] = suggestions.toMutableList()
-        countsBySource = countsBySource + (source to indexCounts(source, suggestions))
+        factsBySource = factsBySource + (source to indexFacts(source, suggestions))
         estimatedTotalUtf8Bytes += sourceEstimatedOverhead(source) + suggestions.sumOf(CachedSuggestion::estimatedBytes)
     }
 
@@ -466,7 +434,11 @@ internal data class TagStoreEntry(
     val alternateText: String? = null,
     @SerialName("origins")
     val origins: List<String>? = null,
+    @SerialName("kind")
+    val kind: String? = null,
 )
+
+private data class TagFacts(val count: Int?, val kind: TagKind?)
 
 private data class CachedSuggestion(
     val text: String,
@@ -476,6 +448,7 @@ private data class CachedSuggestion(
     val count: Int?,
     val alternateText: String?,
     val origins: Set<TagSuggestionOrigin>,
+    val kind: TagKind? = null,
 ) {
     val normalizedText = normalizeMatchToken(text)
     val normalizedAlternate = alternateText?.let(::normalizeMatchToken)
@@ -500,6 +473,7 @@ private data class CachedSuggestion(
             type = type,
             count = count,
             alternateText = alternateText,
+            kind = kind,
         )
     }
 
@@ -522,6 +496,7 @@ private data class CachedSuggestion(
             count = count,
             alternateText = alternateText,
             origins = origins.map(TagSuggestionOrigin::name).sorted(),
+            kind = kind?.name,
         )
     }
 
@@ -540,6 +515,7 @@ private data class CachedSuggestion(
                 count = suggestion.count,
                 alternateText = suggestion.alternateText,
                 origins = setOf(origin),
+                kind = suggestion.kind,
             )
         }
 
@@ -579,6 +555,7 @@ private data class CachedSuggestion(
                     }
                     .toSet()
                     .ifEmpty { setOf(inferredOrigin(entry.type)) },
+                kind = TagKind.entries.firstOrNull { it.name == entry.kind },
             )
         }
 
@@ -590,6 +567,7 @@ private data class CachedSuggestion(
             count: Int?,
             alternateText: String?,
             origins: Set<TagSuggestionOrigin>,
+            kind: TagKind? = null,
         ): CachedSuggestion? {
             val normalizedText = text.trim().takeIf(String::isNotBlank) ?: return null
             return CachedSuggestion(
@@ -607,6 +585,7 @@ private data class CachedSuggestion(
                         alternate.isNotBlank() && !alternate.equals(normalizedText, ignoreCase = true)
                     },
                 origins = origins,
+                kind = kind,
             )
         }
     }
@@ -649,6 +628,7 @@ private fun mergeByIdentity(
                 count = maxCount(previous.count, suggestion.count),
                 alternateText = previous.alternateText ?: suggestion.alternateText,
                 origins = previous.origins + suggestion.origins,
+                kind = previous.kind ?: suggestion.kind,
             )
         }
     }
@@ -698,6 +678,7 @@ private fun maxCount(first: Int?, second: Int?): Int? {
     }
 }
 
+private val SOURCES_WITHOUT_COUNTS = setOf(SourceKey.IWARA, SourceKey.RULE34PAHEAL)
 private const val DEFAULT_MAX_ENTRIES_PER_SOURCE = 25_000
 private const val DEFAULT_MAX_TOTAL_UTF8_BYTES = 4 * 1024 * 1024
 private const val SNAPSHOT_ESTIMATED_OVERHEAD_BYTES = 256

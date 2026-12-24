@@ -21,6 +21,7 @@ internal fun forYouLaneActions(lane: ForYouLaneChoice, owner: ForYouDeckViewMode
     TagChipAction("Play") { owner.playLane(lane.laneId) },
     if (lane.softened) TagChipAction("Show more of this") { owner.showMore(lane.laneId) }
     else TagChipAction("Show less of this") { owner.showLess(lane.laneId) },
+    TagChipAction("Snooze for today") { owner.snooze(lane.laneId) },
 )
 
 @Composable
@@ -32,11 +33,12 @@ internal fun ForYouLaneChip(
     onClick: () -> Unit,
     actions: List<TagChipAction>,
     modifier: Modifier = Modifier,
+    onClickLabel: String = "Open $label",
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         TrailChip(
-            label, icon, container, content, onClickLabel = "Open $label", onClick = onClick, modifier = modifier,
+            label, icon, container, content, onClickLabel = onClickLabel, onClick = onClick, modifier = modifier,
             onLongClick = { open = true }.takeIf { actions.isNotEmpty() },
         )
         TagActionMenu(open, actions) { open = false }

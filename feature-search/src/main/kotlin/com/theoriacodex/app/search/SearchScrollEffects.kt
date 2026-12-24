@@ -41,12 +41,18 @@ internal fun SearchScrollRestorationEffect(
     val gridWasShowingPosts = remember(restoration?.scrollRequestId) {
         Snapshot.withoutReadObservation { gridState.layoutInfo.visibleItemsInfo.isNotEmpty() }
     }
+    val gridWasAtTop = remember(restoration?.scrollRequestId) {
+        Snapshot.withoutReadObservation {
+            gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0 && !gridState.isScrollInProgress
+        }
+    }
     LaunchedEffect(gridState) {
         gridState.interactionSource.interactions.filterIsInstance<DragInteraction.Start>().collect {
+            dispatch(SearchAction.ScrollDragged)
             currentRestoration?.let { supersedeScrollRequest(it, dispatch) }
         }
     }
-    val step = state.scrollStep(visibilityReady, projection.entries.size, gridWasShowingPosts)
+    val step = state.scrollStep(visibilityReady, projection.entries.size, gridWasShowingPosts, gridWasAtTop)
     val jump = step as? ScrollStep.Jump
     val index = jump?.let { projection.gridIndexForCanonicalIndex(it.anchorIndex) }
     val beforeLayout = remember(step, projection.entries.size) {

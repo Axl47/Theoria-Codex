@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer
 import com.theoriacodex.app.media.admission.AdmissionConsumer
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.MediaAdmission
+import com.theoriacodex.app.viewer.state.ViewerAction
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaState
@@ -40,6 +41,7 @@ internal class ViewerPrefetchCoordinator(
     private val state: () -> ViewerUiState,
     private val awaitFirstMediaShown: suspend () -> Unit,
     private val awaitCurrentSettled: suspend () -> Unit,
+    private val onShape: (ViewerAction.DecodedShape) -> Unit,
 ) {
     private val prefetchJobs = mutableMapOf<ViewerPrefetchTarget, Job>()
     private val prefetchConsumers = mutableMapOf<ViewerPrefetchTarget, AdmissionConsumer>()
@@ -178,12 +180,20 @@ internal class ViewerPrefetchCoordinator(
         synchronized(lock) {
             if (state().session == session) prefetchLedger.record(request.target, result)
         }
+        result.shape?.takeIf { request.recordShape && state().isAhead(media.key) }?.let { onShape(ViewerAction.DecodedShape(session, media.key, media.loadGeneration, it)) }
     }
 }
 
-private data class ViewerPrefetchTarget(val key: ViewerMediaKey, val streamLabel: String?)
+private fun ViewerUiState.isAhead(key: ViewerMediaKey): Boolean {
+    val page = currentPage ?: return false
+    if (page.post.id == key.postId) return key.mediaIndex > page.selectedMediaIndex
+    val navigation = viewerPostNavigation(this)
+    return navigation.pages.indexOfFirst { it.post.id == key.postId } > navigation.currentIndex
+}
 
-private val ViewerPrefetchRequest.target get() = ViewerPrefetchTarget(key, streamLabel)
+private data class ViewerPrefetchTarget(val key: ViewerMediaKey, val streamLabel: String?, val metered: Boolean)
+
+private val ViewerPrefetchRequest.target get() = ViewerPrefetchTarget(key, streamLabel, metered)
 
 private val ViewerPrefetchRequest.role: AdmissionRole get() = when {
     distance <= 0 -> AdmissionRole.ACTIVE

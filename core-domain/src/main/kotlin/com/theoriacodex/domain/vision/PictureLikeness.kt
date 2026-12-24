@@ -29,8 +29,6 @@ interface PictureLikeness {
 
     suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?): List<LibraryCopy>
 
-    suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int): Map<String, List<Float>>
-
     suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>): Map<String, Set<PostId>>
 
     suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>>
@@ -43,9 +41,6 @@ interface PictureLikeness {
         override suspend fun similar(post: Post, scope: LibraryScope, limit: Int, analyse: Boolean, exclude: Set<PostId>) = LikenessSearch.Failed
 
         override suspend fun copies(hash: Long?, embedding: ByteArray?, embeddingModelId: String?) = emptyList<LibraryCopy>()
-
-        override suspend fun codexLikeness(embedding: ByteArray, modelId: String, codexIds: Set<String>, perCodex: Int) =
-            emptyMap<String, List<Float>>()
 
         override suspend fun copyCandidates(profileId: String, targetCodexId: String, comparisonCodexIds: Set<String>) =
             emptyMap<String, Set<PostId>>()

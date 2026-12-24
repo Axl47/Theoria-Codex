@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -73,6 +74,7 @@ import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerPanel
 import com.theoriacodex.app.viewer.state.hasPendingGalleryMedia
+import com.theoriacodex.app.viewer.state.loadingChapterPages
 import com.theoriacodex.domain.model.Post
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -148,10 +150,12 @@ internal fun ViewerVerticalGallery(
         screen.verticalGalleries[post.id] = gallery
         onDispose { if (screen.verticalGalleries[post.id] === gallery) screen.verticalGalleries.remove(post.id) }
     }
-    val shapes = remember(post.id, pageState.hasPendingGalleryMedia()) { HashMap<Int, MutableFloatState>() }
-    val latestShape = remember(post.id) { object { var value = viewerAspectRatio(post) ?: DEFAULT_PAGE_SHAPE } }
-    val painted = { index: Int -> !shapes.getOrPut(index) { mutableFloatStateOf(Float.NaN) }.floatValue.isNaN() }
-    VerticalGalleryEffects(post, pageState, gallery, isCurrentPost, frame.uiState.series is ViewerSeries.Reading, painted, screen, host)
+    val fallbackShape = remember(post.id) { viewerAspectRatio(post) ?: DEFAULT_PAGE_SHAPE }
+    val shapes = remember(post.id, pageState.hasPendingGalleryMedia()) {
+        VerticalPageShapes(fallbackShape).apply { declared(pages.map { it.ref }) }
+    }
+    VerticalPageSizes(post, pages, pageState.targetMediaIndex, shapes)
+    VerticalGalleryEffects(post, pageState, gallery, isCurrentPost, frame.uiState.series is ViewerSeries.Reading, shapes::known, screen, host)
     val session = frame.uiState.session
     val selectedEvents = { key: ViewerMediaKey, generation: Long ->
         viewerRendererEvents(
@@ -171,28 +175,19 @@ internal fun ViewerVerticalGallery(
             .verticalGalleryTaps(gallery, controls, frame.touchExplorationEnabled, actions),
     ) {
         items(pages.size, key = { index -> index }) { index ->
-            val placeholder = remember { latestShape.value }
-            val painted = remember(shapes, index) { shapes.getOrPut(index) { mutableFloatStateOf(Float.NaN) } }
-            val shape = painted.floatValue.takeUnless { it.isNaN() } ?: placeholder
+            val placeholder = remember { shapes.latest }
             VerticalGalleryPage(
-                post, pageState, index, shape, gallery, screen.imageSession,
+                post, pageState, index, shapes, placeholder, gallery, screen.imageSession,
+                current = isCurrentPost,
                 active = isCurrentPost && index == frame.selection.mediaIndex,
                 selectedEvents = selectedEvents,
                 sharedError = frame.uiState.mediaError?.takeIf { isCurrentPost && it.mediaKey == ViewerMediaKey(post.id, index) },
                 onRetry = { host.onAction(ViewerAction.RetryMedia) },
-                onPainted = { width, height ->
-                    if (width > 0f && height > 0f) {
-                        painted.floatValue = width / height
-                        latestShape.value = width / height
-                    }
-                },
                 onRequestMediaRecovery = host.onRequestMediaRecovery,
                 assistive = assistive,
             )
         }
-        if (onOpenNext != null) {
-            item(key = "next") { VerticalGalleryNextCard(frame.posts.getOrNull(postPage + 1), Modifier.padding(bottom = viewerDockInset()), onOpenNext) }
-        }
+        galleryEnd(frame, postPage, pageState.loadingChapterPages(frame.uiState.series), onOpenNext)
     }
 }
 
@@ -235,7 +230,7 @@ private fun VerticalGalleryEffects(
     gallery: ViewerVerticalGalleryState,
     isCurrentPost: Boolean,
     reportsPageOffset: Boolean,
-    painted: (Int) -> Boolean,
+    sized: (Int) -> Boolean,
     screen: ViewerScreenState,
     host: ViewerScreenHost,
 ) {
@@ -245,8 +240,8 @@ private fun VerticalGalleryEffects(
     val resuming = pageState.pendingMediaIndex != null
     var aligned by remember(list) { mutableStateOf(false) }
     VerticalGalleryScrollSelection(list, pageCount, selected, enabled = isCurrentPost && aligned, host)
-    VerticalGalleryPageReport(post, gallery, selected, isCurrentPost && aligned, reportsPageOffset, painted, host)
-    VerticalGalleryOffsetRestore(gallery, selected, isCurrentPost && aligned && !pageState.hasPendingGalleryMedia(), painted)
+    VerticalGalleryPageReport(post, gallery, selected, isCurrentPost && aligned, reportsPageOffset, sized, host)
+    VerticalGalleryOffsetRestore(gallery, selected, isCurrentPost && aligned && !pageState.hasPendingGalleryMedia(), sized)
     LaunchedEffect(selected, pageCount, resuming) {
         if (resuming || selected !in 0 until pageCount) {
             aligned = false
@@ -265,7 +260,7 @@ private fun VerticalGalleryPageReport(
     selected: Int,
     enabled: Boolean,
     reportsPageOffset: Boolean,
-    painted: (Int) -> Boolean,
+    sized: (Int) -> Boolean,
     host: ViewerScreenHost,
 ) {
     val list = gallery.list
@@ -275,12 +270,12 @@ private fun VerticalGalleryPageReport(
         if (!reportsPageOffset) return@LaunchedEffect
         snapshotFlow { list.isScrollInProgress || gallery.pendingPageFraction != null }
             .filter { busy -> !busy }
-            .collect { report(post, selected + 1, list.pageFraction(selected).takeUnless { it.isNaN() || !painted(selected) }) }
+            .collect { report(post, selected + 1, list.pageFraction(selected).takeUnless { it.isNaN() || !sized(selected) }) }
     }
 }
 
 @Composable
-private fun VerticalGalleryOffsetRestore(gallery: ViewerVerticalGalleryState, selected: Int, ready: Boolean, painted: (Int) -> Boolean) {
+private fun VerticalGalleryOffsetRestore(gallery: ViewerVerticalGalleryState, selected: Int, ready: Boolean, sized: (Int) -> Boolean) {
     val list = gallery.list
     LaunchedEffect(gallery, ready, selected) {
         val (target, fraction) = gallery.pendingPageFraction?.takeIf { ready } ?: return@LaunchedEffect
@@ -290,9 +285,9 @@ private fun VerticalGalleryOffsetRestore(gallery: ViewerVerticalGalleryState, se
         }
         fun position() = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
         val start = position()
-        snapshotFlow { painted(target) || list.isScrollInProgress }.first { it }
+        snapshotFlow { sized(target) || list.isScrollInProgress }.first { it }
         repeat(LAYOUT_FRAMES) { withFrameNanos { } }
-        if (painted(target) && !list.isScrollInProgress && start == position()) list.scrollToPageFraction(target, fraction)
+        if (sized(target) && !list.isScrollInProgress && start == position()) list.scrollToPageFraction(target, fraction)
         gallery.pendingPageFraction = null
     }
 }
@@ -357,32 +352,26 @@ private fun VerticalGalleryPage(
     post: Post,
     pageState: ViewerPageState,
     index: Int,
-    shape: Float,
+    shapes: VerticalPageShapes,
+    placeholderShape: Float,
     gallery: ViewerVerticalGalleryState,
     imageSession: ViewerImageSession,
+    current: Boolean,
     active: Boolean,
     selectedEvents: (ViewerMediaKey, Long) -> ViewerRendererEvents,
     sharedError: ViewerMediaError?,
     onRetry: () -> Unit,
-    onPainted: (Float, Float) -> Unit,
     onRequestMediaRecovery: ViewerMediaRecoveryRequest?,
     assistive: SemanticsPropertyReceiver.() -> Unit,
 ) {
     val media = pageState.media[index]
     val key = ViewerMediaKey(post.id, index)
     val generation = media.loadGeneration
-    var painted by remember(key, generation, media.ref) { mutableStateOf(false) }
-    var failed by remember(key, generation, media.ref) { mutableStateOf<String?>(null) }
-    var attempt by remember(key, generation, media.ref) { mutableIntStateOf(0) }
-    val events = remember(key, generation, media.ref) {
-        viewerRendererEvents(
-            session = null, key = key, generation = generation, onAction = {}, onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
-        ).copy(onReady = { painted = true; failed = null }, onError = { failed = it })
-    }
-    LaunchedEffect(active, painted, failed, generation) {
-        if (!active) return@LaunchedEffect
-        val selected = selectedEvents(key, generation)
-        if (painted) selected.onReady() else failed?.let(selected.onError)
+    val load = remember(key, generation, media.displayLocation) { VerticalPageLoad(key, generation) }
+    var sharpSource by remember(load, load.attempt) { mutableStateOf<ViewerSharpSource?>(null) }
+    LaunchedEffect(shapes) { load.paintedSize?.let { shapes.painted(index, it.width, it.height) } }
+    LaunchedEffect(load, active, load.painted, load.failed) {
+        if (active) load.report(selectedEvents(key, generation))
     }
     Box(
         Modifier.fillMaxWidth()
@@ -396,22 +385,27 @@ private fun VerticalGalleryPage(
                 if (active) assistive()
             },
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(shape), contentAlignment = Alignment.Center) {
-            key(attempt) {
+        Box(Modifier.fillMaxWidth().aspectRatio(shapes.shape(index) ?: placeholderShape), contentAlignment = Alignment.Center) {
+            key(load.attempt) {
                 ViewerImageRenderer(
                     post = post, media = media.ref, key = key, animated = false,
                     modifier = Modifier.fillMaxSize(), mediaModifier = Modifier,
                     controls = VERTICAL_PAGE_CONTROLS.copy(loadGeneration = generation),
-                    events = events, imageSession = imageSession,
+                    events = load.events, imageSession = imageSession,
                     onImageRecovery = onRequestMediaRecovery?.let { recovery -> recovery::ask },
-                    onPainted = { size -> onPainted(size.width, size.height) },
+                    onPainted = { size, result ->
+                        sharpSource = viewerSharpSource(result)
+                        load.paintedSize = size
+                        shapes.painted(index, size.width, size.height)
+                    },
                     spinnerModifier = Modifier.onVisiblePart(gallery.list, index),
                     fillWidth = true,
                 )
             }
-            (sharedError ?: failed?.let { ViewerMediaError.Recoverable(key, it) })?.let { error ->
+            sharpSource?.takeIf { current }?.let { ViewerSharpLayer(it, gallery.list, index, Modifier.fillMaxSize()) }
+            (sharedError ?: load.failed?.let { ViewerMediaError.Recoverable(key, it) })?.let { error ->
                 Box(Modifier.onVisiblePart(gallery.list, index)) {
-                    ViewerMediaErrorOverlay(error) { if (sharedError != null) onRetry() else { failed = null; attempt += 1 } }
+                    ViewerMediaErrorOverlay(error) { if (sharedError != null) onRetry() else load.retry() }
                 }
             }
         }
@@ -434,8 +428,19 @@ internal fun visiblePartShift(pageOffset: Int, pageSize: Int, viewportStart: Int
     return ((shownTop + shownBottom) / 2f).coerceIn(reach, pageSize - reach) - pageSize / 2f
 }
 
+private fun LazyListScope.galleryEnd(frame: ViewerFrame, postPage: Int, loading: Boolean, onOpenNext: (() -> Unit)?) {
+    val next = frame.posts.getOrNull(postPage + 1)
+    if (frame.reading && next == null && !loading) {
+        item(key = "end") { ViewerChapterPanel(Modifier.padding(top = 24.dp, bottom = 24.dp + viewerDockInset())) { ViewerChapterCaption("No next chapter") } }
+    }
+    if (onOpenNext != null) item(key = "next") {
+        val missing = (frame.uiState.series as? ViewerSeries.Reading)?.chapters?.get(next?.id)?.missingBefore.orEmpty()
+        VerticalGalleryNextCard(next, missing, Modifier.padding(bottom = viewerDockInset()), onOpenNext)
+    }
+}
+
 @Composable
-private fun VerticalGalleryNextCard(next: Post?, modifier: Modifier, onOpen: () -> Unit) {
+private fun VerticalGalleryNextCard(next: Post?, missing: List<IntRange>, modifier: Modifier, onOpen: () -> Unit) {
     next ?: return
     val context = LocalContext.current
     val location = next.preview.localPath ?: next.preview.url
@@ -454,6 +459,7 @@ private fun VerticalGalleryNextCard(next: Post?, modifier: Modifier, onOpen: () 
                 next.title ?: next.id.source.displayName(), color = Color.White, style = MaterialTheme.typography.titleSmall,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
+            ViewerMissingChapters(missing)
         }
     }
 }
@@ -490,7 +496,7 @@ private fun Modifier.verticalGalleryTaps(
     detectTapGestures(
         onTap = { if (!touchExplorationEnabled) actions.toggleControls() },
         onDoubleTap = { tap ->
-            actions.zoom(tap)
+            actions.zoom?.invoke(tap)
             controls.markPassiveInteraction()
         },
         onLongPress = {
@@ -520,3 +526,35 @@ private const val MAX_ZOOM = 4f
 private const val DOUBLE_TAP_ZOOM = 2f
 
 private val STATUS_EDGE_MARGIN = 24.dp
+
+private enum class ViewerPaint { OWN_MEDIA, PREVIEW_FALLBACK }
+
+private class VerticalPageLoad(key: ViewerMediaKey, generation: Long) {
+    var painted by mutableStateOf<ViewerPaint?>(null)
+        private set
+    var failed by mutableStateOf<String?>(null)
+        private set
+    var attempt by mutableIntStateOf(0)
+        private set
+    var paintedSize: Size? = null
+    val events = viewerRendererEvents(
+        session = null, key = key, generation = generation, onAction = {}, onTimelineInteractionActiveChanged = {}, onDurationKnown = {},
+    ).copy(
+        onReady = { painted = ViewerPaint.OWN_MEDIA; failed = null },
+        onPreviewFallbackReady = { painted = ViewerPaint.PREVIEW_FALLBACK; failed = null },
+        onError = { failed = it },
+    )
+
+    fun report(selected: ViewerRendererEvents) {
+        when (painted) {
+            ViewerPaint.OWN_MEDIA -> selected.onReady()
+            ViewerPaint.PREVIEW_FALLBACK -> selected.onPreviewFallbackReady()
+            null -> failed?.let(selected.onError)
+        }
+    }
+
+    fun retry() {
+        failed = null
+        attempt += 1
+    }
+}

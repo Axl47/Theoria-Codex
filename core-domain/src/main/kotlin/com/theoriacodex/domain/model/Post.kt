@@ -53,6 +53,9 @@ data class ImageRef(
     val fallbackUrls: List<String> = emptyList(),
     val streams: List<MediaStream> = emptyList(),
     val label: String? = null,
+    val isStandIn: Boolean = false,
+    val width: Int? = null,
+    val height: Int? = null,
 )
 
 fun List<MediaStream>.playable(): List<MediaStream> {
@@ -78,6 +81,7 @@ data class PostTaxonomyTerm(
     val sourceNamespace: String? = null,
     val count: Int? = null,
     val translation: String? = null,
+    val namesSeries: Boolean = false,
 ) {
     fun toSearchTerm(): SearchTerm {
         return SearchTerm(
@@ -119,6 +123,18 @@ data class Post(
 fun contentHashOrNull(raw: String?): String? =
     raw?.trim()?.lowercase()?.takeIf { hash -> hash.length == MD5_HEX_LENGTH && hash.all { it in '0'..'9' || it in 'a'..'f' } }
 
+val Post.listsStandIn: Boolean
+    get() = media.any(ImageRef::isStandIn)
+
+val Post.hasSeveralPages: Boolean
+    get() = (mediaCount ?: media.size) > 1
+
+val Post.isGallery: Boolean
+    get() = hasSeveralPages || galleryLengthUnknown
+
+val Post.pictureToMatch: Long?
+    get() = pictureHash?.takeUnless { isGallery }
+
 val Post.fileHash: String?
     get() = contentHash ?: fileUrls().firstNotNullOfOrNull(::md5InUrlPath)
 
@@ -146,47 +162,6 @@ fun Post.keepingListingDataOf(listed: Post): Post {
     val picture = pictureHash ?: listed.pictureHash
     if (hint == commentHint && hash == contentHash && origin == originUrl && picture == pictureHash) return this
     return copy(commentHint = hint, contentHash = hash, originUrl = origin, pictureHash = picture)
-}
-
-fun Iterable<Post>.distinctByFile(): List<Post> = groupedByFile().kept
-
-class FileGroups(val kept: List<Post>, val folded: Map<PostId, Set<PostId>>)
-
-fun Iterable<Post>.groupedByFile(): FileGroups {
-    val sieve = FileSieve()
-    val kept = filter(sieve::admit)
-    return FileGroups(kept, sieve.folded)
-}
-
-fun List<Post>.plusDistinctFiles(incoming: Iterable<Post>): List<Post> {
-    val sieve = FileSieve()
-    forEach(sieve::remember)
-    return this + incoming.filter(sieve::admit)
-}
-
-private class FileSieve {
-    private val ids = HashSet<PostId>()
-    private val owners = HashMap<String, PostId>()
-    private val pictures = PictureHashIndex<PostId>()
-    val folded = LinkedHashMap<PostId, MutableSet<PostId>>()
-
-    fun admit(post: Post): Boolean {
-        if (!ids.add(post.id)) return false
-        val owner = post.contentHash?.let(owners::get) ?: post.pictureHash?.let { pictures.matches(it).firstOrNull() }
-        if (owner != null) {
-            post.contentHash?.let { owners.putIfAbsent(it, owner) }
-            folded.getOrPut(owner) { LinkedHashSet() } += post.id
-            return false
-        }
-        remember(post)
-        return true
-    }
-
-    fun remember(post: Post) {
-        ids += post.id
-        post.contentHash?.let { owners.putIfAbsent(it, post.id) }
-        post.pictureHash?.let { pictures.add(post.id, it) }
-    }
 }
 
 private const val MD5_HEX_LENGTH = 32

@@ -5,6 +5,7 @@ import com.theoriacodex.app.search.TagSuggestionStore
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouBlacklistEntry
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.InMemoryLikesRepository
 import com.theoriacodex.data.repository.LifetimeStatistics
 import com.theoriacodex.data.repository.RecentSearchEntry
@@ -12,18 +13,14 @@ import com.theoriacodex.data.repository.SavedSearchEntry
 import com.theoriacodex.domain.adapter.Page
 import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
-import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.MediaFilter
-import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.orchestration.SourceRunState
-import com.theoriacodex.domain.orchestration.UnifiedSearchOrchestrator
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -31,6 +28,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.theoriacodex.domain.testing.FakeRegistry
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 class ForYouCoordinatorTest {
     @Test fun `each interest is its own single-source lane with its own continuation`() = runTest {
@@ -98,9 +97,93 @@ class ForYouCoordinatorTest {
         assertEquals(0, warm.trendingRequests)
     }
 
+    @Test fun `a snoozed interest gives its place to the next one and stays planned to wake, and with every interest snoozed trending leads (ADR 0347)`() = runTest {
+        val liked = listOf("cloud", "river", "stone", "tree", "leaf", "moss", "fern")
+        val adapter = FakeAdapter(SourceKey.GELBOORU).apply {
+            trendingCandidates = listOf("cloud", "sky", "sea").map { TagSuggestion(it, "tag", null) }
+        }
+        val service = testForYouCoordinator(registryOf(adapter), likesRepository = liked(SourceKey.GELBOORU, *liked.toTypedArray()))
+        fun key(tag: String) = ForYouLaneDialKey.of(SourceKey.GELBOORU, tag)
+        val awake = service.lanes(request(service)).map { it.tags.single() }
+        val first = awake.first()
+
+        val one = service.lanes(request(service).copy(snoozed = setOf(key(first)))).map { it.tags.single() }
+        assertTrue(first in one)
+        assertTrue((one - awake.toSet()).isNotEmpty())
+        assertEquals(0, adapter.trendingRequests)
+
+        val every = service.lanes(request(service).copy(snoozed = liked.mapTo(mutableSetOf(), ::key))).map { it.tags.single() }
+        assertEquals(listOf("sky", "sea"), every.filterNot(liked::contains))
+        assertEquals(liked.toSet(), every.filter(liked::contains).toSet())
+    }
+
+    @Test fun `snoozing an interest's partner tag leaves its other tag free to lead a lane (ADR 0347)`() = runTest {
+        val likes = InMemoryLikesRepository().apply {
+            repeat(4) { toggleLike(PROFILE, PostId(SourceKey.GELBOORU, "pair-$it"), listOf("cat", "smile")) }
+        }
+        val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = likes)
+        assertTrue(service.lanes(request(service)).any { it.tags.toSet() == setOf("cat", "smile") })
+
+        val lanes = service.lanes(request(service).copy(snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "smile"))))
+
+        assertTrue(lanes.any { it.tags == listOf("cat") })
+    }
+
+    @Test fun `a snoozed Codex lane stays planned so it wakes owning its query, and its interest twin is never planned (ADR 0347)`() = runTest {
+        val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), likesRepository = liked(SourceKey.GELBOORU, "cloud", "river"))
+        val codex = CodexLaneSeed(PROFILE, "sky", "Skies", listOf(CodexLaneTag(SourceKey.GELBOORU, "cloud")))
+        fun List<ForYouLane>.clouds() = filter { "cloud" in it.tags }.map { it.codexId }
+
+        val snoozed = service.lanes(request(service).copy(codex = codex, snoozed = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "cloud"))))
+        assertEquals(listOf<String?>("sky"), snoozed.clouds())
+        assertTrue(snoozed.any { "river" in it.tags })
+        assertEquals(listOf<String?>("sky"), service.lanes(request(service).copy(codex = codex)).clouds())
+    }
+
+    @Test fun `a faded interest adds one lane after the current ones, and one hidden or snoozed today changes nothing, not even a count read (ADR 0348)`() = runTest {
+        val asked = mutableListOf<String>()
+        val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
+            override fun getCount(source: SourceKey, tag: String): Int? = null.also { asked += tag }
+        }
+        suspend fun lanes(faded: Int?, settings: AppSettings = AppSettings(), dials: (ForYouFeedRequest) -> ForYouFeedRequest = { it }): List<List<String>> {
+            val affinity = faded?.let { fadedHistory(SourceKey.GELBOORU, "moth" to it) } ?: fadedHistory(SourceKey.GELBOORU)
+            val service = testForYouCoordinator(registryOf(FakeAdapter(SourceKey.GELBOORU)), tagSuggestionStore = store, tagAffinity = affinity)
+            asked.clear()
+            return service.lanes(dials(request(service, settings))).map { it.tags }
+        }
+        val today = lanes(faded = null)
+        val asksToday = asked.toList()
+
+        assertEquals(today + listOf(listOf("moth")), lanes(faded = 10))
+        assertEquals(asksToday, asked.filter { it != "moth" })
+
+        val key = setOf(ForYouLaneDialKey.of(SourceKey.GELBOORU, "moth"))
+        val hidden = AppSettings().let { it.copy(forYouBlacklistByProfile = mapOf(it.activeProfileId to listOf(ForYouBlacklistEntry(SourceKey.GELBOORU, listOf("moth"))))) }
+        assertEquals(today, lanes(faded = 10, hidden))
+        assertEquals(asksToday, asked)
+        assertEquals(today, lanes(faded = 10) { it.copy(snoozed = key) })
+        assertEquals(asksToday, asked)
+    }
+
+    @Test fun `of faded interests on several sources only the most kept one is rediscovered, and one known to have no posts gives way to the next (ADR 0348)`() = runTest {
+        val affinity = fadedHistory(SourceKey.GELBOORU, "moth" to 10).merge(fadedHistory(SourceKey.DANBOORU, "fern" to 20, "reed" to 15))
+        val registry = registryOf(FakeAdapter(SourceKey.GELBOORU), FakeAdapter(SourceKey.DANBOORU))
+        suspend fun rediscovered(zero: Set<String>): List<Pair<SourceKey, String>> {
+            val store = object : TagSuggestionStore by NoOpTagSuggestionStore {
+                override fun getCount(source: SourceKey, tag: String): Int? = 0.takeIf { tag in zero }
+            }
+            val service = testForYouCoordinator(registry, tagSuggestionStore = store, tagAffinity = affinity)
+            return service.lanes(request(service)).filter { it.tags.single() in setOf("moth", "fern", "reed") }.map { it.source to it.tags.single() }
+        }
+
+        assertEquals(listOf(SourceKey.DANBOORU to "fern"), rediscovered(zero = emptySet()))
+        assertEquals(listOf(SourceKey.DANBOORU to "reed"), rediscovered(zero = setOf("fern")))
+        assertEquals(listOf(SourceKey.GELBOORU to "moth"), rediscovered(zero = setOf("fern", "reed")))
+    }
+
     @Test fun `a profile with nothing but the device's saved searches starts from trending lanes (ADR 0297)`() = runTest {
         val adapter = FakeAdapter(SourceKey.GELBOORU).apply { trendingCandidates = listOf(TagSuggestion("sky", "tag", null)) }
-        val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null, null)
+        val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null)
         val inputs = tagAffinityInputs(
             likes = emptyList(), libraryPosts = emptyList(), savedTags = emptyList(),
             savedSearches = listOf(SavedSearchEntry("s", "Rivers", RecentSearchEntry(rivers, "h", 0L), 0L)),
@@ -208,52 +291,47 @@ class ForYouCoordinatorTest {
         tags.forEach { tag -> likes.toggleLike(PROFILE, PostId(source, "liked-$tag"), listOf(tag)) }
     }
 
-    private fun registryOf(vararg adapters: SourceAdapter): SourceAdapterRegistry {
-        val adaptersBySource = adapters.associateBy { adapter -> adapter.sourceKey }
-        val orchestrator = UnifiedSearchOrchestrator(adaptersBySource, providerContext = EmptyCoroutineContext)
-        return object : SourceAdapterRegistry {
-            override fun availableSources(): Set<SourceKey> = adaptersBySource.keys
-            override fun adapterFor(sourceKey: SourceKey): SourceAdapter? = adaptersBySource[sourceKey]
-            override fun unifiedOrchestrator(): UnifiedSearchOrchestrator = orchestrator
-        }
-    }
+    private fun registryOf(vararg adapters: SourceAdapter): SourceAdapterRegistry = FakeRegistry(adapters.toList())
 
-    private class FakeAdapter(override val sourceKey: SourceKey, var failSearch: Boolean = false) : SourceAdapter {
-        override val capabilities = SourceCapabilities(
-            supportsSortNewest = true,
-            supportsSortPopular = true,
-            supportsSortTop = true,
-            supportsSortRandom = true,
-            supportsExcludeTagsServerSide = true,
-            mediaLinksExpire = false,
-            listingOmitsPages = false,
-        )
+    private class FakeAdapter(sourceKey: SourceKey, var failSearch: Boolean = false) : FakeSourceAdapter(sourceKey) {
         private val post = testPost(source = sourceKey, sourcePostId = "post", canonicalTags = listOf("favorite"), rawTags = listOf("favorite"))
         var lastSearchQuery: Query? = null
             private set
         val requestedPageTokens = mutableListOf<String?>()
         var trendingCandidates: List<TagSuggestion> = emptyList()
-        var trendingRequests = 0
+        val trendingRequests: Int get() = trendingLimits.size
 
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-            if (failSearch) error("$sourceKey failed")
-            lastSearchQuery = query
-            requestedPageTokens += pageToken
-            val pagePost = post.copy(id = post.id.copy(sourcePostId = "${query.includeTags.joinToString("+")}-${pageToken ?: "first"}"))
-            return Page(items = listOf(pagePost), nextPageToken = if (pageToken == null) "next" else null)
+        init {
+            onSearch = { query, pageToken ->
+                if (failSearch) error("$sourceKey failed")
+                lastSearchQuery = query
+                requestedPageTokens += pageToken
+                val pagePost = post.copy(id = post.id.copy(sourcePostId = "${query.includeTags.joinToString("+")}-${pageToken ?: "first"}"))
+                Page(items = listOf(pagePost), nextPageToken = if (pageToken == null) "next" else null)
+            }
+            onTrending = { trendingCandidates }
+            onResolve = { id -> post.takeIf { candidate -> candidate.id == id } }
         }
-
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> {
-            trendingRequests += 1
-            return trendingCandidates
-        }
-
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-
-        override suspend fun resolvePost(id: PostId): Post? = post.takeIf { candidate -> candidate.id == id }
     }
 
     private companion object {
         val PROFILE = AppSettings().activeProfileId
     }
 }
+
+private val CURRENT = listOf("cloud", "river", "stone", "tree", "leaf", "moss")
+
+private fun fadedHistory(source: SourceKey, vararg faded: Pair<String, Int>): TagAffinityInputs {
+    val kept = CURRENT.associateWith { 5 } + faded
+    val recency = CURRENT.associateWith { 5.0 } + faded.map { it.first to 1.0 }
+    return TagAffinityInputs(
+        watchedByTag = mapOf(source to kept.mapValues { 2L }), watchedBySource = mapOf(source to 100L),
+        keptByTag = mapOf(source to kept), keptBySource = mapOf(source to 60),
+        keptRecency = mapOf(source to recency),
+    )
+}
+
+private fun TagAffinityInputs.merge(other: TagAffinityInputs) = copy(
+    watchedByTag = watchedByTag + other.watchedByTag, watchedBySource = watchedBySource + other.watchedBySource,
+    keptByTag = keptByTag + other.keptByTag, keptBySource = keptBySource + other.keptBySource, keptRecency = keptRecency + other.keptRecency,
+)

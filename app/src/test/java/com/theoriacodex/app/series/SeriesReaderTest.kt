@@ -4,6 +4,7 @@ import com.theoriacodex.app.media.isLikelyImageLocation
 import com.theoriacodex.app.viewer.ViewerPlaybackProgress
 import com.theoriacodex.app.viewer.ViewerPageFraction
 import com.theoriacodex.app.viewer.ViewerSeries
+import com.theoriacodex.app.viewer.ViewerSession
 import com.theoriacodex.app.viewer.ViewerStripMark
 import com.theoriacodex.app.viewer.decodeViewerPostId
 import com.theoriacodex.app.viewer.encodeViewerPostId
@@ -24,6 +25,7 @@ import com.theoriacodex.domain.diagnostics.Diagnostics
 import com.theoriacodex.domain.model.GalleryReadingMode
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.MediaStream
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
@@ -33,10 +35,13 @@ import com.theoriacodex.domain.series.SeriesEntry
 import com.theoriacodex.domain.series.SeriesId
 import com.theoriacodex.domain.series.SeriesSource
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -138,11 +143,74 @@ class SeriesReaderTest {
         fun reader(stored: StoredSeries) =
             SeriesReader(dependencies(StoredOnly(stored, listOf(chapter)), sources = { error("No extension may load") }))
 
-        assertEquals(ViewerSeries.Reading(GalleryReadingMode.VERTICAL), reader(webtoon).session(id, "/c1")?.series)
-        assertEquals(
-            ViewerSeries.Reading(GalleryReadingMode.LEFT_TO_RIGHT),
-            reader(webtoon.copy(readingMode = GalleryReadingMode.LEFT_TO_RIGHT)).session(id, "/c1")?.series,
+        suspend fun mode(stored: StoredSeries) = (reader(stored).session(id, "/c1")?.series as ViewerSeries.Reading).mode
+        assertEquals(GalleryReadingMode.VERTICAL, mode(webtoon))
+        assertEquals(GalleryReadingMode.LEFT_TO_RIGHT, mode(webtoon.copy(readingMode = GalleryReadingMode.LEFT_TO_RIGHT)))
+        val paired = reader(webtoon.copy(pageLayout = PageLayout.SPREAD)).session(id, "/c1")?.series as ViewerSeries.Reading
+        assertEquals(PageLayout.SPREAD, paired.pageLayout)
+    }
+
+    @Test
+    fun `a viewer rebuilt after a pick reads the series' latest choices first, and never another series' choices`() = runTest {
+        val stored = StoredSeries(Series(id, "Title"), readingMode = GalleryReadingMode.LEFT_TO_RIGHT)
+        val reader = SeriesReader(dependencies(StoredOnly(stored, listOf(chapter)), sources = { error("No extension may load") }))
+        val session = checkNotNull(reader.session(id, "/c1"))
+        val sessions = MutableStateFlow<ViewerSession?>(session)
+        val choices = SeriesViewerChoices(reader, sessions, backgroundScope)
+        runCurrent()
+
+        reader.setPageLayout(session, PageLayout.SPREAD)
+        reader.setReadingMode(session, GalleryReadingMode.RIGHT_TO_LEFT)
+        runCurrent()
+        assertEquals(SeriesChoices(session.context.queryHash, GalleryReadingMode.RIGHT_TO_LEFT, PageLayout.SPREAD), choices.latest.first())
+
+        val other = session.copy(context = session.context.copy(queryHash = "series:other"))
+        assertEquals(SeriesChoices("series:other", GalleryReadingMode.LEFT_TO_RIGHT, PageLayout.SINGLE), choices.shownFor(other, choices.latest.value))
+        choices.close()
+    }
+
+    @Test
+    fun `a closing series viewer keeps its choices until another stream replaces it`() = runTest {
+        val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(id, "Title")), listOf(chapter)), sources = { error("No extension may load") }))
+        val session = checkNotNull(reader.session(id, "/c1"))
+        val choices = SeriesViewerChoices(reader, MutableStateFlow(session), backgroundScope)
+        val search = session.copy(context = session.context.copy(streamSource = ViewerStreamSource.SEARCH))
+
+        assertEquals(session, choices.sessionShown(session))
+        assertEquals(session, choices.sessionShown(null))
+        assertEquals(null, choices.sessionShown(search))
+        assertEquals(null, choices.sessionShown(null))
+        choices.close()
+    }
+
+    @Test fun `a listing that mixes volumes with chapters claims no gap beside a volume (ADR 0312)`() = runTest {
+        val names = listOf(
+            "Vol.1" to 1f, "Volume 2 - Extras 5" to 2f, "Vol. 3 Ch. 20" to 20f, "Ch. 21" to 21f, "Ch. 23 (Vol. 4)" to 23f, "🔒 Volume 5" to 5f,
+            "Ch. 40" to 40f, "Vol. 42 Cap. 42" to 42f, "Title Tome 6 Extra" to 6.99f, "Ch. 50" to 50f, "Vol. 7-9" to 7.9f, "Ch. 60" to 60f,
         )
+        val entries = names.mapIndexed { index, (name, number) ->
+            StoredSeriesEntry(SeriesEntry("/e$index", name, number), sourceOrder = names.size - index, firstSeenAtEpochMs = 0)
+        }
+        val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(id, "Title")), entries), { error("unused") }))
+
+        val chapters = checkNotNull(reader.session(id, "/e0")).series as ViewerSeries.Reading
+
+        val gaps = names.indices.associate { names[it].first to chapters.chapters.getValue(PostId(source, "/e$it")).missingBefore }.filterValues { it.isNotEmpty() }
+        assertEquals(mapOf("Ch. 23 (Vol. 4)" to listOf(22..22), "Vol. 42 Cap. 42" to listOf(41..41)), gaps)
+    }
+
+    @Test fun `a session names each chapter and the numbers missing before it, not ones the source lists (ADR 0312)`() = runTest {
+        fun chapter(number: Int, order: Int, group: String = "a") = StoredSeriesEntry(
+            SeriesEntry("/c$number$group", "Ch. $number", number = number.toFloat(), translatorGroup = group), sourceOrder = order, firstSeenAtEpochMs = 0,
+        )
+        val extra = StoredSeriesEntry(SeriesEntry("/extra", "Extra"), sourceOrder = 1, firstSeenAtEpochMs = 0)
+        val entries = listOf(chapter(6, 0), extra, chapter(3, 2), chapter(2, 3, "other"), chapter(2, 4), chapter(1, 5))
+        val reader = SeriesReader(dependencies(StoredOnly(StoredSeries(Series(id, "Title")), entries), sources = { emptyList() }))
+
+        val chapters = (reader.session(id, "/c1a")?.series as ViewerSeries.Reading).chapters.values.toList()
+
+        assertEquals(listOf("Ch. 1", "Ch. 2", "Ch. 3", "Extra", "Ch. 6"), chapters.map { it.name })
+        assertEquals(listOf(emptyList(), emptyList(), emptyList(), emptyList(), listOf(4..5)), chapters.map { it.missingBefore })
     }
 
     @Test
@@ -287,6 +355,28 @@ class SeriesReaderTest {
 
         assertEquals("https://pages.test/1.jpg", first.media.single().url)
         assertEquals("https://pages.test/2.jpg", again.media.single().url)
+    }
+
+    @Test
+    fun `an episode opened or reached under its address from before a turnover plays the episode listed now, as the post the Viewer asked for (ADR 0192, 0256)`() = runTest {
+        val listed = listOf("2", "1").mapIndexed { order, season ->
+            StoredSeriesEntry(SeriesEntry("/s$season\n/e$season", "Episode 1", number = 1f, season = "Season $season"), sourceOrder = order, firstSeenAtEpochMs = 0)
+        }
+        val turned = object : SeriesRepository by StoredOnly(StoredSeries(Series(anime, "Show")), listed) {
+            override suspend fun listedEntry(id: SeriesId, address: String) = listed.firstOrNull { it.entry.address.endsWith(address) }
+        }
+        val asked = mutableListOf<String>()
+        val streams = object : SeriesSource by FakeSeriesSource(anime.source, { error("unused") }) {
+            override suspend fun media(entry: SeriesEntry) = EntryMedia.Streams(listOf(stream)).also { asked += entry.address }
+        }
+        val reader = SeriesReader(dependencies(turned, { listOf(streams) }))
+
+        val session = checkNotNull(reader.session(anime, "/e2"))
+        assertEquals("/s2\n/e2", session.posts[session.context.startIndex].id.sourcePostId)
+
+        val old = PostId(anime.source, "/e2")
+        assertEquals(old, reader.resolve(seriesQueryHash(anime), old)?.id)
+        assertEquals(listOf("/s2\n/e2"), asked)
     }
 
     @Test

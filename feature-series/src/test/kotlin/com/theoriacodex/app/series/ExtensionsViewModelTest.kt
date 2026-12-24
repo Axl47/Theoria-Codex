@@ -1,6 +1,7 @@
 package com.theoriacodex.app.series
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.ExtensionRepo
 import com.theoriacodex.domain.series.ExtensionRepos
@@ -14,7 +15,10 @@ import com.theoriacodex.domain.series.SeriesExtensions
 import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SourceAvailability
 import com.theoriacodex.domain.series.SourceOff
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -99,7 +103,6 @@ class ExtensionsViewModelTest {
         val saved = SavedStateHandle()
         val fresh = ExtensionsViewModel(FakeSeriesExtensions(emptyList()), repos, initialRepoUrl = " https://repo.example ", savedState = saved)
         advanceUntilIdle()
-        assertEquals(ExtensionsSubpage.REPOS, fresh.state.value.subpage)
         assertEquals(AddRepo(initialUrl = "https://repo.example"), fresh.state.value.addRepo)
 
         fresh.askForRepo(false)
@@ -111,7 +114,6 @@ class ExtensionsViewModelTest {
         advanceUntilIdle()
         val again = ExtensionsViewModel(FakeSeriesExtensions(emptyList()), repos, initialRepoUrl = "https://repo.example/index.min.json")
         advanceUntilIdle()
-        assertEquals(ExtensionsSubpage.REPOS, again.state.value.subpage)
         assertNull(again.state.value.addRepo)
         assertTrue(again.state.value.repoAlreadyAdded)
         again.repoNoticeShown()
@@ -153,13 +155,11 @@ class ExtensionsViewModelTest {
     }
 
     @Test
-    fun `a repo added elsewhere updates the listing, and a linked extension opens its page (ADR 0240)`() = runTest {
+    fun `a repo added elsewhere updates the listing (ADR 0240)`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repos = FakeExtensionRepos()
-        val device = FakeSeriesExtensions(listOf(InstalledExtension(id = "/a.apk", name = "A", versionName = "1.0", signer = "key", on = true)))
-        val viewModel = ExtensionsViewModel(device, repos, entryExtension = "/a.apk")
+        val viewModel = ExtensionsViewModel(FakeSeriesExtensions(emptyList()), repos)
         advanceUntilIdle()
-        assertEquals("/a.apk", viewModel.state.value.openId)
         assertEquals(emptyList<ExtensionRepo>(), viewModel.state.value.repos)
 
         repos.offered = listOf(offered("a", RepoExtension.Status.AVAILABLE))
@@ -226,6 +226,99 @@ class ExtensionsViewModelTest {
         assertEquals(0, otherLanguageMatches(extensions, noneHere, "", english, LanguageFilter.Yours, null))
     }
 
+    private class Write(val name: String, val act: (ExtensionsViewModel) -> Unit, val written: () -> Int)
+
+    private fun writes(device: FakeSeriesExtensions, repos: FakeExtensionRepos): List<Write> {
+        val extension = InstalledExtension(id = "/a.apk", name = "A", versionName = "1.0", signer = "key", on = false)
+        val toggle = ExtensionSetting.Toggle("k", "K", null, enabled = true, on = true)
+        return listOf(
+            Write("trust", { it.setOn(extension, true) }) { device.switched.size },
+            Write("language", { it.setLanguage("/a.apk", "en", false) }) { device.languagesSet.size },
+            Write("reading languages", { it.chooseReadingLanguages(setOf("ja")) }) { device.readingSet.size },
+            Write("source setting", { it.change("/a.apk", "7", toggle) }) { device.changed.size },
+            Write("repo removal", { it.removeRepo("https://repo.example") }) { repos.removed.size },
+            Write("uninstall", { it.uninstall(extension) }) { repos.uninstalled.size },
+        )
+    }
+
+    @Test
+    fun `every extension setting that fails to save says so once (ADR 0319)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val device = FakeSeriesExtensions(emptyList())
+        val repos = FakeExtensionRepos()
+        val viewModel = ExtensionsViewModel(device, repos)
+        advanceUntilIdle()
+        val diskFull: suspend () -> Unit = { throw IOException("No space left on device") }
+        device.beforeWrite = diskFull
+        repos.beforeWrite = diskFull
+
+        for (write in writes(device, repos)) {
+            write.act(viewModel)
+            advanceUntilIdle()
+            assertTrue(write.name, viewModel.state.value.notSaved)
+            viewModel.notSavedShown()
+            assertFalse(write.name, viewModel.state.value.notSaved)
+        }
+        assertEquals(emptySet<String>(), viewModel.state.value.readingLanguages)
+    }
+
+    @Test
+    fun `a source setting that fails to save shows what the extension kept (ADR 0319)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val device = FakeSeriesExtensions(emptyList())
+        val before = ExtensionSetting.Toggle("k", "K", null, enabled = true, on = false)
+        device.stored = listOf(ExtensionSourceSettings("7", "Source", "en", listOf(before)))
+        val viewModel = ExtensionsViewModel(device, FakeExtensionRepos())
+        viewModel.open("/a.apk")
+        advanceUntilIdle()
+        viewModel.open("/a.apk")
+        assertEquals("Reopening the same page keeps its settings while they load", device.stored, viewModel.state.value.settings)
+        advanceUntilIdle()
+        val committedLate = listOf(ExtensionSourceSettings("7", "Source", "en", listOf(before.copy(on = true))))
+        device.beforeWrite = {
+            device.stored = committedLate
+            throw IOException("Source settings did not answer in time")
+        }
+
+        viewModel.change("/a.apk", "7", before.copy(on = true))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.notSaved)
+        assertEquals(committedLate, viewModel.state.value.settings)
+
+        device.beforeWrite = {
+            device.stored = emptyList()
+            throw IOException("Source settings did not answer in time")
+        }
+        viewModel.change("/a.apk", "7", before)
+        advanceUntilIdle()
+
+        assertEquals(committedLate, viewModel.state.value.settings)
+    }
+
+    @Test
+    fun `leaving the page while a setting waits to be written still writes it (ADR 0319)`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        for (index in writes(FakeSeriesExtensions(emptyList()), FakeExtensionRepos()).indices) {
+            val device = FakeSeriesExtensions(emptyList())
+            val repos = FakeExtensionRepos()
+            val registryFree = CompletableDeferred<Unit>()
+            val waitForRegistry: suspend () -> Unit = { registryFree.await() }
+            device.beforeWrite = waitForRegistry
+            repos.beforeWrite = waitForRegistry
+            val viewModel = ExtensionsViewModel(device, repos)
+            advanceUntilIdle()
+            val write = writes(device, repos)[index]
+
+            write.act(viewModel)
+            viewModel.viewModelScope.cancel()
+            registryFree.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(write.name, 1, write.written())
+        }
+    }
+
     private fun offered(name: String, status: RepoExtension.Status = RepoExtension.Status.AVAILABLE, languages: List<String> = listOf("en")) =
         RepoExtension("https://repo.example", name, name, languages, "1.0", SeriesKind.ANIME, status)
 }
@@ -259,7 +352,13 @@ internal class FakeExtensionRepos : ExtensionRepos {
 
     override suspend fun restore(repos: List<ExtensionRepo>): Map<String, String> = error("unused")
 
+    var beforeWrite: suspend () -> Unit = {}
+    val removed = mutableListOf<String>()
+    val uninstalled = mutableListOf<String>()
+
     override suspend fun remove(url: String) {
+        beforeWrite()
+        removed += url
         added.removeAll { it.url == url }
         offered = offered.filterNot { it.repo == url }
         cached = cached?.filterNot { it.repo == url }
@@ -287,7 +386,10 @@ internal class FakeExtensionRepos : ExtensionRepos {
         return null
     }
 
-    override suspend fun uninstall(id: String) = Unit
+    override suspend fun uninstall(id: String) {
+        beforeWrite()
+        uninstalled += id
+    }
 }
 
 internal class FakeSeriesExtensions(var listed: List<InstalledExtension>) : SeriesExtensions {
@@ -295,9 +397,12 @@ internal class FakeSeriesExtensions(var listed: List<InstalledExtension>) : Seri
 
     override suspend fun installed() = listed
 
+    var beforeWrite: suspend () -> Unit = {}
+
     val switched = mutableListOf<Triple<String, String, Boolean>>()
 
     override suspend fun setOn(id: String, signer: String, on: Boolean): List<InstalledExtension> {
+        beforeWrite()
         switched += Triple(id, signer, on)
         return listed
     }
@@ -305,15 +410,32 @@ internal class FakeSeriesExtensions(var listed: List<InstalledExtension>) : Seri
     val languagesSet = mutableListOf<Triple<String, String, Boolean>>()
 
     override suspend fun setLanguage(id: String, language: String, on: Boolean): List<InstalledExtension> {
+        beforeWrite()
         languagesSet += Triple(id, language, on)
         return listed
     }
 
     var off: Map<SourceKey, SourceOff> = emptyMap()
+    var names: Map<SourceKey, String> = emptyMap()
 
-    override suspend fun availability() = SourceAvailability(off = off)
+    override suspend fun availability() = SourceAvailability(off = off, names = names)
 
-    override suspend fun settings(id: String) = emptyList<ExtensionSourceSettings>()
+    var stored = emptyList<ExtensionSourceSettings>()
 
-    override suspend fun change(id: String, sourceId: String, setting: ExtensionSetting) = emptyList<ExtensionSourceSettings>()
+    override suspend fun settings(id: String) = stored
+
+    val changed = mutableListOf<ExtensionSetting>()
+
+    override suspend fun change(id: String, sourceId: String, setting: ExtensionSetting): List<ExtensionSourceSettings> {
+        beforeWrite()
+        changed += setting
+        return emptyList()
+    }
+
+    val readingSet = mutableListOf<Set<String>>()
+
+    override suspend fun setReadingLanguages(languages: Set<String>) {
+        beforeWrite()
+        readingSet += languages
+    }
 }

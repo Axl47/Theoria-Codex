@@ -144,11 +144,11 @@ class MissingExtensionsScreenTest {
 
         compose.onNodeWithContentDescription("Salt Port settings").performClick()
         compose.waitForIdle()
-        assertEquals("/apk/pkg.salt", extensions.state.value.openId)
+        assertEquals(ExtensionsPage(extension = "/apk/pkg.salt"), opened)
     }
 
     @Test
-    fun titlesNoRepoListsGroupUnderTheirCoverSiteFromOneFollowedQuery() {
+    fun titlesNoRepoListsGroupUnderTheirSourceNameElseTheirCoverSiteFromOneFollowedQuery_adr_0063() {
         fun followed(id: Long, title: String, cover: String?, total: Int, unread: Int, started: Boolean) =
             FollowedSeries(Series(SeriesId(SeriesKind.MANGA.extensionSourceKey(id), "/$id"), title, coverUrl = cover), unreadCount = unread, started = started, entryCount = total)
         val repository = CountingRepository(
@@ -157,24 +157,30 @@ class MissingExtensionsScreenTest {
                 followed(3, "Iron Tide", "https://img.asurascans.com/covers/3.webp", 40, 40, false),
                 followed(4, "Paper Moon", "https://static.flamecomics.xyz/4.jpg", 10, 0, true),
                 followed(5, "Old Lantern", "/covers/5.jpg", 0, 0, false),
+                followed(6, "Quiet Harbor", null, 0, 0, false),
             ),
         )
         val missing = MissingSeriesViewModel(repository, { emptyList() }, flowOf(Unit))
-        val extensions = ExtensionsViewModel(FakeSeriesExtensions(emptyList()), FakeExtensionRepos())
+        val device = FakeSeriesExtensions(emptyList()).apply {
+            names = mapOf(SeriesKind.MANGA.extensionSourceKey(4) to "Flame Comics", SeriesKind.MANGA.extensionSourceKey(5) to "Lantern Works")
+        }
+        val extensions = ExtensionsViewModel(device, FakeExtensionRepos())
         show(extensions, missing)
         compose.onNodeWithText(MISSING_EXTENSIONS_TITLE).performClick()
         compose.waitForIdle()
 
-        val order = listOf("asurascans.com", "Iron Tide", "Solo Climb", "flamecomics.xyz", "Paper Moon", "Old Lantern")
+        val order = listOf("asurascans.com", "Iron Tide", "Solo Climb", "Flame Comics", "Paper Moon", "Lantern Works", "Old Lantern", "Quiet Harbor")
         val tops = order.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
         assertEquals(tops.sorted(), tops)
         assertEquals(1, repository.followedQueries)
         assertEquals(0, repository.otherCalls)
     }
 
+    private var opened: ExtensionsPage? = null
+
     private fun show(extensions: ExtensionsViewModel, missing: MissingSeriesViewModel) {
         val actions = MissingExtensionsActions({ missing }, { error("unused") }, onOpenSeries = {})
-        compose.setContent { MaterialTheme { ExtensionsScreen(extensions, onBack = {}, missing = actions) } }
+        compose.setContent { MaterialTheme { ExtensionsScreen(extensions, onBack = {}, onOpen = { opened = it }, missing = actions) } }
         compose.waitForIdle()
     }
 

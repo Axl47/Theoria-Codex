@@ -3,9 +3,12 @@ package com.theoriacodex.app.media.spool
 import com.theoriacodex.app.diagnostics.NetworkUsage
 import com.theoriacodex.app.media.MediaHttpException
 import com.theoriacodex.app.media.admission.AdmissionConsumer
+import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.admission.AdmissionRole
 import com.theoriacodex.app.media.admission.AdmissionTransfer
 import com.theoriacodex.app.media.validateOfflineMediaFile
+import com.theoriacodex.app.viewer.LONGEST_BURST_RETRY_MS
+import com.theoriacodex.sources.http.retryAfterMs
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -33,11 +36,11 @@ internal class SpoolRequest(
     val url: String,
     val headers: Map<String, String>,
     val usage: NetworkUsage.Stack = NetworkUsage.Stack.DOWNLOAD,
-    unkeyedHeaders: Set<String> = emptySet(),
+    val recordsRateLimits: Boolean = true,
 ) {
     val key: String = MessageDigest.getInstance("SHA-256")
         .digest(
-            (listOf(url) + headers.filterKeys { name -> unkeyedHeaders.none { it.equals(name, ignoreCase = true) } }
+            (listOf(url) + headers
                 .map { (name, value) -> "${name.lowercase(Locale.ROOT)}: $value" }.sorted()).joinToString("\n").toByteArray(),
         )
         .toHexString()
@@ -54,22 +57,26 @@ internal enum class SpoolOrigin { STARTED, JOINED, COMPLETE }
 
 internal class SpoolLease internal constructor(
     internal val entry: SpoolEntry,
-    private val consumer: AdmissionConsumer,
+    private val consumer: AdmissionConsumer?,
     internal val hold: suspend () -> Unit,
     val origin: SpoolOrigin,
-    internal val look: Boolean,
+    internal val recordsRateLimits: Boolean,
     private val discarder: suspend (SpoolEntry, Long) -> Unit,
 ) {
     init {
-        consumer.counts = { entry.state.value.outcome == null }
+        consumer?.counts = { entry.state.value.outcome == null }
     }
 
+    internal val look: Boolean get() = consumer == null
+
     var role: AdmissionRole
-        get() = consumer.role
+        get() = checkNotNull(consumer).role
         set(value) {
-            consumer.role = value
+            checkNotNull(consumer).role = value
             entry.updateConnections()
         }
+
+    internal val admissionRole: AdmissionRole? get() = consumer?.role
 
     val view: SpoolView get() = entry.state.value.view
 
@@ -86,7 +93,9 @@ internal class SpoolLease internal constructor(
         }
     }
 
-    internal fun close() = consumer.close()
+    internal fun close() {
+        consumer?.close()
+    }
 
     suspend fun discard(view: SpoolView) = discarder(entry, view.transferId)
 
@@ -104,9 +113,11 @@ internal class SpoolLease internal constructor(
 internal class SpoolRestartedException : IOException("The file changed while it was read; start again from its new transfer")
 
 internal sealed class SpoolFailure(message: String, cause: Throwable? = null) : IOException(message, cause) {
-    class Http(val code: Int) : SpoolFailure("The media host answered HTTP $code")
+    class Http(val code: Int, val headers: Map<String, List<String>> = emptyMap()) : SpoolFailure("The media host answered HTTP $code") {
+        val outlastsPause: Boolean get() = (headers.retryAfterMs(System.currentTimeMillis()) ?: 0L) > LONGEST_BURST_RETRY_MS
+    }
 
-    class TooLarge(val maxBytes: Long) : SpoolFailure("Media exceeds its $maxBytes-byte limit")
+    class TooLarge(maxBytes: Long) : SpoolFailure("Media exceeds its $maxBytes-byte limit")
 
     class Transport(cause: IOException) : SpoolFailure(cause.message ?: "The media download failed", cause)
 
@@ -146,6 +157,8 @@ internal class SpoolEntry(
 
     private val rejectedTransfer = AtomicLong()
 
+    val recordsRateLimits: Boolean get() = leases.value.let { current -> current.isEmpty() || current.any(SpoolLease::recordsRateLimits) }
+
     val rejection: Long? get() = rejectedTransfer.get().takeIf { it > 0 }
 
     fun reject(transferId: Long) {
@@ -163,18 +176,18 @@ internal class SpoolEntry(
         file.name.startsWith(partPrefix) || finalFile.value != null && file == final
 
     fun updateConnections() = synchronized(connections) {
-        val roles = leases.value.map(SpoolLease::role)
+        val roles = leases.value.mapNotNull(SpoolLease::admissionRole)
         connections.value = if (AdmissionRole.ACTIVE in roles) maxConnections else 1
         onScreen.value = roles.any(AdmissionRole::onScreen)
     }
 
-    suspend fun <T> withTurn(step: suspend () -> T): T {
+    suspend fun <T> withTurn(reservation: AdmissionReservation?, step: suspend () -> T): T {
         while (true) {
             if (held()) {
-                admission.cancelReservation()
+                reservation?.cancel()
                 awaitHolds()
             }
-            val granted = admission.withTurn { if (held()) null else Granted(step()) }
+            val granted = admission.withTurn(reservation) { if (held()) null else Granted(step()) }
             if (granted != null) return granted.value
         }
     }
@@ -240,8 +253,8 @@ internal class SpoolEntry(
                 if (part.length() != state.totalLength) throw IOException("The finished download is missing bytes")
                 accepts(part)
                 if (!part.renameTo(final)) throw IOException("The finished download could not be kept")
-                publish(state.transferId)
                 deleteStaleParts()
+                publish(state.transferId)
             } catch (failed: IOException) {
                 update { it.lost(SpoolFailure.Transport(failed)) }
             }

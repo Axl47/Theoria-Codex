@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Snooze
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
@@ -37,11 +38,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.search.sortModeLabel
+import com.theoriacodex.app.source.displayName
 import com.theoriacodex.app.tags.TagChipAction
 import com.theoriacodex.app.ui.components.FeedFilterSheet
 import com.theoriacodex.app.ui.components.FilterChoiceChip
 import com.theoriacodex.app.ui.components.FilterSection
 import com.theoriacodex.app.ui.navigation.LocalHiddenTagsOpener
+import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.domain.model.SortMode
 
 @Composable
@@ -119,22 +122,24 @@ private fun FiltersButton(active: Boolean, onClick: () -> Unit) {
 internal fun ForYouFilterSheet(
     config: ForYouScreenConfig,
     callbacks: ForYouDeckCallbacks,
-    lanes: List<ForYouLaneChoice>,
+    mix: ForYouDeckUiState?,
     laneActions: (ForYouLaneChoice) -> List<TagChipAction>,
     onFocusLane: (laneId: String) -> Unit,
+    onWakeLane: (ForYouLaneDialKey) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val hiddenTags = LocalHiddenTagsOpener.current
     FeedFilterSheet(onDismiss = onDismiss, onReset = onReset) {
-        if (lanes.isNotEmpty()) {
+        if (mix != null && (mix.lanes.isNotEmpty() || mix.snoozed.isNotEmpty())) {
             FilterSection("Mix") {
-                lanes.forEach { lane ->
+                mix.lanes.forEach { lane ->
                     MixLaneChip(lane, laneActions(lane)) {
                         onDismiss()
                         onFocusLane(lane.laneId)
                     }
                 }
+                mix.snoozed.forEach { lane -> SnoozedLaneChip(lane.label(among = mix.snoozed)) { onWakeLane(lane) } }
             }
         }
         FilterSection("Sort") {
@@ -159,7 +164,7 @@ internal fun ForYouFilterSheet(
                 .padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Hidden tags", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text("Hidden", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -176,6 +181,20 @@ private fun MixLaneChip(lane: ForYouLaneChoice, actions: List<TagChipAction>, on
             .alpha(if (lane.cooled) COOLED_ALPHA else 1f)
             .semantics { if (state.isNotEmpty()) stateDescription = state },
     )
+}
+
+@Composable
+private fun SnoozedLaneChip(label: String, onWake: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    ForYouLaneChip(
+        label, icon = Icons.Outlined.Snooze, container = colors.surfaceContainerHigh, content = colors.onSurface, onClick = onWake, actions = emptyList(),
+        modifier = Modifier.alpha(COOLED_ALPHA).semantics { stateDescription = "Snoozed" }, onClickLabel = "Wake $label",
+    )
+}
+
+private fun ForYouLaneDialKey.label(among: Set<ForYouLaneDialKey>): String {
+    val name = tag.replace('_', ' ')
+    return if (among.count { it.tag == tag } > 1) "$name · ${source.displayName()}" else name
 }
 
 private const val COOLED_ALPHA = 0.45f

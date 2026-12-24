@@ -19,6 +19,8 @@ class TheoriaRuleSetProvider : RuleSetProvider {
             ::OffMainNoteRule,
             ::PlatformFreeImportRule,
             ::OnDeviceImageImportRule,
+            ::WindowClipboardImportRule,
+            ::ResolvedForDetektRule,
         ),
     )
 }

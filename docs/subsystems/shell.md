@@ -15,8 +15,8 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Undo and deferred removals (`UndoSlot`, `DeferredRemovals`), and the route-owner contract (`RouteStateOwner`).
 - The updater: release discovery, the one update target, the APK files and the installer handoff (`AppUpdater`).
 - The app lock and its redacted notifications (`AppLockGate`).
-- The shared UI kit (`ui-kit/`) and its test fixtures, the device and benchmark lanes, the `baseline-profile/` and
-  `macrobenchmark/` modules, the project's Detekt rules (`TheoriaRuleSetProvider`) and the subsystem docs check.
+- The shared UI kit (`ui-kit/`) and its test fixtures, the device and benchmark lanes, the `baseline-profile/`, `macrobenchmark/` and
+  `benchmark-journeys/` modules, the project's Detekt rules (`TheoriaRuleSetProvider`) and the subsystem docs check.
 - Not owned: source adapters ([sources.md](sources.md)); the settings store, backups and statistics storage
   ([persistence.md](persistence.md)); the offline catalog and Codices ([library.md](library.md)); extensions
   ([series.md](series.md)); HTTP clients and players ([media.md](media.md)); picture matching
@@ -32,7 +32,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
    everything, and the startup surface shows until the container is ready.
 3. `TheoriaAppContent` provides the Activity's `UndoSlot`; `rememberTheoriaShell` builds `TheoriaShell` from the
    container and the Activity-scoped owners (`ShellOwners`, `AppShellViewModel`, `ViewerSessionRetentionViewModel`).
-4. `TheoriaNavigationSurface` hosts the destinations (`theoriaDestinations`) through `TheoriaScreenHost`. Home
+4. `TheoriaNavigationSurface` hosts the screens (`TheoriaScreen`) through `TheoriaScreenHost`. Home
    wraps `HomePager` in `TheoriaNavigationChrome`; the first frame is the saved tab, and `ReportsLaunchContent`
    reports full display once that tab has drawn real content.
 5. After entry, `ShellStartupEffects` refreshes accounts, `ShellIncomingUriEffects` hands a link to
@@ -44,13 +44,11 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 ### Startup and entry
 
-- Entry waits only for the container and the unlock. Nothing in the shell keys on update or setup state, and
-  effects that navigate wait for the graph (`TheoriaShell.awaitNavGraph`), never a readiness flag.
-  [0236](../adr/0236-app-entry-never-waits-on-the-updater.md)
+- Entry waits only for the container and the unlock. No shell effect keys on update state. [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
 - Readiness never includes the offline catalog scan; every catalog reader handles the unscanned state.
   [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 - The first frame shows the saved tab, and saved instance state still wins on recreation.
-  [0236](../adr/0236-app-entry-never-waits-on-the-updater.md)
+  [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
 - Full display is reported once, from `HomePager`, when the restored tab renders what it really shows; every home tab
   calls `ReportLaunchContent` from the branch that draws its content, never from a loader. [0213](../adr/0213-startup-offline-catalog-and-full-display.md)
 - The first Activity of a process may fetch the start of the restored Search cards' videos (`StartupFeedPrefetch`).
@@ -70,7 +68,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
   that claimed it (`ViewerSessionRetentionViewModel.handoffTo`). [0194](../adr/0194-shell-activity-owned-state.md)
 - The shell reaches navigation-owned ViewModels through a `RouteOwnerSlot`, which empties itself when its owner is
   cleared. `RouteOwners` is the Activity's, and gives each pushed search its own `SearchScope`.
-  [0201](../adr/0201-retained-destination-state.md) [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
+  [0201](../adr/0201-retained-destination-state.md) [0329](../adr/0329-trail-steps-removed-and-added-by-hand.md)
 - Shared read models (`BrowsingMetadataViewModel`, `CodexCollectionViewModel`) belong to the Activity, and a
   retained flow's key names everything it depends on, so a returning screen draws from memory without a new
   query. [0201](../adr/0201-retained-destination-state.md)
@@ -81,13 +79,13 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 ### Incoming deliveries
 
-- One pending link survives recreation and process death in `IncomingUriWorkflow`'s saved state, and the payload
-  leaves the intent so it is never delivered twice. [0194](../adr/0194-shell-activity-owned-state.md)
+- One pending link, and a sign-in callback beside it, survive recreation and process death in saved state; the payload
+  leaves the intent so it is never delivered twice. A sign-in exchange outlives the activity. [0194](../adr/0194-shell-activity-owned-state.md)
 - A delivery is recorded at once, in arrival order; what a content-address one is gets looked up off the main thread and
   only fills in the pending value it was asked for.
   [0243](../adr/0243-custom-site-links-carry-only-an-address-and-codex-imports-confirm.md)
-- The latest delivery wins across links, Codex files and pictures, and nothing is queued.
-  [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
+- The latest delivery wins across links, Codex files and pictures, nothing is queued, and each withdraws the
+  shell's pending link or file as it arrives; a Pixiv sign-in is not one. [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
 - A shared or grabbed picture never reaches saved state or the network: it is read from a content address or its
   own bytes and hashed by the Library's own still decode. [0246](../adr/0246-shared-pictures-stay-on-the-device.md)
 
@@ -95,25 +93,26 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 
 - The home tabs are one pager: `tabTap` decides a bar tap, never from the nearest page, and every cross-tab jump
   uses `HomeNavigation.showTab` or `HomeNavigation.goToTab`. [0190](../adr/0190-home-pager-and-tab-navigation.md)
-- A stored tab route from a retired tab restores to Library (`legacyTabSections`), and an unknown one to Search.
+- An unknown stored tab route restores to Search.
   [0190](../adr/0190-home-pager-and-tab-navigation.md)
 - The bottom bar and rail belong to Home, so the screen area keeps one size on every route and through every
   transition; each screen takes the bottom inset itself (`screenBottomInsets`).
   [0222](../adr/0222-navigation-chrome-belongs-to-home.md)
-- `TheoriaScreenHost` owns the only transition table, the back gesture's included, and every destination but
-  Codex detail and the Viewer is an `opaqueScreen`. [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
+- `TheoriaScreenHost` owns the one transition table and draws every screen's frame. [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
+- The Activity, never the host, owns `AppBackStack`, its ViewModel stores and each entry's saved values. A covered
+  screen stops at once, and an `AppScreen` serial name never changes. Pages of one visit to Sites or Extensions share
+  one data owner, which ends with the visit. [0350](../adr/0350-app-owned-back-stack.md)
 - Every Viewer launch goes through `launchViewer`, a Viewer opened from no card leaves in one frame, and a return
   belongs to the entry that began it; the card return itself is [viewer.md](viewer.md)'s.
   [0220](../adr/0220-screens-leave-as-one-opaque-unit.md)
-- A tab header hides by shifting its content inside `ScrollChromeBox`, so each list's viewport always equals what
+- A tab header, or the Creator page's bar, hides by shifting its content inside `ScrollChromeBox`, so each list's viewport always equals what
   is visible. It stays shown while its tab is not shown, its screen is stopped, touch exploration is on or a
-  header control holds focus. [0218](../adr/0218-tab-headers-hide-on-scroll.md)
+  header control holds focus. [0330](../adr/0330-tab-headers-hide-on-scroll.md)
 
 ### Settings
 
-- `SettingsViewModel` is Activity-retained and holds the current page and sheet; any screen opens Settings through
-  `openSettings`, and Back from the page it opened at returns to that screen. Share and Compare opened from Stats
-  return to Stats. [0156](../adr/0156-settings-owner-and-pages.md)
+- `SettingsViewModel` is Activity-retained and holds what Settings shows, never which page: each page is a screen
+  opened through `openSettings`, and Back returns to whatever opened it. [0156](../adr/0156-settings-owner-and-pages.md)
   [0193](../adr/0193-settings-and-search-entry-points.md) [0212](../adr/0212-settings-and-tag-term-behaviour.md)
 - Library and usage statistics are collected only while a screen shows them.
   [0156](../adr/0156-settings-owner-and-pages.md)
@@ -132,18 +131,18 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 ### Updater
 
 - One `AppUpdater` per process owns discovery: requests are coalesced, cached with their ETag, bounded by one
-  budget, and held after a 403 or 429. [0237](../adr/0237-release-discovery-is-cached-bounded-and-owned-once.md)
+  budget, and held after a 403 or 429. [0333](../adr/0333-release-discovery-is-cached-bounded-and-owned-once.md)
 - The highest version code wins, and Skip or Remind later never fall back to an older release; a response that is
   not a JSON array is an error, never an empty list.
-  [0237](../adr/0237-release-discovery-is-cached-bounded-and-owned-once.md)
+  [0333](../adr/0333-release-discovery-is-cached-bounded-and-owned-once.md)
 - `UpdateTargetOwner` holds the only claim: download, cancel and install take effect in one compare-and-set before
   they return, and every store write goes through `UpdateTargetOwner.commit`.
   [0204](../adr/0204-update-feed-and-download-rules.md)
 - Every handoff validates the exact file again and stores the changelog and pending target before the installer
   launches. A launched file is kept while the process lives; all other cleanup derives from the target
   (`UpdateTargetOwner.tidy`). [0204](../adr/0204-update-feed-and-download-rules.md)
-- The updater shows one dialog at a time, and a visit that arrived through a link or notification never gets
-  the automatic prompt. [0236](../adr/0236-app-entry-never-waits-on-the-updater.md)
+- The updater shows one dialog at a time, and a visit that arrived through a link, shared picture or notification
+  never gets the automatic prompt. [0332](../adr/0332-app-entry-never-waits-on-the-updater.md)
 
 ### App lock
 
@@ -154,7 +153,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - The lock choice lives outside the settings store, so a backup restore never switches it, and while it is on,
   notifications name no post, series, chapter or episode. [0187](../adr/0187-app-lock.md)
 - A notification that hands content to another app, such as sharing a saved clip, asks for the device owner first
-  while the lock is on. [0187](../adr/0187-app-lock.md)
+  while the lock is on. The system's download notice cannot ask, so downloads, old ones too, show only progress; copies, bar the share sheet's own, stay out of previews. [0187](../adr/0187-app-lock.md)
 
 ### Tests, benchmarks and docs
 
@@ -191,7 +190,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 ## Saved data
 
 - The last home tab, through `HomeTabStore` (stored by [persistence.md](persistence.md)'s restore repository).
-- Saved instance state: compact route inputs (`AppRouteSavedStateKeys`), the pending incoming link and the
+- Saved instance state: compact route inputs (`AppRouteSavedStateKeys`), the pending link, sign-in callback and
   installed version a visit already checked (`KEY_CHECKED_VERSION`); never pictures, posts or players.
 - The updater's state file (`UpdateStateStore`): the cached release list and ETag, check deadlines, the pending
   target, post-install notes and Skip or Remind later; one APK file per release and staging files per job.
@@ -203,9 +202,9 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - Home tab gestures, bar sizing and the Codex open transition: [0190](../adr/0190-home-pager-and-tab-navigation.md)
 - Library sections, shell overlays, usage categories and links opened in the browser:
   [0195](../adr/0195-shell-overlays-and-library-surfaces.md)
-- Settings navigation, the Series and Check for updates rows, and post tag chips:
-  [0212](../adr/0212-settings-and-tag-term-behaviour.md) [0193](../adr/0193-settings-and-search-entry-points.md)
-- The Extensions row under Sources and its alerts: [0221](../adr/0221-series-settings-entry.md)
+- Settings navigation, the Series, Extensions and Check for updates rows and their alerts, and post tag chips:
+  [0212](../adr/0212-settings-and-tag-term-behaviour.md) [0193](../adr/0193-settings-and-search-entry-points.md) [0221](../adr/0221-series-settings-entry.md)
+- Imports kept out of app-logic, core-domain and core-data: [0340](../adr/0340-platform-free-modules.md)
 - Compose test fixtures that step background work: [0099](../adr/0099-ui-test-fixtures.md)
 
 ## Code map
@@ -213,15 +212,16 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - `app/src/main/java/com/theoriacodex/app/TheoriaApplication.kt`, `MainActivity.kt`, `AppJob.kt`:
   `TheoriaApplication`, `MainActivity`, `IncomingDeliveries`, `AppJob`
 - `app/src/main/java/com/theoriacodex/app/di/`: `DefaultTheoriaAppContainer`,
-  `DefaultTheoriaAppContainer.awaitDurableStores`, `HomeTabStore`, `HomeTabStore.restore`, `legacyTabSections`,
+  `DefaultTheoriaAppContainer.awaitDurableStores`, `HomeTabStore`, `HomeTabStore.restore`,
   `StartupFeedPrefetch`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAppGraph.kt`, `TheoriaApp.kt`: `TheoriaApp`,
   `TheoriaAppContent`, `UndoSlotOwner`, `TheoriaNavigationSurface`, `ShellDialogs`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`, `TheoriaShellEffects.kt`, `SearchScope.kt`:
-  `TheoriaShell`, `TheoriaShell.awaitNavGraph`, `rememberTheoriaShell`, `ShellOwners`, `RouteOwners`, `SearchScope`,
+  `TheoriaShell`, `rememberTheoriaShell`, `ShellOwners`, `RouteOwners`, `SearchScope`,
   `HomeNavigation.showTab`, `HomeNavigation.goToTab`, `ShellStartupEffects`, `ShellIncomingUriEffects`
-- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`, `TheoriaNavDestinations.kt`: `TheoriaScreenHost`,
-  `opaqueScreen`, `tabTap`, `theoriaDestinations`
+- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`, `NavigationMoves.kt`, `TheoriaNavDestinations.kt`:
+  `TheoriaScreenHost`, `ScreenFrame`, `tabTap`, `closeViewers`, `TheoriaScreen`
+- `app/src/main/java/com/theoriacodex/app/ui/backstack/`: `AppBackStack`, `AppScreen`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaAdaptiveScaffold.kt`, `TheoriaHomeDestinations.kt`,
   `TheoriaViewerLaunch.kt`: `TheoriaNavigationChrome`, `screenBottomInsets`, `HomePager`, `launchViewer`
 - `ui-kit/src/main/kotlin/com/theoriacodex/app/ui/LaunchContent.kt`: `ReportsLaunchContent`, `ReportLaunchContent`
@@ -244,7 +244,7 @@ benchmark and Detekt tooling. What the screens show is their own subsystem's: [f
 - `app/src/fixtures/java/com/theoriacodex/app/fixtures/`,
   `app/src/benchmarkRelease/java/com/theoriacodex/app/benchmark/`: `JourneyAppContainer`, `BenchmarkFixtureActivity`
 - `macrobenchmark/src/main/java/com/theoriacodex/macrobenchmark/`: `requireChangingMedia`
-- `baseline-profile/src/main/java/com/theoriacodex/baselineprofile/`: `BaselineProfileGenerator`
+- `baseline-profile/src/main/java/com/theoriacodex/baselineprofile/`, `benchmark-journeys/`: `BaselineProfileGenerator`, `seriesReaderAndDeck`
 - `detekt-rules/src/main/kotlin/com/theoriacodex/detekt/`: `TheoriaRuleSetProvider`
 - `scripts/device_test_skips.py`: `INTENDED_SKIPS`, `API_SKIPS`
 - `scripts/check_subsystems.py`: `HEADINGS`, `MAX_LINES`

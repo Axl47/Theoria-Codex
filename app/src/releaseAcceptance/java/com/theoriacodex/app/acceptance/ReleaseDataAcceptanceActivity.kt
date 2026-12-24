@@ -51,7 +51,9 @@ import com.theoriacodex.domain.model.VideoVariant
 import com.theoriacodex.domain.source.SiteCredentials
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -67,6 +69,7 @@ class ReleaseDataAcceptanceActivity : ComponentActivity() {
             verifyCredentials(applicationContext, token, phase)
             verifyRoomPayloads(applicationContext, "release-contract-$token.db", phase)
             verifyRecordFiles(applicationContext, token, phase)
+            withContext(Dispatchers.Main) { verifySavedScreens() }
         }
     }
 }
@@ -95,15 +98,11 @@ private suspend fun verifyData(directory: File, phase: String) {
         writeDataStores(dataStores, shippedDataStores)
         tagsFile.writeText("""{"sources":{"GELBOORU":[{"text":"legacy","type":"trending","count":9}]}}""")
         val tags = FileBackedTagSuggestionStore(tagsFile)
-        try {
-            tags.awaitLoaded()
-            val legacyTags = tags.get(SourceKey.GELBOORU, 10)
-            check(legacyTags.any { it.text == "legacy" }) { "tag store lacked legacy: $legacyTags" }
-            tags.put(SourceKey.GELBOORU, listOf(TagSuggestion("fresh", "seen", 10)))
-            tags.flush()
-        } finally {
-            tags.close()
-        }
+        tags.awaitLoaded()
+        val legacyTags = tags.get(SourceKey.GELBOORU, 10)
+        check(legacyTags.any { it.text == "legacy" }) { "tag store lacked legacy: $legacyTags" }
+        tags.put(SourceKey.GELBOORU, listOf(TagSuggestion("fresh", "seen", 10)))
+        tags.flush()
     } else {
         verifyUpdateState(updateFile, legacyUpdateFile)
         verifyBackups(File(directory, "backup"), videoPostFixture())
@@ -119,15 +118,11 @@ private suspend fun verifyData(directory: File, phase: String) {
         verifyOfflineCopy(File(directory, "offline"))
         verifyDataStores(dataStores, shippedDataStores)
         val tags = FileBackedTagSuggestionStore(tagsFile)
-        try {
-            tags.awaitLoaded()
-            val freshTags = tags.get(SourceKey.GELBOORU, 10)
-            check(freshTags.any { it.text == "fresh" }) { "tag store lacked fresh: $freshTags" }
-            val tagsJson = tagsFile.readText()
-            check(Json.parseToJsonElement(tagsJson).jsonObject.getValue("sources").jsonObject.containsKey("GELBOORU")) { "tags file lacked GELBOORU source: $tagsJson" }
-        } finally {
-            tags.close()
-        }
+        tags.awaitLoaded()
+        val freshTags = tags.get(SourceKey.GELBOORU, 10)
+        check(freshTags.any { it.text == "fresh" }) { "tag store lacked fresh: $freshTags" }
+        val tagsJson = tagsFile.readText()
+        check(Json.parseToJsonElement(tagsJson).jsonObject.getValue("sources").jsonObject.containsKey("GELBOORU")) { "tags file lacked GELBOORU source: $tagsJson" }
         check(directory.deleteRecursively()) { "could not delete ${directory.path}" }
     }
 }
@@ -311,7 +306,6 @@ private val unifiedQuery = Query(
     excludeTerms = listOf(SearchTerm("<c>")),
     sort = SortMode.NEWEST,
     dateRange = null,
-    minScore = null,
 )
 
 private val acceptanceQuery = Query(
@@ -320,7 +314,6 @@ private val acceptanceQuery = Query(
     excludeTerms = listOf(SearchTerm("c")),
     sort = SortMode.NEWEST,
     dateRange = DateRange.Between(1L, 2L),
-    minScore = 3,
 )
 
 private val UPDATE_STATE_KEYS = setOf(
@@ -335,7 +328,7 @@ private val CHANGELOG_KEYS = setOf(
 
 private val QUERY_KEYS = setOf(
     "schemaVersion", "modeType", "modeSource", "includeTags", "excludeTags", "sort", "dateFromEpochMs", "dateToEpochMs",
-    "minScore", "includeTerms", "excludeTerms", "includeTermGroups",
+    "includeTerms", "excludeTerms", "includeTermGroups",
 )
 
 private fun verifyVideoPost(json: String) {

@@ -40,7 +40,9 @@ data class StoredSeriesEntry(
     val lastReadAtEpochMs: Long? = null,
     val pageFraction: PageFraction? = null,
 ) {
-    val hasProgress: Boolean get() = read || position > 0
+    val moved: Boolean get() = sourceOrder == SERIES_ENTRY_MOVED_ORDER
+
+    val hasProgress: Boolean get() = !moved && (read || position > 0)
 
     val pageOffset: Float? get() = pageFraction?.takeIf { it.page == position && position > 0 }?.fraction
 }
@@ -134,6 +136,8 @@ interface SeriesRepository {
     suspend fun setFollowed(id: SeriesId, followed: Boolean)
 
     suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode)
+
+    suspend fun setPageLayout(id: SeriesId, layout: PageLayout)
 
     suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean)
 

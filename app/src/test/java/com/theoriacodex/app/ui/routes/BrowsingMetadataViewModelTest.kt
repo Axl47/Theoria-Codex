@@ -74,7 +74,7 @@ class BrowsingMetadataViewModelTest {
             authorName = null, createdAtEpochMs = null)
         recentStore.recordWatchedPost(post, ViewerStreamSource.SEARCH, null)
         likes.toggleLike(profile, post.id, listOf("cat"))
-        settings.setCacheFullImageOnSave(true)
+        settings.updateSettings { it.copy(cache = it.cache.copy(cacheFullImageOnSave = true)) }
         runCurrent()
         assertEquals(1, likedSubscriptions)
         assertEquals(2, watchedPayloadSubscriptions)

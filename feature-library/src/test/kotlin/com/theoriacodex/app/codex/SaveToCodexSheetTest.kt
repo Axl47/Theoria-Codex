@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.theoriacodex.data.repository.CodexLibrarySort
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecommendationProfile
 import com.theoriacodex.domain.model.Codex
 import org.junit.Assert.assertEquals
@@ -28,7 +29,7 @@ class SaveToCodexSheetTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun `already saved indicators follow profile and membership changes`() {
-        val likes = likesCodexIdForProfile("main")
+        val likes = ProfileLibraryIds.likes("main")
         val containing = mutableStateOf(setOf("a", likes))
         compose.setContent {
             MaterialTheme {
@@ -105,8 +106,8 @@ class SaveToCodexSheetTest {
                     profiles = listOf(RecommendationProfile(main, "Main"), RecommendationProfile(other, "Alt")),
                     initialProfileId = main,
                     codicesByProfile = mapOf(
-                        main to listOf(Codex(likesCodexIdForProfile(main), "Likes", 0), Codex("a", "Landscapes", 0)),
-                        other to listOf(Codex(likesCodexIdForProfile(other), "Likes (Alt)", 0)),
+                        main to listOf(Codex(ProfileLibraryIds.likes(main), "Likes", 0), Codex("a", "Landscapes", 0)),
+                        other to listOf(Codex(ProfileLibraryIds.likes(other), "Likes (Alt)", 0)),
                     ),
                     codexItemCounts = emptyMap(), codexCoverCandidates = emptyMap(), onCreateCodex = { _, _ -> },
                     onSelectCodex = { selected = it }, onDismiss = {},

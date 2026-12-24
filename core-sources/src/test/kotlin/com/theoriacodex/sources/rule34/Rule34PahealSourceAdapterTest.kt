@@ -194,6 +194,16 @@ class Rule34PahealSourceAdapterTest {
     }
 
     @Test
+    fun `trending tags are ordered by one page of posts and carry no post count (ADR 0141)`() = runTest {
+        val page = """<div class="shm-thumb thumb" data-tags="solo miku"></div><div class="shm-thumb thumb" data-tags="miku"></div>"""
+        val httpClient = FakeHttpClient().apply { nextGetResponse = SourceHttpResponse(statusCode = 200, body = page) }
+
+        val tags = Rule34PahealSourceAdapter(httpClient = httpClient).trendingTags(limit = 2)
+
+        assertEquals(listOf("miku" to null, "solo" to null), tags.map { it.text to it.count })
+    }
+
+    @Test
     fun `trending cancellation is not degraded to an empty list`() = runTest {
         val expected = CancellationException("source changed")
         val adapter = Rule34PahealSourceAdapter(
@@ -229,7 +239,6 @@ class Rule34PahealSourceAdapterTest {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 }

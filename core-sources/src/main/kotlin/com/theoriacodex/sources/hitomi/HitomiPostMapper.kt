@@ -26,7 +26,8 @@ internal class HitomiPostMapper(
             val candidates = resolvedCandidates[file].orEmpty()
             val animated = metadata.isAnimated(file)
             val fullSize = imageRef(file, candidates, animated, preview = true)
-            if (animated) fullSize else fullSize.thumbnailFirst(thumbnailUrls(file, candidates, HitomiThumbnail.CARD))
+            val thumbnails = thumbnailUrls(file, candidates, HitomiThumbnail.CARD)
+            if (animated) fullSize.copy(thumbnailUrl = thumbnails.firstOrNull()) else fullSize.thumbnailFirst(thumbnails)
         } ?: EMPTY_IMAGE_REF
         val media = mediaRefs(metadata, sparse, resolvedCandidates)
         val creatorProfiles = metadata.creators
@@ -79,6 +80,8 @@ internal class HitomiPostMapper(
             imageRef(file, fileCandidates, animated, preview = false).copy(
                 thumbnailUrl = thumbnailUrls(file, fileCandidates, HitomiThumbnail.PAGE).firstOrNull()
                     .takeUnless { animated },
+                width = file.width?.takeIf { file.height != null },
+                height = file.height?.takeIf { file.width != null },
             )
         }
     }
@@ -90,6 +93,12 @@ internal class HitomiPostMapper(
     ): List<String> {
         val primaryShard = candidates.firstOrNull { !it.isAlternateShard }?.shard ?: return emptyList()
         return hitomiThumbnailUrls(file.hash, primaryShard, rendition)
+    }
+
+    private fun refreshedThumbnail(old: String, hash: String, candidates: List<HitomiMediaCandidate>): String {
+        val rendition = HitomiThumbnail.entries.firstOrNull { "/${it.directory}/" in old } ?: return old
+        val primaryShard = candidates.firstOrNull { !it.isAlternateShard }?.shard ?: return old
+        return hitomiThumbnailUrls(hash, primaryShard, rendition).firstOrNull() ?: old
     }
 
     private fun ImageRef.thumbnailFirst(thumbnails: List<String>): ImageRef {
@@ -208,6 +217,7 @@ internal class HitomiPostMapper(
                 url = refCandidates.first().url,
                 mime = refCandidates.first().mime,
                 fallbackUrls = refCandidates.map(HitomiMediaCandidate::url).distinct(),
+                thumbnailUrl = ref.thumbnailUrl?.let { old -> refreshedThumbnail(old, identity.hash, refreshedCandidates) },
             ).thumbnailFirst(thumbnails)
         }
 

@@ -196,17 +196,17 @@ class SpoolStateTest {
         var unknown = SpoolState.start(policy)
         val open = unknown.claimed(1).also { unknown = it.first }.second
         unknown = unknown.head(open.id, ranged.copy(length = null)).written(open, 700)
-        assertEquals(SpoolOutcome.Complete, unknown.endOfStream(open.id).outcome)
-        assertEquals(700L, unknown.endOfStream(open.id).totalLength)
+        assertEquals(SpoolOutcome.Complete, unknown.endOfStream(open.id, NOW).outcome)
+        assertEquals(700L, unknown.endOfStream(open.id, NOW).totalLength)
 
         unknown = unknown.release(open.id)
         val shorter = unknown.claimed(1).also { unknown = it.first }.second
-        assertThrows(IllegalStateException::class.java) { unknown.endOfStream(shorter.id) }
+        assertThrows(IllegalStateException::class.java) { unknown.endOfStream(shorter.id, NOW) }
         unknown = unknown.head(shorter.id, ranged.copy(length = null))
         assertEquals(1L, unknown.transferId)
         val (skipped, skip) = unknown.grant(shorter.id, 400)
         assertEquals(SpoolGrant.Skip(400), skip)
-        unknown = skipped.endOfStream(shorter.id)
+        unknown = skipped.endOfStream(shorter.id, NOW)
         assertEquals(SpoolView(2, 0, null, null), unknown.view)
         assertEquals(1, unknown.restarts)
     }
@@ -239,6 +239,45 @@ class SpoolStateTest {
     }
 
     @Test
+    fun `a transport failure is retried at once the first time and after 500 ms then 1 s, an HTTP failure adds no pause, and a 429 after a transport pause still waits its full backoff (ADR 0233)`() {
+        fun pausesAfter(cause: SpoolFailure): List<Long?> {
+            var state = SpoolState.start(policy).attach()
+            return (1..policy.maxFailures).map {
+                val (claimed, claim) = state.claimed(1)
+                val failed = claimed.attemptFailed(claim.id, cause, NOW)
+                state = failed.unpaused()
+                failed.pausedUntil?.let { TimeUnit.NANOSECONDS.toMillis(it - NOW) }
+            }
+        }
+        assertEquals(listOf(null, 500L, 1_000L), pausesAfter(SpoolFailure.Transport(IOException("reset"))))
+        assertEquals(listOf(null, null, null), pausesAfter(SpoolFailure.Http(HTTP_UNAVAILABLE)))
+
+        var state = SpoolState.start(policy).attach()
+        val stream = state.claimed(1).also { state = it.first }.second
+        state = state.head(stream.id, ranged).written(stream, 300)
+        val inFlight = state.claimed(4).also { state = it.first }.second
+        repeat(2) { state = state.claimed(4).let { (claimed, claim) -> claimed.attemptFailed(claim.id, SpoolFailure.Transport(IOException("reset")), NOW) } }
+        assertEquals(policy.retryBackoffMs, state.pausedUntil?.let { TimeUnit.NANOSECONDS.toMillis(it - NOW) })
+        val throttled = state.rangeThrottled(inFlight.id, NOW)
+        assertEquals(policy.backoffMs, throttled.pausedUntil?.let { TimeUnit.NANOSECONDS.toMillis(it - NOW) })
+    }
+
+    @Test
+    fun `claims that fail together, already in flight when the first of them was counted, count as one try, and the next claim's failure counts again (ADR 0233)`() {
+        var state = SpoolState.start(policy).attach()
+        val stream = state.claimed(1).also { state = it.first }.second
+        state = state.head(stream.id, ranged).written(stream, 300)
+        val ranges = List(3) { state.claimed(4).also { state = it.first }.second }
+        val reset = SpoolFailure.Transport(IOException("connection reset"))
+        (ranges + stream).forEach { claim -> state = state.attemptFailed(claim.id, reset, NOW) }
+        assertNull(state.outcome)
+        assertNull("one blip is one try, retried at once", state.pausedUntil)
+
+        state = state.claimed(4).let { (claimed, claim) -> claimed.attemptFailed(claim.id, reset, NOW) }
+        assertEquals(policy.retryBackoffMs, state.pausedUntil?.let { TimeUnit.NANOSECONDS.toMillis(it - NOW) })
+    }
+
+    @Test
     fun `failures count only for a live claim and reset on progress, the transfer fails past the bound with its own cause, and no later failure replaces it (ADR 0232, 0233)`() {
         var state = SpoolState.start(policy).attach()
         val stream = state.claimed(1).also { state = it.first }.second
@@ -246,19 +285,39 @@ class SpoolStateTest {
         val range = state.claimed(4).also { state = it.first }.second
         state = state.fallBack(range.id)
         val stale = SpoolFailure.Http(HTTP_GONE)
-        assertEquals(state, state.attemptFailed(range.id, stale).attemptFailed(stream.id, stale).fail(stream.id, stale))
+        assertEquals(state, state.attemptFailed(range.id, stale, NOW).attemptFailed(stream.id, stale, NOW).fail(stream.id, stale))
 
         val cause = SpoolFailure.Transport(IOException("cut"))
         repeat(policy.maxFailures) { state = state.failedOnce(cause) }
         assertNull(state.outcome)
         val progress = state.claimed(1).also { state = it.first }.second
-        state = state.head(progress.id, ranged).written(progress, 100).attemptFailed(progress.id, cause)
+        state = state.head(progress.id, ranged).written(progress, 100).attemptFailed(progress.id, cause, NOW)
         repeat(policy.maxFailures - 1) { state = state.failedOnce(cause) }
         assertNull(state.outcome)
         state = state.failedOnce(cause)
         assertEquals(SpoolOutcome.Failed, state.outcome)
         assertSame(cause, state.failure)
-        assertSame(cause, state.fail(progress.id, stale).attemptFailed(progress.id, stale).failure)
+        assertSame(cause, state.fail(progress.id, stale).attemptFailed(progress.id, stale, NOW).failure)
+    }
+
+    @Test
+    fun `a response that ends short counts as a failed try unless the requests since the last failure brought the progress bound, so a host that drops after a few new bytes every time fails the entry, and a reopen starts a fresh count (ADR 0232, 0233, 0321)`() {
+        var state = SpoolState.start(policy).attach()
+        val first = state.claimed(1).also { state = it.first }.second
+        state = state.head(first.id, ranged).written(first, policy.progressBytes.toInt()).endOfStream(first.id, NOW)
+        repeat(policy.maxFailures - 1) {
+            val claim = state.claimed(1).also { state = it.first }.second
+            state = state.written(claim, 1).endOfStream(claim.id, NOW).unpaused()
+        }
+        assertNull(state.outcome)
+        var reopened = state.detach().attach()
+        val afterReopen = reopened.claimed(1).also { reopened = it.first }.second
+        reopened = reopened.written(afterReopen, 1).endOfStream(afterReopen.id, NOW)
+        assertNull("a reopen started from the failures before it", reopened.outcome)
+        val last = state.claimed(1).also { state = it.first }.second
+        state = state.written(last, 1).endOfStream(last.id, NOW)
+        assertEquals(SpoolOutcome.Failed, state.outcome)
+        assertTrue(state.failure is SpoolFailure.Transport)
     }
 
     @Test
@@ -358,8 +417,8 @@ class SpoolStateTest {
                     state.claimNext(4).first,
                     state.fallBack(id),
                     state.head(id, SpoolHead(length = 200, validator = "\"v2\"", acceptsRanges = false)),
-                    state.endOfStream(id),
-                    state.attemptFailed(id, SpoolFailure.Http(HTTP_GONE)),
+                    state.endOfStream(id, NOW),
+                    state.attemptFailed(id, SpoolFailure.Http(HTTP_GONE), NOW),
                 )
             }
             assertNull(state.claimNext(4).second)
@@ -374,7 +433,7 @@ class SpoolStateTest {
         repeat(policy.maxFailures) { tried ->
             val now = NOW + tried
             val claim = state.claimed(1).also { state = it.first }.second
-            state = state.attemptFailed(claim.id, cause, throttledAt = now)
+            state = state.attemptFailed(claim.id, cause, now, throttled = true)
             val until = now + TimeUnit.MILLISECONDS.toNanos(policy.backoffMs)
             assertEquals(until, state.pausedUntil)
             assertNull(state.outcome)
@@ -382,7 +441,7 @@ class SpoolStateTest {
             state = state.resumed(until)
         }
         val last = state.claimed(1).also { state = it.first }.second
-        state = state.attemptFailed(last.id, cause, throttledAt = NOW)
+        state = state.attemptFailed(last.id, cause, NOW, throttled = true)
         assertEquals(SpoolOutcome.Failed, state.outcome)
         assertSame(cause, state.failure)
         assertNull(state.pausedUntil)
@@ -392,7 +451,7 @@ class SpoolStateTest {
     fun `an unavailable whole GET counts as a failed try without pausing new claims (ADR 0232, 0233)`() {
         val started = SpoolState.start(policy).attach()
         val (claimed, claim) = started.claimed(1)
-        val failed = claimed.attemptFailed(claim.id, SpoolFailure.Http(HTTP_UNAVAILABLE))
+        val failed = claimed.attemptFailed(claim.id, SpoolFailure.Http(HTTP_UNAVAILABLE), NOW)
         assertNull(failed.pausedUntil)
         assertNull(failed.outcome)
         assertNotNull(failed.claimNext(1).second)
@@ -408,7 +467,10 @@ class SpoolStateTest {
         assertFalse(entry.compareAndSet(before, late))
     }
 
-    private fun SpoolState.failedOnce(cause: SpoolFailure): SpoolState = claimed(1).let { (state, claim) -> state.attemptFailed(claim.id, cause) }
+    private fun SpoolState.failedOnce(cause: SpoolFailure): SpoolState =
+        claimed(1).let { (state, claim) -> state.attemptFailed(claim.id, cause, NOW) }.unpaused()
+
+    private fun SpoolState.unpaused(): SpoolState = pausedUntil?.let(::resumed) ?: this
 
     private fun SpoolState.claimed(connections: Int): Pair<SpoolState, SpoolClaim> =
         claimNext(connections).let { (state, claim) -> state to checkNotNull(claim) }
@@ -424,7 +486,7 @@ class SpoolStateTest {
         const val HTTP_TOO_MANY_REQUESTS = 429
         const val HTTP_UNAVAILABLE = 503
         const val NOW = 1_000_000_000L
-        val policy = SpoolPolicy(maxBytes = 10_000, firstChunk = 100, maxChunk = 400)
+        val policy = SpoolPolicy(maxBytes = 10_000, firstChunk = 100, maxChunk = 400, progressBytes = 100)
         val ranged = SpoolHead(length = 5_000, validator = "\"v1\"", acceptsRanges = true)
         val sequentialOnly = ranged.copy(acceptsRanges = false)
     }

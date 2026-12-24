@@ -1,28 +1,22 @@
 package com.theoriacodex.app.media
 
 import com.theoriacodex.app.source.presentation
+import com.theoriacodex.app.source.referer
 import com.theoriacodex.app.source.requestHeaders
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.sources.gelbooru.normalizeGelbooruMediaUrl
+import com.theoriacodex.sources.http.HostOutageTracker
 import java.io.File
 
-enum class PostMediaSelectionReason {
-    EXPLICIT_MEDIA,
-    FULL_MEDIA,
-    PREVIEW_MEDIA,
-}
-
 data class PostMediaCandidate(
-    val postId: PostId,
     val source: SourceKey,
     val ref: ImageRef,
     val url: String,
     val kind: PostMediaKind,
     val requestHeaders: Map<String, String>,
-    val reason: PostMediaSelectionReason,
 )
 
 enum class MediaDeliveryActivation {
@@ -37,7 +31,7 @@ data class MediaDeliveryCandidate(
     val location: String,
     val ref: ImageRef,
     val activation: MediaDeliveryActivation,
-    val requestHeaders: Map<String, String>,
+    val previewFallback: Boolean = false,
 )
 
 data class MediaDeliveryPlan(
@@ -61,7 +55,16 @@ data class MediaDeliveryPlan(
     }
 }
 
-fun postPreviewImageCandidate(post: Post): PostMediaCandidate? {
+val Post.stillPreview: ImageRef
+    get() = preview.stillPosterOrNull() ?: preview
+
+fun postStillImageCandidate(post: Post): PostMediaCandidate? {
+    val candidate = previewImageCandidate(post) ?: return null
+    val poster = candidate.ref.stillPosterOrNull() ?: return candidate
+    return post.candidate(poster, requireNotNull(poster.url))
+}
+
+private fun previewImageCandidate(post: Post): PostMediaCandidate? {
     val full = post.full
     if (post.id.source == SourceKey.PIXIV && full != null) {
         full.progressiveUrls.firstOrNull(String::isNotBlank)?.let { mediumUrl ->
@@ -69,22 +72,14 @@ fun postPreviewImageCandidate(post: Post): PostMediaCandidate? {
                 url = mediumUrl,
                 progressiveUrls = full.progressiveUrls.drop(1) + listOfNotNull(full.url),
             )
-            return post.candidate(
-                aspectPreservingPreview,
-                mediumUrl,
-                PostMediaSelectionReason.FULL_MEDIA,
-            )
+            return post.candidate(aspectPreservingPreview, mediumUrl)
         }
     }
-    return buildList {
-        add(post.preview to PostMediaSelectionReason.PREVIEW_MEDIA)
-        post.full?.let { add(it to PostMediaSelectionReason.FULL_MEDIA) }
-        post.media.forEach { add(it to PostMediaSelectionReason.EXPLICIT_MEDIA) }
-    }.firstNotNullOfOrNull { (ref, reason) ->
+    return (listOfNotNull(post.preview, post.full) + post.media).firstNotNullOfOrNull { ref ->
         ref.url
             ?.takeIf(String::isNotBlank)
             ?.takeUnless { mediaKind(ref) == PostMediaKind.VIDEO }
-            ?.let { url -> post.candidate(ref, url, reason) }
+            ?.let { url -> post.candidate(ref, url) }
     }
 }
 
@@ -96,10 +91,10 @@ fun offlineStillFile(offline: Post): File? =
 private val MOTION_KINDS = setOf(PostMediaKind.VIDEO, PostMediaKind.UGOIRA)
 
 fun postPlaybackMediaCandidate(post: Post): PostMediaCandidate? {
-    return post.orderedPlayableRefs().firstNotNullOfOrNull { (ref, reason) ->
+    return post.orderedPlayableRefs().firstNotNullOfOrNull { ref ->
         (ref.localPath?.takeIf(String::isNotBlank) ?: ref.url?.takeIf(String::isNotBlank))
             ?.takeIf { mediaKind(ref) == PostMediaKind.VIDEO }
-            ?.let { url -> post.candidate(ref, url, reason) }
+            ?.let { url -> post.candidate(ref, url) }
     }
 }
 
@@ -116,15 +111,20 @@ fun postMotion(post: Post): PostMotion? {
     return PostMotion.Video(normalizeMediaUrl(post.id.source, location) ?: location, video.requestHeaders)
 }
 
+fun HostOutageTracker.holdsMotion(post: Post): Boolean =
+    isSiteRateLimited(post.id.source.referer()) ||
+        postStillImageCandidate(post)?.let { isRateLimited(it.url) } == true ||
+        (postMotion(post) as? PostMotion.Video)?.let { isRateLimited(it.location) } == true
+
 val Post.fileComesFromDetails: Boolean
-    get() = full == null && (isVideo || (durationMs ?: 0L) > 0L)
+    get() = full?.hasAnyLocation() != true && (isVideo || (durationMs ?: 0L) > 0L)
 
 val Post.awaitsVideoStream: Boolean
     get() = media.isEmpty() && fileComesFromDetails
 
 fun postDownloadMediaCandidate(post: Post): PostMediaCandidate? {
-    return post.orderedPlayableRefs().firstNotNullOfOrNull { (ref, reason) ->
-        ref.url?.takeIf(String::isNotBlank)?.let { url -> post.candidate(ref, url, reason) }
+    return post.orderedPlayableRefs().firstNotNullOfOrNull { ref ->
+        ref.url?.takeIf(String::isNotBlank)?.let { url -> post.candidate(ref, url) }
     }
 }
 
@@ -146,11 +146,18 @@ private fun postOwnMediaItems(post: Post): List<ImageRef> {
 fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     val animatedFull = post.full?.takeIf(::isAnimatedImageMediaRef)
     val hasLocalAnimation = !animatedFull?.localPath.isNullOrBlank()
-    val preferred = if (hasLocalAnimation) animatedFull else postPreviewImageCandidate(post)?.ref
-    val primaryAlreadyAnimated = preferred != null && isAnimatedImageMediaRef(preferred)
-    val animationUpgrade = animatedFull?.takeUnless { hasLocalAnimation || primaryAlreadyAnimated || it.url.isNullOrBlank() }
+    val chosen = if (hasLocalAnimation) animatedFull else previewImageCandidate(post)?.ref
+    val stillPoster = chosen?.stillPosterOrNull()
+    val preferred = stillPoster ?: chosen
+    val showsAnimation = chosen != null && isAnimatedImageMediaRef(chosen)
+    val animationUpgrade = if (stillPoster != null) {
+        chosen
+    } else {
+        animatedFull?.takeUnless { hasLocalAnimation || showsAnimation || it.url.isNullOrBlank() }
+    }
     val refs = buildList {
         preferred?.let(::add)
+        chosen?.let(::add)
         add(post.preview)
         post.full?.let(::add)
         post.media.firstOrNull()?.let(::add)
@@ -158,7 +165,7 @@ fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
     return mediaDeliveryPlan(
         post = post,
         refs = refs,
-        qualityUpgradeRefs = if (post.id.source.presentation().cardsStayOnPreview || primaryAlreadyAnimated) {
+        qualityUpgradeRefs = if (post.id.source.presentation().cardsStayOnPreview || showsAnimation) {
             emptySet()
         } else {
             refs.filterTo(linkedSetOf()) { ref -> ref != post.preview || ref == preferred }
@@ -171,6 +178,12 @@ fun previewMediaDeliveryPlan(post: Post): MediaDeliveryPlan {
 }
 
 internal const val FEED_SMALL_ORIGINAL_MAX_EDGE_PX = 1_280
+
+private fun ImageRef.stillPosterOrNull(): ImageRef? {
+    if (!isAnimatedImageMediaRef(this) || !localPath.isNullOrBlank() || url.isNullOrBlank()) return null
+    val poster = thumbnailUrl?.takeIf { it.isNotBlank() && it != url } ?: return null
+    return ImageRef(url = poster, localPath = null, mime = null)
+}
 
 private fun Post.hasSmallOriginal(): Boolean {
     val longEdge = maxOf(width ?: return false, height ?: return false)
@@ -194,6 +207,7 @@ fun viewerMediaDeliveryPlan(post: Post, media: ImageRef): MediaDeliveryPlan {
         refs = listOf(media) + samePageFallbacks,
         qualityUpgradeRefs = setOf(media),
         preferredUrlFirst = null,
+        previewFallbackRef = post.preview.takeIf { it != media },
     )
 }
 
@@ -205,6 +219,7 @@ private fun mediaDeliveryPlan(
     animationUpgradeRef: ImageRef? = null,
     nonUpgradeLocations: Set<String> = emptySet(),
     upgradesToSmallOriginal: Boolean = false,
+    previewFallbackRef: ImageRef? = null,
 ): MediaDeliveryPlan {
     val seen = linkedSetOf<String>()
     val candidates = buildList {
@@ -234,7 +249,7 @@ private fun mediaDeliveryPlan(
                         location = location,
                         ref = normalizedRef,
                         activation = activation,
-                        requestHeaders = post.id.source.requestHeaders(),
+                        previewFallback = ref == previewFallbackRef,
                     )
                 )
             }
@@ -299,26 +314,16 @@ private fun normalizedMediaRef(post: Post, ref: ImageRef): ImageRef {
     )
 }
 
-private fun Post.orderedPlayableRefs(): List<Pair<ImageRef, PostMediaSelectionReason>> = buildList {
-    media.forEach { add(it to PostMediaSelectionReason.EXPLICIT_MEDIA) }
-    full?.let { add(it to PostMediaSelectionReason.FULL_MEDIA) }
-    add(preview to PostMediaSelectionReason.PREVIEW_MEDIA)
-}
+private fun Post.orderedPlayableRefs(): List<ImageRef> = media + listOfNotNull(full, preview)
 
-private fun Post.candidate(
-    ref: ImageRef,
-    url: String,
-    reason: PostMediaSelectionReason,
-): PostMediaCandidate {
+private fun Post.candidate(ref: ImageRef, url: String): PostMediaCandidate {
     val normalizedRef = normalizedMediaRef(this, ref)
     return PostMediaCandidate(
-        postId = id,
         source = id.source,
         ref = normalizedRef,
         url = normalizeMediaUrl(id.source, url) ?: url,
         kind = mediaKind(normalizedRef),
         requestHeaders = id.source.requestHeaders(),
-        reason = reason,
     )
 }
 

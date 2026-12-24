@@ -13,8 +13,8 @@ notification or anything else that is not a feed card has no card: the wait alwa
 over the screen underneath while the media slid down on its own, and a vertical gallery, which did not follow the
 return at all, stayed on screen until the hold ended and then vanished.
 
-navigation-compose drives the system back gesture with its own `predictivePopEnterTransition` and
-`predictivePopExitTransition`, not with the pop transitions. Without them the gesture faded the destination in
+The navigation library drives the system back gesture with its own predictive pop transitions, not with the pop
+transitions. Without them the gesture faded the destination in
 behind the leaving screen, and screens that draw no background of their own, such as the series page, showed their
 text over it.
 
@@ -32,6 +32,9 @@ Viewer therefore never lends its card to the next launch, whatever screen that l
 only while an origin is recorded, and `ViewerReturnLifetime` holds the Viewer's exit only while a return is running.
 A Viewer opened from no card therefore leaves in one frame, the same way it opens.
 
+`ViewerReturnTransition` belongs to the Activity (`ViewerSessionRetentionViewModel`), so an app lock, which removes the
+shell, does not lose the cards open Viewers came from.
+
 The origin belongs to the root Viewer's back stack entry, not to its composition: `ViewerReturnOriginLifetime`, which
 only a root Viewer composes, adopts the pending origin under the entry's id when the entry was created in an
 entry-scoped ViewModel and releases it when the entry leaves the back stack, which navigation does only after the
@@ -41,7 +44,9 @@ under a second root Viewer (Feed, Viewer, creator profile, Viewer) closes into i
 the second one's hold, and a tap that opened nothing never hides an older Viewer's card. A Viewer covered by a full screen, such as a creator profile or a
 series page, or by a trail fork, therefore still closes into its card when the user comes back to it, and a covered
 Viewer removed from the back stack without being shown again lets its card go. An opening cut short, as when a full
-screen covers the Viewer at once, still ends, but only for the origin it opened from (`finishOpening`).
+screen covers the Viewer at once, still ends, but only for the origin it opened from (`finishOpening`), and a
+Viewer rebuilt meanwhile still finishes it. Only the Viewer that adopted the origin plays it (`openingFor`), so a tap that
+opened nothing cannot move another Viewer.
 
 A return belongs to the entry that began it. `begin` records that entry in `ViewerReturnTransition.returningEntryId`, and
 everything on the Viewer's side asks `requestFor` with its own entry id (`LocalViewerEntryId`, provided around the Viewer
@@ -68,16 +73,15 @@ of whatever it is applied to, which for a scrolling list is a seam between pages
 the card would show the wrong picture.
 
 `TheoriaScreenHost` owns the only transition table, the Viewer's included, and passes the pop transitions as the
-predictive ones too, because navigation-compose never asks a `composable` for its gesture transitions. The back
-arrow, the back gesture and in-app pops therefore animate the same way. Every destination except two is declared
-with `opaqueScreen`, which puts the theme background under the screen, with the constraints the NavHost gave it, so
-it can never be seen through while it moves. The Codex detail draws its own background inside its morph, and the
+predictive ones too. The back arrow, the back gesture and in-app pops therefore animate the same way. The host draws
+each screen inside `ScreenFrame`, which puts the theme background under every screen except two, with the constraints
+the host gave it, so it can never be seen through while it moves. The Codex detail draws its own background inside its morph, and the
 Viewer is excluded because its return fades its backdrop over the screen beneath.
 
 ## Consequences
 
 A close from a series chapter or episode has no animation, matching its entry. Giving it one would need a matching
-entry and a whole-Viewer exit, never the card return. A new full-screen destination should use `opaqueScreen`;
+entry and a whole-Viewer exit, never the card return. A new screen gets the opaque frame from the host;
 one that must show what is beneath it would need its own transitions that never overlap another screen.
 
 ## Applies to
@@ -86,7 +90,8 @@ one that must show what is beneath it would need its own transitions that never 
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaViewerLaunch.kt`: `launchViewer`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransition.kt`: `ViewerReturnLifetime`, `LocalViewerEntryId`, `rememberViewerReturnProgress`, `viewerReturnMedia`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGallery.kt`: `ViewerVerticalGallery`
-- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `TheoriaScreenHost`, `opaqueScreen`
+- `app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt`: `TheoriaScreenHost`, `ScreenFrame`
+- `app/src/main/java/com/theoriacodex/app/appshell/ViewerSessionRetentionViewModel.kt`: `ViewerSessionRetentionViewModel.viewerReturn`
 - `app/src/main/java/com/theoriacodex/app/ui/TheoriaShell.kt`: `TheoriaShell.viewerReturn`
 - `feature-library/src/main/kotlin/com/theoriacodex/app/codex/CodexDetailScreen.kt`: `CodexSelectablePostCard`
 - `feature-viewer/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransition.kt`: `ViewerReturnOriginLifetime`
@@ -94,7 +99,7 @@ one that must show what is beneath it would need its own transitions that never 
 - `app/src/main/java/com/theoriacodex/app/ui/routes/ViewerRoute.kt`: `RetainViewerPosts`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/viewer/ViewerReturnContract.kt`: `ViewerReturnCard`
 - `feed-kit/src/main/kotlin/com/theoriacodex/app/triage/TriageDeckArea.kt`: `TriageCards`
-- `app/src/main/java/com/theoriacodex/app/ui/TheoriaNavDestinations.kt`: `theoriaDestinations`
+- `app/src/main/java/com/theoriacodex/app/ui/TheoriaNavDestinations.kt`: `TheoriaScreen`
 
 ## Guarded by
 
@@ -102,6 +107,8 @@ one that must show what is beneath it would need its own transitions that never 
 - `app/src/test/java/com/theoriacodex/app/ui/ScreenExitFramesTest.kt`: `leaving a screen with the back gesture never blends it with the screen underneath (ADR 0220)`
 - `app/src/test/java/com/theoriacodex/app/ui/ScreenExitFramesTest.kt`: `a back gesture out of the Viewer leaves it in place instead of sliding it like a screen (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `a Viewer opened without a card leaves in one frame when it closes (ADR 0220)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `only the Viewer a tapped card opened plays its opening (ADR 0220)`
+- `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `an opening another composition already ended still reaches fullscreen (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `a card origin belongs only to the launch of the card that was tapped (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerVerticalGalleryTest.kt`: `a vertical gallery closing into its card is gone once the backdrop is (ADR 0220)`
 - `app/src/test/java/com/theoriacodex/app/ui/ViewerReturnOriginLifetimeTest.kt`: `a Viewer covered by a full screen still closes into its card (ADR 0220)`
@@ -119,6 +126,6 @@ one that must show what is beneath it would need its own transitions that never 
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `a Viewer that leaves releases only the posts it retained (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `an older Viewer's opening never ends a newer Viewer's (ADR 0220)`
 - `feature-viewer/src/test/kotlin/com/theoriacodex/app/viewer/ViewerReturnTransitionTest.kt`: `a tap outside any return grid records no card to close into (ADR 0220)`
-- `scripts/tests/test_screen_exit_rules.py`: `test_reports_a_full_screen_declared_without_opaque_screen_adr_0220`, `test_reports_a_viewer_launch_that_skips_launch_viewer_adr_0220`
+- `scripts/tests/test_screen_exit_rules.py`: `test_reports_a_viewer_launch_that_skips_launch_viewer_adr_0220`
 - Left to prose: that `ViewerRoute` releases its retained posts when it leaves composition; no host test composes the route under a covering screen.
 - Left to prose: that a Codex in edit mode records no origin; no host test composes the Codex detail grid, and the launch binding above still clears such an origin for any launch of another post.

@@ -392,14 +392,10 @@ class EarlyVideoHeadsTest {
         infrastructure.prefetchFirstScreen(listOf(clip), maxBytes = 256 * 1024L)
         until { server.requests.size >= 2 }
 
-        val elapsedMs = System.nanoTime().let { started ->
-            val bytes = readThroughCache(clip, boundedLocks = true, length = 256 * 1024L)
-            assertEquals(256 * 1024, bytes.size)
-            assertTrue(bytes.contentEquals(movie.copyOf(256 * 1024)))
-            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
-        }
+        val bytes = readThroughCache(clip, boundedLocks = true, length = 256 * 1024L)
 
-        assertTrue("Expected cache read without waiting for stalled tail, took ${elapsedMs}ms", elapsedMs < 1_000L)
+        assertEquals("the read outlasted the stalled tail", 0, server.stallsEnded.get())
+        assertTrue(bytes.contentEquals(movie.copyOf(256 * 1024)))
     }
 
     private fun readFullyThroughCache(request: VideoPlaybackRequest, boundedLocks: Boolean): ByteArray =

@@ -183,42 +183,33 @@ class StatsScreenTest {
 
     @Test
     fun `a recap opens over Stats, offers sharing its year and Back returns to Stats`() {
-        val actions = mutableListOf<SettingsAction>()
+        val shared = mutableListOf<Int?>()
         val summary = WrappedSlide.Summary(2026, "Main", emptyList(), 1, 0, 0L, 0L, 0, 0, null, emptyList(), null, null)
         val wrapped = StatsWrappedEntry(
             WrappedStatsEntryState(listOf(2026), profileId = "p"), loadRecap = { WrappedRecap("p", "Main", it, listOf(summary)) },
         )
-        var open by mutableStateOf<OpenWrappedRecap?>(null)
         var dispatcher: OnBackPressedDispatcher? = null
         compose.setContent {
             dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             MaterialTheme {
-                StatsScreen(StatisticsSummary(profileId = "p"), {}, {}, wrapped, openWrapped = open, today = LocalDate.of(2026, 12, 5), onAction = {
-                    actions += it
-                    if (it is SettingsAction.SetOpenWrapped) open = it.recap?.let(::OpenWrappedRecap)
-                })
+                StatsScreen(StatisticsSummary(profileId = "p"), {}, {}, wrapped, today = LocalDate.of(2026, 12, 5), onShare = { shared += it })
             }
         }
 
         compose.onNodeWithText("Your 2026 in Theoria").performClick()
         compose.onNodeWithText("Compare 2026").performScrollTo().performClick()
         compose.onNodeWithText("Share your 2026 file").performClick()
-        assertEquals(
-            SettingsAction.OpenPage(SettingsPage.STATS_SHARE, statsShareYear = 2026, fromStats = true),
-            actions.filterIsInstance<SettingsAction.OpenPage>().single(),
-        )
+        assertEquals(listOf<Int?>(2026), shared)
 
         compose.runOnIdle { checkNotNull(dispatcher).onBackPressed() }
         compose.onNodeWithText("Your 2026 in Theoria").assertExists()
     }
 
     @Test
-    fun `another profile's recap entry and open deck never show`() {
-        val summary = WrappedSlide.Summary(2026, "Alt", emptyList(), 1, 0, 0L, 0L, 0, 0, null, emptyList(), null, null)
-        val stale = OpenWrappedRecap(WrappedRecap("alt", "Alt", 2026, listOf(summary)))
+    fun `another profile's recap entry never shows`() {
         val wrapped = StatsWrappedEntry(WrappedStatsEntryState(listOf(2026), profileId = "alt"))
         compose.setContent {
-            MaterialTheme { StatsScreen(StatisticsSummary(profileId = "main"), {}, {}, wrapped, openWrapped = stale, today = LocalDate.of(2026, 12, 5)) }
+            MaterialTheme { StatsScreen(StatisticsSummary(profileId = "main"), {}, {}, wrapped, today = LocalDate.of(2026, 12, 5)) }
         }
 
         compose.onAllNodesWithText("Searches").onFirst().assertExists()
@@ -346,24 +337,26 @@ class StatsScreenTest {
     }
 
     @Test
-    fun `switching profiles closes the compare year dialog after the deck closes`() {
+    fun `switching profiles closes the deck and its compare year dialog`() {
         val summary = WrappedSlide.Summary(2026, "Main", emptyList(), 1, 0, 0L, 0L, 0, 0, null, emptyList(), null, null)
         var profileId by mutableStateOf("main")
-        var open by mutableStateOf<OpenWrappedRecap?>(OpenWrappedRecap(WrappedRecap("main", "Main", 2026, listOf(summary))))
+        val wrapped = StatsWrappedEntry(
+            WrappedStatsEntryState(listOf(2026), profileId = "main"), loadRecap = { WrappedRecap("main", "Main", it, listOf(summary)) },
+        )
         compose.setContent {
             MaterialTheme {
-                StatsScreen(StatisticsSummary(profileId = profileId), {}, {}, openWrapped = open, today = LocalDate.of(2026, 12, 5))
+                StatsScreen(StatisticsSummary(profileId = profileId), {}, {}, wrapped, today = LocalDate.of(2026, 12, 5))
             }
         }
+        compose.onNodeWithText("Your 2026 in Theoria").performClick()
         compose.onNodeWithText("Compare 2026").performScrollTo().performClick()
         compose.onNodeWithText("Share your 2026 file").assertExists()
 
         profileId = "alt"
-        open = null
+        compose.onNodeWithText("Compare 2026").assertDoesNotExist()
         compose.onNodeWithText("Share your 2026 file").assertDoesNotExist()
 
         profileId = "main"
-        open = OpenWrappedRecap(WrappedRecap("main", "Main", 2026, listOf(summary)))
         compose.onNodeWithText("Share your 2026 file").assertDoesNotExist()
     }
 

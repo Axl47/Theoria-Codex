@@ -31,6 +31,7 @@ import com.theoriacodex.domain.adapter.FacetedSearchSourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceAdapterRegistry
 import com.theoriacodex.domain.adapter.SourceFailureReason
+import com.theoriacodex.domain.adapter.TagKind
 import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.adapter.UnifiedQueryTranslatingSourceAdapter
 import com.theoriacodex.domain.model.ImageRef
@@ -77,6 +78,7 @@ class SearchCoordinator(
     private val uiRestoreRepository: UiRestoreRepository,
     private val recentsRepository: RecentsRepository,
     private val statisticsRepository: StatisticsRepository,
+    private val tagCounts: TagCountCoordinator,
     private val tagSuggestionStore: TagSuggestionStore = NoOpTagSuggestionStore,
     private val firstPageStore: FirstPageStore? = null,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -114,9 +116,6 @@ class SearchCoordinator(
             if (profileId == null || owner == profileId) counts else emptyMap()
         },
     )
-    private val tagCounts = TagCountCoordinator(registry, tagSuggestionStore, ::autocompletePrefixForSource,
-        clock = clock, dispatcher = computationDispatcher)
-    private val searchTermCounts = SearchTermCountCoordinator(registry, clock, computationDispatcher)
     private val resolvedPostsByExecution = linkedMapOf<String, LinkedHashMap<PostId, Post>>()
     private val resolveFailuresByExecution = mutableMapOf<String, MutableMap<PostId, ResolveFailureRecord>>()
     private val queryPreparation = UnifiedQueryPreparation(
@@ -469,11 +468,14 @@ class SearchCoordinator(
     fun tagVideoCount(source: SourceKey, tag: String): Int? =
         tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.getCount(source, it) }
 
+    fun tagNamesSeries(source: SourceKey, tag: String): Boolean? =
+        tag.trim().takeIf(String::isNotBlank)?.let { tagSuggestionStore.kind(source, it) }?.let { it == TagKind.SERIES }
+
     suspend fun fetchTagVideoCounts(source: SourceKey, tags: List<String>): Map<String, Int?> =
-        tagCounts.fetch(source, tags)
+        tagCounts.fetch(source, tags, withKinds = true)
 
     suspend fun fetchSearchTermCounts(source: SourceKey, terms: List<SearchTerm>): Map<SearchTerm, Int?> =
-        searchTermCounts.fetch(source, terms)
+        tagCounts.fetchTerms(source, terms)
 
     suspend fun resolveNhentaiGalleryById(galleryId: String): Post? {
         val id = galleryId.trim().takeIf { it.isNotBlank() && it.all(Char::isDigit) } ?: return null

@@ -1,5 +1,6 @@
 package com.theoriacodex.app.ui
 
+import com.theoriacodex.app.ui.backstack.AppScreen
 import androidx.compose.runtime.withFrameNanos
 import com.theoriacodex.app.ui.routes.codexCollectionOwner
 import com.theoriacodex.app.library.LibrarySection
@@ -42,7 +43,6 @@ import com.theoriacodex.app.settings.SettingsAction
 import com.theoriacodex.app.settings.SettingsEffect
 import com.theoriacodex.app.ui.components.MutationFeedbackHost
 import com.theoriacodex.app.ui.routes.CollectRouteEffects
-import com.theoriacodex.app.ui.routes.PixivAuthorizationCallbackEffect
 import com.theoriacodex.app.viewer.ViewerHostActivity
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -63,13 +63,13 @@ internal fun ShellOwnerHosts(shell: TheoriaShell) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shell.flushPendingWrites() }
     LaunchedEffect(shell.container) { shell.container.observeAppBackground(ProcessLifecycleOwner.get().lifecycle) }
     CodexCommandHost(owners.codexCommands, snackbarHostState) { deletedId ->
-        if (shell.navController.currentBackStackEntry?.arguments?.getString("codexId") == deletedId) {
+        if (shell.backStack.current.screen == AppScreen.CodexDetail(deletedId)) {
             shell.goToLibrary(LibrarySection.Codices)
         }
     }
     CodexImportHost(owners.codexImports, snackbarHostState) { host ->
         shell.container.customSites.requestSetup(host)
-        owners.settings.onAction(SettingsAction.OpenCustomSites)
+        shell.openSites()
     }
 }
 
@@ -88,6 +88,8 @@ internal fun ShellStartupEffects(shell: TheoriaShell) {
         appShellOwner.effects.collect { effect ->
             when (effect) {
                 is AppShellEffect.UpdateFailed -> shell.toast(effect.message)
+                is AppShellEffect.SignInFinished ->
+                    shell.owners.settings.onAction(SettingsAction.PixivCallbackCompleted(effect.errorMessage))
             }
         }
     }
@@ -117,7 +119,7 @@ internal fun ShellIncomingUriEffects(
     val appShellOwner = shell.appShellOwner
     LaunchedEffect(incomingUri) {
         val uri = incomingUri ?: return@LaunchedEffect
-        shell.deliveries.accept(uri.toString(), shell.sources.pixivAuthController.isAuthorizationCallback(uri))
+        shell.deliveries.accept(uri.toString())
         onIncomingUriConsumed(uri)
     }
     val unclassified = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.UNCLASSIFIED }
@@ -125,13 +127,15 @@ internal fun ShellIncomingUriEffects(
         val pending = unclassified ?: return@LaunchedEffect
         appShellOwner.classifyIncomingUri(pending) { isCodexImportUri(appContext, pending.value.toUri()) }
     }
-    val pendingPixivCallback = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.PIXIV_AUTH_CALLBACK }
-    PixivAuthorizationCallbackEffect(
-        pending = pendingPixivCallback,
-        sources = shell.sources,
-        onConsumed = { pending -> appShellOwner.onAction(AppShellAction.ConsumeIncomingUri(pending)) },
-        onCompleted = { failure -> shell.owners.settings.onAction(SettingsAction.PixivCallbackCompleted(failure)) },
-    )
+    LaunchedEffect(appShellOwner) {
+        val sources = shell.sources
+        appShellOwner.completeSignIns(sources.accounts.recoveryState) { callback ->
+            sources.pixivAuthController.completeSignIn(callback.toUri())
+        }
+    }
+    LaunchedEffect(appShellOwner) {
+        appShellOwner.pendingSignIn.collect { shell.owners.settings.onAction(SettingsAction.PixivSignInPending(it != null)) }
+    }
     val pendingCodexImport = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.CODEX_IMPORT }
     LaunchedEffect(pendingCodexImport) {
         pendingCodexImport?.let(shell.deliveries::openFile)
@@ -140,14 +144,13 @@ internal fun ShellIncomingUriEffects(
         val customSites = shell.container.customSites
         customSites.linkAfterSetup.filterNotNull().collect { link ->
             customSites.clearLinkAfterSetup()
-            shell.awaitNavGraph()
             shell.openExternalContent(link.toUri())
         }
     }
     val pendingExternalContent = appShellState.pendingIncomingUri?.takeIf { it.kind == IncomingUriKind.EXTERNAL_CONTENT }
     LaunchedEffect(pendingExternalContent) {
         val pending = pendingExternalContent ?: return@LaunchedEffect
-        shell.deliveries.openLink(pending, awaitReady = { shell.awaitNavGraph() }) { shell.openExternalContent(it.toUri()) }
+        shell.deliveries.openLink(pending) { shell.openExternalContent(it.toUri()) }
     }
     ShellSeriesNotificationEffect(shell)
     ShellInboxRequestEffect(shell)
@@ -158,10 +161,11 @@ internal fun ShellIncomingUriEffects(
 private fun ShellInboxRequestEffect(shell: TheoriaShell) {
     LaunchedEffect(shell) {
         InboxRequests.requested.filter { it }.collect {
+            InboxRequests.requested.value = false
             shell.appShellOwner.onAction(AppShellAction.ExternalEntry)
-            shell.awaitNavGraph()
             shell.data.librarySections.select(LibrarySection.Saved)
             shell.navigation.goToTab(TopLevelDestination.Library)
+            shell.overlays.showInbox = true
         }
     }
 }
@@ -172,24 +176,23 @@ private fun ShellSeriesNotificationEffect(shell: TheoriaShell) {
         SeriesNotificationActivity.opened.filterNotNull().collect { link ->
             SeriesNotificationActivity.opened.value = null
             shell.appShellOwner.onAction(AppShellAction.ExternalEntry)
-            shell.awaitNavGraph()
-            shell.navController.navigate(AppRoute.series(link.series, link.entry))
+            shell.backStack.push(AppScreen.Series(link.series, link.entry))
         }
     }
 }
 
 @Composable
-internal fun ShellUsageEffect(shell: TheoriaShell, currentRoute: String?, statisticsCodexId: String?) {
+internal fun ShellUsageEffect(shell: TheoriaShell, screen: AppScreen) {
     val appUsageTracker = shell.features.appUsageTracker
     val homeTabRoute = shell.navigation.homeTabRoute
     val librarySection by shell.data.librarySections.section.collectAsStateWithLifecycle()
     val viewerSession = shell.routes.viewer.current?.session?.collectAsStateWithLifecycle()?.value
     val activeProfileId = shell.owners.settings.state.collectAsStateWithLifecycle().value.activeProfile.profileId
-    val category = statisticsUsageCategory(currentRoute, homeTabRoute, librarySection, viewerSession)
-    LaunchedEffect(appUsageTracker, activeProfileId, currentRoute, category, statisticsCodexId) {
+    val category = statisticsUsageCategory(screen, homeTabRoute, librarySection, viewerSession)
+    LaunchedEffect(appUsageTracker, activeProfileId, screen, category) {
         appUsageTracker.onCategoryChanged(category)
-        if (currentRoute != AppRoute.Viewer) {
-            val target = statisticsCodexId?.takeIf { currentRoute == AppRoute.CodexDetail }?.let { codexId ->
+        if (screen != AppScreen.Viewer) {
+            val target = (screen as? AppScreen.CodexDetail)?.codexId?.let { codexId ->
                 val name = com.theoriacodex.domain.coroutines.runCatchingPreservingCancellation {
                     shell.data.codexRepository.observeCodex(codexId).first()?.name
                 }.getOrNull()
@@ -217,6 +220,7 @@ internal fun ShellFollowAndSettingsEffects(shell: TheoriaShell) {
     val appContext = shell.appContext
     val owners = shell.owners
     val codexCollection = codexCollectionOwner(shell.data)
+    StatsComparisonEffect(shell)
     CollectRouteEffects(owners.follows.messages) { message -> shell.toast(message) }
     CollectRouteEffects(owners.settings.effects) { effect ->
         when (effect) {
@@ -228,24 +232,24 @@ internal fun ShellFollowAndSettingsEffects(shell: TheoriaShell) {
             ).show()
             SettingsEffect.ShowChangelog -> shell.appShellOwner.openWhatsNew(shell.updates.updater)
             SettingsEffect.ThumbnailCacheCleared -> codexCollection.thumbnailCacheCleared()
-            SettingsEffect.NavigateToSettings -> shell.showSettingsRoute()
+            SettingsEffect.OpenSites -> shell.openSites()
         }
     }
 }
 
 @Composable
-internal fun HomeTabEffects(shell: TheoriaShell, currentRoute: String?) {
+internal fun HomeTabEffects(shell: TheoriaShell, screen: AppScreen) {
     val navigation = shell.navigation
     val pagerState = navigation.pagerState
-    val onHome = currentRoute == AppRoute.Home
+    val onHome = screen == AppScreen.Home
     var homeTabRestoreComplete by remember { mutableStateOf(false) }
     var persistedHomeTabRoute by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(currentRoute) {
+    LaunchedEffect(screen) {
         if (!onHome) return@LaunchedEffect
         pagerState.scrollToRoute(navigation.homeTabRoute)
         homeTabRestoreComplete = true
     }
-    LaunchedEffect(currentRoute, homeTabRestoreComplete, pagerState.currentPage, pagerState.isScrollInProgress) {
+    LaunchedEffect(screen, homeTabRestoreComplete, pagerState.currentPage, pagerState.isScrollInProgress) {
         if (!onHome || !homeTabRestoreComplete || pagerState.isScrollInProgress) return@LaunchedEffect
         val route = TopLevelDestination.entries[pagerState.currentPage.coerceIn(0, TopLevelDestination.entries.lastIndex)].route
         navigation.homeTabRoute = route
@@ -262,7 +266,7 @@ internal suspend fun PagerState.scrollToRoute(route: String) {
 }
 
 @Composable
-internal fun ShellPlatformEffects(shell: TheoriaShell, currentRoute: String?) {
+internal fun ShellPlatformEffects(shell: TheoriaShell, screen: AppScreen) {
     val hostContext = LocalContext.current
     val hostActivity = remember(hostContext) { hostContext.findActivity() }
     val orientationLock by remember(shell) {
@@ -270,7 +274,7 @@ internal fun ShellPlatformEffects(shell: TheoriaShell, currentRoute: String?) {
     }.collectAsStateWithLifecycle(null)
     TheoriaAppPlatformEffects(
         hostActivity = hostActivity,
-        viewerActive = currentRoute == AppRoute.Viewer,
+        viewerActive = screen == AppScreen.Viewer,
         viewerRotation = (hostActivity as? ViewerHostActivity)?.viewerRotation,
         orientationLock = orientationLock,
         orientation = LocalConfiguration.current.orientation,

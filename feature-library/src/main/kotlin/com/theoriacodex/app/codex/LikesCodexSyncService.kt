@@ -7,7 +7,9 @@ import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexLikesTransactions
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
+import com.theoriacodex.data.repository.ProfileLibraryIds
 import com.theoriacodex.data.repository.RecommendationProfile
+import com.theoriacodex.data.repository.hasItsDefaultName
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import java.util.UUID
@@ -59,7 +61,7 @@ class LikesCodexSyncService constructor(
         post: Post,
         trainingTags: List<String>,
     ): LikeToggleOutcome {
-        val systemCodexId = likesCodexIdForProfile(profile.profileId)
+        val systemCodexId = ProfileLibraryIds.likes(profile.profileId)
         val automaticCodexIds = codexRepository.observeCodices().first()
             .asSequence()
             .filter { codex ->
@@ -70,7 +72,7 @@ class LikesCodexSyncService constructor(
         val nowLiked = transactions.toggleLikeAndSyncSystemCodex(
             profileId = profile.profileId,
             systemCodexId = systemCodexId,
-            systemCodexName = likesCodexNameForProfile(profile),
+            systemCodexName = ProfileLibraryIds.likesName(profile.name),
             post = canonicalizePost(post),
             tags = trainingTags,
             eligibleAutomaticCodexIds = automaticCodexIds,
@@ -81,36 +83,20 @@ class LikesCodexSyncService constructor(
     suspend fun clearProfile(profileId: String): ClearedLikesSnapshot? =
         transactions.clearLikesAndLikedMemberships(
             profileId = profileId,
-            systemCodexId = likesCodexIdForProfile(profileId),
+            systemCodexId = ProfileLibraryIds.likes(profileId),
         ).undo
 
     suspend fun restoreClearedLikes(snapshot: ClearedLikesSnapshot) = transactions.restoreClearedLikes(snapshot)
 
     suspend fun ensureProfileCodex(profile: RecommendationProfile): String {
-        return codexRepository.ensureCodex(
-            codexId = likesCodexIdForProfile(profile.profileId),
-            name = likesCodexNameForProfile(profile),
-        ).codexId
+        val codexId = ProfileLibraryIds.likes(profile.profileId)
+        val recorded = codexRepository.observeCodex(codexId).first()?.name?.let(ProfileLibraryIds::profileNameFromLikes)
+        if (profile.hasItsDefaultName() && recorded != null) return codexId
+        return codexRepository.ensureCodex(codexId, ProfileLibraryIds.likesName(profile.name)).codexId
     }
-}
-
-private fun likesCodexNameForProfile(profile: RecommendationProfile): String {
-    return if (profile.name.equals(DEFAULT_PROFILE_NAME, ignoreCase = true)) {
-        LIKES_CODEX_NAME
-    } else {
-        "$LIKES_CODEX_NAME (${profile.name})"
-    }
-}
-
-fun likesCodexIdForProfile(profileId: String): String {
-    return com.theoriacodex.data.repository.ProfileLibraryIds.likes(profileId)
 }
 
 fun profileScopedCodexId(
     profileId: String,
     uniqueId: String = UUID.randomUUID().toString(),
-): String = com.theoriacodex.data.repository.ProfileLibraryIds.codex(profileId, uniqueId)
-
-internal const val LIKES_CODEX_ID_PREFIX = com.theoriacodex.data.repository.ProfileLibraryIds.LIKES_PREFIX
-private const val LIKES_CODEX_NAME = "Likes"
-private const val DEFAULT_PROFILE_NAME = "Main"
+): String = ProfileLibraryIds.codex(profileId, uniqueId)

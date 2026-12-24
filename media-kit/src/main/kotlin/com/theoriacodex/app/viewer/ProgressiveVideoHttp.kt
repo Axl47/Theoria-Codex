@@ -15,9 +15,13 @@ import com.theoriacodex.app.diagnostics.MediaProtocol
 import com.theoriacodex.app.diagnostics.MediaTransport
 import java.io.EOFException
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection.HTTP_OK
 import java.net.HttpURLConnection.HTTP_PARTIAL
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Headers
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.Request
@@ -122,6 +126,28 @@ private class UncacheableWholeResponse : IOException("Untrusted video response f
 internal fun Request.Builder.progressiveHeaders(): Request.Builder =
     header("Icy-MetaData", "1").header("Accept-Encoding", "identity").removeHeader("Range")
 
+private fun Call.awaitResponse(): Response {
+    val answer = CompletableFuture<Response>()
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            answer.completeExceptionally(e)
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            if (!answer.complete(response)) response.close()
+        }
+    })
+    return try {
+        answer.get()
+    } catch (failure: ExecutionException) {
+        throw failure.cause ?: failure
+    } catch (_: InterruptedException) {
+        cancel()
+        if (!answer.completeExceptionally(InterruptedIOException())) answer.whenComplete { late, _ -> late?.close() }
+        throw InterruptedIOException()
+    }
+}
+
 internal class ProgressiveVideoHttp(
     private val client: Call.Factory,
     private val speculative: Boolean = false,
@@ -170,6 +196,7 @@ internal class ProgressiveVideoHttp(
             .progressiveHeaders()
             .tag(HttpTransport::class.java, transport)
             .tag(VideoTransfers.Transfer::class.java, transfer)
+            .standingDownFor(transfer)
             .apply {
                 if (useRange) HttpUtil.buildRangeRequestHeader(spec.position, spec.length)?.let { header("Range", it) }
                 if (transfer?.head != null && spec.key == null) tag(EarlyHeadCallTag::class.java, EarlyHeadCallTag)
@@ -178,7 +205,7 @@ internal class ProgressiveVideoHttp(
         val active = client.newCall(request)
         call = active
         if (transfer?.attach(active) == false) throw IOException("Video transfer cancelled")
-        val answer = active.execute()
+        val answer = active.awaitResponse()
         response = answer
         if (active.isCanceled()) throw IOException("Video transfer cancelled")
         if (!answer.isSuccessful && answer.code != RANGE_UNSATISFIABLE) {

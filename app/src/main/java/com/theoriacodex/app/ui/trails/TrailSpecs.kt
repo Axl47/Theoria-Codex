@@ -40,7 +40,7 @@ import kotlinx.coroutines.withTimeout
 internal interface TrailSources {
     fun tag(query: Query): TrailPager
     fun creator(creator: CreatorProfile): TrailPager?
-    fun similar(seed: Post): TrailPager?
+    fun similar(seed: Post, media: MediaFilter): TrailPager?
     fun librarySimilar(seed: Post, filters: SearchVisibilityFilters): TrailPager? = null
 
     fun termLimit(source: SourceKey): SearchTermLimit? = null
@@ -57,9 +57,11 @@ internal fun trailSpec(
         TrailSpec(request.tag.replace('_', ' '), query, sources.tag(query))
     }
     is TrailRequest.Creator -> sources.creator(request.creator)?.let { TrailSpec(request.creator.displayName, null, it) }
-    is TrailRequest.Similar -> sources.similar(request.from)?.let { TrailSpec("Similar", null, it) }
+    is TrailRequest.Similar -> sources.similar(request.from, parent.wantedMedia())?.let { TrailSpec("Similar", null, it) }
     is TrailRequest.LibrarySimilar -> sources.librarySimilar(request.from, libraryTrailFilters(parent))?.let { TrailSpec(LIBRARY_SIMILAR_LABEL, null, it) }
 }
+
+internal fun SearchVisibilityFilters.wantedMedia(): MediaFilter = if (animatedOnly) MediaFilter.ANIMATED else MediaFilter.ANY
 
 internal fun libraryTrailFilters(parent: SearchVisibilityFilters) = SearchVisibilityFilters(animatedOnly = parent.animatedOnly)
 
@@ -78,7 +80,7 @@ internal fun trailTagQuery(
     val alreadySearched = selection?.included(tapped)?.let(SearchTermGroup::single)
     val earlier = level?.includeTermGroups.orEmpty().filterNot { it == alreadySearched }
     val media = if (animatedOnly || context?.media == MediaFilter.ANIMATED) MediaFilter.ANIMATED else MediaFilter.ANY
-    return Query(mode, listOf(tag), emptyList(), context?.sort ?: SortMode.NEWEST, context?.dateRange, null)
+    return Query(mode, listOf(tag), emptyList(), context?.sort ?: SortMode.NEWEST, context?.dateRange)
         .copy(excludeTerms = excluded, media = media)
         .withIncludeTermGroups(listOf(SearchTermGroup.single(tapped)) + earlier)
         .withinTermLimit(termLimit.takeIf { mode is QueryMode.Source })
@@ -92,11 +94,11 @@ internal fun trailVisibilityFilters(parent: SearchVisibilityFilters, query: Quer
 
 internal fun tagTrailPager(loader: SavedSearchFeedLoader, query: Query): TrailPager {
     val entry = SavedSearchEntry("trail", "trail", RecentSearchEntry(query, "trail", 0L), 0L)
-    var branch = SavedSearchBranch(entry, listOf(SavedSearchQueryBranch(query, SearchSourceScope.fromQuery(query))))
+    var branch = SavedSearchBranch(entry, SavedSearchQueryBranch(query, SearchSourceScope.fromQuery(query)))
     var failed = false
     return TrailPager {
         branch = loader.load(branch, retry = failed)
-        failed = branch.requestError != null || branch.parts.any { it.requestError != null }
+        failed = branch.requestError != null || branch.part?.requestError != null
         if (failed || branch.posts.isEmpty()) branch.error?.let(::error)
         TrailPage(branch.posts, branch.canLoadMore)
     }
@@ -119,8 +121,10 @@ internal fun creatorTrailPager(
     }
 }
 
-internal fun similarTrailPager(loader: RelatedPostsLoading, seed: Post): TrailPager? =
-    if (loader.supports(seed.id.source)) TrailPager { TrailPage(loader.load(seed.id).filter { it.id != seed.id }, canLoadMore = false) } else null
+internal fun similarTrailPager(loader: RelatedPostsLoading, seed: Post, media: MediaFilter): TrailPager? =
+    if (loader.supports(seed.id.source)) {
+        TrailPager { TrailPage(withTimeout(TRAIL_PAGE_TIMEOUT_MS) { loader.within(media).load(seed) }.filter { it.id != seed.id }, canLoadMore = false) }
+    } else null
 
 internal fun librarySimilarTrailPager(
     likeness: PictureLikeness,

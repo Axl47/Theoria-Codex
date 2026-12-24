@@ -3,6 +3,7 @@ package com.theoriacodex.app.media
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.isGallery
 import com.theoriacodex.domain.model.PIXIV_UGOIRA_MIME
 
 enum class PostMediaKind {
@@ -41,6 +42,9 @@ data class AnimatedDurationRange(
         }
         return matchesLower && matchesUpper
     }
+
+    fun mayHold(post: Post): Boolean =
+        isFullRange || isAnimatedPost(post) && animatedDurationMs(post)?.let(::contains) != false
 
     companion object {
         val Full = AnimatedDurationRange()
@@ -156,7 +160,7 @@ fun isAnimatedPost(post: Post): Boolean {
 enum class PostFormat { STILL, VIDEO, ANIMATED, GALLERY }
 
 fun postFormat(post: Post): PostFormat = when {
-    (post.mediaCount ?: post.media.size) > 1 || post.galleryLengthUnknown -> PostFormat.GALLERY
+    post.isGallery -> PostFormat.GALLERY
     !isAnimatedPost(post) -> PostFormat.STILL
     post.isVideo -> PostFormat.VIDEO
     isPixivUgoiraPost(post) -> PostFormat.ANIMATED
@@ -200,16 +204,6 @@ private fun formatCompactDuration(durationMs: Long): String {
         if (minutes > 0L) append("${minutes}m")
         if (seconds > 0L || isEmpty()) append("${seconds}s")
     }
-}
-
-fun durationBucketFor(durationMs: Long): Int {
-    if (durationMs < ANIMATED_DURATION_BUCKET_MS) return ANIMATED_DURATION_MIN_BUCKET
-    if (durationMs > ANIMATED_DURATION_MAX_THRESHOLD_MS) {
-        return ANIMATED_DURATION_MAX_BUCKET
-    }
-    return (durationMs / ANIMATED_DURATION_BUCKET_MS)
-        .toInt()
-        .coerceIn(ANIMATED_DURATION_MIN_BUCKET, ANIMATED_DURATION_LAST_EXACT_BUCKET)
 }
 
 fun animatedDurationBucketLabel(bucket: Int): String {

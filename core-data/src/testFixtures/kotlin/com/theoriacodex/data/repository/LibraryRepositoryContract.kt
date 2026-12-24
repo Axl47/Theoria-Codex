@@ -36,6 +36,19 @@ abstract class LibraryRepositoryContract {
     ): RecentsRepository
 
     @Test
+    fun `liking never renames an existing Likes Codex (ADR 0324)`() = runTest {
+        val repository = createCodexRepository()
+        val transactions = transactionsFor(repository)
+        repository.ensureCodex(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID), "Likes (Me)")
+
+        transactions.toggleLikeAndSyncSystemCodex(DEFAULT_MAIN_PROFILE_ID, ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID),
+            "Likes", repositoryTestPost(id = "liked"), emptyList())
+
+        assertEquals("Likes (Me)", repository.observeCodex(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID)).first()?.name)
+        assertEquals(1, repository.observeCodexItems(ProfileLibraryIds.likes(DEFAULT_MAIN_PROFILE_ID)).first().size)
+    }
+
+    @Test
     fun `codex membership deduplicates while explicit hydration updates the shared post`() = runTest {
         val repository = createCodexRepository()
         val codex = repository.createCodex("Contract")
@@ -172,7 +185,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         repository.recordWatchedPost(watchedPost, ViewerStreamSource.SEARCH, "search:restore")
         repository.recordWatchedPost(codexPost, ViewerStreamSource.CODEX, "codex:restore")
@@ -217,7 +229,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
         repository.recordWatchedPost(post, ViewerStreamSource.SEARCH, "q", RecentPostSection.WATCHED)
         repository.recordWatchedPost(post, ViewerStreamSource.CODEX, "c", RecentPostSection.CODEX)
@@ -607,7 +618,7 @@ abstract class LibraryRepositoryContract {
     }
 
     @Test
-    fun `a rule edit is refused for a Codex without a rule and drops the look-alike anchor on request`() = runTest {
+    fun `a rule edit is refused for a Codex without a rule and drops and restores the look-alike anchor on request`() = runTest {
         val repository = createCodexRepository()
         val plain = repository.createCodex("Plain")
         val smart = repository.createSmartCodex("profile-main", "Smart", SmartCodexRule(lookAlike = PostId(SourceKey.PIXIV, "7")))
@@ -615,8 +626,10 @@ abstract class LibraryRepositoryContract {
         assertFalse(repository.editSmartRule(plain.codexId, SmartRuleEdit.AddTag("cat")))
         assertFalse(repository.editSmartRule("missing", SmartRuleEdit.AddTag("cat")))
         assertNull(repository.observeCodex(plain.codexId).first()!!.smartRule)
-        assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.RemoveLookAlike))
+        assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.SetLookAlike(null)))
         assertEquals(SmartRule.Readable(SmartCodexRule()), repository.observeCodex(smart.codexId).first()!!.smartRule)
+        assertTrue(repository.editSmartRule(smart.codexId, SmartRuleEdit.SetLookAlike(PostId(SourceKey.PIXIV, "7"))))
+        assertEquals(smart.smartRule, repository.observeCodex(smart.codexId).first()!!.smartRule)
     }
 
     @Test
@@ -640,7 +653,6 @@ abstract class LibraryRepositoryContract {
             excludeTags = emptyList(),
             sort = SortMode.TOP,
             dateRange = DateRange.Between(fromEpochMs = 100L, toEpochMs = 200L),
-            minScore = 20,
         )
     }
 }

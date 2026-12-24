@@ -7,6 +7,8 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Precision
 import com.theoriacodex.app.media.MediaRequestFactory
+import com.theoriacodex.app.media.admission.AdmissionRole
+import com.theoriacodex.app.media.admission.MediaAdmission
 import com.theoriacodex.app.media.isMediaNetworkMetered
 import com.theoriacodex.app.viewer.state.ViewerMediaKind
 import com.theoriacodex.app.viewer.state.ViewerMediaState
@@ -16,14 +18,14 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.model.VideoQuality
 import java.io.File
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
-import com.theoriacodex.app.media.admission.AdmissionRole
-import com.theoriacodex.app.media.admission.MediaAdmission
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 fun viewerMediaPrefetcher(
     context: Context,
@@ -38,6 +40,7 @@ fun viewerMediaPrefetcher(
         ugoiraClient = ugoiraClient,
         pageWidthPx = request.pageWidthPx,
         streamLabel = request.streamLabel,
+        metered = request.metered,
     )
 }
 
@@ -49,24 +52,26 @@ suspend fun prefetchViewerMedia(
     ugoiraClient: PixivUgoiraClient? = null,
     pageWidthPx: Int? = null,
     streamLabel: String? = null,
+    metered: Boolean = context.isMediaNetworkMetered(),
     role: StateFlow<AdmissionRole> = MutableStateFlow(AdmissionRole.NEXT_SWIPE),
     hold: suspend () -> Unit = {},
     admission: MediaAdmission = MediaAdmission.shared,
 ): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.UGOIRA) {
-        if (ugoiraClient != null && !context.isMediaNetworkMetered()) {
+        if (ugoiraClient != null && !metered) {
             val ready = ugoiraClient.warmArchive(media.key.postId.sourcePostId, role, hold)
             return ViewerPrefetchResult(if (ready) ViewerPrefetchOutcome.WARMED else ViewerPrefetchOutcome.FAILED)
         }
-        return admission.admitted(role) { prefetchViewerFile(context, media, videoQuality, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold) }
+        return admission.admitted(role) { prefetchViewerFile(context, media, videoQuality, metered, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold) }
     }
-    return prefetchViewerFile(context, media, videoQuality, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold)
+    return prefetchViewerFile(context, media, videoQuality, metered, keepDecodedInMemory, pageWidthPx, streamLabel, role, hold)
 }
 
 private suspend fun prefetchViewerFile(
     context: Context,
     media: ViewerMediaState,
     videoQuality: VideoQuality,
+    metered: Boolean,
     keepDecodedInMemory: Boolean,
     pageWidthPx: Int?,
     streamLabel: String?,
@@ -74,18 +79,12 @@ private suspend fun prefetchViewerFile(
     hold: suspend () -> Unit,
 ): ViewerPrefetchResult {
     if (media.kind == ViewerMediaKind.VIDEO) {
-        val playback = media.ref.viewerPlayback(media.key.postId.source, videoQuality, context.isMediaNetworkMetered(), streamLabel = streamLabel)
+        val playback = media.ref.viewerPlayback(media.key.postId.source, videoQuality, metered, streamLabel = streamLabel)
         return prefetchViewerVideoMedia(context, playback, maxBytes = VIEWER_VIDEO_PREFETCH_BYTES)
     }
 
-    val location = media.displayLocation
-        ?: media.ref.localPath
-        ?: media.ref.url
-        ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
-    if (media.kind == ViewerMediaKind.GIF && location.startsWith("http", ignoreCase = true)) {
-        val bytes = warmRemoteViewerGif(context, media.key.postId.source, location, role, hold)
-        return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytes)
-    }
+    val location = media.displayLocation ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
+    if (media.kind == ViewerMediaKind.GIF) return prefetchViewerGif(context, media, location, role, hold)
     if (media.kind == ViewerMediaKind.IMAGE) {
         viewerPrefetchThumbnailLocation(media.ref, location)?.let { thumbnail ->
             context.imageLoader.execute(
@@ -94,14 +93,28 @@ private suspend fun prefetchViewerFile(
         }
     }
     val request = viewerPrefetchImageRequest(context, media, location, keepDecodedInMemory, pageWidthPx)
-    return if (context.imageLoader.execute(request) is SuccessResult) {
-        ViewerPrefetchResult(
-            ViewerPrefetchOutcome.WARMED,
-            decoded = keepDecodedInMemory && media.kind == ViewerMediaKind.IMAGE,
-        )
-    } else {
-        ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
+    val result = context.imageLoader.execute(request) as? SuccessResult
+        ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
+    val decoded = keepDecodedInMemory && media.kind == ViewerMediaKind.IMAGE
+    return ViewerPrefetchResult(
+        ViewerPrefetchOutcome.WARMED, decoded = decoded, shape = if (decoded) result.drawable.pageShape() else null,
+    )
+}
+
+private suspend fun prefetchViewerGif(
+    context: Context, media: ViewerMediaState, location: String, role: StateFlow<AdmissionRole>, hold: suspend () -> Unit,
+): ViewerPrefetchResult {
+    if (location.isRemoteGifLocation()) {
+        return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, warmRemoteViewerGif(context, media.key.postId.source, location, role, hold))
     }
+    if (location.startsWith("content://", ignoreCase = true)) return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
+    return localFilePrefetch(location)
+}
+
+private suspend fun localFilePrefetch(location: String): ViewerPrefetchResult = withContext(Dispatchers.IO) {
+    File(location).takeIf(File::isFile)?.length()?.takeIf { it > 0L }
+        ?.let { bytes -> ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytesCached = bytes) }
+        ?: ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
 }
 
 private fun viewerPrefetchImageRequest(
@@ -159,7 +172,5 @@ private suspend fun prefetchViewerVideoMedia(
         context.warmVideoConnection(playback)
         return ViewerPrefetchResult(ViewerPrefetchOutcome.SKIPPED)
     }
-    val bytes = File(location).takeIf(File::isFile)?.length()?.takeIf { it > 0L }
-        ?: return ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED)
-    return ViewerPrefetchResult(ViewerPrefetchOutcome.WARMED, bytesCached = bytes)
+    return localFilePrefetch(location)
 }

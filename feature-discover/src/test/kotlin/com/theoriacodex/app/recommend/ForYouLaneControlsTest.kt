@@ -1,13 +1,16 @@
 package com.theoriacodex.app.recommend
 
 import com.theoriacodex.app.triage.TriageChoice
+import com.theoriacodex.app.ui.navigation.TrailRequest
 import com.theoriacodex.data.repository.AppSettings
 import com.theoriacodex.data.repository.ForYouLaneDialKey
 import com.theoriacodex.data.repository.ForYouLaneDials
 import com.theoriacodex.data.repository.ForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouLaneDialsRepository
 import com.theoriacodex.data.repository.InMemoryForYouVerdictRepository
+import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.SourceKey
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +25,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -88,7 +92,7 @@ class ForYouLaneControlsTest {
         assertEquals(current, owner.current.id)
         assertEquals(feed, owner.posts)
         assertEquals(listOf("a", "b", "c"), owner.labels)
-        assertTrue(actions.hidden.isEmpty())
+        assertTrue(actions.hid.isEmpty())
 
         owner.skip(dealt.size)
         owner.skip(16)
@@ -111,10 +115,10 @@ class ForYouLaneControlsTest {
         val relaunched = owner()
         assertTrue(relaunched.softened("a"))
         val menu = forYouLaneActions(relaunched.state.value.lanes.first(), relaunched)
-        assertEquals(listOf("Play", "Show more of this"), menu.map { it.label })
+        assertEquals(listOf("Play", "Show more of this", "Snooze for today"), menu.map { it.label })
         menu.single { it.label == "Show more of this" }.run()
         assertFalse(relaunched.softened("a"))
-        assertTrue(actions.hidden.isEmpty())
+        assertTrue(actions.hid.isEmpty())
     }
 
     @Test fun `a softened lane keeps its weight through hide, another dial edit and unhide (ADR 0249)`() = runTest {
@@ -151,5 +155,40 @@ class ForYouLaneControlsTest {
         assertEquals("Couldn't save", owner.messages.first())
         assertFalse(owner.softened("b"))
         assertEquals(listOf("a", "b", "c"), owner.labels)
+    }
+
+    @Test fun `hiding a creator takes their cards out of every lane and keeps the lanes, the plan and Undo (ADR 0089)`() {
+        val owner = owner()
+        val mika = CreatorProfile(SourceKey.PIXIV, "Mika", "7", uploadsQuery = "7")
+        val byMika = owner.posts.first { it.id != owner.current.id }
+        owner.top.remember(byMika.copy(creatorProfiles = listOf(mika)))
+        owner.skip(1)
+        owner.synchronize(deckEnvironment(hidingCreator(mika)))
+
+        assertFalse(byMika.id in owner.posts.map(Post::id))
+        assertNotEquals(byMika.id, owner.current.id)
+        assertEquals(listOf("a", "b", "c"), owner.state.value.lanes.map(ForYouLaneChoice::label))
+        assertEquals(1, engine.builds)
+        assertTrue(owner.top.deck.state.value.last != null)
+
+        owner.synchronize(deckEnvironment())
+        assertTrue(byMika.id in owner.posts.map(Post::id))
+    }
+
+    @Test fun `hiding a booru artist takes the lane of their tag until they are unhidden (ADR 0089)`() {
+        val owner = owner(deckEnvironment(hidingCreator(CreatorProfile(DECK_SOURCE, "b", "b", uploadsQuery = "b"))))
+        assertEquals(listOf("a", "c"), owner.state.value.lanes.map(ForYouLaneChoice::label))
+
+        owner.synchronize(deckEnvironment())
+        assertEquals(listOf("a", "c", "b"), owner.state.value.lanes.map(ForYouLaneChoice::label))
+    }
+
+    @Test fun `only a creator's trail tells its deck that every card is theirs (ADR 0089)`() {
+        val owner = owner()
+        assertFalse(owner.top.deck.ofCreator)
+        trails.creator = listOf(lanePost("z", 0, 0))
+        owner.fork(TrailRequest.Creator(CreatorProfile(DECK_SOURCE, "b", "b", uploadsQuery = "b"), owner.current))
+        assertEquals(2, owner.levels.value.size)
+        assertTrue(owner.top.deck.ofCreator)
     }
 }

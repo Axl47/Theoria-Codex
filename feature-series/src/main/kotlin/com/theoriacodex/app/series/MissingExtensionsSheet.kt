@@ -41,6 +41,7 @@ import com.theoriacodex.app.ui.components.SettingsGroup
 import com.theoriacodex.app.ui.components.SettingsGroupTitle
 import com.theoriacodex.app.ui.components.SettingsRowDivider
 import com.theoriacodex.app.ui.components.SheetHeader
+import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.InstalledExtension
 import com.theoriacodex.domain.series.RepoExtension
 import com.theoriacodex.domain.series.RepoListing
@@ -118,7 +119,7 @@ fun SingleSeriesMissingExtensionsSheet(
         request = MissingSheetRequest(series.id.source.seriesKind, onOpenRepos, onOpenExtension, onDismiss),
         single = true,
     )
-    state.asking?.let { extension -> TurnOnDialog(extension, onDismiss = { extensions.ask(null) }) { extensions.setOn(extension, true) } }
+    ExtensionAnswers(state, extensions)
 }
 
 @Composable
@@ -164,14 +165,16 @@ private fun MissingGroups(
         FailureRow({ extensions.reloadListing(refresh = true) }, message = unreadReposLine(listing.problems.size))
     }
     if (groups.offered.isNotEmpty()) OfferedGroup(groups.offered, state, provider, actions)
-    if (groups.unlisted.isNotEmpty()) UnlistedGroup(groups.unlisted, if (listing.problems.isEmpty()) NOT_IN_YOUR_REPOS else NOT_FOUND, actions)
+    if (groups.unlisted.isNotEmpty()) {
+        UnlistedGroup(groups.unlisted, state.sourceNames, if (listing.problems.isEmpty()) NOT_IN_YOUR_REPOS else NOT_FOUND, actions)
+    }
 }
 
 @Composable
-private fun UnlistedGroup(unlisted: List<Series>, title: String, actions: TitleActions) {
-    val sites = unlisted.groupBy { siteHint(it.coverUrl) }
-    val named = sites.filterKeys { it != null }.toSortedMap(compareBy { it })
-    val unnamed = sites[null].orEmpty()
+private fun UnlistedGroup(unlisted: List<Series>, sourceNames: Map<SourceKey, String>, title: String, actions: TitleActions) {
+    val groups = unlisted.groupBy { unlistedGroupName(it, sourceNames)?.lowercase() }
+    val named = groups.mapNotNull { (key, series) -> key?.let { unlistedGroupName(series.first(), sourceNames).orEmpty() to series } }.sortedBy { it.first.lowercase() }
+    val unnamed = groups[null].orEmpty()
     if (named.isEmpty()) {
         SettingsGroup(title) { unnamed.forEach { FollowedTitleRow(it, nested = false, actions) } }
         return

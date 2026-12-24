@@ -78,7 +78,11 @@ class VideoTransfersTest {
     private val host = RuntimeEnvironment.getApplication() as Host
     private val movie = host.assets.open("mp4-fixture/trailing-moov.mov").use { it.readBytes() }
     private val server = StreamFixtureServer(
-        mapOf("/clip.mov" to FixtureRoute.Body(movie), "/redirect.mov" to FixtureRoute.Redirect("/clip.mov")),
+        mapOf(
+            "/clip.mov" to FixtureRoute.Body(movie),
+            "/redirect.mov" to FixtureRoute.Redirect("/clip.mov"),
+            "/stalled.mov" to FixtureRoute.Stall,
+        ),
         keepAlive = true,
     )
     private val clip = VideoPlaybackRequest("${server.base}/clip.mov", STREAM_FIXTURE_HEADERS)
@@ -319,6 +323,31 @@ class VideoTransfersTest {
         assertEquals(1, starts.get())
     }
 
+    @Test fun `the feed window stays off on a metered network through later scrolls and Viewer visits`() = runTest {
+        val metered = MutableStateFlow(true)
+        val transfers = VideoTransfers(backgroundScope, { true }, metered) { ViewerPrefetchResult(ViewerPrefetchOutcome.FAILED) }
+        val grid = FeedVideoWindow(transfers)
+        val next = clip.copy(location = "${server.base}/next.mov")
+        testScheduler.runCurrent()
+        grid.show()
+        grid.visible(listOf(clip))
+        assertFalse(transfers.window.value.enabled)
+        metered.value = false
+        testScheduler.runCurrent()
+        assertTrue(transfers.window.value.enabled)
+        metered.value = true
+        testScheduler.runCurrent()
+        grid.adjacent(listOf(next))
+        grid.visible(listOf(clip, next))
+        transfers.viewer(route = true)
+        transfers.viewer(route = false)
+        assertFalse(transfers.window.value.enabled)
+        assertEquals(listOf(next), transfers.window.value.requests)
+        metered.value = false
+        testScheduler.runCurrent()
+        assertTrue(transfers.window.value.enabled)
+    }
+
     @Test fun `adjacent updates and changes to other cards do not retry a refused visible head`() = runTest {
         var attempts = 0
         val transfers = VideoTransfers(backgroundScope, { true }, emptyFlow()) { work ->
@@ -452,15 +481,17 @@ class VideoTransfersTest {
 
     @Test fun `a next-row warm-up asks for one byte each time and stores nothing (ADR 0311)`() = runBlocking {
         hold = 0
+        val keepsLookaheadBusy = clip.copy(location = "${server.base}/stalled.mov")
+        val nextRow = clip.copy(headers = clip.headers + ("Next-Row" to "1"))
         video.feedWindow().run {
             show()
-            adjacent(listOf(clip))
+            adjacent(listOf(keepsLookaheadBusy, nextRow))
         }
-        assertTrue(video.transfers.warmNextRow(clip))
-        assertTrue(video.transfers.warmNextRow(clip))
+        assertTrue(video.transfers.warmNextRow(nextRow))
+        assertTrue(video.transfers.warmNextRow(nextRow))
 
-        assertEquals(listOf("bytes=0-0", "bytes=0-0"), server.ranges.toList())
-        assertEquals(0L, video.cachedBytes(clip.location, clip.headers))
+        assertEquals(listOf("bytes=0-0", "bytes=0-0"), server.receivedHeaders.filter { "next-row" in it }.map { it["range"] })
+        assertEquals(0L, video.cachedBytes(nextRow.location, nextRow.headers))
     }
 
     private fun awaitCall() = assertTrue(started.await(3, TimeUnit.SECONDS))

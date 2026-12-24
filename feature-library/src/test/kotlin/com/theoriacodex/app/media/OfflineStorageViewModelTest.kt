@@ -3,12 +3,12 @@ package com.theoriacodex.app.media
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.undo.PendingRemoval
 import com.theoriacodex.app.ui.undo.UndoLifetime
+import com.theoriacodex.data.repository.ChapterDownload
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.CodexSortMode
+import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.FakeSeriesTransport
 import com.theoriacodex.data.repository.InMemoryCodexRepository
-import com.theoriacodex.data.repository.ChapterDownload
-import com.theoriacodex.data.repository.DownloadScheduler
 import com.theoriacodex.data.repository.OfflineMediaStore
 import com.theoriacodex.data.repository.PartialSave
 import com.theoriacodex.data.repository.SeriesDownloads
@@ -17,6 +17,7 @@ import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.seriesOfflineOwner
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
+import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.Series
 import com.theoriacodex.domain.series.SeriesCovers
@@ -28,10 +29,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -50,7 +52,7 @@ class OfflineStorageViewModelTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val codices = InMemoryCodexRepository()
 
-    @After fun tearDown() { scope.cancel() }
+    @After fun tearDown() = runBlocking { scope.coroutineContext.job.cancelAndJoin() }
 
     @Test fun `removal hides the row until undo or expiry and preserves bytes retained by another Codex`() = runBlocking {
         withTimeout(10_000) {
@@ -349,6 +351,19 @@ class OfflineStorageViewModelTest {
             owner.state.first { it.preparingOwners.isEmpty() }
             assertTrue(coordinator.jobs.value.isEmpty())
         }
+    }
+
+    @Test fun `a Codex wants only its current posts offline, and automatic saves want posts in any Codex (ADR 0110)`() = runBlocking {
+        codices.ensureCodex("a", "First")
+        codices.ensureCodex("b", "Second")
+        codices.addItems("a", listOf(post("kept"), post("moved"), post("removed")))
+        codices.removeItems("a", setOf(post("moved").id, post("removed").id))
+        codices.addItems("b", listOf(post("moved")))
+        val ids = listOf(post("kept").id, post("moved").id, post("removed").id)
+
+        assertEquals(setOf(post("kept").id), codices.stillWantedOffline(codexOfflineOwner("a"), ids))
+        assertEquals(emptySet<PostId>(), codices.stillWantedOffline(codexOfflineOwner("deleted"), ids))
+        assertEquals(ids.take(2).toSet(), codices.stillWantedOffline(AUTOMATIC_OFFLINE_OWNER, ids))
     }
 
     private fun coordinator() = OfflineMediaCoordinator(

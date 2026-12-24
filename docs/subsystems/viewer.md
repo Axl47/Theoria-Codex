@@ -35,6 +35,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
    their prefetch (`ViewerNavigationEffects`).
 6. Dismiss pops without suspending; the media returns to its card while both destinations stay alive, and a Back
    pressed meanwhile is held and replayed once the Viewer is gone.
+7. Settled media pagers never select; `ViewerSwipeController` commits. Their pages are `ViewerUnits`, not media. [0328](../adr/0328-spreads-pair-only-still-portrait-pages.md) [0342](../adr/0342-a-spread-is-read-and-fetched-as-one-screen.md)
 
 ## Invariants
 
@@ -50,8 +51,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   for it without a second page. [0178](../adr/0178-viewer-session-state-rules.md)
   [0282](../adr/0282-viewer-stream-membership-apart-from-pages.md)
 - A media's load failure stays on that media, selected or not, until it reports ready, Retry runs or another stream is
-  chosen; media that is already ready is never covered by a failed lookup.
-  [0178](../adr/0178-viewer-session-state-rules.md)
+  chosen; media that is already ready is never covered by a failed lookup, and only a changed file starts over after a
+  refresh. [0178](../adr/0178-viewer-session-state-rules.md) [0259](../adr/0259-viewer-channel-advance-rules.md)
 - A cold rebuild is the saved ordered window, never a fresh feed; a live feed extends the session only while it
   shows the launch's query, filtered off the main thread. [0205](../adr/0205-viewer-route-session-and-effects.md)
 - Route effects run in order against the state at delivery, one from another session is dropped (`isCurrentFor`), and
@@ -65,12 +66,14 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   direction-lock rules. [0168](../adr/0168-viewer-gesture-recognizer.md)
 - A release at 400 dp/s or more goes where it moves, a slower one commits past the commit fraction, and selection
   commits when the settle ends or a press catches it. [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md)
-- A vertical gallery selects only on scrolls the reader makes; the Viewer's own moves are instant.
-  [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md)
+- A vertical gallery selects only on scrolls the reader makes; the Viewer's own moves are instant; a page lays out at its file's
+  size once on the device. [0179](../adr/0179-viewer-swipe-and-vertical-gallery.md) [0345](../adr/0345-vertical-pages-lay-out-at-their-files-size.md)
 - An edge tap turns only a still page of a series chapter or multi-page gallery read horizontally, along the swipe's
   path (`ViewerSwipeController.turn`); still means the last decoded rendition does not animate. [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
+- A paged chapter ends on one transition page the selection never enters; it records and prefetches nothing.
+  [0312](../adr/0312-a-transition-page-ends-each-chapter.md)
 - Reading mode is the gallery's, else the global one; one page reads left to right except a series' one-page
-  chapter; Vertical needs still pages (`readingModeOf`). [0173](../adr/0173-viewer-reading-modes-and-navigation.md)
+  chapter; Vertical needs still pages (`readingModeOf`). Page layout is the series', else the gallery's. [0173](../adr/0173-viewer-reading-modes-and-navigation.md), [0328](../adr/0328-spreads-pair-only-still-portrait-pages.md)
 - One predicate decides whether a post has an overview (`viewerOverviewAvailable`), for dock and reducer alike.
   [0254](../adr/0254-reader-tap-edges-and-one-page-overview.md)
 - A change of post eases the strip's slot widths and centering together; the page scrubber turns the page once,
@@ -96,7 +99,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 
 ### Lookups and prefetch
 
-- Prefetch warms the page's own request; only neighbours one page away are decoded into memory.
+- Prefetch warms the page's own request at the location the page reads first; only neighbours one page away are decoded into memory.
   [0170](../adr/0170-viewer-image-loading-and-prefetch.md)
 - Speculative work (prefetch, neighbour lookups, first comment pages) waits for the first media to show, or 1.5 s.
   [0170](../adr/0170-viewer-image-loading-and-prefetch.md) [0076](../adr/0076-post-comments-controller.md)
@@ -112,10 +115,10 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 
 ### Video pages
 
-- A page picks its stream once, reading the metered-network check then; the poster stands in only for a start at 0.
-  [0181](../adr/0181-viewer-video-surface-rules.md)
-- Subtitles draw in a Viewer-owned view outside the video frame, so zoom never clips them.
-  [0181](../adr/0181-viewer-video-surface-rules.md)
+- A page's stream follows the network until the page is current, then stays while it plays; the poster stands in only
+  for a start at 0. [0181](../adr/0181-viewer-video-surface-rules.md), [0322](../adr/0322-renditions-follow-the-network-until-played.md)
+- Subtitles draw outside the video frame, so zoom never clips them. Dialogue rests 4 % of the video up and lifts
+  above the controls; a cue its file places stays there. [0181](../adr/0181-viewer-video-surface-rules.md)
 - A decoder error retries in place once, an episode stream asks for fresh links once per ask, and a load falls back
   at most three times, never off a stream picked by hand (`ViewerVideoRecovery`).
   [0167](../adr/0167-viewer-episode-playback.md)
@@ -144,7 +147,8 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0228](../adr/0228-episode-fast-start.md)
 - The next episode buffers in the current player's playlist only when it has no saved position, and its page claims
   the parked player within 2 s (`ViewerEpisodeHandoff`). [0228](../adr/0228-episode-fast-start.md)
-- Subtitle size is a saved setting; the delay lasts the session and shifts only the text renderer's clock.
+- Subtitle size is a saved setting; the delay lasts the session and shifts only subtitles: the text renderer's clock,
+  and, for a subtitle rendition inside an HLS or DASH stream, where that rendition loads from.
   [0224](../adr/0224-subtitle-size-and-delay.md)
 
 ### Play Next, Channel and queue
@@ -155,7 +159,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A move backwards or a run of failures holds Play Next until a forward move; a pause stops its clock until the user
   resumes. [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
 - An advance has one deadline at a time, tied to a visit; a panel or a finger down suspends it, and a Channel stops
-  when the user acts. [0259](../adr/0259-viewer-channel-advance-rules.md)
+  when the user acts; the press that stops it does nothing else. A spread is one stay. [0259](../adr/0259-viewer-channel-advance-rules.md)
   [0281](../adr/0281-play-next-advances-on-the-channels-visit-clock.md)
 - The queue is one in-memory list per app run and profile, shown and reordered in Up next and consumed only by the
   Viewer on top; a played post keeps its place, and the feed goes on after it.
@@ -166,9 +170,9 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - A level runs at most one fork, cancels it when the user pages away, and opens it only over the post it was asked
   from (`stillOver`). [0180](../adr/0180-viewer-trail-forks.md)
 - Removing a step replays the later tag steps one at a time through the ordinary fork path.
-  [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
+  [0329](../adr/0329-trail-steps-removed-and-added-by-hand.md)
 - Open in Search pushes a search entry of its own, which keeps its query and scroll in its saved state, so Back returns
-  to the Viewer and Home keeps its search. [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
+  to the Viewer and Home keeps its search. [0329](../adr/0329-trail-steps-removed-and-added-by-hand.md)
 
 ### Leaving
 
@@ -197,7 +201,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
 - GIF frames render on a lane per decoded GIF; scrub previews are driven from the main thread.
 - `ViewerVideoPositionStore` sits in the ViewModel store, so a level covered by a fork resumes its videos.
 - `ViewerQueue` lives in the app container for the app run; `ViewerSessionLevels` lives as long as the process.
-- `ViewerCoveredLifecycle` caps a covered level at created; a destroyed host always wins.
+- A covered level is capped at created; a destroyed host always wins. [0350](../adr/0350-app-owned-back-stack.md)
 
 ## Saved data
 
@@ -221,7 +225,7 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   [0181](../adr/0181-viewer-video-surface-rules.md); stream order and track defaults
   [0167](../adr/0167-viewer-episode-playback.md); scrub frame matching
   [0176](../adr/0176-viewer-scrub-preview-player.md); trail chips and menus [0180](../adr/0180-viewer-trail-forks.md)
-  [0217](../adr/0217-trail-steps-removed-and-added-by-hand.md)
+  [0329](../adr/0329-trail-steps-removed-and-added-by-hand.md)
 
 ## Code map
 
@@ -233,12 +237,12 @@ around it are [shell.md](shell.md); series streams and chapters as they resolve 
   `ViewerSession`, `ViewerSession.posts`, `viewerPostNavigation`, `ViewerLoadedScreen`, `ViewerFrame`,
   `ViewerFrame.chromeVisible`, `ViewerControls`, `ViewerNavigationEffects`, `ViewerActivityClock`,
   `viewerKeepsScreenOn`, `viewerRendererEvents`, `ViewerImageRenderer`, `ViewerGifFrameRenderer`,
-  `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
-  `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`,
-  `ViewerSaveButton`, `PostInfoSheet`, `planAdjacentViewerPrefetch`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
+  `ViewerSwipeController.turn`, `viewerSwipeDecision`, `ViewerChapterCard`, `ViewerVerticalGallery`, `readingModeOf`, `viewerGestures`,
+  `viewerTapAction`, `ViewerSessionLevels`, `viewerOverviewAvailable`, `ViewerStripMotion`, `ViewerPageScrubber`, `ViewerUnits`,
+  `ViewerSaveButton`, `PostInfoSheet`, `viewerPrefetchAction`, `prefetchViewerMedia`, `ViewerVideoPlayer`,
   `ViewerVideoRecovery`, `ViewerVideoKey`, `ViewerVideoPositions`, `ViewerVideoPositionStore`, `ViewerNextEpisode`,
   `ScrubPreviewPlayer`, `ViewerRotationState`, `ViewerAutoPictureInPicture`, `ViewerChannelEffects`, `ViewerQueue`,
-  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerCoveredLifecycle`
+  `ViewerTrailForks`, `ViewerReturnLifetime`, `ViewerSharpLayer`, `ViewerSharpWindows`
 - `app/src/main/java/com/theoriacodex/app/ui/routes/`, `trails/`, `TheoriaViewerLaunch.kt`: `ViewerRoute`,
   `ViewerRouteLiveSourceState`, `handleViewerEffect`, `isCurrentFor`, `openTrail`, `stillOver`, `ViewerLevel`,
   `launchViewer`

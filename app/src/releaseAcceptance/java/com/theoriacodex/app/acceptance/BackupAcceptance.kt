@@ -181,14 +181,14 @@ private class AddedRepos : ExtensionRepos {
 }
 
 private fun acceptanceSearch() = RecentSearchEntry(
-    Query(QueryMode.Unified, listOf(SearchTerm("a & b", SearchFacet.ARTIST, "artist")), emptyList(), SortMode.NEWEST, null, null),
+    Query(QueryMode.Unified, listOf(SearchTerm("a & b", SearchFacet.ARTIST, "artist")), emptyList(), SortMode.NEWEST, null),
     "acceptance-search", 5L, RecentSearchKind.MULTI_SEARCH, listOf(SourceKey.GELBOORU, SourceKey.PIXIV),
 )
 
 private fun shippedBackupAsWrittenNow(): JsonObject {
     val shipped = Json.parseToJsonElement(SHIPPED_BACKUP).jsonObject
     val settings = shipped.getValue("settings").jsonObject -
-        setOf("viewerAutomaticTextTranslationEnabled", "viewerEnabledOcrLanguages", "scenarioPreset", "viewerAutoRotateVideos")
+        setOf("viewerAutomaticTextTranslationEnabled", "viewerEnabledOcrLanguages", "scenarioPreset", "viewerAutoRotateVideos", "providerHealth")
     val statistics = shipped.getValue("statistics").jsonObject - setOf("translatedPhraseCount", "translatedSourceCharacterCount") +
         listOf("readingMs", "animeMs").associateWith { JsonPrimitive(0L) }
     val library = shipped.getValue("library").jsonObject

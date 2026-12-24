@@ -3,6 +3,7 @@ package com.theoriacodex.app.viewer.state
 import com.theoriacodex.app.viewer.EpisodeClipRange
 
 import com.theoriacodex.app.viewer.ViewerSeries
+import com.theoriacodex.app.viewer.viewerOverviewAvailable
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -20,6 +21,8 @@ enum class ViewerMediaKind(
     UNKNOWN,
 }
 
+data class ViewerReadThrough(val selected: Int, val last: Int)
+
 data class ViewerMediaState(
     val key: ViewerMediaKey,
     val ref: ImageRef,
@@ -27,13 +30,17 @@ data class ViewerMediaState(
     val displayLocation: String?,
     val loadGeneration: Long = 0L,
     val ready: Boolean = false,
+    val showsPreviewFallback: Boolean = false,
     val durationMs: Long? = null,
     val decodedStill: Boolean = false,
     val failure: ViewerMediaError? = null,
+    val shape: ViewerPageShape? = null,
+    val everFailed: Boolean = false,
 ) {
     init {
         require(loadGeneration >= 0L) { "Viewer media load generation must not be negative" }
         require(failure == null || !ready) { "Viewer media that failed must not be ready" }
+        require(ready || !showsPreviewFallback) { "Viewer media that shows its preview fallback must be ready" }
     }
 }
 
@@ -64,6 +71,7 @@ data class ViewerPageState(
     val selectedMediaIndex: Int = 0,
     val resolution: ViewerResolutionState = ViewerResolutionState(),
     val pendingMediaIndex: Int? = null,
+    val readThrough: ViewerReadThrough? = null,
 ) {
     val selectedMedia: ViewerMediaState?
         get() = media.getOrNull(selectedMediaIndex)
@@ -71,6 +79,9 @@ data class ViewerPageState(
     val targetMediaIndex: Int
         get() = pendingMediaIndex ?: selectedMediaIndex
 }
+
+val ViewerPageState.readThroughIndex: Int
+    get() = readThrough?.takeIf { it.selected == selectedMediaIndex }?.last ?: selectedMediaIndex
 
 internal fun ViewerPageState.hasPendingGalleryMedia(): Boolean {
     if (resolution.status == ViewerResolutionStatus.RESOLVED ||
@@ -86,7 +97,6 @@ internal fun ViewerPageState.loadingChapterPages(series: ViewerSeries?): Boolean
     resolution.status != ViewerResolutionStatus.FAILED && hasPendingChapterPages(series)
 
 data class ViewerPlaybackControlsState(
-    val available: Boolean = false,
     val playing: Boolean = false,
     val playbackRate: Float = 1f,
     val restartRequest: Long = 0L,
@@ -130,11 +140,6 @@ data class ViewerControlsState(
 
 data class ViewerClipState(val mediaKey: ViewerMediaKey, val range: EpisodeClipRange? = null)
 
-data class ViewerOverviewState(
-    val visible: Boolean = false,
-    val available: Boolean = false,
-)
-
 sealed interface ViewerMediaError {
     val mediaKey: ViewerMediaKey?
     val message: String
@@ -165,7 +170,7 @@ data class ViewerUiState(
     val stream: List<PostId> = emptyList(),
     val currentPageIndex: Int = 0,
     val controls: ViewerControlsState = ViewerControlsState(),
-    val overview: ViewerOverviewState = ViewerOverviewState(),
+    val overviewOpen: Boolean = false,
     val mediaError: ViewerMediaError? = null,
     val related: ViewerRelatedBranch = ViewerRelatedBranch(),
     val visit: Long = 0L,
@@ -180,6 +185,15 @@ data class ViewerUiState(
 
     val currentMedia: ViewerMediaState?
         get() = currentPage?.selectedMedia
+
+    val playbackAvailable: Boolean
+        get() = currentMedia?.kind?.animated == true
+
+    val overviewAvailable: Boolean
+        get() = viewerOverviewAvailable(currentPage, series)
+
+    val overviewVisible: Boolean
+        get() = overviewOpen && overviewAvailable
 
     companion object {
         val Empty = ViewerUiState()

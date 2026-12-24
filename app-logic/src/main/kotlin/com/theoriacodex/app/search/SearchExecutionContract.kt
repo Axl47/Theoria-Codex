@@ -165,4 +165,4 @@ fun com.theoriacodex.app.search.state.SearchUiState.admits(requestId: Long, exec
 fun com.theoriacodex.app.search.state.SearchUiState.showsPartialResults(
     requestId: Long, result: SearchExecutionResult.Success,
 ): Boolean = admits(requestId, result.executionKey) &&
-    execution.request?.cachedFirstPage == com.theoriacodex.app.search.state.CachedFirstPage.NONE
+    execution.request?.cachedFirstPage == com.theoriacodex.app.feed.CachedFirstPage.NONE

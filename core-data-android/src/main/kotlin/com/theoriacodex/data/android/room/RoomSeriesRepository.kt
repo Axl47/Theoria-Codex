@@ -15,10 +15,12 @@ import com.theoriacodex.data.repository.SeriesYearActivity
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.data.repository.carryProgress
+import com.theoriacodex.data.repository.changesGrouping
 import com.theoriacodex.data.repository.chapterArrivals
 import com.theoriacodex.data.repository.continueChapter
 import com.theoriacodex.data.repository.groupLabel
-import com.theoriacodex.data.repository.release
+import com.theoriacodex.data.repository.movedEntries
+import com.theoriacodex.data.repository.progressHolders
 import com.theoriacodex.data.repository.unitInput
 import com.theoriacodex.data.repository.withProgress
 import com.theoriacodex.domain.model.GalleryReadingMode
@@ -105,10 +107,10 @@ class RoomSeriesRepository(
         withContext(Dispatchers.IO) { dao.allEntries(id.source.id, id.address) }.map(SeriesEntryEntity::toStored)
 
     override suspend fun listedEntry(id: SeriesId, address: String): StoredSeriesEntry? =
-        withContext(Dispatchers.IO) { dao.listedEntry(id.source.id, id.address, address) }?.toStored()
+        storedEntry(id, address)?.takeIf { it.sourceOrder >= 0 }
 
     override suspend fun storedEntry(id: SeriesId, address: String): StoredSeriesEntry? =
-        withContext(Dispatchers.IO) { dao.entry(id.source.id, id.address, address) }?.toStored()
+        withContext(Dispatchers.IO) { progressHolder(id, address) }
 
     override suspend fun store(series: Series, entries: List<SeriesEntry>?): List<SeriesEntry> =
         database.withTransaction { write(series, entries) }
@@ -123,6 +125,14 @@ class RoomSeriesRepository(
         dao.series(id.source.id, id.address)?.toStored()?.lastOpenedEntry != null ||
             dao.allEntries(id.source.id, id.address).any { it.toStored().hasProgress }
     }
+
+    private fun progressHolder(id: SeriesId, address: String): StoredSeriesEntry? {
+        val entry = dao.entry(id.source.id, id.address, address)?.toStored() ?: return null
+        return if (entry.moved) progressHolders(id)[address] else entry
+    }
+
+    private fun progressHolders(id: SeriesId): Map<String, StoredSeriesEntry> =
+        dao.allEntries(id.source.id, id.address).map(SeriesEntryEntity::toStored).progressHolders()
 
     private fun write(series: Series, entries: List<SeriesEntry>?): List<SeriesEntry> {
         val id = series.id
@@ -151,11 +161,12 @@ class RoomSeriesRepository(
         val listed = current.mapTo(HashSet()) { it.address }
         val known = dao.allEntries(id.source.id, id.address).map(SeriesEntryEntity::toStored).associateBy { it.entry.address }
         val unlisted = known.values.filter { it.entry.address !in listed }
-        val moved = movedEntries(current.partition { it.address in known }, unlisted.filter { it.sourceOrder != SERIES_ENTRY_MOVED_ORDER })
+        val regrouped = changesGrouping(known.values.filter { it.sourceOrder >= 0 }, current)
+        val moved = movedEntries(current, known)
         val before = known.filterKeys { it in listed } + moved
         val arrivals = chapterArrivals(stored, current, before, unlisted.filter { it !in moved.values })
         val announced = when {
-            before.isNotEmpty() -> arrivals.chapters
+            before.isNotEmpty() && !regrouped -> arrivals.chapters
             known.isEmpty() -> datedAfterFollowing(stored, arrivals.chapters)
             else -> emptyList()
         }
@@ -171,7 +182,7 @@ class RoomSeriesRepository(
         val movedAddresses = moved.values.mapTo(HashSet()) { it.entry.address }
         val dropped = unlisted.mapNotNull { entry ->
             when {
-                entry.entry.address in movedAddresses && entry.sourceOrder != SERIES_ENTRY_MOVED_ORDER -> entry.copy(sourceOrder = SERIES_ENTRY_MOVED_ORDER)
+                entry.entry.address in movedAddresses && !entry.moved -> entry.copy(sourceOrder = SERIES_ENTRY_MOVED_ORDER)
                 entry.sourceOrder >= 0 -> entry.copy(sourceOrder = NOT_LISTED)
                 else -> null
             }
@@ -188,6 +199,8 @@ class RoomSeriesRepository(
     }
 
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = update(id) { it.copy(readingMode = mode) }
+
+    override suspend fun setPageLayout(id: SeriesId, layout: PageLayout) = update(id) { it.copy(pageLayout = layout) }
 
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = update(id) { it.copy(downloadNewChapters = on) }
 
@@ -211,8 +224,9 @@ class RoomSeriesRepository(
 
     override suspend fun setEntriesRead(id: SeriesId, entryAddresses: List<String>, read: Boolean): EntryProgressRestore {
         if (entryAddresses.isEmpty()) return EntryProgressRestore()
-        val targets = entryAddresses.toHashSet()
         return database.withTransaction {
+            val holders = progressHolders(id)
+            val targets = entryAddresses.mapTo(HashSet()) { holders[it]?.entry?.address ?: it }
             val current = dao.entries(id.source.id, id.address).map(SeriesEntryEntity::toStored)
             val changedPairs = current.mapNotNull { before -> before.withReadState(targets, read)?.let { before to it } }
             if (changedPairs.isNotEmpty()) dao.upsertEntries(changedPairs.map { (_, after) -> after.toEntity(id) })
@@ -229,8 +243,9 @@ class RoomSeriesRepository(
 
     override suspend fun restoreProgress(id: SeriesId, restore: EntryProgressRestore) {
         if (restore.isEmpty) return
-        val byAddress = restore.entries.associateBy { it.entry.address }
         database.withTransaction {
+            val holders = progressHolders(id)
+            val byAddress = restore.entries.associateBy { holders[it.entry.address]?.entry?.address }
             val restored = dao.entries(id.source.id, id.address)
                 .map(SeriesEntryEntity::toStored)
                 .mapNotNull { current ->
@@ -242,7 +257,7 @@ class RoomSeriesRepository(
             if (restore.restoreLastOpened && restore.lastOpenedEntry != null) {
                 val series = dao.series(id.source.id, id.address)?.toStored()
                 if (series != null && series.lastOpenedEntry == null) {
-                    dao.upsertSeries(series.copy(lastOpenedEntry = restore.lastOpenedEntry).toEntity())
+                    dao.upsertSeries(series.copy(lastOpenedEntry = holders[restore.lastOpenedEntry]?.entry?.address ?: restore.lastOpenedEntry).toEntity())
                 }
             }
         }
@@ -250,10 +265,10 @@ class RoomSeriesRepository(
 
     override suspend fun recordProgress(id: SeriesId, entryAddress: String, position: Long, length: Long?, pageOffset: Float?) {
         database.withTransaction {
-            val entry = dao.entry(id.source.id, id.address, entryAddress)?.toStored() ?: return@withTransaction
+            val entry = progressHolder(id, entryAddress) ?: return@withTransaction
             val series = dao.series(id.source.id, id.address)?.toStored() ?: return@withTransaction
-            val opened = series.lastOpenedEntry != entryAddress
-            if (opened) dao.upsertSeries(series.copy(lastOpenedEntry = entryAddress).toEntity())
+            val opened = series.lastOpenedEntry != entry.entry.address
+            if (opened) dao.upsertSeries(series.copy(lastOpenedEntry = entry.entry.address).toEntity())
             val progressed = if (length == null || length <= 0) entry else entry.withProgress(position, length, id.source.seriesKind, pageOffset)
             if (opened || progressed != entry) dao.upsertEntries(listOf(progressed.copy(lastReadAtEpochMs = clock()).toEntity(id)))
         }
@@ -302,16 +317,6 @@ private fun StoredSeriesEntry.withReadState(targets: Set<String>?, read: Boolean
     if (targets != null && entry.address !in targets) return null
     val next = if (read) copy(read = true) else copy(read = false, position = 0)
     return next.takeIf { it != this }
-}
-
-private fun movedEntries(listed: Pair<List<SeriesEntry>, List<SeriesEntry>>, dropped: List<StoredSeriesEntry>): Map<String, StoredSeriesEntry> {
-    val (kept, added) = listed
-    val taken = kept.mapNotNullTo(HashSet()) { it.release }
-    val droppedBy = dropped.groupBy { it.entry.release }
-    return added.groupBy { it.release }.mapNotNull { (release, entries) ->
-        val before = droppedBy[release]?.singleOrNull()
-        if (release == null || release in taken || before == null) null else entries.singleOrNull()?.let { it.address to before }
-    }.toMap()
 }
 
 private fun datedAfterFollowing(stored: StoredSeries, chapters: List<List<SeriesEntry>>): List<List<SeriesEntry>> {
@@ -393,6 +398,9 @@ private fun List<SeriesCheckRow>.toFacts(): List<SeriesCheckFacts> = groupBy { i
 }
 
 private fun Series.keeping(stored: Series): Series = copy(
+    coverUrl = coverUrl ?: stored.coverUrl,
+    author = author ?: stored.author,
+    genres = genres.ifEmpty { stored.genres },
     description = description ?: stored.description,
     status = status.takeUnless { it == SeriesStatus.UNKNOWN } ?: stored.status,
     memo = memo ?: stored.memo,

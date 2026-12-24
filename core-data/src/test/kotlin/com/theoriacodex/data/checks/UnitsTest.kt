@@ -22,10 +22,7 @@ class UnitsTest {
     private val day = 24 * 60 * 60 * 1000L
     private fun profile(source: SourceKey, id: String) = CreatorProfile(source, "Artist $id", id, uploadsQuery = "user:$id")
     private fun follow(profile: CreatorProfile, membership: String, marks: NewPostMarks = NewPostMarks()) =
-        FollowedCreator(profile, membership).let {
-            it.copy(seenPostIds = marks.seenPostIds, latestPostIds = marks.latestPostIds, checkedAtEpochMs = marks.checkedAtEpochMs,
-                addedAtEpochMs = marks.addedAtEpochMs, unannouncedPostIds = marks.unannouncedPostIds, comeback = marks.comeback)
-        }
+        FollowedCreator(profile, membership, marks)
 
     @Test fun `an alias group is one unit named after its first followed member with distinct unread`() {
         val a = profile(SourceKey.PIXIV, "1")
@@ -212,7 +209,6 @@ class UnitsTest {
         val id = SeriesId(SourceKey.PIXIV, "s")
         val unit = seriesUnits(listOf(SeriesCheckInput(id, "S", 0, listOf(SeriesArrival(5L, false)))), emptyMap()).single()
         assertEquals(0, unit.unread)
-        assertNotEquals(null, unit.members.single().source)
     }
 
     @Test fun `inbox rows list only units with unread, newest activity first, and mark the skipped ones`() {

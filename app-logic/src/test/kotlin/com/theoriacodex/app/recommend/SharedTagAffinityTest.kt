@@ -3,6 +3,7 @@ package com.theoriacodex.app.recommend
 import com.theoriacodex.data.repository.CodexRepository
 import com.theoriacodex.data.repository.InMemoryCodexRepository
 import com.theoriacodex.data.repository.InMemoryLikesRepository
+import com.theoriacodex.data.repository.LibrarySnapshot
 import com.theoriacodex.data.repository.LikedPost
 import com.theoriacodex.data.repository.LikesRepository
 import com.theoriacodex.data.repository.InMemorySavedSearchRepository
@@ -18,6 +19,7 @@ import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.vision.LibraryScope
 import com.theoriacodex.domain.model.CodexItem
 import java.io.IOException
 import java.time.Clock
@@ -29,6 +31,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -125,7 +129,7 @@ class SharedTagAffinityTest {
         settings.setActiveProfile(main)
         val statistics = InMemoryStatisticsRepository()
         statistics.recordSearch(main, setOf(SourceKey.GELBOORU), setOf(SearchTerm("river")))
-        val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null, null)
+        val rivers = Query(QueryMode.Source(SourceKey.GELBOORU), listOf("river"), emptyList(), SortMode.NEWEST, null)
         val saved = InMemorySavedSearchRepository(listOf(SavedSearchEntry("s", "Rivers", RecentSearchEntry(rivers, "h", 0L), 0L)))
         val affinity = share(settings, InMemoryCodexRepository(), statistics = statistics, savedSearches = saved)
 
@@ -146,13 +150,9 @@ class SharedTagAffinityTest {
         inner.ensureCodex(ProfileLibraryIds.codex(other, "b"), "Other")
         inner.addItems(ProfileLibraryIds.codex(other, "b"), listOf(tagged("l", "lamp")))
         val slowForMain = object : CodexRepository by inner {
-            override fun observeLibraryPosts(codexIds: Set<String>) = flow {
-                if (codexIds.any { ProfileLibraryIds.belongsTo(it, main) }) delay(5_000)
-                emitAll(inner.observeLibraryPosts(codexIds))
-            }
-            override fun observeLibrarySaveDates(codexIds: Set<String>) = flow {
-                if (codexIds.any { ProfileLibraryIds.belongsTo(it, main) }) delay(5_000)
-                emitAll(inner.observeLibrarySaveDates(codexIds))
+            override fun observeLibrarySnapshot(scope: LibraryScope) = flow {
+                if (scope.profileId == main) delay(5_000)
+                emitAll(inner.observeLibrarySnapshot(scope))
             }
         }
         val affinity = share(settings, slowForMain)
@@ -248,56 +248,41 @@ class SharedTagAffinityTest {
     }
 
     @Test
-    fun `a post saved while its save date is still on the way never counts as new (ADR 0085)`() = runTest {
+    fun `a Like the Library holds no copy of, or a poorer copy, counts every tag it was saved with (ADR 0085)`() = runTest {
         val settings = InMemorySettingsRepository()
         val main = settings.observeSettings().first().activeProfileId
-        val now = Instant.parse("2026-06-01T12:00:00Z").toEpochMilli()
-        val old = now - 200 * DAY_MS
-        val codexId = ProfileLibraryIds.codex(main, "a")
-        val moth = tagged("m", "moth")
-        val lamp = tagged("l", "lamp")
-        val inner = InMemoryCodexRepository()
-        inner.ensureCodex(codexId, "A")
-        inner.restoreItems(listOf(CodexItem(codexId, moth.id, old)), listOf(moth))
-        val slowDates = object : CodexRepository by inner {
-            override fun observeLibrarySaveDates(codexIds: Set<String>) = flow {
-                var first = true
-                inner.observeLibrarySaveDates(codexIds).collect {
-                    if (!first) delay(5_000)
-                    first = false
-                    emit(it)
-                }
-            }
-        }
-        val affinity = share(settings, slowDates, now = now)
-        val seen = mutableListOf<Map<String, Double>>()
-        backgroundScope.launch { affinity.latest.collect { seen += it.keptInterest } }
-        runCurrent()
+        val codexId = ProfileLibraryIds.likes(main)
+        val poorer = tagged("m", "moth")
+        val codex = InMemoryCodexRepository()
+        codex.ensureCodex(codexId, "Likes")
+        codex.addItems(codexId, listOf(poorer))
+        val likes = likesOf(main to listOf(poorer.copy(rawTags = listOf("lamp")), tagged("gone", "newt")))
 
-        inner.restoreItems(listOf(CodexItem(codexId, lamp.id, old)), listOf(lamp))
-        advanceTimeBy(6_000)
+        val inputs = share(settings, codex, likes).forProfile(main)
 
-        assertTrue(seen.toString(), seen.none { "lamp" in it && it.getValue("lamp") > 0.5 })
-        assertEquals(0.5.pow(200.0 / HALF_LIFE_DAYS), seen.last().getValue("lamp"), 1e-9)
+        assertEquals(setOf("moth", "lamp", "newt"), inputs.keptInterest.keys)
+        assertEquals(mapOf(poorer.id.source to 2), inputs.keptBySource)
     }
 
     @Test
-    fun `a Library post whose save date never arrives is left out and the rest still count (ADR 0085)`() = runTest {
+    fun `a Like row read ahead of the snapshot that holds it counts only once the snapshot does (ADR 0085)`() = runTest {
         val settings = InMemorySettingsRepository()
         val main = settings.observeSettings().first().activeProfileId
-        val codexId = ProfileLibraryIds.codex(main, "a")
-        val lamp = tagged("l", "lamp")
-        val inner = InMemoryCodexRepository()
-        inner.ensureCodex(codexId, "A")
-        inner.addItems(codexId, listOf(tagged("m", "moth"), lamp))
-        val undatedLamp = object : CodexRepository by inner {
-            override fun observeLibrarySaveDates(codexIds: Set<String>) = inner.observeLibrarySaveDates(codexIds).map { it - lamp.id }
+        val snapshots = MutableStateFlow(LibrarySnapshot.Empty)
+        val codex = object : CodexRepository by InMemoryCodexRepository() {
+            override fun observeLibrarySnapshot(scope: LibraryScope) = snapshots
         }
+        val newt = tagged("n", "newt")
+        val affinity = shareTagAffinityInputs(
+            backgroundScope, settings, likesOf(main to listOf(newt)), codex, InMemorySavedSearchRepository(), InMemoryStatisticsRepository(),
+            computationDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        assertEquals(emptySet<String>(), affinity.forProfile(main).keptInterest.keys)
 
-        val inputs = withTimeout(1_000) { share(settings, undatedLamp).forProfile(main) }
+        snapshots.value = LibrarySnapshot.Empty.copy(likes = mapOf(newt.id to 0L))
+        runCurrent()
 
-        assertEquals(setOf("moth"), inputs.keptInterest.keys)
-        assertEquals(mapOf(lamp.id.source to 1), inputs.keptBySource)
+        assertEquals(setOf("newt"), affinity.forProfile(main).keptInterest.keys)
     }
 
     @Test
@@ -332,6 +317,13 @@ class SharedTagAffinityTest {
         override fun observeLikedPostIds(profileId: String) = flowOf(liked[profileId].orEmpty().mapTo(mutableSetOf(), LikedPost::postId))
     }
 
+    private fun CodexRepository.withLikes(likes: LikesRepository): CodexRepository = object : CodexRepository by this {
+        override fun observeLibrarySnapshot(scope: LibraryScope) =
+            combine(this@withLikes.observeLibrarySnapshot(scope), likes.observeLikes(scope.profileId)) { snapshot, liked ->
+                snapshot.copy(likes = liked.associate { it.postId to it.likedAtEpochMs })
+            }
+    }
+
     private fun TestScope.share(
         settings: InMemorySettingsRepository,
         codex: CodexRepository,
@@ -340,7 +332,7 @@ class SharedTagAffinityTest {
         now: Long = System.currentTimeMillis(),
         savedSearches: InMemorySavedSearchRepository = InMemorySavedSearchRepository(),
     ) = shareTagAffinityInputs(
-        backgroundScope, settings, likes, codex, savedSearches, statistics,
+        backgroundScope, settings, likes, codex.withLikes(likes), savedSearches, statistics,
         computationDispatcher = StandardTestDispatcher(testScheduler),
         clock = { now },
     )

@@ -5,6 +5,7 @@ import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.library.librarySectionTag
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -13,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.IdlingResource
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -54,6 +56,7 @@ import com.theoriacodex.domain.model.Query
 import com.theoriacodex.domain.model.QueryMode
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.vision.PictureLikeness
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -70,10 +73,10 @@ internal const val CHANNEL_CLOCK_STEP_MS = 250L
 private const val IME_WINDOW_VISIBLE = 0x2
 
 abstract class AppJourneyFixture {
-    @get:Rule(order = 0) val teardown = object : ExternalResource() {
+    @get:Rule(order = 0) val compose = createEmptyComposeRule()
+    @get:Rule(order = 1) val teardown = object : ExternalResource() {
         override fun after() = closeFixture()
     }
-    @get:Rule(order = 1) val compose = createEmptyComposeRule()
     @get:Rule(order = 2) val playbackErrors = PlaybackErrorRecorder()
     @get:Rule(order = 3) val failureEvidence = JourneyFailureEvidence(compose).apply {
         evidence("requests") { container.registry.requests.joinToString("\n") }
@@ -112,6 +115,8 @@ abstract class AppJourneyFixture {
     protected open val providerShapedSources: Set<SourceKey> = emptySet()
 
     protected open val withSeries: Boolean = false
+
+    protected open val pictureLikeness: PictureLikeness = PictureLikeness.None
 
     protected open fun customizePost(index: Int, post: Post): Post = post
 
@@ -159,16 +164,17 @@ abstract class AppJourneyFixture {
             JourneyAppContainer(
                 context, directory, posts, scope, pageSize = 20, providerShapedSources = providerShapedSources,
                 episodeVideo = if (withSeries) File(checkNotNull(assetVideo("resume-clip.mp4", "series-episode").localPath)) else null,
+                pictureLikeness = pictureLikeness, hashesSavedPictures = true,
             )
                 .also { it.awaitReady() }
         }
     }
 
-    protected fun coldGraphRelaunch() {
-        scenario.close()
-        JourneyTestActivity.fixtureContainer = null
+    protected fun coldGraphRelaunch(beforeLaunch: () -> Unit = {}) {
+        closeApp()
         io { container.shutdown() }
         openGraph()
+        beforeLaunch()
         launch()
     }
 
@@ -178,6 +184,12 @@ abstract class AppJourneyFixture {
         waitFor("app shows its Search tab after launch", timeoutMillis = 15_000) {
             compose.onNodeWithContentDescription("Search").isDisplayed()
         }
+    }
+
+    protected fun launch(link: Uri) {
+        JourneyTestActivity.fixtureContainer = container
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        scenario = ActivityScenario.launch(Intent(context, JourneyTestActivity::class.java).setData(link))
     }
 
     protected fun tab(label: String) {
@@ -224,7 +236,7 @@ abstract class AppJourneyFixture {
     protected fun openRecentSearch(recentSearch: String, source: SourceKey = SourceKey.PIXIV, tags: List<String> = listOf("multi")) {
         io {
             container.data.recentsRepository.recordSearch(
-                Query(QueryMode.Source(source), tags, emptyList(), SortMode.POPULAR, null, null),
+                Query(QueryMode.Source(source), tags, emptyList(), SortMode.POPULAR, null),
                 recentSearch,
             )
         }
@@ -232,6 +244,14 @@ abstract class AppJourneyFixture {
         library(LibrarySection.History)
         openRecentsSection("Searches")
         activate(compose.onNodeWithTag("Recent search:$recentSearch"))
+    }
+
+    protected fun openCreatorPage(recentSearch: String) {
+        openRecentSearch(recentSearch)
+        val card = compose.onNodeWithTag(searchCardTestTag(posts.getValue(SourceKey.PIXIV).first().id))
+        waitFor("creator search card is displayed") { card.isDisplayed() }
+        longPress(card)
+        activate(compose.onNodeWithContentDescription("Open Journey artist's profile"))
     }
 
     protected fun activate(node: SemanticsNodeInteraction) {
@@ -360,11 +380,29 @@ abstract class AppJourneyFixture {
     protected fun watchTimes(): String =
         "watched " + watchedPosts().joinToString { "${it.post.id.sourcePostId} at ${it.viewedAtEpochMs}" }
 
-    private fun closeFixture() {
+    private fun closeApp() {
         if (::scenario.isInitialized) scenario.close()
         JourneyTestActivity.fixtureContainer = null
-        if (::container.isInitialized) io { container.shutdown() }
-        scope.cancel()
-        if (::directory.isInitialized) directory.deleteRecursively()
+        if (!::container.isInitialized) return
+        val graph = container
+        val stores = object : IdlingResource {
+            override val isIdleNow: Boolean get() = graph.storesIdle
+        }
+        compose.registerIdlingResource(stores)
+        try {
+            compose.waitForIdle()
+        } finally {
+            compose.unregisterIdlingResource(stores)
+        }
+    }
+
+    private fun closeFixture() {
+        try {
+            closeApp()
+        } finally {
+            if (::container.isInitialized) io { container.shutdown() }
+            scope.cancel()
+            if (::directory.isInitialized) directory.deleteRecursively()
+        }
     }
 }

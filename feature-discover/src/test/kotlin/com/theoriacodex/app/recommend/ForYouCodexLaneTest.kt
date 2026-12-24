@@ -11,6 +11,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -29,7 +32,9 @@ class ForYouCodexLaneTest {
     private val profile = AppSettings().activeProfileId
     private val codexLaneId = "codex:fox:${DECK_SOURCE.id}:x"
 
-    @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    private val main = UnconfinedTestDispatcher()
+
+    @Before fun setUp() = Dispatchers.setMain(main)
 
     private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -38,7 +43,8 @@ class ForYouCodexLaneTest {
         Dispatchers.resetMain()
     }
 
-    private fun seed(profileId: String = profile) = CodexLaneSeed(profileId, "fox", "Foxes", listOf(CodexLaneTag(DECK_SOURCE, "x")))
+    private fun seed(vararg tags: String = arrayOf("x"), profileId: String = profile) =
+        CodexLaneSeed(profileId, "fox", "Foxes", tags.map { CodexLaneTag(DECK_SOURCE, it) })
 
     private fun owner(likeness: PictureLikeness = PictureLikeness.None) =
         ForYouDeckViewModel(engine, deckWiring(writeScope, trails, likeness = likeness))
@@ -151,6 +157,53 @@ class ForYouCodexLaneTest {
         assertEquals("x-0-3", owner.posts.first().id.sourcePostId)
     }
 
+    @Test fun `the first cards are the Codex's however slow its picture ordering is, and later cards never move them (ADR 0249)`() {
+        lanes.pendingSeed = seed("x", "y")
+        val owner = owner(SharedModel(perPictureMs = 60_000)).also { it.synchronize(deckEnvironment()) }
+        assertTrue(owner.posts.isEmpty())
+
+        main.scheduler.advanceTimeBy(CODEX_HOLD_MS)
+
+        val dealt = owner.posts
+        assertEquals(listOf("x", "y"), dealt.lanes().distinct().take(2))
+        val deck = owner.levels.value.last().deck
+        repeat(6) { deck.state.value.current?.let { card -> deck.decide(TriageChoice.Skip, card.id) } }
+        main.scheduler.advanceTimeBy(60_000)
+        assertTrue(owner.posts.size > dealt.size)
+        assertEquals(dealt, owner.posts.take(dealt.size))
+    }
+
+    @Test fun `a Codex page that arrives late in the hold still opens the deck (ADR 0249)`() {
+        lanes.pendingSeed = seed()
+        lanes.hold("x")
+        val owner = owner(SharedModel(perPictureMs = 60_000)).also { it.synchronize(deckEnvironment()) }
+        main.scheduler.advanceTimeBy(CODEX_HOLD_MS - 1)
+        assertTrue(owner.posts.isEmpty())
+
+        lanes.release("x")
+
+        assertEquals("x", owner.posts.first().lane())
+    }
+
+    @Test fun `the pictures scored inside the hold still order the first cards (ADR 0249)`() {
+        lanes.pendingSeed = seed()
+        val owner = owner(SharedModel(perPictureMs = 700, best = "x-0-3")).also { it.synchronize(deckEnvironment()) }
+
+        main.scheduler.advanceTimeBy(CODEX_HOLD_MS)
+
+        assertEquals("x-0-3", owner.posts.first().id.sourcePostId)
+    }
+
+    private class SharedModel(private val perPictureMs: Long, private val best: String? = null) : PictureLikeness by PictureLikeness.None {
+        private val model = Mutex()
+
+        override suspend fun saveLikeness(posts: List<Post>, analyse: Boolean, codexIds: Set<String>): Map<String, List<Float>> =
+            model.withLock {
+                delay(perPictureMs)
+                mapOf("fox" to listOf(if (posts.single().id.sourcePostId == best) 0.95f else 0.80f))
+            }
+    }
+
     @Test fun `the first cards wait for the launched Codex lane to open (ADR 0249)`() {
         lanes.pendingSeed = seed()
         lanes.hold("x")
@@ -161,6 +214,54 @@ class ForYouCodexLaneTest {
         lanes.release("x")
 
         assertEquals("x", owner.posts.first().lane())
+    }
+
+    @Test fun `the first cards wait for the launched Codex lane's picture checks (ADR 0249)`() {
+        val pictures = FakePictureTags().apply { held = CompletableDeferred() }
+        val owner = tagged(pictures)
+        assertTrue(owner.posts.isEmpty())
+        assertTrue(owner.levels.value.last().feed.value.loadingMore)
+
+        pictures.release()
+
+        assertEquals("x", owner.posts.first().lane())
+    }
+
+    @Test fun `Codex lanes whose pictures cannot be looked at do not hold the deck back (ADR 0249)`() {
+        val owner = tagged(FakePictureTags().apply { blind = true }, tags = listOf("x", "y"))
+
+        assertEquals(listOf(RICH), owner.posts.lanes().distinct())
+    }
+
+    @Test fun `a Codex lane's slow picture checks hold the first cards for a few seconds at most (ADR 0249)`() {
+        val owner = tagged(FakePictureTags().apply { held = CompletableDeferred() }, tags = listOf("x", "y"))
+        main.scheduler.advanceTimeBy(CODEX_HOLD_MS - 1)
+        assertTrue(owner.posts.isEmpty())
+
+        main.scheduler.advanceTimeBy(2)
+
+        assertEquals(listOf(RICH), owner.posts.lanes().distinct())
+    }
+
+    @Test fun `slow picture ordering leaves time inside the hold for a picture check (ADR 0249)`() {
+        val pictures = FakePictureTags().apply { held = CompletableDeferred() }
+        val owner = tagged(pictures, likeness = SharedModel(perPictureMs = 60_000))
+        main.scheduler.advanceTimeBy(CODEX_HOLD_MS - 500)
+        assertTrue(owner.posts.isEmpty())
+
+        pictures.release()
+
+        assertEquals("x", owner.posts.first().lane())
+    }
+
+    private fun tagged(
+        pictures: FakePictureTags,
+        tags: List<String> = listOf("x"),
+        likeness: PictureLikeness = PictureLikeness.None,
+    ): ForYouDeckViewModel {
+        val rich = FakeForYouEngine(listOf(RICH)).apply { pendingSeed = seed(*tags.toTypedArray()) }
+        return ForYouDeckViewModel(RememberingEngine(rich), deckWiring(writeScope, trails, pictures = pictures, likeness = likeness))
+            .also { it.synchronize(deckEnvironment(hiding("hidden"))) }
     }
 
     @Test fun `a Codex lane that fails to open does not hold the deck back`() {

@@ -9,6 +9,8 @@ import android.view.TextureView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -55,7 +57,9 @@ import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.app.viewer.state.ViewerMediaKey
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.snapshotFlow
+import com.theoriacodex.app.ui.motion.TheoriaMotion
 import com.theoriacodex.app.media.isMediaNetworkMetered
+import com.theoriacodex.app.media.rememberMediaNetworkMetered
 import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.mediaDebugRef
 import kotlin.math.roundToInt
@@ -83,9 +87,8 @@ internal fun ViewerVideoPlayer(
     subtitleTuning: SubtitleTuning = SubtitleTuning(),
 ) {
     val context = LocalContext.current
-    val playback = remember(media, sourceKey, quality, qualityHeight, streamLabel) {
-        media.viewerPlayback(sourceKey, quality, context.isMediaNetworkMetered(), qualityHeight, streamLabel)
-    }
+    val metered by rememberMediaNetworkMetered()
+    val playback = rememberViewerPlayback(media, sourceKey, quality, qualityHeight, streamLabel, metered, playing = controls.isActive)
     if (!terminalMessage.isNullOrBlank()) {
         ViewerVideoMessage(terminalMessage, modifier)
         return
@@ -105,7 +108,7 @@ internal fun ViewerVideoPlayer(
     }
     val key = ViewerVideoKey.of(ViewerMediaLoad(mediaKey, controls.loadGeneration), media, streamLabel, episode?.linksResolvedAtMs, playback)
     val latestEpisode = rememberUpdatedState(episode)
-    val recovery = remember(key) { ViewerVideoRecovery(key.load, episode, key.label, currentLabels = { latestEpisode.value?.labels }) }
+    val recovery = remember(key) { ViewerVideoRecovery(key.load, episode, key.label, current = { latestEpisode.value }) }
     val state = remember(key) { ViewerVideoState(recovery.opening(startMs), startMs) }
     val start = remember(mediaKey, positions) { ViewerVideoStart({ positions.position(mediaKey) }) { at, duration -> positions.settledStart(mediaKey, at, duration) } }
     val clipReturn = remember(mediaKey) { ViewerClipReturnPosition() }
@@ -427,14 +430,15 @@ private fun ViewerVideoSurface(
     viewBottomPx: FloatState,
     modifier: Modifier,
 ) {
-    val subtitleBottomLiftPx = with(LocalDensity.current) { LocalViewerSubtitleBottomLift.current.toPx() }
-    val subtitleBottomOverlapPx = viewerSubtitleBottomOverlapPx(parentHeightPx.intValue, viewBottomPx.floatValue, subtitleBottomLiftPx)
+    val density = LocalDensity.current
+    val subtitleLift = animateDpAsState(LocalViewerSubtitleBottomLift.current, tween(TheoriaMotion.SHORT_MS), label = "Viewer subtitle lift")
+    val subtitleCoverPx = { with(density) { subtitleLift.value.toPx() } - (parentHeightPx.intValue - viewBottomPx.floatValue) }
     AndroidView(
         modifier = modifier,
         factory = { context ->
             createTexturePlayerView(context).apply {
                 useController = false
-                bindViewerSubtitleOverlay(this, state, subtitleBottomOverlapPx, subtitleSizePercent)
+                bindViewerSubtitleOverlay(this, state, subtitleCoverPx(), subtitleSizePercent)
                 player = state.player
                 state.view = this
             }
@@ -443,7 +447,7 @@ private fun ViewerVideoSurface(
             state.view = view
             view.useController = false
             view.resizeMode = if (fillScreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
-            bindViewerSubtitleOverlay(view, state, subtitleBottomOverlapPx, subtitleSizePercent)
+            bindViewerSubtitleOverlay(view, state, subtitleCoverPx(), subtitleSizePercent)
             view.player = state.player
             view.tag = if (diagnosticsEnabled) viewerVideoTestTag(postId) else null
         },
@@ -494,3 +498,26 @@ internal const val VIEWER_VIDEO_PLACEHOLDER_TAG = "viewer-video-placeholder"
 internal const val VIEWER_VIDEO_POSTER_TAG = "viewer-video-poster"
 internal const val VIEWER_VIDEO_RESUME_FRAME_TAG = "viewer-video-resume-frame"
 private const val VIEWER_RESUME_FRAME_EDGE_PX = 1080f
+
+@Composable
+internal fun rememberViewerPlayback(
+    media: ImageRef,
+    sourceKey: SourceKey,
+    quality: com.theoriacodex.domain.model.VideoQuality,
+    qualityHeight: Int?,
+    streamLabel: String?,
+    metered: Boolean,
+    playing: Boolean,
+): VideoPlaybackRequest? {
+    val played = remember(media, sourceKey, quality, qualityHeight, streamLabel) { ViewerPlayedNetwork(metered) }.follow(metered, playing)
+    return remember(media, sourceKey, quality, qualityHeight, streamLabel, played) {
+        media.viewerPlayback(sourceKey, quality, played, qualityHeight, streamLabel)
+    }
+}
+
+private class ViewerPlayedNetwork(private var metered: Boolean) {
+    fun follow(current: Boolean, playing: Boolean): Boolean {
+        if (!playing) metered = current
+        return metered
+    }
+}

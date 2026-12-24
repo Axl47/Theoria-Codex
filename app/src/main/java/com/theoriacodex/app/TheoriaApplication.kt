@@ -14,12 +14,12 @@ import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import com.theoriacodex.app.network.AndroidBrowserCookieStore
 import com.theoriacodex.app.customsites.SiteCookieBridge
-import com.theoriacodex.app.customsites.SiteCookieBridgeOwner
 import com.theoriacodex.app.di.DefaultTheoriaAppContainer
 import com.theoriacodex.app.di.persistRateLimits
 import com.theoriacodex.app.di.StartupFeedPrefetch
 import com.theoriacodex.app.extensions.ExtensionSourceHost
 import com.theoriacodex.app.series.addExtensionIcons
+import com.theoriacodex.app.source.sourcesOwning
 import com.theoriacodex.app.di.TheoriaAppContainer
 import com.theoriacodex.app.di.TheoriaAppContainerOwner
 import com.theoriacodex.app.diagnostics.DiagnosticLogStore
@@ -63,13 +63,12 @@ class TheoriaApplication :
     TheoriaAppContainerOwner,
     AppHttpClientsOwner,
     VideoPlaybackInfrastructureOwner,
-    SiteCookieBridgeOwner,
     MediaNetworkOwner {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var readiness: ApplicationDataReadiness<TheoriaAppContainer>
     private var initializingContainer: DefaultTheoriaAppContainer? = null
 
-    override val siteCookieBridge = SiteCookieBridge(AndroidBrowserCookieStore)
+    val siteCookieBridge = SiteCookieBridge(AndroidBrowserCookieStore)
 
     private val networkMonitor = lazy { NetworkMonitor(this) }
 
@@ -84,9 +83,15 @@ class TheoriaApplication :
     override val mediaNetworkMeteredChanges: Flow<Boolean>
         get() = networkMonitor.value.meteredChanges
 
-    private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }) }
+    private val hostOutages by lazy { HostOutageTracker(isOnline = { networkOnline.value }, ownsSite = ::isSourceSite) }
 
-    private val savedRateLimits by lazy { persistRateLimits(File(noBackupFilesDir, "rate_limit_holds.json"), hostOutages, applicationScope) }
+    private fun isSourceSite(host: String): Boolean {
+        if (!::readiness.isInitialized) return true
+        val container = (readiness.state.value as? ApplicationDataState.Ready)?.value ?: return true
+        return sourcesOwning(host, container.sources.availableSources.value, extensionHost.sites().mapValues { it.value.hosts }).isNotEmpty()
+    }
+
+    private val savedRateLimits by lazy { persistRateLimits(File(noBackupFilesDir, "rate_limits.json"), hostOutages, applicationScope) }
 
     val challengeBrowsers = ChallengeBrowsers(AndroidBrowserCookieStore, WebViewChallengeBrowser(this))
 
@@ -107,7 +112,7 @@ class TheoriaApplication :
     )
 
     override val videoPlaybackInfrastructure: VideoPlaybackInfrastructure by lazy {
-        VideoPlaybackInfrastructure(this, httpClients.video)
+        VideoPlaybackInfrastructure(this, httpClients.video, hostOutages::isRateLimited)
     }
 
     override val appContainerState: StateFlow<ApplicationDataState<TheoriaAppContainer>>
@@ -133,7 +138,7 @@ class TheoriaApplication :
         ) {
             val savedHolds = savedRateLimits
             val container = initializingContainer
-                ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost).also { created ->
+                ?: DefaultTheoriaAppContainer(this@TheoriaApplication, siteCookieBridge, httpClients, hostOutages, networkOnline, extensionHost, networkMonitor.value.meteredChanges).also { created ->
                     initializingContainer = created
                 }
             savedHolds.join()

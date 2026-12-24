@@ -35,6 +35,7 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventHandler
 import androidx.navigationevent.NavigationEventInfo
 import androidx.compose.ui.unit.dp
+import com.theoriacodex.app.media.rememberMediaNetworkMetered
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
 import com.theoriacodex.app.viewer.state.ViewerPageState
 import com.theoriacodex.app.viewer.state.ViewerPanel
@@ -63,20 +64,36 @@ internal fun rememberViewerSwipe(
     val haptics = LocalHapticFeedback.current
     val pages = frame.navigation.pages
     val posts = frame.posts
+    val series = frame.uiState.series
+    fun cardPage(index: Int): Int? = pages.getOrNull(index)?.takeIf { config.hasChapterCard(it, series) }?.media?.size
+    val onCard = screen.showsChapterCard(frame)
+    fun unitsAt(index: Int): ViewerUnits = posts.getOrNull(index)?.let { screen.mediaPagers[it.id]?.units }
+        ?: unitsOf(pages.getOrNull(index))
     val swipeContext = ViewerSwipeContext(
         postPager = postPagerState,
-        selection = ViewerHorizontalSwipeTarget(frame.navigation.currentIndex, frame.selection.mediaIndex),
+        selection = ViewerHorizontalSwipeTarget(
+            frame.navigation.currentIndex, cardPage(frame.navigation.currentIndex).takeIf { onCard } ?: frame.selection.mediaIndex,
+        ),
         mediaPager = { index -> posts.getOrNull(index)?.let { screen.mediaPagers[it.id] } },
         postIdAt = { index -> posts.getOrNull(index)?.id },
         postIndexOf = { id -> posts.indexOfFirst { it.id == id } },
-        target = { origin, direction -> swipeTargetFrom(origin, direction, pages, posts.size, config, frame.uiState.series) },
+        target = { origin, direction -> swipeTargetFrom(origin, direction, pages, posts.size, unitsAt(origin.postIndex), config, frame.uiState.series) },
         swipeSign = { index -> if (config.readingModeOf(pages.getOrNull(index), frame.uiState.series).reversed) -1f else 1f },
         prepareDestination = { target ->
             posts.getOrNull(target.postIndex)?.let { screen.pendingMediaJumpByPost[it.id] = target.mediaIndex }
         },
         commit = { postId, mediaIndex ->
             val index = posts.indexOfFirst { it.id == postId }
-            if (index >= 0) onAction(ViewerAction.Navigate(frame.navigation.sourceIndices[index], mediaIndex))
+            if (index >= 0) {
+                val card = mediaIndex == cardPage(index)
+                val selected = when {
+                    !card -> mediaIndex
+                    index == frame.navigation.currentIndex -> mediaIndex - 1
+                    else -> pages[index].selectedMediaIndex.coerceIn(0, mediaIndex - 1)
+                }
+                screen.chapterCard = ViewerChapterCardSpot(postId, selected).takeIf { card }
+                onAction(ViewerAction.Navigate(frame.navigation.sourceIndices[index], selected))
+            }
         },
         onLeave = {
             videoPositions.captureLeaving()
@@ -87,32 +104,15 @@ internal fun rememberViewerSwipe(
     )
     val swipeContextState = rememberUpdatedState(swipeContext)
     val swipe = remember { ViewerSwipeController(scope, swipeContextState) }
-    LaunchedEffect(frame.uiState.session) { swipe.reset() }
+    LaunchedEffect(frame.uiState.session) {
+        swipe.reset()
+        screen.chapterCard = null
+    }
+    val hasCard = config.hasChapterCard(pages.getOrNull(frame.navigation.currentIndex), series)
+    LaunchedEffect(frame.selection.post.id, frame.selection.mediaIndex, hasCard) {
+        if (!hasCard || !screen.showsChapterCard(frame)) screen.chapterCard = null
+    }
     return swipe
-}
-
-private fun swipeTargetFrom(
-    origin: ViewerHorizontalSwipeTarget,
-    direction: ViewerHorizontalSwipeDirection,
-    pages: List<ViewerPageState>,
-    postCount: Int,
-    config: ViewerScreenConfig,
-    series: ViewerSeries?,
-): ViewerHorizontalSwipeTarget? {
-    val page = pages.getOrNull(origin.postIndex) ?: return null
-    val back = direction != ViewerHorizontalSwipeDirection.Next
-    val neighbor = pages.getOrNull(origin.postIndex + if (back) -1 else 1)
-    val vertical = config.readingModeOf(page, series) == GalleryReadingMode.VERTICAL
-    return viewerHorizontalSwipeTarget(
-        currentPostIndex = origin.postIndex,
-        currentMediaIndex = if (vertical) 0 else origin.mediaIndex,
-        currentMediaCount = if (vertical) 1 else page.media.size,
-        postCount = postCount,
-        targetPostMediaCount = neighbor?.media?.size ?: 0,
-        direction = direction,
-        galleryMediaPending = !vertical && page.hasPendingGalleryMedia(),
-        targetMediaIndex = neighbor?.let { config.entryMediaIndex(it, series, back) } ?: 0,
-    )
 }
 
 @Composable
@@ -269,13 +269,14 @@ private fun ViewerBackHandlers(
     }
     BackHandler(enabled = !frame.leaving && !frame.locked && frame.mediaOverviewVisible, onBack = controls::back)
     BackHandler(enabled = !frame.leaving && frame.clipping) { controls.cancelClip() }
+    val covered = LocalViewerCovered.current
     val backDistance = with(LocalDensity.current) { VIEWER_BACK_DISTANCE.toPx() }
     PredictiveBackHandler(enabled = !frame.leaving && !frame.locked && !frame.clipping && !frame.mediaOverviewVisible) { events ->
         var committed = false
         controls.stopSlideshow()
         try {
             events.collect { dismissDrag.followBack(it.progress, it.swipeEdge == BackEventCompat.EDGE_LEFT, backDistance) }
-            committed = true
+            committed = !covered()
         } finally {
             when {
                 !committed -> scope.launch { dismissDrag.recoil() }
@@ -338,14 +339,17 @@ private fun ViewerNavigationEffects(
     }
     val windowWidth = LocalWindowInfo.current.containerSize.width
     val episode = uiState.controls.episode
-    LaunchedEffect(posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, episode.streamLabel, episode.episodeStreams) {
+    val metered by rememberMediaNetworkMetered()
+    val currentUnits = uiState.currentPage?.let { config.shownUnits(it, uiState.series, frame.isLandscape) }
+    LaunchedEffect(currentUnits, posts, currentPostIndex, frame.selection.mediaIndex, swipeLoadTarget, windowWidth, config, uiState.series, frame.isLandscape, episode.streamLabel, episode.episodeStreams, metered) {
         val targetKey = swipeLoadTarget?.let { target ->
             pages.getOrNull(target.postIndex)?.media?.getOrNull(target.mediaIndex)?.key
         }
         onAction(
-            viewerPrefetchAction(pages, uiState.currentMedia?.key, targetKey, episode) { page ->
-                windowWidth.takeIf { config.readingModeOf(page, uiState.series) == GalleryReadingMode.VERTICAL }
-            },
+            viewerPrefetchAction(
+                pages, uiState.currentMedia?.key, targetKey, episode, metered,
+                pageLayout = { page -> config.shownPageLayout(page, uiState.series, frame.isLandscape) },
+            ) { page -> windowWidth.takeIf { config.readingModeOf(page, uiState.series) == GalleryReadingMode.VERTICAL } },
         )
     }
     LaunchedEffect(navigation.originalPosts.size, navigation.stripAnchorIndex, canLoadMoreFromSource, loadingMoreFromSource) {
@@ -364,8 +368,9 @@ private fun ViewerNavigationEffects(
     LaunchedEffect(uiState.currentPageIndex, posts.size, postPagerState) {
         controls.markPassiveInteraction()
     }
-    LaunchedEffect(frame.selection.post.id, currentPostIndex, uiState.currentPage?.pendingMediaIndex) {
-        if (uiState.currentPage?.pendingMediaIndex == null) {
+    val onChapterCard = controls.showsChapterCard(frame)
+    LaunchedEffect(frame.selection.post.id, currentPostIndex, uiState.currentPage?.pendingMediaIndex, onChapterCard) {
+        if (!onChapterCard && uiState.currentPage?.pendingMediaIndex == null) {
             onVisiblePostChanged?.invoke(frame.selection.post, frame.selection.mediaIndex + 1)
         }
     }

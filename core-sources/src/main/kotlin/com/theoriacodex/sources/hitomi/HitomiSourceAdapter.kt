@@ -46,13 +46,7 @@ class HitomiSourceAdapter(
     membershipCacheMaxBytes: Long = DEFAULT_MEMBERSHIP_CACHE_BYTES,
     membershipNowMillis: () -> Long = System::currentTimeMillis,
     randomSnapshotCacheMaxBytes: Long = HitomiRandomSnapshotCache.DEFAULT_MAX_BYTES,
-    randomSnapshotReuseTtlMillis: Long = HitomiRandomSnapshotCache.DEFAULT_INITIAL_REUSE_TTL_MILLIS,
-    randomSnapshotNowMillis: () -> Long = System::currentTimeMillis,
     knownSizeCacheMaxBytes: Long = DEFAULT_KNOWN_SIZE_CACHE_BYTES,
-    suggestionCountCacheMaxBytes: Long = DEFAULT_SUGGESTION_COUNT_CACHE_BYTES,
-    galleryManifestCacheMaxBytes: Long = DEFAULT_GALLERY_MANIFEST_CACHE_BYTES,
-    galleryManifestTtlMillis: Long = DEFAULT_GALLERY_MANIFEST_TTL_MILLIS,
-    galleryManifestNowMillis: () -> Long = System::currentTimeMillis,
     private val mediaCandidates: suspend (HitomiMediaFile) -> List<HitomiMediaCandidate> = { file ->
         mediaUrlResolver.candidates(file)
     },
@@ -80,17 +74,13 @@ class HitomiSourceAdapter(
     }
 
     private val suggestionCounts = HitomiByteBudgetCache<String, Int>(
-        maxBytes = suggestionCountCacheMaxBytes,
+        maxBytes = DEFAULT_SUGGESTION_COUNT_CACHE_BYTES,
         weigh = { key, _ -> key.hitomiUtf8ByteWeight() + Int.SIZE_BYTES },
     )
     private val globalIndexCache = HitomiGlobalIndexCache(globalIndexCacheMaxBytes)
     private val queryCompiler = HitomiQueryCompiler(httpClient, globalIndexCache)
     private val nozomiReader = HitomiNozomiReader(httpClient, knownSizeCacheMaxBytes, membershipCacheMaxBytes, membershipNowMillis)
-    private val randomSnapshotCache = HitomiRandomSnapshotCache(
-        maxBytes = randomSnapshotCacheMaxBytes,
-        initialReuseTtlMillis = randomSnapshotReuseTtlMillis,
-        nowMillis = randomSnapshotNowMillis,
-    )
+    private val randomSnapshotCache = HitomiRandomSnapshotCache(randomSnapshotCacheMaxBytes)
     private val searchPager = HitomiSearchPager(
         queryCompiler = queryCompiler,
         nozomiReader = nozomiReader,
@@ -99,9 +89,9 @@ class HitomiSourceAdapter(
         pageSize = pageSize,
     )
     private val galleryManifests = HitomiGalleryManifestStore(
-        maxBytes = galleryManifestCacheMaxBytes,
-        ttlMillis = galleryManifestTtlMillis,
-        nowMillis = galleryManifestNowMillis,
+        maxBytes = DEFAULT_GALLERY_MANIFEST_CACHE_BYTES,
+        ttlMillis = DEFAULT_GALLERY_MANIFEST_TTL_MILLIS,
+        nowMillis = System::currentTimeMillis,
     )
 
     init {
@@ -122,18 +112,12 @@ class HitomiSourceAdapter(
         return Page(items = hydrateGalleries(page.ids), nextPageToken = page.nextToken)
     }
 
-    internal suspend fun cacheSnapshot(): HitomiSourceCacheSnapshot {
-        return HitomiSourceCacheSnapshot(
-            globalIndex = globalIndexCache.snapshot(),
-            membership = nozomiReader.membershipSnapshot(),
-            random = randomSnapshotCache.snapshot(),
-            knownSizes = nozomiReader.knownSizeSnapshot(),
-            suggestionCounts = suggestionCounts.snapshot(),
-        )
+    override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = sourceCall(callContext) {
+        autocompleteTagCounts(sourceKey, tags, autocomplete = ::autocompleteTags)
     }
 
-    override suspend fun fetchTagCounts(tags: List<String>): Map<String, Int> = sourceCall(callContext) {
-        autocompleteTagCounts(sourceKey, tags, ::autocompleteTags)
+    override suspend fun fetchTagCountsIncrementally(tags: List<String>, onCounts: (Map<String, Int>) -> Unit): Unit = sourceCall(callContext) {
+        autocompleteTagCounts(sourceKey, tags, onCounts, ::autocompleteTags)
     }
 
     override suspend fun trendingTags(limit: Int): List<TagSuggestion> = sourceCall(callContext) {
@@ -248,7 +232,6 @@ class HitomiSourceAdapter(
                 excludeTerms = emptyList(),
                 sort = SortMode.NEWEST,
                 dateRange = null,
-                minScore = null,
             ),
             pageToken = pageToken,
         )

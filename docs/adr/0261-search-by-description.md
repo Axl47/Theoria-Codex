@@ -46,10 +46,13 @@ search, about half of it reading and scoring the vectors.
   made every run fail inside the model would block indexing behind it; with fixed-shape inputs the model's
   work does not depend on the picture's content, so this is assumed impossible. Previews that cannot be
   reached are stamped with the shared preview-failure time and are not counted as waiting until it expires.
-- **Index.** The charging-only Library job runs the description pass after the tagger's (ADR 0094), through
-  the same `PictureIndex` drain. It reads stills only (a video's poster), and stores one int8 vector per post
-  and model id in `post_description_vectors`, or NULL when the picture cannot be read. At start, rows of any
-  other model id are cleared, and all rows go when the model is absent.
+- **Index.** The charging-only Library job runs the description pass before the tagger's (ADR 0094), through
+  the same `PictureIndex` drain, so the Library is searchable without waiting for its tags: with the published files
+  on an arm64 emulator a picture takes about 14 ms to describe and 234 ms to tag. Each pass reads a preview itself.
+  The second read takes about 4 ms if the preview is still in the image cache; one shared pass would keep both models open at once
+  (about 490 MB in use against 330 MB for the tagger alone). It reads stills only (a video's poster), and stores one
+  int8 vector per post and model id in `post_description_vectors`, or NULL when the picture cannot be read. At start,
+  rows of any other model id are cleared, and all rows go when the model is absent.
 - **Ranking.** `DescriptionRanking` scores a post as the z-score of its cosine to the phrase plus
   `TAG_WEIGHT` times the mean confidence of the tagger's stored predictions over every vocabulary tag the phrase
   matches (`PhraseTags`: all of the tag's words appear, with stop words and one plural ending removed from both sides). A post below

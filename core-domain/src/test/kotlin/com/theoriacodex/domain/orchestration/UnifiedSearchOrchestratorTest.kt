@@ -5,9 +5,9 @@ import com.theoriacodex.domain.adapter.SourceAdapter
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceCapabilities
 import com.theoriacodex.domain.adapter.SourceFailureReason
-import com.theoriacodex.domain.adapter.TagSuggestion
 import com.theoriacodex.domain.model.DateRange
 import com.theoriacodex.domain.model.ImageRef
+import com.theoriacodex.domain.model.MediaFilter
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 import com.theoriacodex.domain.model.Query
@@ -17,6 +17,7 @@ import com.theoriacodex.domain.model.SearchTerm
 import com.theoriacodex.domain.model.SearchTermGroup
 import com.theoriacodex.domain.model.SortMode
 import com.theoriacodex.domain.model.SourceKey
+import com.theoriacodex.domain.model.foldedByFile
 import com.theoriacodex.domain.query.CapabilityExclusionReason
 import com.theoriacodex.domain.query.SearchTermLimit
 import kotlinx.coroutines.delay
@@ -33,6 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.EmptyCoroutineContext
+import com.theoriacodex.domain.testing.FakeSourceAdapter
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class UnifiedSearchOrchestratorTest {
@@ -185,7 +187,7 @@ class UnifiedSearchOrchestratorTest {
 
         val result = orchestrator.search(sampleQuery(), setOf(gelbooru.sourceKey, pixiv.sourceKey), emptyMap(), emptyMap())
 
-        assertEquals(1, result.items.size)
+        assertEquals(1, result.items.foldedByFile().posts.size)
     }
 
     @Test
@@ -196,7 +198,6 @@ class UnifiedSearchOrchestratorTest {
             excludeTerms = emptyList(),
             sort = SortMode.TOP,
             dateRange = null,
-            minScore = null,
         )
         val orchestrator = testOrchestrator(
             adaptersBySource = mapOf(
@@ -343,7 +344,6 @@ class UnifiedSearchOrchestratorTest {
             ),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
 
         orchestrator.search(
@@ -376,7 +376,6 @@ class UnifiedSearchOrchestratorTest {
             excludeTerms = listOf(SearchTerm("nsfw")),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
 
         val result = orchestrator.search(
@@ -469,7 +468,7 @@ class UnifiedSearchOrchestratorTest {
             sampleQuery(), setOf(SourceKey.DANBOORU, SourceKey.GELBOORU), emptyMap(), emptyMap(),
         )
 
-        assertEquals(listOf("d1", "g1", "d2"), result.items.map { it.id.sourcePostId })
+        assertEquals(listOf("d1", "g1", "d2"), result.items.foldedByFile().posts.map { it.id.sourcePostId })
     }
 
     @Test
@@ -497,6 +496,21 @@ class UnifiedSearchOrchestratorTest {
     }
 
     @Test
+    fun `an Animated search keeps the animated copy of a file whose still it leaves out (ADR 0011)`() = runTest {
+        val mirrored = "0123456789abcdef0123456789abcdef"
+        val still = post(SourceKey.DANBOORU, "still").copy(contentHash = mirrored)
+        val moving = post(SourceKey.GELBOORU, "moving").copy(contentHash = mirrored, isVideo = true)
+        val orchestrator = testOrchestrator(
+            listOf(still, moving).associate { it.id.source to FakeAdapter(it.id.source, supportedCapabilities(), listOf(it)) },
+            keptByMedia = { posts, query -> if (query.media == MediaFilter.ANIMATED) posts.filter(Post::isVideo) else posts },
+        )
+
+        val result = orchestrator.search(sampleQuery().copy(media = MediaFilter.ANIMATED), setOf(still.id.source, moving.id.source), emptyMap(), emptyMap())
+
+        assertEquals(listOf(moving.id), result.items.map { it.id })
+    }
+
+    @Test
     fun `a slow source's copy of a file already shown is left out`() = runTest {
         val mirrored = "0123456789abcdef0123456789abcdef"
         val orchestrator = testOrchestrator(
@@ -517,7 +531,7 @@ class UnifiedSearchOrchestratorTest {
             sampleQuery(), setOf(SourceKey.DANBOORU, SourceKey.GELBOORU), emptyMap(), emptyMap(), onPartial = {},
         )
 
-        assertEquals(listOf("fast", "new"), result.items.map { it.id.sourcePostId })
+        assertEquals(listOf("fast", "new"), result.items.foldedByFile().posts.map { it.id.sourcePostId })
     }
 
     @Test
@@ -589,7 +603,6 @@ class UnifiedSearchOrchestratorTest {
             excludeTerms = emptyList(),
             sort = SortMode.NEWEST,
             dateRange = null,
-            minScore = null,
         )
     }
 
@@ -621,62 +634,47 @@ class UnifiedSearchOrchestratorTest {
     }
 
     private class FakeAdapter(
-        override val sourceKey: SourceKey,
-        override val capabilities: SourceCapabilities,
-        private val posts: List<Post>,
-        private val error: Throwable? = null,
-        private val delayMs: Long = 0L,
-    ) : SourceAdapter {
-        var lastSearchQuery: Query? = null
-
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-            lastSearchQuery = query
+        sourceKey: SourceKey,
+        capabilities: SourceCapabilities,
+        posts: List<Post>,
+        error: Throwable? = null,
+        delayMs: Long = 0L,
+    ) : FakeSourceAdapter(
+        sourceKey,
+        capabilities,
+        onSearch = { _, _ ->
             delay(delayMs)
             if (error != null) throw error
-            return Page(items = posts, nextPageToken = null)
-        }
-
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> {
-            return emptyList()
-        }
-
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> {
-            return emptyList()
-        }
-
-        override suspend fun resolvePost(id: PostId): Post? {
-            return posts.firstOrNull { it.id == id }
-        }
+            Page(items = posts, nextPageToken = null)
+        },
+        onResolve = { id -> posts.firstOrNull { it.id == id } },
+    ) {
+        val lastSearchQuery: Query? get() = searches.lastOrNull()?.query
     }
 
-    private inner class BranchingAdapter : SourceAdapter {
-        override val sourceKey: SourceKey = SourceKey.PIXIV
-        override val capabilities: SourceCapabilities = supportedCapabilities()
-        val calls = mutableListOf<Pair<Query, String?>>()
+    private inner class BranchingAdapter : FakeSourceAdapter(SourceKey.PIXIV, supportedCapabilities()) {
+        val calls: List<Pair<Query, String?>> get() = searches.map { it.query to it.pageToken }
 
-        override suspend fun search(query: Query, pageToken: String?): Page<Post> {
-            calls += query to pageToken
-            return when {
-                "cat" in query.includeTags && pageToken == null -> Page(
-                    items = listOf(post(SourceKey.PIXIV, "cat-1", listOf("landscape", "cat"))),
-                    nextPageToken = "cat-next",
-                )
-                "cat" in query.includeTags -> Page(
-                    items = listOf(post(SourceKey.PIXIV, "cat-2", listOf("landscape", "cat"))),
-                    nextPageToken = null,
-                )
-                else -> Page(
-                    items = listOf(
-                        post(SourceKey.PIXIV, "dog-1", listOf("landscape", "dog")),
-                        post(SourceKey.PIXIV, "not-a-match", listOf("portrait")),
-                    ),
-                    nextPageToken = null,
-                )
+        init {
+            onSearch = { query, pageToken ->
+                when {
+                    "cat" in query.includeTags && pageToken == null -> Page(
+                        items = listOf(post(SourceKey.PIXIV, "cat-1", listOf("landscape", "cat"))),
+                        nextPageToken = "cat-next",
+                    )
+                    "cat" in query.includeTags -> Page(
+                        items = listOf(post(SourceKey.PIXIV, "cat-2", listOf("landscape", "cat"))),
+                        nextPageToken = null,
+                    )
+                    else -> Page(
+                        items = listOf(
+                            post(SourceKey.PIXIV, "dog-1", listOf("landscape", "dog")),
+                            post(SourceKey.PIXIV, "not-a-match", listOf("portrait")),
+                        ),
+                        nextPageToken = null,
+                    )
+                }
             }
         }
-
-        override suspend fun trendingTags(limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun autocompleteTags(prefix: String, limit: Int): List<TagSuggestion> = emptyList()
-        override suspend fun resolvePost(id: PostId): Post? = null
     }
 }

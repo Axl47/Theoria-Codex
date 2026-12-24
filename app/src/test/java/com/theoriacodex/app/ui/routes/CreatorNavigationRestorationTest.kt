@@ -1,5 +1,7 @@
 package com.theoriacodex.app.ui.routes
 
+import com.theoriacodex.app.creator.decodeCreatorNavigationIdentity
+import com.theoriacodex.app.creator.encodeCreatorNavigationIdentity
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals

@@ -52,6 +52,7 @@ class RoomCodexLikesRepository(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val writeGuard: ProfileLibraryWriteGuard = ProfileLibraryWriteGuard(),
     snapshotScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val onSavedUnhashed: (Post) -> Unit = {},
 ) : CodexRepository, LikesRepository, CodexLikesTransactions, SourceLibraryPresence {
     private val dao = database.codexLikesDao()
     private val sharedPosts = SharedPosts(database)
@@ -123,6 +124,8 @@ class RoomCodexLikesRepository(
             entity?.toDomain(automaticTags.filter { tag -> tag.codexId == codexId })
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
+
+    suspend fun likedProfileIds(): List<String> = withContext(Dispatchers.IO) { dao.likedProfileIds() }
 
     override suspend fun ensureCodex(codexId: String, name: String): Codex {
         return database.withTransaction { ensureCodexInside(codexId, name) }
@@ -251,13 +254,6 @@ class RoomCodexLikesRepository(
         val ids = codexIds.sorted()
         return dao.observeSavedPostIds(ids).flatMapLatest { dao.observeLibraryPosts(ids).take(1) }
             .decodePostSnapshots(retainedPayloads, "library:${ids.joinToString("\u0000")}")
-    }
-
-    override fun observeLibrarySaveDates(codexIds: Set<String>): Flow<Map<PostId, Long>> {
-        if (codexIds.isEmpty()) return flowOf(emptyMap())
-        return dao.observeLibrarySaveDates(codexIds.sorted()).map { rows ->
-            rows.mapNotNull { row -> SourceKey.parse(row.source)?.let { PostId(it, row.sourcePostId) to row.savedAtEpochMs } }.toMap()
-        }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
     override fun observeLibrarySnapshot(scope: LibraryScope): Flow<LibrarySnapshot> = librarySnapshots.observe(scope)
@@ -389,8 +385,8 @@ class RoomCodexLikesRepository(
             val nowLiked = toggleLikeInside(normalized, post.id, tags)
             var automaticMembershipsAdded = 0
             val membershipChanged = if (nowLiked) {
-                val codex = ensureCodexInside(systemCodexId, systemCodexName)
-                val systemMembershipChanged = saveItem(codex.codexId, post, clock())
+                if (dao.codex(systemCodexId) == null) ensureCodexInside(systemCodexId, systemCodexName)
+                val systemMembershipChanged = saveItem(systemCodexId, post, clock())
                 val candidateIds = (eligibleAutomaticCodexIds - systemCodexId).sorted()
                 if (candidateIds.isNotEmpty()) {
                     dao.automaticTagsForCodices(candidateIds)
@@ -507,6 +503,7 @@ class RoomCodexLikesRepository(
     private fun saveItem(codexId: String, post: Post, savedAtEpochMs: Long): Boolean {
         sharedPosts.upsert(post)
         rememberPicture(post)
+        if (!database.visualSignatureDao().hashChecked(post.id.source.id, post.id.sourcePostId)) onSavedUnhashed(post)
         return insertItem(codexId, post.id, savedAtEpochMs)
     }
 

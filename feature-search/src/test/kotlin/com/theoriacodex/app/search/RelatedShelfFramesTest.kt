@@ -25,6 +25,7 @@ import com.theoriacodex.app.testing.SteppedDispatcher
 import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.components.LocalFeedComputationContext
 import com.theoriacodex.data.repository.FeedFabRestoreState
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
@@ -44,8 +45,8 @@ class RelatedShelfFramesTest {
     private val feedPosts = List(4) { testPost(SourceKey.RULE34VIDEO, "v$it", isVideo = true) }
     private val shelfPosts = List(6) { testPost(SourceKey.RULE34VIDEO, "s$it", isVideo = true) }
     private val state = SearchUiState(
-        content = SearchContentUiState(results = feedPosts, hasExecutedSearch = true, canLoadMore = true),
-        restoration = SearchRestorationUiState.Restored(false),
+        content = SearchContentUiState(cards = FeedCards(feedPosts), hasExecutedSearch = true, canLoadMore = true),
+        restoration = SearchRestorationUiState.Restored(),
         relatedPosts = RelatedPostsUiState.Loaded(RelatedPostsRequest(feedPosts[0], 0, 1L), shelfPosts),
     )
     private val fab = FeedFabRestoreState().withSearchAnimationFilter(state.query.draft.mode) { it.copy(durationMaxBucket = 2) }

@@ -48,6 +48,6 @@ internal suspend fun SeriesRepository.checkFactsOf(series: Series, stored: Store
     stored?.checkedAtEpochMs,
     stored?.attemptedAtEpochMs,
     storedEntries(series.id).map {
-        EntryFacts(it.entry.number, it.entry.translatorGroup, it.entry.uploadedAtEpochMs, it.firstSeenAtEpochMs, it.read, it.sourceOrder >= 0, it.sourceOrder == SERIES_ENTRY_MOVED_ORDER)
+        EntryFacts(it.entry.number, it.entry.translatorGroup, it.entry.uploadedAtEpochMs, it.firstSeenAtEpochMs, it.read, it.sourceOrder >= 0, it.moved)
     },
 )

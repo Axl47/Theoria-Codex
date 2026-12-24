@@ -1,8 +1,5 @@
 package com.theoriacodex.data.repository
 
-import com.theoriacodex.data.checks.UnitAlert
-import com.theoriacodex.data.checks.searchUnitId
-
 import com.theoriacodex.data.storage.MemoryStateCell
 import com.theoriacodex.domain.model.Codex
 import com.theoriacodex.domain.model.CodexAutomaticTag
@@ -454,109 +451,9 @@ class InMemorySettingsRepository : SettingsRepository by CellSettingsRepository(
     MemoryStateCell(RepositoryPolicies.normalizeSettings(AppSettings())),
 )
 
-class InMemoryUiRestoreRepository : UiRestoreRepository {
-    private val mutex = Mutex()
-    private val lastTab = MutableStateFlow<String?>(null)
-    private val scrollStates = MutableStateFlow<Map<String, SearchScrollState>>(emptyMap())
-    private val feedFabRestoreStates = MutableStateFlow<Map<String, FeedFabRestoreState>>(emptyMap())
-    private val viewerLaunchContext = MutableStateFlow<ViewerLaunchContext?>(null)
-    private val librarySection = MutableStateFlow<String?>(null)
-
-    override suspend fun setLibrarySection(section: String) {
-        librarySection.value = section
-    }
-
-    override suspend fun getLibrarySection(): String? = librarySection.value
-
-    private val savedSearchNewPosts = MutableStateFlow(SavedSearchNewPosts())
-
-    override fun observeSavedSearchNewPosts(): Flow<SavedSearchNewPosts> = savedSearchNewPosts
-
-    override suspend fun updateSavedSearchNewPosts(transform: (SavedSearchNewPosts) -> SavedSearchNewPosts) {
-        mutex.withLock { savedSearchNewPosts.value = transform(savedSearchNewPosts.value) }
-    }
-
-    private val unitAlerts = MutableStateFlow<Map<String, UnitAlert>>(emptyMap())
-
-    override suspend fun followSavedSearches(queries: Map<String, String>) {
-        mutex.withLock {
-            val news = savedSearchNewPosts.value
-            val changed = news.changedQueries(queries).mapTo(mutableSetOf()) { searchUnitId(it).value }
-            savedSearchNewPosts.value = news.following(queries)
-            unitAlerts.value = unitAlerts.value.mapValues { (id, alert) -> if (id in changed) alert.reset() else alert }
-        }
-    }
-
-    override fun observeUnitAlerts(): Flow<Map<String, UnitAlert>> = unitAlerts
-
-    override suspend fun updateUnitAlerts(transform: (Map<String, UnitAlert>) -> Map<String, UnitAlert>) {
-        mutex.withLock { unitAlerts.value = transform(unitAlerts.value) }
-    }
-
-    private val inProgressHidden = MutableStateFlow<Map<String, String>>(emptyMap())
-
-    override fun observeInProgressHidden(): Flow<Map<String, String>> = inProgressHidden
-
-    override suspend fun updateInProgressHidden(transform: (Map<String, String>) -> Map<String, String>) {
-        mutex.withLock { inProgressHidden.value = transform(inProgressHidden.value) }
-    }
-
-    private val leftUnfiled = MutableStateFlow<Set<String>>(emptySet())
-
-    override fun observeLeftUnfiled(): Flow<Set<String>> = leftUnfiled
-
-    override suspend fun updateLeftUnfiled(transform: (Set<String>) -> Set<String>) {
-        mutex.withLock { leftUnfiled.value = transform(leftUnfiled.value) }
-    }
-
-    override suspend fun setLastTab(route: String) {
-        mutex.withLock {
-            lastTab.value = route
-        }
-    }
-
-    override suspend fun getLastTab(): String? {
-        return lastTab.value
-    }
-
-    override suspend fun setSearchScrollState(queryHash: String, state: SearchScrollState) {
-        mutex.withLock {
-            scrollStates.value = scrollStates.value + (queryHash to state)
-        }
-    }
-
-    override suspend fun getSearchScrollState(queryHash: String): SearchScrollState? {
-        return scrollStates.value[queryHash]
-    }
-
-    override suspend fun setFeedFabRestoreState(contextKey: String, state: FeedFabRestoreState) {
-        val normalizedKey = contextKey.trim()
-        if (normalizedKey.isBlank()) return
-        mutex.withLock {
-            feedFabRestoreStates.value = feedFabRestoreStates.value + (normalizedKey to state)
-        }
-    }
-
-    override suspend fun getFeedFabRestoreStates(): Map<String, FeedFabRestoreState> {
-        return feedFabRestoreStates.value
-    }
-
-    override fun observeViewerLaunchContext(): Flow<ViewerLaunchContext?> {
-        return viewerLaunchContext
-    }
-
-    override suspend fun setViewerLaunchContext(context: ViewerLaunchContext?) {
-        viewerLaunchContext.value = context
-    }
-
-    private val switchSourceSkipped = MutableStateFlow(emptySet<SourceKey>())
-
-    override fun observeSwitchSourceSkipped(): Flow<Set<SourceKey>> = switchSourceSkipped
-
-    override suspend fun updateSwitchSourceSkipped(transform: (Set<SourceKey>) -> Set<SourceKey>) {
-        mutex.withLock { switchSourceSkipped.value = transform(switchSourceSkipped.value) }
-    }
-}
+class InMemoryUiRestoreRepository : UiRestoreRepository by CellUiRestoreRepository(
+    MemoryStateCell(UiRestoreDataStoreFile().toMemoryState()),
+)
 
 suspend fun RecentsRepository.activity(): List<RecentActivityEntry> =
     mergeRecentActivity(observeWatchedPosts().first(), observeSearches().first())

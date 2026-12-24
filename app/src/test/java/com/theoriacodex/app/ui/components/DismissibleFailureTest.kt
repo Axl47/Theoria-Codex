@@ -47,7 +47,7 @@ class DismissibleFailureTest {
     fun `a page failure from an added site needing a key can be dismissed`() {
         val site = requireNotNull(SourceKey.parse("custom_booru_example"))
         val statuses = listOf(SourceRunStatus(site, SourceRunState.FAILED, failureReason = SourceFailureReason.AUTH_REQUIRED))
-        val error = SearchErrorUiState("Key rejected", SearchRequestKind.PAGE, retryable = true)
+        val error = SearchErrorUiState("Key rejected", SearchRequestKind.PAGE)
         compose.setContent {
             DismissibleFailure(error) { dismiss -> SearchFailureSurface(error, statuses, onRetry = {}, onDismiss = dismiss) }
         }

@@ -15,7 +15,6 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.SubtitleView
 import com.theoriacodex.app.diagnostics.MediaDebugRef
 import com.theoriacodex.app.diagnostics.MediaKind
 import com.theoriacodex.app.diagnostics.noteMediaDemand
@@ -25,8 +24,7 @@ internal class ViewerVideoState(pending: ViewerRecoveryDecision?, startMs: Long 
     var player by mutableStateOf<ExoPlayer?>(null)
     var lease by mutableStateOf<VideoPlayerLease?>(null)
     var view: PlayerView? = null
-    var subtitleView: SubtitleView? = null
-    var subtitleSizePercent: Int? = null
+    var subtitleView: ViewerSubtitleOverlay? = null
     var cues: List<Cue> = emptyList()
     var loading by mutableStateOf(true)
     var hasRenderedFirstFrame by mutableStateOf(false)
@@ -140,7 +138,7 @@ internal fun viewerVideoListener(
             if (state.player !== player) return
             com.theoriacodex.domain.diagnostics.Diagnostics.report("playback", "Viewer video error: ${error.errorCodeName}", error)
             if (state.pending != null) return
-            val decision = recovery.decide(ViewerRecoveryEvent.PlayerError(error.errorCode, player.currentPosition.coerceAtLeast(0L)))
+            val decision = recovery.decide(ViewerRecoveryEvent.PlayerError(error.errorCode, player.currentPosition.coerceAtLeast(0L), error.answeredTooManyRequests))
             state.follow(decision, viewerVideoFailureMessage(error.errorCode, error.message), events)
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -176,9 +174,8 @@ internal fun viewerVideoListener(
 }
 
 internal fun ViewerVideoState.setCues(rawCues: List<Cue>) {
-    val sanitized = rawCues.map(::sanitizeViewerSubtitleCue)
-    cues = sanitized
-    subtitleView?.setCues(sanitized)
+    cues = rawCues
+    subtitleView?.setCues(rawCues)
 }
 
 private fun ViewerVideoState.handlePlayingChanged(isPlaying: Boolean, events: () -> ViewerRendererEvents) {
@@ -212,7 +209,7 @@ internal class ViewerStartedPlayback(
 ) : Player.Listener {
     private var settled = resumeMs == 0L
     private var shown = false
-    private var endedAtItemEnd = false
+    private val itemEnd = ViewerItemEnd()
     var atPosition = false
         private set
 
@@ -248,13 +245,10 @@ internal class ViewerStartedPlayback(
         arrive()
     }
 
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        endedAtItemEnd = !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
-    }
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = itemEnd.onPlayWhenReadyChanged(playWhenReady, reason)
 
-    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) endedAtItemEnd = false
-    }
+    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) =
+        itemEnd.onPositionDiscontinuity(oldPosition, newPosition, reason)
 
     private fun arrive() {
         if (atPosition || !settled || !shown) return
@@ -269,7 +263,7 @@ internal class ViewerStartedPlayback(
 
     fun resumeMs(): Long? = if (!atPosition) null else if (ended) 0L else player.currentPosition.coerceAtLeast(0L)
 
-    private val ended get() = player.playbackState == Player.STATE_ENDED || endedAtItemEnd
+    private val ended get() = player.playbackState == Player.STATE_ENDED || itemEnd.ended
 }
 
 internal class ViewerSeekReports(

@@ -39,6 +39,31 @@ class PostStorageRecordsTest {
     }
 
     @Test
+    fun `a page's size is stored when both edges are known, and absent in older files (ADR 0345)`() {
+        val sized = samplePost().copy(media = listOf(ImageRef("https://example.com/1.webp", null, "image/webp", width = 800, height = 5000)))
+        val json = DurableJson.encodeToString(PostStorageCodec.encode(sized))
+        assertTrue(json, "\"width\":800" in json && "\"height\":5000" in json)
+        assertEquals(sized, PostStorageCodec.decode(DurableJson.decodeFromString<PostStorageRecord>(json)))
+        val older = json.replace(",\"width\":800", "").replace(",\"height\":5000", "")
+        assertEquals(null to null, PostStorageCodec.decode(DurableJson.decodeFromString<PostStorageRecord>(older))?.media?.single()?.let { it.width to it.height })
+        val half = json.replace(",\"height\":5000", "")
+        assertEquals(null to null, PostStorageCodec.decode(DurableJson.decodeFromString<PostStorageRecord>(half))?.media?.single()?.let { it.width to it.height })
+    }
+
+    @Test
+    fun `a page without a size keeps the stored one only while it names the same file (ADR 0345)`() {
+        val stored = ImageRef("https://example.com/1.webp", null, "image/webp", width = 800, height = 5000)
+        val post = samplePost().copy(media = listOf(stored))
+        val unsized = stored.copy(width = null, height = null)
+
+        assertEquals(stored, mergeSparsePost(existing = post, incoming = post.copy(media = listOf(unsized))).media.single())
+        val moved = unsized.copy(url = "https://example.com/other.webp")
+        assertEquals(moved, mergeSparsePost(existing = post, incoming = post.copy(media = listOf(moved))).media.single())
+        val resized = stored.copy(width = 400, height = 600)
+        assertEquals(resized, mergeSparsePost(existing = post, incoming = post.copy(media = listOf(resized))).media.single())
+    }
+
+    @Test
     fun `a media label is stored when set, omitted when null, and absent in older files (ADR 0038)`() {
         val post = samplePost()
         val labelled = post.copy(media = listOf(ImageRef(null, "/o/0", "text/vtt", label = "en")))
@@ -188,6 +213,52 @@ class PostStorageRecordsTest {
         assertTrue(!mergeSparsePost(existing = stored, incoming = refreshed).media.single().isAnimated)
         val unnamed = refreshed.copy(media = refreshed.media.map { it.copy(url = null, localPath = null) })
         assertTrue(mergeSparsePost(existing = stored, incoming = unnamed).media.single().isAnimated)
+    }
+
+    @Test
+    fun `a listing's stand-in clip never replaces a stored real file, and a real file replaces a stored clip (ADR 0320)`() {
+        val real = ImageRef("https://example.com/full.mp4", null, "video/mp4")
+        val clip = ImageRef("https://example.com/preview.mp4", null, "video/mp4", isStandIn = true)
+        val resolved = samplePost().copy(full = real, media = listOf(real))
+        val listing = resolved.copy(full = null, media = listOf(clip))
+
+        assertEquals(listOf(real), mergeSparsePost(existing = resolved, incoming = listing).media)
+        assertEquals(listOf(real), mergeSparsePost(existing = listing, incoming = resolved).media)
+        val unmarkedRow = listing.copy(media = listOf(clip.copy(isStandIn = false)))
+        assertEquals(listOf(clip), mergeSparsePost(existing = unmarkedRow, incoming = listing).media)
+        val longerListing = listing.copy(media = listOf(clip, clip.copy(url = "https://example.com/second.mp4")))
+        assertEquals(listOf(real), mergeSparsePost(existing = resolved, incoming = longerListing).media)
+    }
+
+    @Test
+    fun `a looked-up post that names only its full file leaves no stand-in clip behind, in either merge direction (ADR 0320)`() {
+        val real = ImageRef("https://example.com/full.mp4", null, "video/mp4")
+        val clip = ImageRef(
+            "https://example.com/preview.mp4", null, "video/mp4",
+            fallbackUrls = listOf("https://mirror.example.com/preview.mp4"), isStandIn = true,
+        )
+        val listing = samplePost().copy(full = null, media = listOf(clip, clip.copy(url = "https://example.com/second.mp4")))
+        val fullOnly = listing.copy(full = real, media = emptyList())
+        val withMedia = listing.copy(full = real, media = listOf(real))
+
+        assertEquals(emptyList<ImageRef>(), mergeSparsePost(existing = listing, incoming = fullOnly).media)
+        assertEquals(emptyList<ImageRef>(), mergeSparsePost(existing = fullOnly, incoming = listing).media)
+        assertEquals(listOf(real), mergeSparsePost(existing = listing, incoming = withMedia).media)
+    }
+
+    @Test
+    fun `a ref without the mark keeps a stored clip's mark only while it names the same clip (ADR 0320)`() {
+        val clip = ImageRef("https://example.com/preview.mp4", null, "video/mp4", isStandIn = true)
+        val listing = samplePost().copy(full = null, media = listOf(clip))
+        val oldBackup = listing.copy(media = listOf(clip.copy(isStandIn = false)))
+        val real = ImageRef("https://example.com/full.mp4", null, "video/mp4")
+
+        assertEquals(listOf(clip), mergeSparsePost(existing = listing, incoming = oldBackup).media)
+        assertEquals(
+            listOf(clip),
+            mergeSparsePost(existing = listing, incoming = listing.copy(media = listOf(ImageRef(null, null, null)))).media,
+        )
+        assertEquals(listOf(real), mergeSparsePost(existing = listing, incoming = listing.copy(media = listOf(real))).media)
     }
 
     @Test

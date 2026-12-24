@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theoriacodex.app.media.AnimatedDurationRange
 import com.theoriacodex.app.ui.components.FeedPostActionSheet
+import com.theoriacodex.app.ui.components.ProvidePostActions
 import com.theoriacodex.app.ui.components.NameEntryDialog
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.SourceKey
@@ -22,10 +23,13 @@ internal class CodexDetailOverlays {
     var actionPost by mutableStateOf<Post?>(null)
     var filterSheet by mutableStateOf(false)
     var smartDraft by mutableStateOf<SmartCodexDraft?>(null)
+
+    fun covers(): Boolean = filterSheet || actionPost != null || smartDraft != null
 }
 
 @Composable
 internal fun CodexDetailOverlays.FilterSheet(
+    codexId: String,
     filters: CodexCollectionFilters,
     sourceOptions: List<SourceKey>,
     supportsLanguage: Boolean,
@@ -37,13 +41,12 @@ internal fun CodexDetailOverlays.FilterSheet(
     if (!filterSheet) return
     CodexFilterSheet(
         filters, sourceOptions, supportsLanguage, supportsFullColor, onFiltersChange, onReset, { filterSheet = false },
-        customFilters?.let { content -> ({ content { filterSheet = false } }) },
+        customFilters?.let { content -> ({ content { filterSheet = false } }) }, CodexUndoAnchors.detail(codexId),
     )
 }
 
 internal class CodexPostSheetActions(
     val onGoToSearch: (() -> Unit)?,
-    val onToggleLike: ((Post) -> Unit)?,
     val onSavePostToDevice: (Post) -> Unit,
     val onAddToAnotherCodex: (Post) -> Unit,
     val onRemove: ((Post) -> Unit)?,
@@ -58,13 +61,15 @@ internal fun CodexPostOverlays(
     predictedTags: StateFlow<PredictedTagIndex>,
 ) {
     overlays.actionPost?.let { post ->
-        FeedPostActionSheet(
-            post, { overlays.actionPost = null }, actions.onGoToSearch, actions.onToggleLike, actions.onSavePostToDevice, actions.onAddToAnotherCodex,
-            saveToCodexLabel = "Add to another Codex",
-            onRemoveFromCodex = actions.onRemove?.let { remove -> { remove(post) } },
-            onShowRelated = actions.onShowRelated?.let { show -> { show(post) } },
-            onLookAlikes = smartEntries?.lookAlikeEntry(post, predictedTags) { overlays.smartDraft = it },
-        )
+        ProvidePostActions(saveToCodex = actions.onAddToAnotherCodex) {
+            FeedPostActionSheet(
+                post, { overlays.actionPost = null }, actions.onGoToSearch, actions.onSavePostToDevice,
+                saveToCodexLabel = "Add to another Codex",
+                onRemoveFromCodex = actions.onRemove?.let { remove -> { remove(post) } },
+                onShowRelated = actions.onShowRelated?.let { show -> { show(post) } },
+                onLookAlikes = smartEntries?.lookAlikeEntry(post, predictedTags) { overlays.smartDraft = it },
+            )
+        }
     }
     val draft = overlays.smartDraft ?: return
     NameEntryDialog(

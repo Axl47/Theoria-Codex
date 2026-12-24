@@ -24,6 +24,7 @@ import com.theoriacodex.data.repository.SeriesRepository
 import com.theoriacodex.data.repository.StoredSeries
 import com.theoriacodex.data.repository.StoredSeriesEntry
 import com.theoriacodex.domain.model.GalleryReadingMode
+import com.theoriacodex.domain.model.PageLayout
 import com.theoriacodex.domain.model.SourceKey
 import com.theoriacodex.domain.series.EntryMedia
 import com.theoriacodex.domain.series.Series
@@ -35,7 +36,9 @@ import com.theoriacodex.domain.series.SeriesKind
 import com.theoriacodex.domain.series.SeriesPage
 import com.theoriacodex.domain.series.SeriesSource
 import com.theoriacodex.domain.series.SeriesStatus
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -111,7 +114,7 @@ class SeriesPageScreenTest {
     @Test
     fun topBarSearchSortFilterPillsChapterHoldMenuAndUndoWork() {
         val harness = pageHarness(chapterCount = 4, readIndices = setOf(0))
-        val undoSlot = UndoSlot()
+        val undoSlot = UndoSlot(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         compose.setContent {
             ProvideUndoSlot(undoSlot) {
                 MaterialTheme {
@@ -290,6 +293,7 @@ internal class PageMemoryRepository(stored: StoredSeries, entries: List<StoredSe
     }
 
     override suspend fun setReadingMode(id: SeriesId, mode: GalleryReadingMode) = Unit
+    override suspend fun setPageLayout(id: SeriesId, layout: PageLayout) = Unit
     override suspend fun setDownloadNewChapters(id: SeriesId, on: Boolean) = Unit
     override suspend fun setPreferredGroup(id: SeriesId, group: String?) = Unit
     override suspend fun setChaptersShareFirstPage(id: SeriesId) = Unit

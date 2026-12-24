@@ -300,9 +300,10 @@ def test_lines(pattern: str, helpers: str):
 @rule
 def host_tests_wait_settled() -> list[str]:
     failures = []
-    for source, number, line in test_lines("*/src/test*/**/*.kt", WAIT_HELPERS):
+    for source, number, line in [*test_lines("*/src/test*/**/*.kt", WAIT_HELPERS), *test_lines("*/src/sharedTest/**/*.kt", WAIT_HELPERS)]:
         if is_bare_compose_wait(line):
-            failures.append(f"{source}:{number} uses a bare waitUntil; use waitUntilSettled (docs/adr/0210-host-test-compose-waits.md)")
+            fix = "move the wait into the host or device test" if "/src/sharedTest/" in source else "use waitUntilSettled"
+            failures.append(f"{source}:{number} uses a bare waitUntil; {fix} (docs/adr/0210-host-test-compose-waits.md)")
         if NON_IDLING_WAIT.search(line) and source not in NON_IDLING_WAIT_FILES:
             failures.append(
                 f"{source}:{number} uses waitUntilWithoutIdling, which only the screens listed in "
@@ -525,6 +526,7 @@ KEEP_SCREEN_ON_OWNERS: dict[str, int | None] = {
     "app/src/debug/java/com/theoriacodex/app/fixtures/JourneyTestActivity.kt": None,
 }
 KEEP_SCREEN_ON_ADR = "(docs/adr/0211-viewer-owns-keep-screen-on.md)"
+XML_KEEP_SCREEN_ON = re.compile(r"\bandroid:keepScreenOn\b")
 
 
 @rule
@@ -533,17 +535,17 @@ def viewer_owns_keep_screen_on() -> list[str]:
         KEEP_SCREEN_ON, KEEP_SCREEN_ON_OWNERS, f"keeps the screen on; only the Viewer decides that {KEEP_SCREEN_ON_ADR}",
     ) + [
         f"{path.relative_to(ROOT).as_posix()} sets keepScreenOn; only the Viewer decides that {KEEP_SCREEN_ON_ADR}"
-        for path in shipped_files("*/src/*/res/layout*/*.xml")
-        if "keepScreenOn" in XML_COMMENT.sub("", path.read_text(encoding="utf-8"))
+        for path in shipped_files("*/src/*/res/layout*/*.xml", "*/src/*/res/values*/*.xml")
+        if XML_KEEP_SCREEN_ON.search(XML_COMMENT.sub("", path.read_text(encoding="utf-8")))
     ]
 
 
 SCREENS_ADR = "(docs/adr/0220-screens-leave-as-one-opaque-unit.md)"
-DESTINATION = re.compile(r"\bcomposable\s*(?:<(?P<type>[^>]*)>|\(\s*(?:route\s*=\s*)?(?P<route>[^,)]*)|(?=\{))")
-OPAQUE_SCREEN_OWNER = "app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt"
-OPAQUE_SCREEN = "fun NavGraphBuilder.opaqueScreen("
-SEE_THROUGH_DESTINATIONS = {"AppRoute.Viewer", "AppRoute.CodexDetail"}
-VIEWER_NAVIGATION = re.compile(r"\bnavigate\s*\(\s*(?:route\s*=\s*)?AppRoute\s*\.\s*Viewer\b")
+BACK_STACK_ADR = "(docs/adr/0350-app-owned-back-stack.md)"
+SCREEN_HOST_OWNERS: dict[str, int | None] = {"app/src/main/java/com/theoriacodex/app/ui/AppNavigation.kt": 1}
+SCREEN_HOST = re.compile(r"\bNavDisplay\s*\(")
+OTHER_NAVIGATION = re.compile(r"\bandroidx\.navigation\.|\brememberNavBackStack\b|\brememberViewModelStoreProvider\b")
+VIEWER_NAVIGATION = re.compile(r"\b(?:push|replaceTop)\s*\(\s*(?:screen\s*=\s*)?AppScreen\s*\.\s*Viewer\b")
 VIEWER_LAUNCH_OWNER = "app/src/main/java/com/theoriacodex/app/ui/TheoriaViewerLaunch.kt"
 VIEWER_LAUNCH = "fun TheoriaShell.launchViewer("
 
@@ -553,18 +555,12 @@ def line_of(text: str, offset: int) -> int:
 
 
 @rule
-def full_screens_are_opaque() -> list[str]:
-    failures = []
-    for relative, code in shipped_sources():
-        start, end = function_body(code, OPAQUE_SCREEN) if relative == OPAQUE_SCREEN_OWNER else (0, 0)
-        for match in DESTINATION.finditer(code):
-            route = (match["type"] or match["route"] or "").strip()
-            if route not in SEE_THROUGH_DESTINATIONS and not start <= match.start() < end:
-                failures.append(
-                    f"{relative}:{line_of(code, match.start())} declares {route or 'a destination'} with composable; "
-                    f"declare full screens with opaqueScreen {SCREENS_ADR}"
-                )
-    return failures
+def one_host_draws_every_screen() -> list[str]:
+    return confined(
+        SCREEN_HOST, SCREEN_HOST_OWNERS, f"shows screens with NavDisplay; only TheoriaScreenHost does, which draws the opaque frame {SCREENS_ADR}",
+    ) + confined(
+        OTHER_NAVIGATION, {}, f"uses Navigation 2 or a library-owned back stack or store; AppBackStack and TheoriaScreenHost own both {BACK_STACK_ADR}",
+    )
 
 
 @rule
@@ -573,7 +569,7 @@ def viewers_launch_through_launch_viewer() -> list[str]:
     for relative, code in shipped_sources():
         start, end = function_body(code, VIEWER_LAUNCH) if relative == VIEWER_LAUNCH_OWNER else (0, 0)
         failures += [
-            f"{relative}:{line_of(code, match.start())} navigates to AppRoute.Viewer outside launchViewer, "
+            f"{relative}:{line_of(code, match.start())} opens AppScreen.Viewer outside launchViewer, "
             f"which hands the launch its card origin {SCREENS_ADR}"
             for match in VIEWER_NAVIGATION.finditer(code)
             if not start <= match.start() < end
@@ -683,7 +679,7 @@ def kotlin_backend_threads_stay_unset() -> list[str]:
 
 
 ROBOLECTRIC_RUNTIME = re.compile(r'^robolectricAndroidAll\s*=\s*"(\d+)-', re.MULTILINE)
-ROBOLECTRIC_SDK = re.compile(r"^\s*sdk\s*=\s*(.+)$", re.MULTILINE)
+ROBOLECTRIC_SDK = re.compile(r"^[ \t\f]*sdk(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+)(.+)$", re.MULTILINE)
 # An API level is its Android release plus 20 from Android 13 (API 33) on, which covers the support window.
 ANDROID_RELEASE_TO_API = 20
 
@@ -698,7 +694,7 @@ def robolectric_runtime_matches_its_sdk() -> list[str]:
         f"{path.relative_to(ROOT).as_posix()} runs sdk {sdk}, but robolectricAndroidAll is Android {runtime.group(1)} "
         f"(API {api}); Robolectric can only load the runtime Gradle resolved (AGENTS.md)"
         for path in sorted(ROOT.glob("*/src/*/resources/robolectric.properties"))
-        for line in ROBOLECTRIC_SDK.findall(path.read_text(encoding="utf-8"))
+        for line in ROBOLECTRIC_SDK.findall(active_properties_text(path.read_text(encoding="utf-8")))
         for sdk in (part.strip() for part in line.split(","))
         if sdk != str(api)
     ]

@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +30,7 @@ import com.theoriacodex.app.diagnostics.MediaStart
 import com.theoriacodex.app.diagnostics.MediaStartPath
 import com.theoriacodex.app.diagnostics.MediaSurface
 import com.theoriacodex.app.search.rememberFeedCardGate
+import com.theoriacodex.sources.http.heldHost
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.stateIn
@@ -53,39 +55,65 @@ fun PixivUgoiraPlayer(
     DisposableEffect(load) { onDispose { load.start?.finish() } }
     LaunchedEffect(load, shouldLoad) {
         if (shouldLoad && sizeBucket == UgoiraSizeBucket.VIEWER) load.startTiming()
-        load.errorMessage = null
+        load.clearFailure()
         load.show(client.cached(postId, sizeBucket))
         if (load.playback != null || !shouldLoad) return@LaunchedEffect
         if (sizeBucket == UgoiraSizeBucket.CARD) gate.awaitStart()
-        coroutineScope {
-            val role = snapshotFlow { ugoiraRole(sizeBucket, active.value) }.stateIn(this)
-            client.observeLoad(postId, sizeBucket, role).collect { result ->
-                result.onSuccess { load.playback = it; load.start?.loaded() }.onFailure { error ->
-                    load.playback = null
-                    val message = error.message ?: "Could not load animation"
-                    load.errorMessage = message
-                    load.start?.finish(MediaFailure.OTHER)
-                    events.onError(message)
-                }
-            }
-            coroutineContext.cancelChildren()
+        retryingFeedCard {
+            listOfNotNull(client.loadInto(load, postId, sizeBucket, active, events).takeIf { sizeBucket == UgoiraSizeBucket.CARD })
         }
     }
     val playback = load.playback
     if (playback == null) {
-        UgoiraLoadingState(load.errorMessage, modifier, loadingPreview) { ViewerPendingTimeline(controls, events, Modifier) }
+        UgoiraLoadingState(load.errorMessage, load.held, modifier, loadingPreview) { ViewerPendingTimeline(controls, events, Modifier) }
         return
     }
     UgoiraLoadedPlayer(playback, load, controls, events, contentDescription, contentScale, modifier, mediaModifier)
 }
 
+private suspend fun PixivUgoiraClient.loadInto(
+    load: UgoiraLoad,
+    postId: String,
+    sizeBucket: UgoiraSizeBucket,
+    active: State<Boolean>,
+    events: ViewerRendererEvents,
+): Throwable? {
+    var failure: Throwable? = null
+    coroutineScope {
+        val role = snapshotFlow { ugoiraRole(sizeBucket, active.value) }.stateIn(this)
+        observeLoad(postId, sizeBucket, role).collect { result ->
+            failure = result.exceptionOrNull()
+            result.onSuccess { load.playback = it; load.start?.loaded() }.onFailure { error ->
+                load.fail(error, card = sizeBucket == UgoiraSizeBucket.CARD)?.let { events.onError(it) }
+            }
+        }
+        coroutineContext.cancelChildren()
+    }
+    return failure
+}
+
 private class UgoiraLoad(initial: UgoiraPlayback?) {
     var playback by mutableStateOf(initial)
     var errorMessage by mutableStateOf<String?>(null)
+    var held by mutableStateOf(false)
     var start by mutableStateOf<MediaStart?>(null)
 
     fun startTiming() {
         if (start == null) start = MediaStart(MediaKind.UGOIRA, MediaSurface.VIEWER).apply { container = MediaContainer.ZIP }
+    }
+
+    fun clearFailure() {
+        errorMessage = null
+        held = false
+    }
+
+    fun fail(error: Throwable, card: Boolean): String? {
+        playback = null
+        val waitsOutHold = error.heldHost != null
+        if (waitsOutHold) start?.discard() else start?.finish(MediaFailure.OTHER)
+        held = card && waitsOutHold
+        if (held) return null
+        return (error.message ?: "Could not load animation").also { errorMessage = it }
     }
 
     fun show(cached: UgoiraPlayback?) {
@@ -167,21 +195,24 @@ private fun UgoiraPreviewFrame(playback: UgoiraPlayback, frameEndsMs: LongArray,
 @Composable
 private fun UgoiraLoadingState(
     errorMessage: String?,
+    held: Boolean,
     modifier: Modifier,
     loadingPreview: (@Composable () -> Unit)?,
     pendingTimeline: @Composable () -> Unit,
 ) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         loadingPreview?.invoke()
-        if (errorMessage == null) {
-            CircularProgressIndicator()
-            Box(Modifier.align(Alignment.BottomCenter)) { pendingTimeline() }
-        } else {
-            Text(
+        when {
+            errorMessage != null -> Text(
                 text = errorMessage,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onBackground,
             )
+            held -> Unit
+            else -> {
+                CircularProgressIndicator()
+                Box(Modifier.align(Alignment.BottomCenter)) { pendingTimeline() }
+            }
         }
     }
 }

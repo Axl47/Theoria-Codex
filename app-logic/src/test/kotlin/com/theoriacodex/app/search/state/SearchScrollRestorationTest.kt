@@ -1,6 +1,7 @@
 package com.theoriacodex.app.search.state
 
 import com.theoriacodex.data.repository.SearchScrollState
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -11,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchScrollRestorationTest {
-    private val pending = SearchRestorationUiState.Restored(false, SearchScrollState(22, 17), 1L)
+    private val pending = SearchRestorationUiState.Restored(SearchScrollState(22, 17), 1L)
     private val state = SearchUiState(restoration = pending,
         content = SearchContentUiState(hasExecutedSearch = true, canLoadMore = true))
 
@@ -27,14 +28,14 @@ class SearchScrollRestorationTest {
         }
         assertFalse(exhausted.copy(content = exhausted.content.copy(hasExecutedSearch = false)).canApplyScrollRestoration)
         assertFalse(exhausted.copy(content = exhausted.content.copy(
-            error = SearchErrorUiState("Retry", SearchRequestKind.PAGE, true),
+            error = SearchErrorUiState("Retry", SearchRequestKind.PAGE),
         )).canApplyScrollRestoration)
     }
 
     @Test fun `only acknowledged restoration allows scroll persistence (ADR 0081)`() {
         assertFalse(SearchRestorationUiState.NotStarted.allowsScrollPersistence)
         assertFalse(SearchRestorationUiState.Restoring.allowsScrollPersistence)
-        assertFalse(SearchRestorationUiState.Failed("Retry").allowsScrollPersistence)
+        assertFalse(SearchRestorationUiState.Failed.allowsScrollPersistence)
         assertFalse(pending.allowsScrollPersistence)
         assertTrue(pending.copy(scrollState = null).allowsScrollPersistence)
     }
@@ -51,15 +52,15 @@ class SearchScrollRestorationTest {
         canLoadMore: Boolean = true,
         error: SearchErrorUiState? = null,
     ) = SearchUiState(restoration = request, content = SearchContentUiState(
-        results = List(loaded) { post(it) }, hasExecutedSearch = true, canLoadMore = canLoadMore, error = error,
+        cards = FeedCards(List(loaded) { post(it) }), hasExecutedSearch = true, canLoadMore = canLoadMore, error = error,
     ))
 
-    private fun SearchUiState.step(visibilityDecided: Boolean = true, presented: Int = 40, wasShowingPosts: Boolean = false) =
-        scrollStep(visibilityDecided, presented, wasShowingPosts)
+    private fun SearchUiState.step(visibilityDecided: Boolean = true, presented: Int = 40, wasShowingPosts: Boolean = false, wasAtTop: Boolean = false) =
+        scrollStep(visibilityDecided, presented, wasShowingPosts, wasAtTop)
 
     private val jump = ScrollStep.Jump(1L, 22, 17)
     private val finish = ScrollStep.Finish(1L)
-    private val failure = SearchErrorUiState("Retry", SearchRequestKind.PAGE, true)
+    private val failure = SearchErrorUiState("Retry", SearchRequestKind.PAGE)
     private val reset = pending.copy(scrollState = SearchScrollState(0, 0), resetToTop = true)
 
     @Test fun `no open request waits`() {
@@ -86,6 +87,18 @@ class SearchScrollRestorationTest {
         assertEquals(top, ready(reset, error = failure).step())
         assertEquals(top, ready(reset, loaded = 0).step(presented = 1))
         assertEquals(top, ready(reset).step(visibilityDecided = false))
+    }
+
+    @Test fun `a refresh returns only a grid that was at the top, and may do so on its first partial answer (ADR 0082)`() {
+        val top = ScrollStep.Jump(1L, 0, 0)
+        val refreshed = ready(reset.copy(onlyFromTop = true))
+        val request = SearchRequest(1, SearchRequestKind.RETRY, emptySearchQuery())
+        fun running(request: SearchRequest) = refreshed.copy(execution = SearchExecutionUiState(request))
+
+        assertEquals(top, refreshed.step(wasAtTop = true))
+        assertEquals(finish, refreshed.step(wasAtTop = false))
+        assertEquals(ScrollStep.Wait, running(request).step(wasAtTop = true))
+        assertEquals(top, running(request.copy(shownQuery = request.query)).step(wasAtTop = true))
     }
 
     @Test fun `showing failure waits even when no more pages can load (ADR 0081)`() {

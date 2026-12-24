@@ -5,7 +5,7 @@ import com.theoriacodex.app.media.admission.AdmissionReservation
 import com.theoriacodex.app.media.checkedMediaLength
 import com.theoriacodex.app.media.mediaRequest
 import com.theoriacodex.app.media.withResponse
-import com.theoriacodex.app.network.withoutRateLimitRecording
+import com.theoriacodex.sources.http.RateLimitInterceptor.Companion.withoutRateLimitRecording
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -71,7 +71,7 @@ internal class SpoolTransfer(
             }
         } finally {
             reservation?.cancel()
-            settle()
+            if (currentCoroutineContext().isActive) settle()
         }
     }
 
@@ -112,14 +112,14 @@ internal class SpoolTransfer(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: IOException) {
-            entry.update { it.attemptFailed(claim.id, SpoolFailure.of(failure)) }
+            entry.update { it.attemptFailed(claim.id, SpoolFailure.of(failure), System.nanoTime()) }
         } finally {
             entry.update { it.release(claim.id) }
         }
     }
 
     private suspend fun sequential(claim: SpoolClaim) = coroutineScope {
-        val turns = TurnPacer(entry, this)
+        val turns = TurnPacer(entry, reservation, this)
         try {
             turns.acquire()
             if (mayStart(claim)) stream(claim, turns)
@@ -131,8 +131,12 @@ internal class SpoolTransfer(
     private suspend fun stream(claim: SpoolClaim, turns: TurnPacer) {
         client.withResponse(request().build()) { response ->
             response.refusal()?.let { refusal ->
-                val throttledAt = System.nanoTime().takeIf { refusal == RangeAnswer.Throttled }
-                entry.update { it.attemptFailed(claim.id, SpoolFailure.Http(response.code), throttledAt) }
+                val failure = SpoolFailure.Http(response.code, response.headers.toMultimap())
+                val throttled = refusal == RangeAnswer.Throttled
+                entry.update {
+                    if (throttled && it.head == null && failure.outlastsPause) it.fail(claim.id, failure)
+                    else it.attemptFailed(claim.id, failure, System.nanoTime(), throttled)
+                }
                 return@withResponse
             }
             val length = try {
@@ -147,7 +151,7 @@ internal class SpoolTransfer(
         }
     }
 
-    private suspend fun range(claim: SpoolClaim, head: SpoolHead) = entry.withTurn {
+    private suspend fun range(claim: SpoolClaim, head: SpoolHead) = entry.withTurn(reservation) {
         if (!mayStart(claim)) return@withTurn
         val validator = checkNotNull(head.validator)
         val end = checkNotNull(claim.end)
@@ -199,7 +203,7 @@ internal class SpoolTransfer(
             if (givenUp(claim, waitedNs)) return
             if (!wrote) throw IOException("The media host ended the response without a byte the file lacked")
         }
-        advance { it.endOfStream(claim.id) }
+        advance { it.endOfStream(claim.id, System.nanoTime()) }
     }
 
     private fun givenUp(claim: SpoolClaim, waitedNs: Long, replayed: Int = 0): Boolean =
@@ -214,7 +218,7 @@ internal class SpoolTransfer(
 
     private fun endsTransfer(claim: SpoolClaim): Boolean {
         val state = entry.state.value
-        val ended = state.endOfStream(claim.id)
+        val ended = state.endOfStream(claim.id, System.nanoTime())
         return ended.outcome != null || ended.transferId != state.transferId
     }
 
@@ -246,6 +250,7 @@ internal class SpoolTransfer(
         throw IOException(invalid)
     }.newBuilder()
         .tag(NetworkUsage.Stack::class.java, entry.request.usage)
+        .apply { if (!entry.recordsRateLimits) withoutRateLimitRecording() }
 
     private fun end(claim: SpoolClaim, failure: SpoolFailure) {
         entry.update { it.fail(claim.id, failure) }
@@ -283,12 +288,12 @@ private class PartWriter(private val entry: SpoolEntry) : AutoCloseable {
     }
 }
 
-private class TurnPacer(entry: SpoolEntry, scope: CoroutineScope) {
+private class TurnPacer(entry: SpoolEntry, reservation: AdmissionReservation?, scope: CoroutineScope) {
     private val granted = Channel<Unit>()
     private val finished = Channel<Unit>(capacity = 1)
     private val holder = scope.launch {
         while (true) {
-            entry.withTurn {
+            entry.withTurn(reservation) {
                 granted.send(Unit)
                 finished.receive()
             }
