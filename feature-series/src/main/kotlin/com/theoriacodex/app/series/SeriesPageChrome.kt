@@ -1,6 +1,6 @@
 package com.theoriacodex.app.series
 
-import androidx.activity.compose.BackHandler
+import com.theoriacodex.app.ui.ScreenBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -99,7 +99,7 @@ internal fun SeriesPageTopBar(
     onOpenShelves: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(enabled = searchOpen, onBack = onCloseSearch)
+    ScreenBackHandler(enabled = searchOpen, onBack = onCloseSearch)
     val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48 } }
     val containerColor by animateColorAsState(
         targetValue = if (scrolled || searchOpen) MaterialTheme.colorScheme.surface.copy(alpha = 0.96f) else Color.Transparent,

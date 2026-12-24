@@ -377,6 +377,23 @@ class NavigationHostTest {
         assertTrue("Home under the Viewer: $underViewer", underViewer <= 1)
     }
 
+    @Test fun `Back while a screen slides in closes that screen, whatever it covers (ADR 0350)`() {
+        show()
+        listOf(Kind.SETTINGS, Kind.CODEX).forEach { under ->
+            step { host.open(under) }
+            compose.mainClock.autoAdvance = false
+            compose.runOnUiThread { host.open(Kind.CREATOR) }
+            Snapshot.sendApplyNotifications()
+            repeat(TheoriaMotion.SCREEN_MS / FRAME_MS / 2) { compose.mainClock.advanceTimeByFrame() }
+            assertEquals("still sliding over $under", 2, screens.drawn.size)
+            pressBack()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            assertEquals("Back during the slide over $under", under, host.currentKind)
+            step { host.back() }
+        }
+    }
+
     private fun framesUntilStopped(kind: Kind, open: () -> Unit): Int {
         compose.mainClock.autoAdvance = false
         screens.events.clear()
