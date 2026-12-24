@@ -40,6 +40,7 @@ import com.theoriacodex.app.comments.CommentsLoader
 import com.theoriacodex.app.related.RelatedPostsLoader
 import com.theoriacodex.app.search.FileBackedTagSuggestionStore
 import com.theoriacodex.app.search.SearchCoordinator
+import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.sourceauth.InMemoryPixivPkceSessionStore
 import com.theoriacodex.app.sourceauth.PixivPkceController
 import com.theoriacodex.app.statistics.AppUsageTracker
@@ -179,12 +180,13 @@ class JourneyAppContainer(
         updaterEnabled,
     )
     private val tagAffinity = shareTagAffinityInputs(ownerScope, settings, content, content, data.savedSearches, statistics)
+    private val tagCounts = TagCountCoordinator(registry, tags)
     override val features = FeatureDependencies(
         search = SearchCoordinator(registry, data.queryRepository, settings, restore, data.recentsRepository,
-            statisticsRepository = statistics, tagSuggestionStore = tags),
-        forYou = ForYouCoordinator(registry, statistics, tagAffinity::forProfile, tagSuggestionStore = tags),
+            statisticsRepository = statistics, tagCounts = tagCounts, tagSuggestionStore = tags),
+        forYou = ForYouCoordinator(registry, statistics, tagAffinity::forProfile, tagCounts = tagCounts, tagSuggestionStore = tags),
         tagAffinity = tagAffinity,
-        relatedPosts = RelatedPostsLoader(registry),
+        relatedPosts = RelatedPostsLoader(registry, tagCounts),
         comments = CommentsLoader(registry),
         creatorProfile = CreatorProfileCoordinator(registry),
         mediaDurationCoordinator = MediaDurationCoordinator(

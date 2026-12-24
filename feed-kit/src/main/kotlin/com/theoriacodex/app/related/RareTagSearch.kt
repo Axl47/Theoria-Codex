@@ -1,6 +1,5 @@
 package com.theoriacodex.app.related
 
-import com.theoriacodex.app.search.SearchTermCountCoordinator
 import com.theoriacodex.app.search.TagCountCoordinator
 import com.theoriacodex.app.source.PostResolutionFlights
 import com.theoriacodex.domain.adapter.FacetedSearchSourceAdapter
@@ -33,12 +32,10 @@ import com.theoriacodex.domain.vision.PredictedTagUse
 
 internal class RareTagSearch(
     private val registry: SourceAdapterRegistry,
-    private val tagCounts: TagCountCoordinator?,
+    private val tagCounts: TagCountCoordinator,
     private val pictures: PictureTags,
     private val resolutions: PostResolutionFlights,
 ) {
-    private val typedTerms = SearchTermCountCoordinator(registry)
-
     suspend fun posts(adapter: SourceAdapter, seed: Post): List<Post> {
         val tags = rarest(adapter, seed)
         val queries = listOf(tags, tags.take(1), tags.drop(1))
@@ -108,9 +105,9 @@ internal class RareTagSearch(
         val unknown = terms.filter { it.key() !in known }
         val (general, typed) = unknown.partition { it.isGeneralTag || adapter !is FacetedSearchSourceAdapter }
         val generalCounts = if (general.isEmpty() || adapter !is TagCountLookupSourceAdapter) emptyMap() else {
-            tagCounts?.fetch(post.id.source, general.map(SearchTerm::value)).orEmpty()
+            tagCounts.fetch(post.id.source, general.map(SearchTerm::value))
         }
-        val typedCounts = if (typed.isEmpty()) emptyMap() else typedTerms.fetch(post.id.source, typed)
+        val typedCounts = if (typed.isEmpty()) emptyMap() else tagCounts.fetchTerms(post.id.source, typed)
         return known + general.mapNotNull { term -> generalCounts[term.value.trim()]?.let { term.key() to it } } +
             typed.mapNotNull { term -> typedCounts[term]?.let { term.key() to it } }
     }

@@ -22,8 +22,8 @@ interface RelatedPostsLoading {
 
 class RelatedPostsLoader(
     private val registry: SourceAdapterRegistry,
+    tagCounts: TagCountCoordinator,
     private val fileMirrors: FileMirrorIndex = FileMirrorIndex(),
-    tagCounts: TagCountCoordinator? = null,
     pictures: PictureTags = PictureTags.None,
     resolutions: PostResolutionFlights = PostResolutionFlights(),
 ) : RelatedPostsLoading {

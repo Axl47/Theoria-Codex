@@ -146,7 +146,7 @@ class RareTagSearchTest {
         val pictures = object : PictureTags by PictureTags.None {
             override val library = MutableStateFlow(PredictedTagIndex(baseRates = mapOf("1girl" to 0.4, "red eyes" to 0.1, "rare dress" to 0.01)))
         }
-        val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, store, { _, tag -> tag }), pictures = pictures)
+        val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, store), pictures = pictures)
 
         loader.load(post("plain", "1girl", "red_eyes", "rare_dress"))
 
@@ -163,7 +163,7 @@ class RareTagSearchTest {
                 listOf(FacetedTagSuggestion("hakurei_reimu", SearchFacet.CHARACTER, count = 40))
         }
         val registry = FakeRegistry(listOf(faceted))
-        val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore(), { _, tag -> tag }))
+        val loader = RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore()))
 
         loader.load(typed(SourceKey.HITOMI))
 
@@ -208,7 +208,7 @@ class RareTagSearchTest {
 
     private fun loader(adapter: SearchingAdapter, pictures: PictureTags = PictureTags.None): RelatedPostsLoader {
         val registry = FakeRegistry(listOf(adapter))
-        return RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore(), { _, tag -> tag }), pictures = pictures)
+        return RelatedPostsLoader(registry, tagCounts = TagCountCoordinator(registry, RecordingTagStore()), pictures = pictures)
     }
 
     private fun post(id: String, vararg tags: String, source: SourceKey = SourceKey.DANBOORU) =

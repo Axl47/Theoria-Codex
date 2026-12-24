@@ -25,13 +25,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class ForYouLanesLoader(
     private val registry: SourceAdapterRegistry,
     private val store: TagSuggestionStore,
+    private val counts: TagCountCoordinator,
     private val tagAffinity: suspend (profileId: String) -> TagAffinityInputs,
     private val computation: CoroutineDispatcher,
     private val random: () -> Random?,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    private val counts = TagCountCoordinator(registry, store, { _, tag -> tag })
-
     suspend fun load(request: ForYouFeedRequest): List<ForYouLane> = withContext(computation) {
         val sources = request.plannedSources.inPresentationOrder()
         val profile = request.settings.activeProfileId

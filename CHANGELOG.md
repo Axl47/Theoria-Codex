@@ -10,6 +10,7 @@
 
 - After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
 - Tags on Iwara and rule34.paheal.net no longer show a small number that looked like a post count but was only how often the tag appeared on one page.
+- When a source is slow or fails to answer, a post's tag counts load the next time you open its tags instead of staying blank for a minute.
 
 ## [2.4.0] - 2026-12-24
 
