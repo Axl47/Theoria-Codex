@@ -160,11 +160,11 @@ private fun ViewerLoadedScreen(
     val selection = rememberViewerSelection(uiState, navigation.pages[navigation.currentIndex], config.pixivUgoiraClient != null, screen.imageSession)
     WarmViewerPageThumbnails(selection.post.id, selection.overviewItems, selection.mediaIndex)
     ViewerTrailReplay(trail, selection.post, screen.trailForks)
-    val levelControls = rememberViewerLevelControls(!inPictureInPicture, restoreVolume = selection.media?.let(::isVideoMediaRef) == true && !uiState.overview.visible)
+    val levelControls = rememberViewerLevelControls(!inPictureInPicture, restoreVolume = selection.media?.let(::isVideoMediaRef) == true && !uiState.overviewVisible)
     val touchExplorationEnabled = rememberTouchExplorationEnabled()
     val chromeVisible = rememberViewerChromeVisible(chrome, uiState, touchExplorationEnabled, inPictureInPicture, returning, opening, dismissDrag)
     val chromeStage = rememberViewerChromeStage(chromeVisible)
-    val controls = rememberViewerControls(onAction, screen, uiState.overview.visible, chromeVisible, opening, returning, rememberUpdatedState(uiState.closing))
+    val controls = rememberViewerControls(onAction, screen, uiState.overviewVisible, chromeVisible, opening, returning, rememberUpdatedState(uiState.closing))
     val frame = rememberViewerFrame(uiState, navigation, posts, selection, chromeVisible, chromeStage, opening, returning, inPictureInPicture, touchExplorationEnabled, isLandscape)
     val flingVelocity = with(LocalDensity.current) { VIEWER_FLING_VELOCITY.toPx() }
     val swipe = rememberViewerSwipe(frame, postPagerState, config, screen, controls, flingVelocity, scope, videoPositions, onAction)
@@ -244,7 +244,7 @@ private fun ViewerContentSurface(
     config: ViewerScreenConfig,
     scope: kotlinx.coroutines.CoroutineScope,
 ) {
-    if (frame.mediaOverviewVisible && frame.uiState.overview.available) {
+    if (frame.mediaOverviewVisible) {
         ViewerOverview(frame, config, controls, host)
     } else {
         ViewerPostPagerSurface(
