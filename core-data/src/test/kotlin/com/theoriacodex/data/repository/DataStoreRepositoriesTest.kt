@@ -18,11 +18,9 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.descriptors.PrimitiveKind
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.encodeToJsonElement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -114,7 +112,6 @@ class DataStoreRepositoriesTest {
         val record = SettingsStoreRecord.serializer().descriptor
         val unknown = (0 until record.elementsCount).filter { record.getElementDescriptor(it).kind == PrimitiveKind.STRING }
             .associate { record.getElementName(it) to JsonPrimitive("FUTURE_VALUE") }
-        val health = ProviderHealthSnapshotRecord("PIXIV", "FUTURE_VALUE", 1L, 2L, "timeout", "slow")
         val known = mapOf("invertMultiImageScrollDirection" to JsonPrimitive(true))
         withDataStoreScope { scope ->
             suspend fun load(name: String, stored: Map<String, JsonElement>): AppSettings {
@@ -124,12 +121,11 @@ class DataStoreRepositoriesTest {
                     .also { assertTrue(directory.setAsideCopiesOf(DATASTORE_SETTINGS_FILE_NAME).isEmpty()) }
             }
 
-            val withUnknown = load("settings-unknown-values", known + unknown + ("providerHealth" to JsonArray(listOf(DurableJson.encodeToJsonElement(health)))))
+            val withUnknown = load("settings-unknown-values", known + unknown)
 
             assertTrue(unknown.keys.containsAll(listOf("codexLibrarySort", "seriesUpdateInterval", "videoQuality", "viewerPlaybackMode")))
             assertTrue(withUnknown.viewer.invertMultiImageScrollDirection)
-            assertEquals(ProviderHealthSnapshotStatus.UNKNOWN, withUnknown.providerHealth.getValue(SourceKey.PIXIV).status)
-            assertEquals(load("settings-without-them", known), withUnknown.copy(providerHealth = emptyMap()))
+            assertEquals(load("settings-without-them", known), withUnknown)
         }
     }
 

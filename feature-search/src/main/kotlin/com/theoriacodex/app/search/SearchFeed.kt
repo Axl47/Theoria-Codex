@@ -66,8 +66,8 @@ fun rememberSearchFeed(
             hideWatched = fabRestoreState.hideWatched, animatedDurationRange = animatedDurationRange,
         )
     }
-    val displayResults = remember(state.content.results, state.content.displayVersion, state.query.appliedQueryHash) {
-        state.content.results
+    val displayResults = remember(state.content.cards, state.content.displayVersion, state.query.appliedQueryHash, visibilityFilters) {
+        state.content.cards.under(visibilityFilters)
     }
     val view = rememberFeedView(
         retainKey = "search", posts = displayResults, filters = visibilityFilters, durations = durations,

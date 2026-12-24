@@ -95,10 +95,8 @@ class SeriesPageViewModelTest {
         assertTrue(linked.state.value.addressRefused)
         assertNull(linked.state.value.source)
         assertEquals("https://site.example/title", linked.state.value.webUrl)
-        var followed = false
-        linked.toggleFollowed { followed = true }
+        linked.toggleFollowed()
         advanceUntilIdle()
-        assertFalse(followed)
         assertEquals(0, repository.followChanges)
         val bare = SeriesPageViewModel(id, repository, loadSources = { listOf(refusing) }, ioDispatcher = StandardTestDispatcher(testScheduler), link = SeriesPageLink())
         val collectingBare = launch { bare.state.collect {} }
@@ -128,7 +126,7 @@ class SeriesPageViewModelTest {
         val collectingLoading = launch { loading.state.collect {} }
         advanceUntilIdle()
         assertFalse(loading.state.value.canFollow)
-        loading.toggleFollowed {}
+        loading.toggleFollowed()
         advanceUntilIdle()
         assertEquals(0, repository.followChanges)
 
@@ -139,14 +137,14 @@ class SeriesPageViewModelTest {
         advanceUntilIdle()
         assertTrue(missing.state.value.sourceMissing)
         assertFalse(missing.state.value.canFollow)
-        missing.toggleFollowed {}
+        missing.toggleFollowed()
         advanceUntilIdle()
         assertEquals(0, repository.followChanges)
 
         sources.complete(listOf(WebSeriesSource(id.source, "https://site.example")))
         advanceUntilIdle()
         assertTrue(loading.state.value.canFollow)
-        loading.toggleFollowed {}
+        loading.toggleFollowed()
         advanceUntilIdle()
         assertEquals(1, repository.followChanges)
         collectingLoading.cancel()

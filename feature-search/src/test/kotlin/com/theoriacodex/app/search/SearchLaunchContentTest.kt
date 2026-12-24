@@ -24,6 +24,7 @@ import com.theoriacodex.app.testing.testPost
 import com.theoriacodex.app.ui.LaunchContent
 import com.theoriacodex.app.ui.LocalLaunchContent
 import com.theoriacodex.app.ui.TopLevelDestination
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.SourceKey
 import org.junit.Assert.assertEquals
@@ -45,7 +46,7 @@ class SearchLaunchContentTest {
         )
         val restored = SearchUiState(restoration = SearchRestorationUiState.Restored())
         val loading = restored.copy(execution = SearchExecutionUiState(SearchRequest(1, SearchRequestKind.REPLACE, restored.query.draft)))
-        val results = SearchContentUiState(results = listOf(post), hasExecutedSearch = true)
+        val results = SearchContentUiState(cards = FeedCards(listOf(post)), hasExecutedSearch = true)
         val cases = listOf(
             "not started" to SearchUiState() to false,
             "restoring" to SearchUiState(restoration = SearchRestorationUiState.Restoring) to false,

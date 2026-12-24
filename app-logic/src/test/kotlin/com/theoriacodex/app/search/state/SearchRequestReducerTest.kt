@@ -5,6 +5,7 @@ import com.theoriacodex.app.search.SearchContinuation
 import com.theoriacodex.app.search.SearchExecutionResult
 import com.theoriacodex.app.search.SearchPageResult
 import com.theoriacodex.app.search.admits
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.ImageRef
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
@@ -29,7 +30,7 @@ class SearchRequestReducerTest {
         val existing = post("existing")
         val state = SearchUiState(
             content = SearchContentUiState(
-                results = listOf(existing),
+                cards = FeedCards(listOf(existing)),
                 error = SearchErrorUiState("old", SearchRequestKind.RETRY),
             ),
         )
@@ -319,7 +320,7 @@ class SearchRequestReducerTest {
     @Test
     fun `a refresh that replaces shown posts asks for the top once, from its first answer (ADR 0082)`() {
         val request = root(9L, query("shown"), SearchRequestKind.RETRY)
-        val content = SearchContentUiState(results = listOf(post("old")), hasExecutedSearch = true)
+        val content = SearchContentUiState(cards = FeedCards(listOf(post("old"))), hasExecutedSearch = true)
         val shown = SearchUiState(content = content, restoration = SearchRestorationUiState.Restored())
             .reduce(SearchStateChange.BeginRequest(request))
         val answer = SearchStateChange.RootResult(9L, success(request, listOf(post("newest"), post("old"))))
@@ -482,17 +483,17 @@ class SearchRequestReducerTest {
         val copy = post("copy").copy(contentHash = FILE, pictureHash = PICTURE)
         val request = root(30L, query("folded"))
         val first = SearchUiState().reduce(SearchStateChange.BeginRequest(request))
-            .reduce(SearchStateChange.RootResult(30L, success(request, listOf(card), more = true).copy(folded = listOf(copy))))
+            .reduce(SearchStateChange.RootResult(30L, success(request, listOf(card, copy), more = true)))
         val copyOfCopy = post("copy-of-copy").copy(pictureHash = PICTURE xor 0b1)
         val sameFile = post("same-file").copy(contentHash = FILE)
         val next = post("next")
         val more = page(31L, first)
 
         val paged = first.reduce(SearchStateChange.BeginRequest(more))
-            .reduce(SearchStateChange.PageResult(31L, nextPage(more, listOf(copyOfCopy, next)).copy(folded = listOf(sameFile))))
+            .reduce(SearchStateChange.PageResult(31L, nextPage(more, listOf(copyOfCopy, next, sameFile))))
 
         assertEquals(listOf(card, next), paged.content.results)
-        assertEquals(mapOf(card.id to setOf(copy.id, copyOfCopy.id, sameFile.id)), paged.content.copies)
+        assertEquals(setOf(copy.id, copyOfCopy.id, sameFile.id), paged.content.cards.copies[card.id])
     }
 
     @Test
@@ -501,15 +502,14 @@ class SearchRequestReducerTest {
         val copy = post("copy").copy(contentHash = FILE)
         val first = root(32L, query("first"))
         val folded = SearchUiState().reduce(SearchStateChange.BeginRequest(first))
-            .reduce(SearchStateChange.RootResult(32L, success(first, listOf(card)).copy(folded = listOf(copy))))
+            .reduce(SearchStateChange.RootResult(32L, success(first, listOf(card, copy))))
         val second = root(33L, query("second"))
 
         val replaced = folded.reduce(SearchStateChange.BeginRequest(second))
             .reduce(SearchStateChange.RootResult(33L, success(second, listOf(card))))
 
-        assertEquals(mapOf(card.id to setOf(copy.id)), folded.content.copies)
-        assertEquals(emptyMap<PostId, Set<PostId>>(), replaced.content.copies)
-        assertEquals(emptyList<Post>(), replaced.content.folded)
+        assertEquals(setOf(copy.id), folded.content.cards.copies[card.id])
+        assertEquals(FeedCards(listOf(card)), replaced.content.cards)
     }
 
     @Test
@@ -523,13 +523,13 @@ class SearchRequestReducerTest {
         val copy = post("copy").copy(contentHash = FILE)
         val newest = post("newest")
 
-        val refreshed = scrolled.reduce(SearchStateChange.RootResult(34L, success(request, listOf(newest, updated)).copy(folded = listOf(copy))))
-        val resolved = refreshed.withResolvedPosts(refreshed.query.appliedQueryHash, listOf(updated.copy(title = "Resolved")))
+        val refreshed = scrolled.reduce(SearchStateChange.RootResult(34L, success(request, listOf(newest, updated, copy))))
+        val resolved = refreshed.withResolvedPosts(refreshed.query.appliedQueryHash, listOf(updated.copy(title = "Resolved"), copy.copy(title = "Resolved copy")))
 
         assertEquals(listOf(updated, newest), refreshed.content.results)
-        assertEquals(mapOf(card.id to setOf(copy.id)), refreshed.content.copies)
-        assertEquals("Resolved", resolved.content.results.first().title)
-        assertEquals(refreshed.content.copies, resolved.content.copies)
+        assertEquals(setOf(copy.id), refreshed.content.cards.copies[card.id])
+        assertEquals(listOf("Resolved", "Resolved copy", null), resolved.content.cards.listed.map(Post::title))
+        assertEquals(refreshed.content.cards.copies, resolved.content.cards.copies)
     }
 
     @Test
@@ -542,7 +542,7 @@ class SearchRequestReducerTest {
             .reduce(SearchStateChange.ShowCachedFirstPage(35L, listOf(card, copy)))
 
         assertEquals(listOf(card), painted.content.results)
-        assertEquals(mapOf(card.id to setOf(copy.id)), painted.content.copies)
+        assertEquals(setOf(copy.id), painted.content.cards.copies[card.id])
     }
 
     @Test
@@ -652,7 +652,7 @@ class SearchRequestReducerTest {
 
     private fun showing(query: Query, posts: List<Post>, statuses: List<SourceRunStatus> = emptyList()) = SearchUiState(
         query = SearchQueryUiState(draft = query, applied = query, appliedQueryHash = QueryHash.from(query)),
-        content = SearchContentUiState(results = posts, statuses = statuses, hasExecutedSearch = true, canLoadMore = true),
+        content = SearchContentUiState(cards = FeedCards(posts), statuses = statuses, hasExecutedSearch = true, canLoadMore = true),
     )
 
     private fun continuation(request: SearchRequest, more: Boolean) = SearchContinuation(

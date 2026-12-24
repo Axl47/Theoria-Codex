@@ -55,7 +55,7 @@ class DataStoreGoldenTest {
         withDataStoreScope { scope ->
             val repository = DataStoreSettingsRepository(directory, scope)
             assertTrue(repository.observeSettings().first().oldSearchBar)
-            repository.setInvertMultiImageScrollDirection(false)
+            repository.updateSettings { it.copy(viewer = it.viewer.copy(invertMultiImageScrollDirection = false)) }
         }
 
         assertTrue(directory.setAsideCopiesOf(DATASTORE_SETTINGS_FILE_NAME).isEmpty())

@@ -7,7 +7,6 @@ import com.theoriacodex.app.creator.mergeGroupPosts
 import com.theoriacodex.app.creator.membersBelowFloor
 import com.theoriacodex.app.creator.releaseByDate
 import com.theoriacodex.app.creator.withSuppliers
-import com.theoriacodex.app.feed.mergeFeedPosts
 import com.theoriacodex.app.search.SearchVisibilityFilters
 import com.theoriacodex.data.repository.ViewerLaunchContext
 import com.theoriacodex.data.repository.creatorGroupKey
@@ -19,7 +18,7 @@ import com.theoriacodex.app.creator.MemberCursor
 import com.theoriacodex.app.creator.decodeMemberCursors
 import com.theoriacodex.data.repository.followKey
 import com.theoriacodex.domain.model.CreatorProfile
-import com.theoriacodex.domain.model.FileGroups
+import com.theoriacodex.domain.model.FeedCards
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
 
@@ -45,15 +44,13 @@ data class CreatorRequestIdentity(
 }
 
 data class CreatorFeedState(
-    val results: List<Post> = emptyList(),
-    val folded: List<Post> = emptyList(),
-    val copies: Map<PostId, Set<PostId>> = emptyMap(),
+    val cards: FeedCards = FeedCards(),
     val nextPageToken: String? = null,
     val errorMessage: String? = null,
     val failureReason: CreatorFailureReason? = null,
     val emptyReason: CreatorEmptyReason? = null,
 ) {
-    val needsLoad: Boolean get() = results.isEmpty() && emptyReason == null && errorMessage == null
+    val needsLoad: Boolean get() = cards.posts.isEmpty() && emptyReason == null && errorMessage == null
 }
 
 data class CreatorUiState(
@@ -67,9 +64,7 @@ data class CreatorUiState(
     val parkedFeeds: Map<AccountFeed, CreatorFeedState> = emptyMap(),
     val details: AccountDetails? = null,
     val queryHash: String? = null,
-    val results: List<Post> = emptyList(),
-    val folded: List<Post> = emptyList(),
-    val copies: Map<PostId, Set<PostId>> = emptyMap(),
+    val cards: FeedCards = FeedCards(),
     val isRefreshing: Boolean = false,
     val isPaging: Boolean = false,
     val nextPageToken: String? = null,
@@ -80,6 +75,8 @@ data class CreatorUiState(
     val activeRequest: CreatorRequestIdentity? = null,
     val relatedPosts: RelatedPostsUiState = RelatedPostsUiState.Idle,
 ) {
+    val results: List<Post> get() = cards.posts
+
     val canLoadMore: Boolean get() = !nextPageToken.isNullOrBlank()
 
     val merged: Boolean get() = members.size > 1
@@ -88,7 +85,7 @@ data class CreatorUiState(
         get() = feeds.filter { it != AccountFeed.FAVORITES || details?.favoriteCount != 0 }
 
     val uploads: List<Post>
-        get() = if (selectedFeed == AccountFeed.UPLOADS) results else parkedFeeds[AccountFeed.UPLOADS]?.results.orEmpty()
+        get() = (if (selectedFeed == AccountFeed.UPLOADS) cards else parkedFeeds[AccountFeed.UPLOADS]?.cards)?.listed.orEmpty()
 
     val uploadsRefreshing: Boolean
         get() = if (selectedFeed == AccountFeed.UPLOADS) isRefreshing else parkedFeeds[AccountFeed.UPLOADS]?.needsLoad ?: true
@@ -223,17 +220,13 @@ private fun CreatorUiState.pageLoaded(action: CreatorAction.PageLoaded): Creator
 }
 
 private fun CreatorUiState.withLoadedPosts(page: Page<Post>, refresh: Boolean, known: Map<PostId, Set<String>>): CreatorUiState {
-    val base = if (refresh) emptyList() else results
-    if (!merged) return withFiles(mergeFeedPosts(base, if (refresh) emptyList() else folded, page.items)).copy(heldPosts = emptyList())
+    val shown = if (refresh) FeedCards() else cards
+    if (!merged) return copy(cards = shown.refreshedBy(page.items) + page.items, heldPosts = emptyList())
     val paging = page.nextPageToken?.takeIf(String::isNotBlank)?.let(::decodeMemberCursors).orEmpty()
         .mapTo(mutableSetOf(), MemberCursor::key)
-    val release = releaseByDate(base, if (refresh) emptyList() else heldPosts, page.items, known, paging)
-    return copy(results = mergeGroupPosts(base, release.shown), heldPosts = release.held)
+    val release = releaseByDate(shown.posts, if (refresh) emptyList() else heldPosts, page.items, known, paging)
+    return copy(cards = FeedCards(mergeGroupPosts(shown.posts, release.shown)), heldPosts = release.held)
 }
-
-private fun CreatorUiState.withFiles(files: FileGroups) = copy(results = files.kept, folded = files.folded, copies = files.copies)
-
-private fun CreatorUiState.withoutFiles() = copy(results = emptyList(), folded = emptyList(), copies = emptyMap())
 
 private fun CreatorUiState.pagedMembers(): Set<String> =
     nextPageToken?.takeIf { merged }?.let { token -> decodeMemberCursors(token).mapTo(mutableSetOf(), MemberCursor::key) }.orEmpty()
@@ -280,7 +273,8 @@ private fun CreatorUiState.openCreator(action: CreatorAction.OpenCreator): Creat
         selectedFeed = first,
         parkedFeeds = emptyMap(),
         details = null,
-    ).withoutFiles().let { opened -> opened.copy(queryHash = opened.queryHashFor(first)) }.beginRequest(CreatorRequestKind.REFRESH)
+        cards = FeedCards(),
+    ).let { opened -> opened.copy(queryHash = opened.queryHashFor(first)) }.beginRequest(CreatorRequestKind.REFRESH)
 }
 
 private fun CreatorUiState.detailsLoaded(action: CreatorAction.DetailsLoaded): CreatorTransition {
@@ -298,9 +292,7 @@ private fun CreatorUiState.selectFeed(feed: AccountFeed): CreatorTransition {
         selectedFeed = feed,
         parkedFeeds = parkedFeeds - feed + (selectedFeed to parkedState()),
         queryHash = queryHashFor(feed),
-        results = target.results,
-        folded = target.folded,
-        copies = target.copies,
+        cards = target.cards,
         nextPageToken = target.nextPageToken,
         errorMessage = target.errorMessage,
         failureReason = target.failureReason,
@@ -312,7 +304,7 @@ private fun CreatorUiState.selectFeed(feed: AccountFeed): CreatorTransition {
     return if (target.needsLoad) switched.beginRequest(CreatorRequestKind.REFRESH) else CreatorTransition(switched)
 }
 
-private fun CreatorUiState.parkedState() = CreatorFeedState(results, folded, copies, nextPageToken, errorMessage, failureReason, emptyReason)
+private fun CreatorUiState.parkedState() = CreatorFeedState(cards, nextPageToken, errorMessage, failureReason, emptyReason)
 
 private fun CreatorUiState.openResult(action: CreatorAction.OpenResult): CreatorTransition {
     val selected = creator ?: return unchanged()
@@ -335,7 +327,8 @@ private fun CreatorUiState.failed(
     reason: CreatorFailureReason,
     clearResults: Boolean,
     failedMembers: Set<String> = emptySet(),
-): CreatorUiState = (if (clearResults) withoutFiles() else this).copy(
+): CreatorUiState = copy(
+    cards = if (clearResults) FeedCards() else cards,
     failedMembers = if (clearResults) failedMembers else this.failedMembers + failedMembers,
     suppliers = if (clearResults) emptyMap() else suppliers,
     heldPosts = if (clearResults) emptyList() else heldPosts,
