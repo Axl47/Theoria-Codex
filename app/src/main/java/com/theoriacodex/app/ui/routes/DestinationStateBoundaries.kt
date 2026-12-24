@@ -77,7 +77,6 @@ internal data class BrowsingDestinationState(
     val availableSources: Set<SourceKey>,
     val creatorBrowsing: CreatorBrowsing,
     val likedPostIds: Set<PostId>,
-    val activeProfileLikesCount: Int,
     val favoriteTags: List<FavoriteTagEntry>,
     val savedPostIds: Set<PostId>,
     val watchedPostIds: Set<PostId>,
@@ -95,7 +94,6 @@ internal data class RecentsDestinationState(
 )
 
 internal data class CodexDestinationState(
-    val allCodices: List<Codex>,
     val visibleCodices: List<Codex>,
     val activeProfile: RecommendationProfile,
     val itemCounts: Map<String, Int>,
@@ -168,7 +166,6 @@ internal fun BrowsingDestinationStateBoundary(
             sources.registry.creatorBrowsing(available)
         },
         likedPostIds = metadata.likedPostIds,
-        activeProfileLikesCount = metadata.likedPostIds.size,
         favoriteTags = remember(settings.favoriteTagsByProfile, activeProfile.profileId) {
             settings.favoriteTagsByProfile[activeProfile.profileId].orEmpty()
         },
@@ -260,7 +257,6 @@ internal fun CodexDestinationStateBoundary(
         }
         content(
             CodexDestinationState(
-                allCodices = codices,
                 visibleCodices = visible,
                 activeProfile = profile,
                 itemCounts = itemCounts + (FOLLOWED_CODEX_ID to settings.followedUnitCount()) +

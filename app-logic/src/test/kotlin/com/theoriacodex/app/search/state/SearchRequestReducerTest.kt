@@ -133,10 +133,8 @@ class SearchRequestReducerTest {
         assertEquals(loading.content, reduced.content)
         assertEquals(loading.query, reduced.query)
         assertNull(reduced.execution.activeRequestId)
-        assertEquals(3L, reduced.execution.lastCancelledRequestId)
         assertEquals(loading.content, failed.content)
         assertEquals(loading.query, failed.query)
-        assertEquals(3L, failed.execution.lastCancelledRequestId)
     }
 
     @Test
@@ -616,9 +614,9 @@ class SearchRequestReducerTest {
         )
 
         assertEquals(replaced.content, reduced.content)
-        assertEquals(25L, reduced.execution.lastCancelledRequestId)
+        assertNull(reduced.execution.activeRequestId)
         assertEquals(replaced.content, failed.content)
-        assertEquals(25L, failed.execution.lastCancelledRequestId)
+        assertNull(failed.execution.activeRequestId)
     }
 
     @Test
@@ -637,7 +635,6 @@ class SearchRequestReducerTest {
 
         val cancelled = afterStaleCancel.reduce(SearchStateChange.RequestCancelled(21L))
         assertNull(cancelled.execution.activeRequestId)
-        assertEquals(21L, cancelled.execution.lastCancelledRequestId)
         assertNull(cancelled.content.error)
     }
 
