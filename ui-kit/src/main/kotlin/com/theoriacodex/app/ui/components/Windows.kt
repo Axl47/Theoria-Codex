@@ -15,8 +15,10 @@ import androidx.compose.runtime.ProvidedValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -86,7 +88,15 @@ fun TheoriaBottomSheet(
 fun windowIsSideways(): Boolean = LocalWindowInfo.current.containerSize.let { it.width > it.height }
 
 @Composable
+fun windowIsSidewaysPhone(): Boolean = with(LocalDensity.current) {
+    LocalWindowInfo.current.containerSize.let { it.width >= SIDEWAYS_PHONE_MIN_WIDTH.toPx() && it.height < SIDEWAYS_PHONE_MAX_HEIGHT.toPx() }
+}
+
+@Composable
 private fun callerLocals(): Array<ProvidedValue<*>> = arrayOf(
     LocalClipboard provides LocalClipboard.current,
     LocalConfiguration provides LocalConfiguration.current,
 )
+
+private val SIDEWAYS_PHONE_MIN_WIDTH = 600.dp
+private val SIDEWAYS_PHONE_MAX_HEIGHT = 480.dp

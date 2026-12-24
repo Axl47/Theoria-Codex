@@ -5,6 +5,6 @@ import com.theoriacodex.domain.model.PostId
 
 fun searchCardTestTag(postId: PostId): String = "search_card_${postId.mediaTestTagPart()}"
 
-internal fun searchMediaTestTag(postId: PostId): String = "search_media_${postId.mediaTestTagPart()}"
+fun searchMediaTestTag(postId: PostId): String = "search_media_${postId.mediaTestTagPart()}"
 
 internal fun searchVideoTestTag(postId: PostId): String = "search_video_${postId.mediaTestTagPart()}"

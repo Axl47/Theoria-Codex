@@ -42,19 +42,19 @@ internal class ForYouPill(
 )
 
 @Composable
-internal fun ForYouCardFooter(
+internal fun rememberForYouPills(
     owner: ForYouDeckViewModel,
     level: ForYouLevel,
     post: Post,
     feedShare: Map<String, Double>,
     lanes: List<ForYouLaneChoice>,
     creatorBrowsing: CreatorBrowsing,
-) {
+): List<ForYouPill> {
     val similarSupported = LocalRelatedPostsSupport.current(post.id.source)
     val affinity by LocalTagAffinityInputs.current.collectAsStateWithLifecycle()
     val origin = owner.originOf(post.id).takeIf { level.fork == null }
         ?.takeUnless { it is DeckOrigin.Lane && lanes.none { lane -> lane.laneId == it.laneId } }
-    val pills = remember(post, affinity, feedShare, similarSupported, creatorBrowsing, level, origin, lanes) {
+    return remember(post, affinity, feedShare, similarSupported, creatorBrowsing, level, origin, lanes) {
         val creator = creatorProfileActions(post, creatorBrowsing).firstNotNullOfOrNull { it.profile }
         val covered = level.query?.includeTags.orEmpty() + if (origin is DeckOrigin.Lane) owner.laneTags(post.id) else emptyList()
         val forks = trailForks(post, level.fork?.trailKey(), creator, similarSupported, tagAffinities(post, affinity, feedShare), covered)
@@ -73,6 +73,10 @@ internal fun ForYouCardFooter(
         }
         listOfNotNull(lead) + forks.filterNot { it == leading }.map { ForYouPill(it.key, it.label, it.icon, origin = false, open = open(it)) }
     }
+}
+
+@Composable
+internal fun ForYouCardFooter(level: ForYouLevel, pills: List<ForYouPill>) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
         key(level.id) { ForYouPillRow(pills) }
     }
@@ -89,19 +93,22 @@ internal fun ForYouPillRow(pills: List<ForYouPill>) {
         verticalAlignment = Alignment.CenterVertically,
         userScrollEnabled = state.canScrollForward || state.canScrollBackward,
     ) {
-        items(pills, key = { it.key }) { pill ->
-            val colors = MaterialTheme.colorScheme
-            ForYouLaneChip(
-                pill.label,
-                pill.icon,
-                container = if (pill.origin) colors.primaryContainer else colors.surfaceContainerHigh,
-                content = if (pill.origin) colors.onPrimaryContainer else colors.onSurface,
-                onClick = pill.open,
-                actions = pill.actions,
-                modifier = Modifier.testTag(if (pill.origin) FOR_YOU_ORIGIN_TAG else "$FOR_YOU_FORK_TAG_PREFIX${pill.key}"),
-            )
-        }
+        items(pills, key = { it.key }) { ForYouPillChip(it) }
     }
+}
+
+@Composable
+internal fun ForYouPillChip(pill: ForYouPill) {
+    val colors = MaterialTheme.colorScheme
+    ForYouLaneChip(
+        pill.label,
+        pill.icon,
+        container = if (pill.origin) colors.primaryContainer else colors.surfaceContainerHigh,
+        content = if (pill.origin) colors.onPrimaryContainer else colors.onSurface,
+        onClick = pill.open,
+        actions = pill.actions,
+        modifier = Modifier.testTag(if (pill.origin) FOR_YOU_ORIGIN_TAG else "$FOR_YOU_FORK_TAG_PREFIX${pill.key}"),
+    )
 }
 
 private const val ORIGIN_KEY = "origin"

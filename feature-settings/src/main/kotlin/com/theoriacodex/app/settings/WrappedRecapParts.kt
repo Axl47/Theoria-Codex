@@ -38,6 +38,7 @@ import coil.compose.AsyncImage
 import com.theoriacodex.app.media.MediaRequestFactory
 import com.theoriacodex.app.media.PostFormat
 import com.theoriacodex.app.media.stillPreview
+import com.theoriacodex.app.search.CardMediaFrame
 import com.theoriacodex.app.statistics.WrappedFeaturedPost
 import com.theoriacodex.app.ui.components.FeedCardEnvironment
 import com.theoriacodex.app.ui.components.FeedPostCard
@@ -271,7 +272,7 @@ internal fun WrappedLivePost(
             likeEnabled = false,
             refreshOnPreviewError = true,
             recoverPostMedia = recoverPostMedia,
-            bareMedia = true,
+            mediaFrame = CardMediaFrame.Bare,
             modifier = Modifier.fillMaxSize(),
         )
     }

@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -46,6 +47,7 @@ import com.theoriacodex.app.creator.creatorBrowsingOf
 import com.theoriacodex.app.related.LocalRelatedPostsSupport
 import com.theoriacodex.app.related.testRelatedShelf
 import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.app.search.searchMediaTestTag
 import com.theoriacodex.app.search.sortModeLabel
 import com.theoriacodex.app.testing.FEED_POST_CARD
 import com.theoriacodex.app.testing.countCompositions
@@ -84,6 +86,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -181,6 +184,53 @@ class ForYouDeckScreenTest {
         compose.onNodeWithTag("triage-deck").performTouchInput { swipe(center, center + Offset(0f, 140f), durationMillis = 2_000) }
         compose.waitForIdle()
         card("fog-0-0").assertDoesNotExist()
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @Test fun `a sideways phone holds everything but the card in a column beside it (ADR 0355)`() {
+        engine.tags = listOf(RICH)
+        val owner = render()
+        val deck = compose.onNodeWithTag("triage-deck").fetchSemanticsNode().boundsInWindow
+        assertEquals(411f, deck.height, 1f)
+        val picture = compose.onNodeWithTag(searchMediaTestTag(PostId(DECK_SOURCE, "$RICH-0-0")), useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        assertEquals("the square picture is cropped", picture.height, picture.width, 1f)
+        val sources = compose.onNode(hasContentDescription("For You source", substring = true)).fetchSemanticsNode().boundsInWindow
+        val pills = compose.onNodeWithTag(FOR_YOU_FORK_ROW_TAG).fetchSemanticsNode().boundsInWindow
+        val undo = compose.onNodeWithTag(FOR_YOU_UNDO_TAG).fetchSemanticsNode().boundsInWindow
+        listOf(sources, pills, undo).forEach { assertTrue("$it is not beside $deck", it.left >= deck.right) }
+        assertTrue("the pills stay on one line: $pills", pills.height > 64f)
+        assertTrue(sources.bottom <= pills.top && pills.top < undo.top)
+
+        val first = owner.levels.value.last().deck.state.value.current
+        decide("Skip")
+        compose.waitForIdle()
+        compose.onNodeWithTag(FOR_YOU_UNDO_TAG).assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(first, owner.levels.value.last().deck.state.value.current)
+        compose.onNodeWithTag(FOR_YOU_ORIGIN_TAG).assertExists()
+    }
+
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @Test fun `on a sideways phone a pill opens its trail in the column and the grid keeps its bar on top (ADR 0355)`() {
+        trails.creator = listOf(testPost(DECK_SOURCE, "t-1"))
+        render()
+        compose.onNodeWithTag("${FOR_YOU_FORK_TAG_PREFIX}creator").performClick()
+        compose.waitForIdle()
+        val deck = compose.onNodeWithTag("triage-deck").fetchSemanticsNode().boundsInWindow
+        val crumbs = compose.onNodeWithTag(FOR_YOU_CRUMBS_TAG).fetchSemanticsNode().boundsInWindow
+        assertTrue("$crumbs is not beside $deck", crumbs.left >= deck.right)
+        switchToGrid()
+        compose.waitForIdle()
+        assertTrue(compose.onNodeWithTag(FOR_YOU_CRUMBS_TAG).fetchSemanticsNode().boundsInWindow.left < 16f)
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    @Test fun `a large screen keeps the pills under the card (ADR 0355)`() {
+        render()
+        val deck = compose.onNodeWithTag("triage-deck").fetchSemanticsNode().boundsInWindow
+        assertEquals(1_280f, deck.width, 1f)
+        assertTrue(deck.contains(compose.onNodeWithTag(FOR_YOU_FORK_ROW_TAG).fetchSemanticsNode().boundsInWindow.center))
     }
 
     @Test fun `the deck counts as drawn once it deals a card (ADR 0213)`() {
