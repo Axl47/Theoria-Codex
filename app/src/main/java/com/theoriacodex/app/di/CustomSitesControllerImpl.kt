@@ -68,6 +68,7 @@ internal class CustomSitesControllerImpl(
     private val cookieBridge: SiteCookieBridge,
     private val builtInAgents: BuiltInAgentStore,
     private val clearsChallenge: suspend (url: String, userAgent: String) -> Boolean,
+    private val retryRateLimit: suspend (url: String) -> Unit,
     private val runBuiltInSearch: suspend (SourceKey) -> Boolean,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : CustomSitesController {
@@ -169,7 +170,7 @@ internal class CustomSitesControllerImpl(
 
     override suspend fun retest(sourceId: String): SiteProbeResult {
         val profile = requireNotNull(find(sourceId)) { "Re-test needs a stored site" }
-        if (outages.isSiteRateLimited(profile.address.baseUrl)) return SiteProbeResult.Unreachable(profile.address, ProbeFailure.RATE_LIMITED)
+        if (staysRateLimited(profile.address.baseUrl)) return SiteProbeResult.Unreachable(profile.address, ProbeFailure.RATE_LIMITED)
         val result = prober.probe(profile.address.baseUrl, credentials.get(sourceId), profile.headers, knownFamily = profile.family)
         val working = result is SiteProbeResult.Supported && result.family == profile.family
         if (working) {
@@ -182,7 +183,7 @@ internal class CustomSitesControllerImpl(
 
 
     override suspend fun testBuiltIn(source: SourceKey): BuiltInTestResult {
-        if (sourceIssues(outages.outages.value, listOf(source), clock())[source] == HostOutageKind.RATE_LIMITED) return BuiltInTestResult.RATE_LIMITED
+        if (staysRateLimited(source.presentation().referer)) return BuiltInTestResult.RATE_LIMITED
         outages.clearSource(source)
         val searched = runCatchingPreservingCancellation { withTimeoutOrNull(BUILT_IN_TEST_TIMEOUT_MS) { runBuiltInSearch(source) } }
         val result = when (sourceIssues(outages.outages.value, listOf(source), clock())[source]) {
@@ -203,6 +204,11 @@ internal class CustomSitesControllerImpl(
         }
         outages.setWorking(source.presentation().referer, result == BuiltInTestResult.WORKING)
         return result
+    }
+
+    private suspend fun staysRateLimited(site: String): Boolean {
+        outages.siteRateLimits(site).forEach { host -> retryRateLimit(if (host == HostOutageTracker.hostKey(site)) site else "https://$host/") }
+        return outages.isSiteRateLimited(site)
     }
 
     override suspend fun checkVerification(source: SourceKey, userAgent: String): Boolean {

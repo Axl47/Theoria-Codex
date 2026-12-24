@@ -53,7 +53,7 @@ video_args=(-y -loglevel error -framerate 1 -i "$serve/fixtures/fixture-%02d.png
 ffmpeg "${video_args[@]}" -c:v libx264 -movflags +faststart "$serve/fixtures/video-start.mp4"
 ffmpeg "${video_args[@]}" -c:v libx264 "$serve/fixtures/video-tail.mp4"
 ffmpeg "${video_args[@]}" -c:v libvpx-vp9 -b:v 0 -crf 40 "$serve/fixtures/video.webm"
-printf 'Fixture sizes: %s\n' "$(cd "$serve/fixtures" && stat -c '%n=%s' video* | tr '\n' ' ')"
+printf 'Fixture sizes: %s\n' "$(cd "$serve/fixtures" && wc -c video* | awk '$2 != "total" { printf "%s=%d ", $2, $1 }')"
 served="$serve/served.log"
 python3 "$script_directory/range_http_server.py" "$serve" "$port" "$served" &
 server_pid=$!

@@ -3,6 +3,7 @@ package com.theoriacodex.data.repository
 import com.theoriacodex.domain.model.CreatorProfile
 import com.theoriacodex.domain.model.Post
 import com.theoriacodex.domain.model.PostId
+import com.theoriacodex.domain.tags.normalizeMatchToken
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -11,39 +12,22 @@ import java.util.UUID
 fun CreatorProfile.followKey(): String = "${source.id}:${profileId?.takeIf(String::isNotBlank)
     ?: uploadsQuery?.takeIf(String::isNotBlank) ?: profileUrl.orEmpty()}"
 
+fun CreatorProfile.identityKey(): String =
+    if (listOf(profileId, uploadsQuery, profileUrl).any { !it.isNullOrBlank() }) followKey()
+    else "${source.id}:name:${normalizeMatchToken(displayName)}"
+
 data class FollowedCreator(
     val creator: CreatorProfile,
     val membershipId: String,
-    val seenPostIds: List<String> = emptyList(),
-    val latestPostIds: List<String> = emptyList(),
-    val checkedAtEpochMs: Long? = null,
+    val marks: NewPostMarks = NewPostMarks(),
     val attemptedAtEpochMs: Long? = null,
-    val addedAtEpochMs: Long? = null,
-    val unannouncedPostIds: List<String> = emptyList(),
-    val comeback: Boolean = false,
-    val baselineAtEpochMs: Long? = null,
     val followedAtEpochMs: Long? = null,
-    val baselinePostIds: List<String> = emptyList(),
 ) {
-    val marks: NewPostMarks
-        get() = NewPostMarks(seenPostIds, latestPostIds, checkedAtEpochMs, addedAtEpochMs, unannouncedPostIds, comeback, baselineAtEpochMs, baselinePostIds)
-    val unannounced: Boolean get() = marks.unannounced
-    val newPostCount: Int get() = marks.newPostCount
     val newPostIds: List<PostId> get() = marks.newPostIds.map { PostId(creator.source, it) }
-    val seenMarkKeys: List<String> get() = seenPostIds.map { PostId(creator.source, it).markKey() }
-    val userSeenMarkKeys: List<String> get() = marks.userSeenPostIds.map { PostId(creator.source, it).markKey() }
+    val seenMarkKeys: List<String> get() = marks.knownPostIds.map(::markKey)
+    val userSeenMarkKeys: List<String> get() = marks.userSeenPostIds.map(::markKey)
 
-    fun withMarks(marks: NewPostMarks) =
-        copy(
-            seenPostIds = marks.seenPostIds,
-            latestPostIds = marks.latestPostIds,
-            checkedAtEpochMs = marks.checkedAtEpochMs,
-            addedAtEpochMs = marks.addedAtEpochMs,
-            unannouncedPostIds = marks.unannouncedPostIds,
-            comeback = marks.comeback,
-            baselineAtEpochMs = marks.baselineAtEpochMs,
-            baselinePostIds = marks.baselinePostIds,
-        )
+    private fun markKey(id: String) = PostId(creator.source, id).markKey()
 }
 
 data class CheckResult(val posts: List<Post>, val arrivedAtEpochMs: Long)
@@ -57,7 +41,7 @@ internal fun AppSettings.withFollow(creator: CreatorProfile, visiblePosts: List<
     if (followedCreators.any { it.creator.followKey() == creator.followKey() }) return this
     require(followedCreators.size < MAX_FOLLOWED_CREATORS) { "Follow limit reached (200 creators)" }
     val ids = visiblePosts.filter { it.id.source == creator.source }.map { it.id.sourcePostId }.distinct().take(MAX_FOLLOW_POST_IDS)
-    val follow = FollowedCreator(creator, UUID.randomUUID().toString(), ids, ids, followedAtEpochMs = at, baselinePostIds = ids)
+    val follow = FollowedCreator(creator, UUID.randomUUID().toString(), NewPostMarks(latestPostIds = ids).listed(ids), followedAtEpochMs = at)
     return copy(followedCreators = followedCreators + follow)
 }
 
@@ -130,7 +114,7 @@ class CreatorFollowsRepository(
             val arrivedIds = follow.followedAtEpochMs?.let { since ->
                 page.filter { it.createdAtEpochMs in since + 1..latestPlausible }.mapTo(mutableSetOf()) { it.id.sourcePostId }
             }.orEmpty()
-            follow.withMarks(follow.marks.checked(
+            follow.copy(marks = follow.marks.checked(
                 ids = page.map { it.id.sourcePostId },
                 atEpochMs = result.arrivedAtEpochMs,
                 arrivedIds = arrivedIds,
@@ -143,20 +127,32 @@ class CreatorFollowsRepository(
         settings.updateSettings { current ->
             current.copy(followedCreators = current.followedCreators.map { follow ->
                 val ids = announced[follow.membershipId] ?: return@map follow
-                follow.withMarks(follow.marks.announced(ids))
+                follow.copy(marks = follow.marks.announced(ids))
             })
         }
     }
 
-    suspend fun markSeen(shown: Set<String>) {
+    suspend fun markSeen(
+        shown: Collection<PostId>,
+        members: List<CreatorProfile> = emptyList(),
+        suppliers: Map<PostId, Set<String>>? = null,
+    ) {
+        val bySource = shown.groupBy(PostId::source)
+        val memberKeys = members.mapTo(HashSet(), CreatorProfile::followKey)
         settings.updateSettings { current ->
-            if (current.followedCreators.none { follow -> follow.newPostIds.any { it.markKey() in shown } }) current
-            else current.copy(followedCreators = current.followedCreators.map { follow ->
-                follow.withMarks(follow.marks.seen { PostId(follow.creator.source, it).markKey() in shown })
-            })
+            val marked = current.followedCreators.map { follow ->
+                val posts = bySource[follow.creator.source] ?: return@map follow
+                val key = follow.creator.followKey()
+                val supplied = if (key !in memberKeys) emptyList() else posts.filter { suppliers == null || key in suppliers[it].orEmpty() }
+                val ids = posts.mapTo(HashSet(), PostId::sourcePostId)
+                follow.copy(marks = follow.marks.seen(ids::contains).seenOnPage(supplied.map(PostId::sourcePostId)))
+            }
+            if (marked == current.followedCreators) current else current.copy(followedCreators = marked)
         }
     }
 }
+
+private fun NewPostMarks.seenOnPage(ids: List<String>) = if (userSeenPostIds.containsAll(ids)) this else including(ids)
 
 const val MAX_FOLLOWED_CREATORS = 200
 private const val MAX_FOLLOW_POST_IDS = MAX_NEW_POST_MARK_IDS

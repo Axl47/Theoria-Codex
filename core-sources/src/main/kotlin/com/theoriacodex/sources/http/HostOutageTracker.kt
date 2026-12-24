@@ -79,12 +79,14 @@ class HostOutageTracker(
 
     fun isRateLimited(url: String): Boolean = hostKey(url)?.let(::rateLimitedUntil) != null
 
-    fun isSiteRateLimited(url: String): Boolean {
-        val site = hostKey(url) ?: return false
+    fun isSiteRateLimited(url: String): Boolean = siteRateLimits(url).isNotEmpty()
+
+    fun siteRateLimits(url: String): Set<String> {
+        val site = hostKey(url) ?: return emptySet()
         val now = clock()
-        return state.value.any { (host, outage) ->
+        return state.value.filter { (host, outage) ->
             outage.isActiveRateLimit(now) && (hostBelongsToSite(host, site) || outage.covers(host, site))
-        }
+        }.keys
     }
 
     fun holdsOffChallengePass(url: String): Boolean = isChallenged(url) || isRateLimited(url)
@@ -216,6 +218,10 @@ class HostOutageTracker(
         val key = normalizeHost(host)
         clear(key)
         passed.tryEmit(key)
+    }
+
+    fun lift(host: String, held: HostOutage) {
+        state.update { recorded -> if (recorded[host] == held) recorded - host else recorded }
     }
 
     fun clear(host: String) {

@@ -256,7 +256,7 @@ internal class ViewerFrame(
 
     val videoRepeats: Boolean = uiState.repeatsVideo
 
-    val mediaOverviewVisible = uiState.overview.visible && !inPictureInPicture
+    val mediaOverviewVisible = uiState.overviewVisible && !inPictureInPicture
 
     val watching = uiState.series is ViewerSeries.Watching
 

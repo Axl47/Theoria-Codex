@@ -1,6 +1,7 @@
 package com.theoriacodex.app.acceptance
 
 import com.theoriacodex.data.checks.UnitAlert
+import com.theoriacodex.data.repository.NewPostMarks
 import com.theoriacodex.data.storage.withDataStoreScope
 import com.theoriacodex.data.repository.CodexPostOpen
 import com.theoriacodex.data.repository.DATASTORE_SETTINGS_FILE_NAME
@@ -225,14 +226,16 @@ private val linkedCreators = listOf("artist", "alt").map { name ->
 private val followedCreator = FollowedCreator(
     creator = linkedCreators.first(),
     membershipId = "follow-current",
-    seenPostIds = listOf("1"),
-    latestPostIds = listOf("2", "1"),
-    checkedAtEpochMs = 30,
+    marks = NewPostMarks(
+        knownPostIds = listOf("1"),
+        latestPostIds = listOf("2", "1"),
+        checkedAtEpochMs = 30,
+        addedAtEpochMs = 10,
+        unannouncedPostIds = listOf("2"),
+        comeback = true,
+        baselineAtEpochMs = 20,
+    ),
     attemptedAtEpochMs = 31,
-    addedAtEpochMs = 10,
-    unannouncedPostIds = listOf("2"),
-    comeback = true,
-    baselineAtEpochMs = 20,
 )
 
 private const val ALERT_UNIT = "creator:follow-current"

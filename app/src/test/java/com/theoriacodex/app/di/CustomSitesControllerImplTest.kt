@@ -78,6 +78,8 @@ class CustomSitesControllerImplTest {
     }
     private val clearanceChecks = mutableListOf<Pair<String, String>>()
     private var challengeCleared = true
+    private val rateLimitRetries = mutableListOf<String>()
+    private var stillLimited = true
     private var builtInSearch: suspend () -> Boolean = { true }
 
     private class Graph(val controller: CustomSitesControllerImpl, val registry: CompositeSourceAdapterRegistry)
@@ -104,6 +106,11 @@ class CustomSitesControllerImplTest {
             clearsChallenge = { url, agent ->
                 clearanceChecks += url to agent
                 challengeCleared
+            },
+            retryRateLimit = { url ->
+                rateLimitRetries += url
+                val host = checkNotNull(HostOutageTracker.hostKey(url))
+                if (!stillLimited) outages.lift(host, outages.outages.value.getValue(host))
             },
             runBuiltInSearch = { builtInSearch() },
             clock = { now },
@@ -253,7 +260,7 @@ class CustomSitesControllerImplTest {
     }
 
     @Test
-    fun `testing a rate-limited built-in site keeps the limit and sends nothing`() = runTest {
+    fun `testing a rate-limited built-in site asks once and tests it only when the limit is over (ADR 0315)`() = runTest {
         val controller = graph().controller
         var searches = 0
         builtInSearch = { searches++; true }
@@ -261,9 +268,34 @@ class CustomSitesControllerImplTest {
 
         assertEquals(BuiltInTestResult.RATE_LIMITED, controller.testBuiltIn(SourceKey.NHENTAI))
         assertEquals(0, searches)
+        assertEquals(listOf("https://nhentai.net/"), rateLimitRetries)
         assertTrue(outages.isRateLimited("https://nhentai.net/"))
         assertFalse(controller.checkVerification(SourceKey.NHENTAI, "WebView/2"))
         assertTrue(clearanceChecks.isEmpty())
+
+        stillLimited = false
+        assertEquals(BuiltInTestResult.WORKING, controller.testBuiltIn(SourceKey.NHENTAI))
+        assertEquals(1, searches)
+        assertFalse(outages.isRateLimited("https://nhentai.net/"))
+    }
+
+    @Test
+    fun `re-testing a rate-limited custom site asks each limited host once and probes only when none is limited (ADR 0315)`() = runTest {
+        val controller = graph().controller
+        controller.add(draft())
+        family.probedWith = null
+        outages.recordResponse("https://booru.example/posts.json", 429, emptyMap())
+        outages.recordResponse("https://img.booru.example/a.jpg", 429, emptyMap())
+
+        val limited = controller.retest(SITE.id)
+        assertEquals(ProbeFailure.RATE_LIMITED, (limited as SiteProbeResult.Unreachable).reason)
+        assertEquals(null, family.probedWith)
+        assertEquals(2, rateLimitRetries.size)
+        assertTrue("https://img.booru.example/" in rateLimitRetries)
+
+        stillLimited = false
+        assertTrue(controller.retest(SITE.id) is SiteProbeResult.Supported)
+        assertTrue(outages.rateLimits().isEmpty())
     }
 
     @Test

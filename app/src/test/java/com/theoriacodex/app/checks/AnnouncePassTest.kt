@@ -74,7 +74,7 @@ class AnnouncePassTest {
 
     private suspend fun arrive(at: Long) {
         val id = settings.observeSettings().first().followedCreators.single().membershipId
-        val latest = settings.observeSettings().first().followedCreators.single().latestPostIds.map { post(it) }
+        val latest = settings.observeSettings().first().followedCreators.single().marks.latestPostIds.map { post(it) }
         creators.recordChecks(mapOf(id to CheckResult(listOf(post("p${counter++}")) + latest, at)), at)
     }
 
@@ -104,10 +104,10 @@ class AnnouncePassTest {
         val follows = settings.observeSettings().first().followedCreators
         assertEquals(setOf(CheckUnitId("creator:${follows.first { it.creator == other }.membershipId}")), alerts.observe().first().keys)
 
-        creators.recordChecks(follows.associate { it.membershipId to CheckResult(listOf(postOf(it.creator, "n-${it.membershipId}")) + it.latestPostIds.map { id -> postOf(it.creator, id) }, day) }, day)
-        assertTrue(settings.observeSettings().first().followedCreators.all { it.unannounced })
+        creators.recordChecks(follows.associate { it.membershipId to CheckResult(listOf(postOf(it.creator, "n-${it.membershipId}")) + it.marks.latestPostIds.map { id -> postOf(it.creator, id) }, day) }, day)
+        assertTrue(settings.observeSettings().first().followedCreators.all { it.marks.unannounced })
         pass.run(day)
-        assertTrue(settings.observeSettings().first().followedCreators.none { it.unannounced })
+        assertTrue(settings.observeSettings().first().followedCreators.none { it.marks.unannounced })
         val text = showing().single().second.text()
         assertTrue(text.contains("Alt Name"))
         assertFalse(text.contains("Private Artist"))
@@ -123,7 +123,7 @@ class AnnouncePassTest {
         creators.linkCreators(artist, other)
         suspend fun arriveLinked(at: Long) {
             val follows = settings.observeSettings().first().followedCreators
-            creators.recordChecks(follows.associate { it.membershipId to CheckResult(listOf(postOf(it.creator, "n${counter++}")) + it.latestPostIds.map { id -> postOf(it.creator, id) }, at) }, at)
+            creators.recordChecks(follows.associate { it.membershipId to CheckResult(listOf(postOf(it.creator, "n${counter++}")) + it.marks.latestPostIds.map { id -> postOf(it.creator, id) }, at) }, at)
         }
         val current = settings.observeSettings().first()
         alerts.sync(buildUnits(emptyList(), current.followedCreators, current.creatorAliases, emptyList(), uiRestore.observeSavedSearchNewPosts().first(), emptyMap()).units, 0L)

@@ -8,7 +8,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.os.Debug
 import android.util.Log
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -22,6 +21,7 @@ import coil.imageLoader
 import coil.request.SuccessResult
 import com.theoriacodex.app.library.LibrarySection
 import com.theoriacodex.app.search.searchCardTestTag
+import com.theoriacodex.app.testing.captureFromDevice
 import com.theoriacodex.app.viewer.BenchMediaServer
 import com.theoriacodex.app.viewer.buildViewerPageRequest
 import com.theoriacodex.domain.model.ImageRef
@@ -102,7 +102,7 @@ class ViewerTallStripJourneyTest : AppJourneyFixture() {
         val node = page.fetchSemanticsNode()
         val pageTop = node.positionInRoot.y
         val rowsPerPx = STRIP_HEIGHT.toFloat() / node.size.height
-        val screen: Bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val screen: Bitmap = compose.onRoot().captureFromDevice().asAndroidBitmap()
         return SAMPLING_OFFSETS.maxOf { offset -> matchingShare(screen) { y -> (y - pageTop + 0.5f) * rowsPerPx - 0.5f + offset } }
     }
 

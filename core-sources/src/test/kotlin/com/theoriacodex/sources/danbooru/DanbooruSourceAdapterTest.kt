@@ -1,5 +1,7 @@
 package com.theoriacodex.sources.danbooru
 
+import com.theoriacodex.domain.adapter.TagKind
+import com.theoriacodex.domain.adapter.TagCount
 import com.theoriacodex.domain.adapter.SourceAdapterException
 import com.theoriacodex.domain.adapter.SourceFailureReason
 import com.theoriacodex.domain.model.CreatorProfile
@@ -39,6 +41,31 @@ class DanbooruSourceAdapterTest {
         assertEquals(tags.associateWith(String::length) + ("long_hair" to 9), counts)
         assertEquals(listOf(100, 22), requests.map { it.getValue("search[name_normalize]").split(',').size })
         assertEquals(listOf("100", "22"), requests.map { it["limit"] })
+    }
+
+    @Test
+    fun `tag counts carry the category the site files each tag under (ADR 0041, 0344)`() = runTest {
+        val http = FakeHttpClient().apply {
+            nextGetResponse = SourceHttpResponse(200, """[
+                {"name":"solo","post_count":9,"category":0,"is_deprecated":false},
+                {"name":"wlop","post_count":8,"category":1,"is_deprecated":false},
+                {"name":"touhou","post_count":7,"category":3,"is_deprecated":false},
+                {"name":"hakurei_reimu","post_count":6,"category":4,"is_deprecated":false},
+                {"name":"check_commentary","post_count":5,"category":5,"is_deprecated":false},
+                {"name":"old_name","post_count":4,"category":0,"is_deprecated":true}
+            ]""")
+        }
+        var answered = emptyMap<String, TagCount>()
+
+        DanbooruSourceAdapter(DanbooruSite.DANBOORU, http).fetchTagCountsWithKinds(listOf("solo")) { answered = it }
+
+        assertEquals(
+            mapOf(
+                "solo" to TagCount(9, TagKind.GENERAL), "wlop" to TagCount(8, TagKind.ARTIST), "touhou" to TagCount(7, TagKind.SERIES),
+                "hakurei_reimu" to TagCount(6, TagKind.CHARACTER), "check_commentary" to TagCount(5, TagKind.META), "old_name" to TagCount(4, TagKind.META),
+            ),
+            answered,
+        )
     }
 
     @Test
