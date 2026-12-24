@@ -91,7 +91,7 @@ class TheoriaApplication :
         return sourcesOwning(host, container.sources.availableSources.value, extensionHost.sites().mapValues { it.value.hosts }).isNotEmpty()
     }
 
-    private val savedRateLimits by lazy { persistRateLimits(File(noBackupFilesDir, "rate_limit_holds.json"), hostOutages, applicationScope) }
+    private val savedRateLimits by lazy { persistRateLimits(File(noBackupFilesDir, "rate_limits.json"), hostOutages, applicationScope) }
 
     val challengeBrowsers = ChallengeBrowsers(AndroidBrowserCookieStore, WebViewChallengeBrowser(this))
 
