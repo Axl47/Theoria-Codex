@@ -70,6 +70,7 @@ The entry's lifecycle must be created on the main thread, so building or decodin
 
 ## Guarded by
 
+- `app/src/androidTest/java/com/theoriacodex/app/journeys/FeedSimultaneousAutoplayJourneyTest.kt`: `cardsPlayOnWhileAnotherScreenSlidesOverThem_adr_0350`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `lock keeps every screen, its state and its scroll position (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `going back and locking in one frame still releases the closed screen (ADR 0350)`
 - `app/src/test/java/com/theoriacodex/app/ui/host/NavigationHostTest.kt`: `a Viewer replaced in place shows the new post (ADR 0350)`
