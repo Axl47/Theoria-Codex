@@ -11,8 +11,14 @@
 
 - Search by description: in Library search, type what a picture shows, such as "umbrella in the rain", and press Search to see your saved and liked posts that look like it, best first, offline. It needs the optional description model (155 MB) from Settings › Picture tags, which describes your Library's pictures while the phone charges; until the model is published there, Settings says it is not available yet and Library search works as before.
 
+### Changed
+
+- Subtitles in episodes sit higher above the bottom of the video. They still move up when the controls show, now without changing size, and signs and songs that a subtitle file places stay where it puts them. Clips you save match.
+
 ### Fixed
 
+- A tall page in the vertical reader stays sharp when its post refreshes while you read it.
+- Very tall pages above the one you are reading no longer shift the page as they load.
 - After a restart, a "too many requests" wait on a shared host such as google.com no longer also blocks its other sites, such as videos on drive.google.com.
 - When Android closes the app in the background, Search comes back with the tags and sites of a Select several search, and a saved search you were editing still offers Update instead of Save.
 - When filters hide the first posts of a search, opening the app shows the newest posts at the top. They used to go below the old ones as if you had scrolled.

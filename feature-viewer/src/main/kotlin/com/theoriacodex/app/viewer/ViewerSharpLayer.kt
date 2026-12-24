@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
@@ -34,11 +33,11 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-internal data class ViewerSharpSource(val data: Any, val diskCacheKey: String?, val baseWidth: Int, val baseHeight: Int)
+internal data class ViewerSharpSource(val data: Any, val diskCacheKey: String?, val baseWidth: Int)
 
 internal fun viewerSharpSource(result: SuccessResult): ViewerSharpSource? {
     val bitmap = (result.drawable as? BitmapDrawable)?.bitmap?.takeIf { result.isSampled } ?: return null
-    return ViewerSharpSource(result.request.data, result.diskCacheKey, bitmap.width, bitmap.height)
+    return ViewerSharpSource(result.request.data, result.diskCacheKey, bitmap.width)
 }
 
 @Composable
@@ -69,16 +68,11 @@ internal fun ViewerSharpLayer(source: ViewerSharpSource, list: LazyListState, in
     }
     Canvas(modifier.onSizeChanged { width = it.width }) {
         val (window, rows) = windows.shown ?: return@Canvas
-        val fit = minOf(size.width / source.baseWidth, size.height / source.baseHeight)
-        val across = source.baseWidth * fit
-        val down = source.baseHeight * fit
-        translate((size.width - across) / 2f, (size.height - down) / 2f) {
-            scale(across / rows.sourceWidth, down / rows.sourceHeight, Offset.Zero) {
-                drawImage(
-                    rows.bitmap, dstOffset = IntOffset(0, window.rows.first),
-                    dstSize = IntSize(rows.sourceWidth, window.rows.last - window.rows.first + 1),
-                )
-            }
+        scale(size.width / rows.sourceWidth, size.height / rows.sourceHeight, Offset.Zero) {
+            drawImage(
+                rows.bitmap, dstOffset = IntOffset(0, window.rows.first),
+                dstSize = IntSize(rows.sourceWidth, window.rows.last - window.rows.first + 1),
+            )
         }
     }
 }
