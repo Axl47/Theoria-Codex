@@ -47,7 +47,7 @@ sealed interface ViewerAction {
 
     data class SetPlaybackMode(val mode: ViewerPlaybackMode) : ViewerAction
     data class PlaybackCompleted(
-        val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val looped: Boolean = false,
+        val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val looped: Boolean = false, val rolledOn: Boolean = false,
     ) : ViewerAction
     data class DurationKnown(val session: ViewerSessionIdentity, val key: ViewerMediaKey, val loadGeneration: Long, val durationMs: Long) : ChannelAction
     data class ReadThrough(val session: ViewerSessionIdentity, val postId: PostId, val read: ViewerReadThrough) : ViewerAction

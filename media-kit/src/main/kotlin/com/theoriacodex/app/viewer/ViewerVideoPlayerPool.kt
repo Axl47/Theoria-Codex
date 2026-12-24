@@ -73,9 +73,9 @@ class ViewerVideoPlayerPool(
         return playerLease
     }
 
-    fun queueNext(lease: VideoPlayerLease, next: VideoPlaybackRequest?) {
+    fun queueNext(lease: VideoPlayerLease, next: VideoPlaybackRequest?, rollsOn: Boolean) {
         checkMainThread()
-        if (slots.isActive(lease.slotLease)) episodes.queue(lease, next)
+        if (slots.isActive(lease.slotLease)) episodes.queue(lease, next, rollsOn)
     }
 
     private fun watchSeparateAudio(lease: VideoPlayerLease, item: MediaItem?) {
@@ -87,11 +87,7 @@ class ViewerVideoPlayerPool(
     fun recycle(lease: VideoPlayerLease) {
         checkMainThread()
         if (!slots.isActive(lease.slotLease)) return
-        if (episodes.parks(lease)) {
-            lease.player.pause()
-            return
-        }
-        release(lease)
+        if (!episodes.parks(lease)) release(lease)
     }
 
     private fun resetForNextUse(player: ExoPlayer) {

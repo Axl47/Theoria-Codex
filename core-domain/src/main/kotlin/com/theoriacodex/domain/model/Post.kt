@@ -42,6 +42,9 @@ data class MediaStream(
 
 data class MediaTrack(val url: String, val label: String)
 
+@JvmName("playableTracks")
+fun List<MediaTrack>.playable(): List<MediaTrack> = filter { it.url.isNotBlank() }
+
 data class ImageRef(
     val url: String?,
     val localPath: String?,

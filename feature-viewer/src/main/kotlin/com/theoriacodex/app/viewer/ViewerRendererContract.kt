@@ -22,6 +22,7 @@ internal fun viewerRendererEvents(
 ): ViewerRendererEvents = ViewerRendererEvents(
     onPlaybackCompleted = { session?.let { onAction(ViewerAction.PlaybackCompleted(it, key, generation)) } },
     onPlaybackLooped = { session?.let { onAction(ViewerAction.PlaybackCompleted(it, key, generation, looped = true)) } },
+    onPlaybackRolledOn = { session?.let { onAction(ViewerAction.PlaybackCompleted(it, key, generation, rolledOn = true)) } },
     onError = { message -> session?.let {
         onAction(ViewerAction.MediaFailed(it, ViewerMediaError.Recoverable(key, message), generation))
     } },

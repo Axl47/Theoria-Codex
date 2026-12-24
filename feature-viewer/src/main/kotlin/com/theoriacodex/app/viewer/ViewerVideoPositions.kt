@@ -21,6 +21,7 @@ internal class ViewerVideoPositions(watching: ViewerSeries.Watching? = null) {
     private val frames = LinkedHashMap<ViewerMediaKey, StoredFrame>()
     private val capturing = mutableMapOf<ViewerMediaKey, Any>()
     private var leaving: Pair<ViewerMediaKey, ViewerResumeFrameCapture>? = null
+    private var carried: Pair<ViewerMediaKey, ImageBitmap>? = null
     private var live: Pair<ViewerMediaKey, Long>? = null
 
     fun retainAround(posts: List<PostId>, currentIndex: Int) {
@@ -41,6 +42,12 @@ internal class ViewerVideoPositions(watching: ViewerSeries.Watching? = null) {
     fun livePosition(key: ViewerMediaKey): Long = live?.takeIf { it.first == key }?.second ?: position(key)
 
     fun resumeFrame(key: ViewerMediaKey): ImageBitmap? = frames[key]?.frame?.takeIf { it.positionMs == position(key) }?.image
+
+    fun carryInto(next: ViewerMediaKey, picture: ImageBitmap?) {
+        carried = picture?.let { next to it }
+    }
+
+    fun takeCarried(key: ViewerMediaKey): ImageBitmap? = carried?.takeIf { it.first == key }?.second.also { carried = null }
 
     fun offerLeavingFrame(key: ViewerMediaKey, capture: ViewerResumeFrameCapture): AutoCloseable {
         val offer = key to capture

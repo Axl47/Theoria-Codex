@@ -46,6 +46,7 @@ data class ViewerRendererEvents(
     val onTimelineInteractionActiveChanged: (Boolean) -> Unit,
     val onPlaybackProgress: ((ViewerPlaybackProgress) -> Unit)? = null,
     val onPlaybackLooped: () -> Unit = {},
+    val onPlaybackRolledOn: () -> Unit = {},
     val onClipRangeChanged: (EpisodeClipRange) -> Unit = {},
     val onDecodedStill: () -> Unit = {},
     val onDecodedShape: (aspectRatio: Float, moves: Boolean) -> Unit = { _, _ -> },

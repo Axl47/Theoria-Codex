@@ -5,6 +5,7 @@ package com.theoriacodex.app.viewer
 import android.app.Application
 import android.os.Looper
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -155,7 +156,7 @@ class ViewerEpisodeHandoffTest {
         val lease = pool.acquire(dubbed("/one.wav", "/one-ja.wav"), loop = false)
         val player = lease.player
         val next = dubbed("/16khz.wav", "/two-ja.wav")
-        pool.queueNext(lease, next)
+        pool.queueNext(lease, next, rollsOn = false)
         until { player.playbackTracks().audio.any { it.label == "Japanese" && it.selected } && "/two-ja.wav" in server.paths() }
         player.play()
         until { !player.playWhenReady }
@@ -193,10 +194,28 @@ class ViewerEpisodeHandoffTest {
         pool.recycle(next)
     }
 
+    @Test fun `a player that rolled on into a next episode the Viewer no longer has goes back to the end of its own (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        pool.queueNext(lease, two, rollsOn = true)
+        until { "/two.wav" in server.paths() }
+        player.play()
+        until { player.playsNextEpisode }
+
+        pool.queueNext(lease, null, rollsOn = false)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, player.mediaItemCount)
+        assertFalse(player.playWhenReady)
+        assertTrue(player.currentMediaItem?.localConfiguration?.uri.toString().endsWith("/one.wav"))
+        assertTrue(player.currentPosition >= player.duration - 50)
+        pool.recycle(lease)
+    }
+
     @Test fun `an ended episode sought back into is no longer handed on (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         until { "/two.wav" in server.paths() }
         player.play()
         until { !player.playWhenReady }
@@ -211,16 +230,77 @@ class ViewerEpisodeHandoffTest {
         pool.recycle(next)
     }
 
+    @Test fun `an episode the Viewer moves on from plays on into the next without pausing or seeking, and is handed on as it plays (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        val stops = mutableListOf<String>()
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) stops += "pause $reason"
+            }
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) stops += "seek"
+            }
+        })
+        pool.queueNext(lease, two, rollsOn = true)
+        until { "/two.wav" in server.paths() }
+        player.play()
+        until { player.playsNextEpisode }
+        val asked = server.paths()
+
+        pool.recycle(lease)
+        val next = pool.acquire(two, loop = false)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertSame(lease, next)
+        assertTrue(next.player.playWhenReady)
+        assertEquals(1, next.player.mediaItemCount)
+        assertFalse(next.player.playsNextEpisode)
+        assertEquals(emptyList<String>(), stops)
+        assertEquals(asked, server.paths())
+        pool.recycle(next)
+    }
+
+    @Test fun `a next episode nobody takes on stops at once and is freed (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        pool.queueNext(lease, two, rollsOn = true)
+        until { "/two.wav" in server.paths() }
+        player.play()
+        until { player.playsNextEpisode }
+
+        pool.recycle(lease)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(player.playWhenReady)
+        val other = pool.acquire(episode("/three.wav"), loop = false)
+
+        assertNotSame(lease, other)
+        pool.recycle(other)
+    }
+
+    @Test fun `once the Viewer would no longer move on, the queued episode waits at the end again (ADR 0228)`() {
+        val lease = pool.acquire(one, loop = false)
+        val player = lease.player
+        pool.queueNext(lease, two, rollsOn = true)
+        assertFalse(player.pauseAtEndOfMediaItems)
+        pool.queueNext(lease, two, rollsOn = false)
+
+        assertTrue(player.pauseAtEndOfMediaItems)
+        assertEquals(2, player.mediaItemCount)
+        pool.recycle(lease)
+    }
+
     @Test fun `a changed or dropped next episode replaces or removes the queued item, and a switch away never hands the player on (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
         val player = lease.player
-        pool.queueNext(lease, two)
-        pool.queueNext(lease, episode("/three.wav"))
+        pool.queueNext(lease, two, rollsOn = false)
+        pool.queueNext(lease, episode("/three.wav"), rollsOn = false)
         assertEquals(listOf("/one.wav", "/three.wav"), (0 until player.mediaItemCount).map { player.getMediaItemAt(it).localConfiguration?.uri?.path })
-        pool.queueNext(lease, null)
+        pool.queueNext(lease, null, rollsOn = false)
         assertEquals(1, player.mediaItemCount)
 
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         pool.recycle(lease)
         val next = pool.acquire(two, loop = false)
         assertEquals(1, next.player.mediaItemCount)
@@ -234,7 +314,7 @@ class ViewerEpisodeHandoffTest {
     fun `dropping an unmatched parked episode cannot resume a feed behind the Viewer`() {
         video.viewerCovering(true)
         val lease = pool.acquire(one, loop = false)
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         lease.player.play()
         until { !lease.player.playWhenReady }
         pool.recycle(lease)
@@ -255,7 +335,7 @@ class ViewerEpisodeHandoffTest {
 
     @Test fun `a parked player that another video does not claim is freed at once rather than held beside it (ADR 0228)`() {
         val lease = pool.acquire(one, loop = false)
-        pool.queueNext(lease, two)
+        pool.queueNext(lease, two, rollsOn = false)
         lease.player.play()
         until { !lease.player.playWhenReady }
         pool.recycle(lease)
@@ -271,7 +351,7 @@ class ViewerEpisodeHandoffTest {
         for (missing in listOf(episode("/missing.wav"), episode("/missing.m3u8").copy(mime = "application/vnd.apple.mpegurl"))) {
             val lease = pool.acquire(one, loop = false)
             val player = lease.player
-            pool.queueNext(lease, missing)
+            pool.queueNext(lease, missing, rollsOn = false)
             val log = mutableListOf<String>()
             player.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) {
@@ -292,6 +372,37 @@ class ViewerEpisodeHandoffTest {
         }
     }
 
+    @Test fun `a player rolling into an episode that fails plays the current one to its end first, and the next page starts over (ADR 0228)`() {
+        for (missing in listOf(episode("/missing.wav"), episode("/missing.m3u8").copy(mime = "application/vnd.apple.mpegurl"))) {
+            val lease = pool.acquire(one, loop = false)
+            val player = lease.player
+            pool.queueNext(lease, missing, rollsOn = true)
+            var endedAt: Long? = null
+            val failedAt = mutableListOf<Int>()
+            player.addListener(object : Player.Listener {
+                override fun onPositionDiscontinuity(from: Player.PositionInfo, to: Player.PositionInfo, reason: Int) {
+                    if (to.mediaItemIndex == 1) endedAt = from.positionMs
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    failedAt += player.currentMediaItemIndex
+                }
+            })
+            until { player.duration != C.TIME_UNSET }
+            val duration = player.duration
+            player.play()
+            until { failedAt.isNotEmpty() }
+
+            assertEquals(listOf(1), failedAt)
+            assertEquals(duration, endedAt)
+            pool.recycle(lease)
+            val next = pool.acquire(missing, loop = false)
+            assertEquals(null, next.player.playerError)
+            assertEquals(1, next.player.mediaItemCount)
+            pool.recycle(next)
+        }
+    }
+
     private fun episode(path: String) = VideoPlaybackRequest("${server.base}$path", STREAM_FIXTURE_HEADERS, cache = false)
 
     private fun subtitled(path: String) =
@@ -300,7 +411,7 @@ class ViewerEpisodeHandoffTest {
     private fun dubbed(path: String, audio: String) =
         episode(path).copy(audioTracks = listOf(MediaTrack("${server.base}$audio", "Japanese")))
 
-    private fun queueBuffered(lease: VideoPlayerLease, next: VideoPlaybackRequest) {
+    private fun queueBuffered(lease: VideoPlayerLease, next: VideoPlaybackRequest, rollsOn: Boolean = false) {
         var ended = 0
         val counter = object : AnalyticsListener {
             override fun onLoadCompleted(eventTime: EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) = countNext(eventTime)
@@ -312,7 +423,7 @@ class ViewerEpisodeHandoffTest {
             }
         }
         lease.player.addAnalyticsListener(counter)
-        pool.queueNext(lease, next)
+        pool.queueNext(lease, next, rollsOn)
         until { ended == 1 + next.subtitles.size }
         lease.player.removeAnalyticsListener(counter)
     }
