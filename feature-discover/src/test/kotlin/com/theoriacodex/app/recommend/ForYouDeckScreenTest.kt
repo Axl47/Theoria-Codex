@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -33,6 +34,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
@@ -170,6 +173,15 @@ class ForYouDeckScreenTest {
 
     private fun assertDrawn(expected: Boolean) =
         compose.runOnIdle { assertEquals(if (expected) setOf(TopLevelDestination.ForYou) else emptySet(), launch.drawn) }
+
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @Test fun `a slow downward drag decides the card on a sideways phone`() {
+        render()
+        card("fog-0-0").assertExists()
+        compose.onNodeWithTag("triage-deck").performTouchInput { swipe(center, center + Offset(0f, 140f), durationMillis = 2_000) }
+        compose.waitForIdle()
+        card("fog-0-0").assertDoesNotExist()
+    }
 
     @Test fun `the deck counts as drawn once it deals a card (ADR 0213)`() {
         val plan = CompletableDeferred<Unit>().also { engine.planGate = it }

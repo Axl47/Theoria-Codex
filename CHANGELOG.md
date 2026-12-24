@@ -16,6 +16,11 @@
 
 ### Fixed
 
+- With the phone sideways, holding a card or the Viewer's save button shows every Codex and More. They were cut off at the edge of the screen or hidden behind the card.
+- With the phone sideways, short swipes on a For You or Triage card count again. A swipe could light up a Codex or a tag to hide and then do nothing when you let go.
+- Post info and other menus no longer keep bouncing after you swipe up on them with the phone sideways.
+- Turning the phone sideways with a post's info open keeps its tags readable: the tag search folds away.
+- With the phone sideways, Save to Codex no longer sits under the navigation buttons or the camera.
 - A big GIF in the Viewer no longer creeps forward a few frames at a time on a slow connection: when it runs out, it waits until 1.5 seconds more have arrived, or the end, and shows the loading spinner meanwhile.
 - GIFs and Pixiv animations download faster and more steadily when other posts from the same site are loading, on sites that sent everything over one connection.
 - GIFs in a feed start sooner: a card asks for its GIF right away instead of after its still picture, and on Wi-Fi the next few GIFs load once the ones on screen are done.

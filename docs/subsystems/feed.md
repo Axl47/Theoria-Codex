@@ -162,8 +162,7 @@ A Triage deck:
 ### Failures and recovery
 
 - Failures separate account problems, browser checks and offline; an account problem opens the place to fix it, offline
-  shows one chip, and every feed retries by itself when the network returns.
-  [0123](../adr/0123-failure-presentation.md)
+  shows one chip, and every feed retries by itself when the network returns. [0123](../adr/0123-failure-presentation.md)
 - On reconnect Search retries the whole search if it failed, else each source that could recover, one at a time;
   a source whose browser check passes reloads by itself. [0140](../adr/0140-search-results-notices-and-recovery.md)
 
@@ -171,6 +170,7 @@ A Triage deck:
 
 - A lift that does not start leaves the card its long-click; while one runs, other long presses do nothing.
   [0095](../adr/0095-lift-and-triage-contracts.md)
+- Sideways, hold targets wrap in front of the card. [0353](../adr/0353-sheets-and-targets-on-a-sideways-phone.md)
 - A deck opens on what its grid showed, after Search's pending filters apply, and follows only the query it
   opened over. [0095](../adr/0095-lift-and-triage-contracts.md)
   [0203](../adr/0203-triage-decks-seeded-from-the-grid.md)

@@ -526,7 +526,10 @@ private fun rememberTagFilter(
         open = !behindIcon || open,
         text = text,
         focus = focus,
-        onText = { text = it },
+        onText = {
+            text = it
+            open = true
+        },
         onOpen = {
             open = true
             focus = true
