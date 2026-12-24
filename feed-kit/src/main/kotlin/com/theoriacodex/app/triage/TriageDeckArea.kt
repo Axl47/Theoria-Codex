@@ -91,7 +91,7 @@ internal fun TriageDeckArea(
     DisposableEffect(drag) { onDispose(drag::cancelRelease) }
     BoxWithConstraints(Modifier.fillMaxSize().testTag(TRIAGE_DECK_TAG)) {
         val density = LocalDensity.current
-        val thresholds = with(density) { SwipeThresholds(maxWidth.toPx() * COMMIT_FRACTION, FLING_SPEED.toPx(), CUE_DISTANCE.toPx()) }
+        val thresholds = with(density) { SwipeThresholds(minOf(maxWidth, maxHeight).toPx() * COMMIT_FRACTION, FLING_SPEED.toPx(), CUE_DISTANCE.toPx()) }
         val ratioFloor = maxWidth / (maxHeight - CAPTION_ALLOWANCE - if (cardFooter != null) TRIAGE_CARD_FOOTER_HEIGHT else 0.dp)
         val area = with(density) { Size(maxWidth.toPx(), maxHeight.toPx()) }
         val release by rememberUpdatedState { velocity: Velocity? ->

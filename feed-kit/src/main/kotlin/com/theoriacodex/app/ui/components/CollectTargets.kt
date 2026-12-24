@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,11 +50,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.codex.CodexCoverCandidate
 import com.theoriacodex.app.codex.CodexCoverImage
 import com.theoriacodex.app.ui.motion.TheoriaHaptics
 import com.theoriacodex.app.ui.theme.TextOverMediaShadow
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 sealed interface CollectTargetVisual {
@@ -117,36 +122,67 @@ fun <T> CollectTargets(
     LaunchedEffect(armed?.key) { if (armed != null) haptics.performHapticFeedback(TheoriaHaptics.Threshold) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
-        val stack: @Composable (Modifier, List<CollectTarget<T>>) -> Unit = { placement, shown ->
-            Column(placement, Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-                shown.forEach { target -> CollectTargetBubble(target, target.key == armed?.key, state) }
-            }
-        }
         when (layout) {
-            is CollectTargetsLayout.EdgeColumn -> stack(
-                Modifier.align(if (layout.atEnd) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 12.dp),
-                targets,
-            )
+            is CollectTargetsLayout.EdgeColumn -> {
+                val fromEdge = targets.inColumns(maxHeight, targetHeight())
+                val (edge, columns) = if (layout.atEnd) Alignment.CenterEnd to fromEdge.asReversed() else Alignment.CenterStart to fromEdge
+                CollectTargetColumns(columns, armed?.key, state, Modifier.align(edge).padding(horizontal = 12.dp))
+            }
             is CollectTargetsLayout.EdgeRow -> {
-                val labelWidth = minOf(LABEL_WIDTH, (maxWidth - ROW_GAP * (targets.size - 1)) / targets.size.coerceAtLeast(1))
+                val labelWidth = minOf(LABEL_WIDTH, (maxWidth - TARGET_GAP * (targets.size - 1)) / targets.size.coerceAtLeast(1))
                 Row(
                     Modifier.align(if (layout.atTop) Alignment.TopCenter else Alignment.BottomCenter).padding(vertical = 12.dp),
-                    Arrangement.spacedBy(ROW_GAP),
+                    Arrangement.spacedBy(TARGET_GAP),
                     Alignment.Top,
                 ) {
                     targets.forEach { target -> CollectTargetBubble(target, target.key == armed?.key, state, labelWidth) }
                 }
             }
-            is CollectTargetsLayout.Rising -> stack(Modifier.risingFrom(layout.anchor - origin), targets.asReversed())
+            is CollectTargetsLayout.Rising -> {
+                val anchor = layout.anchor - origin
+                val top = WindowInsets.safeDrawing.getTop(LocalDensity.current)
+                val room = with(LocalDensity.current) { (anchor.y - top).toDp() } - RISING_GAP
+                val fromAnchor = targets.inColumns(room, targetHeight()).map { it.asReversed() }
+                CollectTargetColumns(fromAnchor.asReversed(), armed?.key, state, Modifier.risingFrom(anchor), Alignment.Bottom, Modifier.width(LABEL_WIDTH))
+            }
         }
     }
+}
+
+@Composable
+private fun <T> CollectTargetColumns(
+    columns: List<List<CollectTarget<T>>>,
+    armedKey: String?,
+    state: CollectTargetsState<T>,
+    modifier: Modifier = Modifier,
+    alignment: Alignment.Vertical = Alignment.CenterVertically,
+    columnModifier: Modifier = Modifier,
+) {
+    Row(modifier, Arrangement.spacedBy(TARGET_GAP), alignment) {
+        columns.forEach { column ->
+            Column(columnModifier, Arrangement.spacedBy(TARGET_GAP), Alignment.CenterHorizontally) {
+                column.forEach { target -> CollectTargetBubble(target, target.key == armedKey, state) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun targetHeight(): Dp = TARGET_SIZE + LABEL_GAP + with(LocalDensity.current) { MaterialTheme.typography.labelSmall.lineHeight.toDp() }
+
+private fun <T> List<T>.inColumns(room: Dp, targetHeight: Dp): List<List<T>> {
+    if (isEmpty()) return emptyList()
+    val fitting = ((room + TARGET_GAP) / (targetHeight + TARGET_GAP)).toInt().coerceAtLeast(1)
+    val columns = ceil(size / fitting.toFloat()).toInt()
+    return chunked(ceil(size / columns.toFloat()).toInt())
 }
 
 private fun Modifier.risingFrom(anchor: Offset): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
     layout(constraints.maxWidth, constraints.maxHeight) {
-        val gap = RISING_GAP.roundToPx()
-        placeable.place((anchor.x - placeable.width / 2f).roundToInt(), (anchor.y - placeable.height - gap).roundToInt())
+        val fromEnd = LABEL_WIDTH.toPx() / 2f
+        val nearestColumn = if (layoutDirection == LayoutDirection.Rtl) fromEnd else placeable.width - fromEnd
+        placeable.place((anchor.x - nearestColumn).roundToInt(), (anchor.y - placeable.height - RISING_GAP.roundToPx()).roundToInt())
     }
 }
 
@@ -189,14 +225,15 @@ private fun <T> CollectTargetBubble(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = labelWidth).padding(top = 4.dp),
+            modifier = Modifier.widthIn(max = labelWidth).padding(top = LABEL_GAP),
         )
     }
 }
 
 private val TARGET_SIZE = 56.dp
 private val LABEL_WIDTH = TARGET_SIZE + 16.dp
-private val ROW_GAP = 12.dp
+private val TARGET_GAP = 12.dp
+private val LABEL_GAP = 4.dp
 private val HIT_SLOP = 12.dp
 private val ARMED_INSET = 6.dp
 private val RISING_GAP = 12.dp

@@ -18,8 +18,10 @@ import com.theoriacodex.app.ui.components.rememberLifecycleStarted
 import com.theoriacodex.app.viewer.FIRST_SCREEN_PREFETCH_CARDS
 import com.theoriacodex.app.viewer.LocalViewerReturnTransition
 import com.theoriacodex.app.viewer.VideoPlaybackRequest
+import com.theoriacodex.app.viewer.feedPreviewPlayback
 import com.theoriacodex.app.viewer.videoPlaybackInfrastructureOrNull
 import com.theoriacodex.domain.model.Post
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
@@ -32,7 +34,12 @@ internal fun rememberFeedVisibleVideoPrefetch(entries: List<Post?>, gridState: L
     DisposableEffect(window) {
         onDispose { android.os.Handler(android.os.Looper.getMainLooper()).post { window.hide() } }
     }
-    FeedLookaheadWindows(entries, gridState, shown, window::adjacent)
+    val ahead = remember { MutableStateFlow(emptyList<Post>()) }
+    FeedLookaheadWindows(entries, gridState, shown) { previews ->
+        window.adjacent(previews?.mapNotNull { preview -> preview.feedPreviewPlayback(metered = false) })
+        ahead.value = previews.orEmpty()
+    }
+    FeedAnimationLookaheadEffect(ahead, infrastructure.feedLoaded, infrastructure::isRateLimited)
     return rememberFeedVisibleVideoRequests(entries, gridState, shown, window::visible)
 }
 

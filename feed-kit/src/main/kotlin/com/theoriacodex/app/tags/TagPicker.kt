@@ -200,7 +200,9 @@ fun QueryTray(
     val excludes = query?.excludeTerms.orEmpty()
     val isEmpty = groups.isEmpty() && excludes.isEmpty()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var collapsed by remember { mutableStateOf(landscape) }
+    val foldedSideways = remember { mutableStateOf(true) }
+    val foldedUpright = remember { mutableStateOf(false) }
+    var collapsed by if (landscape) foldedSideways else foldedUpright
     Column(modifier.fillMaxWidth()) {
         HorizontalDivider()
         Column(Modifier.padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = if (collapsed) 4.dp else 12.dp)) {

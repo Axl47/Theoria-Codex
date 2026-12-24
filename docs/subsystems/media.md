@@ -142,8 +142,8 @@ cards are on screen and when they play is [feed.md](feed.md); the paged Viewer a
 - A placed grid fetches the heads of at most six visible videos, each once per appearance; a head waits up to 40 ms for
   a connection a paused card is about to free, unless a player already wants it.
   [0271](../adr/0271-feed-open-visible-video-head-prefetch.md)
-- The look-ahead fetches one card at a time, only while every feed player is idle and no stronger admission step waits,
-  and otherwise only warms the next two cards' connections. [0311](../adr/0311-next-row-connection-warm-up.md) Leaving
+- The look-aheads, one for video heads and one for whole GIFs and WebP animations ([0352](../adr/0352-feed-animations-start-sooner.md)), each fetch one card at a time, only while
+  every feed player is idle and no stronger admission step waits; otherwise only the next two video cards' connections warm. [0311](../adr/0311-next-row-connection-warm-up.md) Leaving
   the grid, opening the Viewer or a metered network cancels feed prefetch and warm-ups, not the Viewer's own prefetch.
   Of all these, only a visible card or a press reaches a rate-limited host. [0263](../adr/0263-feed-video-lookahead-prefetch.md) [0275](../adr/0275-speculative-video-transfers.md) [0050](../adr/0050-source-host-outages-and-challenges.md)
 - A warm-up is one single-byte range request on playback's own client, capped in flight and per origin (the next row's
