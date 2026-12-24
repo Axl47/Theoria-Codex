@@ -1,8 +1,8 @@
 package com.theoriacodex.app.series
 
 import android.app.Application
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import com.theoriacodex.app.testing.waitUntilSettled
 import com.theoriacodex.app.ui.components.SETTINGS_LABEL
 import com.theoriacodex.data.repository.DownloadHold
 import com.theoriacodex.data.repository.QueueProgress
@@ -43,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -69,14 +71,12 @@ class QueuedDownloadsTest {
 
     @Test
     fun theRingSaysHowManyAreDoneWithoutRecomposingWhatHoldsIt() {
-        val progress = mutableStateOf<QueueProgress?>(QueueProgress(3, 12, 0f))
+        val progress = MutableStateFlow<QueueProgress?>(QueueProgress(3, 12, 0f))
         var compositions = 0
         compose.setContent {
             MaterialTheme {
-                Row {
-                    SideEffect { compositions++ }
-                    DownloadRing(progress) {}
-                }
+                SideEffect { compositions++ }
+                rememberDownloadRing(progress) {}?.invoke()
             }
         }
         val ring = compose.onNodeWithContentDescription(DOWNLOADS)
@@ -104,7 +104,7 @@ class QueuedDownloadsTest {
         awaitRing()
         assertEquals(gearBefore, gear.getUnclippedBoundsInRoot())
         runBlocking { downloads.cancelAll() }
-        compose.waitUntil(TIMEOUT) { ringCount() == 0 }
+        compose.waitUntilSettled(TIMEOUT) { ringCount() == 0 }
 
         compose.onRoot().performTouchInput { swipeUp() }
         compose.waitForIdle()
@@ -122,6 +122,46 @@ class QueuedDownloadsTest {
     }
 
     @Test
+    fun theRingAppearsInTheOldSearchBarWithoutMovingTheGear() {
+        val downloads = testDownloads(folder, names, Dispatchers.IO)
+        show(downloads, oldSearchBar = true)
+        val gear = compose.onNodeWithContentDescription(SETTINGS_LABEL)
+        val before = gear.getUnclippedBoundsInRoot()
+        runBlocking { downloads.download(moss, listOf("/m1")) }
+        awaitRing()
+        assertEquals(before, gear.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun anOpenSheetIsStillOpenAfterTheScreenIsRebuilt() {
+        val downloads = testDownloads(folder, names, Dispatchers.IO)
+        runBlocking { downloads.download(moss, listOf("/m1")) }
+        val restoration = StateRestorationTester(compose)
+        val tab = tab(downloads)
+        restoration.setContent { tab() }
+        openSheet()
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithText("Cancel all").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSheetAtItsTopStaysThereWhenTheFirstSeriesMovesToTheEnd() {
+        fun run(id: SeriesId, title: String, hold: DownloadHold?) =
+            QueuedRun(id, title, waitsForWifi = false, (1..20).map { QueuedEntry("/$it", "$title $it", fetching = false, hold.takeIf { _ -> it == 1 }) })
+        val runs = mutableStateOf(listOf(run(moss, "Moss", null), run(salt, "Salt", null)))
+        compose.setContent { MaterialTheme { DownloadsSheet(runs.value, { null }, DownloadsSheetActions({}, { _, _ -> }, {}, {})) } }
+        compose.onNodeWithText("Moss 1").assertIsDisplayed()
+
+        runs.value = listOf(run(salt, "Salt", null), run(moss, "Moss", DownloadHold.RETRYING))
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Salt 1").assertIsDisplayed()
+        compose.onNodeWithText("Moss 1").assertDoesNotExist()
+    }
+
+    @Test
     fun theSheetCancelsOneOrAllAndClosesForGoodOnceNothingIsQueued() {
         val downloads = testDownloads(folder, names, Dispatchers.IO)
         runBlocking {
@@ -133,7 +173,7 @@ class QueuedDownloadsTest {
         openSheet()
 
         compose.onNodeWithContentDescription("Cancel Chapter 1").performClick()
-        compose.waitUntil(TIMEOUT) { compose.onAllNodesWithText("Chapter 1").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntilSettled(TIMEOUT) { compose.onAllNodesWithText("Chapter 1").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Chapter 2").assertIsDisplayed()
         compose.onNodeWithText("Salt Road").performClick()
         compose.waitForIdle()
@@ -142,7 +182,7 @@ class QueuedDownloadsTest {
 
         openSheet()
         compose.onNodeWithText("Cancel all").performClick()
-        compose.waitUntil(TIMEOUT) { compose.onAllNodesWithText("Cancel all").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntilSettled(TIMEOUT) { compose.onAllNodesWithText("Cancel all").fetchSemanticsNodes().isEmpty() }
         runBlocking { downloads.download(moss, listOf("/m1")) }
         awaitRing()
         compose.onNodeWithText("Cancel all").assertDoesNotExist()
@@ -186,23 +226,28 @@ class QueuedDownloadsTest {
         assertEquals(tops.sorted(), tops)
     }
 
-    private fun show(downloads: SeriesDownloads, onOpenSeries: (SeriesId) -> Unit = {}) {
+    private fun show(downloads: SeriesDownloads, onOpenSeries: (SeriesId) -> Unit = {}, oldSearchBar: Boolean = false) {
+        val tab = tab(downloads, onOpenSeries, oldSearchBar)
+        compose.setContent { tab() }
+        compose.waitForIdle()
+    }
+
+    private fun tab(downloads: SeriesDownloads, onOpenSeries: (SeriesId) -> Unit = {}, oldSearchBar: Boolean = false): @Composable () -> Unit {
         val sources = listOf(FakeSeriesSource("custom_mihon_1", "Paper Lantern", "en", count = 40))
         val queue = SeriesDownloadQueue(downloads, names, flowOf(Unit), flowOf(WaitsForWifi()), scope)
         val viewModel = SeriesTabViewModel(names, { sources }, downloadQueue = queue) { _, _ -> NOTHING_CHECKED }
-        compose.setContent {
-            MaterialTheme { SeriesTabScreen(viewModel, onOpenSeries = onOpenSeries, onOpenExtensions = {}, onOpenSettings = {}) }
+        return {
+            MaterialTheme { SeriesTabScreen(viewModel, onOpenSeries = onOpenSeries, onOpenExtensions = {}, onOpenSettings = {}, oldSearchBar = oldSearchBar) }
         }
-        compose.waitForIdle()
     }
 
     private fun openSheet() {
         awaitRing()
         compose.onNodeWithContentDescription(DOWNLOADS).performClick()
-        compose.waitUntil(TIMEOUT) { compose.onAllNodesWithText("Cancel all").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntilSettled(TIMEOUT) { compose.onAllNodesWithText("Cancel all").fetchSemanticsNodes().isNotEmpty() }
     }
 
-    private fun awaitRing() = compose.waitUntil(TIMEOUT) { ringCount() == 1 }
+    private fun awaitRing() = compose.waitUntilSettled(TIMEOUT) { ringCount() == 1 }
 
     private fun ringCount() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).fetchSemanticsNodes()
         .count { it.config[SemanticsProperties.StateDescription].endsWith("done") }

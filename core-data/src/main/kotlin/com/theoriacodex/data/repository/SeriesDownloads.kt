@@ -224,6 +224,7 @@ class SeriesDownloads(
     private suspend fun reschedule(automatic: Boolean, evenDraining: Boolean) {
         val schedule = lock.withLock {
             load()
+            if (automatic !in draining) passedOver.value -= automatic
             queue.value.any { it.automatic == automatic } && (evenDraining || automatic !in draining)
         }
         if (schedule) scheduler.schedule(automatic)
@@ -259,9 +260,9 @@ class SeriesDownloads(
                 val present = downloaded(id) + queue.value.filter { it.series == id }.map { it.entry }
                 val added = pick(present).distinct().filter { it !in present }.map { QueuedChapter(id, it, automatic) }
                 if (added.isEmpty()) return@withContext
-                if (draining.isEmpty()) finished.value = emptyList()
+                if (queue.value.isEmpty()) finished.value = emptyList()
                 save(queue.value + added)
-                automatic !in draining
+                (automatic !in draining).also { if (it) passedOver.value -= automatic }
             }
         }
         if (schedule) scheduler.schedule(automatic)
@@ -331,6 +332,8 @@ class SeriesDownloads(
 
     private suspend fun promises(): Set<String> = files.read(promisesFile, emptySet(), PROMISES_SERIALIZER)
 
+    suspend fun cancel(id: SeriesId, entry: String) = withContext(NonCancellable) { discard { it.series == id && it.entry == entry } }
+
     suspend fun cancelAll() = withContext(NonCancellable) { discard { true } }
 
     suspend fun drain(automatic: Boolean, onProgress: suspend (DrainProgress) -> Unit = {}): DrainResult {
@@ -373,7 +376,7 @@ class SeriesDownloads(
             stopped = error
         } finally {
             withContext(NonCancellable) {
-                lock.withLock { draining.remove(automatic, token) }
+                lock.withLock { if (draining.remove(automatic, token)) passedOver.value -= automatic }
                 if (!automatic) reschedule(automatic = true, evenDraining = false)
             }
         }
@@ -394,7 +397,7 @@ class SeriesDownloads(
     ): Pair<ChapterName, Outcome>? {
         val (next, remaining) = lock.withLock {
             if (held.changes != sourceChanges) held.releaseOff(sourceChanges)
-            passedOver.value += automatic to held.sources.toSet()
+            passedOver.value += automatic to held.sources - held.off
             val lane = queue.value.filter { it.automatic == automatic && it.series.source !in held.sources }
             if (lane.isEmpty()) draining.remove(automatic, token)
             lane.firstOrNull() to lane.size

@@ -11,6 +11,7 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -91,6 +92,39 @@ class SeriesDownloadQueueTest {
         assertEquals(listOf("Salt: s1 (fetching) s2", "Moss: m1 (RETRYING) m2"), queue.lines())
     }
 
+    @Test fun `a request made while a failed source waits, or a source turned on in mid-run, puts the queue back in the order the next fetch takes`() = runTest {
+        val downloads = downloads()
+        downloads.download(moss, listOf("/m1"))
+        val queue = watched(downloads)
+        onPage = { throw IOException("Lost") }
+        downloads.drain(automatic = false)
+        downloads.download(salt, listOf("/s1", "/s2"))
+        runCurrent()
+        assertEquals(listOf("Moss: m1 (RETRYING)", "Salt: s1 s2"), queue.lines())
+
+        onPage = { awaitCancellation() }
+        off = setOf(moss.source)
+        sourcesChanged.value++
+        backgroundScope.launch { downloads.drain(automatic = false) }
+        runCurrent()
+        assertEquals(listOf("Salt: s1 (fetching) s2", "Moss: m1 (SOURCE_OFF)"), queue.lines())
+        off = emptySet()
+        sourcesChanged.value++
+        runCurrent()
+        assertEquals(listOf("Salt: s1 (fetching)", "Moss: m1 (RETRYING)", "Salt: s2"), queue.lines())
+    }
+
+    @Test fun `a cancel that lands after the download finished keeps the copy (ADR 0027)`() = runTest {
+        val downloads = downloads()
+        downloads.download(moss, listOf("/m1"))
+        val queue = watched(downloads)
+        downloads.drain(automatic = false)
+
+        queue.cancel(moss, "/m1")
+
+        assertEquals(setOf("/m1"), downloads.downloaded(moss))
+    }
+
     @Test fun `what waits for Wi-Fi stands apart behind what does not, and an entry whose source is off comes last`() = runTest {
         val downloads = downloads()
         downloads.download(moss, listOf("/m1"), automatic = true)
@@ -109,7 +143,7 @@ class SeriesDownloadQueueTest {
         assertEquals(listOf("Wi-Fi Moss: m2 m1", "Salt: s1 (SOURCE_OFF)"), queue.lines())
     }
 
-    @Test fun `the count grows as downloads finish, leaves out what was cancelled, and starts again for a request made while nothing runs (ADR 0027)`() = runTest {
+    @Test fun `the count grows as downloads finish, leaves out what was cancelled, and starts again once the queue has been empty (ADR 0027)`() = runTest {
         val downloads = downloads()
         downloads.download(moss, listOf("/m1", "/m2", "/m3"))
         val queue = watched(downloads)
@@ -124,8 +158,13 @@ class SeriesDownloadQueueTest {
         runCurrent()
         assertEquals(QueueProgress(1, 2, 0.5f), queue.progress.value)
 
+        drain.cancelAndJoin()
+        downloads.download(moss, listOf("/m3"))
+        runCurrent()
+        assertEquals("a request between two runs goes on counting", QueueProgress(1, 3, null), queue.progress.value)
+
         gate.complete(Unit)
-        drain.join()
+        downloads.drain(automatic = false)
         runCurrent()
         assertEquals(null, queue.progress.value)
         assertEquals(emptyList<String>(), queue.lines())

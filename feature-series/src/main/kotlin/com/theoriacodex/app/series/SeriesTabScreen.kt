@@ -98,7 +98,7 @@ fun SeriesTabScreen(
     val grids = SeriesGrids(rememberLazyGridState(), rememberLazyGridState(), rememberLazyListState())
 
     var showDownloads by rememberSaveable { mutableStateOf(false) }
-    val downloadRing = rememberDownloadRing(viewModel.downloadQueue) { showDownloads = true }
+    val downloadRing = rememberDownloadRing(viewModel.downloadQueue?.progress) { showDownloads = true }
 
     SeriesTabHomeContent(
         state = state,

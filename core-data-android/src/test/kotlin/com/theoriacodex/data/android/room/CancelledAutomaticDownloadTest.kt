@@ -62,7 +62,7 @@ class CancelledAutomaticDownloadTest {
         checked(listed = 1)
         assertEquals(setOf("/c/2"), checked(listed = 2))
 
-        downloads.delete(series.id, "/c/2")
+        downloads.cancel(series.id, "/c/2")
 
         assertEquals(emptySet<String>(), checked(listed = 2))
         assertEquals(setOf("/c/3"), checked(listed = 3))

@@ -101,7 +101,7 @@ class SeriesDownloadsScreenshotTest {
         compose.onRoot().captureRoboImage("series_downloads_ring.png")
 
         compose.onNodeWithContentDescription("Downloads").performClick()
-        compose.waitUntil(TIMEOUT) { compose.onAllNodesWithText("Cancel all").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntilSettled(TIMEOUT) { compose.onAllNodesWithText("Cancel all").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         captureScreenRoboImage("series_downloads_sheet.png")
     }
@@ -148,7 +148,7 @@ class SeriesDownloadsScreenshotTest {
             }
         }
         compose.waitUntilSettled { viewModel.content.value.following != null }
-        compose.waitUntil(TIMEOUT) { compose.onAllNodesWithContentDescription("Downloads").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntilSettled(TIMEOUT) { compose.onAllNodesWithContentDescription("Downloads").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
     }
 

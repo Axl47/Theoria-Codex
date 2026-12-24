@@ -51,7 +51,7 @@ class SeriesDownloadQueue(
         emitAll(line.distinctUntilChanged().conflate().map { turns -> names.runs(turns) })
     }.reportingFailure().stateIn(scope, SharingStarted.WhileSubscribed(KEPT_MS, replayExpirationMillis = 0), null)
 
-    suspend fun cancel(series: SeriesId, entry: String) = downloads.delete(series, entry)
+    suspend fun cancel(series: SeriesId, entry: String) = downloads.cancel(series, entry)
 
     suspend fun cancelAll() = downloads.cancelAll()
 

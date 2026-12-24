@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -48,12 +49,13 @@ import com.theoriacodex.data.repository.DownloadHold
 import com.theoriacodex.data.repository.QueueProgress
 import com.theoriacodex.data.repository.QueuedEntry
 import com.theoriacodex.data.repository.QueuedRun
-import com.theoriacodex.data.repository.SeriesDownloadQueue
 import com.theoriacodex.domain.series.SeriesId
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
-internal fun rememberDownloadRing(queue: SeriesDownloadQueue?, onClick: () -> Unit): (@Composable () -> Unit)? {
-    val progress = (queue ?: return null).progress.collectAsStateWithLifecycle()
+internal fun rememberDownloadRing(progressFlow: StateFlow<QueueProgress?>?, onClick: () -> Unit): (@Composable () -> Unit)? {
+    val progress = (progressFlow ?: return null).collectAsStateWithLifecycle()
     val latestOnClick by rememberUpdatedState(onClick)
     val shown by remember(progress) { derivedStateOf { progress.value != null } }
     val ring: @Composable () -> Unit = remember(progress) { { DownloadRing(progress) { latestOnClick() } } }
@@ -86,7 +88,7 @@ internal fun DownloadRing(progress: State<QueueProgress?>, onClick: () -> Unit) 
 @Composable
 internal fun QueuedDownloads(viewModel: SeriesTabViewModel, onOpenSeries: (SeriesId) -> Unit, onDismiss: () -> Unit) {
     val queue = viewModel.downloadQueue ?: return
-    val runs by queue.runs.collectAsStateWithLifecycle()
+    val runs by remember(queue) { queue.runs.filterNotNull() }.collectAsStateWithLifecycle(initialValue = queue.runs.value)
     val progress = queue.progress.collectAsStateWithLifecycle()
     val shown = runs ?: return
     if (shown.isEmpty()) {
@@ -118,6 +120,7 @@ internal class DownloadsSheetActions(
 @Composable
 internal fun DownloadsSheet(runs: List<QueuedRun>, fraction: () -> Float?, actions: DownloadsSheetActions) {
     val list = rememberLazyListState()
+    SideEffect { if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0) }
     ExpandedBottomSheet(onDismiss = actions.onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             SheetHeader(DOWNLOADS, closeDescription = "Close", onDismiss = actions.onDismiss) {
@@ -126,7 +129,6 @@ internal fun DownloadsSheet(runs: List<QueuedRun>, fraction: () -> Float?, actio
         }
         val wifi = runs.firstOrNull { it.waitsForWifi }
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
-            val sections = HashMap<SeriesId, Int>()
             runs.forEach { run ->
                 if (run === wifi) {
                     item(key = "wifi") {
@@ -138,8 +140,7 @@ internal fun DownloadsSheet(runs: List<QueuedRun>, fraction: () -> Float?, actio
                         )
                     }
                 }
-                val section = sections.merge(run.series, 1, Int::plus)
-                item(key = "series ${run.series} $section") {
+                item(key = "series ${run.series} ${run.entries.last().address}") {
                     SeriesTitleRow(run.title, Modifier.animateItem()) { actions.onOpenSeries(run.series) }
                 }
                 items(run.entries, key = { "entry ${run.series} ${it.address}" }) { entry ->
@@ -165,7 +166,7 @@ private fun SeriesTitleRow(title: String, modifier: Modifier, onClick: () -> Uni
 @Composable
 private fun QueuedEntryRow(entry: QueuedEntry, fraction: () -> Float?, onCancel: () -> Unit, modifier: Modifier) {
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
             Text(entry.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             entry.hold?.let { Text(it.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (entry.fetching) FetchingBar(fraction)

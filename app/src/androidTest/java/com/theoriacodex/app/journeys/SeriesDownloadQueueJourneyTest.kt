@@ -54,7 +54,10 @@ class SeriesDownloadQueueJourneyTest : SeriesJourneyFixture() {
             automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
         }
         waitFor("the screen turns back") { orientation() == Configuration.ORIENTATION_PORTRAIT }
-        waitFor("the sheet is still open in portrait") { compose.onNodeWithText("Cancel all").isDisplayed() }
+        scenario.recreate()
+        waitFor("the rebuilt screen keeps the sheet and its place") {
+            compose.onNodeWithText("Cancel all").isDisplayed() && compose.onNodeWithText(FixtureSeries.EPISODE_NAME).isDisplayed()
+        }
 
         sheetHolding(FixtureSeries.EPISODE_NAME).performScrollToNode(hasText("Chapter 5"))
         io { downloads.drain(automatic = false) }
