@@ -1,17 +1,32 @@
 package com.theoriacodex.app.ui.components
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidedValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
@@ -45,6 +60,35 @@ fun TheoriaAlertDialog(
         title = title?.withCallerLocals(),
         text = text?.withCallerLocals(),
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TheoriaTextEntryDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit,
+    title: @Composable () -> Unit,
+    text: @Composable () -> Unit,
+) {
+    if (!windowIsSidewaysPhone()) return TheoriaAlertDialog(onDismissRequest, confirmButton, dismissButton, title, text)
+    val locals = callerLocals()
+    BasicAlertDialog(onDismissRequest, Modifier.width(SIDEWAYS_DIALOG_WIDTH), DialogProperties(usePlatformDefaultWidth = false)) {
+        CompositionLocalProvider(*locals) {
+            Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor, tonalElevation = AlertDialogDefaults.TonalElevation) {
+                Column(Modifier.padding(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { ProvideTextStyle(MaterialTheme.typography.titleLarge, title) }
+                        dismissButton()
+                        confirmButton()
+                    }
+                    CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.textContentColor, LocalTextStyle provides MaterialTheme.typography.bodyMedium) {
+                        Box(Modifier.verticalScroll(rememberScrollState())) { text() }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,5 +142,6 @@ private fun callerLocals(): Array<ProvidedValue<*>> = arrayOf(
     LocalConfiguration provides LocalConfiguration.current,
 )
 
+private val SIDEWAYS_DIALOG_WIDTH = 480.dp
 private val SIDEWAYS_PHONE_MIN_WIDTH = 600.dp
 private val SIDEWAYS_PHONE_MAX_HEIGHT = 480.dp

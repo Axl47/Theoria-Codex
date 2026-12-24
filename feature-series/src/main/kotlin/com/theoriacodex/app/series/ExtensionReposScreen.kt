@@ -18,7 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Share
-import com.theoriacodex.app.ui.components.TheoriaAlertDialog
+import com.theoriacodex.app.ui.components.TheoriaTextEntryDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.theoriacodex.app.ui.components.EmptyState
 import com.theoriacodex.app.ui.components.LoadingState
@@ -110,17 +111,18 @@ internal fun repoHost(url: String): String? = storedRepoAddress(url).toHttpUrlOr
 
 @Composable
 private fun AddRepoDialog(ask: AddRepo, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
-    var url by rememberSaveable(ask.initialUrl) { mutableStateOf(ask.initialUrl) }
+    var entry by rememberSaveable(ask.initialUrl, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(ask.initialUrl)) }
+    val url = entry.text
     val submit = { if (url.isNotBlank() && !ask.busy) onAdd(url.trim()) }
-    TheoriaAlertDialog(
+    TheoriaTextEntryDialog(
         onDismissRequest = { if (!ask.busy) onDismiss() },
         title = { Text(ADD_REPO_LABEL) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     modifier = Modifier.fillMaxWidth().focusOnOpen(),
-                    value = url,
-                    onValueChange = { url = it.replace("\n", "") },
+                    value = entry,
+                    onValueChange = { entry = it.copy(text = it.text.replace("\n", "")) },
                     label = { Text("Repo URL") },
                     isError = ask.problem != null,
                     supportingText = ask.problem?.let { { Text(it) } },
